@@ -152,10 +152,60 @@ jobs:
 
 # Filters on both tags and branches are needed on every job below: CircleCI does not run a job for a
 # tag unless the job says so, and does not stop running it for branches unless the job says that too.
+    # ── SONDE TEMPORAIRE — voir le workflow probe-push en fin de fichier ──────────
+    probe-push-ssh:
+        docker:
+            - image: cimg/base:stable
+        steps:
+            - checkout
+            - add_ssh_keys:
+                  fingerprints:
+                      - "ac:88:23:8f:c6:0f:7d:f0:fc:df:73:20:34:56:02:6c"
+            - run:
+                  name: Tag and push over the project SSH key
+                  command: |
+                      git config --global user.name "probe"
+                      git config --global user.email "probe@graviteesource.com"
+                      git tag "probe_ssh_${CIRCLE_BUILD_NUM}"
+                      git push origin "probe_ssh_${CIRCLE_BUILD_NUM}"
+                      echo "pushed probe_ssh_${CIRCLE_BUILD_NUM} over SSH"
+
+    probe-push-token:
+        docker:
+            - image: cimg/base:stable
+        steps:
+            - checkout
+            - keeper/env-export:
+                  secret-url: keeper://TIlcGPFq4rN5GvgnZb9hng/field/password
+                  var-name: GITHUB_TOKEN
+            - run:
+                  name: Tag and push over the bot token
+                  command: |
+                      git config --global user.name "probe"
+                      git config --global user.email "probe@graviteesource.com"
+                      git config --global credential."https://github.com".helper '!f() { echo username=x-access-token; echo "password=${GITHUB_TOKEN}"; }; f'
+                      git remote set-url origin "https://github.com/${CIRCLE_PROJECT_USERNAME}/${CIRCLE_PROJECT_REPONAME}.git"
+                      git tag "probe_token_${CIRCLE_BUILD_NUM}"
+                      git push origin "probe_token_${CIRCLE_BUILD_NUM}"
+                      echo "pushed probe_token_${CIRCLE_BUILD_NUM} over HTTPS with the bot token"
+
+    probe-observed:
+        docker:
+            - image: cimg/base:stable
+        steps:
+            - run:
+                  name: A tag started this pipeline
+                  command: echo "triggered by << pipeline.git.tag >>"
+
+
 workflows:
     dynamic-workflow:
         when:
-            not: << pipeline.git.tag >>
+            and:
+                - not: << pipeline.git.tag >>
+                # SONDE TEMPORAIRE : cette branche ne doit produire que la sonde.
+                - not:
+                      equal: ["probe/tag-trigger", << pipeline.git.branch >>]
         jobs:
             - generate-config:
                   context: cicd-orchestrator
@@ -186,3 +236,51 @@ workflows:
                       tags:
                           only:
                               - /^core_(\d+\.\d+\.\d+(-[a-z]+\.\d+)?)$/
+
+    # ── SONDE TEMPORAIRE ─────────────────────────────────────────────────────────
+    # Les deux jobs taguent le MEME commit et poussent, l'un avec la cle SSH de
+    # projet, l'autre avec le token du bot. probe-observe matche les deux noms :
+    # le tag qui fait apparaitre un pipeline a declenche, l'autre non. Le cas token
+    # est le controle ; si aucun des deux n'apparait, on ne conclut rien.
+    probe-push:
+        when:
+            equal: ["probe/tag-trigger", << pipeline.git.branch >>]
+        jobs:
+            - probe-approval:
+                  type: approval
+                  filters:
+                      tags:
+                          ignore:
+                              - /.*/
+            - probe-push-ssh:
+                  context: cicd-orchestrator
+                  requires:
+                      - probe-approval
+                  filters:
+                      tags:
+                          ignore:
+                              - /.*/
+            - probe-push-token:
+                  context: cicd-orchestrator
+                  requires:
+                      - probe-approval
+                  filters:
+                      tags:
+                          ignore:
+                              - /.*/
+
+    probe-observe:
+        when:
+            matches:
+                pattern: "/^probe_(ssh|token)_[0-9]+$/"
+                value: << pipeline.git.tag >>
+        jobs:
+            - probe-observed:
+                  context: cicd-orchestrator
+                  filters:
+                      branches:
+                          ignore:
+                              - /.*/
+                      tags:
+                          only:
+                              - /^probe_(ssh|token)_[0-9]+$/
