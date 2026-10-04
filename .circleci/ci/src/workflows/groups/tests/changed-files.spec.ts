@@ -13,17 +13,33 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { assemblesPinnedCore } from '../changed-files';
+import {
+  assemblesPinnedCore,
+  changedModules,
+  shouldBuildAll,
+  shouldBuildAllFront,
+  shouldBuildBackend,
+  shouldBuildConsole,
+  shouldBuildHelm,
+  shouldBuildPortal,
+  shouldBuildPortalNext,
+  shouldBuildWebuiLibs,
+  shouldTestDefinition,
+  shouldTestGamma,
+  shouldTestGateway,
+  shouldTestIntegrationTests,
+  shouldTestPlugin,
+  shouldTestReporter,
+  shouldTestRepository,
+  shouldTestRestApi,
+} from '../changed-files';
 
 describe('assemblesPinnedCore', () => {
-  // What production actually hands over: `keepFirstPathItem` has already reduced every path to its
-  // first segment, so these lists never contain a separator. The nested forms below are the fixture
-  // convention, kept because the predicate is anchored and has to stay so.
   it('assembles the pin when only the distribution changed', () => {
     expect(assemblesPinnedCore(['gravitee-apim-distribution'])).toBe(true);
   });
 
-  it('accepts a nested path too, which the reduction upstream never produces', () => {
+  it('accepts a nested path', () => {
     expect(assemblesPinnedCore(['gravitee-apim-distribution/pom.xml'])).toBe(true);
   });
 
@@ -39,5 +55,105 @@ describe('assemblesPinnedCore', () => {
 
   it('does not mistake a sibling path for the distribution', () => {
     expect(assemblesPinnedCore(['gravitee-apim-distribution-something/pom.xml'])).toBe(false);
+  });
+});
+
+// What production hands over: the full path of every changed file, as `git diff --name-only` prints it.
+describe('predicates on full paths', () => {
+  const gatewayServices = 'gravitee-apim-gateway/gravitee-apim-gateway-services/gravitee-apim-gateway-services-debug/src/main/java/A.java';
+  const gatewayCore = 'gravitee-apim-gateway/gravitee-apim-gateway-core/src/main/java/B.java';
+  const reporterEs = 'gravitee-apim-reporter/gravitee-apim-reporter-elasticsearch/src/test/java/IndexTemplateTest.java';
+  const reporterCommon = 'gravitee-apim-reporter/gravitee-apim-reporter-common/src/main/java/C.java';
+  const reporterFile = 'gravitee-apim-reporter/gravitee-apim-reporter-file/src/main/java/D.java';
+
+  describe('Test plugins', () => {
+    it('is not woken by the gateway services, which no plugin test reaches', () => {
+      expect(shouldTestPlugin([gatewayServices])).toBe(false);
+    });
+
+    it('is still woken by the rest of the gateway', () => {
+      expect(shouldTestPlugin([gatewayCore])).toBe(true);
+    });
+
+    it('is woken as soon as one file is outside the gateway services', () => {
+      expect(shouldTestPlugin([gatewayServices, gatewayCore])).toBe(true);
+    });
+
+    it('leaves the gateway tests themselves running on a services change', () => {
+      expect(shouldTestGateway([gatewayServices])).toBe(true);
+    });
+  });
+
+  describe('Test repository', () => {
+    it.each([reporterEs, reporterCommon])('is woken by %s, which it takes at test scope', (file) => {
+      expect(shouldTestRepository([file])).toBe(true);
+    });
+
+    it('is not woken by another reporter module', () => {
+      expect(shouldTestRepository([reporterFile])).toBe(false);
+    });
+
+    it('still wakes the reporter tests', () => {
+      expect(shouldTestReporter([reporterEs])).toBe(true);
+    });
+  });
+
+  describe('a nested file does not stand for the repository root', () => {
+    it.each([
+      ['a nested package.json', 'gravitee-apim-console-webui/package.json'],
+      ['a nested .gitignore', 'gravitee-apim-gateway/.gitignore'],
+      ['a nested pom.xml', 'gravitee-apim-gateway/pom.xml'],
+      ['a nested .prettierrc', 'gravitee-apim-console-webui/.prettierrc'],
+    ])('%s does not build everything', (_, file) => {
+      expect(shouldBuildAll([file])).toBe(false);
+      expect(shouldBuildAllFront([file])).toBe(false);
+    });
+
+    it.each(['pom.xml', '.gitignore', '.prettierrc', '.circleci/config.yml'])('the root %s still builds everything', (file) => {
+      expect(shouldBuildAll([file])).toBe(true);
+    });
+
+    it('a path that merely contains a module name does not wake it', () => {
+      expect(shouldBuildHelm(['gravitee-apim-rest-api/src/docs/helm-notes.md'])).toBe(false);
+    });
+  });
+
+  // Every predicate other than the two above answers per module, so what it returns for full paths
+  // must be what it returned when only the first segment reached it.
+  describe('matches the answer for the module directory alone', () => {
+    const predicates = {
+      shouldBuildAll,
+      shouldBuildAllFront,
+      shouldBuildBackend,
+      shouldBuildConsole,
+      shouldBuildHelm,
+      shouldBuildPortal,
+      shouldBuildPortalNext,
+      shouldBuildWebuiLibs,
+      shouldTestDefinition,
+      shouldTestGamma,
+      shouldTestGateway,
+      shouldTestIntegrationTests,
+      shouldTestReporter,
+      shouldTestRestApi,
+    };
+    const samples = [
+      ['pom.xml'],
+      ['.circleci/ci/src/a.ts'],
+      ['gravitee-apim-definition/gravitee-apim-definition-model/src/A.java'],
+      ['gravitee-apim-rest-api/gravitee-apim-rest-api-service/pom.xml'],
+      ['gravitee-apim-console-webui/package.json', 'gravitee-apim-webui-libs/gravitee-apim-webui-libs-x/src/a.ts'],
+      ['gravitee-apim-portal-webui-next/src/a.ts'],
+      ['gravitee-apim-distribution/pom.xml'],
+      ['gravitee-gamma/gravitee-gamma-console/src/a.ts'],
+      ['helm/values.yaml', 'README.md'],
+      [gatewayServices, reporterEs],
+    ];
+
+    it.each(Object.entries(predicates))('%s', (_, predicate) => {
+      samples.forEach((files) => {
+        expect(predicate(files)).toBe(predicate(changedModules(files)));
+      });
+    });
   });
 });
