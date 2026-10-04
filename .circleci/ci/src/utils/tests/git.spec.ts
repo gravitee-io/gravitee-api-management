@@ -41,7 +41,7 @@ describe('changedFiles', () => {
     // A pipe hands over 64 KB at a time, so a wide diff arrives in several chunks.
     const files = await runWithChunks(['gravitee-apim-console-webui/src/a.ts\ngravitee-apim-gate', 'way/src/b.java\nhelm/values.yaml\n']);
 
-    expect(files).toEqual(['gravitee-apim-console-webui', 'gravitee-apim-gateway', 'helm']);
+    expect(files).toEqual(['gravitee-apim-console-webui/src/a.ts', 'gravitee-apim-gateway/src/b.java', 'helm/values.yaml']);
   });
 
   it('should diff from the merge base', async () => {
@@ -68,12 +68,12 @@ describe('changedFiles', () => {
 });
 
 describe('toChangedPaths', () => {
-  it('should keep the first path item, once', () => {
-    expect(toChangedPaths('a/b/c.ts\na/d.ts\nb/e.ts\n')).toEqual(['a', 'b']);
+  it('should keep the full path of each file, once', () => {
+    expect(toChangedPaths('a/b/c.ts\na/d.ts\na/d.ts\nb/e.ts\n')).toEqual(['a/b/c.ts', 'a/d.ts', 'b/e.ts']);
   });
 
   it('should drop empty lines', () => {
-    expect(toChangedPaths('\n\na/b.ts\n\n')).toEqual(['a']);
+    expect(toChangedPaths('\n\na/b.ts\n\n')).toEqual(['a/b.ts']);
   });
 });
 
