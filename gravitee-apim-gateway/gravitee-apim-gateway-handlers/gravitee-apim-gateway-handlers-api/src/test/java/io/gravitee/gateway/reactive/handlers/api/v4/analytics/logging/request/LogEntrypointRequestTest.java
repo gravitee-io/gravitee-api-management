@@ -15,6 +15,7 @@
  */
 package io.gravitee.gateway.reactive.handlers.api.v4.analytics.logging.request;
 
+import static io.vertx.core.http.HttpHeaders.headers;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -36,7 +37,6 @@ import io.gravitee.gateway.reactive.core.context.HttpRequestInternal;
 import io.gravitee.gateway.reactive.core.v4.analytics.LoggingContext;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.subscribers.TestSubscriber;
-import io.vertx.core.http.impl.headers.HeadersMultiMap;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -86,21 +86,21 @@ class LogEntrypointRequestTest {
 
     @Test
     void should_log_headers() {
-        final HttpHeaders headers = new VertxHttpHeaders(HeadersMultiMap.httpHeaders());
+        final HttpHeaders requestHeaders = new VertxHttpHeaders(headers());
 
-        headers.set("X-Test1", "Value1");
-        headers.set("X-Test2", "Value2");
-        headers.set("X-Test3", List.of("Value3-a", "Value3-b"));
+        requestHeaders.set("X-Test1", "Value1");
+        requestHeaders.set("X-Test2", "Value2");
+        requestHeaders.set("X-Test3", List.of("Value3-a", "Value3-b"));
 
-        when(request.headers()).thenReturn(headers);
+        when(request.headers()).thenReturn(requestHeaders);
         when(loggingContext.entrypointRequestHeaders()).thenReturn(true);
         when(loggingContext.entrypointRequestPayload()).thenReturn(false);
 
         final var logRequest = new LogEntrypointRequest(loggingContext, request);
         logRequest.capture(ctx);
 
-        assertNotSame(headers, logRequest.getHeaders());
-        assertThat(logRequest.getHeaders().deeplyEquals(headers)).isTrue();
+        assertNotSame(requestHeaders, logRequest.getHeaders());
+        assertThat(logRequest.getHeaders().deeplyEquals(requestHeaders)).isTrue();
         assertNull(logRequest.getBody());
     }
 

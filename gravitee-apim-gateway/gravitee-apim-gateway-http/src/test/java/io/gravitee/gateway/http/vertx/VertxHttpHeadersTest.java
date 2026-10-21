@@ -16,11 +16,11 @@
 package io.gravitee.gateway.http.vertx;
 
 import static io.gravitee.gateway.api.http.HttpHeaderNames.ACCEPT_LANGUAGE;
+import static io.vertx.core.http.HttpHeaders.headers;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.gravitee.gateway.api.http.DefaultHttpHeaders;
 import io.gravitee.gateway.api.http.HttpHeaders;
-import io.vertx.core.http.impl.headers.HeadersMultiMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -43,7 +43,7 @@ public class VertxHttpHeadersTest {
 
     @BeforeEach
     public void setUp() {
-        cut = new VertxHttpHeaders(HeadersMultiMap.httpHeaders());
+        cut = new VertxHttpHeaders(headers());
         cut.add(FIRST_HEADER, FIRST_HEADER_VALUE_1);
         cut.add(FIRST_HEADER, FIRST_HEADER_VALUE_2);
         cut.add(SECOND_HEADER, SECOND_HEADER_VALUE);

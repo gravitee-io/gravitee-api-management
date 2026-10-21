@@ -26,7 +26,7 @@ import io.gravitee.gateway.reactive.core.context.MutableRequest;
 import io.gravitee.gateway.reactive.debug.reactor.context.DebugExecutionContext;
 import io.gravitee.reporter.api.v4.metric.Metrics;
 import io.vertx.core.MultiMap;
-import io.vertx.core.http.impl.headers.HeadersMultiMap;
+import io.vertx.core.http.HttpHeaders;
 import java.time.Instant;
 import java.util.Date;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,7 +51,7 @@ public class DebugSyncApiReactorTest {
         public void path_with_subpath_and_trailing_slash() {
             MutableRequest request = new AbstractRequest() {
                 {
-                    MultiMap multiMap = HeadersMultiMap.httpHeaders();
+                    MultiMap multiMap = HttpHeaders.headers();
                     this.headers = new VertxHttpHeaders(multiMap);
                     this.path = "/uuid-12345-test/v1/";
                     this.contextPath = "/uuid-12345-test/";
@@ -72,7 +72,7 @@ public class DebugSyncApiReactorTest {
         public void path_with_subpath_and_without_trailing_slash() {
             MutableRequest request = new AbstractRequest() {
                 {
-                    MultiMap multiMap = HeadersMultiMap.httpHeaders();
+                    MultiMap multiMap = HttpHeaders.headers();
                     this.headers = new VertxHttpHeaders(multiMap);
                     this.path = "/uuid-12345-test/v1";
                     this.contextPath = "/uuid-12345-test/";
@@ -93,7 +93,7 @@ public class DebugSyncApiReactorTest {
         public void path_with_multi_segment_subpath_without_trailing_slash() {
             MutableRequest request = new AbstractRequest() {
                 {
-                    MultiMap multiMap = HeadersMultiMap.httpHeaders();
+                    MultiMap multiMap = HttpHeaders.headers();
                     this.headers = new VertxHttpHeaders(multiMap);
                     this.path = "/uuid-12345-v3/debug-slash-repro/anything/8077";
                     this.contextPath = "/uuid-12345-v3/debug-slash-repro/";
