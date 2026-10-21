@@ -18,7 +18,13 @@ import { config } from '../../config';
 import { OpenJdkNodeExecutor } from '../../executors';
 import { Command } from '@circleci/circleci-config-sdk/dist/src/lib/Components/Commands/exports/Command';
 import { CircleCIEnvironment } from '../../pipelines';
-import { AzureArtifactsTokenCommand, PrepareGpgCmd, RestoreMavenJobCacheCommand, SaveMavenJobCacheCommand } from '../../commands';
+import {
+  AzureArtifactsTokenCommand,
+  InstallYarnCommand,
+  PrepareGpgCmd,
+  RestoreMavenJobCacheCommand,
+  SaveMavenJobCacheCommand,
+} from '../../commands';
 
 export class PublishReleaseJob {
   private static jobName: string = 'job-publish-release';
@@ -34,6 +40,11 @@ export class PublishReleaseJob {
     dynamicConfig.addReusableCommand(saveMavenCacheCmd);
     dynamicConfig.addReusableCommand(azureArtifactsTokenCmd);
 
+    // The deploy builds the Gamma UI, whose `yarn install` would otherwise run with the image's
+    // yarn 1: it ignores the berry lockfile and lets swagger-ui's React 18 into the shared React.
+    const installYarnCmd = InstallYarnCommand.get();
+    dynamicConfig.addReusableCommand(installYarnCmd);
+
     const steps: Command[] = [
       new commands.Checkout(),
       new commands.Run({
@@ -41,6 +52,7 @@ export class PublishReleaseJob {
         command: `git checkout ${environment.graviteeioVersion}`,
       }),
       new reusable.ReusedCommand(restoreMavenJobCacheCmd, { jobName: PublishReleaseJob.jobName }),
+      new reusable.ReusedCommand(installYarnCmd),
       new commands.workspace.Attach({ at: '.' }),
       new reusable.ReusedCommand(prepareGpgCmd),
       new reusable.ReusedCommand(azureArtifactsTokenCmd),

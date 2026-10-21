@@ -1131,6 +1131,7 @@ jobs:
           at: .
       - cmd-restore-maven-job-cache:
           jobName: job-publish-snapshot
+      - cmd-install-yarn
       - cmd-azure-artifacts-token
       - run:
           name: Maven deploy to the Azure feed (snapshots)

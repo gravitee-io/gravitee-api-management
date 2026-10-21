@@ -16,7 +16,13 @@
 import { commands, Config, Job, reusable } from '@circleci/circleci-config-sdk';
 import { Command } from '@circleci/circleci-config-sdk/dist/src/lib/Components/Commands/exports/Command';
 import { config } from '../../config';
-import { AzureArtifactsTokenCommand, NotifyOnFailureCommand, RestoreMavenJobCacheCommand, SaveMavenJobCacheCommand } from '../../commands';
+import {
+  AzureArtifactsTokenCommand,
+  InstallYarnCommand,
+  NotifyOnFailureCommand,
+  RestoreMavenJobCacheCommand,
+  SaveMavenJobCacheCommand,
+} from '../../commands';
 import { OpenJdkNodeExecutor } from '../../executors';
 import { CircleCIEnvironment } from '../../pipelines';
 import { mavenParallelism } from '../../utils';
@@ -34,10 +40,16 @@ export class PublishJob {
     dynamicConfig.addReusableCommand(notifyOnFailureCmd);
     dynamicConfig.addReusableCommand(azureArtifactsTokenCmd);
 
+    // The deploy builds the Gamma UI, whose `yarn install` would otherwise run with the image's
+    // yarn 1: it ignores the berry lockfile and lets swagger-ui's React 18 into the shared React.
+    const installYarnCmd = InstallYarnCommand.get();
+    dynamicConfig.addReusableCommand(installYarnCmd);
+
     const steps: Command[] = [
       new commands.Checkout(),
       new commands.workspace.Attach({ at: '.' }),
       new reusable.ReusedCommand(restoreMavenJobCacheCmd, { jobName }),
+      new reusable.ReusedCommand(installYarnCmd),
       new reusable.ReusedCommand(azureArtifactsTokenCmd),
       // altDeploymentRepository overrides what the profile sets, leaving profiles and signing
       // alone. Fatal on failure: a swallowed one would leave the feed short of a snapshot while
