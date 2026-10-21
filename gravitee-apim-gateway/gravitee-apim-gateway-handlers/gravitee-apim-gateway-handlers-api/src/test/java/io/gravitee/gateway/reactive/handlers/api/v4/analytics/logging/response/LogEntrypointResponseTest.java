@@ -15,6 +15,7 @@
  */
 package io.gravitee.gateway.reactive.handlers.api.v4.analytics.logging.response;
 
+import static io.vertx.core.http.HttpHeaders.headers;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -42,7 +43,6 @@ import io.gravitee.gateway.reactive.core.v4.analytics.LoggingContext;
 import io.gravitee.reporter.api.v4.metric.Metrics;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.subscribers.TestSubscriber;
-import io.vertx.core.http.impl.headers.HeadersMultiMap;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -122,21 +122,21 @@ class LogEntrypointResponseTest {
 
     @Test
     void should_log_headers() {
-        final HttpHeaders headers = new VertxHttpHeaders(HeadersMultiMap.httpHeaders());
+        final HttpHeaders responseHeaders = new VertxHttpHeaders(headers());
 
-        headers.set("X-Test1", "Value1");
-        headers.set("X-Test2", "Value2");
-        headers.set("X-Test3", List.of("Value3-a", "Value3-b"));
+        responseHeaders.set("X-Test1", "Value1");
+        responseHeaders.set("X-Test2", "Value2");
+        responseHeaders.set("X-Test3", List.of("Value3-a", "Value3-b"));
 
-        when(response.headers()).thenReturn(headers);
+        when(response.headers()).thenReturn(responseHeaders);
         when(loggingContext.entrypointResponseHeaders()).thenReturn(true);
         when(loggingContext.entrypointResponsePayload()).thenReturn(false);
 
         final var logResponse = new LogEntrypointResponse(loggingContext, response);
         logResponse.capture(ctx);
 
-        assertNotSame(headers, logResponse.getHeaders());
-        assertThat(logResponse.getHeaders().deeplyEquals(headers)).isTrue();
+        assertNotSame(responseHeaders, logResponse.getHeaders());
+        assertThat(logResponse.getHeaders().deeplyEquals(responseHeaders)).isTrue();
         assertNull(logResponse.getBody());
     }
 
