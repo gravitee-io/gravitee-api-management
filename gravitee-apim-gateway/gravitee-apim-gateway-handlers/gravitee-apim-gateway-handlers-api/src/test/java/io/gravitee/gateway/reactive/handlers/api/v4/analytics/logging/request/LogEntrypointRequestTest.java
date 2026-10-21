@@ -36,7 +36,6 @@ import io.gravitee.gateway.reactive.core.context.HttpRequestInternal;
 import io.gravitee.gateway.reactive.core.v4.analytics.LoggingContext;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.subscribers.TestSubscriber;
-import io.vertx.core.http.impl.headers.HeadersMultiMap;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -86,7 +85,7 @@ class LogEntrypointRequestTest {
 
     @Test
     void should_log_headers() {
-        final HttpHeaders headers = new VertxHttpHeaders(HeadersMultiMap.httpHeaders());
+        final HttpHeaders headers = new VertxHttpHeaders(io.vertx.core.http.HttpHeaders.headers());
 
         headers.set("X-Test1", "Value1");
         headers.set("X-Test2", "Value2");

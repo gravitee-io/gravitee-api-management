@@ -65,7 +65,6 @@ import io.vertx.core.http.HttpHeaders;
 import io.vertx.core.http.HttpMethod;
 import io.vertx.core.http.HttpVersion;
 import io.vertx.core.http.RequestOptions;
-import io.vertx.core.http.impl.headers.HeadersMultiMap;
 import io.vertx.core.internal.buffer.BufferInternal;
 import io.vertx.core.net.impl.ConnectionBase;
 import io.vertx.rxjava3.core.http.HttpClientRequest;
@@ -853,7 +852,7 @@ public class HttpConnector implements ProxyConnector {
             // Avoid copying headers by reusing the original ones.
             requestOptions.setHeaders(((VertxHttpHeaders) requestHeaders).getDelegate());
         } else {
-            final MultiMap headers = HeadersMultiMap.httpHeaders();
+            final MultiMap headers = HttpHeaders.headers();
             requestHeaders.names().forEach(name -> headers.add(name, requestHeaders.getAll(name)));
             requestOptions.setHeaders(headers);
         }

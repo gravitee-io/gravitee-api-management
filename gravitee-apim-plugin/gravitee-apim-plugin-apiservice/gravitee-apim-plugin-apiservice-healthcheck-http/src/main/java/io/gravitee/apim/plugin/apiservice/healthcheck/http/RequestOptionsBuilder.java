@@ -21,7 +21,6 @@ import io.gravitee.node.vertx.client.http.VertxHttpClientFactory;
 import io.vertx.core.MultiMap;
 import io.vertx.core.http.HttpMethod;
 import io.vertx.core.http.RequestOptions;
-import io.vertx.core.http.impl.headers.HeadersMultiMap;
 import java.net.URL;
 
 class RequestOptionsBuilder {
@@ -53,7 +52,7 @@ class RequestOptionsBuilder {
         if (configHeaders == null || configHeaders.isEmpty()) {
             return;
         }
-        final MultiMap headers = HeadersMultiMap.httpHeaders();
+        final MultiMap headers = io.vertx.core.http.HttpHeaders.headers();
         configHeaders.forEach(header -> headers.add(header.getKey(), header.getValue()));
         options.setHeaders(headers);
     }

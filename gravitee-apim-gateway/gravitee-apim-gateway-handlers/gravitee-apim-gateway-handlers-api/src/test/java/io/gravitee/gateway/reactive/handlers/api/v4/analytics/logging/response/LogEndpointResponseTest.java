@@ -39,7 +39,6 @@ import io.gravitee.gateway.reactive.core.context.HttpResponseInternal;
 import io.gravitee.gateway.reactive.core.v4.analytics.LoggingContext;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.FlowableTransformer;
-import io.vertx.core.http.impl.headers.HeadersMultiMap;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -102,7 +101,7 @@ class LogEndpointResponseTest {
 
     @Test
     void should_log_headers() {
-        final HttpHeaders backendHeaders = new VertxHttpHeaders(HeadersMultiMap.httpHeaders());
+        final HttpHeaders backendHeaders = new VertxHttpHeaders(io.vertx.core.http.HttpHeaders.headers());
         backendHeaders.set("X-Test1", "Value1");
         backendHeaders.set("X-Test2", "Value2");
         backendHeaders.set("X-Test3", List.of("Value3-a", "Value3-b"));
@@ -122,7 +121,7 @@ class LogEndpointResponseTest {
 
     @Test
     void should_log_no_headers_when_using_log_headers_captor_and_no_headers_has_been_return_by_the_backend() {
-        final VertxHttpHeaders existingHeaders = new VertxHttpHeaders(HeadersMultiMap.httpHeaders());
+        final VertxHttpHeaders existingHeaders = new VertxHttpHeaders(io.vertx.core.http.HttpHeaders.headers());
         existingHeaders.set("X-Test1", "Value1");
         existingHeaders.set("X-Test2", "Value2");
         existingHeaders.set("X-Test3", List.of("Value3-a", "Value3-b"));
@@ -143,7 +142,7 @@ class LogEndpointResponseTest {
     @Test
     void should_log_only_headers_returned_by_the_backend_and_ignore_headers_set_by_the_gateway() {
         final HttpHeaders backendHeaders = HttpHeaders.create().set("X-From-Backend1", "Backend1").set("X-From-Backend2", "Backend2");
-        final VertxHttpHeaders existingHeaders = new VertxHttpHeaders(HeadersMultiMap.httpHeaders());
+        final VertxHttpHeaders existingHeaders = new VertxHttpHeaders(io.vertx.core.http.HttpHeaders.headers());
         existingHeaders.set("X-Test1", "Value1");
         existingHeaders.set("X-Test2", "Value2");
         existingHeaders.set("X-Test3", List.of("Value3-a", "Value3-b"));
