@@ -56,6 +56,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationDetailsSource;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.SecurityConfigurer;
 import org.springframework.security.config.annotation.authentication.builders.AuthenticationManagerBuilder;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -227,94 +228,96 @@ public class BasicSecurityConfigurerAdapter implements SecureHeadersConfigurer {
     }
 
     private HttpSecurity authentication(HttpSecurity security) throws Exception {
-        return security.httpBasic().authenticationDetailsSource(authenticationDetailsSource()).realmName("Gravitee.io Portal API").and();
+        return security.httpBasic(basic ->
+            basic.authenticationDetailsSource(authenticationDetailsSource()).realmName("Gravitee.io Portal API")
+        );
     }
 
     private HttpSecurity session(HttpSecurity security) throws Exception {
-        return security.sessionManagement().sessionCreationPolicy(SessionCreationPolicy.STATELESS).and();
+        return security.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS));
     }
 
     private HttpSecurity authorizations(HttpSecurity security) throws Exception {
-        String uriPrefix = "/environments/**";
-        return security
-            .authorizeHttpRequests()
-            .requestMatchers(HttpMethod.OPTIONS, "**")
-            .permitAll()
-            // Portal UI bootstrap resources.
-            .requestMatchers(HttpMethod.GET, "/ui/bootstrap")
-            .permitAll()
-            // OpenApi
-            .requestMatchers(HttpMethod.GET, "/openapi")
-            .permitAll()
-            //  Auth request
-            .requestMatchers(HttpMethod.POST, uriPrefix + "/auth/oauth2/**")
-            .permitAll()
-            //  Console auth request
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/auth/console")
-            .permitAll()
-            // API requests
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/apis/*/subscribers")
-            .authenticated()
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/apis/**")
-            .permitAll()
-            .requestMatchers(HttpMethod.POST, uriPrefix + "/apis/_search")
-            .permitAll()
-            .requestMatchers(HttpMethod.POST, uriPrefix + "/portal/*/apis/_search")
-            .permitAll()
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/portal/*/apis/*/subscribers")
-            .authenticated()
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/portal/*/apis/**")
-            .permitAll()
-            // Pages
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/pages/**")
-            .permitAll()
-            // Portal
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/configuration/**")
-            .permitAll()
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/info/**")
-            .permitAll()
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/media/**")
-            .permitAll()
-            // Theme
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/theme/**")
-            .permitAll()
-            // Users
-            .requestMatchers(HttpMethod.POST, uriPrefix + "/users/registration/**")
-            .permitAll()
-            .requestMatchers(HttpMethod.POST, uriPrefix + "/users/_reset_password/**")
-            .permitAll()
-            .requestMatchers(HttpMethod.POST, uriPrefix + "/users/_change_password/**")
-            .permitAll()
-            // Categories
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/categories/**")
-            .permitAll()
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/portal-categories")
-            .permitAll()
-            // GMD pages
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/portal-pages")
-            .permitAll()
-            // Portal Menu Links
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/portal-menu-links")
-            .permitAll()
-            // Portal Navigation Items
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/portal-navigation-items/**")
-            .permitAll()
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/portal/*/portal-navigation-items/**")
-            .permitAll()
-            /* Others requests
-             * i.e. :
-             *   - /auth/login
-             *   - /auth/logout
-             *   - POST /apis/ratings
-             *   - /applications/**
-             *   - /subscriptions/**
-             *   - /tickets
-             *   - /users
-             *   - /user/**
-             */
-            .anyRequest()
-            .authenticated()
-            .and();
+        String uriPrefix = "/environments/*";
+        return security.authorizeHttpRequests(authorize ->
+            authorize
+                .requestMatchers(HttpMethod.OPTIONS, "/**")
+                .permitAll()
+                // Portal UI bootstrap resources.
+                .requestMatchers(HttpMethod.GET, "/ui/bootstrap")
+                .permitAll()
+                // OpenApi
+                .requestMatchers(HttpMethod.GET, "/openapi")
+                .permitAll()
+                //  Auth request
+                .requestMatchers(HttpMethod.POST, uriPrefix + "/auth/oauth2/**")
+                .permitAll()
+                //  Console auth request
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/auth/console")
+                .permitAll()
+                // API requests
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/apis/*/subscribers")
+                .authenticated()
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/apis/**")
+                .permitAll()
+                .requestMatchers(HttpMethod.POST, uriPrefix + "/apis/_search")
+                .permitAll()
+                .requestMatchers(HttpMethod.POST, uriPrefix + "/portal/*/apis/_search")
+                .permitAll()
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/portal/*/apis/*/subscribers")
+                .authenticated()
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/portal/*/apis/**")
+                .permitAll()
+                // Pages
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/pages/**")
+                .permitAll()
+                // Portal
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/configuration/**")
+                .permitAll()
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/info/**")
+                .permitAll()
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/media/**")
+                .permitAll()
+                // Theme
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/theme/**")
+                .permitAll()
+                // Users
+                .requestMatchers(HttpMethod.POST, uriPrefix + "/users/registration/**")
+                .permitAll()
+                .requestMatchers(HttpMethod.POST, uriPrefix + "/users/_reset_password/**")
+                .permitAll()
+                .requestMatchers(HttpMethod.POST, uriPrefix + "/users/_change_password/**")
+                .permitAll()
+                // Categories
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/categories/**")
+                .permitAll()
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/portal-categories")
+                .permitAll()
+                // GMD pages
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/portal-pages")
+                .permitAll()
+                // Portal Menu Links
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/portal-menu-links")
+                .permitAll()
+                // Portal Navigation Items
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/portal-navigation-items/**")
+                .permitAll()
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/portal/*/portal-navigation-items/**")
+                .permitAll()
+                /* Others requests
+                 * i.e. :
+                 *   - /auth/login
+                 *   - /auth/logout
+                 *   - POST /apis/ratings
+                 *   - /applications/**
+                 *   - /subscriptions/**
+                 *   - /tickets
+                 *   - /users
+                 *   - /user/**
+                 */
+                .anyRequest()
+                .authenticated()
+        );
     }
 
     private AuthenticationDetailsSource<HttpServletRequest, GraviteeAuthenticationDetails> authenticationDetailsSource() {
@@ -322,6 +325,6 @@ public class BasicSecurityConfigurerAdapter implements SecureHeadersConfigurer {
     }
 
     private HttpSecurity cors(HttpSecurity security) throws Exception {
-        return security.cors().and();
+        return security.cors(Customizer.withDefaults());
     }
 }
