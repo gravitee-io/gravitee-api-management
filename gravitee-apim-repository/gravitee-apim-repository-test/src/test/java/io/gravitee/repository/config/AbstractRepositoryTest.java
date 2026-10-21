@@ -121,7 +121,8 @@ public abstract class AbstractRepositoryTest {
     @Configuration
     @ComponentScan(
         value = "io.gravitee.repository",
-        includeFilters = @ComponentScan.Filter(pattern = ".*TestRepository.*", type = FilterType.REGEX),
+        // Top-level classes only: Spring 7 no longer skips synthetic ones such as enum switch maps
+        includeFilters = @ComponentScan.Filter(pattern = "[^$]*TestRepository[^$]*", type = FilterType.REGEX),
         useDefaultFilters = false
     )
     static class ContextConfiguration {}
