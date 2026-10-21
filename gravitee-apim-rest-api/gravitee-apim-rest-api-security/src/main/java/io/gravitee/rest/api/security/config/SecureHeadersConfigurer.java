@@ -20,6 +20,7 @@ import io.gravitee.rest.api.security.csrf.CsrfRequestMatcher;
 import io.gravitee.rest.api.security.filter.CsrfIncludeFilter;
 import java.util.Arrays;
 import org.springframework.core.env.ConfigurableEnvironment;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
@@ -45,26 +46,26 @@ public interface SecureHeadersConfigurer {
         if (enabled) {
             String action = environment.getProperty("http.secureHeaders.xframe.action", "SAMEORIGIN");
             if ("SAMEORIGIN".equalsIgnoreCase(action)) {
-                security.headers().frameOptions().sameOrigin();
+                security.headers(headers -> headers.frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin));
             } else {
-                security.headers().frameOptions().deny();
+                security.headers(headers -> headers.frameOptions(HeadersConfigurer.FrameOptionsConfig::deny));
             }
         } else {
-            security.headers().frameOptions().disable();
+            security.headers(headers -> headers.frameOptions(HeadersConfigurer.FrameOptionsConfig::disable));
         }
     }
 
     static void csp(HttpSecurity security, ConfigurableEnvironment environment) throws Exception {
         String cspPolicy = environment.getProperty("http.secureHeaders.csp.policy");
         if (cspPolicy != null && !cspPolicy.isEmpty()) {
-            security.headers().contentSecurityPolicy(policy -> policy.policyDirectives(cspPolicy));
+            security.headers(headers -> headers.contentSecurityPolicy(policy -> policy.policyDirectives(cspPolicy)));
         }
     }
 
     static void xContentTypeOptions(HttpSecurity security, ConfigurableEnvironment environment) throws Exception {
         boolean enabled = environment.getProperty("http.secureHeaders.xContentTypeOptions.enabled", Boolean.class, true);
         if (enabled) {
-            security.headers().contentTypeOptions();
+            security.headers(headers -> headers.contentTypeOptions(Customizer.withDefaults()));
         }
     }
 
@@ -77,31 +78,33 @@ public interface SecureHeadersConfigurer {
             .filter(p -> p.getPolicy().equalsIgnoreCase(policyString))
             .findFirst()
             .orElseThrow(() -> new IllegalArgumentException("Invalid referrer policy provided: '" + policyString + "'"));
-        security.headers().referrerPolicy(policy);
+        security.headers(headers -> headers.referrerPolicy(referrer -> referrer.policy(policy)));
     }
 
     static void permissionsPolicy(HttpSecurity security, ConfigurableEnvironment environment) throws Exception {
         String permissionsPolicy = environment.getProperty("http.secureHeaders.permissionsPolicy.policy");
         if (permissionsPolicy != null && !permissionsPolicy.isEmpty()) {
-            security.headers().permissionsPolicy(policy -> policy.policy(permissionsPolicy));
+            security.headers(headers -> headers.permissionsPolicyHeader(policy -> policy.policy(permissionsPolicy)));
         }
     }
 
     static void hsts(HttpSecurity security, ConfigurableEnvironment environment) throws Exception {
-        HeadersConfigurer<HttpSecurity>.HstsConfig hstsConfig = security.headers().httpStrictTransportSecurity();
-
         Boolean hstsEnabled = environment.getProperty(
             "http.secureHeaders.hsts.enabled",
             Boolean.class,
             environment.getProperty("http.hsts.enabled", Boolean.class, true)
         );
-        if (hstsEnabled) {
-            hstsConfig
-                .includeSubDomains(environment.getProperty("http.secureHeaders.hsts.include-sub-domains", Boolean.class, true))
-                .maxAgeInSeconds(environment.getProperty("http.secureHeaders.hsts.max-age", Long.class, 31536000L));
-        } else {
-            hstsConfig.disable();
-        }
+        security.headers(headers ->
+            headers.httpStrictTransportSecurity(hsts -> {
+                if (hstsEnabled) {
+                    hsts
+                        .includeSubDomains(environment.getProperty("http.secureHeaders.hsts.include-sub-domains", Boolean.class, true))
+                        .maxAgeInSeconds(environment.getProperty("http.secureHeaders.hsts.max-age", Long.class, 31536000L));
+                } else {
+                    hsts.disable();
+                }
+            })
+        );
     }
 
     static void csrf(HttpSecurity security, ConfigurableEnvironment environment, CookieCsrfSignedTokenRepository csrfTokenRepository)

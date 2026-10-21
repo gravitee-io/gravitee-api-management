@@ -245,32 +245,30 @@ public class BasicSecurityConfigurerAdapter {
     }
 
     private HttpSecurity authentication(HttpSecurity security) throws Exception {
-        return security
-            .httpBasic()
-            .authenticationDetailsSource(authenticationDetailsSource())
-            .realmName("Gravitee.io Management API")
-            .and();
+        return security.httpBasic(basic ->
+            basic.authenticationDetailsSource(authenticationDetailsSource()).realmName("Gravitee.io Management API")
+        );
     }
 
     private HttpSecurity session(HttpSecurity security) throws Exception {
-        return security.sessionManagement().sessionCreationPolicy(SessionCreationPolicy.STATELESS).and();
+        return security.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS));
     }
 
     private HttpSecurity authorizations(HttpSecurity security) throws Exception {
-        String uriOrgPrefix = "/organizations/**";
-        String uriPrefix = uriOrgPrefix + "/environments/**";
+        String uriOrgPrefix = "/organizations/*";
+        String uriPrefix = uriOrgPrefix + "/environments/*";
 
-        return security
-            .authorizeHttpRequests()
-            .requestMatchers(HttpMethod.GET, "/")
-            .permitAll()
-            .requestMatchers(HttpMethod.GET, "/open-api.yaml")
-            .permitAll()
-            .requestMatchers(HttpMethod.OPTIONS, "**")
-            .permitAll()
-            .anyRequest()
-            .authenticated()
-            .and();
+        return security.authorizeHttpRequests(authorize ->
+            authorize
+                .requestMatchers(HttpMethod.GET, "/")
+                .permitAll()
+                .requestMatchers(HttpMethod.GET, "/open-api.yaml")
+                .permitAll()
+                .requestMatchers(HttpMethod.OPTIONS, "/**")
+                .permitAll()
+                .anyRequest()
+                .authenticated()
+        );
     }
 
     private AuthenticationDetailsSource<HttpServletRequest, GraviteeAuthenticationDetails> authenticationDetailsSource() {
