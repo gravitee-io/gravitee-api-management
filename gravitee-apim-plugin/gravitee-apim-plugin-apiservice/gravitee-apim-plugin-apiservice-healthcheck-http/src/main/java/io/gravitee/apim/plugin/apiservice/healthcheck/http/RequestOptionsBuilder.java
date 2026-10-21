@@ -15,13 +15,14 @@
  */
 package io.gravitee.apim.plugin.apiservice.healthcheck.http;
 
+import static io.vertx.core.http.HttpHeaders.headers;
+
 import io.gravitee.gateway.api.http.HttpHeaders;
 import io.gravitee.gateway.reactive.api.context.ExecutionContext;
 import io.gravitee.node.vertx.client.http.VertxHttpClientFactory;
 import io.vertx.core.MultiMap;
 import io.vertx.core.http.HttpMethod;
 import io.vertx.core.http.RequestOptions;
-import io.vertx.core.http.impl.headers.HeadersMultiMap;
 import java.net.URL;
 
 class RequestOptionsBuilder {
@@ -53,9 +54,9 @@ class RequestOptionsBuilder {
         if (configHeaders == null || configHeaders.isEmpty()) {
             return;
         }
-        final MultiMap headers = HeadersMultiMap.httpHeaders();
-        configHeaders.forEach(header -> headers.add(header.getKey(), header.getValue()));
-        options.setHeaders(headers);
+        final MultiMap requestHeaders = headers();
+        configHeaders.forEach(header -> requestHeaders.add(header.getKey(), header.getValue()));
+        options.setHeaders(requestHeaders);
     }
 
     private static String relativeUrl(URL url) {
