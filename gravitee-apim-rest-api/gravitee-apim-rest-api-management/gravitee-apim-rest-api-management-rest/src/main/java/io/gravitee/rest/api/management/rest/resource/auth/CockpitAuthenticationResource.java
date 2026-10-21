@@ -78,8 +78,8 @@ import org.springframework.http.server.ServletServerHttpRequest;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.util.ForwardedHeaderUtils;
 import org.springframework.web.util.UriComponents;
-import org.springframework.web.util.UriComponentsBuilder;
 
 @CustomLog
 @Singleton
@@ -211,7 +211,7 @@ public class CockpitAuthenticationResource extends AbstractAuthenticationResourc
                 String url = installationAccessQueryService.getPortalAPIUrl(environmentId);
                 if (url == null) {
                     ServerHttpRequest request = new ServletServerHttpRequest(httpServletRequest);
-                    UriComponents uriComponents = UriComponentsBuilder.fromHttpRequest(request)
+                    UriComponents uriComponents = ForwardedHeaderUtils.adaptFromForwardedHeaders(request.getURI(), request.getHeaders())
                         .replacePath(getProperty(PROPERTY_HTTP_API_PORTAL_ENTRYPOINT, PROPERTY_HTTP_API_PORTAL_PROXY_PATH, "/portal"))
                         .replaceQuery(null)
                         .build();
