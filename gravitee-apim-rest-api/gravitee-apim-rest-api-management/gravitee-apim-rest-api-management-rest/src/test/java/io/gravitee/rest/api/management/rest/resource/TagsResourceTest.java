@@ -29,8 +29,8 @@ import io.gravitee.node.api.license.LicenseManager;
 import io.gravitee.rest.api.model.NewTagEntity;
 import io.gravitee.rest.api.model.TagEntity;
 import io.gravitee.rest.api.model.UpdateTagEntity;
+import jakarta.inject.Inject;
 import jakarta.ws.rs.core.Response;
-import javax.inject.Inject;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
