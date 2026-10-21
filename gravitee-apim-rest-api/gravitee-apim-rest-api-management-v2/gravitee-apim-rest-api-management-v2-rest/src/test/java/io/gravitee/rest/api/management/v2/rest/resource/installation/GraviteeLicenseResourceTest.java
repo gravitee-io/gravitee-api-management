@@ -24,10 +24,10 @@ import io.gravitee.node.api.license.License;
 import io.gravitee.node.api.license.LicenseManager;
 import io.gravitee.rest.api.management.v2.rest.model.GraviteeLicense;
 import io.gravitee.rest.api.management.v2.rest.resource.AbstractResourceTest;
+import jakarta.inject.Inject;
 import java.time.Instant;
 import java.util.Date;
 import java.util.Set;
-import javax.inject.Inject;
 import org.junit.jupiter.api.Test;
 
 /**
