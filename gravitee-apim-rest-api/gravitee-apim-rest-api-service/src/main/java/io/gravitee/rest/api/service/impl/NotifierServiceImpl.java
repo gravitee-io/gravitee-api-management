@@ -197,6 +197,7 @@ public class NotifierServiceImpl extends AbstractService implements NotifierServ
             .referenceType(NotificationReferenceType.APPLICATION)
             .referenceId(applicationId)
             .params(params)
+            .recipients(recipients)
             .build();
         triggerPortalNotifications(executionContext, data);
         triggerGenericNotifications(executionContext, data);
@@ -275,12 +276,35 @@ public class NotifierServiceImpl extends AbstractService implements NotifierServ
             var notificationConfigs = genericNotificationConfigs
                 .stream()
                 .collect(Collectors.groupingBy(GenericNotificationConfig::getNotifier));
+<<<<<<< HEAD
             if (!notificationConfigs.isEmpty()) {
                 list().forEach(notifier -> {
                     switch (notifier.type()) {
                         case EMAIL -> {
                             var recipients = notificationConfigs
                                 .getOrDefault(notifier.getId(), Collections.emptyList())
+=======
+            if (notificationConfigs.isEmpty() && CollectionUtils.isEmpty(data.recipients)) {
+                log.debug(
+                    "No GenericNotificationConfig for hook {} (referenceType={}, referenceId={}); email/webhook notifiers are skipped",
+                    data.hook.name(),
+                    data.referenceType,
+                    data.referenceId
+                );
+                return;
+            }
+            list().forEach(notifier -> {
+                switch (notifier.type()) {
+                    case EMAIL -> {
+                        var recipients = notificationConfigs
+                            .getOrDefault(notifier.getId(), Collections.emptyList())
+                            .stream()
+                            .map(GenericNotificationConfig::getConfig)
+                            .collect(Collectors.toList());
+
+                        if (!CollectionUtils.isEmpty(data.recipients)) {
+                            var emailAdditionalRecipients = data.recipients
+>>>>>>> b709f48 (fix(notifier): email subscriber on subscription decision (APIM-16030))
                                 .stream()
                                 .map(GenericNotificationConfig::getConfig)
                                 .collect(Collectors.toList());
