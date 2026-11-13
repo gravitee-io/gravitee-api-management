@@ -40,7 +40,6 @@ import io.gravitee.rest.api.service.notification.ApiHook;
 <<<<<<< HEAD
 =======
 import io.gravitee.rest.api.service.notification.ApiProductHook;
-import io.gravitee.rest.api.service.notification.ApplicationHook;
 import io.gravitee.rest.api.service.notification.PortalHook;
 >>>>>>> b709f48 (fix(notifier): email subscriber on subscription decision (APIM-16030))
 import io.gravitee.rest.api.service.notifiers.EmailNotifierService;
@@ -536,6 +535,7 @@ class NotifierServiceImplTest {
             );
         }
     }
+<<<<<<< HEAD
 
     @Nested
     class TriggerApplicationHookWithAdditionalRecipients {
@@ -616,4 +616,6 @@ class NotifierServiceImplTest {
         }
     }
 >>>>>>> b709f48 (fix(notifier): email subscriber on subscription decision (APIM-16030))
+=======
+>>>>>>> fc1d8e5 (fix(notifier): address review round 2 of email subscriber on subscription decisio (APIM-16030))
 }
