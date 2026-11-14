@@ -36,22 +36,33 @@ import io.gravitee.rest.api.model.v4.api.GenericApiModel;
 import io.gravitee.rest.api.service.*;
 import io.gravitee.rest.api.service.builder.EmailNotificationBuilder;
 import io.gravitee.rest.api.service.common.ExecutionContext;
+<<<<<<< HEAD
 import io.gravitee.rest.api.service.exceptions.*;
+=======
+import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
+import io.gravitee.rest.api.service.exceptions.MessageDeliveryFailedException;
+import io.gravitee.rest.api.service.exceptions.MessageEmptyException;
+import io.gravitee.rest.api.service.exceptions.MessageRecipientFormatException;
+import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
+>>>>>>> 9e33cd7 (fix(notifiers): address review round 4 of enforce webhook whitelist on API webhook (APIM-15668))
 import io.gravitee.rest.api.service.notification.ApiHook;
 import io.gravitee.rest.api.service.notification.Hook;
 import io.gravitee.rest.api.service.notification.NotificationTemplateService;
 import io.gravitee.rest.api.service.notification.PortalHook;
+import io.gravitee.rest.api.service.notifiers.WebhookNotifierPolicy;
 import io.gravitee.rest.api.service.v4.ApiTemplateService;
 import java.util.*;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+<<<<<<< HEAD
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.InitializingBean;
+=======
+import lombok.CustomLog;
+>>>>>>> 9e33cd7 (fix(notifiers): address review round 4 of enforce webhook whitelist on API webhook (APIM-15668))
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
-import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -60,7 +71,7 @@ import org.springframework.util.StringUtils;
  * @author GraviteeSource Team
  */
 @Component
-public class MessageServiceImpl extends AbstractService implements MessageService, InitializingBean {
+public class MessageServiceImpl extends AbstractService implements MessageService {
 
     private static final String API_SUBSCRIBERS = "API_SUBSCRIBERS";
     private final Logger LOGGER = LoggerFactory.getLogger(MessageServiceImpl.class);
@@ -109,29 +120,11 @@ public class MessageServiceImpl extends AbstractService implements MessageServic
     @Autowired
     private NotificationTemplateService notificationTemplateService;
 
-    @Value("${notifiers.webhook.enabled:true}")
-    private boolean httpEnabled;
-
     @Autowired
-    private Environment environment;
+    private WebhookNotifierPolicy webhookNotifierPolicy;
 
     @Autowired
     private ParameterService parameterService;
-
-    private List<String> httpWhitelist;
-
-    @Override
-    public void afterPropertiesSet() {
-        int i = 0;
-        httpWhitelist = new ArrayList<>();
-
-        String whitelistUrl;
-
-        while ((whitelistUrl = environment.getProperty("notifiers.webhook.whitelist[" + i + "]")) != null) {
-            httpWhitelist.add(whitelistUrl);
-            i++;
-        }
-    }
 
     @Override
     public int create(final ExecutionContext executionContext, String apiId, MessageEntity message) {
@@ -204,28 +197,8 @@ public class MessageServiceImpl extends AbstractService implements MessageServic
                 portalNotificationService.create(executionContext, hook, new ArrayList<>(recipientsId), getPortalParams(api, message));
                 return recipientsId.size();
             case HTTP:
-                if (!httpEnabled) {
-                    throw new NotifierDisabledException();
-                }
-
                 String url = recipientsId.iterator().next();
-
-                environment.getProperty("notifiers.webhook.whitelist");
-
-                if (httpWhitelist != null && !httpWhitelist.isEmpty()) {
-                    // Check the provided url is allowed.
-                    if (
-                        httpWhitelist
-                            .stream()
-                            .noneMatch(whitelistUrl ->
-                                whitelistUrl.endsWith("/")
-                                    ? url.startsWith(whitelistUrl)
-                                    : (url.equals(whitelistUrl) || url.startsWith(whitelistUrl + '/'))
-                            )
-                    ) {
-                        throw new MessageUrlForbiddenException();
-                    }
-                }
+                webhookNotifierPolicy.assertAllowed(url);
 
                 httpClientService.request(
                     HttpMethod.POST,
