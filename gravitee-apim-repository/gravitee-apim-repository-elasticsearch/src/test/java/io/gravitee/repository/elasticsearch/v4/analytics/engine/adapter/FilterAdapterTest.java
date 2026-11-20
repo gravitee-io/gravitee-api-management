@@ -23,6 +23,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.repository.analytics.engine.api.metric.Measure;
 import io.gravitee.repository.analytics.engine.api.metric.Metric;
+import io.gravitee.repository.analytics.engine.api.query.EndUser;
 import io.gravitee.repository.analytics.engine.api.query.Filter;
 import io.gravitee.repository.analytics.engine.api.query.MeasuresQuery;
 import io.gravitee.repository.analytics.engine.api.query.MetricMeasuresQuery;
@@ -983,6 +984,36 @@ class FilterAdapterTest {
                 count++;
             }
             return count;
+        }
+    }
+
+    @Nested
+    class EndUserFilters {
+
+        @Test
+        void should_match_the_calls_without_an_end_user_when_a_condition_names_no_end_user() throws JsonProcessingException {
+            var filters = List.of(new Filter(Filter.Name.USER, Filter.Operator.EQ, EndUser.NONE));
+            var metrics = List.of(new MetricMeasuresQuery(Metric.HTTP_REQUESTS, Set.of(Measure.COUNT)));
+
+            var jsonQuery = JSON.readTree(measuresAdapter.adapt(new MeasuresQuery(buildTimeRange(), filters, metrics)));
+
+            var clause = jsonQuery.at("/query/bool/filter/1/bool");
+            assertThat(clause.at("/minimum_should_match").asInt()).isEqualTo(1);
+            assertThat(clause.at("/should/0/bool/must_not/exists/field").asText()).isEqualTo("user");
+            assertThat(clause.at("/should/1/terms/user/0").asText()).isEqualTo(EndUser.NONE);
+        }
+
+        @Test
+        void should_match_the_calls_without_an_end_user_beside_the_named_users() throws JsonProcessingException {
+            var filters = List.of(new Filter(Filter.Name.USER, Filter.Operator.IN, List.of("alice", EndUser.NONE)));
+            var metrics = List.of(new MetricMeasuresQuery(Metric.HTTP_REQUESTS, Set.of(Measure.COUNT)));
+
+            var jsonQuery = JSON.readTree(measuresAdapter.adapt(new MeasuresQuery(buildTimeRange(), filters, metrics)));
+
+            var clause = jsonQuery.at("/query/bool/filter/1/bool");
+            assertThat(clause.at("/should/0/bool/must_not/exists/field").asText()).isEqualTo("user");
+            assertThat(clause.at("/should/1/terms/user/0").asText()).isEqualTo("alice");
+            assertThat(clause.at("/should/1/terms/user/1").asText()).isEqualTo(EndUser.NONE);
         }
     }
 }
