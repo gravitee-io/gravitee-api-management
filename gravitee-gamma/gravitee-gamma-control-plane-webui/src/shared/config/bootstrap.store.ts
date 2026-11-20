@@ -31,6 +31,7 @@ export interface BootstrapConfig {
     automaticValidationEnabled: boolean;
     /** Whether the Management API returns the identity provider's ID token after an SSO login. */
     idTokenExposed: boolean;
+    managementTitle?: string;
 }
 
 interface BootstrapState {
@@ -60,11 +61,14 @@ type ConsoleAccessSettings = Pick<
     'localLoginEnabled' | 'registrationEnabled' | 'automaticValidationEnabled' | 'idTokenExposed'
 >;
 
-interface RegistrationConsoleSettings {
+type ConsoleSettings = ConsoleAccessSettings & Pick<BootstrapConfig, 'managementTitle'>;
+
+interface ManagementConsoleSettings {
     authentication?: {
         exposeIdToken?: { enabled?: boolean };
     };
     management?: {
+        title?: unknown;
         userCreation?: { enabled?: boolean };
         automaticValidation?: { enabled?: boolean };
     };
@@ -84,7 +88,7 @@ function consoleAccessSettingsFrom(consoleJson: unknown): ConsoleAccessSettings 
     if (!consoleJson || typeof consoleJson !== 'object') {
         return undefined;
     }
-    const { authentication, management } = consoleJson as RegistrationConsoleSettings;
+    const { authentication, management } = consoleJson as ManagementConsoleSettings;
     // Unlike local login, registration defaults to off: only an explicit `true` opens sign-up.
     return {
         localLoginEnabled: isLocalLoginEnabled(consoleJson as LocalLoginConsoleSettings),
@@ -92,6 +96,23 @@ function consoleAccessSettingsFrom(consoleJson: unknown): ConsoleAccessSettings 
         automaticValidationEnabled: management?.automaticValidation?.enabled === true,
         idTokenExposed: authentication?.exposeIdToken?.enabled !== false,
     };
+}
+
+function managementTitleFrom(json: unknown): string | undefined {
+    if (!json || typeof json !== 'object') {
+        return undefined;
+    }
+    const title = (json as ManagementConsoleSettings).management?.title;
+    return typeof title === 'string' ? title : undefined;
+}
+
+function consoleSettingsFrom(consoleJson: unknown): ConsoleSettings | undefined {
+    const access = consoleAccessSettingsFrom(consoleJson);
+    if (!access) {
+        return undefined;
+    }
+    const managementTitle = managementTitleFrom(consoleJson);
+    return managementTitle === undefined ? access : { ...access, managementTitle };
 }
 
 async function fetchIdentityProviders(managementBaseURL: string, organizationId: string): Promise<SocialIdentityProvider[] | undefined> {
@@ -106,11 +127,11 @@ async function fetchIdentityProviders(managementBaseURL: string, organizationId:
     return undefined;
 }
 
-async function fetchConsoleAccessSettings(managementBaseURL: string, organizationId: string): Promise<ConsoleAccessSettings | undefined> {
+async function fetchConsoleSettings(managementBaseURL: string, organizationId: string): Promise<ConsoleSettings | undefined> {
     try {
         const consoleRes = await fetch(`${organizationManagementUrl(managementBaseURL, organizationId)}/console`);
         if (consoleRes.ok) {
-            return consoleAccessSettingsFrom(await consoleRes.json());
+            return consoleSettingsFrom(await consoleRes.json());
         }
     } catch {
         // Non-fatal: keep the previous values, or leave local login and registration off until a successful read.
@@ -121,10 +142,10 @@ async function fetchConsoleAccessSettings(managementBaseURL: string, organizatio
 async function loadLoginMethods(
     managementBaseURL: string,
     organizationId: string,
-): Promise<{ identityProviders: SocialIdentityProvider[] | undefined; consoleSettings: ConsoleAccessSettings | undefined }> {
+): Promise<{ identityProviders: SocialIdentityProvider[] | undefined; consoleSettings: ConsoleSettings | undefined }> {
     const [identityProviders, consoleSettings] = await Promise.all([
         fetchIdentityProviders(managementBaseURL, organizationId),
-        fetchConsoleAccessSettings(managementBaseURL, organizationId),
+        fetchConsoleSettings(managementBaseURL, organizationId),
     ]);
     return { identityProviders, consoleSettings };
 }
@@ -192,7 +213,7 @@ export const useBootstrapStore = create<BootstrapState>()(
                 const requestId = ++latestLoginMethodsRefreshId;
                 const [identityProviders, consoleSettings] = await Promise.all([
                     fetchIdentityProviders(config.managementBaseURL, config.organizationId),
-                    fetchConsoleAccessSettings(config.managementBaseURL, config.organizationId),
+                    fetchConsoleSettings(config.managementBaseURL, config.organizationId),
                 ]);
                 if (requestId !== latestLoginMethodsRefreshId) {
                     return;
@@ -203,6 +224,7 @@ export const useBootstrapStore = create<BootstrapState>()(
                     return;
                 }
 
+                const managementTitle = consoleSettings?.managementTitle ?? current.managementTitle;
                 set({
                     config: {
                         ...current,
@@ -211,6 +233,7 @@ export const useBootstrapStore = create<BootstrapState>()(
                         registrationEnabled: consoleSettings?.registrationEnabled ?? current.registrationEnabled,
                         automaticValidationEnabled: consoleSettings?.automaticValidationEnabled ?? current.automaticValidationEnabled,
                         idTokenExposed: consoleSettings?.idTokenExposed ?? current.idTokenExposed,
+                        ...(managementTitle !== undefined ? { managementTitle } : {}),
                     },
                     loginMethodsFetchedAt:
                         identityProviders !== undefined && consoleSettings !== undefined ? Date.now() : get().loginMethodsFetchedAt,
