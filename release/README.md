@@ -45,6 +45,7 @@ command ─ checks ─ POST ─▶ prepare pipeline: commit X · tag · bump to 
 - Next version: `4.13.1` → `4.13.2-SNAPSHOT`; `4.13.0-alpha.1` → `4.13.0-alpha.2-SNAPSHOT`.
 - Combined: the request travels in the core tag, annotated `Then-Release: distribution`, since a tag pipeline receives no parameter. A dry run stops at the core.
 - `latest` image tag: taken by a final release when nothing higher has been released. Never by a qualified version.
+- Jira, final distribution releases only: the APIM version `4.13.14` is marked released and `4.13.15` created; tickets of `4.13.14` not closed are listed in the log and counted per type on Slack, with a link to the search; never moved. The list comes out even when Jira refuses the write; the job then fails after it.
 
 ## Checks before anything is triggered
 
