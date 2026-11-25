@@ -17,8 +17,7 @@ import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
 import { IdentityProviderService } from './identity-provider.service';
-import { DataResponse } from '../entities/common/data-response';
-import { IdentityProvider } from '../entities/configuration/identity-provider';
+import { IdentityProvidersResponse } from '../entities/configuration/identity-providers-response';
 import { AppTestingModule, TESTING_BASE_URL } from '../testing/app-testing.module';
 
 describe('IdentityProviderService', () => {
@@ -43,10 +42,22 @@ describe('IdentityProviderService', () => {
   });
 
   it('should load identity provider by id', done => {
-    const response: DataResponse<IdentityProvider> = {
+    const response: IdentityProvidersResponse = {
       data: [{ id: 'google' }],
     };
     service.getPortalIdentityProviders().subscribe(() => done());
+    httpTestingController.expectOne(`${TESTING_BASE_URL}/configuration/identities`).flush(response);
+  });
+
+  it('should expose the total number of identity providers, not the size of the first page', done => {
+    const response: IdentityProvidersResponse = {
+      data: [{ id: 'google' }],
+      metadata: { pagination: { current_page: 1, size: 1, total: 2, total_pages: 2 } },
+    };
+    service.getPortalIdentityProviders().subscribe(({ metadata }) => {
+      expect(metadata?.pagination?.total).toBe(2);
+      done();
+    });
     httpTestingController.expectOne(`${TESTING_BASE_URL}/configuration/identities`).flush(response);
   });
 });

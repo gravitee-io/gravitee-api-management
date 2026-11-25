@@ -22,9 +22,9 @@ import { OAuthService } from 'angular-oauth2-oidc';
 import { Observable } from 'rxjs/internal/Observable';
 import { of } from 'rxjs/internal/observable/of';
 
-import { DataResponse } from '../entities/common/data-response';
 import { Configuration } from '../entities/configuration/configuration';
 import { IdentityProvider } from '../entities/configuration/identity-provider';
+import { IdentityProvidersResponse } from '../entities/configuration/identity-providers-response';
 import { ConfigService } from '../services/config.service';
 import { IdentityProviderService } from '../services/identity-provider.service';
 
@@ -77,9 +77,13 @@ export class ConfigServiceStub {
 @Injectable()
 export class IdentityProviderServiceStub {
   providers: IdentityProvider[] = [];
+  total?: number;
 
-  getPortalIdentityProviders(): Observable<DataResponse<IdentityProvider[]>> {
-    return of({ data: this.providers } as unknown as DataResponse<IdentityProvider[]>);
+  getPortalIdentityProviders(): Observable<IdentityProvidersResponse> {
+    return of({
+      data: this.providers,
+      metadata: { pagination: { total: this.total ?? this.providers?.length ?? 0 } },
+    });
   }
   getPortalIdentityProvider(): Observable<IdentityProvider> {
     return of();

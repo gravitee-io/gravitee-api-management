@@ -18,8 +18,8 @@ import { Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 
 import { ConfigService } from './config.service';
-import { DataResponse } from '../entities/common/data-response';
 import { IdentityProvider } from '../entities/configuration/identity-provider';
+import { IdentityProvidersResponse } from '../entities/configuration/identity-providers-response';
 
 @Injectable({
   providedIn: 'root',
@@ -30,8 +30,8 @@ export class IdentityProviderService {
     private readonly configService: ConfigService,
   ) {}
 
-  public getPortalIdentityProviders(): Observable<DataResponse<IdentityProvider>> {
-    return this.http.get<DataResponse<IdentityProvider>>(`${this.configService.baseURL}/configuration/identities`);
+  public getPortalIdentityProviders(): Observable<IdentityProvidersResponse> {
+    return this.http.get<IdentityProvidersResponse>(`${this.configService.baseURL}/configuration/identities`);
   }
 
   public getPortalIdentityProvider(identityProviderId: string): Observable<IdentityProvider> {
