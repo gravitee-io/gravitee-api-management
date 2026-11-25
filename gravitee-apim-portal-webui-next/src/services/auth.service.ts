@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { LocationStrategy } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { OAuthService } from 'angular-oauth2-oidc';
@@ -29,6 +30,8 @@ interface Token {
   token: string;
 }
 
+const LOG_IN_PATH = 'log-in';
+
 @Injectable({
   providedIn: 'root',
 })
@@ -38,6 +41,7 @@ export class AuthService {
     private readonly configService: ConfigService,
     private readonly oauthService: OAuthService,
     private readonly identityProviderService: IdentityProviderService,
+    private readonly locationStrategy: LocationStrategy,
   ) {}
 
   login(username: string, password: string) {
@@ -124,7 +128,7 @@ export class AuthService {
   }
 
   private _configure(provider: IdentityProvider) {
-    const redirectUri =
+    const postLogoutRedirectUri =
       window.location.origin + (window.location.pathname === '/' ? '' : window.location.pathname.replace('/user/logout', '/'));
     this.oauthService.configure({
       clientId: provider.client_id,
@@ -133,10 +137,11 @@ export class AuthService {
       requireHttps: false,
       issuer: provider.tokenIntrospectionEndpoint,
       logoutUrl: provider.userLogoutEndpoint,
-      postLogoutRedirectUri: redirectUri,
+      postLogoutRedirectUri,
       scope: provider.scopes?.join(' '),
       responseType: 'code',
-      redirectUri,
+      // Sign-in can start from any page, but the provider only accepts return addresses its operator registered.
+      redirectUri: new URL(this.locationStrategy.prepareExternalUrl(LOG_IN_PATH), window.location.origin).href,
       /*
        added because with our current OIDC configuration, we don't know the real issuer.
        For example, with keycloak, the issuer is "https://[host]:[port]/auth/realms/[realm_id].

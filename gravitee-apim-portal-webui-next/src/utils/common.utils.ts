@@ -87,3 +87,10 @@ export function areFiltersEqual<T extends Record<string, unknown>>(prev: T, curr
     return prevValue === currValue;
   });
 }
+
+/**
+ * True for clicks the browser handles itself: new tab, new window, download.
+ */
+export function isLeftToBrowser(event: MouseEvent): boolean {
+  return event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
+}

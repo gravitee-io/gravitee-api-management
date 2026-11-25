@@ -46,7 +46,12 @@ describe('LogInComponent', () => {
   let httpTestingController: HttpTestingController;
 
   const init = async (
-    params: Partial<{ enableLocalLogin: boolean; enableRegistration: boolean; ssoProviders: IdentityProvider[] }> = {
+    params: Partial<{
+      enableLocalLogin: boolean;
+      enableRegistration: boolean;
+      ssoProviders: IdentityProvider[];
+      skipLoginWithSingleIdp: boolean;
+    }> = {
       enableLocalLogin: true,
       ssoProviders: [],
     },
@@ -60,6 +65,10 @@ describe('LogInComponent', () => {
             const stub = new ConfigServiceStub();
             stub.configuration.authentication!.localLogin!.enabled = params.enableLocalLogin;
             stub.configuration.portal = { userCreation: { enabled: params.enableRegistration ?? true } };
+            stub.configuration.portalNext = {
+              ...stub.configuration.portalNext,
+              skipLoginWithSingleIdp: { enabled: params.skipLoginWithSingleIdp ?? false },
+            };
             return stub;
           },
         },
@@ -250,6 +259,20 @@ describe('LogInComponent', () => {
       const found = providerTexts.find(text => text === `Continue with ${provider.name}`);
       expect(found).toBeDefined();
     }
+  });
+
+  it('should not start SSO on its own when every shortcut condition is met', async () => {
+    await init({
+      enableLocalLogin: false,
+      enableRegistration: false,
+      skipLoginWithSingleIdp: true,
+      ssoProviders: [{ id: 'google', name: 'Google' }],
+    });
+    const authenticateSSO = jest.spyOn(TestBed.inject(AuthService), 'authenticateSSO').mockReturnValue();
+
+    fixture.detectChanges();
+
+    expect(authenticateSSO).not.toHaveBeenCalled();
   });
 
   it('should redirect when clicked on SSO provider', async () => {
