@@ -66,7 +66,6 @@ import io.gravitee.rest.api.model.MembershipReferenceType;
 import io.gravitee.rest.api.model.MetadataFormat;
 import io.gravitee.rest.api.model.TagReferenceType;
 import io.gravitee.rest.api.model.alert.AlertReferenceType;
-import io.gravitee.rest.api.model.alert.AlertTriggerEntity;
 import io.gravitee.rest.api.model.api.*;
 import io.gravitee.rest.api.model.api.header.ApiHeaderEntity;
 import io.gravitee.rest.api.model.common.Pageable;
@@ -1646,8 +1645,7 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
             genericNotificationConfigService.deleteReference(NotificationReferenceType.API, apiId);
             portalNotificationConfigService.deleteReference(NotificationReferenceType.API, apiId);
             // Delete alerts
-            final List<AlertTriggerEntity> alerts = alertService.findByReference(AlertReferenceType.API, apiId);
-            alerts.forEach(alert -> alertService.delete(alert.getId(), alert.getReferenceId()));
+            alertService.deleteAll(AlertReferenceType.API, apiId);
             // delete all reference on api quality rule
             apiQualityRuleRepository.deleteByApi(apiId);
             // Delete all api category order entries

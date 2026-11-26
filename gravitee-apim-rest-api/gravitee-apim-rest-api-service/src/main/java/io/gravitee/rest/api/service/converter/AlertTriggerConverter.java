@@ -28,7 +28,9 @@ import io.gravitee.rest.api.model.AlertEventRuleEntity;
 import io.gravitee.rest.api.model.alert.*;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -154,20 +156,27 @@ public class AlertTriggerConverter {
 
             return alertTriggerEntity;
         } catch (Exception ex) {
-            LOGGER.error("An unexpected error occurs while transforming the alert trigger from its definition", ex);
+            LOGGER.warn(
+                "Unable to read the definition of alert trigger [{}] of {} [{}]: {}",
+                alert.getId(),
+                alert.getReferenceType(),
+                alert.getReferenceId(),
+                ex.getClass().getSimpleName()
+            );
+            LOGGER.debug("Unable to read the definition of alert trigger [{}]", alert.getId(), ex);
         }
 
         return null;
     }
 
     public List<AlertTriggerEntity> toAlertTriggerEntities(final List<AlertTrigger> alerts) {
-        return alerts
-            .stream()
-            .map(this::toAlertTriggerEntity)
-            .sorted(
-                comparing(alertTriggerEntity -> alertTriggerEntity != null ? alertTriggerEntity.getName() : null, nullsLast(naturalOrder()))
-            )
+        return toReadableAlertTriggerEntities(alerts.stream())
+            .sorted(comparing(AlertTriggerEntity::getName, nullsLast(naturalOrder())))
             .collect(toList());
+    }
+
+    public Stream<AlertTriggerEntity> toReadableAlertTriggerEntities(final Stream<AlertTrigger> alerts) {
+        return alerts.map(this::toAlertTriggerEntity).filter(Objects::nonNull);
     }
 
     private void buildAlertTriggerDefinitionFromEntity(AlertTrigger alertTrigger, Object alertEntity) {
