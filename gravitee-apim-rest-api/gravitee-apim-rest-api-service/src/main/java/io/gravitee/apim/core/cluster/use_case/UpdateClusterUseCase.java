@@ -87,13 +87,14 @@ public class UpdateClusterUseCase {
             .organizationId(clusterToUpdate.getOrganizationId())
             .build();
 
+        Cluster clusterBeforeUpdate = clusterToUpdate.withoutCredentials();
         clusterToUpdate.update(input.updateCluster());
 
         validateClusterService.validateForUpdate(existingClusterSnapshot, clusterToUpdate);
 
         Cluster updatedCluster = clusterCrudService.update(clusterToUpdate);
 
-        createAuditLog(clusterToUpdate, updatedCluster, input.auditInfo());
+        createAuditLog(clusterBeforeUpdate, updatedCluster.withoutCredentials(), input.auditInfo());
 
         return new Output(
             clusterConfigurationAccessDomainService.visibleTo(
