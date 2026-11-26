@@ -23,6 +23,7 @@ import static org.mockito.Mockito.mock;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.gravitee.alert.api.condition.StringCondition;
 import io.gravitee.alert.api.trigger.Dampening;
 import io.gravitee.alert.api.trigger.Trigger.Severity;
@@ -50,6 +51,7 @@ import io.gravitee.rest.api.service.converter.AlertTriggerConverter;
 import java.util.Date;
 import java.util.List;
 import java.util.UUID;
+import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -61,6 +63,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
  */
 @ExtendWith(MockitoExtension.class)
 public class AlertServiceTest {
+
+    private static final String RATE_CONDITION_WITHOUT_COMPARISON =
+        "[{\"operator\":\"GT\",\"threshold\":2.0,\"duration\":5,\"timeUnit\":\"MINUTES\",\"sampleSize\":1,\"type\":\"RATE\"}]";
 
     protected final ObjectMapper objectMapper = new ObjectMapper();
     protected final AlertTriggerConverter alertTriggerConverter = new AlertTriggerConverter(objectMapper);
@@ -252,6 +257,16 @@ public class AlertServiceTest {
         return alert;
     }
 
+    @NotNull
+    protected AlertTrigger getAlertTriggerWithUnreadableDefinition(NewAlertTriggerEntity alertEntity) throws JsonProcessingException {
+        final AlertTrigger alert = getAlertTriggerFromNew(alertEntity);
+        final ObjectNode definition = (ObjectNode) objectMapper.readTree(alert.getDefinition());
+        definition.set("conditions", objectMapper.readTree(RATE_CONDITION_WITHOUT_COMPARISON));
+        alert.setDefinition(objectMapper.writeValueAsString(definition));
+        return alert;
+    }
+
+    @NotNull
     protected AlertTrigger getAlertTriggerFromUpdate(UpdateAlertTriggerEntity alertEntity) throws JsonProcessingException {
         var alert = new AlertTrigger();
         alert.setId(alertEntity.getId());
