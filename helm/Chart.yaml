@@ -36,6 +36,11 @@ annotations:
         - name: Github PR
           url: https://github.com/gravitee-io/gravitee-api-management/pull/23287
     - kind: added
+      description: "Add `gateway.http.handle100Continue` (also per `gateway.servers` entry) to answer `Expect: 100-continue` requests; not rendered unless set"
+      links:
+        - name: Github PR
+          url: https://github.com/gravitee-io/gravitee-api-management/pull/23252
+    - kind: added
       description: "Add `es.ssl.trustAll` and `es.ssl.truststore`, also under `api.otelTraces.elasticsearch.ssl` and `api.otelLogs.elasticsearch.ssl`; from APIM 4.14 the Elasticsearch certificate is verified by default, and `trustAll: true` restores the previous behavior"
       links:
         - name: Github PR
