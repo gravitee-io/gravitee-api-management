@@ -464,6 +464,7 @@ public class ApiServiceImplTest {
             eq(GraviteeContext.getExecutionContext()),
             argThat(indexableApi -> indexableApi instanceof GenericApiEntity && indexableApi.getId().equals(API_ID))
         );
+        verify(alertService, times(1)).deleteAll(AlertReferenceType.API, API_ID);
     }
 
     @Test(expected = ApiNotDeletableException.class)
