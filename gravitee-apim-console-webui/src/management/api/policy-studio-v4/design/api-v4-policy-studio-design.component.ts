@@ -224,7 +224,7 @@ export class ApiV4PolicyStudioDesignComponent implements OnInit, OnDestroy {
           ),
         );
 
-        this.endpointsInfo = api.endpointGroups.flatMap(endpointGroup =>
+        this.endpointsInfo = (api.endpointGroups ?? []).flatMap(endpointGroup =>
           endpointGroup.endpoints.map(endpoint =>
             this.toConnectorInfo(
               endpoint.type,
