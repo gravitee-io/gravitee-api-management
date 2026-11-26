@@ -88,6 +88,7 @@ public class UpdateClusterUseCase {
                 )
             );
         }
+        Cluster clusterBeforeUpdate = clusterToUpdate.withoutCredentials();
 
         // Emptying the backends of a virtual cluster is a plain edit: a DEPLOYED cluster flips to
         // PENDING (gateway keeps serving the previous configuration) and the emptied configuration
@@ -115,7 +116,7 @@ public class UpdateClusterUseCase {
 
         Cluster updatedCluster = clusterCrudService.update(clusterToUpdate);
 
-        createAuditLog(clusterToUpdate, updatedCluster, input.auditInfo());
+        createAuditLog(clusterBeforeUpdate, updatedCluster.withoutCredentials(), input.auditInfo());
 
         return new Output(
             clusterConfigurationAccessDomainService.visibleTo(
