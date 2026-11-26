@@ -35,6 +35,7 @@ import fixtures.core.model.IntegrationApiFixtures;
 import fixtures.core.model.LicenseFixtures;
 import inmemory.ApiCategoryQueryServiceInMemory;
 import inmemory.ApiCrudServiceInMemory;
+import inmemory.ApiDefaultAlertsDomainServiceInMemory;
 import inmemory.ApiKeyCrudServiceInMemory;
 import inmemory.ApiKeyQueryServiceInMemory;
 import inmemory.ApiMetadataQueryServiceInMemory;
@@ -215,6 +216,7 @@ class IngestFederatedApisUseCaseTest {
     );
     IngestFederatedApisUseCase useCase;
     CreateCategoryApiDomainService createCategoryApiDomainService = new CreateCategoryApiDomainServiceInMemory();
+    ApiDefaultAlertsDomainServiceInMemory apiDefaultAlertsDomainService = new ApiDefaultAlertsDomainServiceInMemory();
 
     @BeforeAll
     static void beforeAll() {
@@ -276,7 +278,8 @@ class IngestFederatedApisUseCaseTest {
             notificationConfigCrudService,
             parametersQueryService,
             workflowCrudService,
-            createCategoryApiDomainService
+            createCategoryApiDomainService,
+            apiDefaultAlertsDomainService
         );
         var kafkaPortRanges = new inmemory.KafkaPortRangeCrudServiceInMemory();
         var deletePlanDomainService = new DeletePlanDomainService(
@@ -476,7 +479,8 @@ class IngestFederatedApisUseCaseTest {
             flowCrudService,
             pageCrudService,
             pageQueryServiceInMemory,
-            pageRevisionCrudService
+            pageRevisionCrudService,
+            apiDefaultAlertsDomainService
         ).forEach(InMemoryAlternative::reset);
         reset(licenseManager);
         triggerNotificationDomainService.reset();
@@ -649,6 +653,22 @@ class IngestFederatedApisUseCaseTest {
 
             // Then
             assertThat(metadataCrudService.storage()).isEmpty();
+        }
+
+        @Test
+        void should_not_create_default_alerts() {
+            // Given
+            givenAnIngestJob(INGEST_JOB);
+            var apiToIngest = (IntegrationApiFixtures.anIntegrationApiForIntegration(INTEGRATION_ID));
+
+            // When
+            useCase
+                .execute(new IngestFederatedApisUseCase.Input(ORGANIZATION_ID, INGEST_JOB_ID, List.of(apiToIngest), false))
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS);
+
+            // Then
+            assertThat(apiDefaultAlertsDomainService.storage()).isEmpty();
         }
 
         @Test

@@ -353,6 +353,12 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
         ApiEntity createdApiEntity = apiMapper.toEntity(executionContext, createdApi, primaryOwner, true, true, true);
         GenericApiEntity apiWithMetadata = apiMetadataService.fetchMetadataForApi(executionContext, createdApiEntity);
 
+        try {
+            alertService.createDefaults(executionContext, AlertReferenceType.API, createdApi.getId());
+        } catch (RuntimeException e) {
+            log.warn("Unable to create default alerts for API {}", createdApi.getId(), e);
+        }
+
         searchEngineService.index(executionContext, apiWithMetadata, false);
         return createdApiEntity;
     }
