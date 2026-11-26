@@ -26,6 +26,7 @@ import fixtures.core.model.AuditInfoFixtures;
 import fixtures.core.model.NewApiFixtures;
 import inmemory.ApiCategoryQueryServiceInMemory;
 import inmemory.ApiCrudServiceInMemory;
+import inmemory.ApiDefaultAlertsDomainServiceInMemory;
 import inmemory.ApiMetadataQueryServiceInMemory;
 import inmemory.AuditCrudServiceInMemory;
 import inmemory.CreateCategoryApiDomainServiceInMemory;
@@ -122,6 +123,7 @@ class CreateNativeApiUseCaseTest {
     WorkflowCrudServiceInMemory workflowCrudService = new WorkflowCrudServiceInMemory();
     IndexerInMemory indexer = new IndexerInMemory();
     CreateCategoryApiDomainService createCategoryApiDomainService = new CreateCategoryApiDomainServiceInMemory();
+    ApiDefaultAlertsDomainServiceInMemory apiDefaultAlertsDomainService = new ApiDefaultAlertsDomainServiceInMemory();
 
     CreateNativeApiUseCase useCase;
 
@@ -174,7 +176,8 @@ class CreateNativeApiUseCaseTest {
             notificationConfigCrudService,
             parametersQueryService,
             workflowCrudService,
-            createCategoryApiDomainService
+            createCategoryApiDomainService,
+            apiDefaultAlertsDomainService
         );
         useCase = new CreateNativeApiUseCase(validateApiDomainService, apiPrimaryOwnerFactory, createApiDomainService);
 
@@ -201,7 +204,8 @@ class CreateNativeApiUseCaseTest {
             notificationConfigCrudService,
             parametersQueryService,
             userCrudService,
-            workflowCrudService
+            workflowCrudService,
+            apiDefaultAlertsDomainService
         ).forEach(InMemoryAlternative::reset);
     }
 
@@ -438,6 +442,18 @@ class CreateNativeApiUseCaseTest {
                 .updatedAt(INSTANT_NOW.atZone(ZoneId.systemDefault()))
                 .build()
         );
+    }
+
+    @Test
+    void should_create_default_alerts() {
+        // Given
+        var newApi = NewApiFixtures.aNativeApiV4();
+
+        // When
+        useCase.execute(new Input(newApi, AUDIT_INFO));
+
+        // Then
+        assertThat(apiDefaultAlertsDomainService.storage()).containsExactly("generated-id");
     }
 
     @Test
