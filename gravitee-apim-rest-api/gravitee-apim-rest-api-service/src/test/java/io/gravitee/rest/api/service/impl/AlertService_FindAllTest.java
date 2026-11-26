@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.service.impl;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
@@ -71,5 +72,19 @@ public class AlertService_FindAllTest extends AlertServiceTest {
 
             alertService.findAll();
         });
+    }
+
+    @Test
+    public void findAll_should_skip_unreadable_trigger() throws TechnicalException, JsonProcessingException {
+        NewAlertTriggerEntity readable = getNewAlertTriggerEntity();
+
+        when(alertTriggerRepository.findAll()).thenReturn(
+            Set.of(getAlertTriggerWithUnreadableDefinition(getNewAlertTriggerEntity()), getAlertTriggerFromNew(readable))
+        );
+
+        List<AlertTriggerEntity> results = alertService.findAll();
+
+        assertEquals(1, results.size());
+        assertEquals(readable.getId(), results.get(0).getId());
     }
 }
