@@ -23,6 +23,11 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.fasterxml.jackson.core.JsonParseException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.alert.api.trigger.Trigger;
 import io.gravitee.repository.management.model.AlertEventRule;
@@ -41,6 +46,7 @@ import org.junit.runner.RunWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
+import org.slf4j.LoggerFactory;
 
 @RunWith(MockitoJUnitRunner.class)
 public class AlertTriggerConverterTest {
@@ -182,5 +188,33 @@ public class AlertTriggerConverterTest {
         AlertEventRule alertEventRule = new AlertEventRule();
         alertEventRule.setEvent(event);
         return alertEventRule;
+    }
+
+    @Test
+    public void should_log_a_warning_without_stack_trace_when_definition_cannot_be_read() throws Exception {
+        AlertTrigger alertTrigger = new AlertTrigger();
+        alertTrigger.setId("alert-id");
+        alertTrigger.setReferenceType("API");
+        alertTrigger.setReferenceId("api-id");
+        alertTrigger.setDefinition("{}");
+        when(objectMapper.readValue("{}", Trigger.class)).thenThrow(new JsonParseException(null, "unreadable"));
+
+        var logger = (Logger) LoggerFactory.getLogger(AlertTriggerConverter.class);
+        var logs = new ListAppender<ILoggingEvent>();
+        logs.start();
+        logger.addAppender(logs);
+        try {
+            assertNull(converter.toAlertTriggerEntity(alertTrigger));
+        } finally {
+            logger.detachAppender(logs);
+        }
+
+        ILoggingEvent warning = logs.list
+            .stream()
+            .filter(event -> event.getLevel() == Level.WARN)
+            .findFirst()
+            .orElseThrow();
+        assertTrue(warning.getFormattedMessage().contains("[alert-id] of API [api-id]: JsonParseException"));
+        assertNull(warning.getThrowableProxy());
     }
 }
