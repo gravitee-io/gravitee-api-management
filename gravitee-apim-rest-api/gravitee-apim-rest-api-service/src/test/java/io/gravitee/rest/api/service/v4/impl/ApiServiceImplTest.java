@@ -111,6 +111,7 @@ import io.gravitee.rest.api.model.RoleEntity;
 import io.gravitee.rest.api.model.SubscriptionEntity;
 import io.gravitee.rest.api.model.UserEntity;
 import io.gravitee.rest.api.model.Visibility;
+import io.gravitee.rest.api.model.alert.AlertReferenceType;
 import io.gravitee.rest.api.model.api.ApiDeploymentEntity;
 import io.gravitee.rest.api.model.context.OriginContext;
 import io.gravitee.rest.api.model.parameters.Key;
@@ -692,6 +693,29 @@ public class ApiServiceImplTest {
     Create by import tests
      */
     @Test
+    public void shouldCreateFromImportWhenDefaultAlertsCannotBeCreated() throws TechnicalException {
+        ApiEntity apiEntity = fakeApiEntityV4();
+        ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+        doReturn(Optional.empty()).when(apiRepository).findById(anyString());
+        doReturn(apiEntity.getPrimaryOwner())
+            .when(primaryOwnerService)
+            .getPrimaryOwner(executionContext, USER_NAME, apiEntity.getPrimaryOwner());
+        doReturn(emptySet()).when(groupService).findByEvent(GraviteeContext.getCurrentEnvironment(), GroupEvent.API_CREATE);
+        doReturn(new ApiEntity()).when(apiMetadataService).fetchMetadataForApi(any(), any());
+        doReturn(false).when(parameterService).findAsBoolean(executionContext, Key.API_REVIEW_ENABLED, ParameterReferenceType.ENVIRONMENT);
+        doThrow(new NullPointerException()).when(alertService).createDefaults(executionContext, AlertReferenceType.API, API_ID);
+
+        Api createdApi = new Api();
+        createdApi.setId(API_ID);
+        createdApi.setCreatedAt(new Date());
+        doReturn(createdApi).when(apiRepository).create(any());
+        var result = apiService.createWithImport(executionContext, apiEntity, USER_NAME);
+
+        assertThat(result).isNotNull();
+        verify(searchEngineService).index(eq(executionContext), any(), eq(false));
+    }
+
+    @Test
     public void shouldCreateFromImport() throws TechnicalException {
         ApiEntity apiEntity = fakeApiEntityV4();
         ExecutionContext executionContext = GraviteeContext.getExecutionContext();
@@ -712,6 +736,7 @@ public class ApiServiceImplTest {
         assertThat(result).isNotNull();
         assertThat(result.getId()).isNotEmpty();
 
+        verify(alertService).createDefaults(executionContext, AlertReferenceType.API, API_ID);
         verify(primaryOwnerService).getPrimaryOwner(executionContext, USER_NAME, apiEntity.getPrimaryOwner());
         verify(apiValidationService).validateAndSanitizeImportApiForCreation(executionContext, apiEntity, apiEntity.getPrimaryOwner());
 
