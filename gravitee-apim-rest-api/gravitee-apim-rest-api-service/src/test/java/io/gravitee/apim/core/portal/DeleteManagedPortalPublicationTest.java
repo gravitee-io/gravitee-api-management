@@ -26,6 +26,7 @@ import static fixtures.core.model.PortalNavigationItemFixtures.anApi;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import fixtures.core.model.PortalFixtures;
+import inmemory.ApiPublicationLockInMemory;
 import inmemory.InstallationAccessQueryServiceInMemory;
 import inmemory.PortalAddressDomainServiceInMemory;
 import inmemory.PortalCrudServiceInMemory;
@@ -58,6 +59,7 @@ class DeleteManagedPortalPublicationTest {
     private final PortalListingCrudServiceInMemory listings = new PortalListingCrudServiceInMemory();
     private final PortalPageContentQueryServiceInMemory contentQuery = PortalPageContentQueryServiceInMemory.sharing(contents.storage());
     private final ApiOwnedNavigationDomainService apiNavigation = new ApiOwnedNavigationDomainService(query, navigation);
+    private final ApiPublicationLockInMemory publicationLock = new ApiPublicationLockInMemory();
     private final DeleteManagedPortalUseCase useCase = new DeleteManagedPortalUseCase(
         portals,
         query,
@@ -66,7 +68,8 @@ class DeleteManagedPortalPublicationTest {
         contentQuery,
         apiNavigation,
         listings,
-        new PortalAddressDomainServiceInMemory(portals, new InstallationAccessQueryServiceInMemory())
+        new PortalAddressDomainServiceInMemory(portals, new InstallationAccessQueryServiceInMemory()),
+        publicationLock
     );
 
     @Test

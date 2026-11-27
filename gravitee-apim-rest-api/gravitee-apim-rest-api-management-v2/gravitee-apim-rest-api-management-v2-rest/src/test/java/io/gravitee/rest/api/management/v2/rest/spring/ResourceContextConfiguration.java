@@ -253,6 +253,7 @@ import io.gravitee.apim.core.portal_page.domain_service.PortalPageContentValidat
 import io.gravitee.apim.core.portal_page.domain_service.PortalStarterContentDomainService;
 import io.gravitee.apim.core.portal_page.query_service.PortalNavigationItemsQueryService;
 import io.gravitee.apim.core.portal_page.query_service.PortalPageContentQueryService;
+import io.gravitee.apim.core.portal_page.service_provider.ApiPublicationLock;
 import io.gravitee.apim.core.portal_page.service_provider.PortalNavigationTemplatingService;
 import io.gravitee.apim.core.portal_page.use_case.BulkCreatePortalNavigationItemUseCase;
 import io.gravitee.apim.core.portal_page.use_case.CreateDefaultPortalNavigationItemsUseCase;
@@ -1601,13 +1602,15 @@ public class ResourceContextConfiguration {
         ApiOwnedNavigationDomainService apiOwnedNavigationDomainService,
         PortalNavigationItemValidatorService portalNavigationItemValidatorService,
         PortalNavigationItemDomainService portalNavigationItemDomainService,
-        NavigationPortalDomainService navigationPortalDomainService
+        NavigationPortalDomainService navigationPortalDomainService,
+        ApiPublicationLock apiPublicationLock
     ) {
         return new UnpublishApiFromPortalUseCase(
             apiOwnedNavigationDomainService,
             portalNavigationItemValidatorService,
             portalNavigationItemDomainService,
-            navigationPortalDomainService
+            navigationPortalDomainService,
+            apiPublicationLock
         );
     }
 
@@ -1616,13 +1619,15 @@ public class ResourceContextConfiguration {
         ApiOwnedNavigationDomainService apiOwnedNavigationDomainService,
         PortalNavigationItemValidatorService portalNavigationItemValidatorService,
         PortalNavigationItemDomainService portalNavigationItemDomainService,
-        NavigationPortalDomainService navigationPortalDomainService
+        NavigationPortalDomainService navigationPortalDomainService,
+        ApiPublicationLock apiPublicationLock
     ) {
         return new PublishApiToPortalUseCase(
             apiOwnedNavigationDomainService,
             portalNavigationItemValidatorService,
             portalNavigationItemDomainService,
-            navigationPortalDomainService
+            navigationPortalDomainService,
+            apiPublicationLock
         );
     }
 
@@ -1793,7 +1798,8 @@ public class ResourceContextConfiguration {
         PortalPageContentQueryService contentQuery,
         ApiOwnedNavigationDomainService apiNavigation,
         PortalListingCrudService listings,
-        PortalAddressDomainService portalAddressDomainService
+        PortalAddressDomainService portalAddressDomainService,
+        ApiPublicationLock apiPublicationLock
     ) {
         return new DeleteManagedPortalUseCase(
             portals,
@@ -1803,7 +1809,8 @@ public class ResourceContextConfiguration {
             contentQuery,
             apiNavigation,
             listings,
-            portalAddressDomainService
+            portalAddressDomainService,
+            apiPublicationLock
         );
     }
 

@@ -1,0 +1,168 @@
+/*
+ * Copyright © 2015 The Gravitee team (http://gravitee.io)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.gravitee.apim.infra.portal_page;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import io.gravitee.apim.core.portal_page.exception.ApiPublicationInProgressException;
+import io.gravitee.common.utils.TimeProvider;
+import io.gravitee.repository.exceptions.TechnicalException;
+import io.gravitee.repository.management.api.ResourceLockRepository;
+import io.gravitee.repository.management.model.ResourceLock;
+import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Date;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+class RepositoryApiPublicationLockTest {
+
+    private static final Instant NOW = Instant.parse("2026-11-27T10:00:00Z");
+
+    private final ResourceLockRepository repository = mock(ResourceLockRepository.class);
+
+    @BeforeEach
+    void freezeTime() {
+        TimeProvider.overrideClock(Clock.fixed(NOW, ZoneOffset.UTC));
+    }
+
+    @AfterEach
+    void resetTime() {
+        TimeProvider.reset();
+    }
+
+    @Test
+    void should_run_the_action_holding_the_lock_and_release_it() throws TechnicalException {
+        when(repository.tryAcquire(any(), any())).thenReturn(true);
+        var lock = lockWaiting(Duration.ZERO);
+
+        var result = lock.runExclusively("env-1", "api-1", () -> "done");
+
+        assertThat(result).isEqualTo("done");
+        var acquired = ArgumentCaptor.forClass(ResourceLock.class);
+        var order = inOrder(repository);
+        order.verify(repository).tryAcquire(acquired.capture(), any());
+        order.verify(repository).release(acquired.getValue().getId(), acquired.getValue().getOwner());
+    }
+
+    @Test
+    void should_take_a_lease_from_now_on_the_lock_of_the_api() throws TechnicalException {
+        when(repository.tryAcquire(any(), any())).thenReturn(true);
+
+        lockWaiting(Duration.ZERO).runExclusively("env-1", "api-1", () -> null);
+
+        var acquired = ArgumentCaptor.forClass(ResourceLock.class);
+        var now = ArgumentCaptor.forClass(Date.class);
+        verify(repository).tryAcquire(acquired.capture(), now.capture());
+        assertThat(now.getValue()).isEqualTo(Date.from(NOW));
+        assertThat(acquired.getValue().getExpiresAt()).isEqualTo(Date.from(NOW.plus(RepositoryApiPublicationLock.LEASE)));
+        assertThat(acquired.getValue().getOwner()).isNotBlank();
+    }
+
+    @Test
+    void should_key_the_lock_by_environment_and_api() throws TechnicalException {
+        when(repository.tryAcquire(any(), any())).thenReturn(true);
+        var lock = lockWaiting(Duration.ZERO);
+
+        lock.runExclusively("env-1", "api-1", () -> null);
+        lock.runExclusively("env-1", "api-2", () -> null);
+        lock.runExclusively("env-2", "api-1", () -> null);
+
+        var acquired = ArgumentCaptor.forClass(ResourceLock.class);
+        verify(repository, times(3)).tryAcquire(acquired.capture(), any());
+        assertThat(acquired.getAllValues()).extracting(ResourceLock::getId).doesNotHaveDuplicates();
+        assertThat(acquired.getAllValues()).extracting(ResourceLock::getOwner).doesNotHaveDuplicates();
+    }
+
+    @Test
+    void should_release_the_lock_when_the_action_fails() throws TechnicalException {
+        when(repository.tryAcquire(any(), any())).thenReturn(true);
+        var failure = new IllegalStateException("write failed");
+
+        assertThatThrownBy(() ->
+            lockWaiting(Duration.ZERO).runExclusively("env-1", "api-1", () -> {
+                throw failure;
+            })
+        ).isSameAs(failure);
+
+        var acquired = ArgumentCaptor.forClass(ResourceLock.class);
+        verify(repository).tryAcquire(acquired.capture(), any());
+        verify(repository).release(acquired.getValue().getId(), acquired.getValue().getOwner());
+    }
+
+    @Test
+    void should_keep_the_outcome_of_the_action_when_releasing_fails() throws TechnicalException {
+        when(repository.tryAcquire(any(), any())).thenReturn(true);
+        doThrow(new TechnicalException("unavailable")).when(repository).release(any(), any());
+
+        assertThat(lockWaiting(Duration.ZERO).runExclusively("env-1", "api-1", () -> "done")).isEqualTo("done");
+    }
+
+    @Test
+    void should_wait_for_the_lock_held_elsewhere_and_then_run() throws TechnicalException {
+        when(repository.tryAcquire(any(), any())).thenReturn(false, false, true);
+        var ran = new AtomicBoolean();
+
+        lockWaiting(Duration.ofSeconds(5)).runExclusively("env-1", "api-1", () -> ran.getAndSet(true));
+
+        assertThat(ran).isTrue();
+        verify(repository, times(3)).tryAcquire(any(), any());
+    }
+
+    @Test
+    void should_refuse_without_running_the_action_when_the_lock_stays_held() throws TechnicalException {
+        when(repository.tryAcquire(any(), any())).thenReturn(false);
+        var ran = new AtomicBoolean();
+
+        assertThatThrownBy(() -> lockWaiting(Duration.ZERO).runExclusively("env-1", "api-1", () -> ran.getAndSet(true)))
+            .isInstanceOf(ApiPublicationInProgressException.class)
+            .hasMessageContaining("api-1");
+
+        assertThat(ran).isFalse();
+        verify(repository, never()).release(any(), any());
+    }
+
+    @Test
+    void should_fail_without_running_the_action_when_the_repository_fails() throws TechnicalException {
+        when(repository.tryAcquire(any(), any())).thenThrow(new TechnicalException("unavailable"));
+        var ran = new AtomicBoolean();
+
+        assertThatThrownBy(() -> lockWaiting(Duration.ZERO).runExclusively("env-1", "api-1", () -> ran.getAndSet(true)))
+            .isInstanceOf(TechnicalManagementException.class)
+            .hasRootCauseMessage("unavailable");
+
+        assertThat(ran).isFalse();
+    }
+
+    private RepositoryApiPublicationLock lockWaiting(Duration wait) {
+        return new RepositoryApiPublicationLock(repository, wait, Duration.ofMillis(1));
+    }
+}

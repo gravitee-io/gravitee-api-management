@@ -22,9 +22,11 @@ import io.gravitee.apim.core.portal_page.domain_service.ApiOwnedNavigationDomain
 import io.gravitee.apim.core.portal_page.domain_service.PortalNavigationItemDomainService;
 import io.gravitee.apim.core.portal_page.domain_service.PortalNavigationItemValidatorService;
 import io.gravitee.apim.core.portal_page.exception.InvalidPortalNavigationItemDataException;
+import io.gravitee.apim.core.portal_page.model.NavigationItemReference;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationApi;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationItemType;
 import io.gravitee.apim.core.portal_page.model.UpdatePortalNavigationItem;
+import io.gravitee.apim.core.portal_page.service_provider.ApiPublicationLock;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 
@@ -41,12 +43,17 @@ public class UnpublishApiFromPortalUseCase {
     private final PortalNavigationItemValidatorService validatorService;
     private final PortalNavigationItemDomainService domainService;
     private final NavigationPortalDomainService navigationPortalDomainService;
+    private final ApiPublicationLock apiPublicationLock;
 
     public void execute(Input input) {
         if (input.portalId() == null) {
             throw InvalidPortalNavigationItemDataException.fieldIsEmpty("portalId");
         }
         var portal = navigationPortalDomainService.requireReference(input.environmentId(), input.portalId());
+        apiPublicationLock.runExclusively(input.environmentId(), input.apiId(), () -> unpublish(input, portal));
+    }
+
+    private void unpublish(Input input, NavigationItemReference.PortalReference portal) {
         // A hidden listing means the API is not published, so only the visible ones count
         var visibleListings = visible(apiOwnedNavigationDomainService.findStandaloneListings(input.environmentId(), input.apiId()));
         var visibleInPortal = visibleListings
@@ -59,19 +66,10 @@ public class UnpublishApiFromPortalUseCase {
 
         // Nothing here is transactional. The items are hidden before the listings, so that a failure leaves the
         // API still published and unpublishing again finishes the job.
-        boolean hidesLastListing = visibleInPortal.size() == visibleListings.size();
-        if (hidesLastListing) {
+        if (visibleInPortal.size() == visibleListings.size()) {
             apiOwnedNavigationDomainService.setPublished(input.environmentId(), input.apiId(), false);
         }
         visibleInPortal.forEach(this::hide);
-        // Without a transaction, another portal may have published the API since the check above and must not
-        // be left showing it with hidden documentation
-        if (
-            hidesLastListing &&
-            !visible(apiOwnedNavigationDomainService.findStandaloneListings(input.environmentId(), input.apiId())).isEmpty()
-        ) {
-            apiOwnedNavigationDomainService.setPublished(input.environmentId(), input.apiId(), true);
-        }
     }
 
     private static List<PortalNavigationApi> visible(List<PortalNavigationApi> listings) {

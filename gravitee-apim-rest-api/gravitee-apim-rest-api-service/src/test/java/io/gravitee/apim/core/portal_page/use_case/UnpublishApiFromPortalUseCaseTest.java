@@ -27,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import inmemory.ApiCrudServiceInMemory;
 import inmemory.ApiProductQueryServiceInMemory;
+import inmemory.ApiPublicationLockInMemory;
 import inmemory.NavigationPortalDomainServiceInMemory;
 import inmemory.PortalNavigationItemSourceDomainServiceInMemory;
 import inmemory.PortalNavigationItemsCrudServiceInMemory;
@@ -40,6 +41,7 @@ import io.gravitee.apim.core.portal.model.PortalId;
 import io.gravitee.apim.core.portal_page.domain_service.ApiOwnedNavigationDomainService;
 import io.gravitee.apim.core.portal_page.domain_service.PortalNavigationItemDomainService;
 import io.gravitee.apim.core.portal_page.domain_service.PortalNavigationItemValidatorService;
+import io.gravitee.apim.core.portal_page.exception.ApiPublicationInProgressException;
 import io.gravitee.apim.core.portal_page.exception.InvalidPortalNavigationItemDataException;
 import io.gravitee.apim.core.portal_page.model.NavigationItemReference;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationApi;
@@ -47,6 +49,7 @@ import io.gravitee.apim.core.portal_page.model.PortalNavigationFolder;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationItem;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationItemId;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -83,6 +86,7 @@ class UnpublishApiFromPortalUseCaseTest {
     );
     private final ApiCrudServiceInMemory apiCrudService = new ApiCrudServiceInMemory();
     private final NavigationPortalDomainServiceInMemory navigationPortals = new NavigationPortalDomainServiceInMemory();
+    private final ApiPublicationLockInMemory publicationLock = new ApiPublicationLockInMemory();
     private UnpublishApiFromPortalUseCase useCase;
     private PublishApiToPortalUseCase publishUseCase;
 
@@ -110,8 +114,20 @@ class UnpublishApiFromPortalUseCaseTest {
             sourceDomainService,
             apiCrudService
         );
-        useCase = new UnpublishApiFromPortalUseCase(apiOwnedNavigationDomainService, validatorService, domainService, navigationPortals);
-        publishUseCase = new PublishApiToPortalUseCase(apiOwnedNavigationDomainService, validatorService, domainService, navigationPortals);
+        useCase = new UnpublishApiFromPortalUseCase(
+            apiOwnedNavigationDomainService,
+            validatorService,
+            domainService,
+            navigationPortals,
+            publicationLock
+        );
+        publishUseCase = new PublishApiToPortalUseCase(
+            apiOwnedNavigationDomainService,
+            validatorService,
+            domainService,
+            navigationPortals,
+            publicationLock
+        );
         apiCrudService.initWith(List.of(Api.builder().id(API_ID).name("Api A").environmentId(ENV_ID).build()));
     }
 
@@ -293,12 +309,14 @@ class UnpublishApiFromPortalUseCaseTest {
         page.markAsRoot();
         queryService.initWith(List.of(section, otherPortalSection, listing, page));
         var publishedToOtherPortal = new AtomicReference<PortalNavigationApi>();
-        beforeNextUpdate = () ->
+        var publishToOtherPortal = competeBeforeNextUpdate(() ->
             publishedToOtherPortal.set(
                 publishUseCase.execute(new PublishApiToPortalUseCase.Input(ORG_ID, ENV_ID, API_ID, otherPortalSection.getId())).listing()
-            );
+            )
+        );
 
         unpublish();
+        publishToOtherPortal.get().join();
 
         assertThat(stored(listing.getId()).getPublished()).isFalse();
         assertThat(stored(publishedToOtherPortal.get().getId()).getPublished()).isTrue();
@@ -396,9 +414,10 @@ class UnpublishApiFromPortalUseCaseTest {
 
         @Test
         void should_unpublish_the_documentation_when_the_other_portal_unpublishes_the_api_during_the_unpublish() {
-            beforeNextUpdate = () -> unpublish();
+            var unpublishFromDefaultPortal = competeBeforeNextUpdate(() -> unpublish());
 
             unpublishFrom(otherPortalId);
+            unpublishFromDefaultPortal.get().join();
 
             assertThat(stored(defaultPortalListing.getId()).getPublished()).isFalse();
             assertThat(stored(otherPortalListing.getId()).getPublished()).isFalse();
@@ -414,6 +433,28 @@ class UnpublishApiFromPortalUseCaseTest {
             assertThat(stored(defaultPortalListing.getId()).getPublished()).isTrue();
             assertThat(stored(page.getId()).getPublished()).isTrue();
         }
+    }
+
+    @Test
+    void should_refuse_while_another_change_of_the_api_publication_holds_the_lock() {
+        var section = aSection();
+        var listing = aListing(section, API_ID);
+        var page = aPage("Overview", null).toBuilder().reference(ownedBy(API_ID)).build();
+        page.markAsRoot();
+        queryService.initWith(List.of(section, listing, page));
+        publicationLock.givenHeldElsewhere(ENV_ID, API_ID);
+
+        assertThatThrownBy(this::unpublish).isInstanceOf(ApiPublicationInProgressException.class);
+
+        assertThat(stored(listing.getId()).getPublished()).isTrue();
+        assertThat(stored(page.getId()).getPublished()).isTrue();
+    }
+
+    /** The competing request arrives while this one writes, and has to wait for it. */
+    private AtomicReference<CompletableFuture<Void>> competeBeforeNextUpdate(Runnable competingRequest) {
+        var competing = new AtomicReference<CompletableFuture<Void>>();
+        beforeNextUpdate = () -> competing.set(publicationLock.startCompeting(ENV_ID, API_ID, competingRequest));
+        return competing;
     }
 
     private void unpublish() {

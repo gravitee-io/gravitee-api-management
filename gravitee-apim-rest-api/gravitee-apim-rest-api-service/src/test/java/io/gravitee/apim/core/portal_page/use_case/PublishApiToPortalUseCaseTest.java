@@ -27,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import inmemory.ApiCrudServiceInMemory;
 import inmemory.ApiProductQueryServiceInMemory;
+import inmemory.ApiPublicationLockInMemory;
 import inmemory.NavigationPortalDomainServiceInMemory;
 import inmemory.PortalNavigationItemSourceDomainServiceInMemory;
 import inmemory.PortalNavigationItemsCrudServiceInMemory;
@@ -40,6 +41,7 @@ import io.gravitee.apim.core.portal.model.PortalVisibility;
 import io.gravitee.apim.core.portal_page.domain_service.ApiOwnedNavigationDomainService;
 import io.gravitee.apim.core.portal_page.domain_service.PortalNavigationItemDomainService;
 import io.gravitee.apim.core.portal_page.domain_service.PortalNavigationItemValidatorService;
+import io.gravitee.apim.core.portal_page.exception.ApiPublicationInProgressException;
 import io.gravitee.apim.core.portal_page.exception.InvalidPortalNavigationItemDataException;
 import io.gravitee.apim.core.portal_page.exception.ParentNotFoundException;
 import io.gravitee.apim.core.portal_page.model.NavigationItemReference;
@@ -48,6 +50,9 @@ import io.gravitee.apim.core.portal_page.model.PortalNavigationFolder;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationItem;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationItemId;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -59,6 +64,7 @@ class PublishApiToPortalUseCaseTest {
 
     private static final String API_ID = "api-a";
     private static final String OTHER_API_ID = "api-b";
+    private static final PortalId DEFAULT_PORTAL_ID = ((NavigationItemReference.PortalReference) PORTAL_REFERENCE).portalId();
 
     private PortalNavigationItemId failingUpdateOf;
     private Runnable beforeNextCreate;
@@ -87,7 +93,9 @@ class PublishApiToPortalUseCaseTest {
     );
     private final ApiCrudServiceInMemory apiCrudService = new ApiCrudServiceInMemory();
     private final NavigationPortalDomainServiceInMemory navigationPortals = new NavigationPortalDomainServiceInMemory();
+    private final ApiPublicationLockInMemory publicationLock = new ApiPublicationLockInMemory();
     private PublishApiToPortalUseCase useCase;
+    private UnpublishApiFromPortalUseCase unpublishUseCase;
 
     @BeforeEach
     void setUp() {
@@ -96,26 +104,36 @@ class PublishApiToPortalUseCaseTest {
         var pageContentQueryService = PortalPageContentQueryServiceInMemory.sharing(pageContentCrudService.storage());
         var sourceDomainService = new PortalNavigationItemSourceDomainServiceInMemory();
         var apiOwnedNavigationDomainService = new ApiOwnedNavigationDomainService(queryService, crudService);
+        var validatorService = new PortalNavigationItemValidatorService(
+            queryService,
+            pageContentQueryService,
+            new ApiProductQueryServiceInMemory(),
+            sourceDomainService,
+            apiCrudService
+        );
+        var domainService = new PortalNavigationItemDomainService(
+            crudService,
+            queryService,
+            pageContentCrudService,
+            pageContentQueryService,
+            apiCrudService,
+            sourceDomainService,
+            apiOwnedNavigationDomainService,
+            navigationPortals
+        );
         useCase = new PublishApiToPortalUseCase(
             apiOwnedNavigationDomainService,
-            new PortalNavigationItemValidatorService(
-                queryService,
-                pageContentQueryService,
-                new ApiProductQueryServiceInMemory(),
-                sourceDomainService,
-                apiCrudService
-            ),
-            new PortalNavigationItemDomainService(
-                crudService,
-                queryService,
-                pageContentCrudService,
-                pageContentQueryService,
-                apiCrudService,
-                sourceDomainService,
-                apiOwnedNavigationDomainService,
-                navigationPortals
-            ),
-            navigationPortals
+            validatorService,
+            domainService,
+            navigationPortals,
+            publicationLock
+        );
+        unpublishUseCase = new UnpublishApiFromPortalUseCase(
+            apiOwnedNavigationDomainService,
+            validatorService,
+            domainService,
+            navigationPortals,
+            publicationLock
         );
         apiCrudService.initWith(List.of(Api.builder().id(API_ID).name("Api A").environmentId(ENV_ID).build()));
     }
@@ -460,17 +478,69 @@ class PublishApiToPortalUseCaseTest {
             page.setPublished(true);
             var otherListing = aVisibleListing(defaultPortalSection);
             queryService.initWith(List.of(defaultPortalSection, otherPortalSection, otherListing, page));
-            beforeNextCreate = () -> {
-                otherListing.setPublished(false);
-                crudService.update(otherListing);
-                page.setPublished(false);
-                crudService.update(page);
-            };
+            var unpublishFromDefaultPortal = competeBeforeNextCreate(() -> unpublishFrom(DEFAULT_PORTAL_ID));
 
             publishTo(otherPortalSection.getId());
+            unpublishFromDefaultPortal.get().join();
 
+            assertThat(stored(otherListing.getId()).getPublished()).isFalse();
             assertThat(stored(page.getId()).getPublished()).isTrue();
         }
+
+        @Test
+        void should_keep_a_page_hidden_individually_when_another_portal_unpublishes_the_api_during_the_publish() {
+            var hiddenPage = aHiddenPage();
+            var publishedPage = aHiddenPage();
+            publishedPage.setPublished(true);
+            var otherListing = aVisibleListing(defaultPortalSection);
+            queryService.initWith(List.of(defaultPortalSection, otherPortalSection, otherListing, hiddenPage, publishedPage));
+            var unpublishFromDefaultPortal = competeBeforeNextCreate(() -> unpublishFrom(DEFAULT_PORTAL_ID));
+
+            var listing = publishTo(otherPortalSection.getId()).listing();
+            unpublishFromDefaultPortal.get().join();
+
+            assertThat(stored(listing.getId()).getPublished()).isTrue();
+            assertThat(stored(otherListing.getId()).getPublished()).isFalse();
+            assertThat(stored(publishedPage.getId()).getPublished()).isTrue();
+            assertThat(stored(hiddenPage.getId()).getPublished()).isFalse();
+        }
+    }
+
+    @Test
+    void should_refuse_while_another_change_of_the_api_publication_holds_the_lock() {
+        var section = aSection("APIs");
+        var hiddenPage = aHiddenPage();
+        queryService.initWith(List.of(section, hiddenPage));
+        publicationLock.givenHeldElsewhere(ENV_ID, API_ID);
+
+        assertThatThrownBy(() -> publishTo(section.getId())).isInstanceOf(ApiPublicationInProgressException.class);
+
+        assertThat(listingRows()).isEmpty();
+        assertThat(stored(hiddenPage.getId()).getPublished()).isFalse();
+    }
+
+    @Test
+    void should_hold_the_lock_of_the_api_while_writing_the_listing() {
+        var section = aSection("APIs");
+        queryService.initWith(List.of(section));
+        var heldWhileWriting = new AtomicBoolean();
+        beforeNextCreate = () -> heldWhileWriting.set(publicationLock.isHeld(ENV_ID, API_ID));
+
+        publishTo(section.getId());
+
+        assertThat(heldWhileWriting).isTrue();
+        assertThat(publicationLock.isHeld(ENV_ID, API_ID)).isFalse();
+    }
+
+    /** The competing request arrives while this one writes its listing, and has to wait for it. */
+    private AtomicReference<CompletableFuture<Void>> competeBeforeNextCreate(Runnable competingRequest) {
+        var competing = new AtomicReference<CompletableFuture<Void>>();
+        beforeNextCreate = () -> competing.set(publicationLock.startCompeting(ENV_ID, API_ID, competingRequest));
+        return competing;
+    }
+
+    private void unpublishFrom(PortalId portalId) {
+        unpublishUseCase.execute(new UnpublishApiFromPortalUseCase.Input(ENV_ID, API_ID, portalId));
     }
 
     private PublishApiToPortalUseCase.Output publishTo(PortalNavigationItemId sectionId) {

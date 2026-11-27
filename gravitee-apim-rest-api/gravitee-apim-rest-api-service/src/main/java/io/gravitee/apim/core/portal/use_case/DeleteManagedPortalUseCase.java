@@ -35,6 +35,7 @@ import io.gravitee.apim.core.portal_page.model.PortalNavigationPage;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
 import io.gravitee.apim.core.portal_page.query_service.PortalNavigationItemsQueryService;
 import io.gravitee.apim.core.portal_page.query_service.PortalPageContentQueryService;
+import io.gravitee.apim.core.portal_page.service_provider.ApiPublicationLock;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -56,6 +57,7 @@ public class DeleteManagedPortalUseCase {
     private final ApiOwnedNavigationDomainService apiNavigation;
     private final PortalListingCrudService listings;
     private final PortalAddressDomainService addresses;
+    private final ApiPublicationLock publicationLock;
 
     public record Input(String environmentId, PortalId portalId) {}
 
@@ -188,35 +190,7 @@ public class DeleteManagedPortalUseCase {
             .map(PortalNavigationApi::getApiId)
             .collect(Collectors.toSet());
         for (var apiId : affectedApis) {
-            var targetListings = apiNavigation
-                .findStandaloneListings(input.environmentId(), apiId)
-                .stream()
-                .filter(item -> ownedIds.contains(item.getId()))
-                .toList();
-            if (targetListings.isEmpty()) continue;
-            targetListings
-                .stream()
-                .filter(item -> Boolean.TRUE.equals(item.getPublished()))
-                .forEach(item -> {
-                    item.setPublished(false);
-                    navigationCrud.update(item);
-                });
-            var visible = apiNavigation
-                .findStandaloneListings(input.environmentId(), apiId)
-                .stream()
-                .filter(item -> Boolean.TRUE.equals(item.getPublished()))
-                .toList();
-            if (visible.isEmpty()) {
-                apiNavigation.setPublished(input.environmentId(), apiId, false);
-                if (
-                    apiNavigation
-                        .findStandaloneListings(input.environmentId(), apiId)
-                        .stream()
-                        .anyMatch(item -> Boolean.TRUE.equals(item.getPublished()))
-                ) {
-                    apiNavigation.setPublished(input.environmentId(), apiId, true);
-                }
-            }
+            publicationLock.runExclusively(input.environmentId(), apiId, () -> unpublishFromDeletedPortal(input, apiId, ownedIds));
         }
         contents.forEach(contentCrud::delete);
         if (!ownedIds.isEmpty()) {
@@ -227,5 +201,29 @@ public class DeleteManagedPortalUseCase {
             .forEach(listing -> listings.delete(listing.getId()));
         portals.delete(input.portalId());
         addresses.release(portal);
+    }
+
+    private void unpublishFromDeletedPortal(Input input, String apiId, Set<PortalNavigationItemId> ownedIds) {
+        var targetListings = apiNavigation
+            .findStandaloneListings(input.environmentId(), apiId)
+            .stream()
+            .filter(item -> ownedIds.contains(item.getId()))
+            .toList();
+        if (targetListings.isEmpty()) return;
+        targetListings
+            .stream()
+            .filter(item -> Boolean.TRUE.equals(item.getPublished()))
+            .forEach(item -> {
+                item.setPublished(false);
+                navigationCrud.update(item);
+            });
+        var visible = apiNavigation
+            .findStandaloneListings(input.environmentId(), apiId)
+            .stream()
+            .filter(item -> Boolean.TRUE.equals(item.getPublished()))
+            .toList();
+        if (visible.isEmpty()) {
+            apiNavigation.setPublished(input.environmentId(), apiId, false);
+        }
     }
 }

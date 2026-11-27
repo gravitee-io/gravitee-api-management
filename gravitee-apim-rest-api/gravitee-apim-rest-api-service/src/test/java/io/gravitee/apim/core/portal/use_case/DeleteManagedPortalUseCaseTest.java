@@ -27,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import fixtures.core.model.PortalFixtures;
+import inmemory.ApiPublicationLockInMemory;
 import inmemory.InstallationAccessQueryServiceInMemory;
 import inmemory.PortalAddressDomainServiceInMemory;
 import inmemory.PortalCrudServiceInMemory;
@@ -48,6 +49,7 @@ import io.gravitee.apim.core.portal.model.PortalVisibility;
 import io.gravitee.apim.core.portal_listing.model.PortalListing;
 import io.gravitee.apim.core.portal_listing.model.PortalListingId;
 import io.gravitee.apim.core.portal_page.domain_service.ApiOwnedNavigationDomainService;
+import io.gravitee.apim.core.portal_page.exception.ApiPublicationInProgressException;
 import io.gravitee.apim.core.portal_page.model.AutomationMetadata;
 import io.gravitee.apim.core.portal_page.model.GraviteeMarkdownPageContent;
 import io.gravitee.apim.core.portal_page.model.NavigationItemReference;
@@ -57,6 +59,8 @@ import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentType;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
 class DeleteManagedPortalUseCaseTest {
@@ -74,6 +78,7 @@ class DeleteManagedPortalUseCaseTest {
         portals,
         new InstallationAccessQueryServiceInMemory()
     );
+    private final ApiPublicationLockInMemory publicationLock = new ApiPublicationLockInMemory();
     private final DeleteManagedPortalUseCase useCase = new DeleteManagedPortalUseCase(
         portals,
         query,
@@ -82,7 +87,8 @@ class DeleteManagedPortalUseCaseTest {
         contentQuery,
         apiNavigation,
         listings,
-        addresses
+        addresses,
+        publicationLock
     );
 
     @Test
@@ -194,7 +200,8 @@ class DeleteManagedPortalUseCaseTest {
             contentQuery,
             apiNavigation,
             listings,
-            addresses
+            addresses,
+            publicationLock
         );
 
         assertThatThrownBy(() -> failing.execute(new DeleteManagedPortalUseCase.Input(ENV_ID, TARGET))).hasMessage("unavailable");
@@ -229,7 +236,8 @@ class DeleteManagedPortalUseCaseTest {
             contentQuery,
             apiNavigation,
             listings,
-            addresses
+            addresses,
+            publicationLock
         );
 
         assertThatThrownBy(() -> failing.execute(new DeleteManagedPortalUseCase.Input(ENV_ID, TARGET))).hasMessage("unavailable");
@@ -257,7 +265,7 @@ class DeleteManagedPortalUseCaseTest {
     }
 
     @Test
-    void should_restore_documentation_when_another_portal_publishes_during_deletion() {
+    void should_leave_documentation_published_when_another_portal_publishes_during_deletion() {
         portals.initWith(List.of(PortalFixtures.aPortal(TARGET, ENV_ID, ORG_ID, "Target")));
         var listing = anApi(PAGE_ID, "API", null, "api");
         var apiPage = aPage(PAGE12_ID, "docs", null).toBuilder().reference(new NavigationItemReference.ApiReference("api")).build();
@@ -275,18 +283,56 @@ class DeleteManagedPortalUseCaseTest {
             .visibility(PortalVisibility.PUBLIC)
             .build();
         navigation.initWith(List.of(listing, apiPage));
+        // What a publish to the other portal writes, under the lock of the API like the publish use case
+        Runnable publishToOtherPortal = () ->
+            publicationLock.runExclusively(ENV_ID, "api", () -> {
+                apiNavigation.setPublished(ENV_ID, "api", true);
+                navigation.create(otherListing);
+            });
+        var competing = new AtomicReference<CompletableFuture<Void>>();
         var racing = new ApiOwnedNavigationDomainService(query, navigation) {
             @Override
             public void setPublished(String environmentId, String apiId, boolean published) {
+                if (!published && competing.get() == null) {
+                    competing.set(publicationLock.startCompeting(ENV_ID, "api", publishToOtherPortal));
+                }
                 super.setPublished(environmentId, apiId, published);
-                if (!published) navigation.create(otherListing);
             }
         };
-        var subject = new DeleteManagedPortalUseCase(portals, query, navigation, contents, contentQuery, racing, listings, addresses);
+        var subject = new DeleteManagedPortalUseCase(
+            portals,
+            query,
+            navigation,
+            contents,
+            contentQuery,
+            racing,
+            listings,
+            addresses,
+            publicationLock
+        );
 
         subject.execute(new DeleteManagedPortalUseCase.Input(ENV_ID, TARGET));
+        competing.get().join();
 
-        assertThat(navigation.storage()).containsExactly(apiPage, otherListing);
+        assertThat(navigation.storage()).containsExactlyInAnyOrder(apiPage, otherListing);
+        assertThat(apiPage.getPublished()).isTrue();
+    }
+
+    @Test
+    void should_refuse_while_another_change_of_an_api_publication_holds_its_lock() {
+        portals.initWith(List.of(PortalFixtures.aPortal(TARGET, ENV_ID, ORG_ID, "Target")));
+        var listing = anApi(PAGE_ID, "API", null, "api");
+        var apiPage = aPage(PAGE12_ID, "docs", null).toBuilder().reference(new NavigationItemReference.ApiReference("api")).build();
+        navigation.initWith(List.of(listing, apiPage));
+        publicationLock.givenHeldElsewhere(ENV_ID, "api");
+
+        assertThatThrownBy(() -> useCase.execute(new DeleteManagedPortalUseCase.Input(ENV_ID, TARGET))).isInstanceOf(
+            ApiPublicationInProgressException.class
+        );
+
+        assertThat(portals.findByIdAndEnvironmentId(TARGET, ENV_ID)).isPresent();
+        assertThat(navigation.storage()).containsExactlyInAnyOrder(listing, apiPage);
+        assertThat(listing.getPublished()).isTrue();
         assertThat(apiPage.getPublished()).isTrue();
     }
 

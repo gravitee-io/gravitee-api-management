@@ -31,6 +31,7 @@ import io.gravitee.apim.core.portal_page.model.PortalNavigationItemId;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationItemType;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentType;
 import io.gravitee.apim.core.portal_page.model.UpdatePortalNavigationItem;
+import io.gravitee.apim.core.portal_page.service_provider.ApiPublicationLock;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 
@@ -46,6 +47,7 @@ public class PublishApiToPortalUseCase {
     private final PortalNavigationItemValidatorService validatorService;
     private final PortalNavigationItemDomainService domainService;
     private final NavigationPortalDomainService navigationPortalDomainService;
+    private final ApiPublicationLock apiPublicationLock;
 
     public Output execute(Input input) {
         if (input.sectionId() == null) {
@@ -54,6 +56,10 @@ public class PublishApiToPortalUseCase {
         var section = apiOwnedNavigationDomainService.requirePublishLocation(input.environmentId(), input.sectionId());
         var sectionPortalId = ((NavigationItemReference.PortalReference) section.getReference()).portalId();
         var portal = navigationPortalDomainService.requireReference(input.environmentId(), sectionPortalId);
+        return apiPublicationLock.runExclusively(input.environmentId(), input.apiId(), () -> publish(input, portal, section));
+    }
+
+    private Output publish(Input input, NavigationItemReference.PortalReference portal, PortalNavigationFolder section) {
         var listings = apiOwnedNavigationDomainService.findStandaloneListings(input.environmentId(), input.apiId(), portal);
         if (listings.stream().anyMatch(listing -> Boolean.TRUE.equals(listing.getPublished()))) {
             throw InvalidPortalNavigationItemDataException.apiIdAlreadyExists(input.apiId());
@@ -61,9 +67,6 @@ public class PublishApiToPortalUseCase {
 
         // A hidden listing, typically one the portal editor added, means the API is not published: it is reused
         var listing = listings.isEmpty() ? createListing(input, portal, section) : showListing(input, listings.getFirst(), section);
-        // Another portal may have unpublished the API, and its documentation, since the check before the write
-        publishOwnedItemsUnlessShownElsewhere(input, listing.getId());
-
         return new Output(listing, section);
     }
 

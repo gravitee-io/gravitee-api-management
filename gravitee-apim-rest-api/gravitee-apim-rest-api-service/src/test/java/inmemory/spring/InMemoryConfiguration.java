@@ -55,6 +55,11 @@ public class InMemoryConfiguration {
     }
 
     @Bean
+    public ApiPublicationLockInMemory apiPublicationLock() {
+        return new ApiPublicationLockInMemory();
+    }
+
+    @Bean
     public ApiDefinitionCrudServiceInMemory apiDefinitionCrudService(ApiCrudServiceInMemory apiCrudServiceInMemory) {
         return new ApiDefinitionCrudServiceInMemory(apiCrudServiceInMemory);
     }
