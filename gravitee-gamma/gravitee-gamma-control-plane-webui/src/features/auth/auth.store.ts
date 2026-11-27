@@ -21,6 +21,7 @@ import { licenseService } from '@gravitee/gamma-modules-sdk';
 
 import type { CurrentUser, SocialIdentityProvider } from './auth.types';
 import { normalizeCurrentUser } from './normalizeCurrentUser';
+import { OpenIdScopeFilteringStateStore } from './openIdScopeFilteringStateStore';
 import { isPlatformUnavailable, managementApi } from '../../shared/api/api-client';
 import { useBootstrapStore } from '../../shared/config/bootstrap.store';
 import { useEnvironmentStore } from '../environment/environment.store';
@@ -29,18 +30,20 @@ import { loadOrganizationLicense } from '../license/load-organization-license';
 const USER_PROVIDER_ID_SELECTED = 'user-provider-id-selected';
 const LOGIN_LICENSE_TIMEOUT_MS = 2000;
 
-const oidcManagers: Record<string, UserManager> = {};
+/** One UserManager per provider, rebuilt when idTokenExposed changes so its state store follows the setting. */
+const oidcManagers: Record<string, { manager: UserManager; idTokenExposed: boolean }> = {};
 
 /** Bumped on logout so in-flight GET /user cannot write the store after sign-out. */
 let sessionEpoch = 0;
 
 function getOrCreateUserManager(provider: SocialIdentityProvider): UserManager {
-    if (oidcManagers[provider.id]) return oidcManagers[provider.id];
-
     const config = useBootstrapStore.getState().config!;
+    const cached = oidcManagers[provider.id];
+    if (cached?.idTokenExposed === config.idTokenExposed) return cached.manager;
+
     const baseURL = `${config.managementBaseURL}/organizations/${config.organizationId}`;
 
-    oidcManagers[provider.id] = new UserManager({
+    const manager = new UserManager({
         authority: provider.authorizationEndpoint,
         client_id: provider.clientId,
         redirect_uri: `${(window.location.origin + window.location.pathname).replace(/\/$/, '')}`,
@@ -50,6 +53,9 @@ function getOrCreateUserManager(provider: SocialIdentityProvider): UserManager {
         response_mode: 'query',
         loadUserInfo: false,
         userStore: new WebStorageStateStore({ store: window.localStorage }),
+        stateStore: config.idTokenExposed
+            ? new WebStorageStateStore({ store: window.localStorage })
+            : new OpenIdScopeFilteringStateStore({ store: window.localStorage }),
         fetchRequestCredentials: 'include',
         extraHeaders: {
             'X-Requested-With': 'XMLHttpRequest',
@@ -64,7 +70,8 @@ function getOrCreateUserManager(provider: SocialIdentityProvider): UserManager {
         },
     });
 
-    return oidcManagers[provider.id];
+    oidcManagers[provider.id] = { manager, idTokenExposed: config.idTokenExposed };
+    return manager;
 }
 
 function findProvider(providerId: string): SocialIdentityProvider | undefined {
@@ -171,7 +178,7 @@ export const useAuthStore = create<AuthState>()(
 
                 const providerIdSelected = localStorage.getItem(USER_PROVIDER_ID_SELECTED);
                 if (providerIdSelected) {
-                    const manager = oidcManagers[providerIdSelected];
+                    const manager = oidcManagers[providerIdSelected]?.manager;
                     if (manager) {
                         await manager.removeUser().catch(() => {});
                         await manager.clearStaleState().catch(() => {});
