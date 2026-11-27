@@ -1,0 +1,11 @@
+databaseChangeLog:
+  - changeSet:
+      id: 4.14.0_25_create_resource_locks_table
+      author: GraviteeSource Team
+      changes:
+        - createTable:
+            tableName: ${gravitee_prefix}resource_locks
+            columns:
+              - column: {name: id, type: nvarchar(255), constraints: { nullable: false, primaryKey: true, primaryKeyName: "pk_${gravitee_prefix}resource_locks" } }
+              - column: {name: owner_token, type: nvarchar(64), constraints: { nullable: false } }
+              - column: {name: expires_at, type: timestamp(6), constraints: { nullable: false } }

@@ -114,6 +114,11 @@ public class NoOpManagementRepositoryConfiguration {
     }
 
     @Bean
+    public ResourceLockRepository resourceLockRepository() {
+        return new NoOpResourceLockRepository();
+    }
+
+    @Bean
     public CredentialRepository credentialRepository() {
         return new NoOpCredentialRepository();
     }

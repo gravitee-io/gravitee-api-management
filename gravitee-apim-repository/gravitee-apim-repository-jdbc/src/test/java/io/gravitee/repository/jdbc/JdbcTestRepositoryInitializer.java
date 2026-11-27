@@ -59,6 +59,7 @@ public class JdbcTestRepositoryInitializer implements TestRepositoryInitializer 
         "ai_workspace_components",
         "secrets",
         "organization_keys",
+        "resource_locks",
         "credentials",
         "applications",
         "application_groups",
