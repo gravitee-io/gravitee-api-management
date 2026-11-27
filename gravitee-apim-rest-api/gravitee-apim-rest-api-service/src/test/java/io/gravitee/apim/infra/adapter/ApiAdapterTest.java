@@ -44,6 +44,9 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class ApiAdapterTest {
@@ -240,8 +243,37 @@ class ApiAdapterTest {
 
             var apiWithKubernetesContext = ApiAdapter.INSTANCE.toCoreModel(apiV4().origin("kubernetes").mode("fully_managed").build());
             assertThat(apiWithKubernetesContext).hasOriginContext(
-                new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED)
+                new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, "MANAGEMENT")
             );
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = { "MANAGEMENT", "KUBERNETES", "management", "kubernetes" })
+        void should_keep_the_stored_sync_from_of_a_kubernetes_origin_api(String syncFrom) {
+            var api = ApiAdapter.INSTANCE.toCoreModel(apiV4().origin("kubernetes").mode("fully_managed").syncFrom(syncFrom).build());
+
+            assertThat(api).hasOriginContext(
+                new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, syncFrom.toUpperCase())
+            );
+        }
+
+        @Test
+        void should_read_a_missing_sync_from_of_a_kubernetes_origin_api_as_management() {
+            var api = ApiAdapter.INSTANCE.toCoreModel(apiV4().origin("kubernetes").mode("fully_managed").syncFrom(null).build());
+
+            assertThat(api).hasOriginContext(new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, "MANAGEMENT"));
+        }
+
+        @ParameterizedTest
+        @CsvSource(
+            { "MANAGEMENT, MANAGEMENT", "KUBERNETES, KUBERNETES", "management, MANAGEMENT", "kubernetes, KUBERNETES", ", MANAGEMENT" }
+        )
+        void should_write_back_the_sync_from_it_read_of_a_kubernetes_origin_api_upper_cased(String syncFrom, String expected) {
+            var stored = apiV4().origin("kubernetes").mode("fully_managed").syncFrom(syncFrom).build();
+
+            var saved = ApiAdapter.INSTANCE.toRepository(ApiAdapter.INSTANCE.toCoreModel(stored));
+
+            assertThat(saved.getSyncFrom()).isEqualTo(expected);
         }
     }
 
