@@ -20,6 +20,6 @@ import io.gravitee.apim.core.exception.ConflictDomainException;
 public class ApiPublicationInProgressException extends ConflictDomainException {
 
     public ApiPublicationInProgressException(String apiId) {
-        super("Another change to the portals the API [%s] is published to is in progress. Retry.".formatted(apiId), apiId);
+        super("Another change to the publication of the API [%s] is in progress. Retry in a few seconds.".formatted(apiId), apiId);
     }
 }

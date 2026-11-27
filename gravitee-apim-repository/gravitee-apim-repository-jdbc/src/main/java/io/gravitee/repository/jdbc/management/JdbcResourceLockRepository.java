@@ -26,6 +26,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.TransientDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -81,6 +82,11 @@ public class JdbcResourceLockRepository extends TransactionalRepository implemen
                     1
                 );
             }
+        } catch (TransientDataAccessException contention) {
+            // Callers racing for the same row can deadlock or time out on its row lock (MySQL, MariaDB): another caller
+            // holds or takes the lock, so this one waits and tries again like any refused acquisition
+            log.debug("Contention while acquiring the lock {}", lock.getId(), contention);
+            return false;
         } catch (Exception ex) {
             throw new TechnicalException("Failed to acquire the lock " + lock.getId(), ex);
         }

@@ -78,6 +78,10 @@ public class RepositoryApiPublicationLock implements ApiPublicationLock {
             if (System.nanoTime() - deadline >= 0) {
                 throw new ApiPublicationInProgressException(apiId);
             }
+            // An interrupted thread no longer parks, so it would query the repository without pause until the deadline
+            if (Thread.currentThread().isInterrupted()) {
+                throw new TechnicalManagementException("Interrupted while waiting for the publication lock of the API [" + apiId + "]");
+            }
             LockSupport.parkNanos(pollInterval.toNanos());
         }
     }

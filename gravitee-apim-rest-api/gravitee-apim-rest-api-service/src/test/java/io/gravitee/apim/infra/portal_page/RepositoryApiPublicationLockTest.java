@@ -144,7 +144,7 @@ class RepositoryApiPublicationLockTest {
 
         assertThatThrownBy(() -> lockWaiting(Duration.ZERO).runExclusively("env-1", "api-1", () -> ran.getAndSet(true)))
             .isInstanceOf(ApiPublicationInProgressException.class)
-            .hasMessageContaining("api-1");
+            .hasMessage("Another change to the publication of the API [api-1] is in progress. Retry in a few seconds.");
 
         assertThat(ran).isFalse();
         verify(repository, never()).release(any(), any());
@@ -160,6 +160,24 @@ class RepositoryApiPublicationLockTest {
             .hasRootCauseMessage("unavailable");
 
         assertThat(ran).isFalse();
+    }
+
+    @Test
+    void should_stop_waiting_without_running_the_action_when_the_request_is_interrupted() throws TechnicalException {
+        when(repository.tryAcquire(any(), any())).thenReturn(false);
+        var ran = new AtomicBoolean();
+        Thread.currentThread().interrupt();
+        try {
+            assertThatThrownBy(() -> lockWaiting(Duration.ofSeconds(5)).runExclusively("env-1", "api-1", () -> ran.getAndSet(true)))
+                .isInstanceOf(TechnicalManagementException.class)
+                .hasMessageContaining("api-1");
+
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+        } finally {
+            Thread.interrupted();
+        }
+        assertThat(ran).isFalse();
+        verify(repository, times(1)).tryAcquire(any(), any());
     }
 
     private RepositoryApiPublicationLock lockWaiting(Duration wait) {
