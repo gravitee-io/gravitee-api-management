@@ -1694,13 +1694,15 @@ public class ResourceContextConfiguration {
         PortalNavigationAccessDomainService accessService,
         PortalNavigationItemValidatorService portalNavigationItemValidatorService,
         PortalNavigationItemDomainService domainService,
-        PortalNavigationItemSourceDomainService portalNavigationItemSourceDomainService
+        PortalNavigationItemSourceDomainService portalNavigationItemSourceDomainService,
+        ApiPublicationLock apiPublicationLock
     ) {
         return new UpdatePortalNavigationItemUseCase(
             accessService,
             portalNavigationItemValidatorService,
             domainService,
-            portalNavigationItemSourceDomainService
+            portalNavigationItemSourceDomainService,
+            apiPublicationLock
         );
     }
 

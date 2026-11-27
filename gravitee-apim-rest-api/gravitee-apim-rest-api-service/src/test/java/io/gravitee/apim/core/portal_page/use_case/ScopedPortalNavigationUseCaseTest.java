@@ -29,6 +29,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import inmemory.ApiCrudServiceInMemory;
 import inmemory.ApiPortalSearchQueryServiceInMemory;
 import inmemory.ApiProductQueryServiceInMemory;
+import inmemory.ApiPublicationLockInMemory;
 import inmemory.ApiQueryServiceInMemory;
 import inmemory.NavigationPortalDomainServiceInMemory;
 import inmemory.PortalNavigationItemSourceDomainServiceInMemory;
@@ -108,7 +109,8 @@ class ScopedPortalNavigationUseCaseTest {
         access,
         new PortalNavigationItemValidatorService(navigation, contents, new ApiProductQueryServiceInMemory(), source, apis),
         domain,
-        source
+        source,
+        new ApiPublicationLockInMemory()
     );
     private final DeletePortalNavigationItemUseCase delete = new DeletePortalNavigationItemUseCase(
         access,

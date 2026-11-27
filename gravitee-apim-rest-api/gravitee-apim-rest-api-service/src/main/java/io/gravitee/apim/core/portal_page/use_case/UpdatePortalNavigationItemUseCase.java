@@ -21,9 +21,11 @@ import io.gravitee.apim.core.portal_page.domain_service.PortalNavigationItemDoma
 import io.gravitee.apim.core.portal_page.domain_service.PortalNavigationItemSourceDomainService;
 import io.gravitee.apim.core.portal_page.domain_service.PortalNavigationItemValidatorService;
 import io.gravitee.apim.core.portal_page.model.NavigationItemReference;
+import io.gravitee.apim.core.portal_page.model.PortalNavigationApi;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationItem;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationItemId;
 import io.gravitee.apim.core.portal_page.model.UpdatePortalNavigationItem;
+import io.gravitee.apim.core.portal_page.service_provider.ApiPublicationLock;
 import java.util.Objects;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
@@ -37,15 +39,31 @@ public class UpdatePortalNavigationItemUseCase {
     private final PortalNavigationItemValidatorService validatorService;
     private final PortalNavigationItemDomainService domainService;
     private final PortalNavigationItemSourceDomainService sourceDomainService;
+    private final ApiPublicationLock publicationLock;
 
     public Output execute(Input input) {
-        var scope = input.scope();
-        var existing = accessService.requireItem(
+        var existing = requireItem(input);
+        if (existing instanceof PortalNavigationApi listing) {
+            // Showing or hiding a listing publishes or hides the documentation every portal shares: the listing is read
+            // again under the lock, as a concurrent publication may have changed it
+            return publicationLock.runExclusively(input.environmentId(), listing.getApiId(), () ->
+                checkAndUpdate(input, requireItem(input))
+            );
+        }
+        return checkAndUpdate(input, existing);
+    }
+
+    private PortalNavigationItem requireItem(Input input) {
+        return accessService.requireItem(
             input.organizationId(),
             input.environmentId(),
-            scope,
+            input.scope(),
             PortalNavigationItemId.of(input.navigationItemId())
         );
+    }
+
+    private Output checkAndUpdate(Input input, PortalNavigationItem existing) {
+        var scope = input.scope();
         accessService.requireParent(input.organizationId(), input.environmentId(), scope, input.updatePortalNavigationItem().getParentId());
         accessService.requireSubtree(input.organizationId(), input.environmentId(), scope, existing, true);
         return updateItem(input, existing, scope instanceof NavigationItemReference.PortalReference portal ? portal : null);
