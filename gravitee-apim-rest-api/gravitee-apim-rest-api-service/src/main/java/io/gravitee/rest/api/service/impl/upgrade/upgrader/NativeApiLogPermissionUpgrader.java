@@ -15,11 +15,11 @@
  */
 package io.gravitee.rest.api.service.impl.upgrade.upgrader;
 
-import static io.gravitee.rest.api.model.permissions.ApiPermission.REVIEWS;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
 import static io.gravitee.rest.api.model.permissions.RoleScope.API;
 import static io.gravitee.rest.api.model.permissions.SystemRole.PRIMARY_OWNER;
 import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.ROLE_API_OWNER;
+import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.apiPrimaryOwnerPermissions;
 
 import io.gravitee.node.api.upgrader.Upgrader;
 import io.gravitee.node.api.upgrader.UpgraderException;
@@ -27,10 +27,8 @@ import io.gravitee.repository.management.api.OrganizationRepository;
 import io.gravitee.rest.api.model.RoleEntity;
 import io.gravitee.rest.api.model.UpdateRoleEntity;
 import io.gravitee.rest.api.model.permissions.ApiPermission;
-import io.gravitee.rest.api.model.permissions.Permission;
 import io.gravitee.rest.api.service.RoleService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -58,9 +56,6 @@ public class NativeApiLogPermissionUpgrader implements Upgrader {
     private static final String NATIVE_LOG_PERMISSION = ApiPermission.NATIVE_LOG.getName();
     private static final String NATIVE_ANALYTICS_PERMISSION = ApiPermission.NATIVE_ANALYTICS.getName();
     private static final char[] READ_ONLY = { READ.getId() };
-    private static final Permission[] PRIMARY_OWNER_PERMISSIONS = Arrays.stream(ApiPermission.values())
-        .filter(permission -> permission != REVIEWS)
-        .toArray(Permission[]::new);
 
     private final RoleService roleService;
     private final OrganizationRepository organizationRepository;
@@ -132,7 +127,7 @@ public class NativeApiLogPermissionUpgrader implements Upgrader {
             executionContext,
             PRIMARY_OWNER,
             API,
-            PRIMARY_OWNER_PERMISSIONS,
+            apiPrimaryOwnerPermissions(),
             executionContext.getOrganizationId()
         );
     }

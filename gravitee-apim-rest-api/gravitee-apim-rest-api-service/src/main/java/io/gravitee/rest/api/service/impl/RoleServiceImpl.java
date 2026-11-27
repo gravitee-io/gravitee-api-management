@@ -19,7 +19,6 @@ import static io.gravitee.repository.management.model.Audit.AuditProperties.ROLE
 import static io.gravitee.repository.management.model.Role.AuditEvent.ROLE_CREATED;
 import static io.gravitee.repository.management.model.Role.AuditEvent.ROLE_DELETED;
 import static io.gravitee.repository.management.model.Role.AuditEvent.ROLE_UPDATED;
-import static io.gravitee.rest.api.model.permissions.ApiPermission.REVIEWS;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.DELETE;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
@@ -46,6 +45,7 @@ import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.RO
 import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.ROLE_ENVIRONMENT_GAMMA_IDENTITY_ADMIN;
 import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.ROLE_INTEGRATION_OWNER;
 import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.ROLE_INTEGRATION_USER;
+import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.apiPrimaryOwnerPermissions;
 import static java.util.Arrays.stream;
 import static java.util.Comparator.comparing;
 import static java.util.stream.Collectors.toList;
@@ -60,7 +60,6 @@ import io.gravitee.rest.api.model.RoleEntity;
 import io.gravitee.rest.api.model.UpdateRoleEntity;
 import io.gravitee.rest.api.model.permissions.AiCatalogPermission;
 import io.gravitee.rest.api.model.permissions.AiWorkspacePermission;
-import io.gravitee.rest.api.model.permissions.ApiPermission;
 import io.gravitee.rest.api.model.permissions.ApiProductPermission;
 import io.gravitee.rest.api.model.permissions.ApplicationPermission;
 import io.gravitee.rest.api.model.permissions.ClusterPermission;
@@ -583,9 +582,7 @@ public class RoleServiceImpl extends AbstractService implements RoleService {
                 executionContext,
                 SystemRole.PRIMARY_OWNER,
                 RoleScope.API,
-                stream(ApiPermission.values())
-                    .filter(permission -> !REVIEWS.equals(permission))
-                    .toArray(Permission[]::new),
+                apiPrimaryOwnerPermissions(),
                 organizationId
             );
             //APPLICATION - PRIMARY_OWNER
