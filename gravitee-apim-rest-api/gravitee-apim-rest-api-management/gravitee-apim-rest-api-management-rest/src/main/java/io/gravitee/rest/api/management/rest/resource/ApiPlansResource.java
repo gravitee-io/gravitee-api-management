@@ -69,6 +69,10 @@ import java.util.stream.Collectors;
 public class ApiPlansResource extends AbstractResource {
 
     static final String UNSUPPORTED_DEFINITION_VERSION = "API definition version not supported (use Management API v2 for V4/Federated)";
+    static final String PLAN_SUMMARY_NOTE =
+        " Callers without both the API_PLAN[READ] and API_GATEWAY_DEFINITION[READ] permissions get the plan summary:" +
+        " flows and paths are empty, and the security definition, tags, selection rule, excluded groups and dates are left out." +
+        " When such a caller updates the plan, these fields keep their stored values.";
 
     @Inject
     private PlanService planService;
@@ -89,7 +93,7 @@ public class ApiPlansResource extends AbstractResource {
 
     @GET
     @Produces(MediaType.APPLICATION_JSON)
-    @Operation(summary = "List plans for an API", description = "List all the plans accessible to the current user.")
+    @Operation(summary = "List plans for an API", description = "List all the plans accessible to the current user." + PLAN_SUMMARY_NOTE)
     @ApiResponse(
         responseCode = "200",
         description = "List accessible plans for current user",
@@ -158,7 +162,10 @@ public class ApiPlansResource extends AbstractResource {
     @Path("/{plan}")
     @Consumes(MediaType.APPLICATION_JSON)
     @Produces(MediaType.APPLICATION_JSON)
-    @Operation(summary = "Update a plan", description = "User must have the MANAGE_PLANS permission to use this service")
+    @Operation(
+        summary = "Update a plan",
+        description = "User must have the MANAGE_PLANS permission to use this service." + PLAN_SUMMARY_NOTE
+    )
     @ApiResponse(
         responseCode = "200",
         description = "Plan successfully updated",
@@ -186,14 +193,18 @@ public class ApiPlansResource extends AbstractResource {
             return Response.status(Response.Status.BAD_REQUEST).entity("'plan' parameter does not correspond to the current API").build();
         }
 
+        if (!canReadFullPlan(planEntity.getApi())) {
+            keepFieldsLeftOutOfSummary(updatePlanEntity, planEntity);
+        }
+
         planEntity = planService.update(executionContext, updatePlanEntity);
-        return Response.ok(planEntity).build();
+        return Response.ok(filterSensitiveData(planEntity)).build();
     }
 
     @GET
     @Path("/{plan}")
     @Produces(MediaType.APPLICATION_JSON)
-    @Operation(summary = "Get a plan", description = "User must have the READ permission to use this service")
+    @Operation(summary = "Get a plan", description = "User must have the READ permission to use this service." + PLAN_SUMMARY_NOTE)
     @ApiResponse(
         responseCode = "200",
         description = "Plan information",
@@ -215,7 +226,7 @@ public class ApiPlansResource extends AbstractResource {
                     .build();
             }
 
-            return Response.ok(planEntity).build();
+            return Response.ok(filterSensitiveData(planEntity)).build();
         }
         throw new ForbiddenAccessException();
     }
@@ -242,7 +253,10 @@ public class ApiPlansResource extends AbstractResource {
     @POST
     @Path("/{plan}/_close")
     @Produces(MediaType.APPLICATION_JSON)
-    @Operation(summary = "Close  a plan", description = "User must have the MANAGE_PLANS permission to use this service")
+    @Operation(
+        summary = "Close  a plan",
+        description = "User must have the MANAGE_PLANS permission to use this service." + PLAN_SUMMARY_NOTE
+    )
     @ApiResponse(
         responseCode = "200",
         description = "Plan successfully closed",
@@ -259,13 +273,16 @@ public class ApiPlansResource extends AbstractResource {
 
         PlanEntity closedPlan = planService.close(executionContext, plan);
 
-        return Response.ok(closedPlan).build();
+        return Response.ok(filterSensitiveData(closedPlan)).build();
     }
 
     @POST
     @Path("/{plan}/_publish")
     @Produces(MediaType.APPLICATION_JSON)
-    @Operation(summary = "Publicly publish plan", description = "User must have the MANAGE_PLANS permission to use this service")
+    @Operation(
+        summary = "Publicly publish plan",
+        description = "User must have the MANAGE_PLANS permission to use this service." + PLAN_SUMMARY_NOTE
+    )
     @ApiResponse(
         responseCode = "204",
         description = "Plan successfully published",
@@ -280,7 +297,7 @@ public class ApiPlansResource extends AbstractResource {
             return Response.status(Response.Status.BAD_REQUEST).entity("'plan' parameter does not correspond to the current API").build();
         }
 
-        return Response.ok(planService.publish(executionContext, plan)).build();
+        return Response.ok(filterSensitiveData(planService.publish(executionContext, plan))).build();
     }
 
     @POST
@@ -290,7 +307,7 @@ public class ApiPlansResource extends AbstractResource {
     @Operation(
         summary = "Deprecated, use '_deprecate' instead. Deprecate a plan",
         deprecated = true,
-        description = "User must have the API_PLAN[UPDATE] permission to use this service"
+        description = "User must have the API_PLAN[UPDATE] permission to use this service." + PLAN_SUMMARY_NOTE
     )
     @ApiResponse(
         responseCode = "204",
@@ -306,7 +323,10 @@ public class ApiPlansResource extends AbstractResource {
     @POST
     @Path("/{plan}/_deprecate")
     @Produces(MediaType.APPLICATION_JSON)
-    @Operation(summary = "Deprecate a plan", description = "User must have the API_PLAN[UPDATE] permission to use this service")
+    @Operation(
+        summary = "Deprecate a plan",
+        description = "User must have the API_PLAN[UPDATE] permission to use this service." + PLAN_SUMMARY_NOTE
+    )
     @ApiResponse(
         responseCode = "204",
         description = "Plan successfully deprecated",
@@ -321,14 +341,27 @@ public class ApiPlansResource extends AbstractResource {
             return Response.status(Response.Status.BAD_REQUEST).entity("'plan' parameter does not correspond to the current API").build();
         }
 
-        return Response.ok(planService.deprecate(executionContext, plan)).build();
+        return Response.ok(filterSensitiveData(planService.deprecate(executionContext, plan))).build();
+    }
+
+    private boolean canReadFullPlan(String apiId) {
+        return (
+            hasPermission(GraviteeContext.getExecutionContext(), API_GATEWAY_DEFINITION, apiId, RolePermissionAction.READ) &&
+            hasPermission(GraviteeContext.getExecutionContext(), API_PLAN, apiId, RolePermissionAction.READ)
+        );
+    }
+
+    private static void keepFieldsLeftOutOfSummary(UpdatePlanEntity updatePlanEntity, PlanEntity storedPlan) {
+        updatePlanEntity.setSecurityDefinition(storedPlan.getSecurityDefinition());
+        updatePlanEntity.setFlows(storedPlan.getFlows());
+        updatePlanEntity.setPaths(storedPlan.getPaths());
+        updatePlanEntity.setTags(storedPlan.getTags());
+        updatePlanEntity.setSelectionRule(storedPlan.getSelectionRule());
+        updatePlanEntity.setExcludedGroups(storedPlan.getExcludedGroups());
     }
 
     private PlanEntity filterSensitiveData(PlanEntity entity) {
-        if (
-            hasPermission(GraviteeContext.getExecutionContext(), API_GATEWAY_DEFINITION, entity.getApi(), RolePermissionAction.READ) &&
-            hasPermission(GraviteeContext.getExecutionContext(), API_PLAN, entity.getApi(), RolePermissionAction.READ)
-        ) {
+        if (canReadFullPlan(entity.getApi())) {
             // Return complete information if user has permission.
             return entity;
         }
@@ -341,8 +374,10 @@ public class ApiPlansResource extends AbstractResource {
         filtered.setDescription(entity.getDescription());
         filtered.setOrder(entity.getOrder());
         filtered.setSecurity(entity.getSecurity());
-        filtered.setType(filtered.getType());
-        filtered.setValidation(filtered.getValidation());
+        filtered.setType(entity.getType());
+        filtered.setValidation(entity.getValidation());
+        filtered.setStatus(entity.getStatus());
+        filtered.setApi(entity.getApi());
         filtered.setCommentRequired(entity.isCommentRequired());
         filtered.setCommentMessage(entity.getCommentMessage());
         filtered.setGeneralConditions(entity.getGeneralConditions());
