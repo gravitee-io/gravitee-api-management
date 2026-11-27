@@ -32,6 +32,7 @@ import io.gravitee.apim.core.portal_page.model.CreatePortalNavigationItem;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationApi;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationItem;
 import io.gravitee.apim.core.portal_page.query_service.PortalPageContentQueryService;
+import io.gravitee.apim.core.portal_page.service_provider.ApiPublicationLock;
 import jakarta.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
@@ -53,6 +54,7 @@ public class PortalListingSyncDomainService implements ApiFolderConflictsDomainS
     private final NavigationItemEntryMaterializer navigationItemEntryMaterializer;
     private final ApiFolderSubtreeReconciler apiFolderSubtreeReconciler;
     private final PortalNavigationValidator validatorService;
+    private final ApiPublicationLock publicationLock;
 
     public void sync(AuditInfo auditInfo, PortalId portalId, List<PortalListingApiEntry> previousEntries, PortalListing listing) {
         Set<String> newHrids = listing.getApis().stream().map(PortalListingApiEntry::apiHrid).collect(Collectors.toSet());
@@ -68,10 +70,13 @@ public class PortalListingSyncDomainService implements ApiFolderConflictsDomainS
             var envFolders = apiFolderSubtreeReconciler.loadAllFoldersInEnv(auditInfo.environmentId());
             for (var entry : listing.getApis()) {
                 var apiId = entry.apiId(auditInfo);
-                navigationItemEntryMaterializer.upsert(auditInfo, portalId, apiId, entry);
-                var currentFolders = apiFolderSubtreeReconciler.collectFolderDescendantsFrom(envFolders, apiId);
-                apiFolderSubtreeReconciler.sync(auditInfo, apiId, List.of(), currentFolders);
-                materializeApiDocs(auditInfo, apiId);
+                // Showing the listing must not interleave with an unpublish that hides the documentation every portal shares
+                publicationLock.runExclusively(auditInfo.environmentId(), apiId, () -> {
+                    navigationItemEntryMaterializer.upsert(auditInfo, portalId, apiId, entry);
+                    var currentFolders = apiFolderSubtreeReconciler.collectFolderDescendantsFrom(envFolders, apiId);
+                    apiFolderSubtreeReconciler.sync(auditInfo, apiId, List.of(), currentFolders);
+                    materializeApiDocs(auditInfo, apiId);
+                });
             }
         }
     }

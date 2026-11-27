@@ -23,8 +23,10 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
+import fixtures.core.model.PortalNavigationItemFixtures;
 import inmemory.ApiCrudServiceInMemory;
 import inmemory.ApiProductQueryServiceInMemory;
+import inmemory.ApiPublicationLockInMemory;
 import inmemory.NavigationPortalDomainServiceInMemory;
 import inmemory.PortalListingCrudServiceInMemory;
 import inmemory.PortalNavigationItemSourceDomainServiceInMemory;
@@ -52,6 +54,7 @@ import io.gravitee.apim.core.portal_page.domain_service.ApiDocumentationSyncDoma
 import io.gravitee.apim.core.portal_page.domain_service.ApiOwnedNavigationDomainService;
 import io.gravitee.apim.core.portal_page.domain_service.PortalNavigationItemDomainService;
 import io.gravitee.apim.core.portal_page.domain_service.PortalNavigationItemValidatorService;
+import io.gravitee.apim.core.portal_page.exception.ApiPublicationInProgressException;
 import io.gravitee.apim.core.portal_page.model.AutomationMetadata;
 import io.gravitee.apim.core.portal_page.model.CreatePortalNavigationItem;
 import io.gravitee.apim.core.portal_page.model.GraviteeMarkdownPageContent;
@@ -66,10 +69,13 @@ import io.gravitee.apim.core.portal_page.model.PortalNavigationPage;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentType;
 import io.gravitee.apim.core.portal_page.model.UpdatePortalNavigationItem;
+import io.gravitee.apim.core.portal_page.use_case.UnpublishApiFromPortalUseCase;
 import io.gravitee.apim.core.slug.model.Slug;
 import io.gravitee.rest.api.service.common.HRIDToUUID;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -89,17 +95,30 @@ class PortalListingSyncDomainServiceTest {
     private static final String PORTAL_HRID = "default-portal";
     private static final String API_HRID = "pets-api";
     private static final PortalId PORTAL_ID = PortalId.of(HRIDToUUID.portal().context(AUDIT_INFO).hrid(PORTAL_HRID).id());
+    private static final NavigationItemReference PORTAL_REFERENCE_OF_SYNC = new NavigationItemReference.PortalReference(PORTAL_ID);
     private static final PortalListingId LISTING_ID = PortalListingId.of(
         HRIDToUUID.portalListing().context(AUDIT_INFO).portal(PORTAL_HRID).hrid("default-listing").id()
     );
 
-    private final PortalNavigationItemsCrudServiceInMemory navItemCrud = new PortalNavigationItemsCrudServiceInMemory();
+    private Runnable beforeListingCreated;
+    private final PortalNavigationItemsCrudServiceInMemory navItemCrud = new PortalNavigationItemsCrudServiceInMemory() {
+        @Override
+        public PortalNavigationItem create(PortalNavigationItem portalNavigationItem) {
+            if (beforeListingCreated != null && portalNavigationItem instanceof PortalNavigationApi) {
+                var concurrentWrite = beforeListingCreated;
+                beforeListingCreated = null;
+                concurrentWrite.run();
+            }
+            return super.create(portalNavigationItem);
+        }
+    };
     private final PortalNavigationItemsQueryServiceInMemory navItemQuery = new PortalNavigationItemsQueryServiceInMemory(
         navItemCrud.storage()
     );
     private final PortalPageContentQueryServiceInMemory pageContentQuery = new PortalPageContentQueryServiceInMemory();
     private final PortalPageContentCrudServiceInMemory pageContentCrud = new PortalPageContentCrudServiceInMemory();
     private final ApiCrudServiceInMemory apiCrud = new ApiCrudServiceInMemory();
+    private final ApiPublicationLockInMemory publicationLock = new ApiPublicationLockInMemory();
 
     private PortalNavigationValidator validator;
     private PortalListingSyncDomainService syncService;
@@ -128,7 +147,8 @@ class PortalListingSyncDomainServiceTest {
                 new NavigationSyncPlanExecutor(navItemCrud, navItemQuery, pageContentCrud),
                 automationManaged
             ),
-            validator
+            validator,
+            publicationLock
         );
     }
 
@@ -920,5 +940,129 @@ class PortalListingSyncDomainServiceTest {
             GraviteeMarkdown.of("# Hello"),
             meta
         );
+    }
+
+    @Nested
+    class ListingAnApiAnotherPortalUnpublishes {
+
+        private final AuditInfo auditInfo = AuditInfo.builder()
+            .organizationId(PortalNavigationItemFixtures.ORG_ID)
+            .environmentId(PortalNavigationItemFixtures.ENV_ID)
+            .actor(AuditActor.builder().userId("user-id").build())
+            .build();
+        private final String apiId = HRIDToUUID.api().context(auditInfo).hrid(API_HRID).id();
+        private final NavigationPortalDomainServiceInMemory navigationPortals = new NavigationPortalDomainServiceInMemory();
+        private PortalId consolePortalId;
+        private PortalNavigationPage page;
+        private UnpublishApiFromPortalUseCase unpublishUseCase;
+
+        @BeforeEach
+        void givenTheApiPublishedToAConsolePortalOnly() {
+            apiCrud.initWith(List.of(Api.builder().id(apiId).name(API_HRID).environmentId(auditInfo.environmentId()).build()));
+            consolePortalId = navigationPortals.givenConsolePortal(
+                auditInfo.organizationId(),
+                auditInfo.environmentId(),
+                "Partners Portal"
+            );
+            var section = PortalNavigationItemFixtures.aFolder("Partners")
+                .toBuilder()
+                .reference(new NavigationItemReference.PortalReference(consolePortalId))
+                .build();
+            section.markAsRoot();
+            var consoleListing = PortalNavigationItemFixtures.anApi(
+                PortalNavigationItemId.random().json(),
+                API_HRID,
+                section.getId(),
+                apiId
+            );
+            consoleListing.updateParent(section);
+            consoleListing.changeOwner(new NavigationItemReference.PortalReference(consolePortalId));
+            page = PortalNavigationItemFixtures.aPage("Overview", null)
+                .toBuilder()
+                .reference(new NavigationItemReference.ApiReference(apiId))
+                .build();
+            page.markAsRoot();
+            navItemQuery.initWith(List.of(section, consoleListing, page));
+
+            var sourceDomainService = new PortalNavigationItemSourceDomainServiceInMemory();
+            var apiOwnedNavigation = new ApiOwnedNavigationDomainService(navItemQuery, navItemCrud);
+            unpublishUseCase = new UnpublishApiFromPortalUseCase(
+                apiOwnedNavigation,
+                new PortalNavigationItemValidatorService(
+                    navItemQuery,
+                    pageContentQuery,
+                    new ApiProductQueryServiceInMemory(),
+                    sourceDomainService,
+                    apiCrud
+                ),
+                new PortalNavigationItemDomainService(
+                    navItemCrud,
+                    navItemQuery,
+                    pageContentCrud,
+                    pageContentQuery,
+                    apiCrud,
+                    sourceDomainService,
+                    apiOwnedNavigation,
+                    navigationPortals
+                ),
+                navigationPortals,
+                publicationLock
+            );
+        }
+
+        @Test
+        void should_keep_the_documentation_published_when_the_console_portal_unpublishes_the_api_during_the_sync() {
+            var unpublishFromConsolePortal = competeBeforeListingCreated(() ->
+                unpublishUseCase.execute(new UnpublishApiFromPortalUseCase.Input(auditInfo.environmentId(), apiId, consolePortalId))
+            );
+
+            sync();
+            unpublishFromConsolePortal.get().join();
+
+            assertThat(syncedListing().getPublished()).isTrue();
+            assertThat(navItemQuery.findByIdAndEnvironmentId(auditInfo.environmentId(), page.getId()).getPublished()).isTrue();
+        }
+
+        @Test
+        void should_refuse_to_list_the_api_while_another_change_of_its_publication_holds_the_lock() {
+            publicationLock.givenHeldElsewhere(auditInfo.environmentId(), apiId);
+
+            assertThatThrownBy(this::sync).isInstanceOf(ApiPublicationInProgressException.class);
+
+            assertThat(navItemCrud.storage())
+                .filteredOn(item -> PORTAL_REFERENCE_OF_SYNC.equals(item.getReference()))
+                .isEmpty();
+        }
+
+        /** The competing request arrives while the sync writes the listing, and has to wait for it. */
+        private AtomicReference<CompletableFuture<Void>> competeBeforeListingCreated(Runnable competingRequest) {
+            var competing = new AtomicReference<CompletableFuture<Void>>();
+            beforeListingCreated = () -> competing.set(publicationLock.startCompeting(auditInfo.environmentId(), apiId, competingRequest));
+            return competing;
+        }
+
+        private void sync() {
+            syncService.sync(
+                auditInfo,
+                PORTAL_ID,
+                List.of(),
+                PortalListing.of(
+                    LISTING_ID,
+                    auditInfo.environmentId(),
+                    auditInfo.organizationId(),
+                    PORTAL_ID,
+                    List.of(new PortalListingApiEntry(API_HRID, "/projects/alpha", 1))
+                )
+            );
+        }
+
+        private PortalNavigationItem syncedListing() {
+            return navItemCrud
+                .storage()
+                .stream()
+                .filter(item -> PORTAL_REFERENCE_OF_SYNC.equals(item.getReference()) && item instanceof PortalNavigationApi)
+                .findFirst()
+                .orElseThrow();
+        }
     }
 }
