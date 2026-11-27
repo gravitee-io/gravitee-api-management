@@ -86,7 +86,13 @@ public class PlanModelFactory {
             .id(id)
             .name(plan.name())
             .description(plan.description())
+<<<<<<< HEAD
             .apiId(federatedApi.getId())
+=======
+            .environmentId(federatedApi.getEnvironmentId())
+            .referenceId(federatedApi.getId())
+            .referenceType(io.gravitee.rest.api.model.v4.plan.GenericPlanEntity.ReferenceType.API)
+>>>>>>> 00884ca (fix(plan): set environment on federated and cockpit default plans)
             .federatedPlanDefinition(
                 FederatedPlan.builder()
                     .id(id)

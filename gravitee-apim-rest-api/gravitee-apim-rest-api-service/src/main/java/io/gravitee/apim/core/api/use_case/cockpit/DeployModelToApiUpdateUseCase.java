@@ -101,6 +101,12 @@ public class DeployModelToApiUpdateUseCase {
             planCrudService.create(
                 new Plan(input.apiId(), deployModelToApiDomainService.createDefaultPlan())
                     .toBuilder()
+<<<<<<< HEAD
+=======
+                    .referenceId(input.apiId())
+                    .referenceType(Plan.ReferenceType.API)
+                    .environmentId(input.auditInfo().environmentId())
+>>>>>>> 00884ca (fix(plan): set environment on federated and cockpit default plans)
                     .needRedeployAt(Date.from(TimeProvider.now().toInstant()))
                     .validation(Plan.PlanValidationType.AUTO)
                     .build()
