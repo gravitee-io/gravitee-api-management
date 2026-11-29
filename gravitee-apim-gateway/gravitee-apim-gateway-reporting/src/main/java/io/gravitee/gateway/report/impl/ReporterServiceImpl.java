@@ -17,7 +17,9 @@ package io.gravitee.gateway.report.impl;
 
 import io.gravitee.gateway.report.ReporterService;
 import io.gravitee.reporter.api.Reportable;
-import org.springframework.beans.factory.annotation.Autowired;
+import io.gravitee.reporter.api.common.Request;
+import io.gravitee.reporter.api.http.Metrics;
+import io.gravitee.reporter.api.log.Log;
 
 /**
  * @author David BRASSELY (david.brassely at graviteesource.com)
@@ -25,11 +27,49 @@ import org.springframework.beans.factory.annotation.Autowired;
  */
 public class ReporterServiceImpl implements ReporterService {
 
-    @Autowired
-    private io.gravitee.node.reporter.ReporterService reporterService;
+    private final io.gravitee.node.reporter.ReporterService reporterService;
+    private final QueryParameterMasker apiKeyMasker;
+
+    public ReporterServiceImpl(io.gravitee.node.reporter.ReporterService reporterService, QueryParameterMasker apiKeyMasker) {
+        this.reporterService = reporterService;
+        this.apiKeyMasker = apiKeyMasker;
+    }
 
     @Override
     public void report(Reportable reportable) {
+        maskApiKey(reportable);
         reporterService.report(reportable);
+    }
+
+    private void maskApiKey(Reportable reportable) {
+        switch (reportable) {
+            case Metrics metrics -> {
+                metrics.setUri(apiKeyMasker.mask(metrics.getUri()));
+                metrics.setEndpoint(apiKeyMasker.mask(metrics.getEndpoint()));
+                maskApiKey(metrics.getLog());
+            }
+            case Log log -> {
+                maskApiKey(log.getClientRequest());
+                maskApiKey(log.getProxyRequest());
+            }
+            case io.gravitee.reporter.api.v4.metric.Metrics metrics -> {
+                metrics.setUri(apiKeyMasker.mask(metrics.getUri()));
+                metrics.setEndpoint(apiKeyMasker.mask(metrics.getEndpoint()));
+                maskApiKey(metrics.getLog());
+            }
+            case io.gravitee.reporter.api.v4.log.Log log -> {
+                maskApiKey(log.getEntrypointRequest());
+                maskApiKey(log.getEndpointRequest());
+            }
+            case null, default -> {
+                // carries no request URI
+            }
+        }
+    }
+
+    private void maskApiKey(Request request) {
+        if (request != null) {
+            request.setUri(apiKeyMasker.mask(request.getUri()));
+        }
     }
 }
