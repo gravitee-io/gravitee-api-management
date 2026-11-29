@@ -18,6 +18,7 @@ package io.gravitee.repository.mongodb.management.internal.message;
 import io.gravitee.repository.management.api.search.CommandCriteria;
 import io.gravitee.repository.management.api.search.CommandCursor;
 import io.gravitee.repository.mongodb.management.internal.model.CommandMongo;
+import java.time.Instant;
 import java.util.List;
 
 /**
@@ -30,4 +31,12 @@ public interface CommandMongoRepositoryCustom {
     List<CommandMongo> searchAfter(CommandCriteria criteria, CommandCursor after, int pageSize);
 
     boolean deleteIfExists(String id);
+
+    /**
+     * Deletes the commands that had expired before {@code before}, by filter: a backlog of expired commands is too large
+     * for the ids of its commands to go in a single request.
+     *
+     * @return how many commands were deleted
+     */
+    int deleteByExpiredAtBefore(Instant before);
 }
