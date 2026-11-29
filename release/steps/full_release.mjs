@@ -35,16 +35,6 @@ if (hasRemovedAlpha === 'n') {
     }
 }
 
-let isLatest = false;
-if (argv.latest) {
-  isLatest = true;
-} else {
-  const shouldBeLatest = await question(chalk.blue(`⚠️ No '--latest' parameter. Should this version be flagged as 'latest'? (y/n)\n`));
-  if (shouldBeLatest === 'y') {
-    isLatest = true;
-  }
-}
-
 if (argv.branch && argv.branch !== versions.branch) {
   const confirmBranch = await question(
     chalk.yellow(
@@ -64,7 +54,6 @@ const body = {
   branch: targetBranch,
   parameters: {
     gio_action: 'full_release',
-    docker_tag_as_latest: isLatest,
     dry_run: isDryRun(),
     graviteeio_version: releasingVersion,
   },
