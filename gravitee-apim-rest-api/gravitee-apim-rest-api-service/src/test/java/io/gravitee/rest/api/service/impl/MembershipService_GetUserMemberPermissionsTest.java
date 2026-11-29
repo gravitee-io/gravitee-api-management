@@ -16,10 +16,14 @@
 package io.gravitee.rest.api.service.impl;
 
 import static io.gravitee.repository.management.model.MembershipMemberType.USER;
+import static io.gravitee.repository.management.model.MembershipReferenceType.API;
 import static io.gravitee.repository.management.model.MembershipReferenceType.GROUP;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.*;
 import static org.mockito.Mockito.verify;
 
@@ -42,6 +46,7 @@ import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -208,6 +213,69 @@ public class MembershipService_GetUserMemberPermissionsTest {
 
     @SneakyThrows
     @Test
+    public void should_reload_the_permissions_of_the_members_of_every_group_holding_an_edited_role_with_one_lookup() {
+        MemberEntity member = new MemberEntity();
+        member.setPermissions(Map.of("DEFINITION", new char[] { 'R', 'U' }));
+        String otherGroupMember = "other-group-member";
+        doReturn(member).when(membershipService).getUserMember(EXECUTION_CONTEXT, MembershipReferenceType.API, REFERENCE_ID, USER_ID);
+        doReturn(member)
+            .when(membershipService)
+            .getUserMember(EXECUTION_CONTEXT, MembershipReferenceType.API, REFERENCE_ID, otherGroupMember);
+        membershipService.getUserMemberPermissions(EXECUTION_CONTEXT, MembershipReferenceType.API, REFERENCE_ID, USER_ID);
+        membershipService.getUserMemberPermissions(EXECUTION_CONTEXT, MembershipReferenceType.API, REFERENCE_ID, otherGroupMember);
+        when(membershipRepository.findByRoleId("role-id")).thenReturn(
+            Set.of(
+                new Membership(
+                    "m-1",
+                    "group-1",
+                    io.gravitee.repository.management.model.MembershipMemberType.GROUP,
+                    "api-1",
+                    API,
+                    "role-id"
+                ),
+                new Membership(
+                    "m-2",
+                    "group-1",
+                    io.gravitee.repository.management.model.MembershipMemberType.GROUP,
+                    "api-2",
+                    API,
+                    "role-id"
+                ),
+                new Membership(
+                    "m-3",
+                    "group-2",
+                    io.gravitee.repository.management.model.MembershipMemberType.GROUP,
+                    "api-3",
+                    API,
+                    "role-id"
+                )
+            )
+        );
+        when(
+            membershipRepository.findByReferencesAndRoleId(
+                eq(GROUP),
+                argThat(ids -> Set.copyOf(ids).equals(Set.of("group-1", "group-2"))),
+                isNull()
+            )
+        ).thenReturn(
+            Set.of(
+                new Membership("m-4", USER_ID, USER, "group-1", GROUP, "group-role-id"),
+                new Membership("m-5", otherGroupMember, USER, "group-2", GROUP, "group-role-id")
+            )
+        );
+
+        membershipService.invalidateCacheForRole("role-id");
+
+        membershipService.getUserMemberPermissions(EXECUTION_CONTEXT, MembershipReferenceType.API, REFERENCE_ID, USER_ID);
+        membershipService.getUserMemberPermissions(EXECUTION_CONTEXT, MembershipReferenceType.API, REFERENCE_ID, otherGroupMember);
+        verify(membershipService, times(2)).getUserMember(EXECUTION_CONTEXT, MembershipReferenceType.API, REFERENCE_ID, USER_ID);
+        verify(membershipService, times(2)).getUserMember(EXECUTION_CONTEXT, MembershipReferenceType.API, REFERENCE_ID, otherGroupMember);
+        verify(membershipRepository, never()).findByReferenceAndRoleId(any(), any(), any());
+        verify(membershipRepository, times(1)).findByReferencesAndRoleId(any(), any(), any());
+    }
+
+    @SneakyThrows
+    @Test
     public void should_reload_the_permissions_on_a_reference_whose_groups_changed() {
         MemberEntity member = new MemberEntity();
         member.setPermissions(Map.of("DEFINITION", new char[] { 'R' }));
@@ -288,7 +356,7 @@ public class MembershipService_GetUserMemberPermissionsTest {
         doReturn(member)
             .when(membershipService)
             .getUserMember(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, otherGroupMember);
-        when(membershipRepository.findByReferenceAndRoleId(GROUP, "group-id", null)).thenReturn(
+        when(membershipRepository.findByReferencesAndRoleId(GROUP, List.of("group-id"), null)).thenReturn(
             Set.of(
                 new Membership("membership-id", USER_ID, USER, "group-id", GROUP, "role-id"),
                 new Membership("other-membership-id", otherGroupMember, USER, "group-id", GROUP, "role-id")

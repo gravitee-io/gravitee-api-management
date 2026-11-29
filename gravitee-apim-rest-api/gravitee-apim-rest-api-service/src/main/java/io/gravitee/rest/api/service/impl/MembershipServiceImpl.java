@@ -2387,22 +2387,25 @@ public class MembershipServiceImpl extends AbstractService implements Membership
             }
         } else if ("GROUP".equals(memberType)) {
             // A role of the group, its default roles included, applies to every user of the group.
-            invalidateGroupMembersPermissions(memberId);
+            invalidateGroupsMembersPermissions(Set.of(memberId));
         }
     }
 
-    private void invalidateGroupMembersPermissions(String groupId) {
+    private void invalidateGroupsMembersPermissions(Set<String> groupIds) {
+        if (groupIds.isEmpty()) {
+            return;
+        }
         try {
             invalidateUsersPermissions(
                 membershipRepository
-                    .findByReferenceAndRoleId(convert(MembershipReferenceType.GROUP), groupId, null)
+                    .findByReferencesAndRoleId(convert(MembershipReferenceType.GROUP), List.copyOf(groupIds), null)
                     .stream()
                     .filter(membership -> convert(MembershipMemberType.USER).equals(membership.getMemberType()))
                     .map(io.gravitee.repository.management.model.Membership::getMemberId)
                     .collect(Collectors.toSet())
             );
         } catch (TechnicalException e) {
-            log.error("Failed to find the members of group {}, invalidating every cached permission", groupId, e);
+            log.error("Failed to find the members of groups {}, invalidating every cached permission", groupIds, e);
             cachedPermissions.invalidateAll();
         }
     }
@@ -2511,14 +2514,27 @@ public class MembershipServiceImpl extends AbstractService implements Membership
     public void invalidateCacheForRole(String roleId) {
         try {
             Set<io.gravitee.repository.management.model.Membership> membershipsWithRole = membershipRepository.findByRoleId(roleId);
+            // Group-derived permissions are evicted once for all the groups and users, not once per membership.
+            Set<String> groupIds = new HashSet<>();
+            Set<String> groupUserIds = new HashSet<>();
             for (io.gravitee.repository.management.model.Membership membership : membershipsWithRole) {
-                invalidateRoleCache(
-                    membership.getReferenceType().name(),
-                    membership.getReferenceId(),
-                    membership.getMemberType().name(),
-                    membership.getMemberId()
+                String referenceType = membership.getReferenceType().name();
+                String memberType = membership.getMemberType().name();
+                cachedRoles.invalidate(
+                    computeCachedRoleKey(referenceType, membership.getReferenceId(), memberType, membership.getMemberId())
                 );
+                if ("GROUP".equals(memberType)) {
+                    groupIds.add(membership.getMemberId());
+                } else if (MembershipReferenceType.GROUP.name().equals(referenceType)) {
+                    groupUserIds.add(membership.getMemberId());
+                } else if ("USER".equals(memberType)) {
+                    cachedPermissions.invalidate(
+                        computeUserPermissionsCacheKey(referenceType, membership.getReferenceId(), membership.getMemberId())
+                    );
+                }
             }
+            invalidateUsersPermissions(groupUserIds);
+            invalidateGroupsMembersPermissions(groupIds);
         } catch (TechnicalException ex) {
             log.error("Error invalidating cache for role {}", roleId, ex);
         }
