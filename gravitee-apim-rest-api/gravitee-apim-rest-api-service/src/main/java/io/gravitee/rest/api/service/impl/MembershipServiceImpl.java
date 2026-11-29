@@ -2380,26 +2380,44 @@ public class MembershipServiceImpl extends AbstractService implements Membership
         if ("USER".equals(memberType)) {
             if (MembershipReferenceType.GROUP.name().equals(referenceType)) {
                 // A group role also grants permissions on the APIs, API Products and applications of the group, cached under their own key.
-                String userSuffix = "#" + memberId;
-                cachedPermissions
-                    .asMap()
-                    .keySet()
-                    .removeIf(key -> key.endsWith(userSuffix));
+                invalidateUserPermissions(memberId);
             } else {
                 String permissionsCacheKey = computeUserPermissionsCacheKey(referenceType, referenceId, memberId);
                 cachedPermissions.invalidate(permissionsCacheKey);
             }
+        } else if ("GROUP".equals(memberType)) {
+            // A role of the group, its default roles included, applies to every user of the group.
+            invalidateGroupMembersPermissions(memberId);
         }
+    }
+
+    private void invalidateGroupMembersPermissions(String groupId) {
+        try {
+            membershipRepository
+                .findByReferenceAndRoleId(convert(MembershipReferenceType.GROUP), groupId, null)
+                .stream()
+                .filter(membership -> convert(MembershipMemberType.USER).equals(membership.getMemberType()))
+                .map(io.gravitee.repository.management.model.Membership::getMemberId)
+                .distinct()
+                .forEach(this::invalidateUserPermissions);
+        } catch (TechnicalException e) {
+            log.error("Failed to find the members of group {}, invalidating every cached permission", groupId, e);
+            cachedPermissions.invalidateAll();
+        }
+    }
+
+    private void invalidateUserPermissions(String userId) {
+        // Keys follow computeUserPermissionsCacheKey: <referenceType>#<referenceId>#<userId>.
+        String userSuffix = "#" + userId;
+        cachedPermissions
+            .asMap()
+            .keySet()
+            .removeIf(key -> key.endsWith(userSuffix));
     }
 
     @Override
     public void invalidatePermissionCacheForReference(String referenceType, String referenceId) {
         if (referenceType == null || referenceId == null) {
-            return;
-        }
-        if (MembershipReferenceType.GROUP.name().equals(referenceType)) {
-            // Its members' permissions on the APIs, API Products and applications of the group are cached under keys the group does not name.
-            cachedPermissions.invalidateAll();
             return;
         }
         String prefix = referenceType + "#" + referenceId + "#";

@@ -15,6 +15,8 @@
  */
 package io.gravitee.rest.api.service.impl;
 
+import static io.gravitee.repository.management.model.MembershipMemberType.USER;
+import static io.gravitee.repository.management.model.MembershipReferenceType.GROUP;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -25,15 +27,24 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.node.api.Node;
 import io.gravitee.repository.management.api.CommandRepository;
+import io.gravitee.repository.management.api.MembershipRepository;
 import io.gravitee.repository.management.model.Command;
+import io.gravitee.repository.management.model.Membership;
 import io.gravitee.rest.api.model.MemberEntity;
+import io.gravitee.rest.api.model.MembershipMemberType;
 import io.gravitee.rest.api.model.MembershipReferenceType;
+import io.gravitee.rest.api.model.RoleEntity;
+import io.gravitee.rest.api.model.permissions.RoleScope;
+import io.gravitee.rest.api.service.AuditService;
 import io.gravitee.rest.api.service.MembershipService;
+import io.gravitee.rest.api.service.RoleService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
 import java.util.Collections;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import lombok.SneakyThrows;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -57,6 +68,15 @@ public class MembershipService_GetUserMemberPermissionsTest {
     @Mock
     private CommandRepository commandRepository;
 
+    @Mock
+    private MembershipRepository membershipRepository;
+
+    @Mock
+    private RoleService roleService;
+
+    @Mock
+    private AuditService auditService;
+
     private MembershipServiceImpl membershipService;
 
     @BeforeEach
@@ -68,6 +88,8 @@ public class MembershipService_GetUserMemberPermissionsTest {
             null,
             null,
             null,
+            membershipRepository,
+            roleService,
             null,
             null,
             null,
@@ -76,9 +98,7 @@ public class MembershipService_GetUserMemberPermissionsTest {
             null,
             null,
             null,
-            null,
-            null,
-            null,
+            auditService,
             null,
             null,
             node,
@@ -210,19 +230,40 @@ public class MembershipService_GetUserMemberPermissionsTest {
         verify(membershipService, times(1)).getUserMember(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, otherUser);
     }
 
+    @SneakyThrows
     @Test
-    public void should_invalidate_every_derived_permission_when_a_group_changes_for_all_its_members() {
+    public void should_reload_the_permissions_of_the_group_members_when_the_group_default_api_product_role_is_written() {
         MemberEntity member = new MemberEntity();
         member.setPermissions(Map.of("SUBSCRIPTION", new char[] { 'C', 'R', 'U', 'D' }));
+        String otherUser = "other-user";
         doReturn(member)
             .when(membershipService)
             .getUserMember(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, USER_ID);
+        doReturn(member)
+            .when(membershipService)
+            .getUserMember(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, otherUser);
+        when(membershipRepository.findByReferenceAndRoleId(GROUP, "group-id", null)).thenReturn(
+            Set.of(new Membership("membership-id", USER_ID, USER, "group-id", GROUP, "role-id"))
+        );
         membershipService.getUserMemberPermissions(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, USER_ID);
+        membershipService.getUserMemberPermissions(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, otherUser);
 
-        membershipService.invalidatePermissionCacheForReference("GROUP", "group-id");
+        when(roleService.findByScopeAndName(RoleScope.API_PRODUCT, "USER", EXECUTION_CONTEXT.getOrganizationId())).thenReturn(
+            Optional.of(RoleEntity.builder().id("role-id").name("USER").scope(RoleScope.API_PRODUCT).build())
+        );
+
+        // The write GroupService makes for a group's default API Product role.
+        membershipService.addRoleToMemberOnReference(
+            EXECUTION_CONTEXT,
+            new MembershipService.MembershipReference(MembershipReferenceType.API_PRODUCT, null),
+            new MembershipService.MembershipMember("group-id", null, MembershipMemberType.GROUP),
+            new MembershipService.MembershipRole(RoleScope.API_PRODUCT, "USER")
+        );
 
         membershipService.getUserMemberPermissions(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, USER_ID);
+        membershipService.getUserMemberPermissions(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, otherUser);
         verify(membershipService, times(2)).getUserMember(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, USER_ID);
+        verify(membershipService, times(1)).getUserMember(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, otherUser);
     }
 
     @Test
