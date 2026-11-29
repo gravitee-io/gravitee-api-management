@@ -38,7 +38,7 @@ final class AnalyticsQueryGuard {
 
     // The value of these fields is itself a field name.
     private static final Set<String> FIELD_NAME_FIELDS = Set.of("_exists_", "_field_names");
-    // A field name the request index cannot hold, so that a term without a field is never taken for a sensitive one.
+    // The request index sets no default field, so Elasticsearch searches a term without a field in every field.
     private static final String NO_FIELD = "\u0000";
 
     private AnalyticsQueryGuard() {}
@@ -148,6 +148,9 @@ final class AnalyticsQueryGuard {
 
         // A pattern in the value of a field name field is a wildcard field name.
         private static void requireAllowed(String field, String value, boolean valueIsPattern) {
+            if (NO_FIELD.equals(field)) {
+                throw new RefusedQueryException("every term must name its field");
+            }
             requireNotSensitive(field);
             if (FIELD_NAME_FIELDS.contains(field)) {
                 if (valueIsPattern) {

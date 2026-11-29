@@ -72,6 +72,14 @@ class AnalyticsQueryGuardTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = { "abc", "abc*", "\\\"a phrase\\\"", "status:200 AND abc" })
+    void should_refuse_a_term_without_a_field_as_it_searches_every_field(String query) {
+        assertThatThrownBy(() -> AnalyticsQueryGuard.requireSearchableQuery(query))
+            .isInstanceOf(InvalidDataException.class)
+            .hasMessage("Analytics query refused: every term must name its field");
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = { "status:[200 TO", "status:\\uZZZZ", "status:\\u00", "status:\\x41", "status:(200" })
     void should_refuse_a_query_it_cannot_read_without_echoing_the_parser_diagnostic(String query) {
         assertThatThrownBy(() -> AnalyticsQueryGuard.requireSearchableQuery(query))
