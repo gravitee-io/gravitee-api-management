@@ -17,12 +17,14 @@ package io.gravitee.rest.api.portal.rest.resource;
 
 import static io.gravitee.common.http.HttpStatusCode.NOT_FOUND_404;
 import static io.gravitee.common.http.HttpStatusCode.OK_200;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
 
+import com.jayway.jsonpath.JsonPath;
 import io.gravitee.rest.api.model.*;
 import io.gravitee.rest.api.model.api.ApiEntity;
 import io.gravitee.rest.api.model.v4.api.GenericApiEntity;
@@ -30,11 +32,14 @@ import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import io.gravitee.rest.api.portal.rest.model.Error;
 import io.gravitee.rest.api.portal.rest.model.ErrorResponse;
 import io.gravitee.rest.api.portal.rest.model.Plan;
+import io.gravitee.rest.api.portal.rest.model.PlanUsageConfiguration;
 import io.gravitee.rest.api.portal.rest.model.PlansResponse;
+import io.gravitee.rest.api.portal.rest.model.TimePeriodConfiguration;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import jakarta.ws.rs.core.Response;
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -92,7 +97,7 @@ public class ApiPlansResourceTest extends AbstractResourceTest {
             Set.of(plan1, plan2, planWrongStatus)
         );
 
-        when(planMapper.convert(any(GenericPlanEntity.class), any())).thenCallRealMethod();
+        when(planMapper.convert(any(GenericPlanEntity.class))).thenCallRealMethod();
     }
 
     @Test
@@ -107,6 +112,24 @@ public class ApiPlansResourceTest extends AbstractResourceTest {
         List<Plan> plans = plansResponse.getData();
         assertNotNull(plans);
         assertEquals(2, plans.size());
+    }
+
+    @Test
+    void should_serialize_a_dynamic_rate_limit_without_limit() {
+        doReturn(true).when(groupService).isUserAuthorizedToAccessApiData(any(), any(), any());
+        var dynamicRateLimit = new TimePeriodConfiguration();
+        dynamicRateLimit.setDynamic(true);
+        var usageConfiguration = new PlanUsageConfiguration();
+        usageConfiguration.setRateLimit(dynamicRateLimit);
+        var plan = new Plan();
+        plan.setId("A");
+        plan.setUsageConfiguration(usageConfiguration);
+        doReturn(plan).when(planMapper).convert(any(GenericPlanEntity.class));
+
+        String body = target(API).path("plans").request().get(String.class);
+
+        Map<String, Object> rateLimit = JsonPath.read(body, "$.data[0].usage_configuration.rate_limit");
+        assertThat(rateLimit).as("serialized rate limit").containsEntry("dynamic", true).doesNotContainKey("limit");
     }
 
     @Test
