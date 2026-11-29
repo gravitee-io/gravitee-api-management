@@ -98,8 +98,8 @@ public class PlanMapper {
      *
      * @param policyId -- Filter by policyId, ex. "rate-limit"
      * @param plan -- GenericPlanEntity
-     * @return A dynamic TimePeriodConfiguration if any, since its actual value may be the most restrictive; otherwise the one with the
-     * longest duration between calls. Null if no valid configuration exists.
+     * @return The static TimePeriodConfiguration with the longest duration between calls; a dynamic one only when no static one
+     * exists. Null if no valid configuration exists.
      */
     private TimePeriodConfiguration getMostRestrictivePolicyConfiguration(String policyId, GenericPlanEntity plan) {
         List<String> policyConfigurations = this.getEnabledConfigurationsByPolicyId(policyId, plan);
@@ -111,7 +111,9 @@ public class PlanMapper {
             .map(node -> node.has(policyAttribute) ? node.get(policyAttribute) : JsonNodeFactory.instance.objectNode())
             .map(this::extractValidConfiguration)
             .filter(Objects::nonNull)
-            .max(Comparator.comparing(TimePeriodConfiguration::getDynamic).thenComparing(this::calculateDuration))
+            .max(
+                Comparator.comparing(TimePeriodConfiguration::getDynamic, Comparator.reverseOrder()).thenComparing(this::calculateDuration)
+            )
             .orElse(null);
     }
 
@@ -126,9 +128,8 @@ public class PlanMapper {
     private TimePeriodConfiguration extractValidConfiguration(JsonNode configuration) {
         var config = new TimePeriodConfiguration();
         var staticLimit = parseStaticLimit(configuration.get(POLICY_CONFIGURATION_LIMIT));
-        // Same rule as the gateway policies: the dynamic limit applies unless the static one is positive.
-        if (configuration.has(POLICY_CONFIGURATION_DYNAMIC_LIMIT) && staticLimit.filter(limit -> limit > 0).isEmpty()) {
-            // The gateway evaluates the dynamic limit against the request: its value cannot be known here.
+        // Same rule as the gateway policies: the dynamic limit applies unless the static one is positive; only the gateway can evaluate it.
+        if (hasDynamicLimit(configuration) && staticLimit.filter(limit -> limit > 0).isEmpty()) {
             config.setDynamic(true);
         } else {
             var limit = staticLimit.filter(value -> value >= 0);
@@ -147,6 +148,13 @@ public class PlanMapper {
         return config;
     }
 
+    private static boolean hasDynamicLimit(JsonNode configuration) {
+        return (
+            configuration.hasNonNull(POLICY_CONFIGURATION_DYNAMIC_LIMIT) &&
+            !configuration.get(POLICY_CONFIGURATION_DYNAMIC_LIMIT).asText().isBlank()
+        );
+    }
+
     private static Optional<PeriodTimeUnit> parsePeriodTimeUnit(JsonNode unitNode) {
         try {
             return Optional.of(PeriodTimeUnit.valueOf(unitNode.asText()));
@@ -162,21 +170,21 @@ public class PlanMapper {
             Objects.isNull(configuration.getLimit()) ||
             Objects.isNull(configuration.getPeriodTime()) ||
             Objects.isNull(configuration.getPeriodTimeUnit()) ||
-            configuration.getLimit().intValue() == 0
+            configuration.getLimit().longValue() == 0
         ) {
             return Duration.ZERO;
         }
         return ChronoUnit.valueOf(configuration.getPeriodTimeUnit().getValue())
             .getDuration()
             .multipliedBy(configuration.getPeriodTime().intValue())
-            .dividedBy(configuration.getLimit().intValue());
+            .dividedBy(configuration.getLimit().longValue());
     }
 
     private static Optional<Long> parseStaticLimit(JsonNode limitNode) {
         if (limitNode == null) {
             return Optional.empty();
         }
-        if (limitNode.isIntegralNumber()) {
+        if (limitNode.isNumber() && limitNode.canConvertToExactIntegral()) {
             return Optional.of(limitNode.longValue());
         }
         if (limitNode.isTextual()) {
