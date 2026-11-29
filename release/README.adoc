@@ -43,7 +43,7 @@ One command:
 yarn full_release --version=4.12.18
 ----
 
-It asks for confirmation on the JIRA release and on leftover alpha qualifiers, then runs every step. Add `--latest` to tag the Docker images as `latest`, or it will ask.
+It asks for confirmation on the JIRA release and on leftover alpha qualifiers, then runs every step.
 
 `yarn maven_release --version=4.12.18` publishes to Maven Central on its own, outside that path.
 
@@ -72,7 +72,6 @@ Either way, look at what the job actually did before replaying it. None of the s
 |===
 | `--version` | Required, everywhere.
 | `--dry-run` | Runs the pipeline without publishing.
-| `--latest` | Docker images also get the `latest` tag.
 | `--branch` | Release from a branch other than the derived one. The version commit and the tag are pushed there.
 |===
 
@@ -94,7 +93,7 @@ Then add the fix as one commit, and release from there:
 yarn full_release --version=4.12.17-hotfix.1
 ----
 
-The support branch is untouched throughout, and the Docker `4.12` and `latest` tags are left where they were — a qualified version never claims them.
+The support branch is untouched throughout, and the Docker `4.12` tag is left where it was — a qualified version never claims it.
 
 No `--branch` to pass: a hotfix version names the branch it comes from. `4.12.17-hotfix.1` is released from `hotfix/4.12.17`, the way `4.12.18` is released from `4.12.x`. The command refuses a branch that contradicts the version.
 
