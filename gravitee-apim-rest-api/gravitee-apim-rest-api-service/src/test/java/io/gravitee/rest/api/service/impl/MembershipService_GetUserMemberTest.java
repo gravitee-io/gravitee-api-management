@@ -15,6 +15,8 @@
  */
 package io.gravitee.rest.api.service.impl;
 
+import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.ROLE_API_PRODUCT_OWNER;
+import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.ROLE_API_PRODUCT_USER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -23,15 +25,18 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 import io.gravitee.repository.exceptions.TechnicalException;
+import io.gravitee.repository.management.api.ApiProductsRepository;
 import io.gravitee.repository.management.api.ApiRepository;
 import io.gravitee.repository.management.api.ApplicationRepository;
 import io.gravitee.repository.management.api.ClusterRepository;
 import io.gravitee.repository.management.api.MembershipRepository;
+import io.gravitee.repository.management.model.ApiProduct;
 import io.gravitee.repository.management.model.Cluster;
 import io.gravitee.rest.api.model.MemberEntity;
 import io.gravitee.rest.api.model.MembershipReferenceType;
 import io.gravitee.rest.api.model.RoleEntity;
 import io.gravitee.rest.api.model.UserEntity;
+import io.gravitee.rest.api.model.permissions.ApiProductPermission;
 import io.gravitee.rest.api.model.permissions.RoleScope;
 import io.gravitee.rest.api.service.MembershipService;
 import io.gravitee.rest.api.service.RoleService;
@@ -39,6 +44,8 @@ import io.gravitee.rest.api.service.UserService;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
 import io.gravitee.rest.api.service.exceptions.ApplicationNotFoundException;
+import io.gravitee.rest.api.service.v4.PrimaryOwnerService;
+import io.gravitee.rest.api.service.v4.impl.ApiProductAuthorizationServiceImpl;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -75,6 +82,12 @@ public class MembershipService_GetUserMemberTest {
     @Mock
     private RoleService roleService;
 
+    @Mock
+    private ApiProductsRepository apiProductsRepository;
+
+    @Mock
+    private PrimaryOwnerService primaryOwnerService;
+
     @BeforeEach
     public void setUp() throws Exception {
         cut = new MembershipServiceImpl(
@@ -82,7 +95,7 @@ public class MembershipService_GetUserMemberTest {
             userService,
             applicationRepository,
             null,
-            null,
+            primaryOwnerService,
             null,
             membershipRepository,
             roleService,
@@ -91,7 +104,7 @@ public class MembershipService_GetUserMemberTest {
             null,
             null,
             apiRepository,
-            null,
+            apiProductsRepository,
             null,
             null,
             null,
@@ -156,6 +169,60 @@ public class MembershipService_GetUserMemberTest {
 
         assertThat(member).isNotNull();
         assertThat(member.getPermissions()).isEmpty();
+    }
+
+    @Test
+    public void should_let_a_user_manage_an_api_product_through_a_group_role_that_manages_it() throws TechnicalException {
+        givenGroupMemberWithApiProductRole(ROLE_API_PRODUCT_OWNER.getPermissions());
+
+        MemberEntity member = cut.getUserMember(
+            GraviteeContext.getExecutionContext(),
+            MembershipReferenceType.API_PRODUCT,
+            "api-product-id",
+            "user-id"
+        );
+
+        assertThat(new ApiProductAuthorizationServiceImpl().canManage(member.getPermissions())).isTrue();
+    }
+
+    @Test
+    public void should_not_let_a_user_manage_an_api_product_through_a_group_role_that_only_reads_it() throws TechnicalException {
+        givenGroupMemberWithApiProductRole(ROLE_API_PRODUCT_USER.getPermissions());
+
+        MemberEntity member = cut.getUserMember(
+            GraviteeContext.getExecutionContext(),
+            MembershipReferenceType.API_PRODUCT,
+            "api-product-id",
+            "user-id"
+        );
+
+        assertThat(member.getPermissions()).containsKey(ApiProductPermission.SUBSCRIPTION.getName());
+        assertThat(new ApiProductAuthorizationServiceImpl().canManage(member.getPermissions())).isFalse();
+    }
+
+    private void givenGroupMemberWithApiProductRole(Map<String, char[]> groupRolePermissions) throws TechnicalException {
+        io.gravitee.repository.management.model.Membership groupMembership = new io.gravitee.repository.management.model.Membership();
+        groupMembership.setReferenceType(io.gravitee.repository.management.model.MembershipReferenceType.GROUP);
+        groupMembership.setReferenceId("group-id");
+        groupMembership.setRoleId("role-id");
+
+        ApiProduct apiProduct = new ApiProduct();
+        apiProduct.setId("api-product-id");
+        apiProduct.setGroups(Set.of("group-id"));
+        when(apiProductsRepository.findById("api-product-id")).thenReturn(Optional.of(apiProduct));
+        when(
+            membershipRepository.findByMemberIdAndMemberTypeAndReferenceTypeAndReferenceId(any(), any(), any(), eq("api-product-id"))
+        ).thenReturn(Set.of());
+        when(userService.findById(any(), eq("user-id"))).thenReturn(new UserEntity());
+        when(
+            membershipRepository.findByMemberIdAndMemberTypeAndReferenceTypeAndReferenceIds(any(), any(), any(), eq(Set.of("group-id")))
+        ).thenReturn(Set.of(groupMembership));
+
+        RoleEntity role = new RoleEntity();
+        role.setId("role-id");
+        role.setScope(RoleScope.API_PRODUCT);
+        role.setPermissions(groupRolePermissions);
+        when(roleService.findByIds(Set.of("role-id"))).thenReturn(Map.of("role-id", role));
     }
 
     private void givenGroupMemberWithClusterRole(Set<String> clusterGroups) throws TechnicalException {
