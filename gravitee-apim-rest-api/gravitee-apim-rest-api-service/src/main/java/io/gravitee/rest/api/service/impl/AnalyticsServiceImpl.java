@@ -119,6 +119,8 @@ public class AnalyticsServiceImpl implements AnalyticsService {
 
     @Override
     public StatsAnalytics execute(final ExecutionContext executionContext, final StatsQuery query) {
+        AnalyticsQueryGuard.requireSearchableQuery(query.getQuery());
+        AnalyticsQueryGuard.requireQueryableField(query.getField());
         try {
             final StatsResponse response = analyticsRepository.query(
                 executionContext.getQueryContext(),
@@ -139,6 +141,7 @@ public class AnalyticsServiceImpl implements AnalyticsService {
 
     @Override
     public HitsAnalytics execute(final ExecutionContext executionContext, CountQuery query) {
+        AnalyticsQueryGuard.requireSearchableQuery(query.getQuery());
         try {
             CountResponse response = analyticsRepository.query(
                 executionContext.getQueryContext(),
@@ -158,6 +161,10 @@ public class AnalyticsServiceImpl implements AnalyticsService {
 
     @Override
     public HistogramAnalytics execute(ExecutionContext executionContext, DateHistogramQuery query) {
+        AnalyticsQueryGuard.requireSearchableQuery(query.getQuery());
+        if (query.getAggregations() != null) {
+            query.getAggregations().forEach(aggregation -> AnalyticsQueryGuard.requireQueryableField(aggregation.field()));
+        }
         try {
             DateHistogramQueryBuilder queryBuilder = QueryBuilders.dateHistogram()
                 .query(query.getQuery())
@@ -183,6 +190,11 @@ public class AnalyticsServiceImpl implements AnalyticsService {
 
     @Override
     public TopHitsAnalytics execute(ExecutionContext executionContext, GroupByQuery query) {
+        AnalyticsQueryGuard.requireSearchableQuery(query.getQuery());
+        AnalyticsQueryGuard.requireQueryableField(query.getField());
+        if (query.getOrder() != null) {
+            AnalyticsQueryGuard.requireQueryableField(query.getOrder().getField());
+        }
         try {
             GroupByQueryBuilder queryBuilder = QueryBuilders.groupBy()
                 .query(query.getQuery())
