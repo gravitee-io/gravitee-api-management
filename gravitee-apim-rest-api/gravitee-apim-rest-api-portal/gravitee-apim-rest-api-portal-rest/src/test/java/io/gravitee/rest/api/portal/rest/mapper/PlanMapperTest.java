@@ -405,7 +405,7 @@ public class PlanMapperTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = { "\"{#api.properties['ratelimit']}\"", "\"not-a-number\"", "-1", "\"-1\"" })
+    @ValueSource(strings = { "\"{#api.properties['ratelimit']}\"", "\"not-a-number\"", "-1", "\"-1\"", "10.5" })
     void should_not_map_static_limit_that_is_not_a_positive_number(String limit) {
         planEntityV4.setFlows(
             List.of(
@@ -444,6 +444,58 @@ public class PlanMapperTest {
         });
     }
 
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = { "\"\"", "\"  \"", "null" })
+    void should_ignore_a_blank_dynamic_limit(String dynamicLimit) {
+        planEntityV4.setFlows(
+            List.of(
+                v4FlowWith(
+                    RATE_LIMIT,
+                    "{ \"rate\": { \"limit\": 0, \"dynamicLimit\": %s, \"periodTime\": 6, \"periodTimeUnit\": \"MINUTES\" } }".formatted(
+                        dynamicLimit
+                    )
+                )
+            )
+        );
+
+        var rateLimit = planMapper.convert(planEntityV4).getUsageConfiguration().getRateLimit();
+
+        assertThat(rateLimit).as("rate limit").isNotNull();
+        SoftAssertions.assertSoftly(softly -> {
+            softly.assertThat(rateLimit.getLimit()).as("limit").isEqualTo(0L);
+            softly.assertThat(rateLimit.getDynamic()).as("dynamic").isFalse();
+        });
+    }
+
+    @Test
+    void should_map_static_limit_written_as_an_integral_float() {
+        planEntityV4.setFlows(
+            List.of(v4FlowWith(RATE_LIMIT, "{ \"rate\": { \"limit\": 10.0, \"periodTime\": 6, \"periodTimeUnit\": \"MINUTES\" } }"))
+        );
+
+        var rateLimit = planMapper.convert(planEntityV4).getUsageConfiguration().getRateLimit();
+
+        assertThat(rateLimit).as("rate limit").isNotNull().extracting(TimePeriodConfiguration::getLimit).isEqualTo(10L);
+    }
+
+    @Test
+    void should_rank_limits_above_the_int_range_without_truncating_them() {
+        planEntityV4.setFlows(
+            List.of(
+                v4FlowWith(RATE_LIMIT, "{ \"rate\": { \"limit\": 4294967297, \"periodTime\": 1, \"periodTimeUnit\": \"DAYS\" } }"),
+                v4FlowWith(RATE_LIMIT, "{ \"rate\": { \"limit\": 1, \"periodTime\": 1, \"periodTimeUnit\": \"HOURS\" } }")
+            )
+        );
+
+        var rateLimit = planMapper.convert(planEntityV4).getUsageConfiguration().getRateLimit();
+
+        assertThat(rateLimit)
+            .as("most restrictive rate limit: 1 per hour, not 4294967297 per day")
+            .isNotNull()
+            .extracting(TimePeriodConfiguration::getLimit)
+            .isEqualTo(1L);
+    }
+
     @Test
     void should_map_static_limit_written_as_a_numeric_string() {
         planEntityV4.setFlows(
@@ -460,15 +512,37 @@ public class PlanMapperTest {
     }
 
     @Test
-    void should_prefer_a_dynamic_limit_over_a_static_one() {
+    void should_prefer_a_static_limit_over_a_dynamic_one() {
         planEntityV4.setFlows(
             List.of(
-                v4FlowWith(RATE_LIMIT, "{ \"rate\": { \"limit\": 2, \"periodTime\": 6, \"periodTimeUnit\": \"MINUTES\" } }"),
                 v4FlowWith(
                     RATE_LIMIT,
                     "{ \"rate\": { \"dynamicLimit\": \"{#api.properties['ratelimit']}\", \"periodTime\": 4, \"periodTimeUnit\": \"HOURS\" } }"
                 ),
-                v4FlowWith(RATE_LIMIT, "{ \"rate\": { \"limit\": 0, \"periodTime\": 1, \"periodTimeUnit\": \"SECONDS\" } }")
+                v4FlowWith(RATE_LIMIT, "{ \"rate\": { \"limit\": 2, \"periodTime\": 6, \"periodTimeUnit\": \"MINUTES\" } }")
+            )
+        );
+
+        var rateLimit = planMapper.convert(planEntityV4).getUsageConfiguration().getRateLimit();
+
+        assertThat(rateLimit).as("rate limit").isNotNull();
+        SoftAssertions.assertSoftly(softly -> {
+            softly.assertThat(rateLimit.getLimit()).as("limit").isEqualTo(2L);
+            softly.assertThat(rateLimit.getPeriodTime()).as("period time").isEqualTo(6);
+            softly.assertThat(rateLimit.getPeriodTimeUnit()).as("period time unit").isEqualTo(PeriodTimeUnit.MINUTES);
+            softly.assertThat(rateLimit.getDynamic()).as("dynamic").isFalse();
+        });
+    }
+
+    @Test
+    void should_return_a_dynamic_limit_when_no_static_limit_is_valid() {
+        planEntityV4.setFlows(
+            List.of(
+                v4FlowWith(
+                    RATE_LIMIT,
+                    "{ \"rate\": { \"dynamicLimit\": \"{#api.properties['ratelimit']}\", \"periodTime\": 4, \"periodTimeUnit\": \"HOURS\" } }"
+                ),
+                v4FlowWith(RATE_LIMIT, "{ \"rate\": { \"limit\": -1, \"periodTime\": 6, \"periodTimeUnit\": \"MINUTES\" } }")
             )
         );
 
