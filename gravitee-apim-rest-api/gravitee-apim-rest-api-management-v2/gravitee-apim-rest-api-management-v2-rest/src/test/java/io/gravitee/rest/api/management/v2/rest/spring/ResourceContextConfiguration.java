@@ -259,12 +259,14 @@ import io.gravitee.rest.api.service.configuration.application.ApplicationTypeSer
 import io.gravitee.rest.api.service.impl.configuration.application.ApplicationTypeServiceImpl;
 import io.gravitee.rest.api.service.v4.ApiDuplicateService;
 import io.gravitee.rest.api.service.v4.ApiLicenseService;
+import io.gravitee.rest.api.service.v4.ApiProductAuthorizationService;
 import io.gravitee.rest.api.service.v4.ApiWorkflowStateService;
 import io.gravitee.rest.api.service.v4.EndpointConnectorPluginService;
 import io.gravitee.rest.api.service.v4.EntrypointConnectorPluginService;
 import io.gravitee.rest.api.service.v4.PlanSearchService;
 import io.gravitee.rest.api.service.v4.PlanService;
 import io.gravitee.rest.api.service.v4.PolicyPluginService;
+import io.gravitee.rest.api.service.v4.impl.ApiProductAuthorizationServiceImpl;
 import io.vertx.rxjava3.core.Vertx;
 import java.util.List;
 import org.springframework.context.annotation.Bean;
@@ -327,6 +329,11 @@ public class ResourceContextConfiguration {
     @Bean
     public io.gravitee.rest.api.service.v4.ApiAuthorizationService apiAuthorizationServiceV4() {
         return mock(io.gravitee.rest.api.service.v4.ApiAuthorizationService.class);
+    }
+
+    @Bean
+    public ApiProductAuthorizationService apiProductAuthorizationService() {
+        return new ApiProductAuthorizationServiceImpl();
     }
 
     @Bean
