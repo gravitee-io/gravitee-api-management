@@ -59,8 +59,18 @@ describe('AnalyticsService', () => {
     });
 
     it('should use "contains" wildcard for body parameter', () => {
+      const resultQueryParam = AnalyticsService.buildQueryParam('content', 'body');
+      expect(resultQueryParam).toBe('(*content*)');
+    });
+
+    it('should search every word of the body parameter in the body only', () => {
       const resultQueryParam = AnalyticsService.buildQueryParam('part of body content', 'body');
-      expect(resultQueryParam).toBe('*part of body content*');
+      expect(resultQueryParam).toBe('(*part of body content*)');
+    });
+
+    it('should keep an uri holding a space as a single term', () => {
+      const resultQueryParam = AnalyticsService.buildQueryParam('/my path', 'uri');
+      expect(resultQueryParam).toBe('\\\\/my\\\\ path*');
     });
 
     it('should not escape response-time values', () => {

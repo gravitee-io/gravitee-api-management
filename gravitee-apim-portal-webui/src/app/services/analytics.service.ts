@@ -215,11 +215,11 @@ export class AnalyticsService {
   static buildQueryParam(queryParam, q: string) {
     switch (q) {
       case 'body':
-        // use 'contains' wildcard for body parameter
-        return `*${this.escapeReservedCharacters(queryParam)}*`;
+        // use 'contains' wildcard for body parameter, grouped so that every word is searched in the body
+        return `(*${this.escapeReservedCharacters(queryParam)}*)`;
       case 'uri':
-        // use 'starts with' wildcard for uri parameter
-        return `${this.escapeReservedCharacters(queryParam)}*`;
+        // use 'starts with' wildcard for uri parameter, with escaped whitespace so that it stays a single term
+        return `${this.escapeReservedCharacters(queryParam).replace(/\s/g, '\\\\$&')}*`;
       case 'response-time':
         // use nothing special for response-time parameter
         return queryParam;
