@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 public class MembershipDomainServiceInMemory extends AbstractServiceInMemory<MemberEntity> implements MembershipDomainService {
 
@@ -41,8 +42,18 @@ public class MembershipDomainServiceInMemory extends AbstractServiceInMemory<Mem
     }
 
     @Override
-    public void invalidatePermissionCache(ExecutionContext executionContext, MembershipReferenceType referenceType, String referenceId) {
-        permissionCacheInvalidations.add(new PermissionCacheInvalidation(referenceType, referenceId));
+    public void invalidatePermissionCacheIfGroupsChanged(
+        ExecutionContext executionContext,
+        MembershipReferenceType referenceType,
+        String referenceId,
+        Set<String> groupsBefore,
+        Set<String> groupsAfter
+    ) {
+        Set<String> before = groupsBefore == null ? Set.of() : groupsBefore;
+        Set<String> after = groupsAfter == null ? Set.of() : groupsAfter;
+        if (!before.equals(after)) {
+            permissionCacheInvalidations.add(new PermissionCacheInvalidation(referenceType, referenceId));
+        }
     }
 
     public List<PermissionCacheInvalidation> permissionCacheInvalidations() {

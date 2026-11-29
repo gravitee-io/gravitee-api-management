@@ -332,6 +332,18 @@ public interface MembershipService {
      */
     void invalidatePermissionCacheForReferenceAndSendCommand(String referenceType, String referenceId, ExecutionContext executionContext);
 
+    /**
+     * Same as {@link #invalidatePermissionCacheForReferenceAndSendCommand(String, String, ExecutionContext)}, only when the groups of
+     * the reference changed: a group grants its members permissions on what it is attached to. A {@code null} set has no group.
+     */
+    void invalidatePermissionCacheIfGroupsChanged(
+        ExecutionContext executionContext,
+        MembershipReferenceType referenceType,
+        String referenceId,
+        Set<String> groupsBefore,
+        Set<String> groupsAfter
+    );
+
     class MembershipReference {
 
         private final MembershipReferenceType type;

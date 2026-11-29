@@ -54,7 +54,6 @@ import io.gravitee.rest.api.service.exceptions.ForbiddenFeatureException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -147,14 +146,13 @@ public class UpdateApiProductUseCase {
 
         ApiProduct updated = apiProductCrudService.update(existingApiProduct);
 
-        if (!Objects.equals(groupsOrEmpty(beforeUpdate), groupsOrEmpty(updated))) {
-            // A group grants its members permissions on the product; they are cached per user.
-            membershipDomainService.invalidatePermissionCache(
-                new ExecutionContext(input.auditInfo().organizationId(), input.auditInfo().environmentId()),
-                MembershipReferenceType.API_PRODUCT,
-                updated.getId()
-            );
-        }
+        membershipDomainService.invalidatePermissionCacheIfGroupsChanged(
+            new ExecutionContext(input.auditInfo().organizationId(), input.auditInfo().environmentId()),
+            MembershipReferenceType.API_PRODUCT,
+            updated.getId(),
+            beforeUpdate.getGroups(),
+            updated.getGroups()
+        );
 
         autoCleanOrphanedPlanTags(updated, beforeUpdate.getTags());
 
@@ -181,10 +179,6 @@ public class UpdateApiProductUseCase {
             new ApiProductUpdatedHookContext(updated.getId(), input.auditInfo().actor().userId())
         );
         return new Output(updated);
-    }
-
-    private static Set<String> groupsOrEmpty(ApiProduct apiProduct) {
-        return apiProduct.getGroups() == null ? Set.of() : apiProduct.getGroups();
     }
 
     public record Input(String apiProductId, UpdateApiProduct updateApiProduct, AuditInfo auditInfo) {

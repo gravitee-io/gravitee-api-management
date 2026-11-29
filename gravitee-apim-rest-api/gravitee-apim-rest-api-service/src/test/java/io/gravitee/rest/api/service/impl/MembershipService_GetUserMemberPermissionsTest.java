@@ -208,6 +208,48 @@ public class MembershipService_GetUserMemberPermissionsTest {
 
     @SneakyThrows
     @Test
+    public void should_reload_the_permissions_on_a_reference_whose_groups_changed() {
+        MemberEntity member = new MemberEntity();
+        member.setPermissions(Map.of("DEFINITION", new char[] { 'R' }));
+        doReturn(member).when(membershipService).getUserMember(EXECUTION_CONTEXT, MembershipReferenceType.API, REFERENCE_ID, USER_ID);
+        membershipService.getUserMemberPermissions(EXECUTION_CONTEXT, MembershipReferenceType.API, REFERENCE_ID, USER_ID);
+
+        membershipService.invalidatePermissionCacheIfGroupsChanged(
+            EXECUTION_CONTEXT,
+            MembershipReferenceType.API,
+            REFERENCE_ID,
+            Set.of("group-1", "group-2"),
+            Set.of("group-1")
+        );
+
+        membershipService.getUserMemberPermissions(EXECUTION_CONTEXT, MembershipReferenceType.API, REFERENCE_ID, USER_ID);
+        verify(membershipService, times(2)).getUserMember(EXECUTION_CONTEXT, MembershipReferenceType.API, REFERENCE_ID, USER_ID);
+        verify(commandRepository).create(any());
+    }
+
+    @SneakyThrows
+    @Test
+    public void should_keep_the_permissions_on_a_reference_whose_groups_did_not_change() {
+        MemberEntity member = new MemberEntity();
+        member.setPermissions(Map.of("DEFINITION", new char[] { 'R' }));
+        doReturn(member).when(membershipService).getUserMember(EXECUTION_CONTEXT, MembershipReferenceType.API, REFERENCE_ID, USER_ID);
+        membershipService.getUserMemberPermissions(EXECUTION_CONTEXT, MembershipReferenceType.API, REFERENCE_ID, USER_ID);
+
+        membershipService.invalidatePermissionCacheIfGroupsChanged(
+            EXECUTION_CONTEXT,
+            MembershipReferenceType.API,
+            REFERENCE_ID,
+            null,
+            Set.of()
+        );
+
+        membershipService.getUserMemberPermissions(EXECUTION_CONTEXT, MembershipReferenceType.API, REFERENCE_ID, USER_ID);
+        verify(membershipService, times(1)).getUserMember(EXECUTION_CONTEXT, MembershipReferenceType.API, REFERENCE_ID, USER_ID);
+        verifyNoInteractions(commandRepository);
+    }
+
+    @SneakyThrows
+    @Test
     public void should_invalidate_the_permissions_a_user_derives_from_a_group_when_their_group_role_changes() {
         MemberEntity member = new MemberEntity();
         member.setPermissions(Map.of("SUBSCRIPTION", new char[] { 'C', 'R', 'U', 'D' }));

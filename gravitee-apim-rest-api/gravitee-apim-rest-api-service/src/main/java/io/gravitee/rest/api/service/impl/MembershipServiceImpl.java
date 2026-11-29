@@ -2437,6 +2437,23 @@ public class MembershipServiceImpl extends AbstractService implements Membership
         sendInvalidatePermissionCacheForReferenceCommand(referenceType, referenceId, executionContext);
     }
 
+    @Override
+    public void invalidatePermissionCacheIfGroupsChanged(
+        ExecutionContext executionContext,
+        MembershipReferenceType referenceType,
+        String referenceId,
+        Set<String> groupsBefore,
+        Set<String> groupsAfter
+    ) {
+        if (!Objects.equals(groupsOrEmpty(groupsBefore), groupsOrEmpty(groupsAfter))) {
+            invalidatePermissionCacheForReferenceAndSendCommand(referenceType.name(), referenceId, executionContext);
+        }
+    }
+
+    private static Set<String> groupsOrEmpty(Set<String> groups) {
+        return groups == null ? Set.of() : groups;
+    }
+
     private void sendInvalidatePermissionCacheForReferenceCommand(String referenceType, String referenceId, ExecutionContext context) {
         Command command = new Command();
         command.setOrganizationId(context.getOrganizationId());

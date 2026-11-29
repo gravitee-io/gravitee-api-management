@@ -31,6 +31,7 @@ import io.gravitee.rest.api.service.exceptions.TransferOwnershipNotAllowedExcept
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import lombok.AllArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -148,7 +149,13 @@ public class MembershipDomainServiceLegacyWrapper implements MembershipDomainSer
     }
 
     @Override
-    public void invalidatePermissionCache(ExecutionContext executionContext, MembershipReferenceType referenceType, String referenceId) {
-        legacyService.invalidatePermissionCacheForReferenceAndSendCommand(referenceType.name(), referenceId, executionContext);
+    public void invalidatePermissionCacheIfGroupsChanged(
+        ExecutionContext executionContext,
+        MembershipReferenceType referenceType,
+        String referenceId,
+        Set<String> groupsBefore,
+        Set<String> groupsAfter
+    ) {
+        legacyService.invalidatePermissionCacheIfGroupsChanged(executionContext, referenceType, referenceId, groupsBefore, groupsAfter);
     }
 }
