@@ -20,6 +20,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import inmemory.ClusterCrudServiceInMemory;
+import inmemory.MembershipDomainServiceInMemory;
 import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
@@ -27,6 +28,7 @@ import io.gravitee.apim.core.audit.model.AuditProperties;
 import io.gravitee.apim.core.audit.model.EnvironmentAuditLogEntity;
 import io.gravitee.apim.core.cluster.model.Cluster;
 import io.gravitee.apim.core.cluster.model.ClusterAuditEvent;
+import io.gravitee.rest.api.model.MembershipReferenceType;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,13 +39,14 @@ import org.mockito.Mockito;
 class UpdateClusterGroupsUseCaseTest {
 
     private final ClusterCrudServiceInMemory clusterCrudService = new ClusterCrudServiceInMemory();
+    private final MembershipDomainServiceInMemory membershipDomainService = new MembershipDomainServiceInMemory();
     private final AuditDomainService auditDomainService = Mockito.mock(AuditDomainService.class);
 
     private UpdateClusterGroupsUseCase useCase;
 
     @BeforeEach
     void setUp() {
-        useCase = new UpdateClusterGroupsUseCase(clusterCrudService, auditDomainService);
+        useCase = new UpdateClusterGroupsUseCase(clusterCrudService, auditDomainService, membershipDomainService);
         clusterCrudService.initWith(
             List.of(
                 Cluster.builder()
@@ -55,6 +58,21 @@ class UpdateClusterGroupsUseCaseTest {
                     .groups(Set.of("G1"))
                     .build()
             )
+        );
+    }
+
+    @Test
+    void should_refresh_the_cached_member_permissions_on_the_cluster() {
+        var auditInfo = AuditInfo.builder()
+            .organizationId("org-1")
+            .environmentId("env-1")
+            .actor(AuditActor.builder().userId("system").build())
+            .build();
+
+        useCase.execute(new UpdateClusterGroupsUseCase.Input("cluster-1", Set.of("G2"), auditInfo));
+
+        assertThat(membershipDomainService.permissionCacheInvalidations()).containsExactly(
+            new MembershipDomainServiceInMemory.PermissionCacheInvalidation(MembershipReferenceType.CLUSTER, "cluster-1")
         );
     }
 

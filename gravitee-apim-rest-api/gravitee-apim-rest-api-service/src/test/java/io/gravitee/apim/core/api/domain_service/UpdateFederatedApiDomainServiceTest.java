@@ -31,6 +31,7 @@ import inmemory.AuditCrudServiceInMemory;
 import inmemory.GroupQueryServiceInMemory;
 import inmemory.IndexerInMemory;
 import inmemory.MembershipCrudServiceInMemory;
+import inmemory.MembershipDomainServiceInMemory;
 import inmemory.MembershipQueryServiceInMemory;
 import inmemory.MetadataCrudServiceInMemory;
 import inmemory.RoleQueryServiceInMemory;
@@ -50,6 +51,7 @@ import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
 import io.gravitee.apim.infra.template.FreemarkerTemplateProcessor;
 import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.definition.model.federation.FederatedApi;
+import io.gravitee.rest.api.model.MembershipReferenceType;
 import io.gravitee.rest.api.service.common.UuidString;
 import io.gravitee.rest.api.service.exceptions.InvalidDataException;
 import io.gravitee.rest.api.service.exceptions.LifecycleStateChangeNotAllowedException;
@@ -77,6 +79,7 @@ class UpdateFederatedApiDomainServiceTest {
     private static final String MEMBER_EMAIL = "one_valid@email.com";
 
     AuditCrudServiceInMemory auditCrudService = new AuditCrudServiceInMemory();
+    private final MembershipDomainServiceInMemory membershipDomainService = new MembershipDomainServiceInMemory();
     ApiCrudServiceInMemory apiCrudService = new ApiCrudServiceInMemory();
     UserCrudServiceInMemory userCrudService = new UserCrudServiceInMemory();
     RoleQueryServiceInMemory roleQueryService = new RoleQueryServiceInMemory();
@@ -138,7 +141,8 @@ class UpdateFederatedApiDomainServiceTest {
                 apiPrimaryOwnerService,
                 new ApiCategoryQueryServiceInMemory(),
                 indexer
-            )
+            ),
+            membershipDomainService
         );
     }
 
@@ -152,6 +156,19 @@ class UpdateFederatedApiDomainServiceTest {
     static void afterAll() {
         UuidString.reset();
         TimeProvider.overrideClock(Clock.systemDefaultZone());
+    }
+
+    @Test
+    public void should_refresh_the_cached_member_permissions_when_the_groups_of_the_api_change() {
+        apiCrudService.initWith(List.of(ApiFixtures.aFederatedApi().toBuilder().groups(Set.of()).build()));
+        var auditInfo = AuditInfoFixtures.anAuditInfo(ORGANIZATION_ID, ENVIRONMENT_ID, USER_ID);
+        var apiToUpdate = ApiFixtures.aFederatedApi().toBuilder().groups(Set.of("group-1")).build();
+
+        usecase.update(apiToUpdate.getId(), old -> apiToUpdate, auditInfo, buildPrimaryOwnerEntity(), oneShotIndexation(auditInfo));
+
+        assertThat(membershipDomainService.permissionCacheInvalidations()).containsExactly(
+            new MembershipDomainServiceInMemory.PermissionCacheInvalidation(MembershipReferenceType.API, apiToUpdate.getId())
+        );
     }
 
     @Test
