@@ -1,0 +1,17 @@
+databaseChangeLog:
+  - changeSet:
+      id: 4.14.0_24_add_command_tags_tag_command_id_index
+      author: GraviteeSource Team
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                indexName: idx_${gravitee_prefix}command_tags_tag_command_id
+                tableName: ${gravitee_prefix}command_tags
+      changes:
+        - createIndex:
+            indexName: idx_${gravitee_prefix}command_tags_tag_command_id
+            columns:
+              - column: {name: tag, type: nvarchar(64)}
+              - column: {name: command_id, type: nvarchar(64)}
+            tableName: ${gravitee_prefix}command_tags
