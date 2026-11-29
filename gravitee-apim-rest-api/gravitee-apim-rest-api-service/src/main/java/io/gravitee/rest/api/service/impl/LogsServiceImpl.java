@@ -19,6 +19,7 @@ import static io.gravitee.repository.log.model.Log.AuditEvent.LOG_READ;
 import static io.gravitee.repository.management.model.Audit.AuditProperties.REQUEST_ID;
 import static java.lang.System.lineSeparator;
 
+import io.gravitee.apim.core.log.model.SecurityTokenProjection;
 import io.gravitee.common.http.HttpMethod;
 import io.gravitee.repository.analytics.AnalyticsException;
 import io.gravitee.repository.analytics.query.DateRangeBuilder;
@@ -753,7 +754,7 @@ public class LogsServiceImpl implements LogsService {
         req.setSubscription(getSubscription(executionContext, log));
         req.setHost(log.getHost());
         req.setSecurityType(log.getSecurityType());
-        req.setSecurityToken(log.getSecurityToken());
+        req.setSecurityToken(SecurityTokenProjection.isTokenProjectable(log.getSecurityType()) ? log.getSecurityToken() : null);
 
         req.setClientRequest(createRequest(log.getClientRequest()));
         req.setProxyRequest(createRequest(log.getProxyRequest()));
@@ -835,7 +836,7 @@ public class LogsServiceImpl implements LogsService {
         req.setResponse(createResponse(log.getClientResponse()));
         req.setHost(log.getHost());
         req.setSecurityType(log.getSecurityType());
-        req.setSecurityToken(log.getSecurityToken());
+        req.setSecurityToken(SecurityTokenProjection.isTokenProjectable(log.getSecurityType()) ? log.getSecurityToken() : null);
 
         Map<String, Map<String, String>> metadata = new HashMap<>();
 

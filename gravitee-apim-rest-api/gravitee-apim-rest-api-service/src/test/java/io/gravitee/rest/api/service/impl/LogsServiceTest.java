@@ -439,6 +439,67 @@ class LogsServiceTest {
     }
 
     @Test
+    void findApiLogShouldNotReturnTheKeyOfAnApiKeyRequest() throws Exception {
+        when(logRepository.findById(any(QueryContext.class), eq(LOG_ID), eq(LOG_TIMESTAMP))).thenReturn(newLog(API_KEY));
+        when(applicationService.findById(EXECUTION_CONTEXT, LOG_APPLICATION_ID)).thenReturn(newApplication());
+        when(planSearchService.findById(EXECUTION_CONTEXT, LOG_PLAN_ID)).thenReturn(newPlan(API_KEY));
+        when(apiKeyService.findByKeyAndApi(EXECUTION_CONTEXT, LOG_API_KEY, LOG_API_ID)).thenReturn(newApiKey());
+
+        ApiRequest apiLog = logService.findApiLog(EXECUTION_CONTEXT, LOG_ID, LOG_TIMESTAMP);
+
+        assertThat(apiLog.getSecurityType()).isEqualTo(API_KEY.name());
+        assertThat(apiLog.getSubscription()).isEqualTo(LOG_SUBSCRIPTION_ID);
+        assertThat(apiLog.getSecurityToken()).isNull();
+    }
+
+    @Test
+    void findApiLogShouldKeepTheClientIdOfAJwtRequest() throws Exception {
+        when(logRepository.findById(any(QueryContext.class), eq(LOG_ID), eq(LOG_TIMESTAMP))).thenReturn(newLog(JWT));
+        when(applicationService.findById(EXECUTION_CONTEXT, LOG_APPLICATION_ID)).thenReturn(newApplication());
+        when(planSearchService.findById(EXECUTION_CONTEXT, LOG_PLAN_ID)).thenReturn(newPlan(JWT));
+        when(subscriptionService.findByApplicationAndPlan(EXECUTION_CONTEXT, LOG_APPLICATION_ID, LOG_PLAN_ID)).thenReturn(
+            Set.of(newSubscription())
+        );
+
+        ApiRequest apiLog = logService.findApiLog(EXECUTION_CONTEXT, LOG_ID, LOG_TIMESTAMP);
+
+        assertThat(apiLog.getSecurityToken()).isEqualTo(LOG_API_KEY);
+    }
+
+    @Test
+    void findApplicationLogShouldNotReturnTheKeyOfAnApiKeyRequest() throws Exception {
+        when(logRepository.findById(any(QueryContext.class), eq(LOG_ID), anyLong())).thenReturn(newLog(API_KEY));
+        when(apiSearchService.findGenericById(any(), anyString(), eq(false), eq(false), eq(false))).thenReturn(newApiEntity());
+        when(planSearchService.findById(any(), anyString())).thenReturn(newPlan(API_KEY));
+
+        ApplicationRequest result = logService.findApplicationLog(
+            EXECUTION_CONTEXT,
+            LOG_APPLICATION_ID,
+            LOG_ID,
+            Instant.now().toEpochMilli()
+        );
+
+        assertThat(result.getSecurityType()).isEqualTo(API_KEY.name());
+        assertThat(result.getSecurityToken()).isNull();
+    }
+
+    @Test
+    void findApplicationLogShouldKeepTheClientIdOfAJwtRequest() throws Exception {
+        when(logRepository.findById(any(QueryContext.class), eq(LOG_ID), anyLong())).thenReturn(newLog(JWT));
+        when(apiSearchService.findGenericById(any(), anyString(), eq(false), eq(false), eq(false))).thenReturn(newApiEntity());
+        when(planSearchService.findById(any(), anyString())).thenReturn(newPlan(JWT));
+
+        ApplicationRequest result = logService.findApplicationLog(
+            EXECUTION_CONTEXT,
+            LOG_APPLICATION_ID,
+            LOG_ID,
+            Instant.now().toEpochMilli()
+        );
+
+        assertThat(result.getSecurityToken()).isEqualTo(LOG_API_KEY);
+    }
+
+    @Test
     void exportAsCsvShouldReturnProperlyFormattedStringWithNoLog() {
         String exportAsCsv = logService.exportAsCsv(EXECUTION_CONTEXT, new SearchLogResponse<>(0));
         assertThat(exportAsCsv).isEmpty();
