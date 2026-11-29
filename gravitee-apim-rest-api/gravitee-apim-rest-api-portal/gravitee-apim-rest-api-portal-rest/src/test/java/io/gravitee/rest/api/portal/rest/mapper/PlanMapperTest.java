@@ -15,30 +15,31 @@
  */
 package io.gravitee.rest.api.portal.rest.mapper;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.gravitee.common.http.HttpMethod;
-import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.Policy;
-import io.gravitee.definition.model.Properties;
 import io.gravitee.definition.model.flow.Flow;
 import io.gravitee.definition.model.flow.Step;
 import io.gravitee.definition.model.v4.nativeapi.NativeFlow;
 import io.gravitee.definition.model.v4.plan.PlanSecurity;
-import io.gravitee.definition.model.v4.property.Property;
 import io.gravitee.rest.api.model.*;
-import io.gravitee.rest.api.model.v4.api.ApiEntity;
 import io.gravitee.rest.api.model.v4.nativeapi.NativePlanEntity;
 import io.gravitee.rest.api.portal.rest.model.PeriodTimeUnit;
 import io.gravitee.rest.api.portal.rest.model.Plan;
 import io.gravitee.rest.api.portal.rest.model.Plan.SecurityEnum;
 import io.gravitee.rest.api.portal.rest.model.Plan.ValidationEnum;
 import io.gravitee.rest.api.portal.rest.model.PlanMode;
+import io.gravitee.rest.api.portal.rest.model.TimePeriodConfiguration;
 import java.time.Instant;
 import java.util.*;
+import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
@@ -71,13 +72,6 @@ public class PlanMapperTest {
     private PlanEntity planEntityV2;
     private io.gravitee.rest.api.model.v4.plan.PlanEntity planEntityV4;
 
-    private final ApiEntity aV4Api = ApiEntity.builder()
-        .definitionVersion(DefinitionVersion.V4)
-        .properties(List.of(new Property("ratelimit", "25")))
-        .build();
-    private final io.gravitee.rest.api.model.api.ApiEntity aV2Api = io.gravitee.rest.api.model.api.ApiEntity.builder()
-        .properties(Properties.builder().propertiesList(List.of(new io.gravitee.definition.model.Property("ratelimit", "25"))).build())
-        .build();
     private final Instant now = Instant.now();
     private final Date nowDate = Date.from(now);
 
@@ -91,7 +85,7 @@ public class PlanMapperTest {
 
     @Test
     public void testConvertWithSubscriptionsV2() {
-        Plan responsePlan = planMapper.convert(planEntityV2, aV2Api);
+        Plan responsePlan = planMapper.convert(planEntityV2);
         assertNotNull(responsePlan);
 
         List<String> characteristics = responsePlan.getCharacteristics();
@@ -111,7 +105,7 @@ public class PlanMapperTest {
 
     @Test
     public void testConvertWithSubscriptionsV4() {
-        Plan responsePlan = planMapper.convert(planEntityV4, aV4Api);
+        Plan responsePlan = planMapper.convert(planEntityV4);
         assertNotNull(responsePlan);
 
         List<String> characteristics = responsePlan.getCharacteristics();
@@ -133,7 +127,7 @@ public class PlanMapperTest {
     public void testConvertPushPlan() {
         planEntityV2.setSecurity(null);
         planEntityV2.setSecurityDefinition(null);
-        Plan responsePlan = planMapper.convert(planEntityV2, aV2Api);
+        Plan responsePlan = planMapper.convert(planEntityV2);
         assertNotNull(responsePlan);
 
         assertNull(responsePlan.getSecurity());
@@ -141,7 +135,7 @@ public class PlanMapperTest {
 
     @Test
     public void shouldMapNoRateLimitOrQuotaV2() {
-        Plan responsePlan = planMapper.convert(planEntityV2, aV2Api);
+        Plan responsePlan = planMapper.convert(planEntityV2);
         assertNotNull(responsePlan);
         assertNotNull(responsePlan.getUsageConfiguration());
         assertNull(responsePlan.getUsageConfiguration().getRateLimit());
@@ -150,7 +144,7 @@ public class PlanMapperTest {
 
     @Test
     public void shouldMapNoRateLimitOrQuotaV4() {
-        Plan responsePlan = planMapper.convert(planEntityV4, aV4Api);
+        Plan responsePlan = planMapper.convert(planEntityV4);
         assertNotNull(responsePlan);
         assertNotNull(responsePlan.getUsageConfiguration());
         assertNull(responsePlan.getUsageConfiguration().getRateLimit());
@@ -158,8 +152,8 @@ public class PlanMapperTest {
     }
 
     @Test
-    public void shouldMapELDynamicRateLimitV2() {
-        Plan responsePlan = planMapper.convert(planEntityV2, aV2Api);
+    public void shouldMapNoRateLimitOrQuotaWithoutFlowsV2() {
+        Plan responsePlan = planMapper.convert(planEntityV2);
         assertNotNull(responsePlan);
         assertNotNull(responsePlan.getUsageConfiguration());
         assertNull(responsePlan.getUsageConfiguration().getRateLimit());
@@ -167,8 +161,8 @@ public class PlanMapperTest {
     }
 
     @Test
-    public void shouldMapELDynamicRateLimitV4() {
-        Plan responsePlan = planMapper.convert(planEntityV4, aV4Api);
+    public void shouldMapNoRateLimitOrQuotaWithoutFlowsV4() {
+        Plan responsePlan = planMapper.convert(planEntityV4);
         assertNotNull(responsePlan);
         assertNotNull(responsePlan.getUsageConfiguration());
         assertNull(responsePlan.getUsageConfiguration().getRateLimit());
@@ -182,12 +176,12 @@ public class PlanMapperTest {
         stepNoLimit.setConfiguration("{ \"rate\": { \"periodTime\": 2, \"periodTimeUnit\": \"MONTHS\" } }");
         stepNoLimit.setEnabled(true);
 
-        var stepDynamicLimitMostRestrictive = new Step();
-        stepDynamicLimitMostRestrictive.setPolicy(RATE_LIMIT);
-        stepDynamicLimitMostRestrictive.setConfiguration(
-            "{ \"rate\": { \"dynamicLimit\": 25, \"periodTime\": 4, \"periodTimeUnit\": \"HOURS\" } }"
+        var stepStaticLimitMostRestrictive = new Step();
+        stepStaticLimitMostRestrictive.setPolicy(RATE_LIMIT);
+        stepStaticLimitMostRestrictive.setConfiguration(
+            "{ \"rate\": { \"limit\": 25, \"periodTime\": 4, \"periodTimeUnit\": \"HOURS\" } }"
         );
-        stepDynamicLimitMostRestrictive.setEnabled(true);
+        stepStaticLimitMostRestrictive.setEnabled(true);
 
         var stepLowLimit = new Step();
         stepLowLimit.setPolicy(RATE_LIMIT);
@@ -202,13 +196,13 @@ public class PlanMapperTest {
         stepDisabledLowestLimit.setEnabled(false);
 
         var flow1 = new Flow();
-        flow1.setPre(List.of(stepNoLimit, stepDynamicLimitMostRestrictive));
+        flow1.setPre(List.of(stepNoLimit, stepStaticLimitMostRestrictive));
 
         var flow2 = new Flow();
         flow2.setPre(List.of(stepLowLimit, stepDisabledLowestLimit));
 
         planEntityV2.setFlows(List.of(flow1, flow2));
-        Plan responsePlan = planMapper.convert(planEntityV2, aV2Api);
+        Plan responsePlan = planMapper.convert(planEntityV2);
         assertNotNull(responsePlan);
         assertNotNull(responsePlan.getUsageConfiguration());
         var rateLimitConfig = responsePlan.getUsageConfiguration().getRateLimit();
@@ -227,9 +221,7 @@ public class PlanMapperTest {
 
         var stepEnabledLongestDuration = new io.gravitee.definition.model.v4.flow.step.Step();
         stepEnabledLongestDuration.setPolicy(RATE_LIMIT);
-        stepEnabledLongestDuration.setConfiguration(
-            "{ \"rate\": { \"dynamicLimit\": 25, \"periodTime\": 4, \"periodTimeUnit\": \"HOURS\" } }"
-        );
+        stepEnabledLongestDuration.setConfiguration("{ \"rate\": { \"limit\": 25, \"periodTime\": 4, \"periodTimeUnit\": \"HOURS\" } }");
         stepEnabledLongestDuration.setEnabled(true);
 
         var stepLowLimit = new io.gravitee.definition.model.v4.flow.step.Step();
@@ -254,7 +246,7 @@ public class PlanMapperTest {
 
         planEntityV4.setFlows(List.of(flow1, disabledFlow));
 
-        Plan responsePlan = planMapper.convert(planEntityV4, aV4Api);
+        Plan responsePlan = planMapper.convert(planEntityV4);
         assertNotNull(responsePlan);
         assertNotNull(responsePlan.getUsageConfiguration());
         var rateLimitConfig = responsePlan.getUsageConfiguration().getRateLimit();
@@ -271,12 +263,12 @@ public class PlanMapperTest {
         stepNoLimit.setConfiguration("{ \"quota\": { \"periodTime\": 2, \"periodTimeUnit\": \"MONTHS\" } }");
         stepNoLimit.setEnabled(true);
 
-        var stepDynamicLimitMostRestrictive = new Step();
-        stepDynamicLimitMostRestrictive.setPolicy(QUOTA);
-        stepDynamicLimitMostRestrictive.setConfiguration(
-            "{ \"quota\": { \"dynamicLimit\": 25, \"periodTime\": 4, \"periodTimeUnit\": \"HOURS\" } }"
+        var stepStaticLimitMostRestrictive = new Step();
+        stepStaticLimitMostRestrictive.setPolicy(QUOTA);
+        stepStaticLimitMostRestrictive.setConfiguration(
+            "{ \"quota\": { \"limit\": 25, \"periodTime\": 4, \"periodTimeUnit\": \"HOURS\" } }"
         );
-        stepDynamicLimitMostRestrictive.setEnabled(true);
+        stepStaticLimitMostRestrictive.setEnabled(true);
 
         var stepLowLimit = new Step();
         stepLowLimit.setPolicy(QUOTA);
@@ -291,14 +283,14 @@ public class PlanMapperTest {
         stepDisabledLowestLimit.setEnabled(false);
 
         var flow1 = new Flow();
-        flow1.setPre(List.of(stepNoLimit, stepDynamicLimitMostRestrictive));
+        flow1.setPre(List.of(stepNoLimit, stepStaticLimitMostRestrictive));
 
         var flow2 = new Flow();
         flow2.setPre(List.of(stepLowLimit, stepDisabledLowestLimit));
 
         planEntityV2.setFlows(List.of(flow1, flow2));
 
-        Plan responsePlan = planMapper.convert(planEntityV2, aV2Api);
+        Plan responsePlan = planMapper.convert(planEntityV2);
         assertNotNull(responsePlan);
         assertNotNull(responsePlan.getUsageConfiguration());
         var quotaConfig = responsePlan.getUsageConfiguration().getQuota();
@@ -315,10 +307,10 @@ public class PlanMapperTest {
         stepNoLimit.setConfiguration("{ \"quota\": { \"periodTime\": 2, \"periodTimeUnit\": \"MONTHS\" } }");
         stepNoLimit.setEnabled(true);
 
-        var stepDynamicLimit = new io.gravitee.definition.model.v4.flow.step.Step();
-        stepDynamicLimit.setPolicy(QUOTA);
-        stepDynamicLimit.setConfiguration("{ \"quota\": { \"dynamicLimit\": \"25\", \"periodTime\": 4, \"periodTimeUnit\": \"HOURS\" } }");
-        stepDynamicLimit.setEnabled(true);
+        var stepStaticLimit = new io.gravitee.definition.model.v4.flow.step.Step();
+        stepStaticLimit.setPolicy(QUOTA);
+        stepStaticLimit.setConfiguration("{ \"quota\": { \"limit\": 25, \"periodTime\": 4, \"periodTimeUnit\": \"HOURS\" } }");
+        stepStaticLimit.setEnabled(true);
 
         var stepLowLimit = new io.gravitee.definition.model.v4.flow.step.Step();
         stepLowLimit.setPolicy(QUOTA);
@@ -333,7 +325,7 @@ public class PlanMapperTest {
         stepDisabledLowestLimit.setEnabled(false);
 
         var flow1 = new io.gravitee.definition.model.v4.flow.Flow();
-        flow1.setRequest(List.of(stepNoLimit, stepDynamicLimit));
+        flow1.setRequest(List.of(stepNoLimit, stepStaticLimit));
         flow1.setEnabled(true);
 
         var disabledFlow = new io.gravitee.definition.model.v4.flow.Flow();
@@ -342,7 +334,7 @@ public class PlanMapperTest {
 
         planEntityV4.setFlows(List.of(flow1, disabledFlow));
 
-        Plan responsePlan = planMapper.convert(planEntityV4, aV4Api);
+        Plan responsePlan = planMapper.convert(planEntityV4);
         assertNotNull(responsePlan);
         assertNotNull(responsePlan.getUsageConfiguration());
         var quotaConfig = responsePlan.getUsageConfiguration().getQuota();
@@ -352,214 +344,153 @@ public class PlanMapperTest {
         assertEquals(PeriodTimeUnit.HOURS, quotaConfig.getPeriodTimeUnit());
     }
 
-    @Test
-    public void shouldHandleStringDynamicLimit() {
-        var stepNoLimit = new io.gravitee.definition.model.v4.flow.step.Step();
-        stepNoLimit.setPolicy(QUOTA);
-        stepNoLimit.setConfiguration("{ \"quota\": { \"periodTime\": 2, \"periodTimeUnit\": \"MONTHS\" } }");
-        stepNoLimit.setEnabled(true);
-
-        var stepDynamicLimit = new io.gravitee.definition.model.v4.flow.step.Step();
-        stepDynamicLimit.setPolicy(QUOTA);
-        stepDynamicLimit.setConfiguration("{ \"quota\": { \"dynamicLimit\": \"25\", \"periodTime\": 4, \"periodTimeUnit\": \"HOURS\" } }");
-        stepDynamicLimit.setEnabled(true);
-
-        var stepLowLimit = new io.gravitee.definition.model.v4.flow.step.Step();
-        stepLowLimit.setPolicy(QUOTA);
-        stepLowLimit.setConfiguration(
-            "{ \"quota\": { \"limit\": 2, \"dynamicLimit\": \"25\", \"periodTime\": 6, \"periodTimeUnit\": \"MINUTES\" } }"
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = {
+            "25",
+            "{#api.properties['ratelimit']}",
+            "{#properties['ratelimit']}",
+            "{#api.properties['not-found']}",
+            "{##api.properties['ratelimit']}",
+        }
+    )
+    void should_mark_v4_limit_as_dynamic_without_evaluating_dynamic_limit(String dynamicLimit) {
+        planEntityV4.setFlows(
+            List.of(
+                v4FlowWith(
+                    RATE_LIMIT,
+                    "{ \"rate\": { \"dynamicLimit\": \"%s\", \"periodTime\": 6, \"periodTimeUnit\": \"MINUTES\" } }".formatted(dynamicLimit)
+                )
+            )
         );
-        stepLowLimit.setEnabled(true);
 
-        var stepDisabledLowestLimit = new io.gravitee.definition.model.v4.flow.step.Step();
-        stepDisabledLowestLimit.setPolicy(QUOTA);
-        stepDisabledLowestLimit.setConfiguration("{ \"quota\": { \"limit\": 1, \"periodTime\": 8, \"periodTimeUnit\": \"DAYS\" } }");
-        stepDisabledLowestLimit.setEnabled(false);
+        var rateLimit = planMapper.convert(planEntityV4).getUsageConfiguration().getRateLimit();
 
-        var flow1 = new io.gravitee.definition.model.v4.flow.Flow();
-        flow1.setRequest(List.of(stepNoLimit, stepDynamicLimit));
-        flow1.setEnabled(true);
+        assertDynamicLimit(rateLimit, 6, PeriodTimeUnit.MINUTES);
+    }
 
-        var disabledFlow = new io.gravitee.definition.model.v4.flow.Flow();
-        disabledFlow.setRequest(List.of(stepLowLimit, stepDisabledLowestLimit));
-        disabledFlow.setEnabled(false);
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = { "0", "-1", "\"0\"", "\"not-a-number\"" })
+    void should_mark_v2_limit_as_dynamic_when_static_limit_is_not_positive(String limit) {
+        planEntityV2.setFlows(
+            List.of(
+                v2FlowWith(
+                    RATE_LIMIT,
+                    "{ \"rate\": { \"limit\": %s, \"dynamicLimit\": \"{#api.properties['ratelimit']}\", \"periodTime\": 6, \"periodTimeUnit\": \"MINUTES\" } }".formatted(
+                        limit
+                    )
+                )
+            )
+        );
 
-        planEntityV4.setFlows(List.of(flow1, disabledFlow));
+        var rateLimit = planMapper.convert(planEntityV2).getUsageConfiguration().getRateLimit();
 
-        Plan responsePlan = planMapper.convert(planEntityV4, aV4Api);
-        assertNotNull(responsePlan);
-        assertNotNull(responsePlan.getUsageConfiguration());
-        var quotaConfig = responsePlan.getUsageConfiguration().getQuota();
-        assertNotNull(quotaConfig);
-        assertEquals(25L, quotaConfig.getLimit());
-        assertEquals(4, quotaConfig.getPeriodTime());
-        assertEquals(PeriodTimeUnit.HOURS, quotaConfig.getPeriodTimeUnit());
+        assertDynamicLimit(rateLimit, 6, PeriodTimeUnit.MINUTES);
     }
 
     @Test
-    public void shouldHandleELDynamicLimitForApiPropertiesV4() {
-        var stepNoLimit = new io.gravitee.definition.model.v4.flow.step.Step();
-        stepNoLimit.setPolicy(RATE_LIMIT);
-        stepNoLimit.setConfiguration(
-            "{ \"rate\": {  \"dynamicLimit\": \"{#api.properties['ratelimit']}\", \"periodTime\": 6, \"periodTimeUnit\": \"MINUTES\" } }"
+    void should_mark_quota_as_dynamic_when_dynamic_limit_is_used() {
+        planEntityV4.setFlows(
+            List.of(
+                v4FlowWith(
+                    QUOTA,
+                    "{ \"quota\": { \"dynamicLimit\": \"{#api.properties['quota']}\", \"periodTime\": 1, \"periodTimeUnit\": \"DAYS\" } }"
+                )
+            )
         );
-        stepNoLimit.setEnabled(true);
 
-        var flow1 = new io.gravitee.definition.model.v4.flow.Flow();
-        flow1.setRequest(List.of(stepNoLimit));
-        flow1.setEnabled(true);
+        var quota = planMapper.convert(planEntityV4).getUsageConfiguration().getQuota();
 
-        planEntityV4.setFlows(List.of(flow1));
+        assertDynamicLimit(quota, 1, PeriodTimeUnit.DAYS);
+    }
 
-        Plan responsePlan = planMapper.convert(planEntityV4, aV4Api);
-        assertNotNull(responsePlan);
-        assertNotNull(responsePlan.getUsageConfiguration());
-        var rateLimit = responsePlan.getUsageConfiguration().getRateLimit();
-        assertNotNull(rateLimit);
-        assertEquals(25L, rateLimit.getLimit());
-        assertEquals(6, rateLimit.getPeriodTime());
-        assertEquals(PeriodTimeUnit.MINUTES, rateLimit.getPeriodTimeUnit());
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = { "\"{#api.properties['ratelimit']}\"", "\"not-a-number\"", "-1", "\"-1\"" })
+    void should_not_map_static_limit_that_is_not_a_positive_number(String limit) {
+        planEntityV4.setFlows(
+            List.of(
+                v4FlowWith(
+                    RATE_LIMIT,
+                    "{ \"rate\": { \"limit\": %s, \"periodTime\": 6, \"periodTimeUnit\": \"MINUTES\" } }".formatted(limit)
+                )
+            )
+        );
+
+        var rateLimit = planMapper.convert(planEntityV4).getUsageConfiguration().getRateLimit();
+
+        assertThat(rateLimit).as("rate limit of a plan whose static limit is not a positive number").isNull();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = { "\"10\"", "10", "4294967296" })
+    void should_map_positive_static_limit_even_when_a_dynamic_limit_is_set(String limit) {
+        planEntityV4.setFlows(
+            List.of(
+                v4FlowWith(
+                    RATE_LIMIT,
+                    "{ \"rate\": { \"limit\": %s, \"dynamicLimit\": \"{#api.properties['ratelimit']}\", \"periodTime\": 6, \"periodTimeUnit\": \"MINUTES\" } }".formatted(
+                        limit
+                    )
+                )
+            )
+        );
+
+        var rateLimit = planMapper.convert(planEntityV4).getUsageConfiguration().getRateLimit();
+
+        assertThat(rateLimit).as("rate limit").isNotNull();
+        SoftAssertions.assertSoftly(softly -> {
+            softly.assertThat(rateLimit.getLimit()).as("limit").isEqualTo(Long.parseLong(limit.replace("\"", "")));
+            softly.assertThat(rateLimit.getDynamic()).as("dynamic").isFalse();
+        });
     }
 
     @Test
-    public void shouldHandleELDynamicLimitForLegacyPropertiesV4() {
-        var stepNoLimit = new io.gravitee.definition.model.v4.flow.step.Step();
-        stepNoLimit.setPolicy(RATE_LIMIT);
-        stepNoLimit.setConfiguration(
-            "{ \"rate\": {  \"dynamicLimit\": \"{#properties['ratelimit']}\", \"periodTime\": 6, \"periodTimeUnit\": \"MINUTES\" } }"
+    void should_map_static_limit_written_as_a_numeric_string() {
+        planEntityV4.setFlows(
+            List.of(v4FlowWith(RATE_LIMIT, "{ \"rate\": { \"limit\": \"10\", \"periodTime\": 6, \"periodTimeUnit\": \"MINUTES\" } }"))
         );
-        stepNoLimit.setEnabled(true);
 
-        var flow1 = new io.gravitee.definition.model.v4.flow.Flow();
-        flow1.setRequest(List.of(stepNoLimit));
-        flow1.setEnabled(true);
+        var rateLimit = planMapper.convert(planEntityV4).getUsageConfiguration().getRateLimit();
 
-        planEntityV4.setFlows(List.of(flow1));
-
-        Plan responsePlan = planMapper.convert(planEntityV4, aV4Api);
-        assertNotNull(responsePlan);
-        assertNotNull(responsePlan.getUsageConfiguration());
-        var rateLimit = responsePlan.getUsageConfiguration().getRateLimit();
-        assertNotNull(rateLimit);
-        assertEquals(25L, rateLimit.getLimit());
-        assertEquals(6, rateLimit.getPeriodTime());
-        assertEquals(PeriodTimeUnit.MINUTES, rateLimit.getPeriodTimeUnit());
+        assertThat(rateLimit).as("rate limit").isNotNull();
+        SoftAssertions.assertSoftly(softly -> {
+            softly.assertThat(rateLimit.getLimit()).as("limit").isEqualTo(10L);
+            softly.assertThat(rateLimit.getDynamic()).as("dynamic").isFalse();
+        });
     }
 
     @Test
-    public void shouldHandleELDynamicLimitForApiPropertiesV2() {
-        var step = new Step();
-        step.setPolicy(RATE_LIMIT);
-        step.setConfiguration(
-            "{ \"rate\": { \"limit\": 0, \"dynamicLimit\": \"{#api.properties['ratelimit']}\", \"periodTime\": 6, \"periodTimeUnit\": \"MINUTES\" }}"
+    void should_prefer_a_dynamic_limit_over_a_static_one() {
+        planEntityV4.setFlows(
+            List.of(
+                v4FlowWith(RATE_LIMIT, "{ \"rate\": { \"limit\": 2, \"periodTime\": 6, \"periodTimeUnit\": \"MINUTES\" } }"),
+                v4FlowWith(
+                    RATE_LIMIT,
+                    "{ \"rate\": { \"dynamicLimit\": \"{#api.properties['ratelimit']}\", \"periodTime\": 4, \"periodTimeUnit\": \"HOURS\" } }"
+                ),
+                v4FlowWith(RATE_LIMIT, "{ \"rate\": { \"limit\": 0, \"periodTime\": 1, \"periodTimeUnit\": \"SECONDS\" } }")
+            )
         );
-        step.setEnabled(true);
 
-        var flow1 = new Flow();
-        flow1.setPre(List.of(step));
-        flow1.setEnabled(true);
+        var rateLimit = planMapper.convert(planEntityV4).getUsageConfiguration().getRateLimit();
 
-        planEntityV2.setFlows(List.of(flow1));
-
-        Plan responsePlan = planMapper.convert(planEntityV2, aV2Api);
-        assertNotNull(responsePlan);
-        assertNotNull(responsePlan.getUsageConfiguration());
-        var rateLimit = responsePlan.getUsageConfiguration().getRateLimit();
-        assertNotNull(rateLimit);
-        assertEquals(25L, rateLimit.getLimit());
-        assertEquals(6, rateLimit.getPeriodTime());
-        assertEquals(PeriodTimeUnit.MINUTES, rateLimit.getPeriodTimeUnit());
+        assertDynamicLimit(rateLimit, 4, PeriodTimeUnit.HOURS);
     }
 
     @Test
-    public void shouldHandleELDynamicLimitForLegacyPropertiesV2() {
-        var step = new Step();
-        step.setPolicy(RATE_LIMIT);
-        step.setConfiguration(
-            "{ \"rate\": { \"limit\": 0, \"dynamicLimit\": \"{#properties['ratelimit']}\", \"periodTime\": 6, \"periodTimeUnit\": \"MINUTES\" }}"
+    void should_map_limit_without_period_when_period_time_unit_is_unknown() {
+        planEntityV4.setFlows(
+            List.of(v4FlowWith(RATE_LIMIT, "{ \"rate\": { \"limit\": 10, \"periodTime\": 6, \"periodTimeUnit\": \"minutes\" } }"))
         );
-        step.setEnabled(true);
 
-        var flow1 = new Flow();
-        flow1.setPre(List.of(step));
-        flow1.setEnabled(true);
+        var rateLimit = planMapper.convert(planEntityV4).getUsageConfiguration().getRateLimit();
 
-        planEntityV2.setFlows(List.of(flow1));
-
-        Plan responsePlan = planMapper.convert(planEntityV2, aV2Api);
-        assertNotNull(responsePlan);
-        assertNotNull(responsePlan.getUsageConfiguration());
-        var rateLimit = responsePlan.getUsageConfiguration().getRateLimit();
-        assertNotNull(rateLimit);
-        assertEquals(25L, rateLimit.getLimit());
-        assertEquals(6, rateLimit.getPeriodTime());
-        assertEquals(PeriodTimeUnit.MINUTES, rateLimit.getPeriodTimeUnit());
-    }
-
-    @Test
-    public void shouldNotMapDynamicLimitIfPropertyNotFound() {
-        var step = new Step();
-        step.setPolicy(RATE_LIMIT);
-        step.setConfiguration(
-            "{ \"rate\": { \"limit\": 0, \"dynamicLimit\": \"{#api.properties['not-found']}\", \"periodTime\": 6, \"periodTimeUnit\": \"MINUTES\" }}"
-        );
-        step.setEnabled(true);
-
-        var flow1 = new Flow();
-        flow1.setPre(List.of(step));
-        flow1.setEnabled(true);
-
-        planEntityV2.setFlows(List.of(flow1));
-
-        Plan responsePlan = planMapper.convert(planEntityV2, aV2Api);
-        assertNotNull(responsePlan);
-        assertNotNull(responsePlan.getUsageConfiguration());
-        var rateLimit = responsePlan.getUsageConfiguration().getRateLimit();
-        assertNull(rateLimit);
-    }
-
-    @Test
-    public void shouldNotReturnDynamicLimitIfELInvalid() {
-        var step = new Step();
-        step.setPolicy(RATE_LIMIT);
-        step.setConfiguration(
-            "{ \"rate\": { \"limit\": 0, \"dynamicLimit\": \"{##api.properties['ratelimit']}\", \"periodTime\": 6, \"periodTimeUnit\": \"MINUTES\" }}"
-        );
-        step.setEnabled(true);
-
-        var flow1 = new Flow();
-        flow1.setPre(List.of(step));
-        flow1.setEnabled(true);
-
-        planEntityV2.setFlows(List.of(flow1));
-
-        Plan responsePlan = planMapper.convert(planEntityV2, aV2Api);
-        assertNotNull(responsePlan);
-        assertNotNull(responsePlan.getUsageConfiguration());
-        var rateLimit = responsePlan.getUsageConfiguration().getRateLimit();
-        assertNull(rateLimit);
-    }
-
-    @Test
-    public void shouldNotReturnDynamicLimitIfApiNull() {
-        var step = new Step();
-        step.setPolicy(RATE_LIMIT);
-        step.setConfiguration(
-            "{ \"rate\": { \"limit\": 0, \"dynamicLimit\": \"{##api.properties['ratelimit']}\", \"periodTime\": 6, \"periodTimeUnit\": \"MINUTES\" }}"
-        );
-        step.setEnabled(true);
-
-        var flow1 = new Flow();
-        flow1.setPre(List.of(step));
-        flow1.setEnabled(true);
-
-        planEntityV2.setFlows(List.of(flow1));
-
-        Plan responsePlan = planMapper.convert(planEntityV2, null);
-        assertNotNull(responsePlan);
-        assertNotNull(responsePlan.getUsageConfiguration());
-        var rateLimit = responsePlan.getUsageConfiguration().getRateLimit();
-        assertNull(rateLimit);
+        assertThat(rateLimit).as("rate limit").isNotNull();
+        SoftAssertions.assertSoftly(softly -> {
+            softly.assertThat(rateLimit.getLimit()).as("limit").isEqualTo(10L);
+            softly.assertThat(rateLimit.getPeriodTime()).as("period time").isNull();
+            softly.assertThat(rateLimit.getPeriodTimeUnit()).as("period time unit").isNull();
+        });
     }
 
     @Test
@@ -573,7 +504,7 @@ public class PlanMapperTest {
             .mode(io.gravitee.definition.model.v4.plan.PlanMode.STANDARD)
             .build();
 
-        var responsePlan = planMapper.convert(nativePlanEntity, aV4Api);
+        var responsePlan = planMapper.convert(nativePlanEntity);
 
         assertNotNull(responsePlan);
         assertNotNull(responsePlan.getUsageConfiguration());
@@ -594,7 +525,7 @@ public class PlanMapperTest {
 
         planEntityV4.setFlows(List.of(flow1));
 
-        Plan responsePlan = planMapper.convert(planEntityV4, aV4Api);
+        Plan responsePlan = planMapper.convert(planEntityV4);
         assertNotNull(responsePlan);
         assertNotNull(responsePlan.getUsageConfiguration());
         var rateLimit = responsePlan.getUsageConfiguration().getRateLimit();
@@ -602,6 +533,40 @@ public class PlanMapperTest {
         assertEquals(10L, rateLimit.getLimit());
         assertNull(rateLimit.getPeriodTime());
         assertNull(rateLimit.getPeriodTimeUnit());
+    }
+
+    private static io.gravitee.definition.model.v4.flow.Flow v4FlowWith(String policy, String configuration) {
+        var step = new io.gravitee.definition.model.v4.flow.step.Step();
+        step.setPolicy(policy);
+        step.setConfiguration(configuration);
+        step.setEnabled(true);
+
+        var flow = new io.gravitee.definition.model.v4.flow.Flow();
+        flow.setRequest(List.of(step));
+        flow.setEnabled(true);
+        return flow;
+    }
+
+    private static Flow v2FlowWith(String policy, String configuration) {
+        var step = new Step();
+        step.setPolicy(policy);
+        step.setConfiguration(configuration);
+        step.setEnabled(true);
+
+        var flow = new Flow();
+        flow.setPre(List.of(step));
+        flow.setEnabled(true);
+        return flow;
+    }
+
+    private static void assertDynamicLimit(TimePeriodConfiguration configuration, int periodTime, PeriodTimeUnit periodTimeUnit) {
+        assertThat(configuration).as("usage configuration").isNotNull();
+        SoftAssertions.assertSoftly(softly -> {
+            softly.assertThat(configuration.getDynamic()).as("dynamic").isTrue();
+            softly.assertThat(configuration.getLimit()).as("limit").isNull();
+            softly.assertThat(configuration.getPeriodTime()).as("period time").isEqualTo(periodTime);
+            softly.assertThat(configuration.getPeriodTimeUnit()).as("period time unit").isEqualTo(periodTimeUnit);
+        });
     }
 
     private void preparePlanEntityV2() {
