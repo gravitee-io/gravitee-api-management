@@ -123,6 +123,7 @@ public class ApiProductSubscriptionsResource extends AbstractResource {
         @QueryParam("expands") Set<String> expands,
         @BeanParam @Valid PaginationParam paginationParam
     ) {
+        requireCanManageApiProduct(apiProductId);
         log.debug("Getting subscriptions for API Product {}", apiProductId);
         final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
         Page<SubscriptionEntity> subscriptionPage = searchApiProductSubscriptions(
@@ -163,6 +164,7 @@ public class ApiProductSubscriptionsResource extends AbstractResource {
         @QueryParam("apiKey") String apiKey,
         @BeanParam @Valid PaginationParam paginationParam
     ) {
+        requireCanManageApiProduct(apiProductId);
         final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
         Page<SubscriptionEntity> subscriptionPage = searchApiProductSubscriptions(
             applicationIds,
@@ -227,6 +229,7 @@ public class ApiProductSubscriptionsResource extends AbstractResource {
         @QueryParam("key") @CustomApiKey @NotNull String key,
         @QueryParam("application") @NotNull String application
     ) {
+        requireCanManageApiProduct(apiProductId);
         final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
         boolean canCreate = apiKeyService.canCreate(
             executionContext,
