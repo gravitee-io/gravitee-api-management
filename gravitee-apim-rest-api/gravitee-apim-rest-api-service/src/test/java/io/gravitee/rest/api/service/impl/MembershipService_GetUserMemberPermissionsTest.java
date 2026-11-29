@@ -38,6 +38,7 @@ import io.gravitee.rest.api.model.MemberEntity;
 import io.gravitee.rest.api.model.MembershipMemberType;
 import io.gravitee.rest.api.model.MembershipReferenceType;
 import io.gravitee.rest.api.model.RoleEntity;
+import io.gravitee.rest.api.model.command.CommandTags;
 import io.gravitee.rest.api.model.permissions.RoleScope;
 import io.gravitee.rest.api.service.AuditService;
 import io.gravitee.rest.api.service.MembershipService;
@@ -209,6 +210,25 @@ public class MembershipService_GetUserMemberPermissionsTest {
         assertThat(content.get("invalidateAllMembers").asBoolean()).isTrue();
         assertThat(content.get("memberType").asText()).isEqualTo("USER");
         assertThat(content.get("memberId").asText()).isEmpty();
+    }
+
+    @SneakyThrows
+    @Test
+    public void should_send_the_eviction_of_an_edited_role_to_the_other_nodes() {
+        when(membershipRepository.findByRoleId("role-id")).thenReturn(Set.of());
+
+        membershipService.invalidateCacheForRoleAndSendCommand("role-id", EXECUTION_CONTEXT);
+
+        verify(membershipRepository).findByRoleId("role-id");
+        ArgumentCaptor<Command> commandCaptor = ArgumentCaptor.forClass(Command.class);
+        verify(commandRepository).create(commandCaptor.capture());
+        assertThat(commandCaptor.getValue().getTags()).containsExactly(CommandTags.GROUP_DEFAULT_ROLES_UPDATE.name());
+        JsonNode content = objectMapper.readTree(commandCaptor.getValue().getContent());
+        assertThat(content.get("roleId").asText()).isEqualTo("role-id");
+        // A node that does not know roleId reads a single-member eviction that matches no cached entry.
+        assertThat(content.get("memberType").asText()).isEqualTo("USER");
+        assertThat(content.get("memberId").asText()).isEmpty();
+        assertThat(content.has("invalidateAllMembers")).isFalse();
     }
 
     @SneakyThrows

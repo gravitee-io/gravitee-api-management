@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.gravitee.repository.exceptions.TechnicalException;
@@ -116,6 +117,7 @@ public class RoleService_UpdateTest {
         char[] perms = entity.getPermissions().get(DOCUMENTATION.getName());
         assertEquals(1, perms.length, "not enough permissions");
         assertEquals(RolePermissionAction.CREATE.getId(), perms[0], "not the good permission");
+        verify(membershipService).invalidateCacheForRoleAndSendCommand("updated_mock_role", GraviteeContext.getExecutionContext());
     }
 
     @Test

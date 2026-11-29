@@ -291,7 +291,7 @@ public class RoleServiceImpl extends AbstractService implements RoleService {
             updatedRole.setReferenceType(role.getReferenceType());
             RoleEntity entity = convert(roleRepository.update(updatedRole));
             // Invalidate the cache for all members with this role
-            membershipService.invalidateCacheForRole(roleEntity.getId());
+            membershipService.invalidateCacheForRoleAndSendCommand(roleEntity.getId(), executionContext);
             auditService.createOrganizationAuditLog(
                 executionContext,
                 AuditService.AuditLogData.builder()
@@ -692,7 +692,7 @@ public class RoleServiceImpl extends AbstractService implements RoleService {
                 systemRole.setUpdatedAt(new Date());
                 roleRepository.update(systemRole);
                 // Invalidate the cache for all members with this system role
-                membershipService.invalidateCacheForRole(systemRole.getId());
+                membershipService.invalidateCacheForRoleAndSendCommand(systemRole.getId(), executionContext);
                 auditService.createOrganizationAuditLog(
                     executionContext,
                     AuditService.AuditLogData.builder()

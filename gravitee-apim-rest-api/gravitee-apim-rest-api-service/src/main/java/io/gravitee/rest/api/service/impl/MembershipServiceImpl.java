@@ -2461,6 +2461,35 @@ public class MembershipServiceImpl extends AbstractService implements Membership
     }
 
     private void sendInvalidatePermissionCacheForReferenceCommand(String referenceType, String referenceId, ExecutionContext context) {
+        // Nodes that do not know invalidateAllMembers still call invalidateRoleCache, which requires a member type.
+        // The id is empty, so that call drops no real cache entry. Nodes that know the flag clear every user of the reference.
+        sendPermissionCacheCommand(
+            InvalidateRoleCacheCommandEntity.builder()
+                .referenceType(referenceType)
+                .referenceId(referenceId)
+                .memberType(MembershipMemberType.USER.name())
+                .memberId("")
+                .invalidateAllMembers(true)
+                .build(),
+            context
+        );
+    }
+
+    private void sendInvalidateCacheForRoleCommand(String roleId, ExecutionContext context) {
+        // As above: nodes that do not know roleId read a single-member eviction that drops no real cache entry.
+        sendPermissionCacheCommand(
+            InvalidateRoleCacheCommandEntity.builder()
+                .referenceType("ROLE")
+                .referenceId(roleId)
+                .memberType(MembershipMemberType.USER.name())
+                .memberId("")
+                .roleId(roleId)
+                .build(),
+            context
+        );
+    }
+
+    private void sendPermissionCacheCommand(InvalidateRoleCacheCommandEntity eventData, ExecutionContext context) {
         Command command = new Command();
         command.setOrganizationId(context.getOrganizationId());
         command.setFrom(node.id());
@@ -2470,16 +2499,6 @@ public class MembershipServiceImpl extends AbstractService implements Membership
         if (context.hasEnvironmentId()) {
             command.setEnvironmentId(context.getEnvironmentId());
         }
-
-        // Nodes that do not know invalidateAllMembers still call invalidateRoleCache, which requires a member type.
-        // The id is empty, so that call drops no real cache entry. Nodes that know the flag clear every user of the reference.
-        InvalidateRoleCacheCommandEntity eventData = InvalidateRoleCacheCommandEntity.builder()
-            .referenceType(referenceType)
-            .referenceId(referenceId)
-            .memberType(MembershipMemberType.USER.name())
-            .memberId("")
-            .invalidateAllMembers(true)
-            .build();
 
         try {
             command.setContent(this.objectMapper.writeValueAsString(eventData));
@@ -2508,6 +2527,12 @@ public class MembershipServiceImpl extends AbstractService implements Membership
 
     private static String computeUserPermissionsCacheKey(String referenceType, String referenceId, String userId) {
         return referenceType + "#" + referenceId + "#" + userId;
+    }
+
+    @Override
+    public void invalidateCacheForRoleAndSendCommand(String roleId, ExecutionContext executionContext) {
+        invalidateCacheForRole(roleId);
+        sendInvalidateCacheForRoleCommand(roleId, executionContext);
     }
 
     @Override

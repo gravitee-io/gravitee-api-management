@@ -317,6 +317,11 @@ public interface MembershipService {
     void invalidateCacheForRole(String roleId);
 
     /**
+     * Same as {@link #invalidateCacheForRole(String)} and multicasts the invalidation to other Management API instances.
+     */
+    void invalidateCacheForRoleAndSendCommand(String roleId, ExecutionContext executionContext);
+
+    /**
      * Invalidates every cached user-permission entry for a reference (all users).
      * Call this when inputs to permission resolution change without a membership row update,
      * such as an application's groups list changing.
