@@ -4630,16 +4630,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@gravitee/graphene-charts@npm:3.34.0":
-  version: 3.34.0
-  resolution: "@gravitee/graphene-charts@npm:3.34.0"
+"@gravitee/graphene-charts@npm:3.59.6":
+  version: 3.59.6
+  resolution: "@gravitee/graphene-charts@npm:3.59.6"
   dependencies:
     "@dagrejs/dagre": "npm:3.0.0"
     d3-array: "npm:3.2.5"
     d3-scale: "npm:4.0.3"
     d3-shape: "npm:3.2.1"
   peerDependencies:
-    "@gravitee/graphene-core": ^3.34.0
+    "@gravitee/graphene-core": ^3.59.6
     "@xyflow/react": ^12.0.0
     react: ^19.0.0
     react-dom: ^19.0.0
@@ -4652,13 +4652,13 @@ __metadata:
       optional: true
     tailwindcss:
       optional: true
-  checksum: 10c0/a59fdbe8584502f98ad7bc2689fb872924d4d59618165785e60afeb699b2b3e7c5aebba1422f278b44707772a19f947dfbbb13972645dd8199a7b0d8485845f4
+  checksum: 10c0/86d81e9fbf7cb484f86f550f976ea2c7c15534fa757bc26bf7009c79acb262cbdff5683e57ac3b73faf3f042614912c3ef689626dd522eeb1e1886d3c809df30
   languageName: node
   linkType: hard
 
-"@gravitee/graphene-core@npm:3.34.0":
-  version: 3.34.0
-  resolution: "@gravitee/graphene-core@npm:3.34.0"
+"@gravitee/graphene-core@npm:3.59.6":
+  version: 3.59.6
+  resolution: "@gravitee/graphene-core@npm:3.59.6"
   dependencies:
     "@base-ui/react": "npm:1.4.1"
     "@tailwindcss/cli": "npm:4.3.0"
@@ -4729,13 +4729,13 @@ __metadata:
   bin:
     graphene-check-classes: scripts/check-classes.mjs
     graphene-sync-ai-rules: scripts/sync-ai-rules.mjs
-  checksum: 10c0/fdebd27592d911a8b830724dbabab786f597c709fb366da5486b6d4ea85936e8ae285b8841d639ba18431505ad7f1de77a09354c8a9171b439fd7e8a4a40b581
+  checksum: 10c0/cffe2c3426fb463b2b28e9e10d4e4d7beeec2870fa07558fc775b5a1979e8b3844c97ba90c2a3a4c95a2579af444a9a2ac6c969f70063335beb27022dffe0f4f
   languageName: node
   linkType: hard
 
-"@gravitee/graphene-policy-studio@npm:3.34.0":
-  version: 3.34.0
-  resolution: "@gravitee/graphene-policy-studio@npm:3.34.0"
+"@gravitee/graphene-policy-studio@npm:3.59.6":
+  version: 3.59.6
+  resolution: "@gravitee/graphene-policy-studio@npm:3.59.6"
   dependencies:
     "@asciidoctor/core": "npm:3.0.4"
     "@dnd-kit/core": "npm:6.3.1"
@@ -4744,21 +4744,24 @@ __metadata:
     "@dnd-kit/utilities": "npm:3.2.2"
     "@hookform/resolvers": "npm:5.2.2"
     dompurify: "npm:3.4.17"
+    mdast-util-to-string: "npm:4.0.0"
     radix-ui: "npm:1.4.3"
     react-hook-form: "npm:7.75.0"
     react-markdown: "npm:10.1.0"
     rehype-sanitize: "npm:6.0.0"
     remark-gfm: "npm:4.0.1"
+    remark-parse: "npm:11.0.0"
+    unified: "npm:11.0.5"
     zod: "npm:4.4.3"
   peerDependencies:
-    "@gravitee/graphene-core": ^3.34.0
+    "@gravitee/graphene-core": ^3.59.6
     react: ^19.0.0
     react-dom: ^19.0.0
     tailwindcss: ^4.0.0
   peerDependenciesMeta:
     tailwindcss:
       optional: true
-  checksum: 10c0/27bf81bfeb7b679fe2bcf90c756d6b3bfe3ee9be7353beab0efbc8b704fbf515b154d91246f241b5f3bd6c7e29441a87180d460e3ca76fc686be0be4e4a18221
+  checksum: 10c0/ba51d652e2b10f4671add44c158eef9077d32fcfa545b12de130f5a194a0202ecbc15802efc7c8477d68f0e6354639c2dfda91cdbc7821483d114be2e9fb8022
   languageName: node
   linkType: hard
 
@@ -21899,9 +21902,9 @@ __metadata:
     "@fontsource/roboto": "npm:5.2.5"
     "@gravitee/gamma-lib-observability": "npm:1.39.2"
     "@gravitee/gamma-modules-sdk": "npm:1.2.0"
-    "@gravitee/graphene-charts": "npm:3.34.0"
-    "@gravitee/graphene-core": "npm:3.34.0"
-    "@gravitee/graphene-policy-studio": "npm:3.34.0"
+    "@gravitee/graphene-charts": "npm:3.59.6"
+    "@gravitee/graphene-core": "npm:3.59.6"
+    "@gravitee/graphene-policy-studio": "npm:3.59.6"
     "@gravitee/ui-analytics": "npm:17.8.0"
     "@gravitee/ui-components": "npm:4.5.3"
     "@gravitee/ui-particles-angular": "npm:17.8.0"
@@ -26299,7 +26302,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"mdast-util-to-string@npm:^4.0.0":
+"mdast-util-to-string@npm:4.0.0, mdast-util-to-string@npm:^4.0.0":
   version: 4.0.0
   resolution: "mdast-util-to-string@npm:4.0.0"
   dependencies:
@@ -31268,7 +31271,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"remark-parse@npm:^11.0.0":
+"remark-parse@npm:11.0.0, remark-parse@npm:^11.0.0":
   version: 11.0.0
   resolution: "remark-parse@npm:11.0.0"
   dependencies:
@@ -35007,7 +35010,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"unified@npm:^11.0.0":
+"unified@npm:11.0.5, unified@npm:^11.0.0":
   version: 11.0.5
   resolution: "unified@npm:11.0.5"
   dependencies:
