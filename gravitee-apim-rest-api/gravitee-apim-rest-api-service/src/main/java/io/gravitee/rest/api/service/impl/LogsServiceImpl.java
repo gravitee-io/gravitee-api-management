@@ -139,8 +139,14 @@ public class LogsServiceImpl implements LogsService {
     @Autowired
     private ParameterService parameterService;
 
+    private static void requireSearchable(LogQuery query) {
+        AnalyticsQueryGuard.requireSearchableQuery(query.getQuery());
+        AnalyticsQueryGuard.requireQueryableField(query.getField());
+    }
+
     @Override
     public SearchLogResponse<ApiRequestItem> findByApi(final ExecutionContext executionContext, String api, LogQuery query) {
+        requireSearchable(query);
         try {
             final String field = query.getField() == null ? "@timestamp" : query.getField();
             TabularResponse response = logRepository.query(
@@ -229,6 +235,7 @@ public class LogsServiceImpl implements LogsService {
         String application,
         LogQuery query
     ) {
+        requireSearchable(query);
         try {
             final String field = query.getField() == null ? "@timestamp" : query.getField();
             TabularResponse response = logRepository.query(
@@ -281,6 +288,7 @@ public class LogsServiceImpl implements LogsService {
 
     @Override
     public SearchLogResponse<PlatformRequestItem> findPlatform(final ExecutionContext executionContext, LogQuery query) {
+        requireSearchable(query);
         try {
             final String field = query.getField() == null ? "@timestamp" : query.getField();
             TabularResponse response = logRepository.query(

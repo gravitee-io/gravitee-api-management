@@ -39,6 +39,7 @@ import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.ApiKeyNotFoundException;
 import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
+import io.gravitee.rest.api.service.exceptions.InvalidDataException;
 import io.gravitee.rest.api.service.exceptions.LogNotFoundException;
 import io.gravitee.rest.api.service.exceptions.PlanNotFoundException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
@@ -497,6 +498,39 @@ class LogsServiceTest {
         );
 
         assertThat(result.getSecurityToken()).isEqualTo(LOG_API_KEY);
+    }
+
+    @Test
+    void searchesShouldRefuseAQueryOnTheSecurityToken() {
+        LogQuery query = new LogQuery();
+        query.setQuery("status:200 AND security-token:abc*");
+
+        assertThrows(InvalidDataException.class, () -> logService.findByApi(EXECUTION_CONTEXT, LOG_API_ID, query));
+        assertThrows(InvalidDataException.class, () -> logService.findByApplication(EXECUTION_CONTEXT, LOG_APPLICATION_ID, query));
+        assertThrows(InvalidDataException.class, () -> logService.findPlatform(EXECUTION_CONTEXT, query));
+        verifyNoInteractions(logRepository);
+    }
+
+    @Test
+    void searchesShouldRefuseSortingOnTheSecurityToken() {
+        LogQuery query = new LogQuery();
+        query.setField("security-token");
+
+        assertThrows(InvalidDataException.class, () -> logService.findByApi(EXECUTION_CONTEXT, LOG_API_ID, query));
+        assertThrows(InvalidDataException.class, () -> logService.findByApplication(EXECUTION_CONTEXT, LOG_APPLICATION_ID, query));
+        assertThrows(InvalidDataException.class, () -> logService.findPlatform(EXECUTION_CONTEXT, query));
+        verifyNoInteractions(logRepository);
+    }
+
+    @Test
+    void searchShouldAcceptTheFiltersTheConsoleSends() throws Exception {
+        LogQuery query = new LogQuery();
+        query.setQuery("(status:200 OR status:201) AND (uri:\\\"\\\\/echo*\\\")");
+        when(logRepository.query(any(QueryContext.class), any())).thenReturn(null);
+
+        SearchLogResponse<ApiRequestItem> result = logService.findByApi(EXECUTION_CONTEXT, LOG_API_ID, query);
+
+        assertThat(result.getTotal()).isZero();
     }
 
     @Test
