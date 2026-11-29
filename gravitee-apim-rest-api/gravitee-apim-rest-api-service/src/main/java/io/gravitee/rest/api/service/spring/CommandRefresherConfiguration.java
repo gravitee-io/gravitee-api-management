@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.service.spring;
 
+import io.gravitee.rest.api.service.impl.ScheduledCommandsRefresherServiceImpl;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -32,6 +33,8 @@ public class CommandRefresherConfiguration {
     @Qualifier("commandRefresherTaskScheduler")
     public TaskScheduler commandTaskScheduler() {
         ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
+        // The default is one thread, on which a long run of the approval commands would delay the other commands.
+        scheduler.setPoolSize(ScheduledCommandsRefresherServiceImpl.COMMAND_RUNS);
         scheduler.setThreadNamePrefix("commands-refresher-");
         return scheduler;
     }

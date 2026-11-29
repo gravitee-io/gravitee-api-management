@@ -41,6 +41,9 @@ import org.springframework.scheduling.support.CronTrigger;
 import org.springframework.stereotype.Component;
 
 /**
+ * Processes the commands sent to the Management API. The approval commands, one for each call a gateway holds, are read
+ * by a lane of their own: a flood of them must not delay the others, nor make them expire.
+ *
  * @author Nicolas GERAUD (nicolas.geraud at graviteesource.com)
  * @author GraviteeSource Team
  */
@@ -53,6 +56,15 @@ public class ScheduledCommandsRefresherServiceImpl
     // We exclude the DATA_TO_INDEX tag because it is processed by another service
     public static final List<CommandTags> SUPPORTED_COMMAND_TAGS = Arrays.stream(CommandTags.values())
         .filter(commandTags -> commandTags != CommandTags.DATA_TO_INDEX)
+        .toList();
+
+    // The schedule calls of doStart(), each needing a thread of the commands scheduler to run at the same time as the other.
+    public static final int COMMAND_RUNS = 2;
+
+    private static final List<CommandTags> APPROVAL_COMMAND_TAGS = List.of(CommandTags.APPROVAL_REQUEST, CommandTags.APPROVAL_OUTCOME);
+
+    private static final List<CommandTags> OTHER_COMMAND_TAGS = SUPPORTED_COMMAND_TAGS.stream()
+        .filter(tag -> !APPROVAL_COMMAND_TAGS.contains(tag))
         .toList();
 
     private final CommandService commandService;
@@ -111,6 +123,7 @@ public class ScheduledCommandsRefresherServiceImpl
     protected void doStart() throws Exception {
         super.doStart();
         scheduler.schedule(this, new CronTrigger(cronTrigger));
+        scheduler.schedule(() -> processPendingCommands(APPROVAL_COMMAND_TAGS), new CronTrigger(cronTrigger));
     }
 
     @Override
@@ -120,7 +133,7 @@ public class ScheduledCommandsRefresherServiceImpl
             searchExpiredCommandsAndClean();
         }
 
-        processPendingCommands();
+        processPendingCommands(OTHER_COMMAND_TAGS);
     }
 
     /**
@@ -128,11 +141,11 @@ public class ScheduledCommandsRefresherServiceImpl
      * previous one, so that commands still pending after being read (expired, or whose claim failed) do not hold back
      * newer ones. Each run starts again from the oldest command, so the ones left pending are retried on the next run.
      */
-    private void processPendingCommands() {
+    private void processPendingCommands(List<CommandTags> tags) {
         CommandQuery commandQuery = new CommandQuery();
         commandQuery.setTo(MessageRecipient.MANAGEMENT_APIS.name());
         commandQuery.setNotAckBy(node.id());
-        commandQuery.setTags(SUPPORTED_COMMAND_TAGS);
+        commandQuery.setTags(tags);
 
         CommandEntity last = null;
         for (int bulk = 0; bulk < maxBulks; bulk++) {
@@ -178,9 +191,13 @@ public class ScheduledCommandsRefresherServiceImpl
 
     private void searchExpiredCommandsAndClean() {
         var before = TimeProvider.instantNow();
-        int deletedCount = commandService.deleteByExpiredAtBefore(before);
-        if (deletedCount > 0) {
-            log.debug("Deleted {} expired commands before {}", deletedCount, before);
+        try {
+            int deletedCount = commandService.deleteByExpiredAtBefore(before);
+            if (deletedCount > 0) {
+                log.debug("Deleted {} expired commands before {}", deletedCount, before);
+            }
+        } catch (RuntimeException e) {
+            log.error("Failed to delete the expired commands before {}, the pending commands are processed all the same", before, e);
         }
     }
 
