@@ -4965,7 +4965,7 @@ components:
                 dynamic:
                     type: boolean
                     default: false
-                    description: True when the limit is computed by the gateway at request time, so no fixed value can be displayed. A dynamic limit takes precedence over static ones, since its actual value may be the most restrictive.
+                    description: True when the limit is computed by the gateway at request time, so no fixed value can be displayed.
 
         PlanMode:
             type: string
