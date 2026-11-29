@@ -121,6 +121,7 @@ public class ApiProductSubscriptionResource extends AbstractResource {
     @Produces(MediaType.APPLICATION_JSON)
     @Permissions({ @Permission(value = RolePermission.API_PRODUCT_SUBSCRIPTION, acls = { RolePermissionAction.READ }) })
     public Response getApiProductSubscription(@QueryParam("expands") Set<String> expands) {
+        requireCanManageApiProduct(apiProductId);
         log.debug("Getting subscription {} for API Product {}", subscriptionId, apiProductId);
         var output = getSubscriptionsUseCase.execute(
             GetSubscriptionsUseCase.Input.of(apiProductId, SubscriptionReferenceType.API_PRODUCT, subscriptionId)
@@ -280,6 +281,7 @@ public class ApiProductSubscriptionResource extends AbstractResource {
     @Produces(MediaType.APPLICATION_JSON)
     @Permissions({ @Permission(value = RolePermission.API_PRODUCT_SUBSCRIPTION, acls = { RolePermissionAction.READ }) })
     public Response getApiProductSubscriptionApiKeys(@BeanParam @Valid PaginationParam paginationParam) {
+        requireCanManageApiProduct(apiProductId);
         checkSubscription();
         final List<ApiKey> apiKeys = subscriptionMapper.mapToApiKeyList(
             apiKeyService.findBySubscription(GraviteeContext.getExecutionContext(), subscriptionId)
