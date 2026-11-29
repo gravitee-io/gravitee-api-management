@@ -357,7 +357,8 @@ class LogsFiltersController {
 
       // 2. escape reserved characters
       // + = && || > < ! ( ) { } [ ] ^ " ~ ? : \
-      const escapeSequenceRegex = /(&{2}|\|{2}|[+=><!(){}[\]^"~?:\\])/g;
+      // and whitespace, which would otherwise leave the next word without a field, except in the body, searched word by word
+      const escapeSequenceRegex = key === 'body' ? /(&{2}|\|{2}|[+=><!(){}[\]^"~?:\\])/g : /(&{2}|\|{2}|[+=><!(){}[\]^"~?:\\\s])/g;
       if (typeof val === 'string' || val instanceof String) {
         val = val.replaceAll(escapeSequenceRegex, String.raw`\\$1`);
       }
@@ -368,7 +369,7 @@ class LogsFiltersController {
       }
 
       if (key === 'body') {
-        val = '*' + val + '*';
+        val = '(*' + val + '*)';
       }
       const params = val.constructor === Array && val.length > 1 ? LogsFiltersController.convert(val) : val;
       query += this.map(key, this.fields, true) + ':' + params;

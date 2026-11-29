@@ -19,6 +19,9 @@ import { isEmpty, keys, map, remove, uniqBy } from 'lodash';
 
 import AnalyticsService from '../../services/analytics.service';
 
+// A value such as a user agent or a city name holds spaces: unescaped, each word after the first would have no field.
+const escapeWhitespace = (value: string): string => value.replace(/\s/g, String.raw`\\$&`);
+
 class DashboardFilterController implements IOnInit, IOnDestroy {
   private readonly fields: any;
   private filters: any[];
@@ -73,7 +76,7 @@ class DashboardFilterController implements IOnInit, IOnDestroy {
       map(keys(field.filters), key =>
         filter.field.includes('path') || filter.field.includes('host')
           ? filter.field + ':' + '\\"' + key + '\\"'
-          : filter.field + ':' + key,
+          : filter.field + ':' + escapeWhitespace(key),
       ).join(' OR ') +
       ')';
 
@@ -133,7 +136,7 @@ class DashboardFilterController implements IOnInit, IOnDestroy {
       fieldObject.query =
         '(' +
         map(keys(fieldObject.filters), key =>
-          field.includes('path') || field.includes('host') ? field + ':' + '\\"' + key + '\\"' : field + ':' + key,
+          field.includes('path') || field.includes('host') ? field + ':' + '\\"' + key + '\\"' : field + ':' + escapeWhitespace(key),
         ).join(' OR ') +
         ')';
       this.fields[field] = fieldObject;

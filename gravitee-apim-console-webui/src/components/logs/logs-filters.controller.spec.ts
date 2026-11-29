@@ -543,7 +543,26 @@ describe('LogsFiltersController', () => {
 
       const query = controller['buildQuery'](filters);
 
-      expect(query).toContain('body:*test*');
+      expect(query).toContain('body:(*test*)');
+    });
+
+    it('should search every word of the body filter in the body only', () => {
+      const query = controller['buildQuery']({ body: 'connection refused' });
+
+      expect(query).toEqual('body:(*connection refused*)');
+    });
+
+    it('should keep a value holding a space as a single term', () => {
+      const query = controller['buildQuery']({ uri: '/my path' });
+
+      expect(query).toEqual(String.raw`uri:/my\\ path*`);
+    });
+
+    it('should read back the body and uri filters it builds', () => {
+      controller['decodeQueryFilters'](controller['buildQuery']({ body: 'connection refused', uri: '/my path' }));
+
+      expect(controller.filters.body).toEqual('connection refused');
+      expect(controller.filters.uri).toEqual('/my path');
     });
 
     it('should convert multiple values to OR format', () => {
