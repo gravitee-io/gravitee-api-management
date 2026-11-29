@@ -11,7 +11,7 @@
               <#if terms.values()?has_content>
               {
                 "terms": {
-                  "${terms.field()}": ["${terms.values()?join("\",\"")}"]
+                  "${terms.field()?json_string}": [<#list terms.values() as value>"${value?json_string}"<#sep>,</#sep></#list>]
                 }
               }
               <#else>
@@ -26,14 +26,14 @@
 <#if query.query()?has_content>
         {
           "query_string": {
-            "query": "${query.query().filter()}"
+            "query": "${filter}"
           }
         },
 </#if>
 <#if query.root()?has_content>
         {
           "term": {
-            "${query.root().field()}": "${query.root().id()}"
+            "${query.root().field()?json_string}": "${query.root().id()?json_string}"
           }
         },
 </#if>
@@ -51,9 +51,9 @@
   "aggregations": {
 
 <#if query.groups()?has_content>
-      "by_${query.field()}_range": {
+      "by_${query.field()?json_string}_range": {
         "range":{
-          "field":"${query.field()}",
+          "field":"${query.field()?json_string}",
           "ranges":[
   <#list query.groups() as range>
             {
@@ -68,21 +68,21 @@
   </#list>
           ]}
 <#else>
-      "by_${query.field()}": {
+      "by_${query.field()?json_string}": {
         "terms":{
-          "field":"${query.field()}",
+          "field":"${query.field()?json_string}",
           "size": 1000
   <#if query.sort()?has_content>
           ,"order": {
-            "${query.sort().getField()}":"${query.sort().getOrder()?lower_case}"
+            "${query.sort().getField()?json_string}":"${query.sort().getOrder()?lower_case}"
           }
         },
         "aggregations":{
       <#switch query.sort().getType().name()>
           <#case "AVG">
-          "${query.sort().getField()}":{
+          "${query.sort().getField()?json_string}":{
             "avg":{
-              "field":"${query.sort().getField()}"
+              "field":"${query.sort().getField()?json_string}"
             }
           }
           <#break>

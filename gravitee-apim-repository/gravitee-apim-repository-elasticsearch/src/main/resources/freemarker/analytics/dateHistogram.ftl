@@ -11,7 +11,7 @@
               <#if terms.values()?has_content>
               {
                 "terms": {
-                "${terms.field()}": ["${terms.values()?join("\",\"")}"]
+                "${terms.field()?json_string}": [<#list terms.values() as value>"${value?json_string}"<#sep>,</#sep></#list>]
                 }
               }
               <#else>
@@ -26,14 +26,14 @@
 <#if query.query()?has_content>
         {
           "query_string": {
-            "query": "${query.query().filter()}"
+            "query": "${filter}"
           }
         },
 </#if>
 <#if query.root()?has_content>
         {
           "term": {
-            "${query.root().field()}": "${query.root().id()}"
+            "${query.root().field()?json_string}": "${query.root().id()?json_string}"
           }
         },
 </#if>
@@ -69,9 +69,9 @@
   <#list query.aggregations() as aggregation>
     <#switch aggregation.type()>
       <#case "FIELD">
-      "by_${aggregation.field()}": {
+      "by_${aggregation.field()?json_string}": {
         "terms": {
-          "field": "${aggregation.field()}"
+          "field": "${aggregation.field()?json_string}"
            <#if aggregation.size()?has_content>
            ,
             "size": "${aggregation.size()}"
@@ -80,9 +80,9 @@
       }
         <#break>
       <#default>
-      "${aggregation.type()?lower_case}_${aggregation.field()}": {
+      "${aggregation.type()?lower_case}_${aggregation.field()?json_string}": {
         "${aggregation.type()?lower_case}": {
-        "field": "${aggregation.field()}"
+        "field": "${aggregation.field()?json_string}"
         }
       }
         <#break>
