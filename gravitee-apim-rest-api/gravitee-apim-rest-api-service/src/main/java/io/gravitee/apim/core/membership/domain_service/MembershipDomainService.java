@@ -42,4 +42,9 @@ public interface MembershipDomainService {
     );
 
     void addGroupMemberships(ExecutionContext executionContext, String groupId, String userId, String apiRole, String applicationRole);
+
+    /**
+     * Drops the permissions cached for every user of the reference, on every Management API node.
+     */
+    void invalidatePermissionCache(ExecutionContext executionContext, MembershipReferenceType referenceType, String referenceId);
 }

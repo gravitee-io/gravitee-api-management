@@ -37,6 +37,7 @@ import io.gravitee.apim.core.audit.model.event.ApiProductAuditEvent;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.license.domain_service.LicenseDomainService;
 import io.gravitee.apim.core.membership.domain_service.ApiProductPrimaryOwnerDomainService;
+import io.gravitee.apim.core.membership.domain_service.MembershipDomainService;
 import io.gravitee.apim.core.membership.exception.ApiProductPrimaryOwnerNotFoundException;
 import io.gravitee.apim.core.membership.model.PrimaryOwnerEntity;
 import io.gravitee.apim.core.notification.domain_service.TriggerNotificationDomainService;
@@ -46,11 +47,14 @@ import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.plan.query_service.PlanQueryService;
 import io.gravitee.apim.core.secret.domain_service.SecretReferencePermissionDomainService;
 import io.gravitee.common.utils.TimeProvider;
+import io.gravitee.rest.api.model.MembershipReferenceType;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
+import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.exceptions.ForbiddenFeatureException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -77,6 +81,7 @@ public class UpdateApiProductUseCase {
     private final DeployApiProductDomainService deployApiProductDomainService;
     private final ApiProductResourceValidationDomainService apiProductResourceValidationDomainService;
     private final SecretReferencePermissionDomainService secretReferencePermissionDomainService;
+    private final MembershipDomainService membershipDomainService;
 
     public Output execute(Input input) {
         if (!licenseDomainService.isApiProductDeploymentAllowed(input.auditInfo().organizationId())) {
@@ -97,6 +102,7 @@ public class UpdateApiProductUseCase {
             .toBuilder()
             .apiIds(existingApiProduct.getApiIds() != null ? new HashSet<>(existingApiProduct.getApiIds()) : null)
             .resources(existingApiProduct.getResources() == null ? null : new ArrayList<>(existingApiProduct.getResources()))
+            .groups(existingApiProduct.getGroups() == null ? null : new HashSet<>(existingApiProduct.getGroups()))
             .build();
 
         UpdateApiProduct updateApiProduct = input.updateApiProduct();
@@ -141,6 +147,15 @@ public class UpdateApiProductUseCase {
 
         ApiProduct updated = apiProductCrudService.update(existingApiProduct);
 
+        if (!Objects.equals(groupsOrEmpty(beforeUpdate), groupsOrEmpty(updated))) {
+            // A group grants its members permissions on the product; they are cached per user.
+            membershipDomainService.invalidatePermissionCache(
+                new ExecutionContext(input.auditInfo().organizationId(), input.auditInfo().environmentId()),
+                MembershipReferenceType.API_PRODUCT,
+                updated.getId()
+            );
+        }
+
         autoCleanOrphanedPlanTags(updated, beforeUpdate.getTags());
 
         PrimaryOwnerEntity primaryOwner = null;
@@ -166,6 +181,10 @@ public class UpdateApiProductUseCase {
             new ApiProductUpdatedHookContext(updated.getId(), input.auditInfo().actor().userId())
         );
         return new Output(updated);
+    }
+
+    private static Set<String> groupsOrEmpty(ApiProduct apiProduct) {
+        return apiProduct.getGroups() == null ? Set.of() : apiProduct.getGroups();
     }
 
     public record Input(String apiProductId, UpdateApiProduct updateApiProduct, AuditInfo auditInfo) {

@@ -23,11 +23,31 @@ import io.gravitee.rest.api.model.MembershipReferenceType;
 import io.gravitee.rest.api.model.RoleEntity;
 import io.gravitee.rest.api.model.permissions.RoleScope;
 import io.gravitee.rest.api.service.common.ExecutionContext;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 public class MembershipDomainServiceInMemory extends AbstractServiceInMemory<MemberEntity> implements MembershipDomainService {
+
+    public record PermissionCacheInvalidation(MembershipReferenceType referenceType, String referenceId) {}
+
+    private final List<PermissionCacheInvalidation> permissionCacheInvalidations = new ArrayList<>();
+
+    @Override
+    public void reset() {
+        super.reset();
+        permissionCacheInvalidations.clear();
+    }
+
+    @Override
+    public void invalidatePermissionCache(ExecutionContext executionContext, MembershipReferenceType referenceType, String referenceId) {
+        permissionCacheInvalidations.add(new PermissionCacheInvalidation(referenceType, referenceId));
+    }
+
+    public List<PermissionCacheInvalidation> permissionCacheInvalidations() {
+        return List.copyOf(permissionCacheInvalidations);
+    }
 
     @Override
     public Map<String, char[]> getUserMemberPermissions(

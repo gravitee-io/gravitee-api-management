@@ -146,4 +146,9 @@ public class MembershipDomainServiceLegacyWrapper implements MembershipDomainSer
             throw new InvalidDataException("Transfer ownership requires either newPrimaryOwnerId or userReference to be provided.");
         }
     }
+
+    @Override
+    public void invalidatePermissionCache(ExecutionContext executionContext, MembershipReferenceType referenceType, String referenceId) {
+        legacyService.invalidatePermissionCacheForReferenceAndSendCommand(referenceType.name(), referenceId, executionContext);
+    }
 }
