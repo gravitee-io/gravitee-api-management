@@ -2378,14 +2378,28 @@ public class MembershipServiceImpl extends AbstractService implements Membership
 
         // Invalidate the permissions cache if it's a USER
         if ("USER".equals(memberType)) {
-            String permissionsCacheKey = computeUserPermissionsCacheKey(referenceType, referenceId, memberId);
-            cachedPermissions.invalidate(permissionsCacheKey);
+            if (MembershipReferenceType.GROUP.name().equals(referenceType)) {
+                // A group role also grants permissions on the APIs, API Products and applications of the group, cached under their own key.
+                String userSuffix = "#" + memberId;
+                cachedPermissions
+                    .asMap()
+                    .keySet()
+                    .removeIf(key -> key.endsWith(userSuffix));
+            } else {
+                String permissionsCacheKey = computeUserPermissionsCacheKey(referenceType, referenceId, memberId);
+                cachedPermissions.invalidate(permissionsCacheKey);
+            }
         }
     }
 
     @Override
     public void invalidatePermissionCacheForReference(String referenceType, String referenceId) {
         if (referenceType == null || referenceId == null) {
+            return;
+        }
+        if (MembershipReferenceType.GROUP.name().equals(referenceType)) {
+            // Its members' permissions on the APIs, API Products and applications of the group are cached under keys the group does not name.
+            cachedPermissions.invalidateAll();
             return;
         }
         String prefix = referenceType + "#" + referenceId + "#";

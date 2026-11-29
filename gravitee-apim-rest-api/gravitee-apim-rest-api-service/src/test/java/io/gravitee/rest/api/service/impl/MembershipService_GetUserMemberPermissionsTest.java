@@ -186,6 +186,45 @@ public class MembershipService_GetUserMemberPermissionsTest {
         assertThat(content.get("memberId").asText()).isEmpty();
     }
 
+    @SneakyThrows
+    @Test
+    public void should_invalidate_the_permissions_a_user_derives_from_a_group_when_their_group_role_changes() {
+        MemberEntity member = new MemberEntity();
+        member.setPermissions(Map.of("SUBSCRIPTION", new char[] { 'C', 'R', 'U', 'D' }));
+        String otherUser = "other-user";
+        doReturn(member)
+            .when(membershipService)
+            .getUserMember(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, USER_ID);
+        doReturn(member)
+            .when(membershipService)
+            .getUserMember(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, otherUser);
+        membershipService.getUserMemberPermissions(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, USER_ID);
+        membershipService.getUserMemberPermissions(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, otherUser);
+
+        // The product permissions of a group member come from the group: changing the member's group role must not leave them cached.
+        membershipService.invalidateRoleCacheAndSendCommand("GROUP", "group-id", "USER", USER_ID, EXECUTION_CONTEXT);
+
+        membershipService.getUserMemberPermissions(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, USER_ID);
+        membershipService.getUserMemberPermissions(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, otherUser);
+        verify(membershipService, times(2)).getUserMember(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, USER_ID);
+        verify(membershipService, times(1)).getUserMember(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, otherUser);
+    }
+
+    @Test
+    public void should_invalidate_every_derived_permission_when_a_group_changes_for_all_its_members() {
+        MemberEntity member = new MemberEntity();
+        member.setPermissions(Map.of("SUBSCRIPTION", new char[] { 'C', 'R', 'U', 'D' }));
+        doReturn(member)
+            .when(membershipService)
+            .getUserMember(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, USER_ID);
+        membershipService.getUserMemberPermissions(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, USER_ID);
+
+        membershipService.invalidatePermissionCacheForReference("GROUP", "group-id");
+
+        membershipService.getUserMemberPermissions(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, USER_ID);
+        verify(membershipService, times(2)).getUserMember(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, USER_ID);
+    }
+
     @Test
     public void should_propagate_api_not_found_exception_when_api_does_not_exist() {
         // getUserMember throws when the referenced API no longer exists. The exception is a RuntimeException,
