@@ -35,6 +35,7 @@ import io.gravitee.node.api.cluster.ClusterManager;
 import io.gravitee.node.api.cluster.Member;
 import io.gravitee.repository.management.model.MessageRecipient;
 import io.gravitee.rest.api.model.command.CommandEntity;
+import io.gravitee.rest.api.model.command.CommandQuery;
 import io.gravitee.rest.api.model.command.CommandTags;
 import io.gravitee.rest.api.service.CommandService;
 import io.gravitee.rest.api.service.event.CommandEvent;
@@ -43,6 +44,7 @@ import java.time.Instant;
 import java.util.Date;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -53,6 +55,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.scheduling.TaskScheduler;
+import org.springframework.scheduling.Trigger;
+import org.springframework.scheduling.support.CronTrigger;
 
 /**
  * @author Yann TAVERNIER (yann.tavernier at graviteesource.com)
@@ -162,6 +166,19 @@ public class ScheduledCommandsRefresherServiceImplTest {
         cut.run();
 
         verify(commandService, never()).deleteByExpiredAtBefore(any());
+    }
+
+    @Test
+    void should_process_the_pending_commands_when_the_cleanup_of_the_expired_ones_fails() {
+        when(commandService.deleteByExpiredAtBefore(any(Instant.class))).thenThrow(
+            new TechnicalManagementException("An error occurs while trying to delete expired commands")
+        );
+        when(commandService.search(any(), isNull(), eq(100))).thenReturn(List.of(unicast("pending")));
+        when(commandService.deleteIfExists("pending")).thenReturn(true);
+
+        cut.run();
+
+        assertThat(publishedIds()).containsExactly("pending");
     }
 
     @Test
@@ -323,6 +340,91 @@ public class ScheduledCommandsRefresherServiceImplTest {
         assertThat(refresher(1_000, 100)).isNotNull();
     }
 
+    @Nested
+    class ApprovalLane {
+
+        private final ArgumentCaptor<Runnable> runs = ArgumentCaptor.forClass(Runnable.class);
+        private final ArgumentCaptor<Trigger> triggers = ArgumentCaptor.forClass(Trigger.class);
+
+        @Test
+        void should_schedule_the_lane_next_to_the_run_on_the_same_cron() throws Exception {
+            cut.start();
+
+            verify(taskScheduler, times(ScheduledCommandsRefresherServiceImpl.COMMAND_RUNS)).schedule(runs.capture(), triggers.capture());
+            assertThat(runs.getAllValues().get(0)).isSameAs(cut);
+            assertThat(triggers.getAllValues()).containsOnly(new CronTrigger("0/5 * * * * *"));
+        }
+
+        @Test
+        void should_keep_the_approval_commands_out_of_the_run_of_the_other_commands() {
+            when(commandService.search(any(), any(), anyInt())).thenReturn(List.of());
+
+            cut.run();
+
+            assertThat(searchedTags()).doesNotContain(
+                CommandTags.APPROVAL_REQUEST,
+                CommandTags.APPROVAL_OUTCOME,
+                CommandTags.DATA_TO_INDEX
+            );
+            assertThat(searchedTags()).contains(
+                CommandTags.SUBSCRIPTION_FAILURE,
+                CommandTags.SUBSCRIPTION_FAILURE_NOTIFICATION_RETRY,
+                CommandTags.EMAIL_TEMPLATE_UPDATE,
+                CommandTags.GROUP_DEFAULT_ROLES_UPDATE,
+                CommandTags.PARAMETER_CACHE_UPDATE
+            );
+        }
+
+        @Test
+        void should_read_only_the_approval_commands_in_the_lane() {
+            when(commandService.search(any(), any(), anyInt())).thenReturn(List.of());
+
+            lane().run();
+
+            assertThat(searchedTags()).containsExactlyInAnyOrder(CommandTags.APPROVAL_REQUEST, CommandTags.APPROVAL_OUTCOME);
+            CommandQuery query = searchedQuery();
+            assertThat(query.getTo()).isEqualTo(MessageRecipient.MANAGEMENT_APIS.name());
+            assertThat(query.getNotAckBy()).isEqualTo("node-id");
+        }
+
+        @Test
+        void should_claim_then_publish_an_approval_command_in_the_lane() {
+            when(commandService.search(any(), isNull(), eq(100))).thenReturn(List.of(approval("open")));
+            when(commandService.deleteIfExists("open")).thenReturn(true);
+
+            lane().run();
+
+            InOrder inOrder = inOrder(commandService, eventManager);
+            inOrder.verify(commandService).deleteIfExists("open");
+            inOrder.verify(eventManager).publishEvent(eq(CommandEvent.TO_PROCESS), any(CommandEntity.class));
+            assertThat(publishedIds()).containsExactly("open");
+        }
+
+        @Test
+        void should_leave_the_cleanup_of_the_expired_commands_to_the_run_of_the_other_commands() {
+            when(commandService.search(any(), any(), anyInt())).thenReturn(List.of());
+
+            lane().run();
+
+            verify(commandService, never()).deleteByExpiredAtBefore(any());
+        }
+
+        private Runnable lane() {
+            try {
+                cut.start();
+            } catch (Exception e) {
+                throw new IllegalStateException("The service could not start", e);
+            }
+            verify(taskScheduler, times(ScheduledCommandsRefresherServiceImpl.COMMAND_RUNS)).schedule(runs.capture(), triggers.capture());
+            return runs
+                .getAllValues()
+                .stream()
+                .filter(run -> run != cut)
+                .findFirst()
+                .orElseThrow();
+        }
+    }
+
     private ScheduledCommandsRefresherServiceImpl refresher(int bulkItems, int maxBulks) {
         return new ScheduledCommandsRefresherServiceImpl(
             commandService,
@@ -340,6 +442,20 @@ public class ScheduledCommandsRefresherServiceImplTest {
         ArgumentCaptor<CommandEntity> published = ArgumentCaptor.forClass(CommandEntity.class);
         verify(eventManager, atLeast(0)).publishEvent(eq(CommandEvent.TO_PROCESS), published.capture());
         return published.getAllValues().stream().map(CommandEntity::getId).toList();
+    }
+
+    private List<CommandTags> searchedTags() {
+        return searchedQuery().getTags();
+    }
+
+    private CommandQuery searchedQuery() {
+        ArgumentCaptor<CommandQuery> query = ArgumentCaptor.forClass(CommandQuery.class);
+        verify(commandService, atLeast(1)).search(query.capture(), any(), anyInt());
+        return query.getValue();
+    }
+
+    private static CommandEntity approval(String id) {
+        return buildCommand(id, List.of(CommandTags.APPROVAL_REQUEST), false);
     }
 
     private static CommandEntity multicast(String id) {
