@@ -20,6 +20,7 @@ import static org.springframework.data.mongodb.core.query.Criteria.where;
 import io.gravitee.repository.management.api.search.CommandCriteria;
 import io.gravitee.repository.management.api.search.CommandCursor;
 import io.gravitee.repository.mongodb.management.internal.model.CommandMongo;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
@@ -55,6 +56,12 @@ public class CommandMongoRepositoryCustomImpl implements CommandMongoRepositoryC
 
     public boolean deleteIfExists(String id) {
         return mongoTemplate.remove(new Query(where("id").is(id)), CommandMongo.class).getDeletedCount() == 1;
+    }
+
+    public int deleteByExpiredAtBefore(Instant before) {
+        return Math.toIntExact(
+            mongoTemplate.remove(new Query(where("expiredAt").lt(Date.from(before))), CommandMongo.class).getDeletedCount()
+        );
     }
 
     private static Query buildQuery(CommandCriteria criteria) {

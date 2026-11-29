@@ -155,7 +155,7 @@ public class MongoCommandRepository implements CommandRepository {
     public int deleteByExpiredAtBefore(Instant before) throws TechnicalException {
         log.debug("Delete by expiredAt before [{}]", before);
         try {
-            int deletedCount = internalMessageRepo.deleteByExpiredAtBefore(before).size();
+            int deletedCount = internalMessageRepo.deleteByExpiredAtBefore(before);
             log.debug("Delete by expiredAt before [{}] - Done. Deleted {} commands", before, deletedCount);
             return deletedCount;
         } catch (Exception ex) {
