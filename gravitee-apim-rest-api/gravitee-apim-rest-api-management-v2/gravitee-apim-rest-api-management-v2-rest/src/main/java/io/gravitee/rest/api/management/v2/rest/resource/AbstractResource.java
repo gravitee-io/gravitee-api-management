@@ -27,6 +27,7 @@ import io.gravitee.rest.api.management.v2.rest.model.Links;
 import io.gravitee.rest.api.management.v2.rest.pagination.PaginationLinks;
 import io.gravitee.rest.api.management.v2.rest.resource.param.PaginationParam;
 import io.gravitee.rest.api.model.MembershipEntity;
+import io.gravitee.rest.api.model.MembershipReferenceType;
 import io.gravitee.rest.api.model.RoleEntity;
 import io.gravitee.rest.api.model.api.ApiQuery;
 import io.gravitee.rest.api.model.common.PageableImpl;
@@ -46,6 +47,7 @@ import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
 import io.gravitee.rest.api.service.exceptions.PaginationInvalidException;
 import io.gravitee.rest.api.service.exceptions.PreconditionFailedException;
 import io.gravitee.rest.api.service.v4.ApiAuthorizationService;
+import io.gravitee.rest.api.service.v4.ApiProductAuthorizationService;
 import io.gravitee.rest.api.service.v4.ApiSearchService;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.core.Context;
@@ -61,6 +63,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -106,6 +109,9 @@ public abstract class AbstractResource {
 
     @Inject
     protected ApiAuthorizationService apiAuthorizationService;
+
+    @Inject
+    protected ApiProductAuthorizationService apiProductAuthorizationService;
 
     @Inject
     protected PermissionService permissionService;
@@ -250,6 +256,26 @@ public abstract class AbstractResource {
             throw new ForbiddenAccessException();
         }
         return api;
+    }
+
+    /**
+     * Refuses a caller who cannot manage the API Product, the rule {@link #requireCanManageApi(String)} applies to an API: a member
+     * whose role only reads the API Product, such as the default USER role, is refused even when the role grants the permission the
+     * endpoint checks.
+     */
+    protected void requireCanManageApiProduct(final String apiProductId) {
+        if (isAdmin()) {
+            return;
+        }
+        Map<String, char[]> permissions = membershipService.getUserMemberPermissions(
+            GraviteeContext.getExecutionContext(),
+            MembershipReferenceType.API_PRODUCT,
+            apiProductId,
+            getAuthenticatedUser()
+        );
+        if (!apiProductAuthorizationService.canManage(permissions)) {
+            throw new ForbiddenAccessException();
+        }
     }
 
     private boolean isDirectMember(String apiId) {
