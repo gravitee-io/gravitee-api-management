@@ -278,17 +278,25 @@ public class MembershipService_GetUserMemberPermissionsTest {
         MemberEntity member = new MemberEntity();
         member.setPermissions(Map.of("SUBSCRIPTION", new char[] { 'C', 'R', 'U', 'D' }));
         String otherUser = "other-user";
+        String otherGroupMember = "other-group-member";
         doReturn(member)
             .when(membershipService)
             .getUserMember(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, USER_ID);
         doReturn(member)
             .when(membershipService)
             .getUserMember(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, otherUser);
+        doReturn(member)
+            .when(membershipService)
+            .getUserMember(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, otherGroupMember);
         when(membershipRepository.findByReferenceAndRoleId(GROUP, "group-id", null)).thenReturn(
-            Set.of(new Membership("membership-id", USER_ID, USER, "group-id", GROUP, "role-id"))
+            Set.of(
+                new Membership("membership-id", USER_ID, USER, "group-id", GROUP, "role-id"),
+                new Membership("other-membership-id", otherGroupMember, USER, "group-id", GROUP, "role-id")
+            )
         );
         membershipService.getUserMemberPermissions(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, USER_ID);
         membershipService.getUserMemberPermissions(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, otherUser);
+        membershipService.getUserMemberPermissions(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, otherGroupMember);
 
         when(roleService.findByScopeAndName(RoleScope.API_PRODUCT, "USER", EXECUTION_CONTEXT.getOrganizationId())).thenReturn(
             Optional.of(RoleEntity.builder().id("role-id").name("USER").scope(RoleScope.API_PRODUCT).build())
@@ -304,8 +312,15 @@ public class MembershipService_GetUserMemberPermissionsTest {
 
         membershipService.getUserMemberPermissions(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, USER_ID);
         membershipService.getUserMemberPermissions(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, otherUser);
+        membershipService.getUserMemberPermissions(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, otherGroupMember);
         verify(membershipService, times(2)).getUserMember(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, USER_ID);
         verify(membershipService, times(1)).getUserMember(EXECUTION_CONTEXT, MembershipReferenceType.API_PRODUCT, REFERENCE_ID, otherUser);
+        verify(membershipService, times(2)).getUserMember(
+            EXECUTION_CONTEXT,
+            MembershipReferenceType.API_PRODUCT,
+            REFERENCE_ID,
+            otherGroupMember
+        );
     }
 
     @Test
