@@ -28,6 +28,7 @@ import io.reactivex.rxjava3.subjects.CompletableSubject;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -61,12 +62,13 @@ public class ApprovalStateManagerImpl implements ApprovalStateManager, MeterBind
     private final Clock clock;
 
     // Must stay backed by ConcurrentHashMap: the compute() lambdas below update the indexes, and rely on CHM running the
-    // remapping function at most once, under the bin lock, as SubscriptionCacheService does.
+    // remapping function at most once, under the bin lock, as SubscriptionCacheService does. The ids of a key are an
+    // immutable list replaced under that lock, so a reader streaming them is never disturbed.
     private final ConcurrentMap<String, DeployedApprovalState> statesById = new ConcurrentHashMap<>();
-    private final ConcurrentMap<String, Set<String>> idsByAlias = new ConcurrentHashMap<>();
-    private final ConcurrentMap<String, Set<String>> idsByOpenKey = new ConcurrentHashMap<>();
+    private final ConcurrentMap<String, List<String>> idsByAlias = new ConcurrentHashMap<>();
+    private final ConcurrentMap<String, List<String>> idsByOpenKey = new ConcurrentHashMap<>();
     // Keyed by the open key of the calls a grant covers.
-    private final ConcurrentMap<String, Set<String>> idsByGrant = new ConcurrentHashMap<>();
+    private final ConcurrentMap<String, List<String>> idsByGrant = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, Set<CompletableSubject>> waitersById = new ConcurrentHashMap<>();
 
     public ApprovalStateManagerImpl(Clock clock) {
@@ -237,19 +239,29 @@ public class ApprovalStateManagerImpl implements ApprovalStateManager, MeterBind
     }
 
     private void addId(IndexKey key, String id) {
-        // compute() creates, fills and drops a set in one step, so no id is lost whichever threads write, though the sync writes one at a time.
-        ids(key.index()).compute(key.key(), (k, ids) -> {
-            Set<String> registered = ids != null ? ids : ConcurrentHashMap.newKeySet();
-            registered.add(id);
-            return registered;
-        });
+        ids(key.index()).compute(key.key(), (k, ids) -> with(ids, id));
     }
 
     private void removeId(IndexKey key, String id) {
-        ids(key.index()).computeIfPresent(key.key(), (k, ids) -> {
-            ids.remove(id);
-            return ids.isEmpty() ? null : ids;
-        });
+        ids(key.index()).computeIfPresent(key.key(), (k, ids) -> without(ids, id));
+    }
+
+    private static List<String> with(List<String> ids, String id) {
+        if (ids == null) {
+            return List.of(id);
+        }
+        return ids.contains(id) ? ids : Stream.concat(ids.stream(), Stream.of(id)).toList();
+    }
+
+    private static List<String> without(List<String> ids, String id) {
+        if (!ids.contains(id)) {
+            return ids;
+        }
+        List<String> kept = ids
+            .stream()
+            .filter(other -> !other.equals(id))
+            .toList();
+        return kept.isEmpty() ? null : kept;
     }
 
     /**
@@ -303,15 +315,15 @@ public class ApprovalStateManagerImpl implements ApprovalStateManager, MeterBind
         );
     }
 
-    private Stream<DeployedApprovalState> found(ConcurrentMap<String, Set<String>> index, String key) {
-        Set<String> ids = index.get(key);
+    private Stream<DeployedApprovalState> found(ConcurrentMap<String, List<String>> index, String key) {
+        List<String> ids = index.get(key);
         if (ids == null) {
             return Stream.empty();
         }
         return ids.stream().map(statesById::get).filter(Objects::nonNull);
     }
 
-    private ConcurrentMap<String, Set<String>> ids(Index index) {
+    private ConcurrentMap<String, List<String>> ids(Index index) {
         return switch (index) {
             case ALIAS -> idsByAlias;
             case OPEN_KEY -> idsByOpenKey;

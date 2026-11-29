@@ -38,6 +38,7 @@ class ApprovalStateReader {
     private static final String TIMED = "TIMED";
 
     private final ObjectMapper objectMapper;
+    private final SharedStrings sharedStrings = new SharedStrings();
 
     /** @throws UnreadableApprovalEventException when the state cannot be used, or is not the one the event names */
     DeployedApprovalState read(GenericEvent event) {
@@ -76,16 +77,16 @@ class ApprovalStateReader {
             throw new UnreadableApprovalEventException("missing or invalid " + invalid);
         }
         return new DeployedApprovalState(
-            wire.getApprovalRequestId(),
+            event.id(),
             wire.getAliasIds(),
-            wire.getEnvironmentId(),
-            wire.getApiId(),
-            wire.getRuleId(),
+            sharedStrings.of(wire.getEnvironmentId()),
+            sharedStrings.of(wire.getApiId()),
+            sharedStrings.of(wire.getRuleId()),
             ruleUpdatedAt,
             wire.getOpenKey(),
-            wire.getStatus(),
+            sharedStrings.of(wire.getStatus()),
             expiresAt,
-            wire.getReason(),
+            sharedStrings.of(wire.getReason()),
             grant,
             executor,
             keepUntil,
@@ -96,7 +97,7 @@ class ApprovalStateReader {
         );
     }
 
-    private static Grant grant(ApprovalState.Grant wire, List<String> invalid) {
+    private Grant grant(ApprovalState.Grant wire, List<String> invalid) {
         if (wire == null) {
             return null;
         }
@@ -109,22 +110,22 @@ class ApprovalStateReader {
             ? requiredInstant(wire.getCoversUntil(), "grant.coversUntil", invalid)
             : optionalInstant(wire.getCoversUntil(), "grant.coversUntil", invalid);
         return new Grant(
-            wire.getScope(),
+            sharedStrings.of(wire.getScope()),
             coversUntil,
-            wire.getCaller() == null ? null : wire.getCaller().getApplicationId(),
-            wire.getCaller() == null ? null : wire.getCaller().getSubject(),
+            wire.getCaller() == null ? null : sharedStrings.of(wire.getCaller().getApplicationId()),
+            wire.getCaller() == null ? null : sharedStrings.of(wire.getCaller().getSubject()),
             wire.getArgumentsDigest()
         );
     }
 
-    private static ExecutorLease executor(ApprovalState.ExecutorLease wire, List<String> invalid) {
+    private ExecutorLease executor(ApprovalState.ExecutorLease wire, List<String> invalid) {
         if (wire == null) {
             return null;
         }
         requireText(wire.getNodeId(), "executor.nodeId", invalid);
         requireText(wire.getLeaseId(), "executor.leaseId", invalid);
         Long leaseUntil = requiredInstant(wire.getLeaseUntil(), "executor.leaseUntil", invalid);
-        return leaseUntil == null ? null : new ExecutorLease(wire.getNodeId(), wire.getLeaseId(), leaseUntil);
+        return leaseUntil == null ? null : new ExecutorLease(sharedStrings.of(wire.getNodeId()), wire.getLeaseId(), leaseUntil);
     }
 
     private static void requireText(String value, String field, List<String> invalid) {
@@ -155,5 +156,33 @@ class ApprovalStateReader {
 
     private static boolean isBlank(String value) {
         return value == null || value.isBlank();
+    }
+
+    /**
+     * Lets states repeating an environment, API, rule, application, status, scope, subject or node share one copy of it.
+     * Bounded because those values come from the control plane and {@link String#intern()} would pin them JVM-wide
+     * without limit: a slot is taken over by whichever value hashes to it last. Needs no synchronization: a reader
+     * racing on a slot gets a copy that equals its value, whole because String has only final fields, or finds none and
+     * shares nothing; it never gets another value.
+     */
+    private static final class SharedStrings {
+
+        private static final int SLOTS = 4096;
+        private static final int MAX_LENGTH = 128;
+
+        private final String[] slots = new String[SLOTS];
+
+        String of(String value) {
+            if (value == null || value.length() > MAX_LENGTH) {
+                return value;
+            }
+            int slot = value.hashCode() & (SLOTS - 1);
+            String shared = slots[slot];
+            if (value.equals(shared)) {
+                return shared;
+            }
+            slots[slot] = value;
+            return value;
+        }
     }
 }
