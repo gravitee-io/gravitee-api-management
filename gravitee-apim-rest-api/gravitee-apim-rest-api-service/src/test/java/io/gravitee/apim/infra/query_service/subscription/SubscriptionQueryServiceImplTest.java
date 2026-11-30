@@ -315,8 +315,8 @@ public class SubscriptionQueryServiceImplTest {
             var captor = ArgumentCaptor.forClass(SubscriptionCriteria.class);
             verify(subscriptionRepository).search(captor.capture());
             assertThat(captor.getValue()).satisfies(criteria -> {
-                assertThat(criteria.getReferenceTypes()).containsExactly(SubscriptionReferenceType.API);
-                assertThat(criteria.getApis()).containsExactly("api-id");
+                assertThat(criteria.getReferenceType()).isEqualTo(SubscriptionReferenceType.API);
+                assertThat(criteria.getReferenceIds()).containsExactly("api-id");
                 assertThat(criteria.getApplications()).containsExactly("app-id");
             });
         }

@@ -673,6 +673,22 @@ public class SubscriptionRepositoryTest extends AbstractManagementRepositoryTest
     }
 
     @Test
+    public void should_exclude_api_product_subscriptions_when_searching_by_api_reference_ids() throws TechnicalException {
+        List<Subscription> subscriptions = this.subscriptionRepository.search(
+            SubscriptionCriteria.builder()
+                .statuses(List.of("ACCEPTED", "PENDING", "PAUSED"))
+                .referenceType(SubscriptionReferenceType.API)
+                .referenceIds(List.of("api1"))
+                .applications(List.of("app4"))
+                .build()
+        );
+
+        Set<String> ids = subscriptions.stream().map(Subscription::getId).collect(Collectors.toSet());
+
+        assertEquals(Set.of("sub-legacy-push"), ids);
+    }
+
+    @Test
     public void should_page_api_and_api_product_subscriptions_with_an_accurate_total() throws TechnicalException {
         SubscriptionCriteria criteria = SubscriptionCriteria.builder()
             .referenceTypes(Set.of(SubscriptionReferenceType.API, SubscriptionReferenceType.API_PRODUCT))
