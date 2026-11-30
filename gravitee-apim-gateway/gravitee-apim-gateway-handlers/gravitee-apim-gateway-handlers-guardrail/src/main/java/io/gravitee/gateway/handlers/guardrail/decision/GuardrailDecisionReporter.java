@@ -365,7 +365,7 @@ public class GuardrailDecisionReporter {
 
     private static MatchedRule matchedRule(Entry entry, GuardrailVerdict.Finding finding) {
         Map<String, String> annotations = new LinkedHashMap<>();
-        annotations.put("guardrail", entry.guardrailPolicy());
+        annotations.put("evaluator", entry.guardrailPolicy());
         annotations.put("location", finding.location());
         return new MatchedRule(finding.rule(), finding.rule(), null, entry.verdict().outcome().name(), annotations);
     }
