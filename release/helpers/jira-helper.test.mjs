@@ -231,6 +231,27 @@ describe('getJiraIssuesOfVersions', () => {
     assert.equal(issues[0].githubIssue, '77');
   });
 
+  it('keeps security tickets, public and private, without looking up their remote links', async () => {
+    const calls = stubFetch((url) => {
+      if (url.includes('/remotelink')) return [];
+      return {
+        issues: [
+          { key: 'APIM-1', fields: { issuetype: { name: 'Private Security' }, summary: 's1', components: [], customfield_10115: null } },
+          { key: 'APIM-2', fields: { issuetype: { name: 'Public Security' }, summary: 's2', components: [], customfield_10115: null } },
+          { key: 'APIM-3', fields: { issuetype: { name: 'Private Bug' }, summary: 's3', components: [], customfield_10115: null } },
+        ],
+      };
+    });
+
+    const issues = await getJiraIssuesOfVersions(['APIM'], '4.9.0');
+
+    assert.deepEqual(
+      issues.map((issue) => issue.type),
+      ['Private Security', 'Public Security'],
+    );
+    assert.equal(calls.filter((call) => call.url.includes('/remotelink')).length, 0);
+  });
+
   it('fetches remote links for the whole batch concurrently, not one ticket at a time', async () => {
     // A sequential loop only ever has one remote-link request in flight; if this regresses to one-at-a-
     // time, only one resolver below will have been pushed by the time we check.
