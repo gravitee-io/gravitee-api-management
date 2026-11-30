@@ -19,6 +19,10 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
+import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
+import io.gravitee.apim.core.analytics_engine.exception.InvalidQueryException;
+import io.gravitee.apim.core.parameters.model.ParameterContext;
+import io.gravitee.apim.core.parameters.query_service.ParametersQueryService;
 import io.gravitee.repository.analytics.AnalyticsException;
 import io.gravitee.repository.analytics.api.AnalyticsRepository;
 import io.gravitee.repository.analytics.query.count.CountResponse;
@@ -30,14 +34,23 @@ import io.gravitee.rest.api.model.analytics.HistogramAnalytics;
 import io.gravitee.rest.api.model.analytics.HitsAnalytics;
 import io.gravitee.rest.api.model.analytics.TopHitsAnalytics;
 import io.gravitee.rest.api.model.analytics.query.*;
+import io.gravitee.rest.api.model.parameters.Key;
+import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.AnalyticsCalculateException;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
@@ -55,6 +68,11 @@ public class AnalyticsServiceImplTest {
 
     @Mock
     private AnalyticsRepository analyticsRepository;
+
+    private final ParametersQueryService parametersQueryService = mock(ParametersQueryService.class);
+
+    @Spy
+    private EndUserDisplaySettingDomainService endUserDisplaySetting = new EndUserDisplaySettingDomainService(parametersQueryService);
 
     private static final ExecutionContext EXECUTION_CONTEXT = GraviteeContext.getExecutionContext();
 
@@ -192,5 +210,143 @@ public class AnalyticsServiceImplTest {
         TopHitsAnalytics result = cut.execute(EXECUTION_CONTEXT, new GroupByQuery());
         assertNotNull(result.getValues());
         assert result.getValues().containsKey("1");
+    }
+
+    @Nested
+    class EndUser {
+
+        private static final ExecutionContext ORGANIZATION_CONTEXT = new ExecutionContext("organization-id", "environment-id");
+
+        @ParameterizedTest
+        @ValueSource(strings = { "user", "user.keyword" })
+        void should_answer_an_empty_grouping_by_the_end_user_while_the_organization_does_not_display_it(String field) {
+            var query = new GroupByQuery();
+            query.setField(field);
+
+            var analytics = cut.execute(ORGANIZATION_CONTEXT, query);
+
+            assertTrue(analytics.getValues().isEmpty());
+            assertTrue(analytics.getMetadata().isEmpty());
+            verifyNoInteractions(analyticsRepository);
+        }
+
+        @Test
+        void should_answer_an_empty_histogram_aggregating_the_end_user_while_the_organization_does_not_display_it() {
+            var query = new DateHistogramQuery();
+            query.setFrom(1000);
+            query.setTo(2000);
+            query.setInterval(100);
+            query.setAggregations(List.of(aggregation(AggregationType.FIELD, "user")));
+
+            var analytics = cut.execute(ORGANIZATION_CONTEXT, query);
+
+            assertTrue(analytics.getValues().isEmpty());
+            assertEquals(1000L, analytics.getTimestamp().getFrom());
+            assertEquals(2000L, analytics.getTimestamp().getTo());
+            assertEquals(100L, analytics.getTimestamp().getInterval());
+            verifyNoInteractions(analyticsRepository);
+        }
+
+        @Test
+        void should_refuse_a_term_on_the_end_user_while_the_organization_does_not_display_it() {
+            var query = new GroupByQuery();
+            query.setField("status");
+            query.setTerms(Map.of("user", Set.of("alice")));
+
+            assertRefusedBeforeAnyRead(() -> cut.execute(ORGANIZATION_CONTEXT, query));
+        }
+
+        @Test
+        void should_refuse_counting_the_calls_of_one_end_user_while_the_organization_does_not_display_it() {
+            var query = new CountQuery();
+            query.setTerms(Map.of("user", Set.of("alice")));
+
+            assertRefusedBeforeAnyRead(() -> cut.execute(ORGANIZATION_CONTEXT, query));
+        }
+
+        @Test
+        void should_refuse_stats_on_the_calls_of_one_end_user_while_the_organization_does_not_display_it() {
+            var query = new StatsQuery();
+            query.setField("response-time");
+            query.setTerms(Map.of("user.keyword", Set.of("alice")));
+
+            assertRefusedBeforeAnyRead(() -> cut.execute(ORGANIZATION_CONTEXT, query));
+        }
+
+        @Test
+        void should_compute_stats_on_the_end_user_field_while_the_organization_does_not_display_it() throws Exception {
+            var query = new StatsQuery();
+            query.setField("user");
+
+            cut.execute(ORGANIZATION_CONTEXT, query);
+
+            verify(analyticsRepository).query(any(QueryContext.class), any());
+            verifyNoInteractions(parametersQueryService);
+        }
+
+        @Test
+        void should_group_by_the_end_user_while_the_organization_displays_it() throws Exception {
+            when(
+                parametersQueryService.findAsBoolean(
+                    Key.LOGGING_USER_DISPLAYED,
+                    new ParameterContext(null, ORGANIZATION_CONTEXT.getOrganizationId(), ParameterReferenceType.ORGANIZATION)
+                )
+            ).thenReturn(true);
+            var query = new GroupByQuery();
+            query.setField("user");
+
+            cut.execute(ORGANIZATION_CONTEXT, query);
+
+            verify(analyticsRepository).query(any(QueryContext.class), any());
+        }
+
+        @Test
+        void should_aggregate_the_end_user_while_the_organization_displays_it() throws Exception {
+            when(
+                parametersQueryService.findAsBoolean(
+                    Key.LOGGING_USER_DISPLAYED,
+                    new ParameterContext(null, ORGANIZATION_CONTEXT.getOrganizationId(), ParameterReferenceType.ORGANIZATION)
+                )
+            ).thenReturn(true);
+            var query = new DateHistogramQuery();
+            query.setAggregations(List.of(aggregation(AggregationType.FIELD, "user")));
+
+            cut.execute(ORGANIZATION_CONTEXT, query);
+
+            verify(analyticsRepository).query(any(QueryContext.class), any());
+        }
+
+        @Test
+        void should_not_read_the_setting_for_another_field() throws Exception {
+            var groupBy = new GroupByQuery();
+            groupBy.setField("status");
+            var histogram = new DateHistogramQuery();
+            histogram.setAggregations(List.of(aggregation(AggregationType.AVG, "response-time")));
+
+            cut.execute(ORGANIZATION_CONTEXT, groupBy);
+            cut.execute(ORGANIZATION_CONTEXT, histogram);
+
+            verifyNoInteractions(parametersQueryService);
+        }
+
+        private void assertRefusedBeforeAnyRead(Executable execute) {
+            var refusal = assertThrows(InvalidQueryException.class, execute);
+            assertEquals("observability.filter.end_user_not_displayed", refusal.getTechnicalCode());
+            verifyNoInteractions(analyticsRepository);
+        }
+
+        private static Aggregation aggregation(AggregationType type, String field) {
+            return new Aggregation() {
+                @Override
+                public AggregationType type() {
+                    return type;
+                }
+
+                @Override
+                public String field() {
+                    return field;
+                }
+            };
+        }
     }
 }

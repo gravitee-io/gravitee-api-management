@@ -15,6 +15,8 @@
  */
 package io.gravitee.rest.api.service.impl;
 
+import io.gravitee.apim.core.analytics.model.EndUserField;
+import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
 import io.gravitee.repository.analytics.AnalyticsException;
 import io.gravitee.repository.analytics.api.AnalyticsRepository;
 import io.gravitee.repository.analytics.query.AggregationType;
@@ -40,6 +42,8 @@ import io.gravitee.rest.api.model.analytics.HistogramAnalytics;
 import io.gravitee.rest.api.model.analytics.HitsAnalytics;
 import io.gravitee.rest.api.model.analytics.Timestamp;
 import io.gravitee.rest.api.model.analytics.TopHitsAnalytics;
+import io.gravitee.rest.api.model.analytics.query.AbstractQuery;
+import io.gravitee.rest.api.model.analytics.query.Aggregation;
 import io.gravitee.rest.api.model.analytics.query.CountQuery;
 import io.gravitee.rest.api.model.analytics.query.DateHistogramQuery;
 import io.gravitee.rest.api.model.analytics.query.GroupByQuery;
@@ -66,6 +70,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.CustomLog;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
@@ -117,8 +122,12 @@ public class AnalyticsServiceImpl implements AnalyticsService {
     @Autowired
     private TenantService tenantService;
 
+    @Autowired
+    private EndUserDisplaySettingDomainService endUserDisplaySetting;
+
     @Override
     public StatsAnalytics execute(final ExecutionContext executionContext, final StatsQuery query) {
+        requireEndUserDisplayedIfNamed(executionContext, termFields(query));
         try {
             final StatsResponse response = analyticsRepository.query(
                 executionContext.getQueryContext(),
@@ -139,6 +148,7 @@ public class AnalyticsServiceImpl implements AnalyticsService {
 
     @Override
     public HitsAnalytics execute(final ExecutionContext executionContext, CountQuery query) {
+        requireEndUserDisplayedIfNamed(executionContext, termFields(query));
         try {
             CountResponse response = analyticsRepository.query(
                 executionContext.getQueryContext(),
@@ -158,6 +168,14 @@ public class AnalyticsServiceImpl implements AnalyticsService {
 
     @Override
     public HistogramAnalytics execute(ExecutionContext executionContext, DateHistogramQuery query) {
+        requireEndUserDisplayedIfNamed(executionContext, termFields(query));
+        var aggregatedFields = Stream.ofNullable(query.getAggregations()).flatMap(List::stream).map(Aggregation::field);
+        if (hidesEndUser(executionContext, aggregatedFields)) {
+            var empty = new HistogramAnalytics();
+            empty.setTimestamp(new Timestamp(query.getFrom(), query.getTo(), query.getInterval()));
+            empty.setValues(List.of());
+            return empty;
+        }
         try {
             DateHistogramQueryBuilder queryBuilder = QueryBuilders.dateHistogram()
                 .query(query.getQuery())
@@ -183,6 +201,13 @@ public class AnalyticsServiceImpl implements AnalyticsService {
 
     @Override
     public TopHitsAnalytics execute(ExecutionContext executionContext, GroupByQuery query) {
+        requireEndUserDisplayedIfNamed(executionContext, termFields(query));
+        if (hidesEndUser(executionContext, Stream.ofNullable(query.getField()))) {
+            var empty = new TopHitsAnalytics();
+            empty.setValues(Map.of());
+            empty.setMetadata(Map.of());
+            return empty;
+        }
         try {
             GroupByQueryBuilder queryBuilder = QueryBuilders.groupBy()
                 .query(query.getQuery())
@@ -475,5 +500,28 @@ public class AnalyticsServiceImpl implements AnalyticsService {
         metadata.put(METADATA_NAME, value);
 
         return metadata;
+    }
+
+    /**
+     * While the organization does not display the end user ({@code logging.user.displayed}), a term filtering on one end
+     * user, in any query, asks about a given person: it is refused. The free {@code query} is not parsed.
+     */
+    private void requireEndUserDisplayedIfNamed(ExecutionContext executionContext, Stream<String> fields) {
+        if (fields.anyMatch(EndUserField::names)) {
+            endUserDisplaySetting.requireDisplayed(executionContext.getOrganizationId());
+        }
+    }
+
+    /**
+     * While the organization does not display the end user, a group-by or histogram aggregation on it answers empty: the
+     * Console's long-standing "Hits by users" widgets stay in place with no identity in them. Stats on the end user return
+     * no identity and stay open.
+     */
+    private boolean hidesEndUser(ExecutionContext executionContext, Stream<String> fields) {
+        return fields.anyMatch(EndUserField::names) && !endUserDisplaySetting.isDisplayed(executionContext.getOrganizationId());
+    }
+
+    private static Stream<String> termFields(AbstractQuery query) {
+        return Stream.ofNullable(query.getTerms()).flatMap(terms -> terms.keySet().stream());
     }
 }
