@@ -173,9 +173,9 @@ describe.each([PlanValidationType.AUTO, PlanValidationType.MANUAL])('Subscriptio
 
     if (planValidationType === PlanValidationType.MANUAL) {
       test('Api publisher should accept subscription', async () => {
-        const starting_at = new Date();
-        const ending_at = new Date();
-        ending_at.setDate(ending_at.getDate() + 1);
+        const startingAt = new Date();
+        const endingAt = new Date();
+        endingAt.setDate(endingAt.getDate() + 1);
 
         await succeed(
           apiSubscriptionsAsAdminUser.processApiSubscriptionRaw({
@@ -185,8 +185,8 @@ describe.each([PlanValidationType.AUTO, PlanValidationType.MANUAL])('Subscriptio
             subscription: createdSubscription.id,
             processSubscriptionEntity: {
               accepted: true,
-              starting_at,
-              ending_at,
+              starting_at: startingAt.getTime(),
+              ending_at: endingAt.getTime(),
             },
           }),
         );
