@@ -1,0 +1,64 @@
+[
+  {
+    "id": "session-oldest",
+    "environmentId": "DEFAULT",
+    "apiId": "api-1",
+    "name": "Checkout errors",
+    "createdBy": "user-1",
+    "createdAt": 1600000000000,
+    "duration": 900000,
+    "includeBodies": true,
+    "deploymentId": "deployment-1",
+    "filters": {
+      "methods": ["GET", "POST"],
+      "paths": ["/orders", "/carts"],
+      "statuses": [404, 503]
+    },
+    "stoppedAt": 1600000300000,
+    "stoppedBy": "user-2"
+  },
+  {
+    "id": "session-newest",
+    "environmentId": "DEFAULT",
+    "apiId": "api-1",
+    "name": "Slow responses",
+    "createdBy": "user-1",
+    "createdAt": 1650000000000,
+    "duration": 3600000,
+    "includeBodies": false,
+    "deploymentId": "deployment-2"
+  },
+  {
+    "id": "session-middle",
+    "environmentId": "DEFAULT",
+    "apiId": "api-1",
+    "name": "Missing header",
+    "createdBy": "user-2",
+    "createdAt": 1620000000000,
+    "duration": 1800000,
+    "includeBodies": false,
+    "deploymentId": "deployment-1"
+  },
+  {
+    "id": "session-other-api",
+    "environmentId": "DEFAULT",
+    "apiId": "api-2",
+    "name": "Other API",
+    "createdBy": "user-1",
+    "createdAt": 1680000000000,
+    "duration": 900000,
+    "includeBodies": false,
+    "deploymentId": "deployment-1"
+  },
+  {
+    "id": "session-other-environment",
+    "environmentId": "OTHER_ENV",
+    "apiId": "api-3",
+    "name": "Other environment",
+    "createdBy": "user-3",
+    "createdAt": 1610000000000,
+    "duration": 900000,
+    "includeBodies": false,
+    "deploymentId": "deployment-1"
+  }
+]
