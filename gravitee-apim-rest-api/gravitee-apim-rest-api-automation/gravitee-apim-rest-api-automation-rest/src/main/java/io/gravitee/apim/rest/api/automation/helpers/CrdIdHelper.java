@@ -23,7 +23,9 @@ import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.group.model.crd.GroupCRDSpec;
 import io.gravitee.apim.core.shared_policy_group.model.SharedPolicyGroupCRD;
 import io.gravitee.rest.api.service.common.HRIDToUUID;
+import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
@@ -79,6 +81,38 @@ public class CrdIdHelper {
                 pageCRD.setParentId(HRIDToUUID.page().context(audit).api(apiHrid).page(pageCRD.getParentHrid()).id());
             }
         });
+    }
+
+    /**
+     * With hridContainsUUID=true, page and plan ids are the caller's own. Resolves parentHrid and
+     * generalConditionsHrid against the pages of the same payload. A reference to no page in it stays unresolved.
+     */
+    public static void resolvePageReferences(ApiCRDSpec spec) {
+        var pages = Optional.ofNullable(spec.getPages()).orElse(Map.of());
+        Map<String, String> pageIds = new HashMap<>();
+        pages.forEach((hrid, page) -> {
+            if (hrid != null && page.getId() != null) {
+                pageIds.put(hrid, page.getId());
+            }
+        });
+        pages
+            .values()
+            .forEach(page -> {
+                if (page.getParentId() == null && page.getParentHrid() != null) {
+                    page.setParentId(pageIds.get(page.getParentHrid()));
+                }
+            });
+        Optional.ofNullable(spec.getPlans())
+            .orElse(Map.of())
+            .values()
+            .forEach(plan -> {
+                if (
+                    (plan.getGeneralConditions() == null || plan.getGeneralConditions().isEmpty()) &&
+                    plan.getGeneralConditionsHrid() != null
+                ) {
+                    plan.setGeneralConditions(pageIds.get(plan.getGeneralConditionsHrid()));
+                }
+            });
     }
 
     public static void generateGroupId(GroupCRDSpec spec, AuditInfo audit) {
