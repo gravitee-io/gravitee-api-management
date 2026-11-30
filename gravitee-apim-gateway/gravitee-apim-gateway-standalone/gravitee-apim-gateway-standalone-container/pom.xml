@@ -188,6 +188,16 @@
             <artifactId>gravitee-resource-oauth2-provider-api</artifactId>
         </dependency>
 
+        <!-- Shared by the AI model resources and the plugins calling them, so they all see the same contract classes -->
+        <dependency>
+            <groupId>io.gravitee.resource</groupId>
+            <artifactId>gravitee-resource-ai-model-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.gravitee.inference.api</groupId>
+            <artifactId>gravitee-inference-api</artifactId>
+        </dependency>
+
         <dependency>
             <groupId>io.gravitee.resource</groupId>
             <artifactId>gravitee-resource-schema-registry-provider-api</artifactId>
