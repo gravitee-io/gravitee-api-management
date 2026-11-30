@@ -21,6 +21,8 @@ import io.gravitee.apim.core.api.model.crd.ApiCRDSpec;
 import io.gravitee.apim.core.api.model.crd.IDExportStrategy;
 import io.gravitee.apim.core.api.use_case.ExportApiCRDUseCase;
 import io.gravitee.apim.core.group.query_service.GroupQueryService;
+import io.gravitee.apim.core.shared_policy_group.crud_service.SharedPolicyGroupCrudService;
+import io.gravitee.apim.core.shared_policy_group.model.SharedPolicyGroup;
 import io.gravitee.apim.rest.api.automation.exception.HRIDNotFoundException;
 import io.gravitee.apim.rest.api.automation.helpers.ApiIdResolver;
 import io.gravitee.apim.rest.api.automation.helpers.HRIDHelper;
@@ -78,6 +80,9 @@ public class ApiResource extends AbstractResource {
     @Inject
     private GroupQueryService groupQueryService;
 
+    @Inject
+    private SharedPolicyGroupCrudService sharedPolicyGroupCrudService;
+
     @Path("subscriptions")
     public ApiSubscriptionsResource getSubscriptionsResource() {
         return resourceContext.getResource(ApiSubscriptionsResource.class);
@@ -123,7 +128,12 @@ public class ApiResource extends AbstractResource {
                 setPageParentAndGeneralConditionsHRIDs(apiCRDSpec);
             }
             ApiV4Spec apiV4Spec = ApiMapper.INSTANCE.apiCRDSpecToApiV4Spec(ApiCRDMapper.INSTANCE.map(apiCRDSpec));
-            SharedPolicyGroupIdHelper.removeSharedPolicyGroupId(apiV4Spec);
+            SharedPolicyGroupIdHelper.replaceSharedPolicyGroupIdWithHrid(apiV4Spec, crossId ->
+                sharedPolicyGroupCrudService
+                    .findByEnvironmentIdAndCrossId(executionContext.getEnvironmentId(), crossId)
+                    .map(SharedPolicyGroup::getHrid)
+                    .filter(hrid -> !hrid.isBlank())
+            );
             if (setHRIDFromName) {
                 SharedPolicyGroupIdHelper.addHRID(apiV4Spec);
                 // now that hrid are populated from the CRD map that uses names as keys,
