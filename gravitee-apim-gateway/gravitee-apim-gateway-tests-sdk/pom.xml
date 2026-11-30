@@ -179,6 +179,16 @@
             <artifactId>gravitee-resource-oauth2-provider-api</artifactId>
         </dependency>
 
+        <!-- As in the gateway lib: the plugins under test see the AI model contract the gateway loads -->
+        <dependency>
+            <groupId>io.gravitee.resource</groupId>
+            <artifactId>gravitee-resource-ai-model-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.gravitee.inference.api</groupId>
+            <artifactId>gravitee-inference-api</artifactId>
+        </dependency>
+
         <dependency>
             <groupId>io.gravitee.resource</groupId>
             <artifactId>gravitee-resource-auth-provider</artifactId>
