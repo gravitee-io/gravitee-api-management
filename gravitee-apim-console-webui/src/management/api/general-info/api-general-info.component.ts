@@ -452,9 +452,9 @@ export class ApiGeneralInfoComponent implements OnInit, OnDestroy {
         takeUntil(this.unsubscribe$),
       )
       .subscribe({
-        next: response => {
+        next: (response) => {
           if (response.state !== 'MIGRATED') {
-            const issues = (response.issues ?? []).map(issue => issue.message).join('\n');
+            const issues = (response.issues ?? []).map((issue) => issue.message).join('\n');
             this.snackBarService.error(issues ? `API was not migrated to v4.\n${issues}` : 'API was not migrated to v4.');
             return;
           }

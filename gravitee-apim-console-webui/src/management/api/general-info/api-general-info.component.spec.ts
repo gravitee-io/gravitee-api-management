@@ -521,12 +521,7 @@ describe('ApiGeneralInfoComponent', () => {
         // After migration success, component reloads API and categories
         expectApiGetRequest(api);
         expectCategoriesGetRequest();
-<<<<<<< HEAD
-=======
-        await waitImageCheck();
-        fixture.detectChanges();
         expect(successSpy).toHaveBeenCalledWith(expect.stringContaining('API Migrated to v4 successfully'));
->>>>>>> 293af69 (fix(console): report a refused v4 migration instead of a success)
       });
 
       it('should open migration dialog and perform forced migration on CAN_BE_FORCED', async () => {
@@ -573,12 +568,7 @@ describe('ApiGeneralInfoComponent', () => {
         // After migration success, component reloads API and categories
         expectApiGetRequest(api);
         expectCategoriesGetRequest();
-<<<<<<< HEAD
-=======
-        await waitImageCheck();
-        fixture.detectChanges();
         expect(successSpy).toHaveBeenCalledWith(expect.stringContaining('API Migrated to v4 successfully'));
->>>>>>> 293af69 (fix(console): report a refused v4 migration instead of a success)
       });
 
       it('should show IMPOSSIBLE state and not allow migration', async () => {
@@ -646,6 +636,8 @@ describe('ApiGeneralInfoComponent', () => {
         const dialog = await rootLoader.getHarness(MatDialogHarness);
         const continueBtn = await dialog.getHarness(MatButtonHarness.with({ text: 'Continue' }));
         await continueBtn.click();
+        const confirmCheckbox = await dialog.getHarness(MatCheckboxHarness);
+        await confirmCheckbox.check();
         const startBtn = await dialog.getHarness(MatButtonHarness.with({ text: 'Start Migration' }));
         await startBtn.click();
 
@@ -686,6 +678,8 @@ describe('ApiGeneralInfoComponent', () => {
         const dialog = await rootLoader.getHarness(MatDialogHarness);
         const continueBtn = await dialog.getHarness(MatButtonHarness.with({ text: 'Continue' }));
         await continueBtn.click();
+        const confirmCheckbox = await dialog.getHarness(MatCheckboxHarness);
+        await confirmCheckbox.check();
         const startBtn = await dialog.getHarness(MatButtonHarness.with({ text: 'Start Migration' }));
         await startBtn.click();
 
@@ -726,6 +720,8 @@ describe('ApiGeneralInfoComponent', () => {
         const dialog = await rootLoader.getHarness(MatDialogHarness);
         const continueBtn = await dialog.getHarness(MatButtonHarness.with({ text: 'Continue' }));
         await continueBtn.click();
+        const confirmCheckbox = await dialog.getHarness(MatCheckboxHarness);
+        await confirmCheckbox.check();
         const startBtn = await dialog.getHarness(MatButtonHarness.with({ text: 'Start Migration' }));
         await startBtn.click();
 
