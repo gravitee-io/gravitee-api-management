@@ -1,0 +1,57 @@
+suite: Test ui pod DNS settings
+templates:
+  - "ui/ui-deployment.yaml"
+  - "ui/ui-configmap.yaml"
+tests:
+  - it: Renders neither dnsPolicy nor dnsConfig by default
+    template: ui/ui-deployment.yaml
+    asserts:
+      - notExists:
+          path: spec.template.spec.dnsPolicy
+      - notExists:
+          path: spec.template.spec.dnsConfig
+
+  - it: Renders dnsPolicy and dnsConfig with ndots when set
+    template: ui/ui-deployment.yaml
+    set:
+      ui:
+        deployment:
+          dnsPolicy: ClusterFirst
+          dnsConfig:
+            options:
+              - name: ndots
+                value: "2"
+    asserts:
+      - equal:
+          path: spec.template.spec.dnsPolicy
+          value: ClusterFirst
+      - equal:
+          path: spec.template.spec.dnsConfig
+          value:
+            options:
+              - name: ndots
+                value: "2"
+
+  - it: Renders dnsConfig nameservers and searches with dnsPolicy None
+    template: ui/ui-deployment.yaml
+    set:
+      ui:
+        deployment:
+          dnsPolicy: None
+          dnsConfig:
+            nameservers:
+              - 10.0.0.10
+            searches:
+              - example.internal
+    asserts:
+      - equal:
+          path: spec.template.spec.dnsPolicy
+          value: None
+      - equal:
+          path: spec.template.spec.dnsConfig.nameservers
+          value:
+            - 10.0.0.10
+      - equal:
+          path: spec.template.spec.dnsConfig.searches
+          value:
+            - example.internal
