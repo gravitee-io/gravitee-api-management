@@ -28,6 +28,9 @@ import java.util.regex.Pattern;
  * of {@link #type()} are set.
  *
  * @param saslExtensions kept as the form sends them, which is what the native Kafka endpoint reads
+ * @param principalClaimName for {@code DELEGATE_TO_BROKER}: the token claim an OAUTHBEARER client's principal is named
+ *                           after, as the broker's {@code sasl.oauthbearer.sub.claim.name}; the gateway reads {@code sub}
+ *                           when it is not set
  */
 // The cluster form refuses a field of another mechanism, even null.
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -41,7 +44,8 @@ public record SaslMechanism(
     String scopes,
     List<SaslExtension> saslExtensions,
     String token,
-    String saslJaasConfig
+    String saslJaasConfig,
+    String principalClaimName
 ) implements Serializable {
     private static final String MASK = "******";
     private static final String EXPRESSION_MARKER = "{#";
@@ -55,7 +59,23 @@ public record SaslMechanism(
     private static final String RESERVED_SASL_EXTENSION_NAME = "auth";
 
     public SaslMechanism(String type, String username, String password) {
-        this(type, username, password, null, null, null, null, null, null, null);
+        this(type, username, password, null, null, null, null, null, null, null, null);
+    }
+
+    // Kept for callers built against the mechanisms that came before principalClaimName.
+    public SaslMechanism(
+        String type,
+        String username,
+        String password,
+        String tokenUrl,
+        String clientId,
+        String clientSecret,
+        String scopes,
+        List<SaslExtension> saslExtensions,
+        String token,
+        String saslJaasConfig
+    ) {
+        this(type, username, password, tokenUrl, clientId, clientSecret, scopes, saslExtensions, token, saslJaasConfig, null);
     }
 
     public record SaslExtension(String extensionKey, String extensionValue) implements Serializable {
@@ -183,6 +203,7 @@ public record SaslMechanism(
         add(joiner, "token", mask(token));
         // A JAAS configuration may hold a password.
         add(joiner, "saslJaasConfig", mask(saslJaasConfig));
+        add(joiner, "principalClaimName", principalClaimName);
         return joiner.toString();
     }
 

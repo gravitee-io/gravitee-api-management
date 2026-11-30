@@ -70,7 +70,8 @@ class SaslMechanismTest {
                 "saslJaasConfig",
                 "com.sun.security.auth.module.Krb5LoginModule required useKeyTab=true keyTab=\"/etc/kafka.keytab\" principal=\"gw@EXAMPLE.COM\";"
             ),
-            Map.of("type", "AWS_MSK_IAM", "saslJaasConfig", "software.amazon.msk.auth.iam.IAMLoginModule required;")
+            Map.of("type", "AWS_MSK_IAM", "saslJaasConfig", "software.amazon.msk.auth.iam.IAMLoginModule required;"),
+            Map.of("type", "DELEGATE_TO_BROKER", "principalClaimName", "azp")
         );
     }
 
@@ -80,6 +81,14 @@ class SaslMechanismTest {
         SaslMechanism read = objectMapper.convertValue(mechanism, SaslMechanism.class);
 
         assertThat(objectMapper.convertValue(read, RAW)).isEqualTo(mechanism);
+    }
+
+    @Test
+    void should_name_no_principal_claim_when_built_without_one() {
+        var mechanism = new SaslMechanism("DELEGATE_TO_BROKER", null, null, null, null, null, null, null, null, null);
+
+        assertThat(mechanism.principalClaimName()).isNull();
+        assertThat(new SaslMechanism("PLAIN", "alice", "s3cr3t").principalClaimName()).isNull();
     }
 
     @Test
