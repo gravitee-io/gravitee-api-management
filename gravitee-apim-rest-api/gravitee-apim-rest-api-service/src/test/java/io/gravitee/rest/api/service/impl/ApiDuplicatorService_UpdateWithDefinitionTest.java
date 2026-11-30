@@ -32,8 +32,10 @@ import com.google.common.base.Charsets;
 import com.google.common.io.Resources;
 import io.gravitee.definition.jackson.datatype.GraviteeMapper;
 import io.gravitee.repository.exceptions.TechnicalException;
+import io.gravitee.repository.management.api.PlanRepository;
 import io.gravitee.repository.management.model.Api;
 import io.gravitee.repository.management.model.ApiLifecycleState;
+import io.gravitee.repository.management.model.Plan;
 import io.gravitee.rest.api.idp.api.authentication.UserDetails;
 import io.gravitee.rest.api.model.*;
 import io.gravitee.rest.api.model.api.ApiEntity;
@@ -50,6 +52,7 @@ import io.gravitee.rest.api.service.exceptions.ApiImportException;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
 import io.gravitee.rest.api.service.imports.ImportApiJsonNode;
 import io.gravitee.rest.api.service.spring.ImportConfiguration;
+import io.gravitee.rest.api.service.v4.impl.PlanSearchServiceImpl;
 import java.io.IOException;
 import java.net.URL;
 import java.util.*;
@@ -69,6 +72,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.context.SecurityContextImpl;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /**
  * @author Azize Elamrani (azize.elamrani at graviteesource.com)
@@ -664,7 +668,64 @@ public class ApiDuplicatorService_UpdateWithDefinitionTest {
         apiDuplicatorService.updateWithImportedDefinition(GraviteeContext.getExecutionContext(), API_ID, toBeImport);
     }
 
+<<<<<<< HEAD
     @Test(expected = ForbiddenAccessException.class)
+=======
+    @Test
+    public void shouldNotWriteAPlanOfAnotherApi_whenDefinitionIdMatchesTargetApi() throws Exception {
+        shouldRefuseForeignPlanBeforeAnyWrite(Plan.PlanReferenceType.API, "another-api");
+    }
+
+    @Test
+    public void shouldNotWriteAPlanOfAnApiProduct_whenDefinitionIdMatchesTargetApi() throws Exception {
+        shouldRefuseForeignPlanBeforeAnyWrite(Plan.PlanReferenceType.API_PRODUCT, "api-product-id");
+    }
+
+    private void shouldRefuseForeignPlanBeforeAnyWrite(Plan.PlanReferenceType referenceType, String referenceId) throws Exception {
+        URL resource = Resources.getResource("io/gravitee/rest/api/management/service/import-api-update.definition+plans-missingData.json");
+        String toBeImport = Resources.toString(resource, Charsets.UTF_8);
+
+        // The definition id is the target API id: the real calculator keeps the plan ids of the payload as they are.
+        ReflectionTestUtils.setField(
+            apiDuplicatorService,
+            "apiIdsCalculatorService",
+            new ApiIdsCalculatorServiceImpl(apiService, pageService, planService)
+        );
+
+        // plan-id1, carried by the payload, belongs to another reference.
+        Plan foreignPlan = new Plan();
+        foreignPlan.setId("plan-id1");
+        foreignPlan.setReferenceType(referenceType);
+        foreignPlan.setReferenceId(referenceId);
+        PlanRepository planRepository = mock(PlanRepository.class);
+        when(planRepository.findByIdIn(List.of("plan-id1"))).thenReturn(Set.of(foreignPlan));
+        PlanSearchServiceImpl planSearchService = new PlanSearchServiceImpl(
+            planRepository,
+            null,
+            null,
+            null,
+            null,
+            objectMapper,
+            null,
+            null
+        );
+        when(planService.anyPlanMismatchWithApi(anyList(), anyString())).thenAnswer(invocation ->
+            planSearchService.anyPlanMismatchWithApi(invocation.getArgument(0), invocation.getArgument(1))
+        );
+
+        assertThrows(ApiImportException.class, () ->
+            apiDuplicatorService.updateWithImportedDefinition(GraviteeContext.getExecutionContext(), API_ID, toBeImport)
+        );
+
+        verify(planService).anyPlanMismatchWithApi(List.of("plan-id1"), API_ID);
+        verify(planService, never()).createOrUpdatePlan(any(), any());
+        verify(planService, never()).update(any(), any(UpdatePlanEntity.class));
+        verify(planService, never()).delete(any(), anyString());
+        verify(apiService, never()).update(any(), any(), any(UpdateApiEntity.class));
+    }
+
+    @Test
+>>>>>>> adef99c (fix(rest-api): refuse plans of other references in the v2 import ownership check)
     public void shouldRaiseAForbiddenAccessException_whenUserNotAuthenticated() throws IOException {
         // unauthenticate user
         SecurityContextHolder.setContext(new SecurityContextImpl());
