@@ -41,6 +41,10 @@
             <artifactId>gravitee-gamma-definition-model</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <dependency>
+            <groupId>io.gravitee.runtime.overlay</groupId>
+            <artifactId>gravitee-runtime-overlay-definition</artifactId>
+        </dependency>
         <!-- Gravitee.io dependencies -->
         <dependency>
             <groupId>io.gravitee.apim.gateway</groupId>
