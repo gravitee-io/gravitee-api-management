@@ -16,8 +16,8 @@
 package io.gravitee.gateway.handlers.api.manager;
 
 /**
- * This enum is used by {@link ApiManager} in the requiredActionFor method
- * and can be used for instance in APISynchronizer to determine what to do with API being synchronized
+ * This enum is used by {@link ApiManager} and {@link ApiProductManager} in the requiredActionFor method
+ * and can be used for instance in a synchronizer to determine what to do with an API or API Product being synchronized
  *
  * @author Florent CHAMFROY (florent.chamfroy at graviteesource.com)
  * @author GraviteeSource Team
