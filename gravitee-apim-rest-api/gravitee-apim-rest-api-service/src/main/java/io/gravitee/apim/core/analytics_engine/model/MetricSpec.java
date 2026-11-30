@@ -17,6 +17,7 @@ package io.gravitee.apim.core.analytics_engine.model;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.stream.Stream;
 
 public record MetricSpec(
     Name name,
@@ -27,6 +28,24 @@ public record MetricSpec(
     List<FilterSpec.Name> filters,
     List<FacetSpec.Name> facets
 ) {
+    public MetricSpec withoutEndUser() {
+        return new MetricSpec(
+            name,
+            label,
+            apis,
+            unit,
+            measures,
+            Stream.ofNullable(filters)
+                .flatMap(List::stream)
+                .filter(filter -> filter != FilterSpec.Name.USER)
+                .toList(),
+            Stream.ofNullable(facets)
+                .flatMap(List::stream)
+                .filter(facet -> facet != FacetSpec.Name.USER)
+                .toList()
+        );
+    }
+
     public enum Name implements MetricName {
         HTTP_REQUESTS,
         HTTP_ERRORS,

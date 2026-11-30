@@ -17,9 +17,13 @@ package io.gravitee.apim.core.analytics.use_case;
 
 import static fixtures.core.model.ApiFixtures.MY_API;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import fakes.FakeAnalyticsQueryService;
 import fixtures.core.model.ApiFixtures;
@@ -29,12 +33,20 @@ import io.gravitee.apim.core.analytics.exception.IllegalTimeRangeException;
 import io.gravitee.apim.core.analytics.model.Aggregation;
 import io.gravitee.apim.core.analytics.model.EventAnalytics;
 import io.gravitee.apim.core.analytics.model.HistogramAnalytics;
+import io.gravitee.apim.core.analytics.model.Term;
 import io.gravitee.apim.core.analytics.model.Timestamp;
 import io.gravitee.apim.core.analytics.use_case.SearchHistogramAnalyticsUseCase.Input;
+import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
+import io.gravitee.apim.core.analytics_engine.exception.InvalidQueryException;
 import io.gravitee.apim.core.api.exception.ApiInvalidDefinitionVersionException;
 import io.gravitee.apim.core.api.exception.ApiNotFoundException;
 import io.gravitee.apim.core.api.exception.TcpProxyNotSupportedException;
+import io.gravitee.apim.core.parameters.model.ParameterContext;
+import io.gravitee.apim.core.parameters.query_service.ParametersQueryService;
 import io.gravitee.common.utils.TimeProvider;
+import io.gravitee.rest.api.model.parameters.Key;
+import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
+import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import java.time.Clock;
 import java.time.Duration;
@@ -47,7 +59,11 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class SearchHistogramAnalyticsUseCaseTest {
 
@@ -56,6 +72,7 @@ class SearchHistogramAnalyticsUseCaseTest {
 
     private final FakeAnalyticsQueryService analyticsQueryService = new FakeAnalyticsQueryService();
     private final ApiCrudServiceInMemory apiCrudService = new ApiCrudServiceInMemory();
+    private final ParametersQueryService parametersQueryService = mock(ParametersQueryService.class);
     private SearchHistogramAnalyticsUseCase useCase;
 
     private final AnalyticsMetadataProvider provider = new AnalyticsMetadataProvider() {
@@ -83,7 +100,12 @@ class SearchHistogramAnalyticsUseCaseTest {
 
     @BeforeEach
     void setUp() {
-        useCase = new SearchHistogramAnalyticsUseCase(apiCrudService, analyticsQueryService, List.of(provider));
+        useCase = new SearchHistogramAnalyticsUseCase(
+            apiCrudService,
+            analyticsQueryService,
+            List.of(provider),
+            new EndUserDisplaySettingDomainService(parametersQueryService)
+        );
     }
 
     @AfterEach
@@ -351,5 +373,92 @@ class SearchHistogramAnalyticsUseCaseTest {
         assertThat(result.metadata().get("name")).containsKeys("aid1", "aid2");
         assertThat(result.metadata().get("name").get("aid1")).containsKey("name");
         assertThat(result.metadata().get("name").get("aid1").get("name")).isEqualTo("api-aid1");
+    }
+
+    @Nested
+    class EndUser {
+
+        private static final String ORGANIZATION_ID = "organization-id";
+
+        private static final String END_USER_NOT_DISPLAYED = "observability.filter.end_user_not_displayed";
+
+        @ParameterizedTest
+        @EnumSource(Aggregation.AggregationType.class)
+        void should_refuse_an_aggregation_on_the_end_user_before_reading_the_api_while_the_organization_does_not_display_it(
+            Aggregation.AggregationType type
+        ) {
+            var input = histogram(List.of(new Aggregation("user", type)), null);
+
+            assertThatThrownBy(() -> useCase.execute(GraviteeContext.getExecutionContext(), input)).isInstanceOfSatisfying(
+                InvalidQueryException.class,
+                refusal -> assertThat(refusal.getTechnicalCode()).isEqualTo(END_USER_NOT_DISPLAYED)
+            );
+        }
+
+        @Test
+        void should_refuse_an_aggregation_on_an_end_user_sub_field_while_the_organization_does_not_display_it() {
+            var input = histogram(List.of(new Aggregation("user.keyword", Aggregation.AggregationType.FIELD)), null);
+
+            assertThatThrownBy(() -> useCase.execute(GraviteeContext.getExecutionContext(), input)).isInstanceOfSatisfying(
+                InvalidQueryException.class,
+                refusal -> assertThat(refusal.getTechnicalCode()).isEqualTo(END_USER_NOT_DISPLAYED)
+            );
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = { "user", "user.keyword" })
+        void should_refuse_a_term_on_the_end_user_before_reading_the_api_while_the_organization_does_not_display_it(String field) {
+            var input = histogram(List.of(), Optional.of(List.of(new Term(field, "alice"))));
+
+            assertThatThrownBy(() -> useCase.execute(GraviteeContext.getExecutionContext(), input)).isInstanceOfSatisfying(
+                InvalidQueryException.class,
+                refusal -> assertThat(refusal.getTechnicalCode()).isEqualTo(END_USER_NOT_DISPLAYED)
+            );
+        }
+
+        @Test
+        void should_aggregate_on_the_end_user_while_the_organization_displays_it() {
+            apiCrudService.initWith(List.of(ApiFixtures.aProxyApiV4()));
+            when(
+                parametersQueryService.findAsBoolean(
+                    Key.LOGGING_USER_DISPLAYED,
+                    new ParameterContext(null, ORGANIZATION_ID, ParameterReferenceType.ORGANIZATION)
+                )
+            ).thenReturn(true);
+
+            var output = useCase.execute(
+                new ExecutionContext(ORGANIZATION_ID, ENV_ID),
+                histogram(List.of(new Aggregation("user", Aggregation.AggregationType.FIELD)), null)
+            );
+
+            assertThat(output).isNotNull();
+        }
+
+        @Test
+        void should_not_read_the_setting_when_aggregating_another_field() {
+            apiCrudService.initWith(List.of(ApiFixtures.aProxyApiV4()));
+
+            useCase.execute(
+                GraviteeContext.getExecutionContext(),
+                histogram(
+                    List.of(new Aggregation("status", Aggregation.AggregationType.FIELD)),
+                    Optional.of(List.of(new Term("status", "200")))
+                )
+            );
+
+            verifyNoInteractions(parametersQueryService);
+        }
+
+        private static Input histogram(List<Aggregation> aggregations, Optional<List<Term>> terms) {
+            return new Input(
+                ApiFixtures.MY_API,
+                INSTANT_NOW.minus(Duration.ofHours(1)).toEpochMilli(),
+                INSTANT_NOW.toEpochMilli(),
+                60000L,
+                aggregations,
+                Optional.empty(),
+                terms
+            );
+        }
     }
 }

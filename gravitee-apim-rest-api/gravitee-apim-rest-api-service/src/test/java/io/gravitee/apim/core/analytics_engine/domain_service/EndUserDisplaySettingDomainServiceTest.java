@@ -16,15 +16,25 @@
 package io.gravitee.apim.core.analytics_engine.domain_service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import fixtures.core.model.FilterSpecFixtures;
+import io.gravitee.apim.core.analytics_engine.exception.InvalidQueryException;
+import io.gravitee.apim.core.analytics_engine.model.ApiSpec;
+import io.gravitee.apim.core.analytics_engine.model.FacetSpec;
+import io.gravitee.apim.core.analytics_engine.model.FilterSpec;
+import io.gravitee.apim.core.analytics_engine.model.MetricSpec;
 import io.gravitee.apim.core.parameters.model.ParameterContext;
 import io.gravitee.apim.core.parameters.query_service.ParametersQueryService;
 import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
+import java.util.List;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -44,5 +54,83 @@ class EndUserDisplaySettingDomainServiceTest {
 
         assertThat(service.isDisplayed("org-displaying")).isTrue();
         assertThat(service.isDisplayed("org-hiding")).isFalse();
+    }
+
+    @Nested
+    class Refusal {
+
+        @Test
+        void should_refuse_with_end_user_not_displayed_while_the_organization_does_not_display_it() {
+            assertThatThrownBy(() -> service.requireDisplayed("org-hiding"))
+                .isInstanceOfSatisfying(InvalidQueryException.class, refusal ->
+                    assertThat(refusal.getTechnicalCode()).isEqualTo("observability.filter.end_user_not_displayed")
+                )
+                .hasMessage("Filter 'USER' needs the organization setting 'logging.user.displayed'");
+        }
+
+        @Test
+        void should_accept_while_the_organization_displays_it() {
+            givenDisplayedBy("org-displaying");
+
+            assertThatCode(() -> service.requireDisplayed("org-displaying")).doesNotThrowAnyException();
+        }
+    }
+
+    @Nested
+    class Catalogs {
+
+        private final List<FilterSpec> filters = List.of(
+            FilterSpecFixtures.keyword(FilterSpec.Name.GATEWAY, "Gateway"),
+            FilterSpecFixtures.keyword(FilterSpec.Name.USER, "End user")
+        );
+
+        private final List<FacetSpec> facets = List.of(
+            new FacetSpec(FacetSpec.Name.API, "API", "KEYWORD", null, null),
+            new FacetSpec(FacetSpec.Name.USER, "End user", "KEYWORD", null, null)
+        );
+
+        private final List<MetricSpec> metrics = List.of(
+            new MetricSpec(
+                MetricSpec.Name.HTTP_REQUESTS,
+                "Requests",
+                List.of(ApiSpec.Name.HTTP_PROXY),
+                MetricSpec.Unit.NUMBER,
+                List.of(MetricSpec.Measure.COUNT),
+                List.of(FilterSpec.Name.GATEWAY, FilterSpec.Name.USER),
+                List.of(FacetSpec.Name.API, FacetSpec.Name.USER)
+            )
+        );
+
+        @Test
+        void should_leave_the_end_user_out_of_filters_facets_and_metrics_while_the_organization_does_not_display_it() {
+            assertThat(service.shownFilters("org-hiding", filters)).extracting(FilterSpec::name).containsExactly(FilterSpec.Name.GATEWAY);
+            assertThat(service.shownFacets("org-hiding", facets)).extracting(FacetSpec::name).containsExactly(FacetSpec.Name.API);
+            assertThat(service.shownMetrics("org-hiding", metrics))
+                .singleElement()
+                .satisfies(metric -> {
+                    assertThat(metric.filters()).containsExactly(FilterSpec.Name.GATEWAY);
+                    assertThat(metric.facets()).containsExactly(FacetSpec.Name.API);
+                    assertThat(metric.name()).isEqualTo(MetricSpec.Name.HTTP_REQUESTS);
+                    assertThat(metric.measures()).containsExactly(MetricSpec.Measure.COUNT);
+                });
+        }
+
+        @Test
+        void should_keep_the_end_user_while_the_organization_displays_it() {
+            givenDisplayedBy("org-displaying");
+
+            assertThat(service.shownFilters("org-displaying", filters)).isEqualTo(filters);
+            assertThat(service.shownFacets("org-displaying", facets)).isEqualTo(facets);
+            assertThat(service.shownMetrics("org-displaying", metrics)).isEqualTo(metrics);
+        }
+    }
+
+    private void givenDisplayedBy(String organizationId) {
+        when(
+            parametersQueryService.findAsBoolean(
+                Key.LOGGING_USER_DISPLAYED,
+                new ParameterContext(null, organizationId, ParameterReferenceType.ORGANIZATION)
+            )
+        ).thenReturn(true);
     }
 }

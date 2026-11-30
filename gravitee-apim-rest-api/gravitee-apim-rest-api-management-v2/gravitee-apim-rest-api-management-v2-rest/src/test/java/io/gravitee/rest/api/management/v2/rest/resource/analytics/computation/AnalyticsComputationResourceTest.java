@@ -41,6 +41,8 @@ import io.gravitee.repository.analytics.engine.api.result.TimeSeriesBucketResult
 import io.gravitee.repository.analytics.engine.api.result.TimeSeriesResult;
 import io.gravitee.repository.common.query.QueryContext;
 import io.gravitee.repository.log.v4.api.AnalyticsRepository;
+import io.gravitee.repository.management.model.Parameter;
+import io.gravitee.repository.management.model.ParameterReferenceType;
 import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.Bucket;
 import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.BucketLeaf;
 import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.CustomInterval;
@@ -58,8 +60,10 @@ import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.TimeSeries
 import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.TimeSeriesResponseMetricsInner;
 import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.UnitName;
 import io.gravitee.rest.api.management.v2.rest.resource.api.ApiResourceTest;
+import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import jakarta.ws.rs.client.Entity;
+import jakarta.ws.rs.core.Response;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.Collection;
@@ -622,6 +626,164 @@ class AnalyticsComputationResourceTest extends ApiResourceTest {
                 .orElseThrow();
 
             Assertions.assertThat((Collection<String>) apiFilterInQuery.value()).containsExactlyInAnyOrderElementsOf(authorizedIds);
+        }
+    }
+
+    @Nested
+    class EndUser {
+
+        private static final String END_USER_NOT_DISPLAYED = "observability.filter.end_user_not_displayed";
+
+        private static final String USER_CONDITION = """
+            "filters": [{ "name": "USER", "operator": "EQ", "value": "alice" }],
+            """;
+
+        private static final String TIME_RANGE = """
+            "timeRange": { "from": "2025-01-01T00:00:00Z", "to": "2025-01-02T00:00:00Z" },
+            """;
+
+        @BeforeEach
+        void setUp() {
+            when(analyticsQueryContextLoader.load(any(), any(), any())).thenReturn(
+                new AnalyticsQueryContext(
+                    null,
+                    new ExecutionContext(ORGANIZATION, ENVIRONMENT),
+                    Set.of(),
+                    Map.of(),
+                    Map.of(),
+                    Map.of(),
+                    Optional.empty()
+                )
+            );
+            when(queryFilterTransformer.transform(any(AnalyticsQueryContext.class), any())).thenAnswer(inv -> inv.getArgument(1));
+        }
+
+        @Test
+        void should_refuse_measures_with_a_user_condition_while_the_organization_does_not_display_the_end_user() {
+            var json =
+                "{" +
+                TIME_RANGE +
+                USER_CONDITION +
+                """
+                    "metrics": [{ "name": "HTTP_REQUESTS", "measures": ["COUNT"] }]
+                    }
+                    """;
+
+            assertRefused(rootTarget().path("measures").request().post(Entity.json(json)));
+        }
+
+        @Test
+        void should_refuse_measures_with_a_user_per_metric_condition_while_the_organization_does_not_display_the_end_user() {
+            var json =
+                "{" +
+                TIME_RANGE +
+                """
+                    "metrics": [{
+                        "name": "HTTP_REQUESTS",
+                        "measures": ["COUNT"],
+                        "filters": [{ "name": "USER", "operator": "EQ", "value": "alice" }]
+                    }]
+                    }
+                    """;
+
+            assertRefused(rootTarget().path("measures").request().post(Entity.json(json)));
+        }
+
+        @Test
+        void should_refuse_facets_with_a_user_condition_while_the_organization_does_not_display_the_end_user() {
+            var json =
+                "{" +
+                TIME_RANGE +
+                USER_CONDITION +
+                """
+                    "by": ["API"],
+                    "metrics": [{ "name": "HTTP_REQUESTS", "measures": ["COUNT"] }]
+                    }
+                    """;
+
+            assertRefused(rootTarget().path("facets").request().post(Entity.json(json)));
+        }
+
+        @Test
+        void should_refuse_facets_by_user_while_the_organization_does_not_display_the_end_user() {
+            var json =
+                "{" +
+                TIME_RANGE +
+                """
+                    "by": ["USER"],
+                    "metrics": [{ "name": "HTTP_REQUESTS", "measures": ["COUNT"] }]
+                    }
+                    """;
+
+            assertRefused(rootTarget().path("facets").request().post(Entity.json(json)));
+        }
+
+        @Test
+        void should_refuse_time_series_with_a_user_condition_while_the_organization_does_not_display_the_end_user() {
+            var json =
+                "{" +
+                TIME_RANGE +
+                USER_CONDITION +
+                """
+                    "interval": 3600000,
+                    "metrics": [{ "name": "HTTP_REQUESTS", "measures": ["COUNT"] }]
+                    }
+                    """;
+
+            assertRefused(rootTarget().path("time-series").request().post(Entity.json(json)));
+        }
+
+        @Test
+        void should_refuse_time_series_by_user_while_the_organization_does_not_display_the_end_user() {
+            var json =
+                "{" +
+                TIME_RANGE +
+                """
+                    "interval": 3600000,
+                    "by": ["USER"],
+                    "metrics": [{ "name": "HTTP_REQUESTS", "measures": ["COUNT"] }]
+                    }
+                    """;
+
+            assertRefused(rootTarget().path("time-series").request().post(Entity.json(json)));
+        }
+
+        @Test
+        void should_compute_measures_with_a_user_condition_while_the_organization_displays_the_end_user() {
+            parametersQueryService.initWith(
+                List.of(new Parameter(Key.LOGGING_USER_DISPLAYED.key(), ORGANIZATION, ParameterReferenceType.ORGANIZATION, "true"))
+            );
+            when(analyticsRepository.searchHTTPMeasures(any(), any())).thenReturn(
+                new MeasuresResult(
+                    List.of(
+                        new MetricMeasuresResult(
+                            Metric.HTTP_REQUESTS,
+                            Map.of(io.gravitee.repository.analytics.engine.api.metric.Measure.COUNT, 42)
+                        )
+                    )
+                )
+            );
+            var json =
+                "{" +
+                TIME_RANGE +
+                USER_CONDITION +
+                """
+                    "metrics": [{ "name": "HTTP_REQUESTS", "measures": ["COUNT"] }]
+                    }
+                    """;
+
+            var response = rootTarget().path("measures").request().post(Entity.json(json));
+
+            assertThat(response).hasStatus(200);
+        }
+
+        private void assertRefused(Response response) {
+            assertThat(response)
+                .hasStatus(400)
+                .asError()
+                .hasMessage("Filter 'USER' needs the organization setting 'logging.user.displayed'")
+                .extracting(error -> error.getTechnicalCode())
+                .isEqualTo(END_USER_NOT_DISPLAYED);
         }
     }
 }

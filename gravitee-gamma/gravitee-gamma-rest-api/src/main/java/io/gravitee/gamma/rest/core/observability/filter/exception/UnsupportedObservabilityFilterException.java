@@ -15,6 +15,7 @@
  */
 package io.gravitee.gamma.rest.core.observability.filter.exception;
 
+import io.gravitee.apim.core.analytics_engine.exception.InvalidQueryException;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.gamma.rest.core.observability.filter.model.Signal;
 import java.util.List;
@@ -41,11 +42,10 @@ public class UnsupportedObservabilityFilterException extends ValidationDomainExc
         );
     }
 
-    public static UnsupportedObservabilityFilterException endUserNotDisplayed(String name) {
-        return new UnsupportedObservabilityFilterException(
-            "Filter '" + name + "' needs the organization setting 'logging.user.displayed'",
-            "observability.filter.end_user_not_displayed"
-        );
+    /** The apim core's refusal, so the Management API v2 and Gamma answer with one message and technical code. */
+    public static UnsupportedObservabilityFilterException endUserNotDisplayed() {
+        var refusal = InvalidQueryException.forEndUserNotDisplayed();
+        return new UnsupportedObservabilityFilterException(refusal.getMessage(), refusal.getTechnicalCode());
     }
 
     public static UnsupportedObservabilityFilterException unknownName(String name) {

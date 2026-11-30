@@ -40,7 +40,7 @@ public class EndUserDisplayDomainService {
 
     public void requireDisplayedIfNamed(String organizationId, Stream<String> fieldNames) {
         if (fieldNames.anyMatch(StaticFilters::isEndUser) && !displaysEndUser(organizationId)) {
-            throw UnsupportedObservabilityFilterException.endUserNotDisplayed(StaticFilters.USER.name());
+            throw UnsupportedObservabilityFilterException.endUserNotDisplayed();
         }
     }
 }
