@@ -392,6 +392,8 @@ databaseChangeLog:
     - include:
         - file: liquibase/changelogs/v4_12_27/00_add_subscriptions_active_key_hash.yml
     - include:
+        - file: liquibase/changelogs/v4_12_34/00_increase_flow_steps_description_length.yml
+    - include:
         - file: liquibase/changelogs/v4_13_0/01_add_persisted_claims_whitelist_to_identity_providers.yml
     - include:
         - file: liquibase/changelogs/v4_13_0/02_add_claim_mappings_to_client_registration_providers.yml
