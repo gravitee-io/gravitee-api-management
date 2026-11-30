@@ -55,6 +55,15 @@ public final class DashboardWidgetRequestMapper {
         };
     }
 
+    public static boolean namesEndUser(DashboardWidget.Request request) {
+        return switch (toAnalyticsRequest(request)) {
+            case MeasuresRequest r -> r.namesEndUser();
+            case FacetsRequest r -> r.namesEndUser();
+            case TimeSeriesRequest r -> r.namesEndUser();
+            default -> false;
+        };
+    }
+
     public static MeasuresRequest toMeasuresRequest(DashboardWidget.Request request) {
         var timeRange = toTimeRange(request.getTimeRange());
         var metrics = toMetricMeasuresRequests(request.getMetrics());

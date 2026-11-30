@@ -16,6 +16,8 @@
 package io.gravitee.apim.core.dashboard.use_case;
 
 import io.gravitee.apim.core.UseCase;
+import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
+import io.gravitee.apim.core.analytics_engine.exception.InvalidQueryException;
 import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.audit.model.AuditProperties;
@@ -41,11 +43,17 @@ public class CreateDashboardUseCase {
 
     private final AuditDomainService auditService;
 
+    private final EndUserDisplaySettingDomainService endUserDisplaySetting;
+
     public record Input(Dashboard dashboard, AuditInfo auditInfo) {}
 
     public record Output(Dashboard dashboard) {}
 
     public Output execute(Input input) {
+        if (input.dashboard().namesEndUser() && !endUserDisplaySetting.isDisplayed(input.auditInfo().organizationId())) {
+            throw InvalidQueryException.forDashboardNamingHiddenEndUser();
+        }
+
         var now = ZonedDateTime.now(TimeProvider.clock());
 
         var dashboard = input

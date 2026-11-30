@@ -15,9 +15,12 @@
  */
 package io.gravitee.apim.core.dashboard.model;
 
+import io.gravitee.apim.core.analytics_engine.model.FilterSpec;
 import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Stream;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -33,6 +36,8 @@ import lombok.NoArgsConstructor;
 @Builder(toBuilder = true)
 public class Dashboard {
 
+    private static final String END_USER = FilterSpec.Name.USER.name();
+
     private String id;
     private String environmentId;
     private String name;
@@ -41,4 +46,66 @@ public class Dashboard {
     private ZonedDateTime lastModified;
     private Map<String, String> labels;
     private List<DashboardWidget> widgets;
+
+    /** Whether a widget's condition or per-metric condition holds an end-user value: the identity itself. */
+    public boolean holdsEndUserValues() {
+        return widgetFilters().anyMatch(filter -> END_USER.equals(filter.getName()) && filter.getValue() != null);
+    }
+
+    /** A copy whose end-user conditions keep their name and operator but lose their value. */
+    public Dashboard withoutEndUserValues() {
+        if (widgets == null) {
+            return this;
+        }
+        return toBuilder().widgets(widgets.stream().map(Dashboard::withoutEndUserValues).toList()).build();
+    }
+
+    /** Whether a widget's request names the end user ({@code USER}) as a condition, a per-metric condition or a facet. */
+    public boolean namesEndUser() {
+        return Stream.ofNullable(widgets)
+            .flatMap(List::stream)
+            .map(DashboardWidget::getRequest)
+            .filter(Objects::nonNull)
+            .anyMatch(DashboardWidgetRequestMapper::namesEndUser);
+    }
+
+    private Stream<DashboardWidget.Filter> widgetFilters() {
+        var requests = Stream.ofNullable(widgets).flatMap(List::stream).map(DashboardWidget::getRequest).filter(Objects::nonNull).toList();
+        var requestFilters = requests.stream().flatMap(request -> Stream.ofNullable(request.getFilters()).flatMap(List::stream));
+        var metricFilters = requests
+            .stream()
+            .flatMap(request -> Stream.ofNullable(request.getMetrics()).flatMap(List::stream))
+            .flatMap(metric -> Stream.ofNullable(metric.getFilters()).flatMap(List::stream));
+        return Stream.concat(requestFilters, metricFilters);
+    }
+
+    private static DashboardWidget withoutEndUserValues(DashboardWidget widget) {
+        var request = widget.getRequest();
+        if (request == null) {
+            return widget;
+        }
+        var metrics = request.getMetrics() == null
+            ? null
+            : request
+                .getMetrics()
+                .stream()
+                .map(metric -> metric.toBuilder().filters(withoutEndUserValues(metric.getFilters())).build())
+                .toList();
+        return widget
+            .toBuilder()
+            .request(request.toBuilder().filters(withoutEndUserValues(request.getFilters())).metrics(metrics).build())
+            .build();
+    }
+
+    private static List<DashboardWidget.Filter> withoutEndUserValues(List<DashboardWidget.Filter> filters) {
+        if (filters == null) {
+            return null;
+        }
+        return filters
+            .stream()
+            .map(filter ->
+                END_USER.equals(filter.getName()) ? new DashboardWidget.Filter(filter.getName(), filter.getOperator(), null) : filter
+            )
+            .toList();
+    }
 }
