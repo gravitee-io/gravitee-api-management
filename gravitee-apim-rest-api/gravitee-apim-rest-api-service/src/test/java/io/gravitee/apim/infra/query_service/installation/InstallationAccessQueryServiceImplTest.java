@@ -20,6 +20,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.gravitee.apim.core.access_point.query_service.AccessPointQueryService;
@@ -33,6 +35,7 @@ import io.gravitee.rest.api.service.EnvironmentService;
 import io.gravitee.rest.api.service.OrganizationService;
 import io.gravitee.rest.api.service.ParameterService;
 import java.lang.reflect.Field;
+import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -85,6 +88,22 @@ class InstallationAccessQueryServiceImplTest {
         setValue("portalApiUrl", null);
         setValue("managementProxyPath", "/management");
         setValue("portalProxyPath", "/portal");
+    }
+
+    @Test
+    void should_read_the_portal_url_of_each_environment_without_the_request_memo() {
+        when(installationTypeDomainService.isMultiTenant()).thenReturn(false);
+        when(parameterService.findAll(eq(Key.PORTAL_URL), eq("env-1"), eq(ParameterReferenceType.ENVIRONMENT), any())).thenReturn(
+            List.of("https://one.acme.io")
+        );
+        when(parameterService.findAll(eq(Key.PORTAL_URL), eq("env-2"), eq(ParameterReferenceType.ENVIRONMENT), any())).thenReturn(
+            List.of("https://two.acme.io")
+        );
+        cut.afterPropertiesSet();
+
+        assertThat(cut.getPortalUrlOfAnyEnvironment("env-1")).isEqualTo("https://one.acme.io");
+        assertThat(cut.getPortalUrlOfAnyEnvironment("env-2")).isEqualTo("https://two.acme.io");
+        verify(parameterService, never()).find(any(), eq(Key.PORTAL_URL), any(), any());
     }
 
     @Test

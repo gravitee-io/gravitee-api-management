@@ -362,6 +362,24 @@ public class InstallationAccessQueryServiceImpl implements InstallationAccessQue
         }
     }
 
+    @Override
+    public String getPortalUrlOfAnyEnvironment(final String environmentId) {
+        if (installationTypeDomainService.isMultiTenant()) {
+            return getPortalUrl(environmentId);
+        }
+        var configuredUrl = portalUrls.get(environmentId);
+        if (configuredUrl != null && !configuredUrl.equals(DEFAULT_PORTAL_URL)) {
+            return configuredUrl;
+        }
+        var storedUrl = parameterService.findAll(
+            Key.PORTAL_URL,
+            environmentId,
+            ParameterReferenceType.ENVIRONMENT,
+            GraviteeContext.getExecutionContext()
+        );
+        return storedUrl == null || storedUrl.isEmpty() ? Key.PORTAL_URL.defaultValue() : storedUrl.getFirst();
+    }
+
     @NonNull
     private String getPortalUrlFromEnv(final String environmentId) {
         String portalUrl = portalUrls.get(environmentId);

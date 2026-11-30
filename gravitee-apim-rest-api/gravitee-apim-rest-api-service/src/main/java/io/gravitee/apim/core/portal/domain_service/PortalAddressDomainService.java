@@ -181,6 +181,37 @@ public class PortalAddressDomainService {
         return url;
     }
 
+    /**
+     * Checks an environment's portal URL before it is saved: a portal's own host, in any environment, would be taken for
+     * the environment's shared access point, and that portal moved along with the shared ones on the next change. The
+     * host other environments share stays accepted, since one installation portal URL gives it to all of them.
+     *
+     * @throws ValidationDomainException when a portal is served at that host at an address of its own
+     */
+    public void validatePortalUrl(String environmentId, @Nullable String rawUrl) {
+        if (!assignsAccessPoints() || rawUrl == null || rawUrl.isBlank()) {
+            return;
+        }
+        // A URL that cannot serve a portal links no portal to it, so it cannot take one over.
+        var url = PortalUrlDomainService.toHttpUrl(rawUrl.strip());
+        if (url.isEmpty()) {
+            return;
+        }
+        var host = PortalHost.of(url.get());
+        // Every settings save sends the URL back: an unchanged host must not block the other settings.
+        var currentHost = portalUrlDomainService.resolveDefaultPortalUrlOfAnyEnvironment(environmentId).map(PortalHost::of);
+        if (currentHost.filter(host::equals).isPresent()) {
+            return;
+        }
+        var taken = accessPointQueryService
+            .findPortalInstancesByHost(host.value())
+            .stream()
+            .anyMatch(accessPoint -> !portalCrudService.findByAccessPointId(accessPoint.getId()).isEmpty() && !isShared(accessPoint));
+        if (taken) {
+            throw new ValidationDomainException("Host [%s] is already used by a portal".formatted(host.value()), URL_EXISTS_TECHNICAL_CODE);
+        }
+    }
+
     /** @return the access point of a portal served at a custom URL, {@linkplain #validateCustomUrl validated} first */
     public String newCustomAccessPoint(String environmentId, URL customUrl) {
         return createAccessPoint(environmentId, customUrl.getProtocol(), PortalHost.of(customUrl).value()).getId();
@@ -225,6 +256,13 @@ public class PortalAddressDomainService {
         if (accessPointId != null && portalCrudService.findByAccessPointId(accessPointId).isEmpty()) {
             accessPointCrudService.delete(accessPointId);
         }
+    }
+
+    private boolean isShared(AccessPoint accessPoint) {
+        return portalUrlDomainService
+            .resolveDefaultPortalUrlOfAnyEnvironment(accessPoint.getReferenceId())
+            .map(url -> isAt(accessPoint, url))
+            .orElse(false);
     }
 
     private boolean servesOnly(AccessPoint accessPoint, @Nullable PortalId portalId) {

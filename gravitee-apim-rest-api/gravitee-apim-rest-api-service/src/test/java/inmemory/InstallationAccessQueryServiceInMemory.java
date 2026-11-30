@@ -108,6 +108,11 @@ public class InstallationAccessQueryServiceInMemory implements InstallationAcces
     }
 
     @Override
+    public String getPortalUrlOfAnyEnvironment(final String environmentId) {
+        return portalUrls.get(environmentId);
+    }
+
+    @Override
     public String getPortalAPIUrl(final String environmentId) {
         return null;
     }

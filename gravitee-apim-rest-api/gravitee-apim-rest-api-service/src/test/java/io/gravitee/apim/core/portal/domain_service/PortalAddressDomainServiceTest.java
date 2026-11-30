@@ -16,6 +16,7 @@
 package io.gravitee.apim.core.portal.domain_service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import inmemory.InstallationAccessQueryServiceInMemory;
@@ -40,6 +41,7 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -478,6 +480,94 @@ class PortalAddressDomainServiceTest {
             cut.accessPoints().initWith(List.of(aPortalAccessPoint("partners", OTHER_ENV_ID, "partners.localhost:4100", false)));
 
             assertThat(cut.ownOrigin(aPortal(PORTAL_ID, OTHER_ENV_ID, "partners"))).isEmpty();
+        }
+    }
+
+    @Nested
+    class ValidatePortalUrl {
+
+        @Test
+        void should_refuse_the_host_of_a_portal_at_its_own_address_in_the_environment() {
+            cut.accessPoints().initWith(List.of(aPortalAccessPoint("partners", ENV_ID, "partners.localhost:4100", false)));
+            portals.initWith(List.of(aPortal(PORTAL_ID, ENV_ID, "partners")));
+
+            assertThatThrownBy(() -> cut.validatePortalUrl(ENV_ID, "http://partners.localhost:4100"))
+                .isInstanceOf(ValidationDomainException.class)
+                .hasMessageContaining("partners.localhost:4100")
+                .extracting("technicalCode")
+                .isEqualTo("portal.url.exists");
+        }
+
+        @Test
+        void should_refuse_the_host_of_a_portal_at_its_own_address_in_another_environment() {
+            installation.withPortalUrl(OTHER_ENV_ID, "https://other.acme.io");
+            cut.accessPoints().initWith(List.of(aPortalAccessPoint("docs", OTHER_ENV_ID, "docs.acme.io", true)));
+            portals.initWith(List.of(aPortal(OTHER_PORTAL_ID, OTHER_ENV_ID, "docs")));
+
+            assertThatThrownBy(() -> cut.validatePortalUrl(ENV_ID, "https://Docs.acme.io/"))
+                .isInstanceOf(ValidationDomainException.class)
+                .extracting("technicalCode")
+                .isEqualTo("portal.url.exists");
+        }
+
+        @Test
+        void should_accept_the_current_portal_url() {
+            cut.accessPoints().initWith(List.of(aPortalAccessPoint("shared", ENV_ID, "localhost:4100", false)));
+            portals.initWith(List.of(aPortal(PORTAL_ID, ENV_ID, "shared")));
+
+            assertThatCode(() -> cut.validatePortalUrl(ENV_ID, "http://localhost:4100/")).doesNotThrowAnyException();
+        }
+
+        @Test
+        void should_accept_an_unchanged_host_already_shared_with_a_portal_of_another_environment() {
+            installation.withPortalUrl(OTHER_ENV_ID, "https://other.acme.io");
+            cut.accessPoints().initWith(List.of(aPortalAccessPoint("docs", OTHER_ENV_ID, "localhost:4100", false)));
+            portals.initWith(List.of(aPortal(OTHER_PORTAL_ID, OTHER_ENV_ID, "docs")));
+
+            assertThatCode(() -> cut.validatePortalUrl(ENV_ID, "http://localhost:4100")).doesNotThrowAnyException();
+        }
+
+        @Test
+        void should_accept_the_host_of_an_access_point_no_portal_is_served_at() {
+            cut.accessPoints().initWith(List.of(aPortalAccessPoint("orphan", ENV_ID, "partners.localhost:4100", false)));
+
+            assertThatCode(() -> cut.validatePortalUrl(ENV_ID, "http://partners.localhost:4100")).doesNotThrowAnyException();
+        }
+
+        // A single installation portal URL gives every environment the same host.
+        @Test
+        void should_accept_the_portal_url_another_environment_shares() {
+            installation.withPortalUrl(OTHER_ENV_ID, "https://portal.acme.io");
+            cut.accessPoints().initWith(List.of(aPortalAccessPoint("other-shared", OTHER_ENV_ID, "portal.acme.io", true)));
+            portals.initWith(List.of(aPortal(OTHER_PORTAL_ID, OTHER_ENV_ID, "other-shared")));
+
+            assertThatCode(() -> cut.validatePortalUrl(ENV_ID, "https://portal.acme.io")).doesNotThrowAnyException();
+        }
+
+        @Test
+        void should_accept_a_host_only_other_kinds_of_access_point_use() {
+            cut.accessPoints().initWith(List.of(anAccessPoint("console", ENV_ID, AccessPoint.Target.CONSOLE, "apim.acme.io")));
+
+            assertThatCode(() -> cut.validatePortalUrl(ENV_ID, "https://apim.acme.io/portal")).doesNotThrowAnyException();
+        }
+
+        @ParameterizedTest
+        @NullAndEmptySource
+        @ValueSource(strings = { "not a url", "ftp://partners.localhost:4100" })
+        void should_leave_a_url_that_cannot_serve_a_portal_to_the_other_checks(String url) {
+            cut.accessPoints().initWith(List.of(aPortalAccessPoint("partners", ENV_ID, "partners.localhost:4100", false)));
+            portals.initWith(List.of(aPortal(PORTAL_ID, ENV_ID, "partners")));
+
+            assertThatCode(() -> cut.validatePortalUrl(ENV_ID, url)).doesNotThrowAnyException();
+        }
+
+        @Test
+        void should_check_nothing_on_a_multi_tenant_installation() {
+            cut.installationType().set(InstallationType.MULTI_TENANT);
+            cut.accessPoints().initWith(List.of(aPortalAccessPoint("partners", ENV_ID, "partners.localhost:4100", false)));
+            portals.initWith(List.of(aPortal(PORTAL_ID, ENV_ID, "partners")));
+
+            assertThatCode(() -> cut.validatePortalUrl(ENV_ID, "http://partners.localhost:4100")).doesNotThrowAnyException();
         }
     }
 

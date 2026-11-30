@@ -58,6 +58,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -69,6 +70,7 @@ import static org.mockito.Mockito.when;
 import inmemory.AccessPointQueryServiceInMemory;
 import io.gravitee.apim.core.access_point.model.AccessPoint;
 import io.gravitee.apim.core.access_point.query_service.AccessPointQueryService;
+import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
 import io.gravitee.apim.core.portal.domain_service.DefaultPortalDomainService;
 import io.gravitee.apim.core.portal.domain_service.PortalAddressDomainService;
@@ -477,6 +479,22 @@ class ConfigServiceTest {
             );
         inOrder.verify(portalAddressDomainService).followPortalUrl("DEFAULT", previousUrl);
         inOrder.verify(defaultPortalDomainService).linkUnlinkedPortals("DEFAULT");
+    }
+
+    @Test
+    void should_save_nothing_when_the_portal_url_is_a_host_a_portal_already_uses() {
+        doThrow(new ValidationDomainException("Host [partners.acme.io] is already used by a portal"))
+            .when(portalAddressDomainService)
+            .validatePortalUrl("DEFAULT", "https://partners.acme.io");
+        PortalSettingsEntity portalSettingsEntity = new PortalSettingsEntity();
+        portalSettingsEntity.getPortal().setUrl("https://partners.acme.io");
+
+        assertThatThrownBy(() -> configService.save(GraviteeContext.getExecutionContext(), portalSettingsEntity))
+            .isInstanceOf(ValidationDomainException.class)
+            .hasMessageContaining("partners.acme.io");
+
+        verifyNoInteractions(mockParameterService, defaultPortalDomainService);
+        verify(portalAddressDomainService, never()).followPortalUrl(any(), any());
     }
 
     @Test

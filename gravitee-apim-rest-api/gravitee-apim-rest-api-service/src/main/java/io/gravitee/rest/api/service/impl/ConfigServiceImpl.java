@@ -396,6 +396,7 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
 
     @Override
     public void save(ExecutionContext executionContext, PortalSettingsEntity portalSettingsEntity) {
+        portalAddressDomainService.validatePortalUrl(executionContext.getEnvironmentId(), portalSettingsEntity.getPortal().getUrl());
         Email storedEmail = loadStoredEmail(
             executionContext,
             new PortalSettingsEntity(),
