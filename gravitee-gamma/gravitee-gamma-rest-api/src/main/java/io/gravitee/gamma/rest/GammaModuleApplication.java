@@ -31,6 +31,8 @@ import io.gravitee.gamma.rest.resources.gravitee_plugin.ResourcePluginResource;
 import io.gravitee.gamma.rest.resources.guardrail.GuardrailResource;
 import io.gravitee.gamma.rest.resources.guardrail.GuardrailVersionConflictExceptionMapper;
 import io.gravitee.gamma.rest.resources.guardrail.GuardrailsResource;
+import io.gravitee.gamma.rest.resources.live_session.LiveSessionsResource;
+import io.gravitee.gamma.rest.resources.live_session.exception.LiveSessionAlreadyRunningExceptionMapper;
 import io.gravitee.gamma.rest.resources.observability.GammaObservabilityResource;
 import io.gravitee.gamma.rest.resources.observability.analytics.AnalyticsDefinitionResource;
 import io.gravitee.gamma.rest.resources.observability.analytics.AnalyticsResource;
@@ -80,6 +82,7 @@ public class GammaModuleApplication extends ResourceConfig {
         register(GuardrailResource.class);
         register(CredentialsResource.class);
         register(CredentialResource.class);
+        register(LiveSessionsResource.class);
         register(GammaObservabilityResource.class);
         register(TracingResource.class);
         register(ObservabilityFiltersResource.class);
@@ -116,6 +119,7 @@ public class GammaModuleApplication extends ResourceConfig {
         register(JsonMappingExceptionMapper.class);
         register(DashboardVersionConflictExceptionMapper.class);
         register(GuardrailVersionConflictExceptionMapper.class);
+        register(LiveSessionAlreadyRunningExceptionMapper.class);
 
         register(SecurityContextFilter.class);
         register(PermissionsFilter.class);
