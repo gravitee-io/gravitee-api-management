@@ -98,6 +98,12 @@ spec:
       {{- if .Values.ui.deployment.hostAliases }}
       hostAliases: {{ toYaml .Values.ui.deployment.hostAliases | nindent 6 }}
       {{- end }}
+      {{- if .Values.ui.deployment.dnsPolicy }}
+      dnsPolicy: {{ .Values.ui.deployment.dnsPolicy }}
+      {{- end }}
+      {{- if .Values.ui.deployment.dnsConfig }}
+      dnsConfig: {{ toYaml .Values.ui.deployment.dnsConfig | nindent 8 }}
+      {{- end }}
 
     {{- if or .Values.ui.extraInitContainers }}
       initContainers:
