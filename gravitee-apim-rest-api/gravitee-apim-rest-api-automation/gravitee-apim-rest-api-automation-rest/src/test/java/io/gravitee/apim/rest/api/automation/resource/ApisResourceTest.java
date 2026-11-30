@@ -307,6 +307,21 @@ class ApisResourceTest extends AbstractResourceTest {
                     .put(Entity.json(readJSON("api-with-hyphenated-flow-mode.json").replace("best-match", "best match")))
             ) {
                 assertThat(response.getStatus()).isEqualTo(400);
+                assertThat(response.readEntity(String.class)).doesNotContain("io.gravitee");
+            }
+        }
+
+        @Test
+        void should_reject_a_flow_mode_that_is_not_a_string() {
+            try (
+                var response = rootTarget()
+                    .queryParam("dryRun", false)
+                    .request()
+                    .accept(MediaType.APPLICATION_JSON_TYPE)
+                    .put(Entity.json(readJSON("api-with-hyphenated-flow-mode.json").replace("\"best-match\"", "{}")))
+            ) {
+                assertThat(response.getStatus()).isEqualTo(400);
+                assertThat(response.readEntity(String.class)).doesNotContain("NullPointerException").doesNotContain("io.gravitee");
             }
         }
 
