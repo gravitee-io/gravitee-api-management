@@ -406,15 +406,17 @@ class ImportDefinitionPlanDomainServiceTest {
 
     @Test
     @SneakyThrows
-    void should_not_delete_plans_of_another_api_matched_by_cross_id() {
-        var matchedPlan = aPlanOf(OTHER_API_ID, ENVIRONMENT_ID, "other-api-plan-x", "cross-id-x");
-        var leftOutPlan = aPlanOf(OTHER_API_ID, ENVIRONMENT_ID, "other-api-plan-y", "cross-id-y");
-        initializer.planCrudServiceInMemory.initWith(List.of(matchedPlan, leftOutPlan));
+    void should_not_delete_plans_of_other_environments_sharing_the_incoming_cross_id() {
+        // The same API promoted to two environments: its plans share one cross id. One of them used to be
+        // matched and moved, the other left unmatched and deleted.
+        var planInEnvironmentA = aPlanOf("api-in-environment-a", "environment-a", "plan-in-environment-a", "promoted-cross-id");
+        var planInEnvironmentB = aPlanOf("api-in-environment-b", "environment-b", "plan-in-environment-b", "promoted-cross-id");
+        initializer.planCrudServiceInMemory.initWith(List.of(planInEnvironmentA, planInEnvironmentB));
 
-        service.upsertPlanWithFlows(EXISTING_API, Set.of(anIncomingKeylessPlan("cross-id-x")), AUDIT_INFO);
+        service.upsertPlanWithFlows(EXISTING_API, Set.of(anIncomingKeylessPlan("promoted-cross-id")), AUDIT_INFO);
 
-        assertUntouched(matchedPlan);
-        assertUntouched(leftOutPlan);
+        assertUntouched(planInEnvironmentA);
+        assertUntouched(planInEnvironmentB);
         assertThat(initializer.planCrudServiceInMemory.findByApiId(API_ID)).hasSize(1);
     }
 
