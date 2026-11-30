@@ -101,7 +101,7 @@ public class PortalAnalyticsDashboardResourceTest extends AbstractResourceTest {
 
         target().path("dashboard-1").request().get();
 
-        verify(getDashboardUseCase).execute(new GetDashboardUseCase.Input("DEFAULT", "dashboard-1"));
+        verify(getDashboardUseCase).execute(new GetDashboardUseCase.Input("DEFAULT", "DEFAULT", "dashboard-1"));
     }
 
     @Test

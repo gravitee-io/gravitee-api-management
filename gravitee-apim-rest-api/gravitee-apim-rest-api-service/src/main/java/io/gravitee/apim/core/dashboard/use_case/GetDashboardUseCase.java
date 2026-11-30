@@ -16,6 +16,7 @@
 package io.gravitee.apim.core.dashboard.use_case;
 
 import io.gravitee.apim.core.UseCase;
+import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
 import io.gravitee.apim.core.dashboard.domain_service.DashboardDomainService;
 import io.gravitee.apim.core.dashboard.exception.DashboardNotFoundException;
 import io.gravitee.apim.core.dashboard.model.Dashboard;
@@ -30,8 +31,9 @@ import lombok.RequiredArgsConstructor;
 public class GetDashboardUseCase {
 
     private final DashboardDomainService dashboardDomainService;
+    private final EndUserDisplaySettingDomainService endUserDisplaySetting;
 
-    public record Input(String environmentId, String dashboardId) {}
+    public record Input(String organizationId, String environmentId, String dashboardId) {}
 
     public record Output(Dashboard dashboard) {}
 
@@ -40,6 +42,9 @@ public class GetDashboardUseCase {
             .findByIdAndEnvironmentId(input.dashboardId(), input.environmentId())
             .orElseThrow(() -> new DashboardNotFoundException(input.dashboardId()));
 
+        if (dashboard.holdsEndUserValues() && !endUserDisplaySetting.isDisplayed(input.organizationId())) {
+            return new Output(dashboard.withoutEndUserValues());
+        }
         return new Output(dashboard);
     }
 }

@@ -16,6 +16,7 @@
 package io.gravitee.apim.core.dashboard.use_case;
 
 import io.gravitee.apim.core.UseCase;
+import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
 import io.gravitee.apim.core.dashboard.domain_service.DashboardDomainService;
 import io.gravitee.apim.core.dashboard.model.Dashboard;
 import java.util.List;
@@ -30,12 +31,17 @@ import lombok.RequiredArgsConstructor;
 public class ListDashboardsUseCase {
 
     private final DashboardDomainService dashboardDomainService;
+    private final EndUserDisplaySettingDomainService endUserDisplaySetting;
 
-    public record Input(String environmentId) {}
+    public record Input(String organizationId, String environmentId) {}
 
     public record Output(List<Dashboard> dashboards) {}
 
     public Output execute(Input input) {
-        return new Output(dashboardDomainService.findByEnvironmentId(input.environmentId()));
+        var dashboards = dashboardDomainService.findByEnvironmentId(input.environmentId());
+        if (dashboards.stream().noneMatch(Dashboard::holdsEndUserValues) || endUserDisplaySetting.isDisplayed(input.organizationId())) {
+            return new Output(dashboards);
+        }
+        return new Output(dashboards.stream().map(Dashboard::withoutEndUserValues).toList());
     }
 }

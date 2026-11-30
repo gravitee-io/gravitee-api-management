@@ -64,7 +64,10 @@ public class DashboardResource extends AbstractResource {
             throw new ForbiddenAccessException();
         }
 
-        var output = getDashboardUseCase.execute(new GetDashboardUseCase.Input(getAuditInfo().environmentId(), dashboardId));
+        var auditInfo = getAuditInfo();
+        var output = getDashboardUseCase.execute(
+            new GetDashboardUseCase.Input(auditInfo.organizationId(), auditInfo.environmentId(), dashboardId)
+        );
 
         return Response.ok(DashboardMapper.INSTANCE.map(output.dashboard())).build();
     }

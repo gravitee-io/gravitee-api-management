@@ -67,7 +67,7 @@ public class DashboardsResource extends AbstractResource {
 
         var auditInfo = getAuditInfo();
 
-        var output = listDashboardsUseCase.execute(new ListDashboardsUseCase.Input(auditInfo.environmentId()));
+        var output = listDashboardsUseCase.execute(new ListDashboardsUseCase.Input(auditInfo.organizationId(), auditInfo.environmentId()));
 
         var allData = output.dashboards();
 

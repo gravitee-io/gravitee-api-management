@@ -108,6 +108,18 @@ public class InvalidQueryException extends ValidationDomainException {
         );
     }
 
+    /**
+     * A dashboard saved with a widget naming the end user: the same technical code as {@link #forEndUserNotDisplayed()},
+     * with what to do about it. A dashboard read while the end user is hidden carries its end-user conditions without
+     * their value, so saving it back unchanged lands here too.
+     */
+    public static InvalidQueryException forDashboardNamingHiddenEndUser() {
+        return new InvalidQueryException(
+            "Dashboard widgets name the end user (USER) while the organization setting 'logging.user.displayed' is off: remove them or enable the setting",
+            "observability.filter.end_user_not_displayed"
+        );
+    }
+
     public static InvalidQueryException forUnknownAPIType(String apiType) {
         return new InvalidQueryException("Unknown API type '" + apiType + "'", "analytics.filter.invalidValue");
     }
