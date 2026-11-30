@@ -29,6 +29,7 @@ final class SubscriberRecipients {
         return userCrudService
             .findBaseUserById(subscription.getSubscribedBy())
             .map(BaseUserEntity::getEmail)
+            .map(String::strip)
             .filter(email -> !email.isEmpty())
             .map(email -> List.of(Recipient.email(email)))
             .orElse(List.of());
