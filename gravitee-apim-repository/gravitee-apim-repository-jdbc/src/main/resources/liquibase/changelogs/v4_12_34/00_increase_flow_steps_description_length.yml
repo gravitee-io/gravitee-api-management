@@ -1,0 +1,10 @@
+databaseChangeLog:
+  # The Automation API accepts step descriptions up to 4000 characters (GKO-3474), as MongoDB stores them.
+  - changeSet:
+      id: 4.12.34_00_increase_flow_steps_description_length
+      author: GraviteeSource Team
+      changes:
+        - modifyDataType:
+            tableName: ${gravitee_prefix}flow_steps
+            columnName: description
+            newDataType: nvarchar(4000)
