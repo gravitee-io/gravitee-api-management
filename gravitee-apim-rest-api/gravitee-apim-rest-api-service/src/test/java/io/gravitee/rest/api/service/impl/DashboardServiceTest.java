@@ -28,6 +28,7 @@ import static java.util.Collections.singletonList;
 import static java.util.Optional.empty;
 import static java.util.Optional.of;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.argThat;
@@ -35,9 +36,17 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.collect.ImmutableMap;
+import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
+import io.gravitee.apim.core.analytics_engine.exception.InvalidQueryException;
+import io.gravitee.apim.core.parameters.model.ParameterContext;
+import io.gravitee.apim.core.parameters.query_service.ParametersQueryService;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.DashboardRepository;
 import io.gravitee.repository.management.model.Dashboard;
@@ -45,23 +54,32 @@ import io.gravitee.repository.management.model.DashboardType;
 import io.gravitee.rest.api.model.DashboardEntity;
 import io.gravitee.rest.api.model.NewDashboardEntity;
 import io.gravitee.rest.api.model.UpdateDashboardEntity;
+import io.gravitee.rest.api.model.parameters.Key;
+import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import io.gravitee.rest.api.service.AuditService;
 import io.gravitee.rest.api.service.DashboardService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.DashboardNotFoundException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.UUID;
 import lombok.SneakyThrows;
 import org.assertj.core.api.Assertions;
 import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 /**
@@ -82,6 +100,11 @@ class DashboardServiceTest {
 
     @Mock
     private AuditService auditService;
+
+    private final ParametersQueryService parametersQueryService = mock(ParametersQueryService.class);
+
+    @Spy
+    private EndUserDisplaySettingDomainService endUserDisplaySetting = new EndUserDisplaySettingDomainService(parametersQueryService);
 
     @Test
     void should_find_by_reference_and_type() throws TechnicalException {
@@ -543,5 +566,423 @@ class DashboardServiceTest {
             .referenceId(referenceId)
             .type(PLATFORM)
             .build();
+    }
+
+    @Nested
+    class EndUser {
+
+        private static final ExecutionContext ORGANIZATION_CONTEXT = new ExecutionContext("organization-id", "environment-id");
+        private static final ObjectMapper JSON = new ObjectMapper();
+        private static final String HIDDEN = DashboardServiceImpl.HIDDEN_END_USER_SUBHEAD;
+
+        @Test
+        void should_explain_the_hidden_end_user_in_the_subhead_of_its_widgets_while_the_organization_does_not_display_it()
+            throws Exception {
+            var stored = aDashboard(defaultDefinition("api_user.json"));
+
+            var shown = dashboardService.explainingHiddenEndUser(ORGANIZATION_CONTEXT, List.of(stored)).getFirst();
+
+            var shownWidgets = JSON.readTree(shown.getDefinition());
+            var storedWidgets = JSON.readTree(stored.getDefinition());
+            assertThat(shownWidgets.size()).isEqualTo(storedWidgets.size());
+            assertThat(shownWidgets.get(0).path("title").asText()).isEqualTo("Hits by users");
+            assertThat(shownWidgets.get(0).path("subhead").asText()).isEqualTo(HIDDEN);
+            assertThat(withoutSubhead(shownWidgets.get(0))).isEqualTo(withoutSubhead(storedWidgets.get(0)));
+            for (int position = 1; position < storedWidgets.size(); position++) {
+                assertThat(shownWidgets.get(position)).isEqualTo(storedWidgets.get(position));
+            }
+        }
+
+        @Test
+        void should_explain_the_hidden_end_user_in_a_widget_histogramming_it() throws Exception {
+            var stored = aDashboard(
+                "[" +
+                    widget("Users over time", "\"aggs\": \"avg:response-time%3Bfield:user\"") +
+                    "," +
+                    widget("Statuses over time", "\"aggs\": \"field:status\"") +
+                    "]"
+            );
+
+            var shown = JSON.readTree(
+                dashboardService.explainingHiddenEndUser(ORGANIZATION_CONTEXT, List.of(stored)).getFirst().getDefinition()
+            );
+
+            assertThat(shown.get(0).path("subhead").asText()).isEqualTo(HIDDEN);
+            assertThat(shown.get(1).has("subhead")).isFalse();
+        }
+
+        @Test
+        void should_leave_the_stored_dashboard_unchanged() throws Exception {
+            var definition = defaultDefinition("api_user.json");
+            var stored = aDashboard(definition);
+
+            dashboardService.explainingHiddenEndUser(ORGANIZATION_CONTEXT, List.of(stored));
+
+            assertThat(stored.getDefinition()).isEqualTo(definition);
+            verifyNoInteractions(dashboardRepository);
+        }
+
+        @Test
+        void should_show_the_dashboards_as_stored_while_the_organization_displays_the_end_user() throws Exception {
+            givenTheOrganizationDisplaysTheEndUser();
+            var stored = aDashboard(defaultDefinition("api_user.json"));
+
+            var shown = dashboardService.explainingHiddenEndUser(ORGANIZATION_CONTEXT, List.of(stored));
+
+            assertThat(shown.getFirst().getDefinition()).isEqualTo(stored.getDefinition());
+        }
+
+        @Test
+        void should_not_read_the_setting_when_no_widget_names_the_end_user() throws Exception {
+            dashboardService.explainingHiddenEndUser(ORGANIZATION_CONTEXT, List.of(aDashboard(defaultDefinition("api_global.json"))));
+
+            verifyNoInteractions(parametersQueryService);
+        }
+
+        @Test
+        void should_keep_a_definition_that_is_not_json_as_is() {
+            var shown = dashboardService.explainingHiddenEndUser(ORGANIZATION_CONTEXT, List.of(aDashboard("not json")));
+
+            assertThat(shown.getFirst().getDefinition()).isEqualTo("not json");
+        }
+
+        @Test
+        void should_read_a_definition_holding_a_stray_percent_sign() throws Exception {
+            var stored = aDashboard(
+                "[" + widget("Custom", "\"aggs\": \"field:custom.a%b\"") + "," + widget("Users", "\"field\": \"user\"") + "]"
+            );
+
+            var shown = JSON.readTree(
+                dashboardService.explainingHiddenEndUser(ORGANIZATION_CONTEXT, List.of(stored)).getFirst().getDefinition()
+            );
+
+            assertThat(shown.get(0).has("subhead")).isFalse();
+            assertThat(shown.get(1).path("subhead").asText()).isEqualTo(HIDDEN);
+        }
+
+        /** The Console settings page reads the dashboards, then saves a whole one back to reorder or toggle it. */
+        @Test
+        void should_put_the_stored_subhead_back_when_a_read_dashboard_is_saved_back() throws Exception {
+            var stored = aStoredDashboard(defaultDefinition("api_user.json"));
+            var read = dashboardService
+                .explainingHiddenEndUser(ORGANIZATION_CONTEXT, List.of(aDashboard(stored.getDefinition())))
+                .getFirst();
+            givenStored(stored);
+
+            dashboardService.update(ORGANIZATION_CONTEXT, ENVIRONMENT, "REF_ID", aSaveBack(read.getDefinition(), false));
+
+            var saved = savedDashboard();
+            assertThat(JSON.readTree(saved.getDefinition())).isEqualTo(JSON.readTree(stored.getDefinition()));
+            assertThat(saved.isEnabled()).isFalse();
+        }
+
+        /** The editor's grid moves and resizes widgets: an end-user widget is kept where it was sent, with its stored subhead. */
+        @Test
+        void should_keep_an_end_user_widget_moved_by_the_editor_with_its_stored_subhead() throws Exception {
+            givenStored(
+                aStoredDashboard(
+                    "[" +
+                        placed("Users", "Who calls", "\"field\": \"user\"", 0, 0) +
+                        "," +
+                        placed("Statuses", "Codes", "\"field\": \"status\"", 0, 2) +
+                        "]"
+                )
+            );
+            var sent =
+                "[" +
+                placed("Statuses", "Codes", "\"field\": \"status\"", 0, 0) +
+                "," +
+                placed("Users", HIDDEN, "\"field\": \"user\"", 1, 0) +
+                "]";
+
+            dashboardService.update(ORGANIZATION_CONTEXT, ENVIRONMENT, "REF_ID", aSaveBack(sent, true));
+
+            assertThat(JSON.readTree(savedDashboard().getDefinition())).isEqualTo(
+                JSON.readTree(
+                    "[" +
+                        placed("Statuses", "Codes", "\"field\": \"status\"", 0, 0) +
+                        "," +
+                        placed("Users", "Who calls", "\"field\": \"user\"", 1, 0) +
+                        "]"
+                )
+            );
+        }
+
+        /** The Console tags each widget it loads with a random {@code $uid}, which {@code angular.toJson} keeps. */
+        @Test
+        void should_keep_an_end_user_widget_tagged_by_the_editor_with_its_stored_subhead() throws Exception {
+            var users = placed("Users", "Who calls", "\"field\": \"user\"", 0, 0);
+            var statuses = placed("Statuses", "Codes", "\"field\": \"status\"", 0, 2);
+            givenStored(aStoredDashboard("[" + users + "," + statuses + "]"));
+            var taggedStatuses = tagged(statuses);
+            var sent = "[" + tagged(placed("Users", HIDDEN, "\"field\": \"user\"", 0, 0)) + "," + taggedStatuses + "]";
+
+            dashboardService.update(ORGANIZATION_CONTEXT, ENVIRONMENT, "REF_ID", aSaveBack(sent, true));
+
+            var saved = JSON.readTree(savedDashboard().getDefinition());
+            assertThat(saved.get(0).path("subhead").asText()).isEqualTo("Who calls");
+            assertThat(saved.get(0).has("$uid")).isTrue();
+            assertThat(saved.get(1)).isEqualTo(JSON.readTree(taggedStatuses));
+        }
+
+        @Test
+        void should_place_an_end_user_widget_stored_without_a_position_where_it_was_sent() throws Exception {
+            givenStored(aStoredDashboard("[" + widget("Users", "\"field\": \"user\"") + "]"));
+            var sent = "[" + placed("Users", HIDDEN, "\"field\": \"user\"", 0, 0) + "]";
+
+            dashboardService.update(ORGANIZATION_CONTEXT, ENVIRONMENT, "REF_ID", aSaveBack(sent, true));
+
+            var saved = JSON.readTree(savedDashboard().getDefinition()).get(0);
+            assertThat(saved.path("row").asInt()).isZero();
+            assertThat(saved.has("subhead")).isFalse();
+        }
+
+        /** The reads no longer leave end-user widgets out, so one missing from an update was deleted on purpose. */
+        @Test
+        void should_delete_an_end_user_widget_left_out_of_a_saved_back_definition() throws Exception {
+            givenStored(
+                aStoredDashboard(
+                    "[" +
+                        widget("Users", "\"field\": \"user\"") +
+                        "," +
+                        widget("Statuses", "\"field\": \"status\"") +
+                        "," +
+                        widget("Users over time", "\"aggs\": \"field:user\"") +
+                        "]"
+                )
+            );
+            var sent = "[" + widget("Users", "\"field\": \"user\"") + "," + widget("Statuses", "\"field\": \"status\"") + "]";
+
+            dashboardService.update(ORGANIZATION_CONTEXT, ENVIRONMENT, "REF_ID", aSaveBack(sent, true));
+
+            assertThat(titles(savedDashboard().getDefinition())).containsExactly("Users", "Statuses");
+        }
+
+        /** The Console's table configuration rewrites the columns and the sort order when its pencil is clicked. */
+        @Test
+        void should_keep_presentation_changes_to_an_end_user_widget() throws Exception {
+            givenStored(
+                aStoredDashboard(
+                    "[{\"title\": \"Hits by users\", \"subhead\": \"Who calls\", \"chart\": {\"type\": \"table\", \"columns\": [\"Users\", \"Hits\"], \"request\": {\"type\": \"group_by\", \"field\": \"user\"}}}]"
+                )
+            );
+            var sent =
+                "[{\"title\": \"Top users\", \"subhead\": \"" +
+                HIDDEN.replace("\"", "\\\"") +
+                "\", \"chart\": {\"type\": \"table\", \"columns\": [\"User\", \"Count\"], \"request\": {\"type\": \"group_by\", \"field\": \"user\", \"order\": \"-count:_key\"}}}]";
+
+            dashboardService.update(ORGANIZATION_CONTEXT, ENVIRONMENT, "REF_ID", aSaveBack(sent, true));
+
+            var saved = JSON.readTree(savedDashboard().getDefinition()).get(0);
+            assertThat(saved.path("title").asText()).isEqualTo("Top users");
+            assertThat(saved.path("subhead").asText()).isEqualTo("Who calls");
+            assertThat(saved.path("chart").path("columns").get(0).asText()).isEqualTo("User");
+            assertThat(saved.path("chart").path("request").path("order").asText()).isEqualTo("-count:_key");
+        }
+
+        @ParameterizedTest
+        @ValueSource(
+            strings = {
+                "{\"title\": \"Users\", \"chart\": {\"type\": \"table\", \"request\": {\"field\": \"user.email\"}}}",
+                "{\"title\": \"Users\", \"chart\": {\"type\": \"table\", \"request\": {\"type\": \"date_histo\", \"field\": \"user\"}}}",
+                "{\"title\": \"Users\", \"chart\": {\"type\": \"table\", \"request\": {\"aggs\": \"field:user\"}}}",
+                "{\"title\": \"Users\", \"chart\": {\"type\": \"table\", \"request\": {\"field\": \"user\", \"ranges\": \"0:10\"}}}",
+            }
+        )
+        void should_refuse_changing_the_data_an_end_user_widget_asks_for_while_the_organization_does_not_display_it(String changed)
+            throws Exception {
+            when(dashboardRepository.findByReferenceAndId(ENVIRONMENT.name(), "REF_ID", DASHBOARD_ID)).thenReturn(
+                of(aStoredDashboard("[{\"title\": \"Users\", \"chart\": {\"type\": \"table\", \"request\": {\"field\": \"user\"}}}]"))
+            );
+
+            var refusal = catchThrowable(() ->
+                dashboardService.update(ORGANIZATION_CONTEXT, ENVIRONMENT, "REF_ID", aSaveBack("[" + changed + "]", true))
+            );
+
+            assertThat(refusal).isInstanceOf(InvalidQueryException.class);
+            verify(dashboardRepository, never()).update(any());
+        }
+
+        @Test
+        void should_refuse_a_new_end_user_widget_while_the_organization_does_not_display_it() throws Exception {
+            when(dashboardRepository.findByReferenceAndId(ENVIRONMENT.name(), "REF_ID", DASHBOARD_ID)).thenReturn(
+                of(aStoredDashboard("[" + widget("Users", "\"field\": \"user\"") + "]"))
+            );
+            var changed = "[" + widget("Users", "\"field\": \"user\"") + "," + widget("Users over time", "\"aggs\": \"field:user\"") + "]";
+
+            var refusal = catchThrowable(() ->
+                dashboardService.update(ORGANIZATION_CONTEXT, ENVIRONMENT, "REF_ID", aSaveBack(changed, true))
+            );
+
+            assertThat(refusal).isInstanceOfSatisfying(InvalidQueryException.class, error -> {
+                assertThat(error.getTechnicalCode()).isEqualTo("observability.filter.end_user_not_displayed");
+                assertThat(error.getMessage()).isEqualTo(
+                    "Dashboard widgets grouping or histogramming on the end user (user) cannot be added or changed while the organization setting 'logging.user.displayed' is off: remove them or enable the setting"
+                );
+            });
+            verify(dashboardRepository, never()).update(any());
+        }
+
+        @Test
+        void should_save_a_definition_holding_a_stray_percent_sign() throws Exception {
+            var definition = "[" + widget("Custom", "\"aggs\": \"field:custom.a%b\"") + "," + widget("Users", "\"field\": \"user\"") + "]";
+            givenStored(aStoredDashboard(definition));
+
+            dashboardService.update(ORGANIZATION_CONTEXT, ENVIRONMENT, "REF_ID", aSaveBack(definition, true));
+
+            assertThat(JSON.readTree(savedDashboard().getDefinition())).isEqualTo(JSON.readTree(definition));
+        }
+
+        /** Deleting the only end-user widget sends none: the setting is not even read. */
+        @Test
+        void should_delete_the_only_end_user_widget_without_reading_the_setting() throws Exception {
+            var stored = aStoredDashboard(defaultDefinition("api_user.json"));
+            givenStored(stored);
+            var withoutHitsByUsers = JSON.createArrayNode();
+            JSON.readTree(stored.getDefinition()).forEach(widget -> {
+                if (!"Hits by users".equals(widget.path("title").asText())) {
+                    withoutHitsByUsers.add(widget);
+                }
+            });
+
+            dashboardService.update(ORGANIZATION_CONTEXT, ENVIRONMENT, "REF_ID", aSaveBack(withoutHitsByUsers.toString(), true));
+
+            assertThat(titles(savedDashboard().getDefinition())).containsExactly("Hits by user agent", "Hits by OS", "Geomap");
+            verifyNoInteractions(parametersQueryService);
+        }
+
+        /** Only the server's hidden-user text is replaced: a subhead the admin wrote in the editor is saved as written. */
+        @Test
+        void should_keep_a_subhead_written_by_the_admin_while_the_organization_does_not_display_the_end_user() throws Exception {
+            givenStored(aStoredDashboard("[" + placed("Users", "Who calls", "\"field\": \"user\"", 0, 0) + "]"));
+            var sent = "[" + placed("Users", "Our callers", "\"field\": \"user\"", 0, 0) + "]";
+
+            dashboardService.update(ORGANIZATION_CONTEXT, ENVIRONMENT, "REF_ID", aSaveBack(sent, true));
+
+            assertThat(JSON.readTree(savedDashboard().getDefinition()).get(0).path("subhead").asText()).isEqualTo("Our callers");
+        }
+
+        /** An editor opened while the setting was off, saved once it is on: the server's hidden-user text is never stored. */
+        @Test
+        void should_never_store_the_hidden_end_user_subhead() throws Exception {
+            givenTheOrganizationDisplaysTheEndUser();
+            givenStored(aStoredDashboard("[" + placed("Users", "Who calls", "\"field\": \"user\"", 0, 0) + "]"));
+            var sent =
+                "[" +
+                placed("Users", HIDDEN, "\"field\": \"user\"", 0, 0) +
+                "," +
+                placed("Users over time", HIDDEN, "\"aggs\": \"field:user\"", 1, 0) +
+                "]";
+
+            dashboardService.update(ORGANIZATION_CONTEXT, ENVIRONMENT, "REF_ID", aSaveBack(sent, true));
+
+            var saved = JSON.readTree(savedDashboard().getDefinition());
+            assertThat(saved.get(0).path("subhead").asText()).isEqualTo("Who calls");
+            assertThat(saved.get(1).has("subhead")).isFalse();
+        }
+
+        @Test
+        void should_store_the_sent_definition_while_the_organization_displays_the_end_user() throws Exception {
+            givenTheOrganizationDisplaysTheEndUser();
+            givenStored(aStoredDashboard(defaultDefinition("api_user.json")));
+
+            dashboardService.update(ORGANIZATION_CONTEXT, ENVIRONMENT, "REF_ID", aSaveBack("[]", true));
+
+            assertThat(savedDashboard().getDefinition()).isEqualTo("[]");
+        }
+
+        private void givenTheOrganizationDisplaysTheEndUser() {
+            when(
+                parametersQueryService.findAsBoolean(
+                    Key.LOGGING_USER_DISPLAYED,
+                    new ParameterContext(null, ORGANIZATION_CONTEXT.getOrganizationId(), ParameterReferenceType.ORGANIZATION)
+                )
+            ).thenReturn(true);
+        }
+
+        private void givenStored(Dashboard stored) throws TechnicalException {
+            when(dashboardRepository.findByReferenceAndId(ENVIRONMENT.name(), "REF_ID", DASHBOARD_ID)).thenReturn(of(stored));
+            when(dashboardRepository.update(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        }
+
+        private Dashboard savedDashboard() throws TechnicalException {
+            var saved = ArgumentCaptor.forClass(Dashboard.class);
+            verify(dashboardRepository).update(saved.capture());
+            return saved.getValue();
+        }
+
+        private static JsonNode withoutSubhead(JsonNode widget) {
+            var copy = widget.<ObjectNode>deepCopy();
+            copy.remove("subhead");
+            return copy;
+        }
+
+        private static String placed(String title, String subhead, String request, int row, int col) {
+            return (
+                "{\"row\": " +
+                row +
+                ", \"col\": " +
+                col +
+                ", \"sizeX\": 2, \"sizeY\": 1, \"title\": \"" +
+                title +
+                "\", \"subhead\": \"" +
+                subhead.replace("\"", "\\\"") +
+                "\", \"chart\": {\"request\": {" +
+                request +
+                "}}}"
+            );
+        }
+
+        private static String tagged(String widget) {
+            return "{\"$uid\": \"" + UUID.randomUUID() + "\", " + widget.substring(1);
+        }
+
+        private static String widget(String title, String request) {
+            return "{\"title\": \"" + title + "\", \"chart\": {\"request\": {" + request + "}}}";
+        }
+
+        private static Dashboard aStoredDashboard(String definition) {
+            return Dashboard.builder()
+                .id(DASHBOARD_ID)
+                .name("Users")
+                .definition(definition)
+                .order(1)
+                .enabled(true)
+                .referenceId("REF_ID")
+                .referenceType(ENVIRONMENT.name())
+                .type(API.name())
+                .createdAt(new Date(1))
+                .updatedAt(new Date(2))
+                .build();
+        }
+
+        private static UpdateDashboardEntity aSaveBack(String definition, boolean enabled) {
+            return UpdateDashboardEntity.builder()
+                .id(DASHBOARD_ID)
+                .name("Users")
+                .definition(definition)
+                .order(1)
+                .enabled(enabled)
+                .referenceId("REF_ID")
+                .referenceType(ENVIRONMENT)
+                .type(API)
+                .build();
+        }
+
+        private static DashboardEntity aDashboard(String definition) {
+            return DashboardEntity.builder().id(DASHBOARD_ID).name("Users").type(API.name()).definition(definition).build();
+        }
+
+        private static String defaultDefinition(String file) throws Exception {
+            try (var definition = DashboardServiceTest.class.getResourceAsStream("/dashboards/" + file)) {
+                return new String(definition.readAllBytes(), StandardCharsets.UTF_8);
+            }
+        }
+
+        private static List<String> titles(String definition) throws Exception {
+            var titles = new ArrayList<String>();
+            JSON.readTree(definition).forEach(widget -> titles.add(widget.path("title").asText()));
+            return titles;
+        }
     }
 }

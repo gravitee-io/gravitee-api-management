@@ -83,11 +83,10 @@ public class DashboardsResource extends AbstractResource {
         ) {
             throw new ForbiddenAccessException();
         }
-        if (type == null) {
-            return dashboardService.findAllByReference(DashboardReferenceType.ENVIRONMENT, executionContext.getEnvironmentId());
-        } else {
-            return dashboardService.findByReferenceAndType(DashboardReferenceType.ENVIRONMENT, executionContext.getEnvironmentId(), type);
-        }
+        var dashboards = type == null
+            ? dashboardService.findAllByReference(DashboardReferenceType.ENVIRONMENT, executionContext.getEnvironmentId())
+            : dashboardService.findByReferenceAndType(DashboardReferenceType.ENVIRONMENT, executionContext.getEnvironmentId(), type);
+        return dashboardService.explainingHiddenEndUser(executionContext, dashboards);
     }
 
     @POST
@@ -125,11 +124,13 @@ public class DashboardsResource extends AbstractResource {
     @ApiResponse(responseCode = "500", description = "Internal server error")
     @Permissions({ @Permission(value = RolePermission.ENVIRONMENT_DASHBOARD, acls = RolePermissionAction.READ) })
     public DashboardEntity getDashboard(final @PathParam("dashboardId") String dashboardId) {
-        return dashboardService.findByReferenceAndId(
+        var executionContext = GraviteeContext.getExecutionContext();
+        var dashboard = dashboardService.findByReferenceAndId(
             DashboardReferenceType.ENVIRONMENT,
-            GraviteeContext.getCurrentEnvironment(),
+            executionContext.getEnvironmentId(),
             dashboardId
         );
+        return dashboardService.explainingHiddenEndUser(executionContext, List.of(dashboard)).getFirst();
     }
 
     @Path("{dashboardId}")

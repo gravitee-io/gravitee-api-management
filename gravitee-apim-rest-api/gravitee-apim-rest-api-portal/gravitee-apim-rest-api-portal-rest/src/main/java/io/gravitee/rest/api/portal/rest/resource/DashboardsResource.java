@@ -45,8 +45,14 @@ public class DashboardsResource extends AbstractResource {
     @GET
     @Produces(MediaType.APPLICATION_JSON)
     public Response list() {
+        var executionContext = GraviteeContext.getExecutionContext();
+        var stored = dashboardService.findByReferenceAndType(
+            DashboardReferenceType.ENVIRONMENT,
+            executionContext.getEnvironmentId(),
+            APPLICATION
+        );
         final List<Dashboard> dashboards = dashboardService
-            .findByReferenceAndType(DashboardReferenceType.ENVIRONMENT, GraviteeContext.getCurrentEnvironment(), APPLICATION)
+            .explainingHiddenEndUser(executionContext, stored)
             .stream()
             .filter(DashboardEntity::isEnabled)
             .map(dashboardMapper::convert)
