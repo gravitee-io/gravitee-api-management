@@ -68,7 +68,11 @@ class ImportDefinitionPlanDomainService {
                 .filter(Objects::nonNull)
                 .collect(Collectors.toList());
             if (!incomingCrossIds.isEmpty()) {
-                var legacyPlans = planCrudService.findByCrossIds(incomingCrossIds);
+                var legacyPlans = planCrudService
+                    .findByCrossIds(incomingCrossIds)
+                    .stream()
+                    .filter(plan -> isLegacyPlanOf(api, plan))
+                    .toList();
                 if (!legacyPlans.isEmpty()) {
                     savedPlans = legacyPlans;
                 }
@@ -102,6 +106,15 @@ class ImportDefinitionPlanDomainService {
         incoming.setReferenceType(GenericPlanEntity.ReferenceType.API);
         updatePlanDomainService.update(incoming, incoming.getFlows(), Collections.emptyMap(), api, auditInfo);
         unmatchedIds.remove(existing.getId());
+    }
+
+    /**
+     * A plan written before 4.11 carries its API in the deprecated {@code api} field only, so
+     * {@code findByApiId} misses it. It is the only plan a cross id may match outside the target API's plans:
+     * cross ids are shared across environments by promotion and are predictable for APIs managed by HRID.
+     */
+    private static boolean isLegacyPlanOf(Api api, Plan plan) {
+        return plan.getReferenceId() == null && api.getId().equals(plan.getApiId());
     }
 
     /** Match by {@code crossId} when present and found; else by {@code id}. */
