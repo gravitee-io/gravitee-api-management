@@ -18,8 +18,10 @@ package io.gravitee.apim.core.analytics.use_case;
 import io.gravitee.apim.core.UseCase;
 import io.gravitee.apim.core.analytics.domain_service.AnalyticsMetadataProvider;
 import io.gravitee.apim.core.analytics.domain_service.ApiAnalyticsSpecification;
+import io.gravitee.apim.core.analytics.model.EndUserField;
 import io.gravitee.apim.core.analytics.model.GroupByAnalytics;
 import io.gravitee.apim.core.analytics.query_service.AnalyticsQueryService;
+import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
 import io.gravitee.apim.core.api.crud_service.ApiCrudService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import java.time.Instant;
@@ -40,8 +42,12 @@ public class SearchGroupByAnalyticsUseCase {
     private final ApiCrudService apiCrudService;
     private final AnalyticsQueryService analyticsQueryService;
     private final List<AnalyticsMetadataProvider> metadataProviders;
+    private final EndUserDisplaySettingDomainService endUserDisplaySetting;
 
     public Output execute(ExecutionContext executionContext, Input input) {
+        if (input.namesEndUser()) {
+            endUserDisplaySetting.requireDisplayed(executionContext.getOrganizationId());
+        }
         ApiAnalyticsSpecification.forSearchGroupByAnalytics().throwIfNotSatisfied(
             apiCrudService.get(input.api()),
             executionContext,
@@ -115,7 +121,11 @@ public class SearchGroupByAnalyticsUseCase {
         List<AnalyticsQueryService.GroupByQuery.Group> groups,
         Optional<AnalyticsQueryService.GroupByQuery.Order> order,
         Optional<String> query // new query parameter
-    ) {}
+    ) {
+        public boolean namesEndUser() {
+            return EndUserField.names(field);
+        }
+    }
 
     public record Output(GroupByAnalytics analytics, Map<String, Map<String, String>> metadata) {}
 }

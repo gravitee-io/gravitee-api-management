@@ -26,6 +26,7 @@ import static org.mockito.Mockito.when;
 import fixtures.core.model.AuditInfoFixtures;
 import io.gravitee.apim.core.analytics_engine.domain_service.AnalyticsQueryContextLoaderResolver;
 import io.gravitee.apim.core.analytics_engine.domain_service.AnalyticsQueryValidator;
+import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
 import io.gravitee.apim.core.analytics_engine.domain_service.UnitEnrichmentPostProcessor;
 import io.gravitee.apim.core.analytics_engine.model.Filter;
 import io.gravitee.apim.core.analytics_engine.model.FilterSpec;
@@ -59,7 +60,8 @@ class ComputeMeasuresUseCaseAuthorizedApisTest {
             mock(AnalyticsQueryValidator.class),
             List.of(new ApiTypeFilterTransformer()),
             enrichment,
-            loader
+            loader,
+            mock(EndUserDisplaySettingDomainService.class)
         );
         var request = new MeasuresRequest(
             new TimeRange(Instant.parse("2026-09-06T00:00:00Z"), Instant.parse("2026-10-06T00:00:00Z")),

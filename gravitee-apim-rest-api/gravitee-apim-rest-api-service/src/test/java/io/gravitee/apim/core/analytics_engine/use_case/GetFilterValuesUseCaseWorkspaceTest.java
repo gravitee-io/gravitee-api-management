@@ -32,6 +32,7 @@ import inmemory.PlanQueryServiceInMemory;
 import io.gravitee.apim.core.analytics.domain_service.AiWorkspaceAnalyticsApisDomainService;
 import io.gravitee.apim.core.analytics.model.ApiDataKind;
 import io.gravitee.apim.core.analytics_engine.domain_service.AnalyticsQueryContextLoaderResolver;
+import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
 import io.gravitee.apim.core.analytics_engine.domain_service.FilterValueNameResolver;
 import io.gravitee.apim.core.analytics_engine.model.AnalyticsQueryContext;
 import io.gravitee.apim.core.analytics_engine.model.AnalyticsScope;
@@ -147,7 +148,8 @@ class GetFilterValuesUseCaseWorkspaceTest {
             plans,
             apiProducts,
             new AiWorkspaceAnalyticsApisDomainService(apiProducts, apis, permissions),
-            new AnalyticsQueryContextProvider(List.of())
+            new AnalyticsQueryContextProvider(List.of()),
+            mock(EndUserDisplaySettingDomainService.class)
         );
     }
 

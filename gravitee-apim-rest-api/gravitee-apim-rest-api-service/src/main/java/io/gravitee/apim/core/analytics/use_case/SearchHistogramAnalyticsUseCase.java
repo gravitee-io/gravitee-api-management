@@ -19,11 +19,13 @@ import io.gravitee.apim.core.UseCase;
 import io.gravitee.apim.core.analytics.domain_service.AnalyticsMetadataProvider;
 import io.gravitee.apim.core.analytics.domain_service.ApiAnalyticsSpecification;
 import io.gravitee.apim.core.analytics.model.Aggregation;
+import io.gravitee.apim.core.analytics.model.EndUserField;
 import io.gravitee.apim.core.analytics.model.EventAnalytics;
 import io.gravitee.apim.core.analytics.model.HistogramAnalytics;
 import io.gravitee.apim.core.analytics.model.Term;
 import io.gravitee.apim.core.analytics.model.Timestamp;
 import io.gravitee.apim.core.analytics.query_service.AnalyticsQueryService;
+import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
 import io.gravitee.apim.core.api.crud_service.ApiCrudService;
 import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.definition.model.v4.ApiType;
@@ -36,6 +38,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
 
@@ -47,8 +50,12 @@ public class SearchHistogramAnalyticsUseCase {
     private final ApiCrudService apiCrudService;
     private final AnalyticsQueryService analyticsQueryService;
     private final List<AnalyticsMetadataProvider> metadataProviders;
+    private final EndUserDisplaySettingDomainService endUserDisplaySetting;
 
     public Output execute(ExecutionContext executionContext, Input input) {
+        if (input.namesEndUser()) {
+            endUserDisplaySetting.requireDisplayed(executionContext.getOrganizationId());
+        }
         Api api = apiCrudService.get(input.api);
         ApiAnalyticsSpecification.forSearchHistogramAnalytics().throwIfNotSatisfied(api, executionContext, input.from(), input.to());
 
@@ -150,7 +157,18 @@ public class SearchHistogramAnalyticsUseCase {
         List<Aggregation> aggregations,
         Optional<String> query,
         Optional<List<Term>> terms
-    ) {}
+    ) {
+        /** An aggregation on the end user, of any type, or a term filtering on it (native APIs). */
+        public boolean namesEndUser() {
+            var aggregated = Stream.ofNullable(aggregations).flatMap(List::stream).map(Aggregation::getField).anyMatch(EndUserField::names);
+            var filtered = Stream.ofNullable(terms)
+                .flatMap(Optional::stream)
+                .flatMap(List::stream)
+                .map(Term::key)
+                .anyMatch(EndUserField::names);
+            return aggregated || filtered;
+        }
+    }
 
     public record Output(
         Timestamp timestamp,

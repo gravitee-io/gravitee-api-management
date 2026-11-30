@@ -51,4 +51,12 @@ public record FacetsRequest(
             identifiesCaller
         );
     }
+
+    public boolean namesEndUser() {
+        return FilterSpec.namesEndUser(
+            filters,
+            Stream.ofNullable(metrics).flatMap(List::stream).map(FacetMetricMeasuresRequest::filters),
+            facets
+        );
+    }
 }

@@ -21,6 +21,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -31,7 +32,9 @@ import fixtures.core.model.FilterSpecFixtures;
 import io.gravitee.apim.core.analytics.domain_service.AiWorkspaceAnalyticsApisDomainService;
 import io.gravitee.apim.core.analytics.model.ApiDataKind;
 import io.gravitee.apim.core.analytics_engine.domain_service.AnalyticsQueryContextLoaderResolver;
+import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
 import io.gravitee.apim.core.analytics_engine.domain_service.FilterValueNameResolver;
+import io.gravitee.apim.core.analytics_engine.exception.InvalidQueryException;
 import io.gravitee.apim.core.analytics_engine.model.AnalyticsQueryContext;
 import io.gravitee.apim.core.analytics_engine.model.AnalyticsScope;
 import io.gravitee.apim.core.analytics_engine.model.FilterName;
@@ -51,10 +54,14 @@ import io.gravitee.apim.core.observability.model.FilterOperator;
 import io.gravitee.apim.core.observability.model.FilterType;
 import io.gravitee.apim.core.observability.model.NumberRange;
 import io.gravitee.apim.core.observability.model.Signal;
+import io.gravitee.apim.core.parameters.model.ParameterContext;
+import io.gravitee.apim.core.parameters.query_service.ParametersQueryService;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.plan.query_service.PlanQueryService;
 import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
+import io.gravitee.rest.api.model.parameters.Key;
+import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import java.time.Instant;
 import java.util.Collections;
@@ -124,6 +131,10 @@ class GetFilterValuesUseCaseTest {
     @Mock
     private AiWorkspaceAnalyticsApisDomainService workspaceApis;
 
+    private final ParametersQueryService parametersQueryService = mock(ParametersQueryService.class);
+
+    private final EndUserDisplaySettingDomainService endUserDisplaySetting = new EndUserDisplaySettingDomainService(parametersQueryService);
+
     private GetFilterValuesUseCase useCase;
 
     @BeforeEach
@@ -138,7 +149,8 @@ class GetFilterValuesUseCaseTest {
             planQueryService,
             apiProductQueryService,
             workspaceApis,
-            analyticsQueryContextProvider
+            analyticsQueryContextProvider,
+            endUserDisplaySetting
         );
     }
 
@@ -1799,6 +1811,64 @@ class GetFilterValuesUseCaseTest {
             assertThatThrownBy(() -> useCase.execute(new GetFilterValuesUseCase.Input(AUDIT_INFO, "HTTP_PATH", null, null, 1, 10, null)))
                 .isInstanceOf(ValidationDomainException.class)
                 .hasMessageContaining("does not support value listing");
+        }
+    }
+
+    @Nested
+    class EndUser {
+
+        @BeforeEach
+        void setUp() {
+            when(definitionQueryService.getAllFilters()).thenReturn(List.of(FilterSpecFixtures.keyword(FilterSpec.Name.USER, "End user")));
+            when(
+                filterValuesQueryService.searchFilterValues(any(), any(), any(), any(), any(), anyInt(), eq(10), any(), any(), any())
+            ).thenReturn(new FilterValuesPage(Collections.emptyList(), null));
+        }
+
+        @Test
+        void should_refuse_listing_end_users_before_reading_any_api_or_value_while_the_organization_does_not_display_them() {
+            assertThatThrownBy(() -> useCase.execute(new GetFilterValuesUseCase.Input(AUDIT_INFO, "USER", null, null, 1, 10, null)))
+                .isInstanceOfSatisfying(InvalidQueryException.class, refusal ->
+                    assertThat(refusal.getTechnicalCode()).isEqualTo("observability.filter.end_user_not_displayed")
+                )
+                .hasMessage("Filter 'USER' needs the organization setting 'logging.user.displayed'");
+            verifyNoInteractions(contextLoader, filterValuesQueryService);
+        }
+
+        @Test
+        void should_list_end_users_while_the_organization_displays_them() {
+            when(
+                parametersQueryService.findAsBoolean(
+                    Key.LOGGING_USER_DISPLAYED,
+                    new ParameterContext(null, AUDIT_INFO.organizationId(), ParameterReferenceType.ORGANIZATION)
+                )
+            ).thenReturn(true);
+
+            useCase.execute(new GetFilterValuesUseCase.Input(AUDIT_INFO, "USER", null, null, 1, 10, null));
+
+            verify(filterValuesQueryService).searchFilterValues(
+                any(),
+                any(),
+                eq(FilterSpec.Name.USER),
+                any(),
+                any(),
+                anyInt(),
+                eq(10),
+                any(),
+                any(),
+                any()
+            );
+        }
+
+        @Test
+        void should_not_read_the_setting_for_another_filter() {
+            when(definitionQueryService.getAllFilters()).thenReturn(
+                List.of(FilterSpecFixtures.keyword(FilterSpec.Name.GATEWAY, "Gateway"))
+            );
+
+            useCase.execute(new GetFilterValuesUseCase.Input(AUDIT_INFO, "GATEWAY", null, null, 1, 10, null));
+
+            verifyNoInteractions(parametersQueryService);
         }
     }
 

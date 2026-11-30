@@ -85,6 +85,9 @@ paths:
             summary: Query available metrics for an API type
             description: |
                 Returns a list of available metrics for a specific API type, including their supported measures, facets, and filters.
+
+                `USER`, the end user a JWT or OAuth2 plan reports, is listed only while the organization setting
+                `logging.user.displayed` is on.
             tags:
                 - definition
             parameters:
@@ -135,6 +138,9 @@ paths:
             summary: Query available filters for a specific metric
             description: |
                 Returns a list of available filters that can be applied to a specific metric within an API type, including their operators and value constraints.
+
+                `USER`, the end user a JWT or OAuth2 plan reports, is listed only while the organization setting
+                `logging.user.displayed` is on.
             tags:
                 - definition
             parameters:
@@ -198,6 +204,9 @@ paths:
             summary: Query available facets for a specific metric
             description: |
                 Returns a list of available facets that can be used to group data for a specific metric within an API type, including their data types.
+
+                `USER`, the end user a JWT or OAuth2 plan reports, is listed only while the organization setting
+                `logging.user.displayed` is on.
             tags:
                 - definition
             parameters:
@@ -463,6 +472,9 @@ paths:
                         The filter does not support value listing (NUMBER or STRING filters, `NATIVE_TOPIC`,
                         `NATIVE_OPERATION`, an additional metric field that is not a `keyword_` one), technical code
                         `observability.filter.value_listing_not_supported`.
+
+                        `USER` while the organization setting `logging.user.displayed` is off, technical code
+                        `observability.filter.end_user_not_displayed`.
                     content:
                         application/json:
                             schema:
@@ -558,7 +570,11 @@ paths:
                                                   - name: "AVG"
                                                     value: 89.5
                 "400":
-                    description: Bad request - Invalid Measures Request.
+                    description: |
+                        Bad request - Invalid Measures Request.
+
+                        A condition or a per-metric condition naming `USER` while the organization setting `logging.user.displayed` is off is
+                        refused with technical code `observability.filter.end_user_not_displayed`.
                     content:
                         application/json:
                             schema:
@@ -745,7 +761,11 @@ paths:
                                                               - name: "COUNT"
                                                                 value: 364
                 "400":
-                    description: Bad request - Invalid Facets Request.
+                    description: |
+                        Bad request - Invalid Facets Request.
+
+                        A condition, a per-metric condition or a facet naming `USER` while the organization setting `logging.user.displayed` is off is
+                        refused with technical code `observability.filter.end_user_not_displayed`.
                     content:
                         application/json:
                             schema:
@@ -958,7 +978,11 @@ paths:
                                                               - name: "COUNT"
                                                                 value: 743
                 "400":
-                    description: Bad request - Invalid Time Series Request
+                    description: |
+                        Bad request - Invalid Time Series Request.
+
+                        A condition, a per-metric condition or a facet naming `USER` while the organization setting `logging.user.displayed` is off is
+                        refused with technical code `observability.filter.end_user_not_displayed`.
                     content:
                         application/json:
                             schema:

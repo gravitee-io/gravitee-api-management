@@ -24,6 +24,7 @@ import fixtures.core.model.AuditInfoFixtures;
 import io.gravitee.apim.core.analytics.model.ApiDataKind;
 import io.gravitee.apim.core.analytics_engine.domain_service.AnalyticsQueryContextLoaderResolver;
 import io.gravitee.apim.core.analytics_engine.domain_service.AnalyticsQueryValidator;
+import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
 import io.gravitee.apim.core.analytics_engine.domain_service.QueryFilterTransformer;
 import io.gravitee.apim.core.analytics_engine.domain_service.UnitEnrichmentPostProcessor;
 import io.gravitee.apim.core.analytics_engine.model.*;
@@ -76,6 +77,9 @@ class ComputeMeasuresUseCaseTest {
     private AnalyticsQueryContextLoaderResolver contextLoader;
 
     @Mock
+    private EndUserDisplaySettingDomainService endUserDisplaySetting;
+
+    @Mock
     private UnitEnrichmentPostProcessor unitEnrichmentPostProcessor;
 
     @Mock
@@ -95,7 +99,14 @@ class ComputeMeasuresUseCaseTest {
 
     @Test
     void should_load_context_from_audit_info() {
-        var useCase = new ComputeMeasuresUseCase(queryContextProvider, validator, List.of(), unitEnrichmentPostProcessor, contextLoader);
+        var useCase = new ComputeMeasuresUseCase(
+            queryContextProvider,
+            validator,
+            List.of(),
+            unitEnrichmentPostProcessor,
+            contextLoader,
+            endUserDisplaySetting
+        );
         var request = aMeasuresRequest();
 
         when(queryContextProvider.resolve(request)).thenReturn(Map.of());
@@ -107,7 +118,14 @@ class ComputeMeasuresUseCaseTest {
 
     @Test
     void should_load_the_apis_whose_requests_the_user_reads_when_a_condition_identifies_a_caller() {
-        var useCase = new ComputeMeasuresUseCase(queryContextProvider, validator, List.of(), unitEnrichmentPostProcessor, contextLoader);
+        var useCase = new ComputeMeasuresUseCase(
+            queryContextProvider,
+            validator,
+            List.of(),
+            unitEnrichmentPostProcessor,
+            contextLoader,
+            endUserDisplaySetting
+        );
         var request = aMeasuresRequest().withFilters(List.of(new Filter(FilterSpec.Name.CONSUMER_IP, FilterOperator.EQ, "10.0.0.1")));
 
         when(queryContextProvider.resolve(request)).thenReturn(Map.of());
@@ -119,7 +137,14 @@ class ComputeMeasuresUseCaseTest {
 
     @Test
     void should_forward_input_scope_to_context_loader() {
-        var useCase = new ComputeMeasuresUseCase(queryContextProvider, validator, List.of(), unitEnrichmentPostProcessor, contextLoader);
+        var useCase = new ComputeMeasuresUseCase(
+            queryContextProvider,
+            validator,
+            List.of(),
+            unitEnrichmentPostProcessor,
+            contextLoader,
+            endUserDisplaySetting
+        );
         var request = aMeasuresRequest();
 
         when(queryContextProvider.resolve(request)).thenReturn(Map.of());
@@ -139,7 +164,8 @@ class ComputeMeasuresUseCaseTest {
             validator,
             List.of(transformer1),
             unitEnrichmentPostProcessor,
-            contextLoader
+            contextLoader,
+            endUserDisplaySetting
         );
         var request = aMeasuresRequest();
 
@@ -167,7 +193,8 @@ class ComputeMeasuresUseCaseTest {
             validator,
             List.of(transformer1, transformer2),
             unitEnrichmentPostProcessor,
-            contextLoader
+            contextLoader,
+            endUserDisplaySetting
         );
         var request = aMeasuresRequest();
 
@@ -191,7 +218,8 @@ class ComputeMeasuresUseCaseTest {
             validator,
             List.of(transformer1),
             unitEnrichmentPostProcessor,
-            contextLoader
+            contextLoader,
+            endUserDisplaySetting
         );
         var request = aMeasuresRequest();
 
@@ -228,7 +256,14 @@ class ComputeMeasuresUseCaseTest {
         when(service1.searchMeasures(any(), any())).thenReturn(new MeasuresResponse(List.of(measure1)));
         when(service2.searchMeasures(any(), any())).thenReturn(new MeasuresResponse(List.of(measure2)));
 
-        var useCase = new ComputeMeasuresUseCase(queryContextProvider, validator, List.of(), unitEnrichmentPostProcessor, contextLoader);
+        var useCase = new ComputeMeasuresUseCase(
+            queryContextProvider,
+            validator,
+            List.of(),
+            unitEnrichmentPostProcessor,
+            contextLoader,
+            endUserDisplaySetting
+        );
         var request = aMeasuresRequest();
 
         var request1 = new MeasuresRequest(request.timeRange(), request.filters(), List.of(request.metrics().getFirst()));
@@ -262,7 +297,8 @@ class ComputeMeasuresUseCaseTest {
             validator,
             List.of(new ApplicationScopeFilterTransformer()),
             unitEnrichmentPostProcessor,
-            contextLoader
+            contextLoader,
+            endUserDisplaySetting
         );
         var metricFilter = new Filter(FilterSpec.Name.HTTP_METHOD, FilterOperator.EQ, "GET");
         var request = new MeasuresRequest(
