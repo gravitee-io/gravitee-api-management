@@ -18,6 +18,8 @@ package io.gravitee.apim.infra.portal_page;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.endsWith;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -37,6 +39,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Date;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -178,6 +181,35 @@ class RepositoryApiPublicationLockTest {
         }
         assertThat(ran).isFalse();
         verify(repository, times(1)).tryAcquire(any(), any());
+    }
+
+    @Test
+    void should_take_the_locks_of_several_apis_in_a_fixed_order_and_release_them_in_reverse() throws TechnicalException {
+        when(repository.tryAcquire(any(), any())).thenReturn(true);
+
+        var result = lockWaiting(Duration.ZERO).runExclusively("env-1", List.of("api-b", "api-a", "api-b"), () -> "done");
+
+        assertThat(result).isEqualTo("done");
+        var order = inOrder(repository);
+        order.verify(repository).tryAcquire(argThat(lock -> lock.getId().endsWith(":api-a")), any());
+        order.verify(repository).tryAcquire(argThat(lock -> lock.getId().endsWith(":api-b")), any());
+        order.verify(repository).release(endsWith(":api-b"), any());
+        order.verify(repository).release(endsWith(":api-a"), any());
+        verify(repository, times(2)).tryAcquire(any(), any());
+    }
+
+    @Test
+    void should_release_the_locks_already_taken_without_running_the_action_when_another_api_stays_locked() throws TechnicalException {
+        when(repository.tryAcquire(any(), any())).thenAnswer(call -> ((ResourceLock) call.getArgument(0)).getId().endsWith(":api-a"));
+        var ran = new AtomicBoolean();
+
+        assertThatThrownBy(() ->
+            lockWaiting(Duration.ZERO).runExclusively("env-1", List.of("api-a", "api-b"), () -> ran.getAndSet(true))
+        ).isInstanceOf(ApiPublicationInProgressException.class);
+
+        assertThat(ran).isFalse();
+        verify(repository).release(endsWith(":api-a"), any());
+        verify(repository, never()).release(endsWith(":api-b"), any());
     }
 
     private RepositoryApiPublicationLock lockWaiting(Duration wait) {

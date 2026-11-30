@@ -16,6 +16,9 @@
 package io.gravitee.apim.core.portal_page.service_provider;
 
 import io.gravitee.apim.core.portal_page.exception.ApiPublicationInProgressException;
+import java.util.Collection;
+import java.util.List;
+import java.util.TreeSet;
 import java.util.function.Supplier;
 
 /**
@@ -31,6 +34,22 @@ public interface ApiPublicationLock {
      *     has not run.
      */
     <T> T runExclusively(String environmentId, String apiId, Supplier<T> action);
+
+    /**
+     * Runs {@code action} holding the lock of every API in {@code apiIds}, taken in a fixed order so that two calls
+     * sharing APIs never wait on each other.
+     *
+     * @throws ApiPublicationInProgressException when one of the APIs stays locked for too long; the action has not
+     *     run and the locks already taken are released.
+     */
+    default <T> T runExclusively(String environmentId, Collection<String> apiIds, Supplier<T> action) {
+        Supplier<T> locked = action;
+        for (var apiId : List.copyOf(new TreeSet<>(apiIds)).reversed()) {
+            var inner = locked;
+            locked = () -> runExclusively(environmentId, apiId, inner);
+        }
+        return locked.get();
+    }
 
     default void runExclusively(String environmentId, String apiId, Runnable action) {
         runExclusively(environmentId, apiId, () -> {

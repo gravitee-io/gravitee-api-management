@@ -305,6 +305,24 @@ public class PortalNavigationItemDomainService {
         siblingsToUpdate.forEach(crudService::update);
     }
 
+    /** The APIs listed in {@code item} or anywhere below it. */
+    public Set<String> findListedApiIds(PortalNavigationItem item) {
+        var apiIds = new HashSet<String>();
+        var visited = new HashSet<PortalNavigationItemId>();
+        var pending = new ArrayList<>(List.of(item));
+        while (!pending.isEmpty()) {
+            var current = pending.removeLast();
+            if (!visited.add(current.getId())) {
+                continue;
+            }
+            if (current instanceof PortalNavigationApi listing) {
+                apiIds.add(listing.getApiId());
+            }
+            pending.addAll(queryService.findByParentIdAndEnvironmentId(current.getEnvironmentId(), current.getId()));
+        }
+        return apiIds;
+    }
+
     public void deleteWithDescendants(PortalNavigationItem item) {
         if (item.getRootId() == null || PortalNavigationItemId.ZERO.equals(item.getRootId())) {
             // Legacy item without a rootId index — traverse via parent-child links instead

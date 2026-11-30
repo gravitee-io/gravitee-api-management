@@ -27,6 +27,7 @@ import io.gravitee.apim.core.portal_page.model.PortalNavigationItemId;
 import io.gravitee.apim.core.portal_page.model.UpdatePortalNavigationItem;
 import io.gravitee.apim.core.portal_page.service_provider.ApiPublicationLock;
 import java.util.Objects;
+import java.util.Set;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 
@@ -43,14 +44,24 @@ public class UpdatePortalNavigationItemUseCase {
 
     public Output execute(Input input) {
         var existing = requireItem(input);
-        if (existing instanceof PortalNavigationApi listing) {
-            // Showing or hiding a listing publishes or hides the documentation every portal shares: the listing is read
-            // again under the lock, as a concurrent publication may have changed it
-            return publicationLock.runExclusively(input.environmentId(), listing.getApiId(), () ->
-                checkAndUpdate(input, requireItem(input))
-            );
+        var apiIds = apisWhosePublicationMayChange(input, existing);
+        if (apiIds.isEmpty()) {
+            return checkAndUpdate(input, existing);
         }
-        return checkAndUpdate(input, existing);
+        // Showing or hiding a listing, itself or through a container, publishes or hides the documentation every portal
+        // shares: the item is read again under the locks, as a concurrent publication may have changed it
+        return publicationLock.runExclusively(input.environmentId(), apiIds, () -> checkAndUpdate(input, requireItem(input)));
+    }
+
+    private Set<String> apisWhosePublicationMayChange(Input input, PortalNavigationItem existing) {
+        if (existing instanceof PortalNavigationApi listing) {
+            return Set.of(listing.getApiId());
+        }
+        // Hiding a container always hides what it holds, while showing it does only on request: both may reach listings
+        if (Objects.equals(existing.getPublished(), input.updatePortalNavigationItem().getPublished())) {
+            return Set.of();
+        }
+        return domainService.findListedApiIds(existing);
     }
 
     private PortalNavigationItem requireItem(Input input) {

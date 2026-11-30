@@ -106,6 +106,7 @@ class UpdatePortalNavigationItemUseCaseTest {
     private NavigationPortalDomainServiceInMemory navigationPortals;
     private final ApiPublicationLockInMemory publicationLock = new ApiPublicationLockInMemory();
     private PublishApiToPortalUseCase publishUseCase;
+    private UnpublishApiFromPortalUseCase unpublishUseCase;
     private PortalNavigationItemId beforeUpdateOf;
     private Runnable beforeUpdate;
 
@@ -171,6 +172,13 @@ class UpdatePortalNavigationItemUseCaseTest {
             publicationLock
         );
         publishUseCase = new PublishApiToPortalUseCase(
+            new ApiOwnedNavigationDomainService(queryService, crudService),
+            validatorService,
+            domainService,
+            navigationPortals,
+            publicationLock
+        );
+        unpublishUseCase = new UnpublishApiFromPortalUseCase(
             new ApiOwnedNavigationDomainService(queryService, crudService),
             validatorService,
             domainService,
@@ -2744,6 +2752,7 @@ class UpdatePortalNavigationItemUseCaseTest {
         private static final String API_ID = "api-a";
 
         private PortalId otherPortalId;
+        private PortalNavigationFolder section;
         private PortalNavigationFolder otherPortalSection;
         private PortalNavigationApi listing;
         private PortalNavigationPage page;
@@ -2751,7 +2760,7 @@ class UpdatePortalNavigationItemUseCaseTest {
         @BeforeEach
         void givenTheApiPublishedToTheDefaultPortalOnly() {
             otherPortalId = navigationPortals.givenConsolePortal(ORG_ID, ENV_ID, "Partners Portal");
-            var section = PortalNavigationItemFixtures.aFolder("APIs");
+            section = PortalNavigationItemFixtures.aFolder("APIs");
             section.markAsRoot();
             otherPortalSection = PortalNavigationItemFixtures.aFolder("Partners")
                 .toBuilder()
@@ -2811,12 +2820,76 @@ class UpdatePortalNavigationItemUseCaseTest {
             assertThat(stored(otherPortalSection).getTitle()).isEqualTo("Partner APIs");
         }
 
+        @Test
+        void should_keep_the_documentation_published_when_a_section_shows_the_api_while_another_portal_unpublishes_it() {
+            section.setPublished(false);
+            listing.setPublished(false);
+            var otherPortalListing = PortalNavigationItemFixtures.anApi(
+                PortalNavigationItemId.random().json(),
+                API_ID,
+                otherPortalSection.getId(),
+                API_ID
+            );
+            otherPortalListing.updateParent(otherPortalSection);
+            otherPortalListing.changeOwner(new NavigationItemReference.PortalReference(otherPortalId));
+            queryService.storage().add(otherPortalListing);
+            var showSection = competeBeforeUpdateOf(page, () -> changePublication(section, true, true));
+
+            unpublishUseCase.execute(new UnpublishApiFromPortalUseCase.Input(ENV_ID, API_ID, otherPortalId));
+            showSection.get().join();
+
+            assertThat(stored(listing).getPublished()).isTrue();
+            assertThat(stored(otherPortalListing).getPublished()).isFalse();
+            assertThat(stored(page).getPublished()).isTrue();
+        }
+
+        @Test
+        void should_refuse_to_hide_a_section_listing_the_api_while_another_change_of_its_publication_holds_the_lock() {
+            publicationLock.givenHeldElsewhere(ENV_ID, API_ID);
+
+            assertThatThrownBy(() -> changePublication(section, false, false)).isInstanceOf(ApiPublicationInProgressException.class);
+
+            assertThat(stored(section).getPublished()).isTrue();
+            assertThat(stored(listing).getPublished()).isTrue();
+            assertThat(stored(page).getPublished()).isTrue();
+        }
+
+        @Test
+        void should_not_take_the_lock_of_the_apis_a_section_lists_when_its_publication_does_not_change() {
+            publicationLock.givenHeldElsewhere(ENV_ID, API_ID);
+
+            useCase.execute(
+                UpdatePortalNavigationItemUseCase.Input.builder()
+                    .organizationId(ORG_ID)
+                    .environmentId(ENV_ID)
+                    .navigationItemId(section.getId().json())
+                    .updatePortalNavigationItem(updateOf(section).title("Our APIs").build())
+                    .scope(PORTAL_REFERENCE)
+                    .build()
+            );
+
+            assertThat(stored(section).getTitle()).isEqualTo("Our APIs");
+        }
+
         /** The competing request arrives while this one writes {@code item}, and has to wait for it. */
         private AtomicReference<CompletableFuture<Void>> competeBeforeUpdateOf(PortalNavigationItem item, Runnable competingRequest) {
             var competing = new AtomicReference<CompletableFuture<Void>>();
             beforeUpdateOf = item.getId();
             beforeUpdate = () -> competing.set(publicationLock.startCompeting(ENV_ID, API_ID, competingRequest));
             return competing;
+        }
+
+        private void changePublication(PortalNavigationItem item, boolean published, boolean propagateToChildren) {
+            useCase.execute(
+                UpdatePortalNavigationItemUseCase.Input.builder()
+                    .organizationId(ORG_ID)
+                    .environmentId(ENV_ID)
+                    .navigationItemId(item.getId().json())
+                    .updatePortalNavigationItem(updateOf(item).published(published).build())
+                    .propagatePublishToChildren(propagateToChildren)
+                    .scope(PORTAL_REFERENCE)
+                    .build()
+            );
         }
 
         private void hide(PortalNavigationApi item) {
