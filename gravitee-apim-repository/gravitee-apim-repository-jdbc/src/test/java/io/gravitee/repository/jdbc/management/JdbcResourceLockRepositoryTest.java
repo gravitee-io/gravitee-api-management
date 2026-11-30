@@ -33,6 +33,7 @@ import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DeadlockLoserDataAccessException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.PreparedStatementSetter;
 import org.springframework.transaction.PlatformTransactionManager;
 
 class JdbcResourceLockRepositoryTest {
@@ -59,7 +60,7 @@ class JdbcResourceLockRepositoryTest {
 
     @Test
     void should_not_acquire_when_the_insert_loses_a_deadlock_to_another_caller() throws TechnicalException {
-        when(jdbcTemplate.update(startsWith("INSERT"), any(Object[].class))).thenThrow(
+        when(jdbcTemplate.update(startsWith("INSERT"), any(PreparedStatementSetter.class))).thenThrow(
             new DeadlockLoserDataAccessException("deadlock", null)
         );
 
@@ -68,15 +69,17 @@ class JdbcResourceLockRepositoryTest {
 
     @Test
     void should_not_acquire_when_taking_over_an_expired_lease_times_out_on_a_row_lock() throws TechnicalException {
-        when(jdbcTemplate.update(startsWith("INSERT"), any(Object[].class))).thenThrow(new DuplicateKeyException("held"));
-        when(jdbcTemplate.update(startsWith("UPDATE"), any(Object[].class))).thenThrow(new CannotAcquireLockException("lock wait timeout"));
+        when(jdbcTemplate.update(startsWith("INSERT"), any(PreparedStatementSetter.class))).thenThrow(new DuplicateKeyException("held"));
+        when(jdbcTemplate.update(startsWith("UPDATE"), any(PreparedStatementSetter.class))).thenThrow(
+            new CannotAcquireLockException("lock wait timeout")
+        );
 
         assertThat(repository.tryAcquire(LOCK, NOW)).isFalse();
     }
 
     @Test
     void should_fail_when_the_database_fails_for_another_reason() {
-        when(jdbcTemplate.update(startsWith("INSERT"), any(Object[].class))).thenThrow(new RuntimeException("boom"));
+        when(jdbcTemplate.update(startsWith("INSERT"), any(PreparedStatementSetter.class))).thenThrow(new RuntimeException("boom"));
 
         var ex = catchThrowable(() -> repository.tryAcquire(LOCK, NOW));
 

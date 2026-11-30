@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.gravitee.repository.management.model.ResourceLock;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.TimeZone;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -65,6 +66,20 @@ public class ResourceLockRepositoryTest extends AbstractManagementRepositoryTest
         resourceLockRepository.release("held", "owner-a");
 
         assertThat(resourceLockRepository.tryAcquire(lock("held", "owner-b"), NOW)).isTrue();
+    }
+
+    @Test
+    public void should_refuse_a_lock_held_by_an_instance_running_in_another_time_zone() throws Exception {
+        var defaultZone = TimeZone.getDefault();
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("GMT-10"));
+            assertThat(resourceLockRepository.tryAcquire(lock("zoned", "owner-west"), NOW)).isTrue();
+
+            TimeZone.setDefault(TimeZone.getTimeZone("GMT+10"));
+            assertThat(resourceLockRepository.tryAcquire(lock("zoned", "owner-east"), NOW)).isFalse();
+        } finally {
+            TimeZone.setDefault(defaultZone);
+        }
     }
 
     @Test

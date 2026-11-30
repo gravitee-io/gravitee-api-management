@@ -19,7 +19,9 @@ import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.ResourceLockRepository;
 import io.gravitee.repository.management.model.ResourceLock;
 import java.sql.Timestamp;
+import java.util.Calendar;
 import java.util.Date;
+import java.util.TimeZone;
 import lombok.CustomLog;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -61,12 +63,11 @@ public class JdbcResourceLockRepository extends TransactionalRepository implemen
         try {
             try {
                 savepoint.executeWithoutResult(status ->
-                    jdbcTemplate.update(
-                        "INSERT INTO " + tableName + " (id, owner_token, expires_at) VALUES (?, ?, ?)",
-                        lock.getId(),
-                        lock.getOwner(),
-                        expiresAt
-                    )
+                    jdbcTemplate.update("INSERT INTO " + tableName + " (id, owner_token, expires_at) VALUES (?, ?, ?)", ps -> {
+                        ps.setString(1, lock.getId());
+                        ps.setString(2, lock.getOwner());
+                        ps.setTimestamp(3, expiresAt, utc());
+                    })
                 );
                 return true;
             } catch (DuplicateKeyException exists) {
@@ -74,10 +75,12 @@ public class JdbcResourceLockRepository extends TransactionalRepository implemen
                 return (
                     jdbcTemplate.update(
                         "UPDATE " + tableName + " SET owner_token = ?, expires_at = ? WHERE id = ? AND expires_at < ?",
-                        lock.getOwner(),
-                        expiresAt,
-                        lock.getId(),
-                        new Timestamp(now.getTime())
+                        ps -> {
+                            ps.setString(1, lock.getOwner());
+                            ps.setTimestamp(2, expiresAt, utc());
+                            ps.setString(3, lock.getId());
+                            ps.setTimestamp(4, new Timestamp(now.getTime()), utc());
+                        }
                     ) ==
                     1
                 );
@@ -90,6 +93,14 @@ public class JdbcResourceLockRepository extends TransactionalRepository implemen
         } catch (Exception ex) {
             throw new TechnicalException("Failed to acquire the lock " + lock.getId(), ex);
         }
+    }
+
+    /**
+     * The lease is compared across instances and the column has no time zone: written and read in UTC, so that instances
+     * running in different time zones agree on when it expires.
+     */
+    private static Calendar utc() {
+        return Calendar.getInstance(TimeZone.getTimeZone("UTC"));
     }
 
     @Override
