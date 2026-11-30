@@ -56,6 +56,7 @@ import io.gravitee.repository.management.api.IdentityProviderActivationRepositor
 import io.gravitee.repository.management.api.IntegrationRepository;
 import io.gravitee.repository.management.api.InvitationRepository;
 import io.gravitee.repository.management.api.KafkaPortRangeRepository;
+import io.gravitee.repository.management.api.LiveSessionRepository;
 import io.gravitee.repository.management.api.MembershipRepository;
 import io.gravitee.repository.management.api.MetadataRepository;
 import io.gravitee.repository.management.api.PageRepository;
@@ -199,6 +200,7 @@ public class DeleteEnvironmentCommandHandler implements CommandHandler<DeleteEnv
     private final SubscriptionFormRepository subscriptionFormRepository;
     private final SecretRepository secretRepository;
     private final CredentialRepository credentialRepository;
+    private final LiveSessionRepository liveSessionRepository;
     private final SubscriptionRepository subscriptionRepository;
     private final ThemeRepository themeRepository;
     private final TicketRepository ticketRepository;
@@ -262,6 +264,7 @@ public class DeleteEnvironmentCommandHandler implements CommandHandler<DeleteEnv
         @Lazy ScoringFunctionRepository scoringFunctionRepository,
         @Lazy SecretRepository secretRepository,
         @Lazy CredentialRepository credentialRepository,
+        @Lazy LiveSessionRepository liveSessionRepository,
         @Lazy SharedPolicyGroupRepository sharedPolicyGroupRepository,
         @Lazy SharedPolicyGroupHistoryRepository sharedPolicyGroupHistoryRepository,
         @Lazy SubscriptionFormRepository subscriptionFormRepository,
@@ -346,6 +349,7 @@ public class DeleteEnvironmentCommandHandler implements CommandHandler<DeleteEnv
         this.subscriptionFormRepository = subscriptionFormRepository;
         this.secretRepository = secretRepository;
         this.credentialRepository = credentialRepository;
+        this.liveSessionRepository = liveSessionRepository;
         this.subscriptionRepository = subscriptionRepository;
         this.themeRepository = themeRepository;
         this.ticketRepository = ticketRepository;
@@ -482,6 +486,7 @@ public class DeleteEnvironmentCommandHandler implements CommandHandler<DeleteEnv
         metadataRepository.deleteByReferenceIdAndReferenceType(environment.getId(), MetadataReferenceType.ENVIRONMENT);
         credentialRepository.deleteByEnvironmentId(environment.getId());
         secretRepository.deleteByEnvironmentId(environment.getId());
+        liveSessionRepository.deleteByEnvironmentId(environment.getId());
         environmentService.delete(environment.getId());
         auditRepository.deleteByReferenceIdAndReferenceType(environment.getId(), Audit.AuditReferenceType.ENVIRONMENT);
         clientRegistrationProviderRepository.deleteByEnvironmentId(environment.getId());
