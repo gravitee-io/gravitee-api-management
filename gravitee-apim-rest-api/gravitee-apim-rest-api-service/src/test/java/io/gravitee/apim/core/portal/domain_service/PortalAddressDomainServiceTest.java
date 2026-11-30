@@ -511,9 +511,9 @@ class PortalAddressDomainServiceTest {
         }
 
         @Test
-        void should_accept_the_current_portal_url() {
-            cut.accessPoints().initWith(List.of(aPortalAccessPoint("shared", ENV_ID, "localhost:4100", false)));
-            portals.initWith(List.of(aPortal(PORTAL_ID, ENV_ID, "shared")));
+        void should_accept_the_current_host_whatever_access_point_is_on_it() {
+            cut.accessPoints().initWith(List.of(aPortalAccessPoint("own", ENV_ID, "localhost:4100", true)));
+            portals.initWith(List.of(aPortal(PORTAL_ID, ENV_ID, "own")));
 
             assertThatCode(() -> cut.validatePortalUrl(ENV_ID, "http://localhost:4100/")).doesNotThrowAnyException();
         }
@@ -534,9 +534,10 @@ class PortalAddressDomainServiceTest {
             assertThatCode(() -> cut.validatePortalUrl(ENV_ID, "http://partners.localhost:4100")).doesNotThrowAnyException();
         }
 
-        // A single installation portal URL gives every environment the same host.
+        // One portal app can serve several environments.
         @Test
         void should_accept_the_portal_url_another_environment_shares() {
+            installation.withRequestMemo();
             installation.withPortalUrl(OTHER_ENV_ID, "https://portal.acme.io");
             cut.accessPoints().initWith(List.of(aPortalAccessPoint("other-shared", OTHER_ENV_ID, "portal.acme.io", true)));
             portals.initWith(List.of(aPortal(OTHER_PORTAL_ID, OTHER_ENV_ID, "other-shared")));

@@ -16,17 +16,25 @@
 package io.gravitee.apim.infra.query_service.installation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import inmemory.AccessPointCrudServiceInMemory;
+import inmemory.AccessPointQueryServiceInMemory;
+import inmemory.PortalCrudServiceInMemory;
 import io.gravitee.apim.core.access_point.query_service.AccessPointQueryService;
 import io.gravitee.apim.core.installation.domain_service.InstallationTypeDomainService;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
+import io.gravitee.apim.core.portal.domain_service.PortalAddressDomainService;
+import io.gravitee.apim.core.portal.domain_service.PortalUrlDomainService;
+import io.gravitee.apim.core.portal.model.Portal;
 import io.gravitee.rest.api.model.EnvironmentEntity;
 import io.gravitee.rest.api.model.OrganizationEntity;
 import io.gravitee.rest.api.model.parameters.Key;
@@ -104,6 +112,53 @@ class InstallationAccessQueryServiceImplTest {
         assertThat(cut.getPortalUrlOfAnyEnvironment("env-1")).isEqualTo("https://one.acme.io");
         assertThat(cut.getPortalUrlOfAnyEnvironment("env-2")).isEqualTo("https://two.acme.io");
         verify(parameterService, never()).find(any(), eq(Key.PORTAL_URL), any(), any());
+    }
+
+    @Test
+    void should_fall_back_to_the_default_portal_url_when_the_environment_never_stored_one() {
+        when(installationTypeDomainService.isMultiTenant()).thenReturn(false);
+        when(parameterService.findAll(eq(Key.PORTAL_URL), eq("env-1"), eq(ParameterReferenceType.ENVIRONMENT), any())).thenReturn(
+            List.of()
+        );
+        cut.afterPropertiesSet();
+
+        assertThat(cut.getPortalUrlOfAnyEnvironment("env-1"))
+            .isEqualTo(InstallationAccessQueryService.DEFAULT_PORTAL_URL)
+            .isEqualTo(cut.getPortalUrl("env-1"));
+    }
+
+    @Test
+    void should_read_the_configured_portal_url_before_the_stored_one() {
+        when(installationTypeDomainService.isMultiTenant()).thenReturn(false);
+        environment.setProperty("installation.standalone.portal.urls[0].envId", "env-1");
+        environment.setProperty("installation.standalone.portal.urls[0].url", "https://configured.acme.io");
+        cut.afterPropertiesSet();
+
+        assertThat(cut.getPortalUrlOfAnyEnvironment("env-1")).isEqualTo("https://configured.acme.io");
+        verifyNoInteractions(parameterService);
+    }
+
+    @Test
+    void should_accept_the_default_portal_url_a_settings_save_sends_back_when_none_was_ever_stored() {
+        when(installationTypeDomainService.isMultiTenant()).thenReturn(false);
+        when(parameterService.findAll(eq(Key.PORTAL_URL), eq("env-1"), eq(ParameterReferenceType.ENVIRONMENT), any())).thenReturn(
+            List.of()
+        );
+        cut.afterPropertiesSet();
+        var portals = new PortalCrudServiceInMemory();
+        var accessPoints = new AccessPointQueryServiceInMemory();
+        var addresses = new PortalAddressDomainService(
+            portals,
+            accessPoints,
+            new AccessPointCrudServiceInMemory(accessPoints),
+            cut,
+            new PortalUrlDomainService(cut),
+            installationTypeDomainService
+        );
+        var sharedAccessPoint = addresses.sharedAccessPoint("env-1").orElseThrow();
+        portals.initWith(List.of(Portal.createDefault("env-1", "org-1", "Developer Portal", sharedAccessPoint)));
+
+        assertThatCode(() -> addresses.validatePortalUrl("env-1", cut.getPortalUrl("env-1"))).doesNotThrowAnyException();
     }
 
     @Test

@@ -184,7 +184,7 @@ public class PortalAddressDomainService {
     /**
      * Checks an environment's portal URL before it is saved: a portal's own host, in any environment, would be taken for
      * the environment's shared access point, and that portal moved along with the shared ones on the next change. The
-     * host other environments share stays accepted, since one installation portal URL gives it to all of them.
+     * portal URL of another environment stays accepted: one portal app can serve several environments.
      *
      * @throws ValidationDomainException when a portal is served at that host at an address of its own
      */

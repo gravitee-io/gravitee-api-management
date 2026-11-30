@@ -41,6 +41,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import lombok.CustomLog;
 import lombok.NonNull;
 import org.springframework.beans.factory.annotation.Value;
@@ -367,29 +368,29 @@ public class InstallationAccessQueryServiceImpl implements InstallationAccessQue
         if (installationTypeDomainService.isMultiTenant()) {
             return getPortalUrl(environmentId);
         }
-        var configuredUrl = portalUrls.get(environmentId);
-        if (configuredUrl != null && !configuredUrl.equals(DEFAULT_PORTAL_URL)) {
-            return configuredUrl;
-        }
-        var storedUrl = parameterService.findAll(
-            Key.PORTAL_URL,
-            environmentId,
-            ParameterReferenceType.ENVIRONMENT,
-            GraviteeContext.getExecutionContext()
-        );
-        return storedUrl == null || storedUrl.isEmpty() ? Key.PORTAL_URL.defaultValue() : storedUrl.getFirst();
+        return resolvePortalUrl(environmentId, () -> {
+            var storedUrl = parameterService.findAll(
+                Key.PORTAL_URL,
+                environmentId,
+                ParameterReferenceType.ENVIRONMENT,
+                GraviteeContext.getExecutionContext()
+            );
+            return storedUrl == null || storedUrl.isEmpty() ? null : storedUrl.getFirst();
+        });
     }
 
     @NonNull
     private String getPortalUrlFromEnv(final String environmentId) {
+        return resolvePortalUrl(environmentId, () ->
+            parameterService.find(GraviteeContext.getExecutionContext(), Key.PORTAL_URL, environmentId, ParameterReferenceType.ENVIRONMENT)
+        );
+    }
+
+    @NonNull
+    private String resolvePortalUrl(final String environmentId, final Supplier<String> storedUrl) {
         String portalUrl = portalUrls.get(environmentId);
         if (portalUrl == null || portalUrl.equals(DEFAULT_PORTAL_URL)) {
-            portalUrl = parameterService.find(
-                GraviteeContext.getExecutionContext(),
-                Key.PORTAL_URL,
-                environmentId,
-                ParameterReferenceType.ENVIRONMENT
-            );
+            portalUrl = storedUrl.get();
             if (portalUrl == null) {
                 portalUrl = Key.PORTAL_URL.defaultValue();
             }

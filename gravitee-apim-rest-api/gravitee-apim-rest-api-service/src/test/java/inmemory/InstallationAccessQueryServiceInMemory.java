@@ -31,6 +31,8 @@ public class InstallationAccessQueryServiceInMemory implements InstallationAcces
 
     private final Map<String, String> portalUrls = new HashMap<>();
     private PortalHostTemplate portalHostTemplate;
+    private boolean requestMemo;
+    private String memoizedPortalUrl;
 
     public InstallationAccessQueryServiceInMemory withPortalUrl(final String environmentId, final String portalUrl) {
         portalUrls.put(environmentId, portalUrl);
@@ -42,8 +44,16 @@ public class InstallationAccessQueryServiceInMemory implements InstallationAcces
         return this;
     }
 
+    /** Like the real service within one request: the first portal URL read is returned for every environment. */
+    public InstallationAccessQueryServiceInMemory withRequestMemo() {
+        requestMemo = true;
+        return this;
+    }
+
     public void reset() {
         portalUrls.clear();
+        requestMemo = false;
+        memoizedPortalUrl = null;
         portalHostTemplate = null;
     }
 
@@ -104,7 +114,13 @@ public class InstallationAccessQueryServiceInMemory implements InstallationAcces
 
     @Override
     public String getPortalUrl(final String environmentId) {
-        return portalUrls.get(environmentId);
+        if (!requestMemo) {
+            return portalUrls.get(environmentId);
+        }
+        if (memoizedPortalUrl == null) {
+            memoizedPortalUrl = portalUrls.get(environmentId);
+        }
+        return memoizedPortalUrl;
     }
 
     @Override
