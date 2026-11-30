@@ -40,7 +40,15 @@ public class PortalUrlDomainService {
      * @return empty when the environment has no portal URL, or one that is not an absolute http(s) URL without credentials
      */
     public Optional<URL> resolveDefaultPortalUrl(String environmentId) {
-        var portalUrl = installationAccessQueryService.getPortalUrl(environmentId);
+        return toPortalUrl(installationAccessQueryService.getPortalUrl(environmentId));
+    }
+
+    /** Like {@link #resolveDefaultPortalUrl}, for an environment that may not be the one of the request. */
+    Optional<URL> resolveDefaultPortalUrlOfAnyEnvironment(String environmentId) {
+        return toPortalUrl(installationAccessQueryService.getPortalUrlOfAnyEnvironment(environmentId));
+    }
+
+    private static Optional<URL> toPortalUrl(String portalUrl) {
         if (portalUrl == null || portalUrl.isBlank()) {
             return Optional.empty();
         }
@@ -55,7 +63,7 @@ public class PortalUrlDomainService {
         return url.substring(0, end);
     }
 
-    private static Optional<URL> toHttpUrl(String value) {
+    static Optional<URL> toHttpUrl(String value) {
         try {
             var uri = new URI(value);
             // A user-info part would put credentials in the stored URL and in the logs.

@@ -47,6 +47,12 @@ public interface InstallationAccessQueryService {
 
     String getPortalUrl(final String environmentId);
 
+    /**
+     * Unlike {@link #getPortalUrl(String)}, whose stored value is memoized for the request whatever the environment, this
+     * one can be called for several environments in the same request.
+     */
+    String getPortalUrlOfAnyEnvironment(final String environmentId);
+
     String getPortalAPIUrl(final String environmentId);
 
     /** @return the base URL of every portal access point, which a portal app can call the Portal API from */
