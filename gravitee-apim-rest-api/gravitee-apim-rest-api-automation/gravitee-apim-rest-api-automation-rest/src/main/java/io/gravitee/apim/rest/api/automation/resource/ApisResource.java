@@ -103,6 +103,7 @@ public class ApisResource extends AbstractResource {
             // HRID is removed as it does not make sense here, besides
             // it avoids confusion in the database
             apiCRDSpec.setHrid(null);
+            CrdIdHelper.resolvePageReferences(apiCRDSpec);
         } else {
             // Generate deterministic CRD IDs for API, plans, and pages based on HRID and environment context.
             // This ensures stable, unique identifiers for resources imported via CRD without legacy ID compatibility.
