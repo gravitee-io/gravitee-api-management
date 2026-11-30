@@ -23,6 +23,7 @@ import io.gravitee.gateway.api.service.ApiKeyService;
 import io.gravitee.gateway.api.service.SubscriptionService;
 import io.gravitee.gateway.env.GatewayConfiguration;
 import io.gravitee.gateway.handlers.api.manager.ApiManager;
+import io.gravitee.gateway.handlers.api.manager.ApiProductManager;
 import io.gravitee.gateway.handlers.api.services.ApiKeyCacheService;
 import io.gravitee.gateway.handlers.api.services.SubscriptionCacheService;
 import io.gravitee.gateway.services.sync.process.common.deployer.ApiProductSubscriptionRefresher;
@@ -601,10 +602,18 @@ public class RepositorySyncConfiguration {
         LatestEventFetcher eventsFetcher,
         ApiProductMapper apiProductMapper,
         DeployerFactory deployerFactory,
+        ApiProductManager apiProductManager,
         @Qualifier("syncFetcherExecutor") ThreadPoolExecutor syncFetcherExecutor,
         @Qualifier("syncDeployerExecutor") ThreadPoolExecutor syncDeployerExecutor
     ) {
-        return new ApiProductSynchronizer(eventsFetcher, apiProductMapper, deployerFactory, syncFetcherExecutor, syncDeployerExecutor);
+        return new ApiProductSynchronizer(
+            eventsFetcher,
+            apiProductMapper,
+            deployerFactory,
+            apiProductManager,
+            syncFetcherExecutor,
+            syncDeployerExecutor
+        );
     }
 
     @Bean

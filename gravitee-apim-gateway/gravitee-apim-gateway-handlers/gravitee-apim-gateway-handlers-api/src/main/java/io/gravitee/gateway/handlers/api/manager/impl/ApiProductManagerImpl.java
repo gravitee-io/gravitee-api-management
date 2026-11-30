@@ -20,6 +20,7 @@ import io.gravitee.gateway.env.GatewayConfiguration;
 import io.gravitee.gateway.handlers.api.ReactableApiProduct;
 import io.gravitee.gateway.handlers.api.event.ApiProductChangedEvent;
 import io.gravitee.gateway.handlers.api.event.ApiProductEventType;
+import io.gravitee.gateway.handlers.api.manager.ActionOnApi;
 import io.gravitee.gateway.handlers.api.manager.ApiProductManager;
 import io.gravitee.gateway.handlers.api.registry.ApiProductRegistry;
 import io.gravitee.gateway.handlers.api.sharding.ApiProductShardingFilter;
@@ -56,6 +57,20 @@ public class ApiProductManagerImpl implements ApiProductManager {
         this.eventManager = eventManager;
         this.licenseManager = licenseManager;
         this.gatewayConfiguration = gatewayConfiguration;
+    }
+
+    @Override
+    public ActionOnApi requiredActionFor(ReactableApiProduct apiProduct) {
+        if (ApiProductShardingFilter.matchesProductTags(gatewayConfiguration, apiProduct.getTags())) {
+            log.debug("requiredActionFor [{}]: DEPLOY (shard-eligible)", apiProduct.getId());
+            return ActionOnApi.DEPLOY;
+        }
+        if (get(apiProduct.getId()) != null) {
+            log.debug("requiredActionFor [{}]: UNDEPLOY (no longer eligible)", apiProduct.getId());
+            return ActionOnApi.UNDEPLOY;
+        }
+        log.debug("requiredActionFor [{}]: NONE — not shard-eligible (tags={})", apiProduct.getId(), apiProduct.getTags());
+        return ActionOnApi.NONE;
     }
 
     @Override

@@ -16,6 +16,9 @@
 package io.gravitee.gateway.services.sync.process.repository.synchronizer.apiproduct;
 
 import io.gravitee.definition.model.v4.plan.Plan;
+import io.gravitee.gateway.handlers.api.ReactableApiProduct;
+import io.gravitee.gateway.handlers.api.manager.ActionOnApi;
+import io.gravitee.gateway.handlers.api.manager.ApiProductManager;
 import io.gravitee.gateway.services.sync.process.common.deployer.ApiProductDeployer;
 import io.gravitee.gateway.services.sync.process.common.deployer.DeployerFactory;
 import io.gravitee.gateway.services.sync.process.common.model.SyncAction;
@@ -51,6 +54,7 @@ public class ApiProductSynchronizer implements RepositorySynchronizer {
     private final LatestEventFetcher eventsFetcher;
     private final ApiProductMapper apiProductMapper;
     private final DeployerFactory deployerFactory;
+    private final ApiProductManager apiProductManager;
     private final ThreadPoolExecutor syncFetcherExecutor;
     private final ThreadPoolExecutor syncDeployerExecutor;
 
@@ -58,12 +62,14 @@ public class ApiProductSynchronizer implements RepositorySynchronizer {
         final LatestEventFetcher eventsFetcher,
         final ApiProductMapper apiProductMapper,
         final DeployerFactory deployerFactory,
+        final ApiProductManager apiProductManager,
         final ThreadPoolExecutor syncFetcherExecutor,
         final ThreadPoolExecutor syncDeployerExecutor
     ) {
         this.eventsFetcher = eventsFetcher;
         this.apiProductMapper = apiProductMapper;
         this.deployerFactory = deployerFactory;
+        this.apiProductManager = apiProductManager;
         this.syncFetcherExecutor = syncFetcherExecutor;
         this.syncDeployerExecutor = syncDeployerExecutor;
     }
@@ -145,17 +151,34 @@ public class ApiProductSynchronizer implements RepositorySynchronizer {
     private Flowable<ApiProductReactorDeployable> prepareForDeployment(final GroupedFlowable<EventType, Event> eventsByType) {
         return eventsByType
             .flatMapMaybe(apiProductMapper::to)
-            .map(reactableApiProduct -> {
-                List<Plan> plans = reactableApiProduct.getPlans();
-                var builder = ApiProductReactorDeployable.builder()
-                    .apiProductId(reactableApiProduct.getId())
-                    .syncAction(SyncAction.DEPLOY)
-                    .reactableApiProduct(reactableApiProduct);
-                if (plans != null && !plans.isEmpty()) {
-                    builder.subscribablePlans(plans.stream().map(Plan::getId).collect(Collectors.toSet()));
+            .groupBy(apiProductManager::requiredActionFor)
+            .flatMap(productsByAction -> {
+                if (productsByAction.getKey() == ActionOnApi.DEPLOY) {
+                    return productsByAction.map(this::deployableForDeployment);
+                } else if (productsByAction.getKey() == ActionOnApi.UNDEPLOY) {
+                    return productsByAction.map(reactableApiProduct ->
+                        ApiProductReactorDeployable.builder()
+                            .syncAction(SyncAction.UNDEPLOY)
+                            .apiProductId(reactableApiProduct.getId())
+                            .reactableApiProduct(reactableApiProduct)
+                            .build()
+                    );
+                } else {
+                    return Flowable.empty();
                 }
-                return builder.build();
             });
+    }
+
+    private ApiProductReactorDeployable deployableForDeployment(final ReactableApiProduct reactableApiProduct) {
+        List<Plan> plans = reactableApiProduct.getPlans();
+        var builder = ApiProductReactorDeployable.builder()
+            .apiProductId(reactableApiProduct.getId())
+            .syncAction(SyncAction.DEPLOY)
+            .reactableApiProduct(reactableApiProduct);
+        if (plans != null && !plans.isEmpty()) {
+            builder.subscribablePlans(plans.stream().map(Plan::getId).collect(Collectors.toSet()));
+        }
+        return builder.build();
     }
 
     private Flowable<ApiProductReactorDeployable> prepareForUndeployment(final Flowable<Event> eventsByType) {
