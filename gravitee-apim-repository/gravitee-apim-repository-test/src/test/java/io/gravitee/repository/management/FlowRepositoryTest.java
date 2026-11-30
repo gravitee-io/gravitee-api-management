@@ -142,6 +142,11 @@ public class FlowRepositoryTest extends AbstractManagementRepositoryTest {
         flow.setPath(
             "A big path with 256 characters-A big path with 256 characters-A big path with 256 characters-A big path with 256 characters-A big path with 256 characters-A big path with 256 characters-A big path with 256 characters-A big path with 256 characters---------"
         );
+        FlowStep step = new FlowStep();
+        step.setName("step-with-a-big-description");
+        step.setPolicy("policy");
+        step.setDescription("d".repeat(4000));
+        flow.setPre(List.of(step));
 
         Flow flowCreated = flowRepository.create(flow);
         assertEquals(flowCreated.getId(), flow.getId());
@@ -152,6 +157,9 @@ public class FlowRepositoryTest extends AbstractManagementRepositoryTest {
         assertEquals(flowCreated.getCreatedAt(), flow.getCreatedAt());
         assertEquals(flowCreated.getReferenceId(), flow.getReferenceId());
         assertEquals(flowCreated.getReferenceType(), flow.getReferenceType());
+
+        Flow flowFound = flowRepository.findById(flow.getId()).orElseThrow();
+        assertEquals("d".repeat(4000), flowFound.getPre().get(0).getDescription());
     }
 
     @Test
