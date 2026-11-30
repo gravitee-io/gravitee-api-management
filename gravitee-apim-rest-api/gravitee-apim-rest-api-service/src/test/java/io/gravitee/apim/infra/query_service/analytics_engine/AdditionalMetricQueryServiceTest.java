@@ -27,6 +27,7 @@ import static org.mockito.Mockito.when;
 import fixtures.core.model.AuditInfoFixtures;
 import io.gravitee.apim.core.analytics_engine.domain_service.AnalyticsQueryContextLoaderResolver;
 import io.gravitee.apim.core.analytics_engine.domain_service.AnalyticsQueryValidator;
+import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
 import io.gravitee.apim.core.analytics_engine.exception.InvalidQueryException;
 import io.gravitee.apim.core.analytics_engine.exception.UnsupportedMetricException;
 import io.gravitee.apim.core.analytics_engine.model.AdditionalMetricName;
@@ -311,7 +312,8 @@ class AdditionalMetricQueryServiceTest {
                 new AnalyticsQueryValidator(catalog),
                 List.of(),
                 new UnitEnrichmentPostProcessorImpl(catalog),
-                mock(AnalyticsQueryContextLoaderResolver.class)
+                mock(AnalyticsQueryContextLoaderResolver.class),
+                mock(EndUserDisplaySettingDomainService.class)
             );
             var request = new MeasuresRequest(
                 TIME_RANGE,

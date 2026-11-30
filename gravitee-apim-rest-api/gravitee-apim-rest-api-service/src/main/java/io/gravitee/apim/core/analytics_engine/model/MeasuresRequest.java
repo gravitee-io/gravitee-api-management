@@ -43,4 +43,12 @@ public record MeasuresRequest(TimeRange timeRange, List<Filter> filters, List<Me
             identifiesCaller
         );
     }
+
+    public boolean namesEndUser() {
+        return FilterSpec.namesEndUser(
+            filters,
+            Stream.ofNullable(metrics).flatMap(List::stream).map(MetricMeasuresRequest::filters),
+            List.of()
+        );
+    }
 }

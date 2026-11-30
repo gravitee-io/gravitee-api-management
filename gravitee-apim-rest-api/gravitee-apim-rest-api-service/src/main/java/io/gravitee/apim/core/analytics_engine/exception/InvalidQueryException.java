@@ -100,6 +100,14 @@ public class InvalidQueryException extends ValidationDomainException {
         );
     }
 
+    /** Gamma's refusal reuses this one, so the Console and Gamma read one message and technical code. */
+    public static InvalidQueryException forEndUserNotDisplayed() {
+        return new InvalidQueryException(
+            "Filter 'USER' needs the organization setting 'logging.user.displayed'",
+            "observability.filter.end_user_not_displayed"
+        );
+    }
+
     public static InvalidQueryException forUnknownAPIType(String apiType) {
         return new InvalidQueryException("Unknown API type '" + apiType + "'", "analytics.filter.invalidValue");
     }

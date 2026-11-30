@@ -28,6 +28,8 @@ import inmemory.InstanceQueryServiceInMemory;
 import inmemory.PlanCrudServiceInMemory;
 import io.gravitee.apim.core.analytics.model.HistogramAnalytics;
 import io.gravitee.apim.core.analytics.model.ResponseStatusOvertime;
+import io.gravitee.repository.management.model.Parameter;
+import io.gravitee.repository.management.model.ParameterReferenceType;
 import io.gravitee.rest.api.management.v2.rest.model.ApiAnalyticsAverageConnectionDurationResponse;
 import io.gravitee.rest.api.management.v2.rest.model.ApiAnalyticsAverageMessagesPerRequestResponse;
 import io.gravitee.rest.api.management.v2.rest.model.ApiAnalyticsOverPeriodResponse;
@@ -40,6 +42,7 @@ import io.gravitee.rest.api.management.v2.rest.model.BasePlan;
 import io.gravitee.rest.api.management.v2.rest.model.HttpMethod;
 import io.gravitee.rest.api.management.v2.rest.resource.api.ApiResourceTest;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
+import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.model.v4.analytics.ApiMetricsDetail;
@@ -1064,6 +1067,75 @@ class ApiAnalyticsResourceTest extends ApiResourceTest {
 
                     assertThat(apiMetricsDetail.getPlan()).extracting(BasePlan::getId, BasePlan::getName).containsExactly(planId, planName);
                 });
+        }
+    }
+
+    @Nested
+    class EndUser {
+
+        @BeforeEach
+        void givenAnApi() {
+            apiCrudServiceInMemory.initWith(List.of(ApiFixtures.aMessageApiV4().toBuilder().environmentId(ENVIRONMENT).build()));
+        }
+
+        @Test
+        void should_refuse_grouping_by_the_end_user_while_the_organization_does_not_display_it() {
+            var response = rootTarget()
+                .queryParam("type", "GROUP_BY")
+                .queryParam("field", "user")
+                .queryParam("from", Instant.now().minusSeconds(60).toEpochMilli())
+                .queryParam("to", Instant.now().toEpochMilli())
+                .request()
+                .get();
+
+            assertRefused(response);
+        }
+
+        @Test
+        void should_refuse_a_histogram_aggregating_the_end_user_while_the_organization_does_not_display_it() {
+            var response = rootTarget()
+                .queryParam("type", "HISTOGRAM")
+                .queryParam("from", Instant.now().minusSeconds(60).toEpochMilli())
+                .queryParam("to", Instant.now().toEpochMilli())
+                .queryParam("interval", Duration.ofMinutes(10).toMillis())
+                .queryParam("aggregations", "FIELD:user")
+                .request()
+                .get();
+
+            assertRefused(response);
+        }
+
+        @Test
+        void should_group_by_the_end_user_while_the_organization_displays_it() {
+            parametersQueryService.initWith(
+                List.of(new Parameter(Key.LOGGING_USER_DISPLAYED.key(), ORGANIZATION, ParameterReferenceType.ORGANIZATION, "true"))
+            );
+            fakeAnalyticsQueryService.groupByAnalytics = io.gravitee.apim.core.analytics.model.GroupByAnalytics.builder()
+                .values(Map.of("alice", 3L))
+                .order(List.of("alice"))
+                .build();
+
+            var response = rootTarget()
+                .queryParam("type", "GROUP_BY")
+                .queryParam("field", "user")
+                .queryParam("from", Instant.now().minusSeconds(60).toEpochMilli())
+                .queryParam("to", Instant.now().toEpochMilli())
+                .request()
+                .get();
+
+            MAPIAssertions.assertThat(response)
+                .hasStatus(OK_200)
+                .asEntity(io.gravitee.rest.api.management.v2.rest.model.ApiAnalyticsResponse.class)
+                .satisfies(result -> assertThat(result.getGroupByAnalytics().getValues()).containsEntry("alice", 3L));
+        }
+
+        private void assertRefused(Response response) {
+            MAPIAssertions.assertThat(response)
+                .hasStatus(400)
+                .asError()
+                .hasMessage("Filter 'USER' needs the organization setting 'logging.user.displayed'")
+                .extracting(error -> error.getTechnicalCode())
+                .isEqualTo("observability.filter.end_user_not_displayed");
         }
     }
 }

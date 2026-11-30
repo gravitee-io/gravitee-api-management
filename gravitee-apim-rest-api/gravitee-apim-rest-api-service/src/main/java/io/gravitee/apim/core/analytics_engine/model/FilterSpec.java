@@ -169,6 +169,20 @@ public record FilterSpec(
         return identifyingCondition || identifyingFacet ? ApiDataKind.PER_REQUEST : ApiDataKind.AGGREGATES;
     }
 
+    /** Whether a condition, a per-metric condition or a facet names the end user ({@code USER}). */
+    static boolean namesEndUser(List<Filter> filters, Stream<List<Filter>> metricFilters, List<FacetName> facets) {
+        var namedByCondition = Stream.concat(Stream.ofNullable(filters), metricFilters)
+            .filter(Objects::nonNull)
+            .flatMap(List::stream)
+            .anyMatch(filter -> filter.name() == Name.USER);
+        return (
+            namedByCondition ||
+            Stream.ofNullable(facets)
+                .flatMap(List::stream)
+                .anyMatch(facet -> facet == FacetSpec.Name.USER)
+        );
+    }
+
     /**
      * An additional metric field reads as the built-in keeping its values under the field's key, if any: an aggregate
      * otherwise, discovered fields being traffic data opened by the analytics right (OBS-70, security rule).

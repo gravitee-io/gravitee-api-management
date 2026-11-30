@@ -19,6 +19,7 @@ import io.gravitee.apim.core.UseCase;
 import io.gravitee.apim.core.analytics_engine.domain_service.AnalyticsQueryContextLoaderResolver;
 import io.gravitee.apim.core.analytics_engine.domain_service.AnalyticsQueryValidator;
 import io.gravitee.apim.core.analytics_engine.domain_service.BucketNamesPostProcessor;
+import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
 import io.gravitee.apim.core.analytics_engine.domain_service.QueryFilterTransformer;
 import io.gravitee.apim.core.analytics_engine.domain_service.UnitEnrichmentPostProcessor;
 import io.gravitee.apim.core.analytics_engine.model.AnalyticsQueryContext;
@@ -55,13 +56,16 @@ public class ComputeFacetsUseCase {
 
     private final AnalyticsQueryContextLoaderResolver contextLoader;
 
+    private final EndUserDisplaySettingDomainService endUserDisplaySetting;
+
     public ComputeFacetsUseCase(
         AnalyticsQueryContextProvider queryContextResolver,
         AnalyticsQueryValidator validator,
         List<QueryFilterTransformer> filterTransformers,
         BucketNamesPostProcessor bucketNamesPostprocessor,
         UnitEnrichmentPostProcessor unitEnrichmentPostProcessor,
-        AnalyticsQueryContextLoaderResolver contextLoader
+        AnalyticsQueryContextLoaderResolver contextLoader,
+        EndUserDisplaySettingDomainService endUserDisplaySetting
     ) {
         this.queryContextProvider = queryContextResolver;
         this.validator = validator;
@@ -69,6 +73,7 @@ public class ComputeFacetsUseCase {
         this.bucketNamesPostprocessor = bucketNamesPostprocessor;
         this.unitEnrichmentPostProcessor = unitEnrichmentPostProcessor;
         this.contextLoader = contextLoader;
+        this.endUserDisplaySetting = endUserDisplaySetting;
     }
 
     public record Input(AuditInfo auditInfo, FacetsRequest request, AnalyticsScope scope) {
@@ -80,6 +85,9 @@ public class ComputeFacetsUseCase {
     public record Output(FacetsResponse response) {}
 
     public ComputeFacetsUseCase.Output execute(Input input) {
+        if (input.request.namesEndUser()) {
+            endUserDisplaySetting.requireDisplayed(input.auditInfo.organizationId());
+        }
         validator.validateFacetsRequest(input.request);
         return compute(
             contextLoader.load(input.auditInfo, input.scope(), input.request.dataKind(queryContextProvider::identifiesCaller)),
@@ -90,8 +98,13 @@ public class ComputeFacetsUseCase {
     /**
      * Runs a query already authorized by the caller.
      * {@code authorizedApiIds} is the only API set applied. Portal navigation and management permissions are not consulted.
+     * The end-user setting ({@code logging.user.displayed}) still applies: a request naming {@code USER} is refused while
+     * the organization does not display the end user.
      */
     public ComputeFacetsUseCase.Output executeForApis(AuditInfo auditInfo, FacetsRequest request, Set<String> authorizedApiIds) {
+        if (request.namesEndUser()) {
+            endUserDisplaySetting.requireDisplayed(auditInfo.organizationId());
+        }
         validator.validateFacetsRequest(request);
         return compute(AnalyticsQueryContext.forApis(auditInfo, authorizedApiIds), request);
     }

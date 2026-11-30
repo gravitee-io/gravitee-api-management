@@ -17,10 +17,14 @@ package io.gravitee.apim.core.analytics.use_case;
 
 import static fixtures.core.model.ApiFixtures.MY_API;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.AssertionsForClassTypes.catchThrowable;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import fakes.FakeAnalyticsQueryService;
 import fixtures.core.model.ApiFixtures;
@@ -28,10 +32,17 @@ import inmemory.ApiCrudServiceInMemory;
 import io.gravitee.apim.core.analytics.domain_service.AnalyticsMetadataProvider;
 import io.gravitee.apim.core.analytics.exception.IllegalTimeRangeException;
 import io.gravitee.apim.core.analytics.model.GroupByAnalytics;
+import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
+import io.gravitee.apim.core.analytics_engine.exception.InvalidQueryException;
 import io.gravitee.apim.core.api.exception.ApiInvalidDefinitionVersionException;
 import io.gravitee.apim.core.api.exception.ApiNotFoundException;
 import io.gravitee.apim.core.api.exception.TcpProxyNotSupportedException;
+import io.gravitee.apim.core.parameters.model.ParameterContext;
+import io.gravitee.apim.core.parameters.query_service.ParametersQueryService;
 import io.gravitee.common.utils.TimeProvider;
+import io.gravitee.rest.api.model.parameters.Key;
+import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
+import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import java.time.Clock;
 import java.time.Duration;
@@ -46,7 +57,10 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
@@ -57,6 +71,7 @@ class SearchGroupByAnalyticsUseCaseTest {
 
     private final FakeAnalyticsQueryService analyticsQueryService = Mockito.spy(new FakeAnalyticsQueryService());
     private final ApiCrudServiceInMemory apiCrudService = new ApiCrudServiceInMemory();
+    private final ParametersQueryService parametersQueryService = mock(ParametersQueryService.class);
     private SearchGroupByAnalyticsUseCase useCase;
 
     private final AnalyticsMetadataProvider provider = new AnalyticsMetadataProvider() {
@@ -83,7 +98,12 @@ class SearchGroupByAnalyticsUseCaseTest {
 
     @BeforeEach
     void setUp() {
-        useCase = new SearchGroupByAnalyticsUseCase(apiCrudService, analyticsQueryService, List.of(provider));
+        useCase = new SearchGroupByAnalyticsUseCase(
+            apiCrudService,
+            analyticsQueryService,
+            List.of(provider),
+            new EndUserDisplaySettingDomainService(parametersQueryService)
+        );
     }
 
     @AfterEach
@@ -272,5 +292,58 @@ class SearchGroupByAnalyticsUseCaseTest {
         var queryCaptor = ArgumentCaptor.forClass(io.gravitee.apim.core.analytics.query_service.AnalyticsQueryService.GroupByQuery.class);
         verify(analyticsQueryService).searchGroupByAnalytics(any(), queryCaptor.capture());
         assertThat(queryCaptor.getValue().query().map(queryString::equals).orElse(false)).isTrue();
+    }
+
+    @Nested
+    class EndUser {
+
+        private static final String ORGANIZATION_ID = "organization-id";
+
+        @ParameterizedTest
+        @ValueSource(strings = { "user", "user.keyword" })
+        void should_refuse_grouping_by_the_end_user_before_reading_the_api_while_the_organization_does_not_display_it(String field) {
+            assertThatThrownBy(() -> useCase.execute(GraviteeContext.getExecutionContext(), groupBy(field))).isInstanceOfSatisfying(
+                InvalidQueryException.class,
+                refusal -> assertThat(refusal.getTechnicalCode()).isEqualTo("observability.filter.end_user_not_displayed")
+            );
+            verifyNoInteractions(analyticsQueryService);
+        }
+
+        @Test
+        void should_group_by_the_end_user_while_the_organization_displays_it() {
+            apiCrudService.initWith(List.of(ApiFixtures.aProxyApiV4()));
+            when(
+                parametersQueryService.findAsBoolean(
+                    Key.LOGGING_USER_DISPLAYED,
+                    new ParameterContext(null, ORGANIZATION_ID, ParameterReferenceType.ORGANIZATION)
+                )
+            ).thenReturn(true);
+
+            useCase.execute(new ExecutionContext(ORGANIZATION_ID, ENV_ID), groupBy("user"));
+
+            verify(analyticsQueryService).searchGroupByAnalytics(any(), any());
+        }
+
+        @Test
+        void should_not_read_the_setting_when_grouping_by_another_field() {
+            apiCrudService.initWith(List.of(ApiFixtures.aProxyApiV4()));
+            GraviteeContext.setCurrentEnvironment(ENV_ID);
+
+            useCase.execute(GraviteeContext.getExecutionContext(), groupBy("status"));
+
+            verifyNoInteractions(parametersQueryService);
+        }
+
+        private static SearchGroupByAnalyticsUseCase.Input groupBy(String field) {
+            return new SearchGroupByAnalyticsUseCase.Input(
+                MY_API,
+                INSTANT_NOW.minus(Duration.ofDays(1)).toEpochMilli(),
+                INSTANT_NOW.toEpochMilli(),
+                field,
+                null,
+                Optional.empty(),
+                Optional.empty()
+            );
+        }
     }
 }

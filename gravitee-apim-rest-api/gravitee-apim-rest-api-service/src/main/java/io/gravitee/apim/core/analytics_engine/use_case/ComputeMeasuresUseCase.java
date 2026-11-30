@@ -18,6 +18,7 @@ package io.gravitee.apim.core.analytics_engine.use_case;
 import io.gravitee.apim.core.UseCase;
 import io.gravitee.apim.core.analytics_engine.domain_service.AnalyticsQueryContextLoaderResolver;
 import io.gravitee.apim.core.analytics_engine.domain_service.AnalyticsQueryValidator;
+import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
 import io.gravitee.apim.core.analytics_engine.domain_service.QueryFilterTransformer;
 import io.gravitee.apim.core.analytics_engine.domain_service.UnitEnrichmentPostProcessor;
 import io.gravitee.apim.core.analytics_engine.model.AnalyticsQueryContext;
@@ -52,18 +53,22 @@ public class ComputeMeasuresUseCase {
 
     private final AnalyticsQueryContextLoaderResolver contextLoader;
 
+    private final EndUserDisplaySettingDomainService endUserDisplaySetting;
+
     public ComputeMeasuresUseCase(
         AnalyticsQueryContextProvider queryContextResolver,
         AnalyticsQueryValidator validator,
         List<QueryFilterTransformer> filterTransformers,
         UnitEnrichmentPostProcessor unitEnrichmentPostProcessor,
-        AnalyticsQueryContextLoaderResolver contextLoader
+        AnalyticsQueryContextLoaderResolver contextLoader,
+        EndUserDisplaySettingDomainService endUserDisplaySetting
     ) {
         this.queryContextProvider = queryContextResolver;
         this.validator = validator;
         this.filterTransformers = filterTransformers;
         this.unitEnrichmentPostProcessor = unitEnrichmentPostProcessor;
         this.contextLoader = contextLoader;
+        this.endUserDisplaySetting = endUserDisplaySetting;
     }
 
     public record Input(AuditInfo auditInfo, MeasuresRequest request, AnalyticsScope scope) {
@@ -75,6 +80,9 @@ public class ComputeMeasuresUseCase {
     public record Output(MeasuresResponse response) {}
 
     public Output execute(Input input) {
+        if (input.request.namesEndUser()) {
+            endUserDisplaySetting.requireDisplayed(input.auditInfo.organizationId());
+        }
         return compute(
             contextLoader.load(input.auditInfo, input.scope(), input.request.dataKind(queryContextProvider::identifiesCaller)),
             input.request
@@ -84,8 +92,13 @@ public class ComputeMeasuresUseCase {
     /**
      * Runs a measures query already authorized by the caller.
      * {@code authorizedApiIds} is the only API set applied. Portal navigation and management permissions are not consulted.
+     * The end-user setting ({@code logging.user.displayed}) still applies: a request naming {@code USER} is refused while
+     * the organization does not display the end user.
      */
     public Output executeForApis(AuditInfo auditInfo, MeasuresRequest request, Set<String> authorizedApiIds) {
+        if (request.namesEndUser()) {
+            endUserDisplaySetting.requireDisplayed(auditInfo.organizationId());
+        }
         return compute(AnalyticsQueryContext.forApis(auditInfo, authorizedApiIds), request);
     }
 

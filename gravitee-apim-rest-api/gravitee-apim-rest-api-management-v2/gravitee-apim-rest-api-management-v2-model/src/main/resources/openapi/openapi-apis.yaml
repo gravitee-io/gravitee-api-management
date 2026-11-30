@@ -2572,6 +2572,12 @@ paths:
         description: |-
           Perform analytics on API data based on the provided query parameters.
           User must have the API_ANALYTICS[READ] permission.
+
+          While the organization setting `logging.user.displayed` is off, a `GROUP_BY` on `field` `user`, a
+          `HISTOGRAM` aggregation of any type on `user`, or a `terms` entry on `user` is refused with a 400 and technical
+          code `observability.filter.end_user_not_displayed` (a sub-field such as `user.keyword` counts as `user`).
+          `STATS` on `user` is not refused: it returns no end-user value. A `query` mentioning `user` is not checked;
+          removing this endpoint is tracked by APIM-16747.
         operationId: performApiAnalytics
         parameters:
           - name: from

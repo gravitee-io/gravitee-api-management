@@ -29,6 +29,7 @@ import io.gravitee.apim.core.analytics.model.ApiDataKind;
 import io.gravitee.apim.core.analytics_engine.domain_service.AnalyticsQueryContextLoaderResolver;
 import io.gravitee.apim.core.analytics_engine.domain_service.AnalyticsQueryValidator;
 import io.gravitee.apim.core.analytics_engine.domain_service.BucketNamesPostProcessor;
+import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
 import io.gravitee.apim.core.analytics_engine.domain_service.QueryFilterTransformer;
 import io.gravitee.apim.core.analytics_engine.domain_service.UnitEnrichmentPostProcessor;
 import io.gravitee.apim.core.analytics_engine.model.*;
@@ -84,6 +85,9 @@ class ComputeFacetsUseCaseTest {
     private AnalyticsQueryContextLoaderResolver contextLoader;
 
     @Mock
+    private EndUserDisplaySettingDomainService endUserDisplaySetting;
+
+    @Mock
     private BucketNamesPostProcessor bucketNamesPostProcessor;
 
     @Mock
@@ -116,7 +120,8 @@ class ComputeFacetsUseCaseTest {
             List.of(new ApiTypeFilterTransformer()),
             bucketNamesPostProcessor,
             unitEnrichmentPostProcessor,
-            contextLoader
+            contextLoader,
+            endUserDisplaySetting
         );
         var request = aFacetsRequest();
         when(queryContextProvider.resolve(request)).thenReturn(Map.of(queryService, request));
@@ -139,7 +144,8 @@ class ComputeFacetsUseCaseTest {
             List.of(),
             bucketNamesPostProcessor,
             unitEnrichmentPostProcessor,
-            contextLoader
+            contextLoader,
+            endUserDisplaySetting
         );
         var request = aFacetsRequest();
 
@@ -158,7 +164,8 @@ class ComputeFacetsUseCaseTest {
             List.of(),
             bucketNamesPostProcessor,
             unitEnrichmentPostProcessor,
-            contextLoader
+            contextLoader,
+            endUserDisplaySetting
         );
         var base = aFacetsRequest();
         var request = new FacetsRequest(
@@ -188,7 +195,8 @@ class ComputeFacetsUseCaseTest {
             List.of(transformer1),
             bucketNamesPostProcessor,
             unitEnrichmentPostProcessor,
-            contextLoader
+            contextLoader,
+            endUserDisplaySetting
         );
         var request = aFacetsRequest();
 
@@ -217,7 +225,8 @@ class ComputeFacetsUseCaseTest {
             List.of(transformer1, transformer2),
             bucketNamesPostProcessor,
             unitEnrichmentPostProcessor,
-            contextLoader
+            contextLoader,
+            endUserDisplaySetting
         );
         var request = aFacetsRequest();
 
@@ -240,7 +249,8 @@ class ComputeFacetsUseCaseTest {
             List.of(),
             bucketNamesPostProcessor,
             unitEnrichmentPostProcessor,
-            contextLoader
+            contextLoader,
+            endUserDisplaySetting
         );
         var request = aFacetsRequest();
 
@@ -272,7 +282,8 @@ class ComputeFacetsUseCaseTest {
             List.of(),
             bucketNamesPostProcessor,
             unitEnrichmentPostProcessor,
-            contextLoader
+            contextLoader,
+            endUserDisplaySetting
         );
         var request = aFacetsRequest();
 
@@ -294,7 +305,8 @@ class ComputeFacetsUseCaseTest {
             List.of(transformer1),
             bucketNamesPostProcessor,
             unitEnrichmentPostProcessor,
-            contextLoader
+            contextLoader,
+            endUserDisplaySetting
         );
         var request = aFacetsRequest();
 

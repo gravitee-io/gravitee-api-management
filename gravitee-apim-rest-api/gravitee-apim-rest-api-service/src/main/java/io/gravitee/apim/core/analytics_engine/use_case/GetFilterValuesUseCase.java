@@ -19,6 +19,7 @@ import io.gravitee.apim.core.UseCase;
 import io.gravitee.apim.core.analytics.domain_service.AiWorkspaceAnalyticsApisDomainService;
 import io.gravitee.apim.core.analytics.model.ApiDataKind;
 import io.gravitee.apim.core.analytics_engine.domain_service.AnalyticsQueryContextLoaderResolver;
+import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
 import io.gravitee.apim.core.analytics_engine.domain_service.FilterValueNameResolver;
 import io.gravitee.apim.core.analytics_engine.model.AdditionalMetricName;
 import io.gravitee.apim.core.analytics_engine.model.AnalyticsQueryContext;
@@ -105,6 +106,7 @@ public class GetFilterValuesUseCase {
     private final ApiProductQueryService apiProductQueryService;
     private final AiWorkspaceAnalyticsApisDomainService workspaceApis;
     private final AnalyticsQueryContextProvider analyticsQueryContextProvider;
+    private final EndUserDisplaySettingDomainService endUserDisplaySetting;
 
     public record Input(
         AuditInfo auditInfo,
@@ -193,7 +195,11 @@ public class GetFilterValuesUseCase {
             throw new ValidationDomainException("perPage must be between 1 and 100", Map.of("perPage", String.valueOf(input.perPage())));
         }
 
-        return switch (validateFilterName(input.filterName())) {
+        var filterName = validateFilterName(input.filterName());
+        if (filterName == FilterSpec.Name.USER) {
+            endUserDisplaySetting.requireDisplayed(input.auditInfo().organizationId());
+        }
+        return switch (filterName) {
             case FilterSpec.Name builtIn -> builtInValues(input, builtIn);
             case AdditionalMetricName additionalMetric -> additionalMetricValues(input, additionalMetric);
         };
