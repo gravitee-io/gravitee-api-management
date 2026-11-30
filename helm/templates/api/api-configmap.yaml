@@ -717,6 +717,13 @@ data:
     gamma:
       enabled: {{ .Values.gamma.enabled }}
 
+    {{- if not (kindIs "invalid" (.Values.api.liveSessions).maxDuration) }}
+
+    # Live sessions
+    liveSessions:
+      maxDuration: {{ int64 .Values.api.liveSessions.maxDuration }}
+    {{- end }}
+
     # Integration controller
     integration:
       enabled: {{ .Values.api.federation.enabled }}
