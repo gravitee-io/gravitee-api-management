@@ -187,6 +187,18 @@
 
             <dependency>
                 <groupId>io.gravitee.resource</groupId>
+                <artifactId>gravitee-resource-ai-model-api</artifactId>
+                <version>${gravitee-resource-ai-model-api.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>io.gravitee.inference.api</groupId>
+                <artifactId>gravitee-inference-api</artifactId>
+                <version>${gravitee-inference-api.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>io.gravitee.resource</groupId>
                 <artifactId>gravitee-resource-auth-provider</artifactId>
                 <version>${gravitee-resource-auth-provider-api.version}</version>
             </dependency>

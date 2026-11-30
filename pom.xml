@@ -63,6 +63,8 @@
     <gravitee-expression-language.version>5.0.1</gravitee-expression-language.version>
     <gravitee-fetcher-api.version>3.0.0</gravitee-fetcher-api.version>
     <gravitee-gateway-api.version>7.4.0</gravitee-gateway-api.version>
+    <!-- In the gateway lib, so the floor for its two consumers: gravitee-resource-ai-model-api and the inference service plugin -->
+    <gravitee-inference-api.version>3.0.1</gravitee-inference-api.version>
     <gravitee-integration-api.version>6.0.1</gravitee-integration-api.version>
     <gravitee-agent-provider-api.version>1.0.0</gravitee-agent-provider-api.version>
     <gravitee-json-validation.version>3.1.0</gravitee-json-validation.version>
@@ -75,6 +77,7 @@
     <gravitee-policy-api.version>2.0.0</gravitee-policy-api.version>
     <gravitee-reporter-api.version>3.6.0</gravitee-reporter-api.version>
     <gravitee-resource-api.version>2.0.0</gravitee-resource-api.version>
+    <gravitee-resource-ai-model-api.version>3.0.0</gravitee-resource-ai-model-api.version>
     <gravitee-resource-auth-provider-api.version>2.0.0</gravitee-resource-auth-provider-api.version>
     <gravitee-resource-cache-provider-api.version>3.0.0</gravitee-resource-cache-provider-api.version>
     <gravitee-resource-content-provider-api.version>2.0.0</gravitee-resource-content-provider-api.version>
