@@ -466,6 +466,44 @@ class AcceptSubscriptionDomainServiceTest {
         );
     }
 
+    @Test
+    void should_strip_the_subscriber_email_before_notifying_it() {
+        SubscriptionEntity subscription = givenExistingSubscription(
+            SubscriptionFixtures.aSubscription()
+                .toBuilder()
+                .subscribedBy("subscriber")
+                .planId(PLAN_PUBLISHED.getId())
+                .status(SubscriptionEntity.Status.PENDING)
+                .build()
+        );
+        userCrudService.initWith(List.of(BaseUserEntity.builder().id("subscriber").email(" subscriber@mail.fake\t").build()));
+
+        accept(subscription, PLAN_PUBLISHED);
+
+        assertThat(triggerNotificationDomainService.getApplicationNotifications())
+            .extracting(TriggerNotificationDomainServiceInMemory.ApplicationNotification::recipient)
+            .containsOnlyOnce(Recipient.email("subscriber@mail.fake"));
+    }
+
+    @Test
+    void should_not_notify_a_subscriber_whose_email_is_blank() {
+        SubscriptionEntity subscription = givenExistingSubscription(
+            SubscriptionFixtures.aSubscription()
+                .toBuilder()
+                .subscribedBy("subscriber")
+                .planId(PLAN_PUBLISHED.getId())
+                .status(SubscriptionEntity.Status.PENDING)
+                .build()
+        );
+        userCrudService.initWith(List.of(BaseUserEntity.builder().id("subscriber").email("  ").build()));
+
+        accept(subscription, PLAN_PUBLISHED);
+
+        assertThat(triggerNotificationDomainService.getApplicationNotifications())
+            .extracting(TriggerNotificationDomainServiceInMemory.ApplicationNotification::recipient)
+            .noneMatch(recipient -> Recipient.EMAIL_TYPE.equals(recipient.type()));
+    }
+
     @Nested
     class FederatedSubscription {
 
