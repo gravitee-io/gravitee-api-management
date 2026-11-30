@@ -1,0 +1,62 @@
+suite: Test gammaUi pod DNS settings
+templates:
+  - "gammaUi/gammaUi-deployment.yaml"
+  - "gammaUi/gammaUi-configmap.yaml"
+set:
+  gamma:
+    enabled: true
+  gammaUi:
+    enabled: true
+tests:
+  - it: Renders neither dnsPolicy nor dnsConfig by default
+    template: gammaUi/gammaUi-deployment.yaml
+    asserts:
+      - notExists:
+          path: spec.template.spec.dnsPolicy
+      - notExists:
+          path: spec.template.spec.dnsConfig
+
+  - it: Renders dnsPolicy and dnsConfig with ndots when set
+    template: gammaUi/gammaUi-deployment.yaml
+    set:
+      gammaUi:
+        deployment:
+          dnsPolicy: ClusterFirst
+          dnsConfig:
+            options:
+              - name: ndots
+                value: "2"
+    asserts:
+      - equal:
+          path: spec.template.spec.dnsPolicy
+          value: ClusterFirst
+      - equal:
+          path: spec.template.spec.dnsConfig
+          value:
+            options:
+              - name: ndots
+                value: "2"
+
+  - it: Renders dnsConfig nameservers and searches with dnsPolicy None
+    template: gammaUi/gammaUi-deployment.yaml
+    set:
+      gammaUi:
+        deployment:
+          dnsPolicy: None
+          dnsConfig:
+            nameservers:
+              - 10.0.0.10
+            searches:
+              - example.internal
+    asserts:
+      - equal:
+          path: spec.template.spec.dnsPolicy
+          value: None
+      - equal:
+          path: spec.template.spec.dnsConfig.nameservers
+          value:
+            - 10.0.0.10
+      - equal:
+          path: spec.template.spec.dnsConfig.searches
+          value:
+            - example.internal

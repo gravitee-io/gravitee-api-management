@@ -690,11 +690,26 @@ api:
     # additionals labels
     labels: {}
     affinity: {}
+    # hostAliases, dnsPolicy and dnsConfig are also applied to the Management API upgrader job.
     hostAliases: []
     #- ip: "127.0.0.1"
     #  hostnames:
     #  - "foo.local"
     #  - "bar.local"
+    # Pod DNS policy: ClusterFirst, ClusterFirstWithHostNet, Default or None. Unset: Kubernetes
+    # default (ClusterFirst). None requires dnsConfig.nameservers; Default uses the node resolver,
+    # so cluster service names stop resolving; ClusterFirstWithHostNet has no effect, as the chart
+    # does not set hostNetwork.
+    dnsPolicy: ""
+    # Pod DNS config (nameservers, searches, options), merged with the one dnsPolicy generates.
+    # ndots: 2 is a sensible value for pods calling external backends: a host name with at least
+    # 2 dots is looked up as given first, instead of after every cluster search domain (Kubernetes
+    # default ndots is 5). Search domains are kept, so in-cluster names still resolve; one with 2
+    # dots or more, such as service.namespace.svc, takes one extra lookup unless fully qualified.
+    dnsConfig: {}
+    #  options:
+    #    - name: ndots
+    #      value: "2"
     nodeSelector: {}
     tolerations: []
     envFrom: []
@@ -1938,6 +1953,20 @@ gateway:
     #  hostnames:
     #  - "foo.local"
     #  - "bar.local"
+    # Pod DNS policy: ClusterFirst, ClusterFirstWithHostNet, Default or None. Unset: Kubernetes
+    # default (ClusterFirst). None requires dnsConfig.nameservers; Default uses the node resolver,
+    # so cluster service names stop resolving; ClusterFirstWithHostNet has no effect, as the chart
+    # does not set hostNetwork.
+    dnsPolicy: ""
+    # Pod DNS config (nameservers, searches, options), merged with the one dnsPolicy generates.
+    # ndots: 2 is a sensible value for pods calling external backends: a host name with at least
+    # 2 dots is looked up as given first, instead of after every cluster search domain (Kubernetes
+    # default ndots is 5). Search domains are kept, so in-cluster names still resolve; one with 2
+    # dots or more, such as service.namespace.svc, takes one extra lookup unless fully qualified.
+    dnsConfig: {}
+    #  options:
+    #    - name: ndots
+    #      value: "2"
     nodeSelector: {}
     tolerations: []
     envFrom: []
@@ -2694,6 +2723,20 @@ portal:
     #  hostnames:
     #  - "foo.local"
     #  - "bar.local"
+    # Pod DNS policy: ClusterFirst, ClusterFirstWithHostNet, Default or None. Unset: Kubernetes
+    # default (ClusterFirst). None requires dnsConfig.nameservers; Default uses the node resolver,
+    # so cluster service names stop resolving; ClusterFirstWithHostNet has no effect, as the chart
+    # does not set hostNetwork.
+    dnsPolicy: ""
+    # Pod DNS config (nameservers, searches, options), merged with the one dnsPolicy generates.
+    # ndots: 2 is a sensible value for pods calling external backends: a host name with at least
+    # 2 dots is looked up as given first, instead of after every cluster search domain (Kubernetes
+    # default ndots is 5). Search domains are kept, so in-cluster names still resolve; one with 2
+    # dots or more, such as service.namespace.svc, takes one extra lookup unless fully qualified.
+    dnsConfig: {}
+    #  options:
+    #    - name: ndots
+    #      value: "2"
     nodeSelector: {}
     tolerations: []
     envFrom: []
@@ -2916,6 +2959,20 @@ ui:
     #  hostnames:
     #  - "foo.local"
     #  - "bar.local"
+    # Pod DNS policy: ClusterFirst, ClusterFirstWithHostNet, Default or None. Unset: Kubernetes
+    # default (ClusterFirst). None requires dnsConfig.nameservers; Default uses the node resolver,
+    # so cluster service names stop resolving; ClusterFirstWithHostNet has no effect, as the chart
+    # does not set hostNetwork.
+    dnsPolicy: ""
+    # Pod DNS config (nameservers, searches, options), merged with the one dnsPolicy generates.
+    # ndots: 2 is a sensible value for pods calling external backends: a host name with at least
+    # 2 dots is looked up as given first, instead of after every cluster search domain (Kubernetes
+    # default ndots is 5). Search domains are kept, so in-cluster names still resolve; one with 2
+    # dots or more, such as service.namespace.svc, takes one extra lookup unless fully qualified.
+    dnsConfig: {}
+    #  options:
+    #    - name: ndots
+    #      value: "2"
     nodeSelector: {}
     tolerations: []
     envFrom: []
@@ -3118,6 +3175,20 @@ gammaUi:
     #  hostnames:
     #  - "foo.local"
     #  - "bar.local"
+    # Pod DNS policy: ClusterFirst, ClusterFirstWithHostNet, Default or None. Unset: Kubernetes
+    # default (ClusterFirst). None requires dnsConfig.nameservers; Default uses the node resolver,
+    # so cluster service names stop resolving; ClusterFirstWithHostNet has no effect, as the chart
+    # does not set hostNetwork.
+    dnsPolicy: ""
+    # Pod DNS config (nameservers, searches, options), merged with the one dnsPolicy generates.
+    # ndots: 2 is a sensible value for pods calling external backends: a host name with at least
+    # 2 dots is looked up as given first, instead of after every cluster search domain (Kubernetes
+    # default ndots is 5). Search domains are kept, so in-cluster names still resolve; one with 2
+    # dots or more, such as service.namespace.svc, takes one extra lookup unless fully qualified.
+    dnsConfig: {}
+    #  options:
+    #    - name: ndots
+    #      value: "2"
     nodeSelector: {}
     tolerations: []
     envFrom: []
@@ -3308,6 +3379,20 @@ kafkaConsole:
     #  hostnames:
     #  - "foo.local"
     #  - "bar.local"
+    # Pod DNS policy: ClusterFirst, ClusterFirstWithHostNet, Default or None. Unset: Kubernetes
+    # default (ClusterFirst). None requires dnsConfig.nameservers; Default uses the node resolver,
+    # so cluster service names stop resolving; ClusterFirstWithHostNet has no effect, as the chart
+    # does not set hostNetwork.
+    dnsPolicy: ""
+    # Pod DNS config (nameservers, searches, options), merged with the one dnsPolicy generates.
+    # ndots: 2 is a sensible value for pods calling external backends: a host name with at least
+    # 2 dots is looked up as given first, instead of after every cluster search domain (Kubernetes
+    # default ndots is 5). Search domains are kept, so in-cluster names still resolve; one with 2
+    # dots or more, such as service.namespace.svc, takes one extra lookup unless fully qualified.
+    dnsConfig: {}
+    #  options:
+    #    - name: ndots
+    #      value: "2"
     nodeSelector: {}
     tolerations: []
     envFrom: []
