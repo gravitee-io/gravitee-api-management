@@ -41,6 +41,7 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -82,6 +83,30 @@ class PortalAddressDomainServiceTest {
                     assertThat(accessPoint.getReferenceType()).isEqualTo(AccessPoint.ReferenceType.ENVIRONMENT);
                     assertThat(accessPoint.getReferenceId()).isEqualTo(ENV_ID);
                 });
+        }
+
+        @Test
+        void should_share_the_environment_access_point_stored_with_another_scheme() {
+            installation.withPortalUrl(ENV_ID, "https://portal.local");
+            cut.accessPoints().initWith(List.of(aPortalAccessPoint("shared", ENV_ID, "portal.local", false)));
+
+            assertThat(cut.newPortalAccessPoint(ENV_ID, "Partners")).contains("shared");
+            assertThat(cut.accessPoints().storage()).hasSize(1);
+        }
+
+        @Test
+        void should_prefer_the_shared_access_point_stored_with_the_scheme_of_the_portal_url() {
+            installation.withPortalUrl(ENV_ID, "https://portal.local");
+            cut
+                .accessPoints()
+                .initWith(
+                    List.of(
+                        aPortalAccessPoint("http", ENV_ID, "portal.local", false),
+                        aPortalAccessPoint("https", ENV_ID, "portal.local", true)
+                    )
+                );
+
+            assertThat(cut.newPortalAccessPoint(ENV_ID, "Partners")).contains("https");
         }
 
         @Test
@@ -197,6 +222,17 @@ class PortalAddressDomainServiceTest {
             );
         }
 
+        @ParameterizedTest
+        @CsvSource({ "https://portal.local/developers, false", "http://portal.local/developers, true" })
+        void should_follow_the_scheme_of_the_portal_url_for_a_portal_at_the_shared_access_point(String portalUrl, boolean storedSecured) {
+            installation.withPortalUrl(ENV_ID, portalUrl);
+            cut.accessPoints().initWith(List.of(aPortalAccessPoint("shared", ENV_ID, "portal.local", storedSecured)));
+
+            assertThat(cut.resolveUrls(ENV_ID, List.of(aPortal(PORTAL_ID, ENV_ID, "shared")))).hasEntrySatisfying(PORTAL_ID, url ->
+                assertThat(url).hasToString(portalUrl + "/next")
+            );
+        }
+
         @Test
         void should_build_the_url_from_the_access_point_alone_whatever_the_environment_portal_path() {
             installation.withPortalUrl(ENV_ID, "https://portal.example.com/developers");
@@ -284,6 +320,28 @@ class PortalAddressDomainServiceTest {
             assertThat(cut.resolveUrls(ENV_ID, portals.storage()))
                 .hasEntrySatisfying(PORTAL_ID, url -> assertThat(url).hasToString("https://portal.acme.io/developers/next"))
                 .hasEntrySatisfying(PARTNERS_PORTAL_ID, url -> assertThat(url).hasToString("http://partners.localhost:4100/next"));
+        }
+
+        @Test
+        void should_move_the_portals_when_only_the_scheme_of_the_portal_url_changes() {
+            installation.withPortalUrl(ENV_ID, "https://localhost:4100");
+
+            assertThat(cut.followPortalUrl(ENV_ID, Optional.of(url("http://localhost:4100/next")))).isEqualTo(2);
+            assertThat(cut.accessPoints().storage())
+                .filteredOn(accessPoint -> accessPoint.getHost().equals("localhost:4100"))
+                .singleElement()
+                .satisfies(accessPoint -> assertThat(accessPoint.isSecured()).isTrue());
+        }
+
+        @Test
+        void should_move_the_portals_left_on_the_previous_scheme_by_a_change_in_the_configuration_file() {
+            installation.withPortalUrl(ENV_ID, "https://localhost:4100");
+
+            assertThat(cut.followPortalUrl(ENV_ID, Optional.of(url("https://localhost:4100/next")))).isEqualTo(2);
+            assertThat(cut.accessPoints().storage())
+                .filteredOn(accessPoint -> accessPoint.getHost().equals("localhost:4100"))
+                .singleElement()
+                .satisfies(accessPoint -> assertThat(accessPoint.isSecured()).isTrue());
         }
 
         @Test
@@ -470,6 +528,23 @@ class PortalAddressDomainServiceTest {
             assertThat(cut.ownOrigin(aPortal(PORTAL_ID, ENV_ID, "shared"))).isEmpty();
         }
 
+        @ParameterizedTest
+        @CsvSource({ "https://portal.local, false", "http://portal.local, true" })
+        void should_return_nothing_when_only_the_scheme_differs_from_the_environment_portal_url(String portalUrl, boolean storedSecured) {
+            installation.withPortalUrl(ENV_ID, portalUrl);
+            cut.accessPoints().initWith(List.of(aPortalAccessPoint("shared", ENV_ID, "portal.local", storedSecured)));
+
+            assertThat(cut.ownOrigin(aPortal(PORTAL_ID, ENV_ID, "shared"))).isEmpty();
+        }
+
+        @Test
+        void should_return_the_origin_when_the_port_differs_from_the_environment_portal_url() {
+            installation.withPortalUrl(ENV_ID, "https://portal.local:8443");
+            cut.accessPoints().initWith(List.of(aPortalAccessPoint("partners", ENV_ID, "portal.local:8080", false)));
+
+            assertThat(cut.ownOrigin(aPortal(PORTAL_ID, ENV_ID, "partners"))).contains("http://portal.local:8080");
+        }
+
         @Test
         void should_return_nothing_for_a_portal_without_access_point() {
             assertThat(cut.ownOrigin(aPortal(PORTAL_ID, ENV_ID, null))).isEmpty();
@@ -540,6 +615,15 @@ class PortalAddressDomainServiceTest {
             installation.withRequestMemo();
             installation.withPortalUrl(OTHER_ENV_ID, "https://portal.acme.io");
             cut.accessPoints().initWith(List.of(aPortalAccessPoint("other-shared", OTHER_ENV_ID, "portal.acme.io", true)));
+            portals.initWith(List.of(aPortal(OTHER_PORTAL_ID, OTHER_ENV_ID, "other-shared")));
+
+            assertThatCode(() -> cut.validatePortalUrl(ENV_ID, "https://portal.acme.io")).doesNotThrowAnyException();
+        }
+
+        @Test
+        void should_accept_the_portal_url_another_environment_shares_stored_with_another_scheme() {
+            installation.withPortalUrl(OTHER_ENV_ID, "https://portal.acme.io");
+            cut.accessPoints().initWith(List.of(aPortalAccessPoint("other-shared", OTHER_ENV_ID, "portal.acme.io", false)));
             portals.initWith(List.of(aPortal(OTHER_PORTAL_ID, OTHER_ENV_ID, "other-shared")));
 
             assertThatCode(() -> cut.validatePortalUrl(ENV_ID, "https://portal.acme.io")).doesNotThrowAnyException();
