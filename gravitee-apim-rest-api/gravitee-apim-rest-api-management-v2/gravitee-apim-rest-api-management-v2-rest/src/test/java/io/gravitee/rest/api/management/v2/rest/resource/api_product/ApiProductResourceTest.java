@@ -619,6 +619,70 @@ class ApiProductResourceTest extends AbstractResourceTest {
         }
 
         @Test
+        void should_update_api_ids_when_body_omits_name_and_version() {
+            var stored = ApiProduct.builder()
+                .id(API_PRODUCT_ID)
+                .environmentId(ENV_ID)
+                .name("Existing Product")
+                .version("1.0.0")
+                .apiIds(Set.of("api-1"))
+                .build();
+
+            stubStoredProductUpdate(stored);
+
+            io.gravitee.rest.api.management.v2.rest.model.ApiProduct updatedResponse;
+            try (Response response = rootTarget().request().put(json("{\"apiIds\":[\"api-1\",\"api-2\"]}"))) {
+                assertThat(response.getStatus()).isEqualTo(OK_200);
+                updatedResponse = response.readEntity(io.gravitee.rest.api.management.v2.rest.model.ApiProduct.class);
+            }
+
+            assertAll(
+                () -> assertThat(updatedResponse.getName()).isEqualTo("Existing Product"),
+                () -> assertThat(updatedResponse.getVersion()).isEqualTo("1.0.0"),
+                () -> assertThat(updatedResponse.getApiIds()).containsExactlyInAnyOrder("api-1", "api-2")
+            );
+
+            var captor = ArgumentCaptor.forClass(UpdateApiProductUseCase.Input.class);
+            verify(updateApiProductUseCase).execute(captor.capture());
+            SoftAssertions.assertSoftly(soft -> {
+                var input = captor.getValue().updateApiProduct();
+                soft.assertThat(input.getName()).isNull();
+                soft.assertThat(input.getVersion()).isNull();
+                soft.assertThat(input.getApiIds()).containsExactlyInAnyOrder("api-1", "api-2");
+            });
+        }
+
+        @Test
+        void should_clear_api_ids_when_body_has_only_empty_api_ids() {
+            var stored = ApiProduct.builder()
+                .id(API_PRODUCT_ID)
+                .environmentId(ENV_ID)
+                .name("Existing Product")
+                .version("1.0.0")
+                .apiIds(Set.of("api-1", "api-2"))
+                .build();
+
+            stubStoredProductUpdate(stored);
+
+            try (Response response = rootTarget().request().put(json("{\"apiIds\":[]}"))) {
+                assertThat(response.getStatus()).isEqualTo(OK_200);
+            }
+
+            var captor = ArgumentCaptor.forClass(UpdateApiProductUseCase.Input.class);
+            verify(updateApiProductUseCase).execute(captor.capture());
+            assertThat(captor.getValue().updateApiProduct().getApiIds()).isEmpty();
+        }
+
+        @Test
+        void should_return_400_when_name_is_blank() {
+            try (Response response = rootTarget().request().put(json("{\"name\":\"\"}"))) {
+                assertThat(response.getStatus()).isEqualTo(BAD_REQUEST_400);
+            }
+
+            verify(updateApiProductUseCase, never()).execute(any());
+        }
+
+        @Test
         void should_return_400_if_execute_fails_with_invalid_data_exception() {
             when(updateApiProductUseCase.execute(any())).thenThrow(new InvalidDataException("Name is required."));
 

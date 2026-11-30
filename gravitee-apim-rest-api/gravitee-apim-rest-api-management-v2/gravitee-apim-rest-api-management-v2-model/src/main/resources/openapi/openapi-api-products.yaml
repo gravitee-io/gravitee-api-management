@@ -2179,7 +2179,7 @@ components:
       properties:
         name:
           type: string
-          description: The API Product name
+          description: The API Product name. Omit it to leave the stored name unchanged.
           minLength: 1
           maxLength: 512
           example: "My Updated API Product"
@@ -2189,7 +2189,7 @@ components:
           example: "An updated bundle of public APIs"
         version:
           type: string
-          description: The API Product version
+          description: The API Product version. Omit it to leave the stored version unchanged.
           example: "1.0.1"
         apiIds:
           type: array
@@ -2241,9 +2241,6 @@ components:
             Names must be unique. Only resource plugins used by API Product policies are accepted.
           items:
             $ref: "./openapi-apis.yaml#/components/schemas/Resource"
-      required:
-        - name
-        - version
 
     ApiProduct:
       type: object
