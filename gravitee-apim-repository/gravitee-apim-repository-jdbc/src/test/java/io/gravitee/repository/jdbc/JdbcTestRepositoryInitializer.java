@@ -97,6 +97,7 @@ public class JdbcTestRepositoryInitializer implements TestRepositoryInitializer 
         "installation",
         "installation_informations",
         "licenses",
+        "live_sessions",
         "memberships",
         "metadata",
         "media",

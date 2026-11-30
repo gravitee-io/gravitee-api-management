@@ -1,0 +1,37 @@
+databaseChangeLog:
+  - changeSet:
+      id: 4.15.0_01_create_live_sessions_table
+      author: GraviteeSource Team
+      changes:
+        - createTable:
+            tableName: ${gravitee_prefix}live_sessions
+            columns:
+              - column: {name: id, type: nvarchar(64), constraints: { nullable: false, primaryKey: true, primaryKeyName: "pk_${gravitee_prefix}live_sessions" } }
+              - column: {name: environment_id, type: nvarchar(64), constraints: { nullable: false } }
+              - column: {name: api_id, type: nvarchar(64), constraints: { nullable: false } }
+              - column: {name: name, type: nvarchar(256), constraints: { nullable: false } }
+              - column: {name: created_by, type: nvarchar(64), constraints: { nullable: false } }
+              - column: {name: created_at, type: timestamp(6), constraints: { nullable: false } }
+              - column: {name: duration, type: bigint, constraints: { nullable: false } }
+              - column: {name: include_bodies, type: boolean, constraints: { nullable: false } }
+              - column: {name: deployment_id, type: nvarchar(64), constraints: { nullable: false } }
+              - column: {name: filters, type: nclob, constraints: { nullable: true } }
+              - column: {name: stopped_at, type: timestamp(6), constraints: { nullable: true } }
+              - column: {name: stopped_by, type: nvarchar(64), constraints: { nullable: true } }
+        - createIndex:
+            tableName: ${gravitee_prefix}live_sessions
+            indexName: idx_${gravitee_prefix}live_sessions_api_id_created_at
+            columns:
+              - column:
+                  name: api_id
+                  type: nvarchar(64)
+              - column:
+                  name: created_at
+                  type: timestamp(6)
+        - createIndex:
+            tableName: ${gravitee_prefix}live_sessions
+            indexName: idx_${gravitee_prefix}live_sessions_environment_id
+            columns:
+              - column:
+                  name: environment_id
+                  type: nvarchar(64)
