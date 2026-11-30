@@ -285,15 +285,17 @@ class IndexTemplateTest {
         assertThat(preparerFor(esDir, configuration).generateIndexTemplate(type)).contains("\"bad\\\"policy\"");
     }
 
-    @ParameterizedTest(name = "{0} decisions mapping types strings only inside additional-metrics")
+    @ParameterizedTest(name = "{0} decisions mapping types strings only inside additional-metrics and rule annotations")
     @MethodSource("all_trees")
-    void should_scope_every_decisions_dynamic_template_to_additional_metrics(String esDir) throws Exception {
+    void should_scope_every_decisions_dynamic_template_to_additional_metrics_or_rule_annotations(String esDir) throws Exception {
         var dynamicTemplates = decisionsMappings(esDir).path("dynamic_templates");
 
         assertThat(dynamicTemplates.isArray()).isTrue();
         assertThat(dynamicTemplates.valueStream().flatMap(template -> template.valueStream()))
             .isNotEmpty()
-            .allSatisfy(template -> assertThat(template.path("path_match").asText()).startsWith("additional-metrics."))
+            .allSatisfy(template ->
+                assertThat(template.path("path_match").asText()).matches("(additional-metrics|matched-rules\\.annotations)\\..+")
+            )
             .noneSatisfy(template -> assertThat(template.path("match_mapping_type").asText()).isEqualTo("string"));
     }
 
