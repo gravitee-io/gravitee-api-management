@@ -29,6 +29,7 @@ import jakarta.validation.Valid;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
@@ -73,12 +74,17 @@ public class SharedPolicyGroupIdHelper {
         }
     }
 
-    public static void removeSharedPolicyGroupId(ApiV4Spec spec) {
-        CollectionUtils.stream(spec.getFlows()).forEach(SharedPolicyGroupIdHelper::removeSharedPolicyGroupId);
+    /**
+     * Replaces the sharedPolicyGroupId of each shared policy group step, API and plan flows, with the hrid of
+     * that group when the step has no hrid or a blank one (GKO 4.12 wrote "", the console writes none).
+     * A step whose crossId resolves to no hrid keeps the hrid it has. The sharedPolicyGroupId is always removed.
+     */
+    public static void replaceSharedPolicyGroupIdWithHrid(ApiV4Spec spec, Function<String, Optional<String>> hridOfCrossId) {
+        CollectionUtils.stream(spec.getFlows()).forEach(f -> replaceSharedPolicyGroupIdWithHrid(f, hridOfCrossId));
         if (spec.getPlans() != null) {
             CollectionUtils.stream(spec.getPlans())
                 .flatMap(p -> CollectionUtils.stream(p.getFlows()))
-                .forEach(SharedPolicyGroupIdHelper::removeSharedPolicyGroupId);
+                .forEach(f -> replaceSharedPolicyGroupIdWithHrid(f, hridOfCrossId));
         }
     }
 
@@ -91,13 +97,13 @@ public class SharedPolicyGroupIdHelper {
         }
     }
 
-    private static void removeSharedPolicyGroupId(@Valid FlowV4 flowV4) {
-        CollectionUtils.stream(flowV4.getRequest()).forEach(SharedPolicyGroupIdHelper::removeSharedPolicyGroupId);
-        CollectionUtils.stream(flowV4.getResponse()).forEach(SharedPolicyGroupIdHelper::removeSharedPolicyGroupId);
-        CollectionUtils.stream(flowV4.getSubscribe()).forEach(SharedPolicyGroupIdHelper::removeSharedPolicyGroupId);
-        CollectionUtils.stream(flowV4.getPublish()).forEach(SharedPolicyGroupIdHelper::removeSharedPolicyGroupId);
-        CollectionUtils.stream(flowV4.getEntrypointConnect()).forEach(SharedPolicyGroupIdHelper::removeSharedPolicyGroupId);
-        CollectionUtils.stream(flowV4.getInteract()).forEach(SharedPolicyGroupIdHelper::removeSharedPolicyGroupId);
+    private static void replaceSharedPolicyGroupIdWithHrid(@Valid FlowV4 flowV4, Function<String, Optional<String>> hridOfCrossId) {
+        CollectionUtils.stream(flowV4.getRequest()).forEach(s -> replaceSharedPolicyGroupIdWithHrid(s, hridOfCrossId));
+        CollectionUtils.stream(flowV4.getResponse()).forEach(s -> replaceSharedPolicyGroupIdWithHrid(s, hridOfCrossId));
+        CollectionUtils.stream(flowV4.getSubscribe()).forEach(s -> replaceSharedPolicyGroupIdWithHrid(s, hridOfCrossId));
+        CollectionUtils.stream(flowV4.getPublish()).forEach(s -> replaceSharedPolicyGroupIdWithHrid(s, hridOfCrossId));
+        CollectionUtils.stream(flowV4.getEntrypointConnect()).forEach(s -> replaceSharedPolicyGroupIdWithHrid(s, hridOfCrossId));
+        CollectionUtils.stream(flowV4.getInteract()).forEach(s -> replaceSharedPolicyGroupIdWithHrid(s, hridOfCrossId));
     }
 
     private static void addHRID(@Valid FlowV4 flowV4) {
@@ -109,8 +115,18 @@ public class SharedPolicyGroupIdHelper {
         CollectionUtils.stream(flowV4.getInteract()).forEach(SharedPolicyGroupIdHelper::addHRID);
     }
 
-    private static void removeSharedPolicyGroupId(StepV4 stepV4) {
-        getConfiguration(stepV4).ifPresent(configuration -> configuration.remove(SHARED_POLICY_GROUP_ID_FIELD));
+    private static void replaceSharedPolicyGroupIdWithHrid(StepV4 stepV4, Function<String, Optional<String>> hridOfCrossId) {
+        getConfiguration(stepV4).ifPresent(configuration -> {
+            if (configuration.get(SHARED_POLICY_GROUP_ID_FIELD) instanceof String id && !id.isBlank() && isBlankHrid(configuration)) {
+                hridOfCrossId.apply(id).ifPresent(hrid -> configuration.put(HRID_FIELD, hrid));
+            }
+            configuration.remove(SHARED_POLICY_GROUP_ID_FIELD);
+        });
+    }
+
+    private static boolean isBlankHrid(Map<Object, Object> configuration) {
+        Object hrid = configuration.get(HRID_FIELD);
+        return hrid == null || (hrid instanceof String s && s.isBlank());
     }
 
     private static void addHRID(StepV4 stepV4) {
