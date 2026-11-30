@@ -1,0 +1,179 @@
+/*
+ * Copyright © 2015 The Gravitee team (http://gravitee.io)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.gravitee.gamma.rest.core.live_session;
+
+import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.API_ID;
+import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.DEPLOYMENT_ID;
+import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.ENVIRONMENT_ID;
+import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.NOW;
+import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.ORGANIZATION_ID;
+import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aCommand;
+import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aLiveSession;
+import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.anAuditInfo;
+
+import fixtures.core.model.ApiFixtures;
+import inmemory.ApiCrudServiceInMemory;
+import inmemory.AuditCrudServiceInMemory;
+import inmemory.EventLatestQueryServiceInMemory;
+import inmemory.UserCrudServiceInMemory;
+import io.gravitee.apim.core.api.model.Api;
+import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
+import io.gravitee.apim.core.event.model.Event;
+import io.gravitee.apim.core.user.model.BaseUserEntity;
+import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
+import io.gravitee.gamma.rest.core.live_session.domain_service.LiveSessionUsersDomainService;
+import io.gravitee.gamma.rest.core.live_session.domain_service.ValidateLiveSessionDomainService;
+import io.gravitee.gamma.rest.core.live_session.inmemory.InMemoryLiveSessionOverlayPort;
+import io.gravitee.gamma.rest.core.live_session.inmemory.InMemoryLiveSessionRepository;
+import io.gravitee.gamma.rest.core.live_session.inmemory.InMemoryLiveSessionSettingsPort;
+import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
+import io.gravitee.gamma.rest.core.live_session.use_case.StartLiveSessionUseCase;
+import io.gravitee.rest.api.model.EventType;
+import java.time.ZoneOffset;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.UnaryOperator;
+
+/** The live session domain, wired to in-memory stores. */
+public class LiveSessionFixture {
+
+    public final ApiCrudServiceInMemory apis = new ApiCrudServiceInMemory();
+    public final EventLatestQueryServiceInMemory latestEvents = new EventLatestQueryServiceInMemory();
+    public final UserCrudServiceInMemory users = new UserCrudServiceInMemory() {
+        @Override
+        public Set<BaseUserEntity> findBaseUsersByIds(List<String> userIds) {
+            if (usersFailure != null) {
+                throw usersFailure;
+            }
+            return super.findBaseUsersByIds(userIds);
+        }
+    };
+    public final AuditCrudServiceInMemory audits = new AuditCrudServiceInMemory();
+    public final InMemoryLiveSessionRepository sessions = new InMemoryLiveSessionRepository();
+    public final InMemoryLiveSessionOverlayPort overlay = new InMemoryLiveSessionOverlayPort();
+    public final InMemoryLiveSessionSettingsPort settings = new InMemoryLiveSessionSettingsPort();
+
+    private RuntimeException usersFailure;
+
+    public final LiveSessionUsersDomainService liveSessionUsers = new LiveSessionUsersDomainService(users);
+    public final ValidateLiveSessionDomainService validateLiveSession = new ValidateLiveSessionDomainService(
+        apis,
+        latestEvents,
+        sessions,
+        settings,
+        liveSessionUsers
+    );
+    public final StartLiveSessionUseCase startLiveSession = new StartLiveSessionUseCase(
+        validateLiveSession,
+        liveSessionUsers,
+        sessions,
+        overlay,
+        new AuditDomainService(audits, users, new JacksonJsonDiffProcessor())
+    );
+
+    public Api givenAnApi(Api api) {
+        return apis.create(api.toBuilder().id(API_ID).environmentId(ENVIRONMENT_ID).build());
+    }
+
+    /** A started V4 HTTP proxy the gateways run. */
+    public Api givenADeployedApi() {
+        return givenADeployedApi(api -> api);
+    }
+
+    public Api givenADeployedApi(UnaryOperator<Api> customizer) {
+        var api = givenAnApi(customizer.apply(ApiFixtures.aProxyApiV4()));
+        givenADeployment(EventType.PUBLISH_API);
+        return api;
+    }
+
+    /** Deployed like the others: only its environment is not the one of the session. */
+    public Api givenADeployedApiOfAnotherEnvironment() {
+        var api = apis.create(ApiFixtures.aProxyApiV4().toBuilder().id(API_ID).environmentId("another-environment").build());
+        givenADeployment(EventType.PUBLISH_API);
+        return api;
+    }
+
+    /** The row of the API in the latest events: its id is the one of the API, and the event it copies is a property. */
+    public void givenADeployment(EventType type) {
+        givenADeployment(type, Map.of(Event.EventProperties.API_ID, API_ID, Event.EventProperties.ID, DEPLOYMENT_ID));
+    }
+
+    public void givenADeployment(EventType type, Map<Event.EventProperties, String> properties) {
+        latestEvents.initWith(
+            List.of(
+                Event.builder()
+                    .id(API_ID)
+                    .type(type)
+                    .environments(Set.of(ENVIRONMENT_ID))
+                    .properties(new EnumMap<>(properties))
+                    .createdAt(NOW.atZone(ZoneOffset.UTC))
+                    .updatedAt(NOW.atZone(ZoneOffset.UTC))
+                    .build()
+            )
+        );
+    }
+
+    /** A session the use case starts, at the current time. */
+    public LiveSession givenAStartedSession() {
+        return startLiveSession.execute(new StartLiveSessionUseCase.Input(anAuditInfo(), aCommand())).session().session();
+    }
+
+    public LiveSession givenASession(UnaryOperator<LiveSession.LiveSessionBuilder> customizer) {
+        return sessions.create(customizer.apply(aLiveSession()).build());
+    }
+
+    public void givenAUser(String id, String firstname, String lastname) {
+        users.initWith(
+            List.of(BaseUserEntity.builder().id(id).organizationId(ORGANIZATION_ID).firstname(firstname).lastname(lastname).build())
+        );
+    }
+
+    /** Deleted the way the Management API does it: the row stays, archived. */
+    public void givenADeletedUser(String id, String firstname, String lastname) {
+        users.initWith(
+            List.of(
+                BaseUserEntity.builder()
+                    .id(id)
+                    .organizationId(ORGANIZATION_ID)
+                    .firstname(firstname)
+                    .lastname(lastname)
+                    .status("ARCHIVED")
+                    .build()
+            )
+        );
+    }
+
+    public void failToReadTheUsers(RuntimeException failure) {
+        usersFailure = failure;
+    }
+
+    public void givenAMaxDuration(long maxDuration) {
+        settings.givenMaxDuration(maxDuration);
+    }
+
+    public void reset() {
+        apis.reset();
+        latestEvents.reset();
+        users.reset();
+        usersFailure = null;
+        audits.reset();
+        sessions.reset();
+        overlay.reset();
+        settings.reset();
+    }
+}

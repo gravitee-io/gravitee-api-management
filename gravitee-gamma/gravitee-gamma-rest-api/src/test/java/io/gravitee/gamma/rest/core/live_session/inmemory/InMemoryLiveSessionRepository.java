@@ -25,10 +25,14 @@ import java.util.Optional;
 public class InMemoryLiveSessionRepository implements LiveSessionRepository {
 
     private final List<LiveSession> sessions = new ArrayList<>();
+    private RuntimeException createFailure;
     private RuntimeException deleteFailure;
 
     @Override
     public LiveSession create(LiveSession session) {
+        if (createFailure != null) {
+            throw createFailure;
+        }
         sessions.add(session);
         return session;
     }
@@ -53,12 +57,17 @@ public class InMemoryLiveSessionRepository implements LiveSessionRepository {
         return List.copyOf(sessions);
     }
 
+    public void failToCreate(RuntimeException failure) {
+        createFailure = failure;
+    }
+
     public void failToDelete(RuntimeException failure) {
         deleteFailure = failure;
     }
 
     public void reset() {
         sessions.clear();
+        createFailure = null;
         deleteFailure = null;
     }
 }
