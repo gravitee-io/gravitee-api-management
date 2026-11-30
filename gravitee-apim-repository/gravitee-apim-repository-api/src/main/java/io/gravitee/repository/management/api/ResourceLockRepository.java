@@ -28,6 +28,10 @@ public interface ResourceLockRepository {
      */
     boolean tryAcquire(ResourceLock lock, Date now) throws TechnicalException;
 
-    /** Frees the lock if {@code owner} still holds it: a lock taken over after its lease expired is left alone. */
-    void release(String id, String owner) throws TechnicalException;
+    /**
+     * Frees the lock if {@code owner} still holds it: a lock taken over after its lease expired is left alone.
+     *
+     * @return whether {@code owner} still held the lock
+     */
+    boolean release(String id, String owner) throws TechnicalException;
 }

@@ -16,7 +16,6 @@
 package io.gravitee.repository.noop.management;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.ResourceLockRepository;
@@ -40,7 +39,7 @@ public class NoOpResourceLockRepositoryTest extends AbstractNoOpRepositoryTest {
     }
 
     @Test
-    public void should_release_without_error() {
-        assertThatCode(() -> cut.release("lock-1", "owner-a")).doesNotThrowAnyException();
+    public void should_release_as_if_the_lock_was_still_held() throws TechnicalException {
+        assertThat(cut.release("lock-1", "owner-a")).isTrue();
     }
 }

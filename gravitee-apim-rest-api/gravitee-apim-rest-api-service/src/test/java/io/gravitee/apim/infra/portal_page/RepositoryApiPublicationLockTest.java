@@ -28,6 +28,10 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import io.gravitee.apim.core.portal_page.exception.ApiPublicationInProgressException;
 import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.repository.exceptions.TechnicalException;
@@ -45,6 +49,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.LoggerFactory;
 
 class RepositoryApiPublicationLockTest {
 
@@ -210,6 +215,28 @@ class RepositoryApiPublicationLockTest {
         assertThat(ran).isFalse();
         verify(repository).release(endsWith(":api-a"), any());
         verify(repository, never()).release(endsWith(":api-b"), any());
+    }
+
+    @Test
+    void should_keep_the_outcome_and_warn_when_the_lock_was_no_longer_held_at_release() throws TechnicalException {
+        when(repository.tryAcquire(any(), any())).thenReturn(true);
+        when(repository.release(any(), any())).thenReturn(false);
+        var logger = (Logger) LoggerFactory.getLogger(RepositoryApiPublicationLock.class);
+        var appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            assertThat(lockWaiting(Duration.ZERO).runExclusively("env-1", "api-1", () -> "done")).isEqualTo("done");
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        assertThat(appender.list)
+            .filteredOn(event -> event.getLevel() == Level.WARN)
+            .singleElement()
+            .extracting(ILoggingEvent::getFormattedMessage)
+            .asString()
+            .contains("api-publication:env-1:api-1");
     }
 
     private RepositoryApiPublicationLock lockWaiting(Duration wait) {

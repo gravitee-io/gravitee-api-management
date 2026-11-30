@@ -29,5 +29,7 @@ public class NoOpResourceLockRepository implements ResourceLockRepository {
     }
 
     @Override
-    public void release(String id, String owner) throws TechnicalException {}
+    public boolean release(String id, String owner) throws TechnicalException {
+        return true;
+    }
 }

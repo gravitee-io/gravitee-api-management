@@ -56,16 +56,21 @@ public class ResourceLockRepositoryTest extends AbstractManagementRepositoryTest
 
     @Test
     public void should_release_only_a_lock_the_caller_owns() throws Exception {
-        resourceLockRepository.release("held", "owner-b");
+        assertThat(resourceLockRepository.release("held", "owner-b")).isFalse();
 
         assertThat(resourceLockRepository.tryAcquire(lock("held", "owner-b"), NOW)).isFalse();
     }
 
     @Test
     public void should_acquire_again_after_release() throws Exception {
-        resourceLockRepository.release("held", "owner-a");
+        assertThat(resourceLockRepository.release("held", "owner-a")).isTrue();
 
         assertThat(resourceLockRepository.tryAcquire(lock("held", "owner-b"), NOW)).isTrue();
+    }
+
+    @Test
+    public void should_tell_that_a_missing_lock_was_not_held() throws Exception {
+        assertThat(resourceLockRepository.release("missing", "owner-a")).isFalse();
     }
 
     @Test

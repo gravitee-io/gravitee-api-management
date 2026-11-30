@@ -104,10 +104,10 @@ public class JdbcResourceLockRepository extends TransactionalRepository implemen
     }
 
     @Override
-    public void release(String id, String owner) throws TechnicalException {
+    public boolean release(String id, String owner) throws TechnicalException {
         log.debug("JdbcResourceLockRepository.release({})", id);
         try {
-            jdbcTemplate.update("DELETE FROM " + tableName + " WHERE id = ? AND owner_token = ?", id, owner);
+            return jdbcTemplate.update("DELETE FROM " + tableName + " WHERE id = ? AND owner_token = ?", id, owner) == 1;
         } catch (Exception ex) {
             throw new TechnicalException("Failed to release the lock " + id, ex);
         }

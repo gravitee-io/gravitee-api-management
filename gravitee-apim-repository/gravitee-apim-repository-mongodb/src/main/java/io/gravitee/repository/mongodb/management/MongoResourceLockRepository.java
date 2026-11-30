@@ -53,10 +53,15 @@ public class MongoResourceLockRepository implements ResourceLockRepository {
     }
 
     @Override
-    public void release(String id, String owner) throws TechnicalException {
+    public boolean release(String id, String owner) throws TechnicalException {
         log.debug("MongoResourceLockRepository.release({})", id);
         try {
-            mongoTemplate.remove(Query.query(Criteria.where("_id").is(id).and("owner").is(owner)), ResourceLockMongo.class);
+            return (
+                mongoTemplate
+                    .remove(Query.query(Criteria.where("_id").is(id).and("owner").is(owner)), ResourceLockMongo.class)
+                    .getDeletedCount() ==
+                1
+            );
         } catch (Exception ex) {
             throw new TechnicalException("Failed to release the lock " + id, ex);
         }

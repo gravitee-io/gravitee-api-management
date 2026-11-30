@@ -98,7 +98,12 @@ public class RepositoryApiPublicationLock implements ApiPublicationLock {
 
     private void release(String lockId, String owner) {
         try {
-            repository.release(lockId, owner);
+            if (!repository.release(lockId, owner)) {
+                log.warn(
+                    "The lock {} was no longer held when its change ended: its lease ran out, so another change of the API may have run at the same time",
+                    lockId
+                );
+            }
         } catch (TechnicalException e) {
             // The change itself is done: failing it now would hide its outcome, and the lease frees the lock anyway
             log.warn("Failed to release the lock {}, it frees itself when its lease expires", lockId, e);
