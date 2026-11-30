@@ -62,6 +62,7 @@ import io.gravitee.repository.management.api.IdentityProviderActivationRepositor
 import io.gravitee.repository.management.api.IntegrationRepository;
 import io.gravitee.repository.management.api.InvitationRepository;
 import io.gravitee.repository.management.api.KafkaPortRangeRepository;
+import io.gravitee.repository.management.api.LiveSessionRepository;
 import io.gravitee.repository.management.api.MembershipRepository;
 import io.gravitee.repository.management.api.MetadataRepository;
 import io.gravitee.repository.management.api.PageRepository;
@@ -389,6 +390,9 @@ public class DeleteEnvironmentCommandHandlerTest {
     @Mock
     private CredentialRepository credentialRepository;
 
+    @Mock
+    private LiveSessionRepository liveSessionRepository;
+
     private DeleteEnvironmentCommandHandler cut;
 
     @BeforeEach
@@ -520,6 +524,7 @@ public class DeleteEnvironmentCommandHandlerTest {
             scoringFunctionRepository,
             secretRepository,
             credentialRepository,
+            liveSessionRepository,
             sharedPolicyGroupRepository,
             sharedPolicyGroupHistoryRepository,
             subscriptionFormRepository,
@@ -639,6 +644,7 @@ public class DeleteEnvironmentCommandHandlerTest {
         verify(subscriptionFormRepository).deleteByEnvironmentId(ENV_ID);
         verify(secretRepository).deleteByEnvironmentId(ENV_ID);
         verify(credentialRepository).deleteByEnvironmentId(ENV_ID);
+        verify(liveSessionRepository).deleteByEnvironmentId(ENV_ID);
     }
 
     @Test
@@ -698,6 +704,18 @@ public class DeleteEnvironmentCommandHandlerTest {
     @Test
     public void should_keep_the_environment_when_its_secrets_cannot_be_deleted() throws Exception {
         doThrow(new TechnicalException("delete failed")).when(secretRepository).deleteByEnvironmentId(ENV_ID);
+
+        DeleteEnvironmentReply reply = cut
+            .handle(new DeleteEnvironmentCommand(new DeleteEnvironmentCommandPayload("delete-env", ENV_ID, COCKPIT_USER_ID)))
+            .blockingGet();
+
+        assertEquals(CommandStatus.ERROR, reply.getCommandStatus());
+        verify(environmentService, never()).delete(ENV_ID);
+    }
+
+    @Test
+    public void should_keep_the_environment_when_its_live_sessions_cannot_be_deleted() throws Exception {
+        doThrow(new TechnicalException("delete failed")).when(liveSessionRepository).deleteByEnvironmentId(ENV_ID);
 
         DeleteEnvironmentReply reply = cut
             .handle(new DeleteEnvironmentCommand(new DeleteEnvironmentCommandPayload("delete-env", ENV_ID, COCKPIT_USER_ID)))
