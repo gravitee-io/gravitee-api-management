@@ -117,4 +117,9 @@ public class NoOpManagementRepositoryConfiguration {
     public CredentialRepository credentialRepository() {
         return new NoOpCredentialRepository();
     }
+
+    @Bean
+    public LiveSessionRepository liveSessionRepository() {
+        return new NoOpLiveSessionRepository();
+    }
 }
