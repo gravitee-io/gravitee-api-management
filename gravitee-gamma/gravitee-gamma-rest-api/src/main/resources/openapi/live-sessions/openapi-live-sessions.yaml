@@ -1,0 +1,253 @@
+openapi: 3.0.3
+info:
+    title: Gravitee.io Gamma - Live sessions
+    description: |
+        A live session traces the traffic of one API for a limited time. The gateways apply it at once, without a
+        redeployment of the API, and stop by themselves when it expires.
+
+        **Nothing here is generated.** The gamma rest-api has no OpenAPI generator wired, so the request and
+        response bodies are hand-written Java records and this file is documentation kept in step with them by
+        hand. If the two ever disagree, the records are the truth.
+
+        **Timestamps are ISO 8601 strings in UTC**, such as `"2026-11-13T10:00:01.119Z"`. **Durations are in
+        milliseconds.**
+    contact:
+        email: team-apim@graviteesource.com
+    license:
+        name: Apache 2.0
+        url: http://www.apache.org/licenses/LICENSE-2.0.html
+    version: 1.0.0
+
+security:
+    - CookieAuth: []
+
+servers:
+    - url: "/gamma"
+      description: Gravitee.io Gamma host application
+
+tags:
+    - name: Live sessions
+
+paths:
+    /organizations/{orgId}/environments/{envId}/live-sessions:
+        parameters:
+            - $ref: "#/components/parameters/orgIdParam"
+            - $ref: "#/components/parameters/envIdParam"
+        post:
+            tags:
+                - Live sessions
+            summary: Start a live session
+            description: |
+                Starts a session on a started V4 HTTP proxy API. An API runs one session at a time.
+
+                Requires the `API_LIVE_SESSION` permission with the CREATE action on the API of the body.
+            operationId: startLiveSession
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/StartLiveSession"
+            responses:
+                "201":
+                    description: Session started.
+                    headers:
+                        Location:
+                            description: Where the session is.
+                            schema:
+                                type: string
+                                format: uri
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/LiveSession"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/Unauthorized"
+                "403":
+                    $ref: "#/components/responses/Forbidden"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "409":
+                    description: A session already runs on the API. The body carries it.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/LiveSessionConflict"
+
+components:
+    securitySchemes:
+        CookieAuth:
+            type: apiKey
+            in: cookie
+            name: GAMMA-SESSION
+            description: Gamma-host session cookie set by the parent rest-api login flow.
+
+    parameters:
+        orgIdParam:
+            name: orgId
+            in: path
+            required: true
+            description: Id of an organization.
+            schema:
+                type: string
+                default: DEFAULT
+        envIdParam:
+            name: envId
+            in: path
+            required: true
+            description: Id or hrid of an environment.
+            schema:
+                type: string
+                default: DEFAULT
+
+    responses:
+        BadRequest:
+            description: |
+                - A required field is missing, or a key is unknown. The message names it.
+                - The duration is missing, zero, negative or above the maximum of the installation, which the message gives.
+                - The name exceeds 256 characters.
+                - The API cannot run a session: it is not a V4 API, not an HTTP proxy, not started or not deployed.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/Error"
+        Unauthorized:
+            description: The caller is not an identified user.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/Error"
+        Forbidden:
+            description: The caller lacks the permission to start a session on this API.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/Error"
+        NotFound:
+            description: No API with this id in this environment.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/Error"
+
+    schemas:
+        StartLiveSession:
+            type: object
+            additionalProperties: false
+            required:
+                - apiId
+                - duration
+                - includeBodies
+            properties:
+                apiId:
+                    type: string
+                    description: Id of the API to trace.
+                name:
+                    type: string
+                    description: |
+                        Any whitespace, line breaks included, becomes one space, and none is kept around the name. Its length is
+                        checked after that. A control character left in the name is refused, and a name made only of invisible
+                        characters, such as a zero-width space, counts as blank. Absent or blank, the session is named from its
+                        start, `Session yyyy-MM-dd HH:mm UTC`.
+                    maxLength: 256
+                    example: Slow checkout
+                duration:
+                    type: integer
+                    format: int64
+                    minimum: 1
+                    description: |
+                        How long the session lasts, in milliseconds, up to the `liveSessions.maxDuration` of the installation
+                        (an hour by default).
+                    example: 600000
+                includeBodies:
+                    type: boolean
+                    description: Recorded with the session. It is not sent to the gateways yet, so it does not decide whether bodies are captured (FOUND-541).
+
+        LiveSession:
+            type: object
+            required:
+                - id
+                - apiId
+                - name
+                - createdBy
+                - createdAt
+                - duration
+                - includeBodies
+                - deploymentId
+            properties:
+                id:
+                    type: string
+                apiId:
+                    type: string
+                name:
+                    type: string
+                    example: Slow checkout
+                createdBy:
+                    $ref: "#/components/schemas/LiveSessionUser"
+                createdAt:
+                    type: string
+                    format: date-time
+                duration:
+                    type: integer
+                    format: int64
+                    description: How long the session lasts from `createdAt`, in milliseconds.
+                    example: 600000
+                includeBodies:
+                    type: boolean
+                deploymentId:
+                    type: string
+                    description: Id of the deployment of the API the gateways ran when the session started.
+                stoppedAt:
+                    type: string
+                    format: date-time
+                    description: Absent until a manual stop.
+                stoppedBy:
+                    $ref: "#/components/schemas/LiveSessionUser"
+
+        LiveSessionUser:
+            type: object
+            required:
+                - id
+            properties:
+                id:
+                    type: string
+                displayName:
+                    type: string
+                    description: The name of the user, kept when the user is deleted (`Unknown` when deleted users are anonymized). Absent when the user is not found.
+
+        LiveSessionConflict:
+            type: object
+            required:
+                - message
+                - http_status
+                - session
+            properties:
+                message:
+                    type: string
+                    example: "A live session is already running on API 'f5a1c5a4'."
+                http_status:
+                    type: integer
+                    example: 409
+                session:
+                    $ref: "#/components/schemas/LiveSession"
+
+        Error:
+            type: object
+            required:
+                - message
+                - http_status
+            properties:
+                message:
+                    type: string
+                    example: "API 'f5a1c5a4' cannot run a live session: it is not started."
+                http_status:
+                    type: integer
+                    example: 400
+                technicalCode:
+                    type: string
+                parameters:
+                    type: object
+                    additionalProperties:
+                        type: string
