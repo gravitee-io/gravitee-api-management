@@ -1,0 +1,82 @@
+/*
+ * Copyright © 2015 The Gravitee team (http://gravitee.io)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.gravitee.gamma.rest.core.live_session;
+
+import io.gravitee.apim.core.audit.model.AuditActor;
+import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
+import io.gravitee.gamma.rest.core.live_session.model.NewLiveSessionCommand;
+import java.time.Instant;
+
+/** Live sessions with valid defaults, for the tests to change the one thing they are about. */
+public final class LiveSessionFixtures {
+
+    public static final String ORGANIZATION_ID = "organization-id";
+    public static final String ENVIRONMENT_ID = "environment-id";
+    public static final String API_ID = "api-id";
+    public static final String SESSION_ID = "session-id";
+    public static final String SECOND_SESSION_ID = "second-session-id";
+    public static final String USER_ID = "user-id";
+    public static final String DEPLOYMENT_ID = "deployment-id";
+    public static final Instant NOW = Instant.parse("2026-11-30T10:15:30.123Z");
+    public static final long TEN_MINUTES = 600_000;
+
+    private LiveSessionFixtures() {}
+
+    public static AuditInfo anAuditInfo() {
+        return AuditInfo.builder()
+            .organizationId(ORGANIZATION_ID)
+            .environmentId(ENVIRONMENT_ID)
+            .actor(AuditActor.builder().userId(USER_ID).userSource("gravitee").userSourceId("user@example.com").build())
+            .build();
+    }
+
+    public static NewLiveSessionCommand aCommand() {
+        return new NewLiveSessionCommand(SESSION_ID, API_ID, "Slow checkout", TEN_MINUTES, true);
+    }
+
+    /** Another session on the same API. */
+    public static NewLiveSessionCommand aSecondCommand() {
+        return new NewLiveSessionCommand(SECOND_SESSION_ID, API_ID, "Slow checkout again", TEN_MINUTES, true);
+    }
+
+    public static NewLiveSessionCommand aCommandNamed(String name) {
+        return new NewLiveSessionCommand(SESSION_ID, API_ID, name, TEN_MINUTES, true);
+    }
+
+    public static NewLiveSessionCommand aCommandLasting(Long duration) {
+        return new NewLiveSessionCommand(SESSION_ID, API_ID, "Slow checkout", duration, true);
+    }
+
+    public static NewLiveSessionCommand aCommandIncludingBodies(Boolean includeBodies) {
+        return new NewLiveSessionCommand(SESSION_ID, API_ID, "Slow checkout", TEN_MINUTES, includeBodies);
+    }
+
+    /** A session of {@link #API_ID} that started at {@link #NOW} for ten minutes. */
+    public static LiveSession.LiveSessionBuilder aLiveSession() {
+        return LiveSession.builder()
+            .id(SESSION_ID)
+            .environmentId(ENVIRONMENT_ID)
+            .apiId(API_ID)
+            .name("Slow checkout")
+            .createdBy(USER_ID)
+            .createdAt(NOW)
+            .duration(TEN_MINUTES)
+            .includeBodies(true)
+            .deploymentId(DEPLOYMENT_ID)
+            .filters(LiveSession.Filters.none());
+    }
+}
