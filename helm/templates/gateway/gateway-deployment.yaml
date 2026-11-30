@@ -111,6 +111,12 @@ spec:
       {{- if .Values.gateway.deployment.hostAliases }}
       hostAliases: {{ toYaml .Values.gateway.deployment.hostAliases | nindent 6 }}
       {{- end }}
+      {{- if .Values.gateway.deployment.dnsPolicy }}
+      dnsPolicy: {{ .Values.gateway.deployment.dnsPolicy }}
+      {{- end }}
+      {{- if .Values.gateway.deployment.dnsConfig }}
+      dnsConfig: {{ toYaml .Values.gateway.deployment.dnsConfig | nindent 8 }}
+      {{- end }}
 
       {{- $plugins := list -}}
       {{- if .Values.gateway.additionalPlugins -}}
