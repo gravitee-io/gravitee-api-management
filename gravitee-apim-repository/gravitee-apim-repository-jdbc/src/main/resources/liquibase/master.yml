@@ -391,3 +391,5 @@ databaseChangeLog:
         - file: liquibase/changelogs/v4_12_26/00_add_subscriptions_unique_active_key.yml
     - include:
         - file: liquibase/changelogs/v4_12_27/00_add_subscriptions_active_key_hash.yml
+    - include:
+        - file: liquibase/changelogs/v4_12_34/00_increase_flow_steps_description_length.yml
