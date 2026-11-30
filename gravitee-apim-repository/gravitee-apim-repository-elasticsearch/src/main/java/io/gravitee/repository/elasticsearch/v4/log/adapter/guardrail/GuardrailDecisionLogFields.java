@@ -49,7 +49,8 @@ final class GuardrailDecisionLogFields {
     static final String MATCHED_RULE_NAME = "name";
     static final String MATCHED_RULE_EFFECT = "effect";
     static final String MATCHED_RULE_ANNOTATIONS = "annotations";
-    static final String ANNOTATION_GUARDRAIL = "guardrail";
+    static final String ANNOTATION_EVALUATOR = "evaluator";
+    static final String LEGACY_ANNOTATION_GUARDRAIL = "guardrail";
     static final String ANNOTATION_LOCATION = "location";
 
     private GuardrailDecisionLogFields() {}

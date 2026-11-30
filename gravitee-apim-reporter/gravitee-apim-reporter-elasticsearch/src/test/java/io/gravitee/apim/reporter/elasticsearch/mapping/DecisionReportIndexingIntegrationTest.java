@@ -135,6 +135,23 @@ class DecisionReportIndexingIntegrationTest {
         assertThat(client.getFieldTypes(dataStream, "additional-metrics.json_authz_context").blockingGet()).containsExactly("text");
     }
 
+    @Test
+    void should_find_the_decision_on_the_evaluator_of_a_rule_it_matched() {
+        var evaluator = JsonObject.of(
+            "nested",
+            JsonObject.of("path", "matched-rules", "query", term("matched-rules.annotations.evaluator", "Redact PII"))
+        );
+
+        assertThat(hitsOnTheForbiddenDecision(evaluator)).isOne();
+    }
+
+    @Test
+    void should_map_every_annotation_of_a_matched_rule_as_a_keyword() {
+        assertThat(client.getFieldTypes(dataStream, "matched-rules.annotations.evaluator").blockingGet()).containsExactly("keyword");
+        assertThat(client.getFieldTypes(dataStream, "matched-rules.annotations.location").blockingGet()).containsExactly("keyword");
+        assertThat(client.getFieldTypes(dataStream, "matched-rules.annotations.approver").blockingGet()).containsExactly("keyword");
+    }
+
     private BulkResponse report(DecisionReport decision) {
         try {
             var bulk = new NoneBulkCompressor().compress(List.of(transformer.transform(decision))).compressed();
@@ -180,7 +197,17 @@ class DecisionReportIndexingIntegrationTest {
             .enforced("FORBID".equals(verdict) ? DecisionReport.Enforced.DENY : DecisionReport.Enforced.ALLOW)
             .verdict(verdict)
             .reasons(reasons)
-            .matchedRules(List.of(new DecisionReport.MatchedRule("rule-1", "no-pii", RULE_VERSION, verdict, Map.of())))
+            .matchedRules(
+                List.of(
+                    new DecisionReport.MatchedRule(
+                        "rule-1",
+                        "no-pii",
+                        RULE_VERSION,
+                        verdict,
+                        Map.of("evaluator", "Redact PII", "location", "messages[0].user", "approver", "bob")
+                    )
+                )
+            )
             .status(DecisionReport.Status.SUCCESS)
             .durationNanos(120_000L)
             .additionalMetrics(

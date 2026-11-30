@@ -46,7 +46,7 @@ class GuardrailDecisionLogSourceMapperTest {
               "reasons": ["Redact PII: REDACT — 1 passage"],
               "matched-rules": [
                 { "id": "EMAIL", "name": "EMAIL", "effect": "TRANSFORM",
-                  "annotations": { "guardrail": "Redact PII", "location": "$.choices[0].message.content" } }
+                  "annotations": { "evaluator": "Redact PII", "location": "$.choices[0].message.content" } }
               ],
               "request-id": "req-1", "trace-id": "trace-1", "status": "success", "duration-nanos": 9100000
             }
@@ -117,7 +117,7 @@ class GuardrailDecisionLogSourceMapperTest {
             """
             {
               "reasons": ["PII: email: REDACT — 1 passage"],
-              "matched-rules": [ { "id": "EMAIL", "name": "EMAIL", "effect": "TRANSFORM", "annotations": { "guardrail": "PII: email" } } ]
+              "matched-rules": [ { "id": "EMAIL", "name": "EMAIL", "effect": "TRANSFORM", "annotations": { "evaluator": "PII: email" } } ]
             }
             """
         );
@@ -147,12 +147,26 @@ class GuardrailDecisionLogSourceMapperTest {
     void reads_a_finding_of_a_guardrail_policy_making_a_single_check() {
         var decision = map(
             """
-            { "matched-rules": [ { "id": "", "effect": "DENY", "annotations": { "guardrail": "Block credentials", "location": "messages[0].user" } } ] }
+            { "matched-rules": [ { "id": "", "effect": "DENY", "annotations": { "evaluator": "Block credentials", "location": "messages[0].user" } } ] }
             """
         );
 
         assertThat(decision.findings()).containsExactly(
             new GuardrailDecisionLog.Finding("Block credentials", null, "messages[0].user", "DENY")
+        );
+    }
+
+    /** A 4.14.0 or 4.14.1 gateway names the guardrail policy of a finding under "guardrail". */
+    @Test
+    void reads_the_guardrail_policy_of_a_finding_written_by_a_4_14_1_gateway() {
+        var decision = map(
+            """
+            { "matched-rules": [ { "id": "EMAIL", "name": "EMAIL", "effect": "DENY", "annotations": { "guardrail": "Redact PII", "location": "messages[0].user" } } ] }
+            """
+        );
+
+        assertThat(decision.findings()).containsExactly(
+            new GuardrailDecisionLog.Finding("Redact PII", "EMAIL", "messages[0].user", "DENY")
         );
     }
 

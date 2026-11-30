@@ -70,7 +70,7 @@ final class GuardrailDecisionLogSourceMapper {
             var annotations = rule.path(GuardrailDecisionLogFields.MATCHED_RULE_ANNOTATIONS);
             findings.add(
                 new GuardrailDecisionLog.Finding(
-                    asTextOrNull(annotations.get(GuardrailDecisionLogFields.ANNOTATION_GUARDRAIL)),
+                    guardrailPolicy(annotations),
                     asTextOrNull(rule.get(GuardrailDecisionLogFields.MATCHED_RULE_NAME)),
                     asTextOrNull(annotations.get(GuardrailDecisionLogFields.ANNOTATION_LOCATION)),
                     asTextOrNull(rule.get(GuardrailDecisionLogFields.MATCHED_RULE_EFFECT))
@@ -78,6 +78,12 @@ final class GuardrailDecisionLogSourceMapper {
             );
         });
         return findings;
+    }
+
+    /** Gateways up to 4.14.1 name the guardrail policy under the legacy key, and keep doing so while they run. */
+    private static String guardrailPolicy(JsonNode annotations) {
+        var evaluator = asTextOrNull(annotations.get(GuardrailDecisionLogFields.ANNOTATION_EVALUATOR));
+        return evaluator != null ? evaluator : asTextOrNull(annotations.get(GuardrailDecisionLogFields.LEGACY_ANNOTATION_GUARDRAIL));
     }
 
     /**
