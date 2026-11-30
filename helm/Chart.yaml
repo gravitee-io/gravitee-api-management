@@ -30,5 +30,10 @@ annotations:
   # "changes" must be the last section in this file, because a CI job clean it after each release
   ###########
   artifacthub.io/changes: |
+    - kind: added
+      description: "Add `dnsPolicy` and `dnsConfig` under each component's `deployment`, the upgrader job included, to set pod DNS options such as `ndots`; not rendered unless set (APIM-15674)"
+      links:
+        - name: Github PR
+          url: https://github.com/gravitee-io/gravitee-api-management/pull/23538
     - kind: fixed
       description: "Add `api.image.tagSuffix` and `gateway.image.tagSuffix`, appended to `appVersion` when `image.tag` is unset; unset, the suffix stays `-debian`"
