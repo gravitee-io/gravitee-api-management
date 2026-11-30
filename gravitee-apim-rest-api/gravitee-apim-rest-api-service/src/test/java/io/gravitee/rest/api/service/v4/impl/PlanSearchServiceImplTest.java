@@ -311,6 +311,25 @@ public class PlanSearchServiceImplTest {
     }
 
     @Test
+    public void shouldHaveMismatchPlanForApi_whenPlanBelongsToApiProduct() throws TechnicalException {
+        Plan plan = new Plan();
+        plan.setId("plan-id");
+        plan.setReferenceId("api-product-id");
+        plan.setReferenceType(Plan.PlanReferenceType.API_PRODUCT);
+        when(planRepository.findByIdIn(List.of("plan-id"))).thenReturn(Set.of(plan));
+        assertTrue(planSearchService.anyPlanMismatchWithApi(List.of("plan-id"), "api-id"));
+    }
+
+    @Test
+    public void shouldNotHaveMismatchPlanForApi_whenPlanHasNoReferenceType() throws TechnicalException {
+        Plan plan = new Plan();
+        plan.setId("plan-id");
+        plan.setReferenceId("api2-id");
+        when(planRepository.findByIdIn(List.of("plan-id"))).thenReturn(Set.of(plan));
+        assertFalse(planSearchService.anyPlanMismatchWithApi(List.of("plan-id"), "api-id"));
+    }
+
+    @Test
     public void shouldNotHaveMismatchPlanForApi() throws TechnicalException {
         Plan plan = new Plan();
         plan.setId("plan-id");

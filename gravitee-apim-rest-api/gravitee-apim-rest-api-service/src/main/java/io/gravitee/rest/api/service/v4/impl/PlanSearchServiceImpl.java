@@ -218,13 +218,24 @@ public class PlanSearchServiceImpl extends TransactionalService implements PlanS
             return planRepository
                 .findByIdIn(planIds)
                 .stream()
-                .filter(plan -> plan.getReferenceType() == Plan.PlanReferenceType.API)
-                .map(Plan::getReferenceId)
-                .filter(Objects::nonNull)
-                .anyMatch(id -> !id.equals(apiId));
+                .anyMatch(plan -> isOwnedByAnotherReference(plan, apiId));
         } catch (TechnicalException e) {
             throw new TechnicalManagementException("An error has occurred checking plans ownership", e);
         }
+    }
+
+    /**
+     * A plan of an API Product, or of another API, is not the API's. A plan without reference type or id is left
+     * to the caller, as before reference types existed on plans.
+     */
+    private static boolean isOwnedByAnotherReference(final Plan plan, final String apiId) {
+        if (plan.getReferenceType() == null) {
+            return false;
+        }
+        if (plan.getReferenceType() != Plan.PlanReferenceType.API) {
+            return true;
+        }
+        return plan.getReferenceId() != null && !plan.getReferenceId().equals(apiId);
     }
 
     @Override
