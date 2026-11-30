@@ -27,7 +27,7 @@ class AuditEventQueryServiceImplTest {
     void should_return_all_audit_events_names_sorted() {
         var result = service.listAllApiAuditEvents();
 
-        Assertions.assertThat(result).hasSize(53).isSortedAccordingTo(Comparator.naturalOrder());
+        Assertions.assertThat(result).hasSize(54).isSortedAccordingTo(Comparator.naturalOrder());
     }
 
     @Test
@@ -40,6 +40,15 @@ class AuditEventQueryServiceImplTest {
             "API_ENCRYPTED_PROPERTIES_REFRESHED",
             "DICTIONARY_ENCRYPTED_PROPERTIES_REFRESHED"
         );
+    }
+
+    @Test
+    void should_list_the_live_session_created_event() {
+        // When
+        var result = service.listAllApiAuditEvents();
+
+        // Then
+        Assertions.assertThat(result).contains("LIVE_SESSION_CREATED");
     }
 
     @Test
