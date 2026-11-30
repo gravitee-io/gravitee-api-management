@@ -127,7 +127,7 @@ class GuardrailDecisionReporterTest {
             assertThat(decision.getDurationNanos()).isEqualTo(42L);
             assertThat(decision.getReasons()).containsExactly("first: CONTINUE — first did not match", "second: CONTINUE — second matched");
             assertThat(decision.getMatchedRules()).containsExactly(
-                new MatchedRule("aws-key", "aws-key", null, "ALLOW", Map.of("guardrail", "second", "location", "messages[1].user"))
+                new MatchedRule("aws-key", "aws-key", null, "ALLOW", Map.of("evaluator", "second", "location", "messages[1].user"))
             );
         }
 
@@ -279,7 +279,7 @@ class GuardrailDecisionReporterTest {
             assertThat(decision.getVerdict()).isEqualTo("RULE_MATCHED");
             assertThat(decision.getReasons()).containsExactly("before: CONTINUE — did not match", "blocking: BLOCK — Blocked; matched");
             assertThat(decision.getMatchedRules()).containsExactly(
-                new MatchedRule("aws-key", "aws-key", null, "DENY", Map.of("guardrail", "blocking", "location", "messages[1].user"))
+                new MatchedRule("aws-key", "aws-key", null, "DENY", Map.of("evaluator", "blocking", "location", "messages[1].user"))
             );
         }
 
