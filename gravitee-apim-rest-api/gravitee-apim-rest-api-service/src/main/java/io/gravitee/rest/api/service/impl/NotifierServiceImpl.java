@@ -312,18 +312,15 @@ public class NotifierServiceImpl extends AbstractService implements NotifierServ
                             .getOrDefault(notifier.getId(), Collections.emptyList())
                             .stream()
                             .map(GenericNotificationConfig::getConfig)
-                            .collect(Collectors.toCollection(ArrayList::new));
+                            .toList();
 
-                        // a recipient given by the caller is an address held by the platform, never a template:
-                        // one holding a template marker is kept out of template processing so it is never evaluated
-                        var verbatimRecipients = new ArrayList<String>();
-                        if (!CollectionUtils.isEmpty(data.recipients)) {
-                            data.recipients
-                                .stream()
-                                .filter(r -> Recipient.EMAIL_TYPE.equals(r.type()))
-                                .map(Recipient::value)
-                                .forEach(value -> (value.contains("$") ? verbatimRecipients : recipientsToProcess).add(value));
-                        }
+                        // a recipient given by the caller is one address held by the platform, never a template nor a list:
+                        // it is kept out of template processing so it is neither evaluated nor split into extra recipients
+                        var verbatimRecipients = Stream.ofNullable(data.recipients)
+                            .flatMap(List::stream)
+                            .filter(r -> Recipient.EMAIL_TYPE.equals(r.type()))
+                            .map(Recipient::value)
+                            .toList();
 
                         // extract emails from templated string (eg: ${api.primaryOwner.email})
                         var recipients = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
