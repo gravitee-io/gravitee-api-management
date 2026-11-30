@@ -83,6 +83,12 @@ spec:
       {{- if .Values.api.deployment.hostAliases }}
       hostAliases: {{ toYaml .Values.api.deployment.hostAliases | nindent 6 }}
       {{- end }}
+      {{- if .Values.api.deployment.dnsPolicy }}
+      dnsPolicy: {{ .Values.api.deployment.dnsPolicy }}
+      {{- end }}
+      {{- if .Values.api.deployment.dnsConfig }}
+      dnsConfig: {{ toYaml .Values.api.deployment.dnsConfig | nindent 8 }}
+      {{- end }}
 
       {{- $plugins := list -}}
       {{- if .Values.api.additionalPlugins -}}
