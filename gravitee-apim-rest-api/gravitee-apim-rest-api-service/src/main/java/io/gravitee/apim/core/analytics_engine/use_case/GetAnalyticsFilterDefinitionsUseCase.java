@@ -46,15 +46,6 @@ public class GetAnalyticsFilterDefinitionsUseCase {
     public record Output(List<FilterSpec> specs) {}
 
     public Output execute(Input input) {
-        var specs = definition.getFilters(input.signals());
-        if (endUserDisplaySetting.isDisplayed(input.organizationId())) {
-            return new Output(specs);
-        }
-        return new Output(
-            specs
-                .stream()
-                .filter(spec -> spec.name() != FilterSpec.Name.USER)
-                .toList()
-        );
+        return new Output(endUserDisplaySetting.shownFilters(input.organizationId(), definition.getFilters(input.signals())));
     }
 }

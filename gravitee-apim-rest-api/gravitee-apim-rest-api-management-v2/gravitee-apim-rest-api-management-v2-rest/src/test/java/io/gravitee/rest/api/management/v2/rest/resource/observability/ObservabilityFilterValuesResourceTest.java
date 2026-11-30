@@ -20,7 +20,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import inmemory.PlanQueryServiceInMemory;
@@ -33,11 +35,14 @@ import io.gravitee.apim.core.analytics_engine.model.FilterValuesPage;
 import io.gravitee.apim.core.analytics_engine.query_service.FilterValuesQueryService;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.definition.model.DefinitionVersion;
+import io.gravitee.repository.management.model.Parameter;
+import io.gravitee.repository.management.model.ParameterReferenceType;
 import io.gravitee.rest.api.management.v2.rest.model.Error;
 import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.FilterValueItem;
 import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.FilterValuesResponse;
 import io.gravitee.rest.api.management.v2.rest.resource.AbstractResourceTest;
 import io.gravitee.rest.api.model.EnvironmentEntity;
+import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
@@ -691,5 +696,49 @@ class ObservabilityFilterValuesResourceTest extends AbstractResourceTest {
                 assertThat(body.getPagination().getPage()).isEqualTo(2);
                 assertThat(body.getPagination().getPerPage()).isEqualTo(5);
             });
+    }
+
+    @Test
+    void should_refuse_listing_end_users_while_the_organization_does_not_display_them() {
+        reset(filterValuesQueryService);
+
+        var response = rootTarget("USER/values").request().get();
+
+        assertThat(response)
+            .hasStatus(400)
+            .asError()
+            .hasMessage("Filter 'USER' needs the organization setting 'logging.user.displayed'")
+            .extracting(error -> error.getTechnicalCode())
+            .isEqualTo("observability.filter.end_user_not_displayed");
+        verifyNoInteractions(filterValuesQueryService);
+    }
+
+    @Test
+    void should_list_end_users_while_the_organization_displays_them() {
+        parametersQueryService.initWith(
+            List.of(new Parameter(Key.LOGGING_USER_DISPLAYED.key(), ORGANIZATION, ParameterReferenceType.ORGANIZATION, "true"))
+        );
+        when(
+            filterValuesQueryService.searchFilterValues(
+                any(),
+                any(),
+                eq(FilterSpec.Name.USER),
+                any(),
+                any(),
+                anyInt(),
+                eq(10),
+                any(),
+                any(),
+                any()
+            )
+        ).thenReturn(new FilterValuesPage(List.of(new FilterValue("alice")), null));
+
+        var response = rootTarget("USER/values").request().get();
+
+        assertThat(response)
+            .hasStatus(200)
+            .asEntity(FilterValuesResponse.class)
+            .extracting(FilterValuesResponse::getData)
+            .satisfies(data -> assertThat(data).extracting(FilterValueItem::getValue).containsExactly("alice"));
     }
 }

@@ -17,6 +17,8 @@ package io.gravitee.rest.api.management.v2.rest.resource.analytics.definition;
 
 import static assertions.MAPIAssertions.assertThat;
 
+import io.gravitee.repository.management.model.Parameter;
+import io.gravitee.repository.management.model.ParameterReferenceType;
 import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.ApiName;
 import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.ApiSpecsResponse;
 import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.FacetSpec;
@@ -27,8 +29,11 @@ import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.MetricName
 import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.MetricSpecsResponse;
 import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.Operator;
 import io.gravitee.rest.api.management.v2.rest.resource.api.ApiResourceTest;
+import io.gravitee.rest.api.model.parameters.Key;
+import java.util.List;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -212,5 +217,128 @@ class AnalyticsDefinitionResourceTest extends ApiResourceTest {
         var response = rootTarget().path("apis").path("BAZ").path("metrics").request().get();
 
         assertThat(response).hasStatus(400).asError().hasHttpStatus(400).hasMessage("Invalid api name");
+    }
+
+    @Nested
+    class EndUser {
+
+        @Test
+        void should_leave_the_end_user_out_of_the_api_metrics_while_the_organization_does_not_display_it() {
+            var response = rootTarget().path("apis").path("HTTP_PROXY").path("metrics").request().get();
+
+            assertThat(response)
+                .hasStatus(200)
+                .asEntity(MetricSpecsResponse.class)
+                .extracting(MetricSpecsResponse::getData)
+                .satisfies(metrics ->
+                    assertThat(metrics)
+                        .isNotEmpty()
+                        .allSatisfy(metric -> {
+                            assertThat(metric.getFilters())
+                                .extracting(filter -> filter.getValue())
+                                .doesNotContain("USER");
+                            assertThat(metric.getFacets())
+                                .extracting(facet -> facet.getValue())
+                                .doesNotContain("USER");
+                        })
+                );
+        }
+
+        @Test
+        void should_list_the_end_user_in_the_api_metrics_while_the_organization_displays_it() {
+            givenTheOrganizationDisplaysTheEndUser();
+
+            var response = rootTarget().path("apis").path("HTTP_PROXY").path("metrics").request().get();
+
+            assertThat(response)
+                .hasStatus(200)
+                .asEntity(MetricSpecsResponse.class)
+                .extracting(MetricSpecsResponse::getData)
+                .satisfies(metrics -> {
+                    var httpRequests = metrics
+                        .stream()
+                        .filter(m -> m.getName().equals(MetricName.HTTP_REQUESTS))
+                        .findFirst()
+                        .orElseThrow();
+                    assertThat(httpRequests.getFilters())
+                        .extracting(filter -> filter.getValue())
+                        .contains("USER");
+                    assertThat(httpRequests.getFacets())
+                        .extracting(facet -> facet.getValue())
+                        .contains("USER");
+                });
+        }
+
+        @Test
+        void should_leave_the_end_user_out_of_the_metric_filters_while_the_organization_does_not_display_it() {
+            var response = rootTarget().path("metrics").path("HTTP_REQUESTS").path("filters").request().get();
+
+            assertThat(response)
+                .hasStatus(200)
+                .asEntity(FilterSpecsResponse.class)
+                .extracting(FilterSpecsResponse::getData)
+                .satisfies(filters ->
+                    assertThat(filters)
+                        .isNotEmpty()
+                        .extracting(f -> f.getName().getValue())
+                        .doesNotContain("USER")
+                );
+        }
+
+        @Test
+        void should_list_the_end_user_in_the_metric_filters_while_the_organization_displays_it() {
+            givenTheOrganizationDisplaysTheEndUser();
+
+            var response = rootTarget().path("metrics").path("HTTP_REQUESTS").path("filters").request().get();
+
+            assertThat(response)
+                .hasStatus(200)
+                .asEntity(FilterSpecsResponse.class)
+                .extracting(FilterSpecsResponse::getData)
+                .satisfies(filters ->
+                    assertThat(filters)
+                        .extracting(f -> f.getName().getValue())
+                        .contains("USER")
+                );
+        }
+
+        @Test
+        void should_leave_the_end_user_out_of_the_metric_facets_while_the_organization_does_not_display_it() {
+            var response = rootTarget().path("metrics").path("HTTP_REQUESTS").path("facets").request().get();
+
+            assertThat(response)
+                .hasStatus(200)
+                .asEntity(FacetSpecsResponse.class)
+                .extracting(FacetSpecsResponse::getData)
+                .satisfies(facets ->
+                    assertThat(facets)
+                        .isNotEmpty()
+                        .extracting(f -> f.getName().getValue())
+                        .doesNotContain("USER")
+                );
+        }
+
+        @Test
+        void should_list_the_end_user_in_the_metric_facets_while_the_organization_displays_it() {
+            givenTheOrganizationDisplaysTheEndUser();
+
+            var response = rootTarget().path("metrics").path("HTTP_REQUESTS").path("facets").request().get();
+
+            assertThat(response)
+                .hasStatus(200)
+                .asEntity(FacetSpecsResponse.class)
+                .extracting(FacetSpecsResponse::getData)
+                .satisfies(facets ->
+                    assertThat(facets)
+                        .extracting(f -> f.getName().getValue())
+                        .contains("USER")
+                );
+        }
+
+        private void givenTheOrganizationDisplaysTheEndUser() {
+            parametersQueryService.initWith(
+                List.of(new Parameter(Key.LOGGING_USER_DISPLAYED.key(), ORGANIZATION, ParameterReferenceType.ORGANIZATION, "true"))
+            );
+        }
     }
 }

@@ -1980,12 +1980,9 @@ public class ResourceContextConfiguration {
     @Bean
     public GetAnalyticsFilterDefinitionsUseCase getAnalyticsFilterDefinitionsUseCase(
         AnalyticsDefinitionQueryService analyticsDefinitionQueryService,
-        ParametersQueryService parametersQueryService
+        EndUserDisplaySettingDomainService endUserDisplaySettingDomainService
     ) {
-        return new GetAnalyticsFilterDefinitionsUseCase(
-            analyticsDefinitionQueryService,
-            new EndUserDisplaySettingDomainService(parametersQueryService)
-        );
+        return new GetAnalyticsFilterDefinitionsUseCase(analyticsDefinitionQueryService, endUserDisplaySettingDomainService);
     }
 
     @Bean
@@ -2006,7 +2003,8 @@ public class ResourceContextConfiguration {
         AnalyticsQueryContextLoaderResolver analyticsQueryContextLoader,
         io.gravitee.apim.core.application.query_service.ApplicationQueryService applicationQueryService,
         io.gravitee.apim.core.plan.query_service.PlanQueryService planQueryService,
-        io.gravitee.apim.core.api_product.query_service.ApiProductQueryService apiProductQueryService
+        io.gravitee.apim.core.api_product.query_service.ApiProductQueryService apiProductQueryService,
+        EndUserDisplaySettingDomainService endUserDisplaySettingDomainService
     ) {
         return new GetFilterValuesUseCase(
             analyticsDefinitionQueryService,
@@ -2017,7 +2015,8 @@ public class ResourceContextConfiguration {
             planQueryService,
             apiProductQueryService,
             mock(AiWorkspaceAnalyticsApisDomainService.class),
-            new AnalyticsQueryContextProvider(List.of())
+            new AnalyticsQueryContextProvider(List.of()),
+            endUserDisplaySettingDomainService
         );
     }
 

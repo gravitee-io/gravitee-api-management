@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.management.v2.rest.resource.analytics.definition;
 
+import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
 import io.gravitee.apim.core.analytics_engine.use_case.GetApiMetricSpecUseCase;
 import io.gravitee.apim.core.analytics_engine.use_case.GetApiSpecUseCase;
 import io.gravitee.apim.core.analytics_engine.use_case.GetMetricFacetSpecUseCase;
@@ -28,6 +29,7 @@ import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.rest.annotation.Permission;
 import io.gravitee.rest.api.rest.annotation.Permissions;
+import io.gravitee.rest.api.service.common.GraviteeContext;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
@@ -49,6 +51,9 @@ public class AnalyticsDefinitionResource {
     @Inject
     GetMetricFilterSpecUseCase getMetricFilterSpec;
 
+    @Inject
+    EndUserDisplaySettingDomainService endUserDisplaySetting;
+
     @Path("/apis")
     @GET
     @Produces(MediaType.APPLICATION_JSON)
@@ -62,9 +67,8 @@ public class AnalyticsDefinitionResource {
     @Produces(MediaType.APPLICATION_JSON)
     @Permissions({ @Permission(value = RolePermission.API_ANALYTICS, acls = { RolePermissionAction.READ }) })
     public MetricSpecsResponse getApiMetricSpecs(@PathParam("apiName") String apiName) {
-        return AnalyticsDefinitionMapper.INSTANCE.toMetricSpecsResponse(
-            getApiMetricSpec.execute(new GetApiMetricSpecUseCase.Input(apiName)).specs()
-        );
+        var specs = getApiMetricSpec.execute(new GetApiMetricSpecUseCase.Input(apiName)).specs();
+        return AnalyticsDefinitionMapper.INSTANCE.toMetricSpecsResponse(endUserDisplaySetting.shownMetrics(organizationId(), specs));
     }
 
     @Path("/metrics/{metricName}/facets")
@@ -72,9 +76,8 @@ public class AnalyticsDefinitionResource {
     @Produces(MediaType.APPLICATION_JSON)
     @Permissions({ @Permission(value = RolePermission.API_ANALYTICS, acls = { RolePermissionAction.READ }) })
     public FacetSpecsResponse getMetricFacetSpecs(@PathParam("metricName") String metricName) {
-        return AnalyticsDefinitionMapper.INSTANCE.toFacetSpecsResponse(
-            getMetricFacetSpec.execute(new GetMetricFacetSpecUseCase.Input(metricName)).specs()
-        );
+        var specs = getMetricFacetSpec.execute(new GetMetricFacetSpecUseCase.Input(metricName)).specs();
+        return AnalyticsDefinitionMapper.INSTANCE.toFacetSpecsResponse(endUserDisplaySetting.shownFacets(organizationId(), specs));
     }
 
     @Path("/metrics/{metricName}/filters")
@@ -82,8 +85,11 @@ public class AnalyticsDefinitionResource {
     @Produces(MediaType.APPLICATION_JSON)
     @Permissions({ @Permission(value = RolePermission.API_ANALYTICS, acls = { RolePermissionAction.READ }) })
     public FilterSpecsResponse getMetricFilterSpecs(@PathParam("metricName") String metricName) {
-        return AnalyticsDefinitionMapper.INSTANCE.toFilterSpecsResponse(
-            getMetricFilterSpec.execute(new GetMetricFilterSpecUseCase.Input(metricName)).specs()
-        );
+        var specs = getMetricFilterSpec.execute(new GetMetricFilterSpecUseCase.Input(metricName)).specs();
+        return AnalyticsDefinitionMapper.INSTANCE.toFilterSpecsResponse(endUserDisplaySetting.shownFilters(organizationId(), specs));
+    }
+
+    private static String organizationId() {
+        return GraviteeContext.getExecutionContext().getOrganizationId();
     }
 }
