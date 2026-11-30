@@ -23,6 +23,8 @@ export interface BootstrapConfig {
     gammaBaseURL: string;
     organizationId: string;
     identityProviders: SocialIdentityProvider[];
+    /** Whether the Management API returns the identity provider's ID token after an SSO login. */
+    idTokenExposed: boolean;
 }
 
 interface BootstrapState {
@@ -70,12 +72,26 @@ export const useBootstrapStore = create<BootstrapState>()(
                         // Non-fatal: login page will still work with username/password
                     }
 
+                    // Unread settings count as "not exposed": an SSO login must still complete, so the
+                    // sign-in then accepts a response without an ID token.
+                    let idTokenExposed = false;
+                    try {
+                        const consoleRes = await fetch(`${managementBaseURL}/organizations/${organizationId}/console`);
+                        if (consoleRes.ok) {
+                            const consoleSettings = await consoleRes.json();
+                            idTokenExposed = consoleSettings?.authentication?.exposeIdToken?.enabled !== false;
+                        }
+                    } catch {
+                        // Non-fatal: keep the default above
+                    }
+
                     set({
                         config: {
                             managementBaseURL,
                             gammaBaseURL: sanitizeBaseURL(bootstrap.gammaBaseURL),
                             organizationId,
                             identityProviders,
+                            idTokenExposed,
                         },
                         loading: false,
                     });
