@@ -679,13 +679,13 @@ public class SubscriptionRepositoryTest extends AbstractManagementRepositoryTest
                 .statuses(List.of("ACCEPTED", "PENDING", "PAUSED"))
                 .referenceType(SubscriptionReferenceType.API)
                 .referenceIds(List.of("api1"))
-                .applications(List.of("app4"))
+                .applications(List.of("app1", "app4"))
                 .build()
         );
 
         Set<String> ids = subscriptions.stream().map(Subscription::getId).collect(Collectors.toSet());
 
-        assertEquals(Set.of("sub-legacy-push"), ids);
+        assertEquals(Set.of("sub1", "sub-legacy-push"), ids);
     }
 
     @Test

@@ -40,6 +40,7 @@ import java.time.ZoneId;
 import java.util.Date;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -304,20 +305,20 @@ public class SubscriptionQueryServiceImplTest {
         }
 
         @Test
-        void should_restrict_search_to_api_subscriptions_so_the_api_filter_applies() throws TechnicalException {
+        void should_search_api_subscriptions_by_reference_ids_of_all_given_apis_and_applications() throws TechnicalException {
             // Given
             when(subscriptionRepository.search(any())).thenAnswer(invocation -> List.of());
 
             // When
-            service.findActiveByApplicationIdAndApiId("app-id", "api-id");
+            service.findActiveByApplicationIdsAndApiIds(Set.of("app-1", "app-2"), Set.of("api-1", "api-2"));
 
             // Then
             var captor = ArgumentCaptor.forClass(SubscriptionCriteria.class);
             verify(subscriptionRepository).search(captor.capture());
             assertThat(captor.getValue()).satisfies(criteria -> {
                 assertThat(criteria.getReferenceType()).isEqualTo(SubscriptionReferenceType.API);
-                assertThat(criteria.getReferenceIds()).containsExactly("api-id");
-                assertThat(criteria.getApplications()).containsExactly("app-id");
+                assertThat(criteria.getReferenceIds()).containsExactlyInAnyOrder("api-1", "api-2");
+                assertThat(criteria.getApplications()).containsExactlyInAnyOrder("app-1", "app-2");
             });
         }
 
