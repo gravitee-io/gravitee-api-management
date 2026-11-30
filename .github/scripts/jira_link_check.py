@@ -36,6 +36,7 @@ PROJECT_KEYS = frozenset(
         "CUJ",
         "DES",
         "DOC",
+        "DR",
         "EDGE",
         "ES",
         "ESM",
