@@ -134,6 +134,7 @@ public class Audit {
         MCP_SERVER,
         SECRET,
         CREDENTIAL,
+        LIVE_SESSION,
     }
 
     private String id;
