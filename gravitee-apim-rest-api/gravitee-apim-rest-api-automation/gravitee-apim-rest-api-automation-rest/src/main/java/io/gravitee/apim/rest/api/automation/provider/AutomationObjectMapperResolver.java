@@ -48,11 +48,14 @@ public class AutomationObjectMapperResolver extends ObjectMapperResolver {
         @Override
         public FlowMode deserialize(JsonParser p, DeserializationContext ctxt) throws IOException {
             String value = p.getValueAsString();
-            try {
-                return FlowMode.fromValue(value.replace('-', '_'));
-            } catch (IllegalArgumentException e) {
-                return (FlowMode) ctxt.handleWeirdStringValue(FlowMode.class, value, "expected DEFAULT or BEST_MATCH");
+            if (value != null) {
+                try {
+                    return FlowMode.fromValue(value.replace('-', '_'));
+                } catch (IllegalArgumentException ignored) {
+                    // reported below, without the class name
+                }
             }
+            return (FlowMode) ctxt.reportInputMismatch(this, "Invalid flowExecution.mode [%s]: expected DEFAULT or BEST_MATCH", value);
         }
     }
 }
