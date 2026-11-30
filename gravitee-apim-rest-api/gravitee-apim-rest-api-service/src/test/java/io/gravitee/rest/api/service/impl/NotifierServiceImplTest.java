@@ -228,10 +228,10 @@ class NotifierServiceImplTest {
             );
             when(
                 emailRecipientsService.processTemplatedRecipients(
-                    List.of("${(api.primaryOwner.email)!''};second.mail-not-opted-in@gio.test", "additional@gio.test"),
+                    List.of("${(api.primaryOwner.email)!''};second.mail-not-opted-in@gio.test"),
                     params
                 )
-            ).thenReturn(Set.of("recipient@gio.test", "second.mail-not-opted-in@gio.test", "additional@gio.test"));
+            ).thenReturn(Set.of("recipient@gio.test", "second.mail-not-opted-in@gio.test"));
             when(parameterService.findAsBoolean(executionContext, Key.TRIAL_INSTANCE, ParameterReferenceType.SYSTEM)).thenReturn(true);
             when(
                 emailRecipientsService.filterRegisteredUser(
