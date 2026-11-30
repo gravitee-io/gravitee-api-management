@@ -30,6 +30,7 @@ import io.gravitee.gateway.env.GatewayConfiguration;
 import io.gravitee.gateway.handlers.api.ReactableApiProduct;
 import io.gravitee.gateway.handlers.api.event.ApiProductChangedEvent;
 import io.gravitee.gateway.handlers.api.event.ApiProductEventType;
+import io.gravitee.gateway.handlers.api.manager.ActionOnApi;
 import io.gravitee.gateway.handlers.api.registry.ApiProductRegistry;
 import io.gravitee.node.api.license.License;
 import io.gravitee.node.api.license.LicenseManager;
@@ -514,6 +515,60 @@ class ApiProductManagerImplTest {
 
             assertThat(manager.get("product-1")).isNotNull();
             verify(apiProductRegistry).register(apiProduct);
+        }
+    }
+
+    @Nested
+    class RequiredActionForTest {
+
+        @Test
+        void should_deploy_a_product_whose_tags_match() {
+            when(gatewayConfiguration.hasMatchingTags(Set.of("internal"))).thenReturn(true);
+
+            ReactableApiProduct apiProduct = createApiProduct("product-1", "env-1", new Date());
+            apiProduct.setTags(Set.of("internal"));
+
+            assertThat(manager.requiredActionFor(apiProduct)).isEqualTo(ActionOnApi.DEPLOY);
+        }
+
+        @Test
+        void should_deploy_a_matching_product_that_is_already_deployed() {
+            when(gatewayConfiguration.hasMatchingTags(Set.of("internal"))).thenReturn(true);
+
+            ReactableApiProduct deployed = createApiProduct("product-1", "env-1", new Date(System.currentTimeMillis() - 10000));
+            deployed.setTags(Set.of("internal"));
+            manager.register(deployed);
+
+            ReactableApiProduct incoming = createApiProduct("product-1", "env-1", new Date());
+            incoming.setTags(Set.of("internal"));
+
+            assertThat(manager.requiredActionFor(incoming)).isEqualTo(ActionOnApi.DEPLOY);
+        }
+
+        @Test
+        void should_undeploy_a_deployed_product_retagged_away_from_the_gateway() {
+            when(gatewayConfiguration.hasMatchingTags(Set.of("internal"))).thenReturn(true);
+            when(gatewayConfiguration.hasMatchingTags(Set.of("external"))).thenReturn(false);
+
+            ReactableApiProduct deployed = createApiProduct("product-1", "env-1", new Date(System.currentTimeMillis() - 10000));
+            deployed.setTags(Set.of("internal"));
+            manager.register(deployed);
+
+            ReactableApiProduct retagged = createApiProduct("product-1", "env-1", new Date());
+            retagged.setTags(Set.of("external"));
+
+            assertThat(manager.requiredActionFor(retagged)).isEqualTo(ActionOnApi.UNDEPLOY);
+            assertThat(manager.get("product-1")).isSameAs(deployed);
+        }
+
+        @Test
+        void should_ignore_a_product_outside_the_shard_that_is_not_deployed() {
+            when(gatewayConfiguration.hasMatchingTags(Set.of("external"))).thenReturn(false);
+
+            ReactableApiProduct apiProduct = createApiProduct("product-1", "env-1", new Date());
+            apiProduct.setTags(Set.of("external"));
+
+            assertThat(manager.requiredActionFor(apiProduct)).isEqualTo(ActionOnApi.NONE);
         }
     }
 
