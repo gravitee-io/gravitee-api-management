@@ -25,6 +25,16 @@ import java.util.Collection;
  */
 public interface ApiProductManager {
     /**
+     * The action the synchronization must take for this API Product, from sharding alone. A product whose tags match
+     * is deployed. One that was deployed and no longer matches is undeployed. One that never matched is ignored.
+     * Whether a matching version is actually newer, licensed, or allowed is decided when it is registered.
+     *
+     * @param apiProduct the API Product being synchronized
+     * @return the action to take
+     */
+    ActionOnApi requiredActionFor(ReactableApiProduct apiProduct);
+
+    /**
      * Register (deploy) an API Product
      *
      * @param apiProduct the API Product to register

@@ -22,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -31,8 +32,11 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.definition.jackson.datatype.GraviteeMapper;
 import io.gravitee.definition.model.v4.plan.PlanStatus;
+import io.gravitee.gateway.handlers.api.manager.ActionOnApi;
+import io.gravitee.gateway.handlers.api.manager.ApiProductManager;
 import io.gravitee.gateway.services.sync.process.common.deployer.ApiProductDeployer;
 import io.gravitee.gateway.services.sync.process.common.deployer.DeployerFactory;
+import io.gravitee.gateway.services.sync.process.common.model.SyncAction;
 import io.gravitee.gateway.services.sync.process.repository.fetcher.LatestEventFetcher;
 import io.gravitee.gateway.services.sync.process.repository.mapper.ApiProductMapper;
 import io.gravitee.gateway.services.sync.process.repository.service.EnvironmentService;
@@ -78,6 +82,9 @@ class ApiProductSynchronizerTest {
     private DeployerFactory deployerFactory;
 
     @Mock
+    private ApiProductManager apiProductManager;
+
+    @Mock
     private ApiProductDeployer apiProductDeployer;
 
     private ApiProductSynchronizer cut;
@@ -88,9 +95,11 @@ class ApiProductSynchronizerTest {
             latestEventFetcher,
             new ApiProductMapper(objectMapper, environmentService),
             deployerFactory,
+            apiProductManager,
             new ThreadPoolExecutor(1, 1, 15L, TimeUnit.SECONDS, new LinkedBlockingQueue<>()),
             new ThreadPoolExecutor(1, 1, 15L, TimeUnit.SECONDS, new LinkedBlockingQueue<>())
         );
+        lenient().when(apiProductManager.requiredActionFor(any())).thenReturn(ActionOnApi.DEPLOY);
         lenient().when(latestEventFetcher.bulkItems()).thenReturn(1);
         lenient().when(deployerFactory.createApiProductDeployer()).thenReturn(apiProductDeployer);
         lenient().when(apiProductDeployer.deploy(any())).thenReturn(Completable.complete());
@@ -523,6 +532,54 @@ class ApiProductSynchronizerTest {
                         "plans",
                         plans
                     )
+                )
+            );
+            return event;
+        }
+    }
+
+    @Nested
+    class ShardEligibilityTest {
+
+        @Test
+        void should_undeploy_api_product_leaving_the_gateway_shard() throws InterruptedException, JsonProcessingException {
+            when(apiProductManager.requiredActionFor(any())).thenReturn(ActionOnApi.UNDEPLOY);
+            Event event = deployEvent("api-product-leaving", "Leaving Product");
+
+            when(latestEventFetcher.fetchLatest(any(), any(), any(), any(), any())).thenReturn(Flowable.just(List.of(event)));
+            cut.synchronize(-1L, Instant.now().toEpochMilli(), Set.of()).test().await().assertComplete();
+
+            ArgumentCaptor<ApiProductReactorDeployable> captor = ArgumentCaptor.forClass(ApiProductReactorDeployable.class);
+            verify(apiProductDeployer).undeploy(captor.capture());
+            verify(apiProductDeployer).doAfterUndeployment(any());
+            verify(apiProductDeployer, never()).deploy(any());
+            verify(apiProductDeployer, never()).doAfterDeployment(any());
+
+            ApiProductReactorDeployable deployable = captor.getValue();
+            assertThat(deployable.syncAction()).isEqualTo(SyncAction.UNDEPLOY);
+            assertThat(deployable.apiProductId()).isEqualTo("api-product-leaving");
+            assertThat(deployable.reactableApiProduct().getName()).isEqualTo("Leaving Product");
+        }
+
+        @Test
+        void should_ignore_api_product_outside_the_shard_and_not_deployed() throws InterruptedException, JsonProcessingException {
+            when(apiProductManager.requiredActionFor(any())).thenReturn(ActionOnApi.NONE);
+            Event event = deployEvent("api-product-elsewhere", "Elsewhere Product");
+
+            when(latestEventFetcher.fetchLatest(any(), any(), any(), any(), any())).thenReturn(Flowable.just(List.of(event)));
+            cut.synchronize(-1L, Instant.now().toEpochMilli(), Set.of()).test().await().assertComplete();
+
+            verifyNoInteractions(apiProductDeployer);
+        }
+
+        private Event deployEvent(String apiProductId, String name) throws JsonProcessingException {
+            Event event = new Event();
+            event.setId("event-" + apiProductId);
+            event.setType(DEPLOY_API_PRODUCT);
+            event.setCreatedAt(new Date());
+            event.setPayload(
+                objectMapper.writeValueAsString(
+                    Map.of("id", apiProductId, "name", name, "version", "1.0", "apiIds", Set.of("api-1"), "environmentId", "env-id")
                 )
             );
             return event;
