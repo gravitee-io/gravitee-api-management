@@ -328,6 +328,15 @@ data:
         {{- end}}
         {{- end}}
       {{- end}}
+      {{- /* toJson keeps large numbers out of the scientific notation; int64 would turn a placeholder into 0, which turns the check off */}}
+      {{- if hasKey .Values.gateway.kafka "credentialRevalidationInterval" }}
+      credentialRevalidationInterval: {{ toJson .Values.gateway.kafka.credentialRevalidationInterval }}
+      {{- end}}
+      {{- $kafkaOauthbearer := .Values.gateway.kafka.oauthbearer | default dict }}
+      {{- if hasKey $kafkaOauthbearer "maxTokenLifetime" }}
+      oauthbearer:
+        maxTokenLifetime: {{ toJson $kafkaOauthbearer.maxTokenLifetime }}
+      {{- end}}
       {{- /* `secured` only drives the kafka-server health probe; `gateway.kafka.secured` is its deprecated name */}}
       {{- $kafkaProbe := .Values.gateway.kafka.probe | default dict }}
       {{- if hasKey $kafkaProbe "secured" }}
