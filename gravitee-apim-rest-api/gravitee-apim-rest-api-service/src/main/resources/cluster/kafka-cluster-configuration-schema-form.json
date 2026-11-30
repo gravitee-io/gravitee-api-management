@@ -262,6 +262,12 @@
                   "properties": {
                     "type": {
                       "enum": ["DELEGATE_TO_BROKER"]
+                    },
+                    "principalClaimName": {
+                      "type": "string",
+                      "title": "OAUTHBEARER principal claim",
+                      "description": "For OAUTHBEARER clients, the token claim the broker names the principal after (sasl.oauthbearer.sub.claim.name). Defaults to sub. The gateway uses this principal in policies, logs and metrics; it never validates the token. Not applied on a virtual cluster, which delegates PLAIN only.",
+                      "pattern": "^\\S*$"
                     }
                   },
                   "additionalProperties": false

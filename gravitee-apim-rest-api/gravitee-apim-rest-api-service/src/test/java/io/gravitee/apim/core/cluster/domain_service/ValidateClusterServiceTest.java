@@ -221,6 +221,20 @@ class ValidateClusterServiceTest {
     }
 
     @Test
+    void should_pass_when_a_delegated_connection_names_the_principal_claim_of_the_broker() {
+        Cluster cluster = kafkaClusterWithMechanism(Map.of("type", "DELEGATE_TO_BROKER", "principalClaimName", "azp"));
+
+        assertThatCode(() -> validateClusterService.validate(cluster)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void should_throw_when_a_delegated_connection_names_a_principal_claim_with_whitespace() {
+        Cluster cluster = kafkaClusterWithMechanism(Map.of("type", "DELEGATE_TO_BROKER", "principalClaimName", "client id"));
+
+        assertThatThrownBy(() -> validateClusterService.validate(cluster)).isInstanceOf(InvalidDataException.class);
+    }
+
+    @Test
     void should_throw_when_a_kafka_cluster_connection_token_endpoint_is_not_http() {
         Cluster cluster = kafkaClusterWithMechanism(
             Map.of("type", "OAUTHBEARER", "tokenUrl", "file:///etc/token.jwt", "clientId", "gateway", "clientSecret", "s3cr3t")
