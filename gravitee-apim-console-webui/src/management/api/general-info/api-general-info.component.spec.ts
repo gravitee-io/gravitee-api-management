@@ -656,6 +656,8 @@ describe('ApiGeneralInfoComponent', () => {
         const dialog = await rootLoader.getHarness(MatDialogHarness);
         const continueBtn = await dialog.getHarness(MatButtonHarness.with({ text: 'Continue' }));
         await continueBtn.click();
+        const confirmCheckbox = await dialog.getHarness(MatCheckboxHarness);
+        await confirmCheckbox.check();
         const startBtn = await dialog.getHarness(MatButtonHarness.with({ text: 'Start Migration' }));
         await startBtn.click();
 
@@ -696,6 +698,8 @@ describe('ApiGeneralInfoComponent', () => {
         const dialog = await rootLoader.getHarness(MatDialogHarness);
         const continueBtn = await dialog.getHarness(MatButtonHarness.with({ text: 'Continue' }));
         await continueBtn.click();
+        const confirmCheckbox = await dialog.getHarness(MatCheckboxHarness);
+        await confirmCheckbox.check();
         const startBtn = await dialog.getHarness(MatButtonHarness.with({ text: 'Start Migration' }));
         await startBtn.click();
 
@@ -736,6 +740,8 @@ describe('ApiGeneralInfoComponent', () => {
         const dialog = await rootLoader.getHarness(MatDialogHarness);
         const continueBtn = await dialog.getHarness(MatButtonHarness.with({ text: 'Continue' }));
         await continueBtn.click();
+        const confirmCheckbox = await dialog.getHarness(MatCheckboxHarness);
+        await confirmCheckbox.check();
         const startBtn = await dialog.getHarness(MatButtonHarness.with({ text: 'Start Migration' }));
         await startBtn.click();
 
