@@ -597,6 +597,47 @@ tests:
       - notMatchRegex:
           path: data["gravitee.yml"]
           pattern: "backendMetadataMaxAge|refreshConnectionReuse"
+  - it: Enable Kafka with credential revalidation interval and OAUTHBEARER max token lifetime
+    template: gateway/gateway-configmap.yaml
+    set:
+      gateway:
+        kafka:
+          enabled: true
+          requestTimeout: 42
+          credentialRevalidationInterval: 0
+          oauthbearer:
+            maxTokenLifetime: 600000
+    asserts:
+      - matchRegex:
+          path: data["gravitee.yml"]
+          pattern: |
+            kafka:
+              enabled: true
+              requestTimeout: 42
+              credentialRevalidationInterval: 0
+              oauthbearer:
+                maxTokenLifetime: 600000
+  - it: Enable Kafka and keep credential revalidation interval and OAUTHBEARER unset by default
+    template: gateway/gateway-configmap.yaml
+    set:
+      gateway:
+        kafka:
+          enabled: true
+    asserts:
+      - notMatchRegex:
+          path: data["gravitee.yml"]
+          pattern: "credentialRevalidationInterval|oauthbearer|maxTokenLifetime"
+  - it: Render no OAUTHBEARER block when it is empty
+    template: gateway/gateway-configmap.yaml
+    set:
+      gateway:
+        kafka:
+          enabled: true
+          oauthbearer: {}
+    asserts:
+      - notMatchRegex:
+          path: data["gravitee.yml"]
+          pattern: "oauthbearer"
   - it: Render no routing port mode block when it is empty
     template: gateway/gateway-configmap.yaml
     set:
