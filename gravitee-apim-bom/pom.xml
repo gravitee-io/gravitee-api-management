@@ -150,6 +150,12 @@
             </dependency>
 
             <dependency>
+                <groupId>io.gravitee.runtime.overlay</groupId>
+                <artifactId>gravitee-runtime-overlay-definition</artifactId>
+                <version>${gravitee-runtime-overlay-definition.version}</version>
+            </dependency>
+
+            <dependency>
                 <groupId>io.gravitee.notifier</groupId>
                 <artifactId>gravitee-notifier-api</artifactId>
                 <version>${gravitee-notifier-api.version}</version>
