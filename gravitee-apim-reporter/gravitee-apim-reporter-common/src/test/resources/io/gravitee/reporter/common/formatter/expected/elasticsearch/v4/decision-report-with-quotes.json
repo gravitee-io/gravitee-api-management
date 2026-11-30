@@ -31,7 +31,7 @@
       "version": "rev\"1",
       "effect": "FORBID",
       "annotations": {
-        "guardrail": "my \"step\"",
+        "evaluator": "my \"step\"",
         "location": "messages[1].user"
       }
     }
