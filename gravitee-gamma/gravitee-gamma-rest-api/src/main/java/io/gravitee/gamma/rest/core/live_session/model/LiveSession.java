@@ -1,0 +1,137 @@
+/*
+ * Copyright © 2015 The Gravitee team (http://gravitee.io)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.gravitee.gamma.rest.core.live_session.model;
+
+import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionNameTooLongException;
+import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionNameWithControlCharactersException;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
+import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Pattern;
+import lombok.Builder;
+
+/**
+ * A time-boxed tracing of the traffic of one API, which the gateways apply without a redeployment.
+ *
+ * @param id also the id of the generic event of the session
+ * @param duration in milliseconds
+ * @param deploymentId the API event the gateways ran when the session started
+ * @param filters never null
+ * @param stoppedAt null until a manual stop, like {@code stoppedBy}
+ */
+@Builder(toBuilder = true)
+public record LiveSession(
+    String id,
+    String environmentId,
+    String apiId,
+    String name,
+    String createdBy,
+    Instant createdAt,
+    long duration,
+    boolean includeBodies,
+    String deploymentId,
+    Filters filters,
+    Instant stoppedAt,
+    String stoppedBy
+) {
+    public static final int MAX_NAME_LENGTH = 256;
+
+    // the Unicode class, so that the non-breaking spaces a name is pasted with count too
+    private static final Pattern WHITESPACE = Pattern.compile("\\s+", Pattern.UNICODE_CHARACTER_CLASS);
+
+    // PostgreSQL refuses a NUL character, and the other control characters would be stored invisible
+    private static final Pattern CONTROL = Pattern.compile("\\p{Cc}");
+
+    // not refused, as an emoji is joined by U+200D and a right-to-left text may carry U+200F
+    private static final Pattern FORMAT = Pattern.compile("\\p{Cf}");
+
+    private static final DateTimeFormatter DEFAULT_NAME = DateTimeFormatter.ofPattern(
+        "'Session' yyyy-MM-dd HH:mm 'UTC'",
+        Locale.ROOT
+    ).withZone(ZoneOffset.UTC);
+
+    public LiveSession {
+        filters = filters == null ? Filters.none() : filters;
+    }
+
+    /** A session that starts now. Its start is cut to the millisecond, the precision the stores keep. */
+    public static LiveSession start(
+        NewLiveSessionCommand command,
+        String environmentId,
+        String createdBy,
+        Instant now,
+        String deploymentId
+    ) {
+        var createdAt = now.truncatedTo(ChronoUnit.MILLIS);
+        var name = normalizeName(command.name());
+        return LiveSession.builder()
+            .id(command.id())
+            .environmentId(environmentId)
+            .apiId(command.apiId())
+            .name(name.isEmpty() ? DEFAULT_NAME.format(createdAt) : name)
+            .createdBy(createdBy)
+            .createdAt(createdAt)
+            .duration(command.duration())
+            .includeBodies(command.includeBodies())
+            .deploymentId(deploymentId)
+            .filters(Filters.none())
+            .build();
+    }
+
+    /**
+     * The name as it is kept: any whitespace, line breaks included, becomes one space, and none is left around it.
+     * A name made only of format characters, such as U+200B or U+FEFF, and spaces is blank.
+     *
+     * @return an empty name when there is nothing to keep
+     */
+    public static String normalizeName(String name) {
+        var normalized = name == null ? "" : WHITESPACE.matcher(name).replaceAll(" ").strip();
+        if (FORMAT.matcher(normalized).replaceAll("").isBlank()) {
+            return "";
+        }
+        if (CONTROL.matcher(normalized).find()) {
+            throw new LiveSessionNameWithControlCharactersException();
+        }
+        if (normalized.length() > MAX_NAME_LENGTH) {
+            throw new LiveSessionNameTooLongException(MAX_NAME_LENGTH);
+        }
+        return normalized;
+    }
+
+    public Instant expiresAt() {
+        return createdAt.plusMillis(duration);
+    }
+
+    public boolean isRunningAt(Instant instant) {
+        return stoppedAt == null && expiresAt().isAfter(instant);
+    }
+
+    /** What a session captures. An empty set does not filter. */
+    public record Filters(Set<String> methods, Set<String> paths, Set<Integer> statuses) {
+        public Filters {
+            methods = methods == null ? Set.of() : Set.copyOf(methods);
+            paths = paths == null ? Set.of() : Set.copyOf(paths);
+            statuses = statuses == null ? Set.of() : Set.copyOf(statuses);
+        }
+
+        public static Filters none() {
+            return new Filters(Set.of(), Set.of(), Set.of());
+        }
+    }
+}

@@ -1,0 +1,117 @@
+/*
+ * Copyright © 2015 The Gravitee team (http://gravitee.io)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.gravitee.gamma.rest.infra.adapter;
+
+import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
+import io.gravitee.gamma.rest.core.live_session.port.repository.LiveSessionRepository;
+import java.time.Instant;
+import java.util.Date;
+import java.util.Optional;
+import lombok.RequiredArgsConstructor;
+
+/**
+ * The core's {@link LiveSessionRepository} port on the platform's management repository SPI.
+ *
+ * @author GraviteeSource Team
+ */
+@RequiredArgsConstructor
+public class GammaLiveSessionRepositoryAdapter implements LiveSessionRepository {
+
+    private final io.gravitee.repository.management.api.LiveSessionRepository liveSessionRepository;
+
+    @Override
+    public LiveSession create(LiveSession session) {
+        return RepositoryCalls.wrap(
+            () -> toCore(liveSessionRepository.create(toRepository(session))),
+            "Failed to create live session '%s'".formatted(session.id())
+        );
+    }
+
+    @Override
+    public Optional<LiveSession> findLatestByApiId(String apiId) {
+        return RepositoryCalls.wrap(
+            () -> liveSessionRepository.findLatestByApiId(apiId).map(GammaLiveSessionRepositoryAdapter::toCore),
+            "Failed to find the latest live session of API '%s'".formatted(apiId)
+        );
+    }
+
+    @Override
+    public void delete(String sessionId) {
+        RepositoryCalls.wrap(
+            () -> {
+                liveSessionRepository.delete(sessionId);
+                return null;
+            },
+            "Failed to delete live session '%s'".formatted(sessionId)
+        );
+    }
+
+    private static LiveSession toCore(io.gravitee.repository.management.model.LiveSession source) {
+        return LiveSession.builder()
+            .id(source.getId())
+            .environmentId(source.getEnvironmentId())
+            .apiId(source.getApiId())
+            .name(source.getName())
+            .createdBy(source.getCreatedBy())
+            .createdAt(toInstant(source.getCreatedAt()))
+            .duration(source.getDuration())
+            .includeBodies(source.isIncludeBodies())
+            .deploymentId(source.getDeploymentId())
+            .filters(toCore(source.getFilters()))
+            .stoppedAt(toInstant(source.getStoppedAt()))
+            .stoppedBy(source.getStoppedBy())
+            .build();
+    }
+
+    private static LiveSession.Filters toCore(io.gravitee.repository.management.model.LiveSession.Filters source) {
+        return source == null
+            ? LiveSession.Filters.none()
+            : new LiveSession.Filters(source.getMethods(), source.getPaths(), source.getStatuses());
+    }
+
+    private static io.gravitee.repository.management.model.LiveSession toRepository(LiveSession source) {
+        return io.gravitee.repository.management.model.LiveSession.builder()
+            .id(source.id())
+            .environmentId(source.environmentId())
+            .apiId(source.apiId())
+            .name(source.name())
+            .createdBy(source.createdBy())
+            .createdAt(toDate(source.createdAt()))
+            .duration(source.duration())
+            .includeBodies(source.includeBodies())
+            .deploymentId(source.deploymentId())
+            .filters(toRepository(source.filters()))
+            .stoppedAt(toDate(source.stoppedAt()))
+            .stoppedBy(source.stoppedBy())
+            .build();
+    }
+
+    private static io.gravitee.repository.management.model.LiveSession.Filters toRepository(LiveSession.Filters source) {
+        return io.gravitee.repository.management.model.LiveSession.Filters.builder()
+            .methods(source.methods())
+            .paths(source.paths())
+            .statuses(source.statuses())
+            .build();
+    }
+
+    private static Instant toInstant(Date date) {
+        return date == null ? null : date.toInstant();
+    }
+
+    private static Date toDate(Instant instant) {
+        return instant == null ? null : Date.from(instant);
+    }
+}
