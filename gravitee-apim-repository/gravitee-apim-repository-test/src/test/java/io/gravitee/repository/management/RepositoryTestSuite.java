@@ -70,6 +70,7 @@ import org.junit.platform.suite.api.Suite;
         NotificationTemplateRepositoryTest.class,
         OrganizationRepositoryTest.class,
         LicenseRepositoryTest.class,
+        LiveSessionRepositoryTest.class,
         PageRepository_searchTest.class,
         PageRepositoryTest.class,
         PageRevisionRepositoryTest.class,

@@ -284,6 +284,9 @@ public abstract class AbstractManagementRepositoryTest extends AbstractRepositor
     @Inject
     protected CredentialRepository credentialRepository;
 
+    @Inject
+    protected LiveSessionRepository liveSessionRepository;
+
     protected void createModel(Object object) throws TechnicalException {
         switch (object) {
             case Application application -> applicationRepository.create(application);
@@ -382,6 +385,7 @@ public abstract class AbstractManagementRepositoryTest extends AbstractRepositor
             case Secret secret -> secretRepository.create(secret);
             case OrganizationKey organizationKey -> organizationKeyRepository.create(organizationKey);
             case Credential credential -> credentialRepository.create(credential);
+            case LiveSession liveSession -> liveSessionRepository.create(liveSession);
             case null, default -> {}
         }
     }
