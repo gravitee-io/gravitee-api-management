@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
@@ -35,6 +36,7 @@ describe('SignInService', () => {
   let identityProviderService: IdentityProviderServiceStub;
   let authenticateSSO: jest.SpyInstance;
   let navigate: jest.SpyInstance;
+  let httpTestingController: HttpTestingController;
 
   const eligibleConfiguration: Configuration = {
     portalNext: { skipLoginWithSingleIdp: { enabled: true } },
@@ -52,9 +54,14 @@ describe('SignInService', () => {
     identityProviderService = TestBed.inject(IdentityProviderService) as unknown as IdentityProviderServiceStub;
     authenticateSSO = jest.spyOn(TestBed.inject(AuthService), 'authenticateSSO').mockReturnValue();
     navigate = jest.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    httpTestingController = TestBed.inject(HttpTestingController);
 
     configService.configuration = eligibleConfiguration;
     identityProviderService.providers = [GOOGLE];
+  });
+
+  afterEach(() => {
+    httpTestingController.verify();
   });
 
   describe('when every condition holds', () => {
@@ -72,7 +79,11 @@ describe('SignInService', () => {
       ['the setting is missing', { ...eligibleConfiguration, portalNext: {} }],
       ['the portal next configuration is missing', { ...eligibleConfiguration, portalNext: undefined }],
       ['the login form is on', { ...eligibleConfiguration, authentication: { localLogin: { enabled: true } } }],
+      ['the login form flag is missing', { ...eligibleConfiguration, authentication: { localLogin: {} } }],
+      ['the authentication configuration is missing', { ...eligibleConfiguration, authentication: undefined }],
       ['registration is on', { ...eligibleConfiguration, portal: { userCreation: { enabled: true } } }],
+      ['the registration flag is missing', { ...eligibleConfiguration, portal: { userCreation: {} } }],
+      ['the portal configuration is missing', { ...eligibleConfiguration, portal: undefined }],
     ])('should open the login page when %s', (_, configuration: Configuration) => {
       configService.configuration = configuration;
 
@@ -130,12 +141,14 @@ describe('SignInService', () => {
   describe('repeated clicks', () => {
     it('should start the sign-in only once while it is in progress', () => {
       const providers = new Subject<IdentityProvidersResponse>();
-      jest.spyOn(identityProviderService, 'getPortalIdentityProviders').mockReturnValue(providers);
+      const getPortalIdentityProviders = jest.spyOn(identityProviderService, 'getPortalIdentityProviders').mockReturnValue(providers);
 
       service.signIn();
       service.signIn();
       providers.next({ data: [GOOGLE], metadata: { pagination: { total: 1 } } });
+      providers.complete();
 
+      expect(getPortalIdentityProviders).toHaveBeenCalledTimes(1);
       expect(authenticateSSO).toHaveBeenCalledTimes(1);
     });
 

@@ -22,7 +22,8 @@ import { HttpTestingController } from '@angular/common/http/testing';
 import { ComponentRef, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatButtonHarness } from '@angular/material/button/testing';
-import { of } from 'rxjs';
+import { Event, NavigationEnd, Router } from '@angular/router';
+import { of, Subject } from 'rxjs';
 
 import { NavBarComponent } from './nav-bar.component';
 import { PortalPage } from '../../entities/portal/portal-page';
@@ -189,6 +190,23 @@ describe('NavBarComponent', () => {
 
       expect(signIn).toHaveBeenCalledTimes(1);
       expect(fixture.debugElement.nativeElement.querySelectorAll('.mobile-menu__link')).toHaveLength(0);
+    });
+
+    it('should mark the Sign in link active once the visitor reaches the login page', async () => {
+      expectHomePage();
+      fixture.detectChanges();
+      const menuButton = await harnessLoader.getHarness(MatButtonHarness.with({ selector: '.mobile-menu__button' }));
+      await menuButton.click();
+      const signInLink: HTMLElement = fixture.debugElement.nativeElement.querySelector('[data-testid="sign-in-button"]');
+
+      expect(signInLink.classList).not.toContain('active');
+
+      const url = jest.spyOn(Router.prototype, 'url', 'get').mockReturnValue('/log-in');
+      (TestBed.inject(Router).events as Subject<Event>).next(new NavigationEnd(1, '/log-in', '/log-in'));
+      fixture.detectChanges();
+
+      expect(signInLink.classList).toContain('active');
+      url.mockRestore();
     });
 
     it('should resolve the Sign in link against the deployed base href', async () => {

@@ -38,7 +38,6 @@ export class SignInService {
 
   private readonly signInRequested$ = new Subject<void>();
 
-  // exhaustMap drops requests while a sign-in is already on its way to the provider.
   private readonly signInEffect = this.signInRequested$
     .pipe(
       exhaustMap(() =>
@@ -75,8 +74,8 @@ export class SignInService {
     const configuration = this.configService.configuration;
     return (
       configuration.portalNext?.skipLoginWithSingleIdp?.enabled === true &&
-      configuration.authentication?.localLogin?.enabled !== true &&
-      configuration.portal?.userCreation?.enabled !== true
+      configuration.authentication?.localLogin?.enabled === false &&
+      configuration.portal?.userCreation?.enabled === false
     );
   }
 

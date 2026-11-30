@@ -262,17 +262,17 @@ describe('LogInComponent', () => {
   });
 
   it('should not start SSO on its own when every shortcut condition is met', async () => {
+    const authenticateSSO = jest.spyOn(AuthService.prototype, 'authenticateSSO').mockReturnValue();
+
     await init({
       enableLocalLogin: false,
       enableRegistration: false,
       skipLoginWithSingleIdp: true,
       ssoProviders: [{ id: 'google', name: 'Google' }],
     });
-    const authenticateSSO = jest.spyOn(TestBed.inject(AuthService), 'authenticateSSO').mockReturnValue();
-
-    fixture.detectChanges();
 
     expect(authenticateSSO).not.toHaveBeenCalled();
+    authenticateSSO.mockRestore();
   });
 
   it('should redirect when clicked on SSO provider', async () => {

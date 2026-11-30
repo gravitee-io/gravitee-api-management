@@ -28,6 +28,7 @@ import { RegistrationComponent } from './registration.component';
 import { CustomUserField } from '../../entities/user/custom-user-field';
 import { User } from '../../entities/user/user';
 import { ConfigService } from '../../services/config.service';
+import { SignInService } from '../../services/sign-in.service';
 import { UsersService } from '../../services/users.service';
 import { AppTestingModule, ConfigServiceStub } from '../../testing/app-testing.module';
 
@@ -210,5 +211,15 @@ describe('RegistrationComponent', () => {
 
     const successCard = await harnessLoader.getHarness(MatCardHarness.with({ selector: 'mat-card.registration__form__container' }));
     expect(await successCard.getTitleText()).toContain('Check your email');
+  });
+
+  it('should keep the Login link opening the login page instead of starting SSO', () => {
+    const signIn = jest.spyOn(SignInService.prototype, 'signIn').mockReturnValue();
+    const logInLink: HTMLAnchorElement = fixture.debugElement.nativeElement.querySelector('a[routerLink="/log-in"]');
+
+    logInLink.click();
+
+    expect(signIn).not.toHaveBeenCalled();
+    signIn.mockRestore();
   });
 });
