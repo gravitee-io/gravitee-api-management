@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
+import io.gravitee.apim.core.analytics_engine.exception.InvalidQueryException;
 import io.gravitee.common.http.HttpStatusCode;
 import io.gravitee.rest.api.management.rest.resource.param.AnalyticsType;
 import io.gravitee.rest.api.model.analytics.HitsAnalytics;
@@ -28,6 +29,7 @@ import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import jakarta.ws.rs.core.Response;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -156,5 +158,24 @@ public class PlatformAnalyticsResource_Admin_GetTest extends AbstractResourceTes
             RolePermissionAction.READ
         );
         verify(apiAuthorizationServiceV4).findIdsByEnvironment(any());
+    }
+
+    @Test
+    public void should_answer_400_when_the_end_user_is_refused() {
+        when(apiAuthorizationServiceV4.findIdsByEnvironment(GraviteeContext.getCurrentEnvironment())).thenReturn(Set.of("api-1"));
+        when(analyticsService.execute(any(ExecutionContext.class), any(CountQuery.class))).thenThrow(
+            InvalidQueryException.forEndUserNotDisplayed()
+        );
+
+        final Response response = envTarget()
+            .queryParam("to", 122222L)
+            .queryParam("from", 111111L)
+            .queryParam("interval", 1000L)
+            .queryParam("type", AnalyticsType.COUNT)
+            .request()
+            .get();
+
+        assertEquals(HttpStatusCode.BAD_REQUEST_400, response.getStatus());
+        assertEquals("observability.filter.end_user_not_displayed", response.readEntity(Map.class).get("technicalCode"));
     }
 }
