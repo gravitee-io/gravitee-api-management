@@ -93,6 +93,12 @@ spec:
       {{- if .Values.kafkaConsole.deployment.hostAliases }}
       hostAliases: {{ toYaml .Values.kafkaConsole.deployment.hostAliases | nindent 6 }}
       {{- end }}
+      {{- if .Values.kafkaConsole.deployment.dnsPolicy }}
+      dnsPolicy: {{ .Values.kafkaConsole.deployment.dnsPolicy }}
+      {{- end }}
+      {{- if .Values.kafkaConsole.deployment.dnsConfig }}
+      dnsConfig: {{ toYaml .Values.kafkaConsole.deployment.dnsConfig | nindent 8 }}
+      {{- end }}
 
     {{- if or .Values.kafkaConsole.extraInitContainers }}
       initContainers:
