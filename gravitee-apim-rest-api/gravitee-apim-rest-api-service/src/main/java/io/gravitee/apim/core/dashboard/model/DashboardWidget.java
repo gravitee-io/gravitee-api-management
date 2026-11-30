@@ -72,7 +72,7 @@ public class DashboardWidget {
         private Object value;
     }
 
-    @Builder
+    @Builder(toBuilder = true)
     @NoArgsConstructor
     @AllArgsConstructor
     @Data
@@ -83,7 +83,7 @@ public class DashboardWidget {
         private List<Filter> filters;
     }
 
-    @Builder
+    @Builder(toBuilder = true)
     @NoArgsConstructor
     @AllArgsConstructor
     @Data

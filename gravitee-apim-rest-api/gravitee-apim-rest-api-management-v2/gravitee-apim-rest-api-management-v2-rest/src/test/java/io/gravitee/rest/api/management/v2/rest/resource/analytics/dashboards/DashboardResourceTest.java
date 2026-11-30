@@ -26,11 +26,16 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import fixtures.DashboardFixtures;
+import fixtures.core.model.DashboardWidgetFixtures;
 import inmemory.DashboardCrudServiceInMemory;
 import io.gravitee.apim.core.dashboard.model.Dashboard;
+import io.gravitee.repository.management.model.Parameter;
+import io.gravitee.repository.management.model.ParameterReferenceType;
 import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.ArrayFilter;
 import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.FacetName;
+import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.Filter;
 import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.FilterName;
 import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.MetricName;
 import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.NumberFilter;
@@ -40,6 +45,7 @@ import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.WidgetRequ
 import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.WidgetType;
 import io.gravitee.rest.api.management.v2.rest.resource.AbstractResourceTest;
 import io.gravitee.rest.api.model.EnvironmentEntity;
+import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.service.common.GraviteeContext;
@@ -495,6 +501,86 @@ class DashboardResourceTest extends AbstractResourceTest {
             shouldReturn403(RolePermission.ENVIRONMENT_DASHBOARD, ENVIRONMENT, RolePermissionAction.DELETE, () ->
                 target.request().delete()
             );
+        }
+    }
+
+    @Nested
+    class EndUser {
+
+        private static final String END_USER_DASHBOARD_ID = "end-user-dashboard";
+        private static final ObjectMapper JSON = new ObjectMapper();
+        private static final String MASKED_CONDITION = "{\"name\":\"USER\",\"operator\":\"EQ\",\"value\":null}";
+
+        @BeforeEach
+        void givenADashboardFilteringOnTheEndUser() {
+            dashboardCrudServiceInMemory.initWith(
+                List.of(
+                    Dashboard.builder()
+                        .id(END_USER_DASHBOARD_ID)
+                        .environmentId(ENVIRONMENT)
+                        .name("Alice")
+                        .createdBy(USER_NAME)
+                        .widgets(DashboardWidgetFixtures.namingTheEndUser())
+                        .build()
+                )
+            );
+        }
+
+        @Test
+        void should_return_the_end_user_condition_without_its_value_while_the_organization_does_not_display_it() throws Exception {
+            var body = rootTarget().path(END_USER_DASHBOARD_ID).request().get(String.class);
+
+            assertThat(body).doesNotContain("alice");
+            assertThat(JSON.readTree(body).at("/widgets/0/request/filters")).isEqualTo(JSON.readTree("[" + MASKED_CONDITION + "]"));
+        }
+
+        @Test
+        void should_list_the_end_user_condition_without_its_value_while_the_organization_does_not_display_it() throws Exception {
+            var body = rootTarget().request().get(String.class);
+
+            assertThat(body).doesNotContain("alice");
+            assertThat(JSON.readTree(body).at("/data/0/widgets/0/request/filters")).isEqualTo(JSON.readTree("[" + MASKED_CONDITION + "]"));
+        }
+
+        @Test
+        void should_return_the_end_user_value_while_the_organization_displays_it() throws Exception {
+            parametersQueryService.initWith(
+                List.of(new Parameter(Key.LOGGING_USER_DISPLAYED.key(), ORGANIZATION, ParameterReferenceType.ORGANIZATION, "true"))
+            );
+
+            var body = rootTarget().path(END_USER_DASHBOARD_ID).request().get(String.class);
+
+            assertThat(JSON.readTree(body).at("/widgets/0/request/filters/0/value").asText()).isEqualTo("alice");
+        }
+
+        /** A dashboard read while the end user is hidden carries its USER condition without a value: saving it back as is is refused. */
+        @Test
+        void should_refuse_saving_back_a_read_dashboard_until_its_end_user_widget_is_removed() throws Exception {
+            var read = JSON.readTree(rootTarget().path(END_USER_DASHBOARD_ID).request().get(String.class));
+            var sentBack = DashboardFixtures.aCreateDashboardWithFilters();
+            sentBack.setName(read.path("name").asText());
+            sentBack
+                .getWidgets()
+                .getFirst()
+                .getRequest()
+                .setFilters(List.of(new Filter(new StringFilter().name(FilterName.USER).operator(Operator.EQ).value(null))));
+
+            var refused = rootTarget().path(END_USER_DASHBOARD_ID).request().put(json(sentBack));
+
+            assertThat(refused.getStatus()).isEqualTo(BAD_REQUEST_400);
+            var error = JSON.readTree(refused.readEntity(String.class));
+            assertThat(error.path("technicalCode").asText()).isEqualTo("observability.filter.end_user_not_displayed");
+            assertThat(error.path("message").asText()).isEqualTo(
+                "Dashboard widgets name the end user (USER) while the organization setting 'logging.user.displayed' is off: remove them or enable the setting"
+            );
+            assertThat(dashboardCrudServiceInMemory.storage().getFirst().getWidgets()).isEqualTo(
+                DashboardWidgetFixtures.namingTheEndUser()
+            );
+
+            var withoutEndUser = DashboardFixtures.aCreateDashboardWithFilters();
+            withoutEndUser.setName(read.path("name").asText());
+
+            assertThat(rootTarget().path(END_USER_DASHBOARD_ID).request().put(json(withoutEndUser)).getStatus()).isEqualTo(OK_200);
         }
     }
 }
