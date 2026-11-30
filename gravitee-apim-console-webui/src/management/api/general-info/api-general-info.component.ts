@@ -453,7 +453,12 @@ export class ApiGeneralInfoComponent implements OnInit, OnDestroy {
         takeUntil(this.unsubscribe$),
       )
       .subscribe({
-        next: () => {
+        next: (response) => {
+          if (response.state !== 'MIGRATED') {
+            const issues = (response.issues ?? []).map((issue) => issue.message).join('\n');
+            this.snackBarService.error(issues ? `API was not migrated to v4.\n${issues}` : 'API was not migrated to v4.');
+            return;
+          }
           const successMessage = 'API Migrated to v4 successfully!\nYou can now deploy the migrated API when ready.';
           this.snackBarService.success(successMessage);
           this.ngOnInit();

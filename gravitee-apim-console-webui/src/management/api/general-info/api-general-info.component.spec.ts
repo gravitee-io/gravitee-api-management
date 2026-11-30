@@ -41,6 +41,7 @@ import { ApiGeneralInfoExportV4DialogHarness } from './api-general-info-export-v
 import { ApiGeneralInfoQualityHarness } from './api-general-info-quality/api-general-info-quality.harness';
 
 import { CONSTANTS_TESTING, GioTestingModule } from '../../../shared/testing';
+import { SnackBarService } from '../../../services-ngx/snack-bar.service';
 import { Category } from '../../../entities/category/Category';
 import {
   Api,
@@ -468,6 +469,7 @@ describe('ApiGeneralInfoComponent', () => {
       });
 
       it('should open migration dialog and perform normal migration on MIGRATABLE', async () => {
+        const successSpy = jest.spyOn(TestBed.inject(SnackBarService), 'success');
         const api = fakeApiV2({ id: API_ID });
         expectApiGetRequest(api);
         expectCategoriesGetRequest();
@@ -510,9 +512,11 @@ describe('ApiGeneralInfoComponent', () => {
         // After migration success, component reloads API and categories
         expectApiGetRequest(api);
         expectCategoriesGetRequest();
+        expect(successSpy).toHaveBeenCalledWith(expect.stringContaining('API Migrated to v4 successfully'));
       });
 
       it('should open migration dialog and perform forced migration on CAN_BE_FORCED', async () => {
+        const successSpy = jest.spyOn(TestBed.inject(SnackBarService), 'success');
         const api = fakeApiV2({ id: API_ID });
         expectApiGetRequest(api);
         expectCategoriesGetRequest();
@@ -555,6 +559,7 @@ describe('ApiGeneralInfoComponent', () => {
         // After migration success, component reloads API and categories
         expectApiGetRequest(api);
         expectCategoriesGetRequest();
+        expect(successSpy).toHaveBeenCalledWith(expect.stringContaining('API Migrated to v4 successfully'));
       });
 
       it('should show IMPOSSIBLE state and not allow migration', async () => {
@@ -597,6 +602,132 @@ describe('ApiGeneralInfoComponent', () => {
         await cancelBtn.click();
 
         // No further HTTP calls should be made (no migrate, no refresh)
+        httpTestingController.verify({ ignoreCancelled: true });
+      });
+
+      it('should report a refused migration when the real call returns IMPOSSIBLE', async () => {
+        const errorSpy = jest.spyOn(TestBed.inject(SnackBarService), 'error');
+        const successSpy = jest.spyOn(TestBed.inject(SnackBarService), 'success');
+        const api = fakeApiV2({ id: API_ID });
+        expectApiGetRequest(api);
+        expectCategoriesGetRequest();
+        await waitImageCheck();
+        fixture.detectChanges();
+
+        const migrateBtn = await loader.getHarness(MatButtonHarness.with({ selector: '[data-testid="api_info_migrate_menu"]' }));
+        await migrateBtn.click();
+
+        httpTestingController
+          .expectOne({
+            url: `${CONSTANTS_TESTING.env.v2BaseURL}/apis/${API_ID}/_migrate?mode=DRY_RUN`,
+            method: 'POST',
+          })
+          .flush({ state: 'MIGRATABLE', issues: [] });
+
+        const dialog = await rootLoader.getHarness(MatDialogHarness);
+        const continueBtn = await dialog.getHarness(MatButtonHarness.with({ text: 'Continue' }));
+        await continueBtn.click();
+        const confirmCheckbox = await dialog.getHarness(MatCheckboxHarness);
+        await confirmCheckbox.check();
+        const startBtn = await dialog.getHarness(MatButtonHarness.with({ text: 'Start Migration' }));
+        await startBtn.click();
+
+        httpTestingController
+          .expectOne({
+            url: `${CONSTANTS_TESTING.env.v2BaseURL}/apis/${API_ID}/_migrate`,
+            method: 'POST',
+          })
+          .flush({
+            state: 'IMPOSSIBLE',
+            issues: [{ message: 'Policy html-json is not compatible with V4 APIs', state: 'IMPOSSIBLE' }],
+          });
+
+        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('Policy html-json is not compatible with V4 APIs'));
+        expect(successSpy).not.toHaveBeenCalled();
+        httpTestingController.verify({ ignoreCancelled: true });
+      });
+
+      it('should report a refused forced migration when FORCE returns IMPOSSIBLE', async () => {
+        const errorSpy = jest.spyOn(TestBed.inject(SnackBarService), 'error');
+        const successSpy = jest.spyOn(TestBed.inject(SnackBarService), 'success');
+        const api = fakeApiV2({ id: API_ID });
+        expectApiGetRequest(api);
+        expectCategoriesGetRequest();
+        await waitImageCheck();
+        fixture.detectChanges();
+
+        const migrateBtn = await loader.getHarness(MatButtonHarness.with({ selector: '[data-testid="api_info_migrate_menu"]' }));
+        await migrateBtn.click();
+
+        httpTestingController
+          .expectOne({
+            url: `${CONSTANTS_TESTING.env.v2BaseURL}/apis/${API_ID}/_migrate?mode=DRY_RUN`,
+            method: 'POST',
+          })
+          .flush({ state: 'CAN_BE_FORCED', issues: [{ message: 'Requires manual cleanup', state: 'CAN_BE_FORCED' }] });
+
+        const dialog = await rootLoader.getHarness(MatDialogHarness);
+        const continueBtn = await dialog.getHarness(MatButtonHarness.with({ text: 'Continue' }));
+        await continueBtn.click();
+        const confirmCheckbox = await dialog.getHarness(MatCheckboxHarness);
+        await confirmCheckbox.check();
+        const startBtn = await dialog.getHarness(MatButtonHarness.with({ text: 'Start Migration' }));
+        await startBtn.click();
+
+        httpTestingController
+          .expectOne({
+            url: `${CONSTANTS_TESTING.env.v2BaseURL}/apis/${API_ID}/_migrate?mode=FORCE`,
+            method: 'POST',
+          })
+          .flush({
+            state: 'IMPOSSIBLE',
+            issues: [{ message: 'Policy html-json is not compatible with V4 APIs', state: 'IMPOSSIBLE' }],
+          });
+
+        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('Policy html-json is not compatible with V4 APIs'));
+        expect(successSpy).not.toHaveBeenCalled();
+        httpTestingController.verify({ ignoreCancelled: true });
+      });
+
+      it('should report a refused migration when the real call returns CAN_BE_FORCED', async () => {
+        const errorSpy = jest.spyOn(TestBed.inject(SnackBarService), 'error');
+        const successSpy = jest.spyOn(TestBed.inject(SnackBarService), 'success');
+        const api = fakeApiV2({ id: API_ID });
+        expectApiGetRequest(api);
+        expectCategoriesGetRequest();
+        await waitImageCheck();
+        fixture.detectChanges();
+
+        const migrateBtn = await loader.getHarness(MatButtonHarness.with({ selector: '[data-testid="api_info_migrate_menu"]' }));
+        await migrateBtn.click();
+
+        httpTestingController
+          .expectOne({
+            url: `${CONSTANTS_TESTING.env.v2BaseURL}/apis/${API_ID}/_migrate?mode=DRY_RUN`,
+            method: 'POST',
+          })
+          .flush({ state: 'MIGRATABLE', issues: [] });
+
+        const dialog = await rootLoader.getHarness(MatDialogHarness);
+        const continueBtn = await dialog.getHarness(MatButtonHarness.with({ text: 'Continue' }));
+        await continueBtn.click();
+        const confirmCheckbox = await dialog.getHarness(MatCheckboxHarness);
+        await confirmCheckbox.check();
+        const startBtn = await dialog.getHarness(MatButtonHarness.with({ text: 'Start Migration' }));
+        await startBtn.click();
+
+        httpTestingController
+          .expectOne({
+            url: `${CONSTANTS_TESTING.env.v2BaseURL}/apis/${API_ID}/_migrate`,
+            method: 'POST',
+          })
+          .flush({
+            state: 'CAN_BE_FORCED',
+            issues: [{ message: 'The API is out of sync', state: 'CAN_BE_FORCED' }],
+          });
+
+        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('The API is out of sync'));
+        expect(successSpy).not.toHaveBeenCalled();
         httpTestingController.verify({ ignoreCancelled: true });
       });
     });
