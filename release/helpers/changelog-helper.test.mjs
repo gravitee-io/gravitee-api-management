@@ -8,6 +8,7 @@ import {
   getTicketSections,
   getTicketsFor,
   getTicketsForProduct,
+  hasSecurityFix,
   productKeysOf,
 } from './changelog-helper.mjs';
 
@@ -324,4 +325,31 @@ describe('the grouping rule', () => {
       );
     });
   }
+});
+
+describe('hasSecurityFix', () => {
+  it('is true for a public security ticket', () => {
+    assert.equal(hasSecurityFix([issue({}), issue({ type: 'Public Security' })]), true);
+  });
+
+  it('is true for a private security ticket', () => {
+    assert.equal(hasSecurityFix([issue({ type: 'Private Security' })]), true);
+  });
+
+  it('is false without any security ticket', () => {
+    assert.equal(hasSecurityFix([issue({}), issue({ type: 'Public Improvement' })]), false);
+    assert.equal(hasSecurityFix([]), false);
+  });
+});
+
+describe('security tickets in the listed sections', () => {
+  it('never lists a security ticket under bug fixes or improvements', () => {
+    const issues = [
+      issue({ type: 'Private Security', summary: 'private security summary' }),
+      issue({ type: 'Public Security', summary: 'public security summary' }),
+    ];
+
+    const rendered = [...getTicketSections(issues, 'Public Bug'), ...getTicketSections(issues, 'Public Improvement')].join('');
+    assert.equal(rendered, '');
+  });
 });

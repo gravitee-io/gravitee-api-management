@@ -1,3 +1,5 @@
+import { SecurityTicketTypes } from './changelog-helper.mjs';
+
 export const JiraBoards = ['APIM', 'FOUND', 'BX', 'ESM', 'AIAM', 'PORTAL', 'OBS', 'AUTHZ'];
 
 function jiraProjects() {
@@ -61,7 +63,8 @@ export async function getJiraVersions(versionName, projectKeys = jiraProjects())
 }
 
 /**
- * Every public ticket fixed in the given version, across the given projects.
+ * Every public ticket fixed in the given version, across the given projects, plus the private security
+ * ones: those are only counted to announce that the release carries security fixes, never listed.
  *
  * <p>Matched on the version name rather than a per-board version id: an issue can only ever carry its own
  * project's version, so the project clause already stops one board's version matching another's of the
@@ -107,6 +110,7 @@ export async function getJiraIssuesOfVersions(projectKeys, versionName) {
       (issue) =>
         issue.fields.issuetype.name === 'Public Bug' ||
         issue.fields.issuetype.name === 'Public Security' ||
+        issue.fields.issuetype.name === 'Private Security' ||
         issue.fields.issuetype.name === 'Public Improvement',
     )
     .map((issue) => ({
@@ -122,9 +126,10 @@ export async function getJiraIssuesOfVersions(projectKeys, versionName) {
 
   // Boards other than APIM never fill in the GitHub issue field, so this runs for most of a non-APIM
   // batch rather than the odd straggler.
+  // Security tickets are never listed, so their link would never be printed.
   await Promise.all(
     issues
-      .filter((issue) => !issue.githubIssue)
+      .filter((issue) => !issue.githubIssue && !SecurityTicketTypes.includes(issue.type))
       .map(async (issue) => {
         const remoteLinks = await fetch(`https://gravitee.atlassian.net/rest/api/3/issue/${issue.key}/remotelink`, {
           method: 'GET',
