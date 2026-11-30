@@ -41,6 +41,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import lombok.CustomLog;
 import lombok.NonNull;
 import org.springframework.beans.factory.annotation.Value;
@@ -362,16 +363,34 @@ public class InstallationAccessQueryServiceImpl implements InstallationAccessQue
         }
     }
 
-    @NonNull
-    private String getPortalUrlFromEnv(final String environmentId) {
-        String portalUrl = portalUrls.get(environmentId);
-        if (portalUrl == null || portalUrl.equals(DEFAULT_PORTAL_URL)) {
-            portalUrl = parameterService.find(
-                GraviteeContext.getExecutionContext(),
+    @Override
+    public String getPortalUrlOfAnyEnvironment(final String environmentId) {
+        if (installationTypeDomainService.isMultiTenant()) {
+            return getPortalUrl(environmentId);
+        }
+        return resolvePortalUrl(environmentId, () -> {
+            var storedUrl = parameterService.findAll(
                 Key.PORTAL_URL,
                 environmentId,
-                ParameterReferenceType.ENVIRONMENT
+                ParameterReferenceType.ENVIRONMENT,
+                GraviteeContext.getExecutionContext()
             );
+            return storedUrl == null || storedUrl.isEmpty() ? null : storedUrl.getFirst();
+        });
+    }
+
+    @NonNull
+    private String getPortalUrlFromEnv(final String environmentId) {
+        return resolvePortalUrl(environmentId, () ->
+            parameterService.find(GraviteeContext.getExecutionContext(), Key.PORTAL_URL, environmentId, ParameterReferenceType.ENVIRONMENT)
+        );
+    }
+
+    @NonNull
+    private String resolvePortalUrl(final String environmentId, final Supplier<String> storedUrl) {
+        String portalUrl = portalUrls.get(environmentId);
+        if (portalUrl == null || portalUrl.equals(DEFAULT_PORTAL_URL)) {
+            portalUrl = storedUrl.get();
             if (portalUrl == null) {
                 portalUrl = Key.PORTAL_URL.defaultValue();
             }
