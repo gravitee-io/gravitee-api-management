@@ -234,6 +234,7 @@ import io.gravitee.rest.api.service.AuditService;
 import io.gravitee.rest.api.service.CategoryService;
 import io.gravitee.rest.api.service.ConfigService;
 import io.gravitee.rest.api.service.CustomUserFieldService;
+import io.gravitee.rest.api.service.DashboardService;
 import io.gravitee.rest.api.service.EnvironmentService;
 import io.gravitee.rest.api.service.FetcherService;
 import io.gravitee.rest.api.service.GroupService;
@@ -304,6 +305,11 @@ import org.springframework.mock.env.MockEnvironment;
 )
 @PropertySource("classpath:/io/gravitee/rest/api/management/rest/resource/jwt.properties")
 public class ResourceContextConfiguration {
+
+    @Bean
+    public DashboardService dashboardService() {
+        return mock(DashboardService.class);
+    }
 
     @Bean
     public ApiService apiService() {

@@ -31,7 +31,7 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 @NoArgsConstructor
 @EqualsAndHashCode(of = "id")
-@Builder
+@Builder(toBuilder = true)
 public class DashboardEntity {
 
     private String id;
