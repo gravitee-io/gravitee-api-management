@@ -241,6 +241,7 @@ import io.gravitee.rest.api.portal.rest.mapper.ApiMapper;
 import io.gravitee.rest.api.portal.rest.mapper.ApplicationMapper;
 import io.gravitee.rest.api.portal.rest.mapper.CategoryMapper;
 import io.gravitee.rest.api.portal.rest.mapper.ConfigurationMapper;
+import io.gravitee.rest.api.portal.rest.mapper.DashboardMapper;
 import io.gravitee.rest.api.portal.rest.mapper.IdentityProviderMapper;
 import io.gravitee.rest.api.portal.rest.mapper.KeyMapper;
 import io.gravitee.rest.api.portal.rest.mapper.MemberMapper;
@@ -266,6 +267,7 @@ import io.gravitee.rest.api.service.ApplicationService;
 import io.gravitee.rest.api.service.CategoryService;
 import io.gravitee.rest.api.service.ConfigService;
 import io.gravitee.rest.api.service.CustomUserFieldService;
+import io.gravitee.rest.api.service.DashboardService;
 import io.gravitee.rest.api.service.EntrypointService;
 import io.gravitee.rest.api.service.EnvironmentService;
 import io.gravitee.rest.api.service.FetcherService;
@@ -604,6 +606,16 @@ public class ResourceContextConfiguration {
     @Bean
     public ConfigService configService() {
         return mock(ConfigService.class);
+    }
+
+    @Bean
+    public DashboardService dashboardService() {
+        return mock(DashboardService.class);
+    }
+
+    @Bean
+    public DashboardMapper dashboardMapper() {
+        return new DashboardMapper();
     }
 
     @Bean

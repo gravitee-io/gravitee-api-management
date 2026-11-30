@@ -27,8 +27,14 @@ import static java.nio.charset.Charset.defaultCharset;
 import static java.util.Comparator.comparing;
 import static java.util.Comparator.comparingInt;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.node.TextNode;
+import io.gravitee.apim.core.analytics.model.EndUserField;
+import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
+import io.gravitee.apim.core.analytics_engine.exception.InvalidQueryException;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.DashboardRepository;
 import io.gravitee.repository.management.model.Dashboard;
@@ -46,12 +52,15 @@ import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Stream;
+import java.util.stream.StreamSupport;
 import lombok.CustomLog;
 import org.apache.commons.io.IOUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -68,6 +77,13 @@ import org.springframework.stereotype.Component;
 public class DashboardServiceImpl extends AbstractService implements DashboardService {
 
     private static final String DEFAULT_HOME_DASHBOARD_PATH = "/home.json";
+    private static final ObjectMapper DEFINITION_MAPPER = new ObjectMapper();
+    private static final List<String> REQUEST_DATA_FIELDS = List.of("type", "field", "aggs", "ranges");
+    private static final String END_USER_WIDGET_REFUSAL =
+        "Dashboard widgets grouping or histogramming on the end user (user) cannot be added or changed while the organization setting 'logging.user.displayed' is off: remove them or enable the setting";
+    private static final String SUBHEAD = "subhead";
+    static final String HIDDEN_END_USER_SUBHEAD =
+        "End users are hidden: enable \"Display end user on API Logging\" in API Logging settings";
 
     @Value("${console.dashboards.path:${gravitee.home}/dashboards}")
     private String dashboardsPath;
@@ -78,6 +94,9 @@ public class DashboardServiceImpl extends AbstractService implements DashboardSe
 
     @Autowired
     private AuditService auditService;
+
+    @Autowired
+    private EndUserDisplaySettingDomainService endUserDisplaySetting;
 
     @Override
     public List<DashboardEntity> findAll() {
@@ -136,6 +155,132 @@ public class DashboardServiceImpl extends AbstractService implements DashboardSe
         } catch (TechnicalException ex) {
             throw new TechnicalManagementException("An error occurs while trying to find all dashboards by reference type", ex);
         }
+    }
+
+    @Override
+    public List<DashboardEntity> explainingHiddenEndUser(ExecutionContext executionContext, List<DashboardEntity> dashboards) {
+        if (
+            dashboards.stream().noneMatch(DashboardServiceImpl::holdsEndUserWidget) ||
+            endUserDisplaySetting.isDisplayed(executionContext.getOrganizationId())
+        ) {
+            return dashboards;
+        }
+        return dashboards.stream().map(DashboardServiceImpl::explainingHiddenEndUser).toList();
+    }
+
+    private static boolean holdsEndUserWidget(DashboardEntity dashboard) {
+        return widgets(dashboard.getId(), dashboard.getDefinition()).anyMatch(DashboardServiceImpl::namesEndUser);
+    }
+
+    private static DashboardEntity explainingHiddenEndUser(DashboardEntity dashboard) {
+        var widgets = widgetList(dashboard.getId(), dashboard.getDefinition());
+        if (widgets.isEmpty() || widgets.get().stream().noneMatch(DashboardServiceImpl::namesEndUser)) {
+            return dashboard;
+        }
+        var explained = DEFINITION_MAPPER.createArrayNode();
+        widgets
+            .get()
+            .forEach(widget ->
+                explained.add(namesEndUser(widget) ? withSubhead(widget, TextNode.valueOf(HIDDEN_END_USER_SUBHEAD)) : widget)
+            );
+        return dashboard.toBuilder().definition(explained.toString()).build();
+    }
+
+    /**
+     * While the organization does not display the end user, the dashboards are read with the subhead of their end-user
+     * widgets rewritten, and the Console saves them back whole (the settings page to reorder or toggle, the editor after
+     * its grid or table configuration rewrote positions, columns and sort order). That server text is never stored: an
+     * end-user widget sent with it gets its stored subhead back, whatever the setting is by then. While the setting is
+     * off, an end-user widget asking for new or other data than a stored one is refused. One left out of the update was
+     * visible to the caller, so it is deleted.
+     */
+    private String withStoredEndUserSubheads(ExecutionContext executionContext, Dashboard existing, Dashboard incoming) {
+        var sent = widgetList(incoming.getId(), incoming.getDefinition());
+        if (sent.isEmpty() || sent.get().stream().noneMatch(DashboardServiceImpl::namesEndUser)) {
+            return incoming.getDefinition();
+        }
+        var storedEndUser = widgets(existing.getId(), existing.getDefinition()).filter(DashboardServiceImpl::namesEndUser).toList();
+        var storedData = storedEndUser.stream().map(DashboardServiceImpl::dataAskedFor).toList();
+        var definition = DEFINITION_MAPPER.createArrayNode();
+        for (var widget : sent.get()) {
+            if (!namesEndUser(widget)) {
+                definition.add(widget);
+                continue;
+            }
+            var stored = storedData.indexOf(dataAskedFor(widget));
+            if (stored < 0 && !endUserDisplaySetting.isDisplayed(executionContext.getOrganizationId())) {
+                throw new InvalidQueryException(END_USER_WIDGET_REFUSAL, "observability.filter.end_user_not_displayed");
+            }
+            if (!HIDDEN_END_USER_SUBHEAD.equals(widget.path(SUBHEAD).asText(null))) {
+                definition.add(widget);
+                continue;
+            }
+            var storedSubhead = stored < 0 ? null : storedEndUser.get(stored).get(SUBHEAD);
+            definition.add(withSubhead(widget, storedSubhead));
+        }
+        return definition.toString();
+    }
+
+    /** The widget with the given subhead, or with none when {@code subhead} is {@code null}. */
+    private static JsonNode withSubhead(JsonNode widget, JsonNode subhead) {
+        if (!widget.isObject()) {
+            return widget;
+        }
+        var copy = widget.<ObjectNode>deepCopy();
+        if (subhead == null) {
+            copy.remove(SUBHEAD);
+        } else {
+            copy.set(SUBHEAD, subhead);
+        }
+        return copy;
+    }
+
+    /**
+     * What an end-user widget asks the analytics for: its request type, field, aggregations and ranges. Its title, columns,
+     * sort order, subhead, position and size, and the random {@code $uid} the Console adds, are presentation.
+     */
+    private static JsonNode dataAskedFor(JsonNode widget) {
+        var request = widget.path("chart").path("request");
+        var data = DEFINITION_MAPPER.createObjectNode();
+        REQUEST_DATA_FIELDS.forEach(field -> data.set(field, request.path(field)));
+        return data;
+    }
+
+    private static Stream<JsonNode> widgets(String dashboardId, String definition) {
+        return widgetList(dashboardId, definition).stream().flatMap(List::stream);
+    }
+
+    /** The widgets of a definition, or nothing when it is not a JSON array of widgets. */
+    private static Optional<List<JsonNode>> widgetList(String dashboardId, String definition) {
+        if (definition == null) {
+            return Optional.empty();
+        }
+        try {
+            var widgets = DEFINITION_MAPPER.readTree(definition);
+            return widgets.isArray() ? Optional.of(StreamSupport.stream(widgets.spliterator(), false).toList()) : Optional.empty();
+        } catch (JsonProcessingException e) {
+            log.warn("Dashboard {} has a definition that is not JSON: its widgets are not checked for the end user", dashboardId, e);
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * A widget whose request field, or one of whose {@code date_histo} aggregations ({@code aggs} such as
+     * {@code field:user}, separated by {@code ;} or its encoded {@code %3B} as the Console writes them), is the end user.
+     */
+    private static boolean namesEndUser(JsonNode widget) {
+        var request = widget.path("chart").path("request");
+        var field = request.path("field");
+        if (field.isTextual() && EndUserField.names(field.asText())) {
+            return true;
+        }
+        var aggregations = request.path("aggs");
+        return (
+            aggregations.isTextual() &&
+            Arrays.stream(aggregations.asText().split("(?i)%3B|[;,]"))
+                .map(aggregation -> aggregation.substring(aggregation.indexOf(':') + 1).trim())
+                .anyMatch(EndUserField::names)
+        );
     }
 
     @Override
@@ -224,6 +369,7 @@ public class DashboardServiceImpl extends AbstractService implements DashboardSe
                 .findByReferenceAndId(referenceType.name(), referenceId, dashboardEntity.getId())
                 .orElseThrow(() -> new DashboardNotFoundException(dashboardEntity.getId()));
             final Dashboard dashboard = convert(existing, dashboardEntity);
+            dashboard.setDefinition(withStoredEndUserSubheads(executionContext, existing, dashboard));
             final DashboardEntity savedDashboard;
             if (dashboard.getOrder() != existing.getOrder()) {
                 savedDashboard = reorderAndSaveDashboards(referenceType, referenceId, dashboard, false);

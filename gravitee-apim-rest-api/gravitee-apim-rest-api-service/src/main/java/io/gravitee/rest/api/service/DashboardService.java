@@ -31,6 +31,14 @@ public interface DashboardService {
     List<DashboardEntity> findAll();
     List<DashboardEntity> findAllByReference(DashboardReferenceType referenceType, String referenceId);
     List<DashboardEntity> findByReferenceAndType(DashboardReferenceType referenceType, String referenceId, DashboardType type);
+
+    /**
+     * The dashboards as displayed: while the organization does not display the end user ({@code logging.user.displayed}),
+     * the subhead of each widget whose request field or date histogram aggregation is the end user says so and how to
+     * show it; the analytics answer those widgets empty. The stored dashboards are not changed, and {@link #update} puts
+     * the stored subhead back when a caller saves a dashboard it read.
+     */
+    List<DashboardEntity> explainingHiddenEndUser(ExecutionContext executionContext, List<DashboardEntity> dashboards);
     DashboardEntity findByReferenceAndId(DashboardReferenceType referenceType, String referenceId, String dashboardId);
     DashboardEntity create(ExecutionContext executionContext, NewDashboardEntity dashboard);
 
