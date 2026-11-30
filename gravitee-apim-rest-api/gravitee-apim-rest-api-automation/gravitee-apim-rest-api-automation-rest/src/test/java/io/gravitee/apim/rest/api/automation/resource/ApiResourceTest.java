@@ -30,12 +30,14 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import inmemory.SharedPolicyGroupCrudServiceInMemory;
 import io.gravitee.apim.core.api.model.crd.ApiCRDSpec;
 import io.gravitee.apim.core.api.model.crd.PageCRD;
 import io.gravitee.apim.core.api.model.crd.PlanCRD;
 import io.gravitee.apim.core.api.use_case.ExportApiCRDUseCase;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.TechnicalDomainException;
+import io.gravitee.apim.core.shared_policy_group.model.SharedPolicyGroup;
 import io.gravitee.apim.core.shared_policy_group.model.SharedPolicyGroupPolicyPlugin;
 import io.gravitee.apim.rest.api.automation.helpers.HRIDHelper;
 import io.gravitee.apim.rest.api.automation.model.ApiV4State;
@@ -98,6 +100,9 @@ class ApiResourceTest extends AbstractResourceTest {
     @Inject
     private ApiService apiService;
 
+    @Inject
+    private SharedPolicyGroupCrudServiceInMemory sharedPolicyGroupCrudService;
+
     static final String API_ID = "api-id";
     static final String API_CROSS_ID = "api-cross-id";
     static final String HRID = "api-hrid";
@@ -106,6 +111,7 @@ class ApiResourceTest extends AbstractResourceTest {
     @AfterEach
     void tearDown() {
         reset(exportApiCRDUseCase);
+        sharedPolicyGroupCrudService.reset();
     }
 
     @Nested
@@ -359,6 +365,55 @@ class ApiResourceTest extends AbstractResourceTest {
                 );
                 var state = expectEntityFromUUIDWithPopulatedHRIDs(API_ID);
                 assertThat(state.getHrid()).isEqualTo("my-custom-hrid");
+            }
+        }
+
+        @Test
+        void should_read_the_hrid_of_a_shared_policy_group_step_from_its_stored_cross_id() {
+            try (var ctx = mockStatic(GraviteeContext.class)) {
+                ctx.when(GraviteeContext::getExecutionContext).thenReturn(new ExecutionContext(ORGANIZATION, ENVIRONMENT));
+                sharedPolicyGroupCrudService.initWith(
+                    List.of(
+                        SharedPolicyGroup.builder()
+                            .id("spg-id")
+                            .crossId("spg-cross-id")
+                            .hrid("ns-spg")
+                            .environmentId(ENVIRONMENT)
+                            .organizationId(ORGANIZATION)
+                            .build()
+                    )
+                );
+                // GKO 4.12 wrote the step with a blank hrid next to the group's crossId
+                var flow = List.of(
+                    Flow.builder()
+                        .request(
+                            List.of(
+                                Step.builder()
+                                    .name("Shared policy group")
+                                    .policy(SharedPolicyGroupPolicyPlugin.SHARED_POLICY_GROUP_POLICY_ID)
+                                    .configuration(
+                                        """
+                                        {
+                                            "hrid": "",
+                                            "sharedPolicyGroupId": "spg-cross-id"
+                                        }
+                                        """
+                                    )
+                                    .build()
+                            )
+                        )
+                        .build()
+                );
+                when(exportApiCRDUseCase.execute(any(ExportApiCRDUseCase.Input.class))).thenReturn(
+                    new ExportApiCRDUseCase.Output(ApiCRDSpec.builder().id(API_ID).crossId(API_CROSS_ID).hrid(HRID).flows(flow).build())
+                );
+
+                var state = expectEntity(HRID, false);
+
+                assertThat(state.getFlows().getFirst().getRequest().getFirst())
+                    .extracting(StepV4::getConfiguration)
+                    .asInstanceOf(MAP)
+                    .containsExactly(Map.entry("hrid", "ns-spg"));
             }
         }
 
