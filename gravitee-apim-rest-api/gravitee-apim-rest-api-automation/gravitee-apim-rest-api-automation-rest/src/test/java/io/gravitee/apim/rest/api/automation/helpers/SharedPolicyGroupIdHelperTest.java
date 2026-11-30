@@ -15,6 +15,7 @@
  */
 package io.gravitee.apim.rest.api.automation.helpers;
 
+import static io.gravitee.apim.rest.api.automation.helpers.SharedPolicyGroupIdHelper.SHARED_POLICY_GROUP_ID_FIELD;
 import static io.gravitee.apim.rest.api.automation.resource.ApisResource.HRID_FIELD;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -27,6 +28,8 @@ import io.gravitee.apim.rest.api.automation.model.StepV4;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.function.Function;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
@@ -156,6 +159,115 @@ class SharedPolicyGroupIdHelperTest {
             var spec = new ApiV4Spec().flows(null).plans(null);
 
             assertThatCode(() -> SharedPolicyGroupIdHelper.addHRID(spec)).doesNotThrowAnyException();
+        }
+    }
+
+    @Nested
+    class ReplaceSharedPolicyGroupIdWithHrid {
+
+        static final String CROSS_ID = "spg-cross-id";
+        static final Function<String, Optional<String>> HRID_OF_CROSS_ID = crossId ->
+            CROSS_ID.equals(crossId) ? Optional.of("ns-spg") : Optional.empty();
+
+        private static StepV4 spgStep(Map<String, Object> configuration) {
+            return new StepV4().name("SPG").policy(SPG_POLICY).configuration(new HashMap<>(configuration));
+        }
+
+        @Test
+        void should_resolve_a_blank_hrid() {
+            var step = spgStep(Map.of(SHARED_POLICY_GROUP_ID_FIELD, CROSS_ID, HRID_FIELD, ""));
+            var spec = new ApiV4Spec().flows(List.of(new FlowV4().request(List.of(step))));
+
+            SharedPolicyGroupIdHelper.replaceSharedPolicyGroupIdWithHrid(spec, HRID_OF_CROSS_ID);
+
+            assertThat(config(step)).containsExactly(Map.entry(HRID_FIELD, "ns-spg"));
+        }
+
+        @Test
+        void should_resolve_an_absent_hrid() {
+            var step = spgStep(Map.of(SHARED_POLICY_GROUP_ID_FIELD, CROSS_ID));
+            var spec = new ApiV4Spec().flows(List.of(new FlowV4().response(List.of(step))));
+
+            SharedPolicyGroupIdHelper.replaceSharedPolicyGroupIdWithHrid(spec, HRID_OF_CROSS_ID);
+
+            assertThat(config(step)).containsExactly(Map.entry(HRID_FIELD, "ns-spg"));
+        }
+
+        @Test
+        void should_keep_a_set_hrid() {
+            var step = spgStep(Map.of(SHARED_POLICY_GROUP_ID_FIELD, CROSS_ID, HRID_FIELD, "other-spg"));
+            var spec = new ApiV4Spec().flows(List.of(new FlowV4().request(List.of(step))));
+
+            SharedPolicyGroupIdHelper.replaceSharedPolicyGroupIdWithHrid(spec, HRID_OF_CROSS_ID);
+
+            assertThat(config(step)).containsExactly(Map.entry(HRID_FIELD, "other-spg"));
+        }
+
+        @Test
+        void should_keep_the_blank_hrid_when_the_cross_id_is_unknown() {
+            var step = spgStep(Map.of(SHARED_POLICY_GROUP_ID_FIELD, "unknown-cross-id", HRID_FIELD, ""));
+            var spec = new ApiV4Spec().flows(List.of(new FlowV4().request(List.of(step))));
+
+            SharedPolicyGroupIdHelper.replaceSharedPolicyGroupIdWithHrid(spec, HRID_OF_CROSS_ID);
+
+            assertThat(config(step)).containsExactly(Map.entry(HRID_FIELD, ""));
+        }
+
+        @Test
+        void should_ignore_non_spg_steps() {
+            var step = new StepV4()
+                .name("Rate Limit")
+                .policy("rate-limit")
+                .configuration(new HashMap<>(Map.of(SHARED_POLICY_GROUP_ID_FIELD, CROSS_ID, "rate", "10")));
+            var spec = new ApiV4Spec().flows(List.of(new FlowV4().request(List.of(step))));
+
+            SharedPolicyGroupIdHelper.replaceSharedPolicyGroupIdWithHrid(spec, HRID_OF_CROSS_ID);
+
+            assertThat(config(step)).containsOnly(Map.entry(SHARED_POLICY_GROUP_ID_FIELD, CROSS_ID), Map.entry("rate", "10"));
+        }
+
+        @Test
+        void should_resolve_every_phase() {
+            var request = spgStep(Map.of(SHARED_POLICY_GROUP_ID_FIELD, CROSS_ID, HRID_FIELD, ""));
+            var response = spgStep(Map.of(SHARED_POLICY_GROUP_ID_FIELD, CROSS_ID, HRID_FIELD, ""));
+            var subscribe = spgStep(Map.of(SHARED_POLICY_GROUP_ID_FIELD, CROSS_ID, HRID_FIELD, ""));
+            var publish = spgStep(Map.of(SHARED_POLICY_GROUP_ID_FIELD, CROSS_ID, HRID_FIELD, ""));
+            var interact = spgStep(Map.of(SHARED_POLICY_GROUP_ID_FIELD, CROSS_ID, HRID_FIELD, ""));
+            var connect = spgStep(Map.of(SHARED_POLICY_GROUP_ID_FIELD, CROSS_ID, HRID_FIELD, ""));
+            var flow = new FlowV4()
+                .request(List.of(request))
+                .response(List.of(response))
+                .subscribe(List.of(subscribe))
+                .publish(List.of(publish))
+                .interact(List.of(interact))
+                .entrypointConnect(List.of(connect));
+            var spec = new ApiV4Spec().flows(List.of(flow));
+
+            SharedPolicyGroupIdHelper.replaceSharedPolicyGroupIdWithHrid(spec, HRID_OF_CROSS_ID);
+
+            for (var step : List.of(request, response, subscribe, publish, interact, connect)) {
+                assertThat(config(step)).containsExactly(Map.entry(HRID_FIELD, "ns-spg"));
+            }
+        }
+
+        @Test
+        void should_resolve_plan_flows() {
+            var step = spgStep(Map.of(SHARED_POLICY_GROUP_ID_FIELD, CROSS_ID, HRID_FIELD, ""));
+            var plan = new PlanV4().flows(List.of(new FlowV4().request(List.of(step))));
+            var spec = new ApiV4Spec().plans(List.of(plan));
+
+            SharedPolicyGroupIdHelper.replaceSharedPolicyGroupIdWithHrid(spec, HRID_OF_CROSS_ID);
+
+            assertThat(config(step)).containsExactly(Map.entry(HRID_FIELD, "ns-spg"));
+        }
+
+        @Test
+        void should_handle_null_flows() {
+            var spec = new ApiV4Spec().flows(null).plans(null);
+
+            assertThatCode(() ->
+                SharedPolicyGroupIdHelper.replaceSharedPolicyGroupIdWithHrid(spec, HRID_OF_CROSS_ID)
+            ).doesNotThrowAnyException();
         }
     }
 }
