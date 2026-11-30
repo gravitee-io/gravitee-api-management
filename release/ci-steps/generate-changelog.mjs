@@ -1,7 +1,14 @@
 import { syncProcessCwd } from 'zx';
 import { computeVersion, extractVersion } from '../helpers/version-helper.mjs';
 import { getJiraIssuesOfVersions, getJiraVersions } from '../helpers/jira-helper.mjs';
-import { ChangelogSections, addChangelogToSummary, getTicketSections, newChangelogPage } from '../helpers/changelog-helper.mjs';
+import {
+  ChangelogSections,
+  SecurityImprovementsLine,
+  addChangelogToSummary,
+  getTicketSections,
+  hasSecurityFix,
+  newChangelogPage,
+} from '../helpers/changelog-helper.mjs';
 
 syncProcessCwd(); // restores legacy v7 behavior
 
@@ -55,6 +62,17 @@ ${changelogSection}</details>
 `;
   }
 });
+
+if (hasSecurityFix(issues)) {
+  changelogPatchTemplate += `<details>
+
+<summary>Security</summary>
+
+${SecurityImprovementsLine}
+</details>
+
+`;
+}
 
 echo(changelogPatchTemplate);
 

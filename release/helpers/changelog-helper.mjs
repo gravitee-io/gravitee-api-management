@@ -23,6 +23,22 @@ export const ChangelogSections = [
   },
 ];
 
+// Security tickets are never listed one by one, public or private: a release that fixes at least one
+// only says so with a single generic line.
+export const SecurityTicketTypes = ['Public Security', 'Private Security'];
+
+export const SecurityImprovementsLine = '* Security improvements';
+
+/**
+ * Whether the release fixes at least one security ticket, public or private.
+ *
+ * @param issues {Array<{type: string}>}
+ * @returns {boolean}
+ */
+export function hasSecurityFix(issues) {
+  return issues.some((issue) => SecurityTicketTypes.includes(issue.type));
+}
+
 /**
  * Get the Ascii doc formatted changelog for input issues
  *
