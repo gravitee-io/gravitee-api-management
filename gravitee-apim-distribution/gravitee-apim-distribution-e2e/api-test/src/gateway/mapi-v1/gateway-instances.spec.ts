@@ -41,8 +41,8 @@ describe('GatewayApi', () => {
         port: expect.any(String),
         version: expect.any(String),
         state: expect.any(String),
-        started_at: expect.any(Date),
-        last_heartbeat_at: expect.any(Date),
+        started_at: expect.any(Number),
+        last_heartbeat_at: expect.any(Number),
         operating_system_name: expect.any(String),
       };
       expect(gatewayInstances.content[0]).toMatchObject(instanceListItem);
@@ -75,8 +75,8 @@ describe('GatewayApi', () => {
         state: expect.any(String),
         systemProperties: expect.any(Object),
         plugins: expect.any(Array),
-        started_at: expect.any(Date),
-        last_heartbeat_at: expect.any(Date),
+        started_at: expect.any(Number),
+        last_heartbeat_at: expect.any(Number),
       };
       expect(gatewayInstance).toMatchObject(instanceListItem);
     });
