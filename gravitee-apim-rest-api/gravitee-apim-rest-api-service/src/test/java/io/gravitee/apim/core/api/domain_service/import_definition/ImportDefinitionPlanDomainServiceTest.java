@@ -53,6 +53,7 @@ class ImportDefinitionPlanDomainServiceTest {
         .build();
     private static final String API_ID = "api-id";
     private static final String API_CROSS_ID = "api-cross-id";
+    private static final String OTHER_API_ID = "other-api-id";
     private static final Api EXISTING_API = ApiFixtures.aMessageApiV4()
         .toBuilder()
         .id(API_ID)
@@ -383,5 +384,112 @@ class ImportDefinitionPlanDomainServiceTest {
                 assertThat(p.getId()).isEqualTo(planToUpdate.getId());
                 assertThat(p.getName()).isEqualTo("updated via id fallback");
             });
+    }
+
+    @Test
+    @SneakyThrows
+    void should_create_plan_when_cross_id_matches_a_plan_of_another_api() {
+        var otherApiPlan = aPlanOf(OTHER_API_ID, ENVIRONMENT_ID, "other-api-plan", "shared-cross-id");
+        initializer.planCrudServiceInMemory.initWith(List.of(otherApiPlan));
+
+        service.upsertPlanWithFlows(EXISTING_API, Set.of(anIncomingKeylessPlan("shared-cross-id")), AUDIT_INFO);
+
+        assertUntouched(otherApiPlan);
+        assertThat(initializer.planCrudServiceInMemory.findByApiId(API_ID))
+            .singleElement()
+            .satisfies(created -> {
+                assertThat(created.getId()).isNotEqualTo(otherApiPlan.getId());
+                assertThat(created.getCrossId()).isEqualTo("shared-cross-id");
+                assertThat(created.getName()).isEqualTo("incoming plan");
+            });
+    }
+
+    @Test
+    @SneakyThrows
+    void should_not_delete_plans_of_another_api_matched_by_cross_id() {
+        var matchedPlan = aPlanOf(OTHER_API_ID, ENVIRONMENT_ID, "other-api-plan-x", "cross-id-x");
+        var leftOutPlan = aPlanOf(OTHER_API_ID, ENVIRONMENT_ID, "other-api-plan-y", "cross-id-y");
+        initializer.planCrudServiceInMemory.initWith(List.of(matchedPlan, leftOutPlan));
+
+        service.upsertPlanWithFlows(EXISTING_API, Set.of(anIncomingKeylessPlan("cross-id-x")), AUDIT_INFO);
+
+        assertUntouched(matchedPlan);
+        assertUntouched(leftOutPlan);
+        assertThat(initializer.planCrudServiceInMemory.findByApiId(API_ID)).hasSize(1);
+    }
+
+    @Test
+    @SneakyThrows
+    void should_not_move_a_plan_of_the_same_api_in_another_environment() {
+        var promotionSourcePlan = aPlanOf("source-api-id", "source-environment-id", "source-plan", "promoted-cross-id");
+        initializer.planCrudServiceInMemory.initWith(List.of(promotionSourcePlan));
+
+        service.upsertPlanWithFlows(EXISTING_API, Set.of(anIncomingKeylessPlan("promoted-cross-id")), AUDIT_INFO);
+
+        assertUntouched(promotionSourcePlan);
+        assertThat(initializer.planCrudServiceInMemory.findByApiId(API_ID))
+            .singleElement()
+            .satisfies(created -> {
+                assertThat(created.getId()).isNotEqualTo(promotionSourcePlan.getId());
+                assertThat(created.getEnvironmentId()).isEqualTo(ENVIRONMENT_ID);
+            });
+    }
+
+    @Test
+    @SneakyThrows
+    void should_not_heal_a_legacy_plan_of_another_api() {
+        var otherApiLegacyPlan = aPlanOf(OTHER_API_ID, ENVIRONMENT_ID, "other-api-legacy-plan", "legacy-cross-id")
+            .toBuilder()
+            .referenceType(null)
+            .referenceId(null)
+            .build();
+        initializer.planCrudServiceInMemory.initWith(List.of(otherApiLegacyPlan));
+
+        service.upsertPlanWithFlows(EXISTING_API, Set.of(anIncomingKeylessPlan("legacy-cross-id")), AUDIT_INFO);
+
+        assertUntouched(otherApiLegacyPlan);
+        assertThat(initializer.planCrudServiceInMemory.findByApiId(API_ID))
+            .singleElement()
+            .satisfies(created -> assertThat(created.getId()).isNotEqualTo(otherApiLegacyPlan.getId()));
+    }
+
+    /** The stored plan still has the API, name and security it was seeded with. */
+    private void assertUntouched(Plan seeded) {
+        assertThat(initializer.planCrudServiceInMemory.findById(seeded.getId()))
+            .get()
+            .satisfies(stored -> {
+                assertThat(stored.getApiId()).isEqualTo(seeded.getApiId());
+                assertThat(stored.getReferenceId()).isEqualTo(seeded.getReferenceId());
+                assertThat(stored.getEnvironmentId()).isEqualTo(seeded.getEnvironmentId());
+                assertThat(stored.getName()).isEqualTo("plan of " + seeded.getApiId());
+                assertThat(stored.getPlanDefinitionHttpV4().getSecurity().getType()).isEqualTo("api-key");
+            });
+    }
+
+    private static Plan aPlanOf(String apiId, String environmentId, String planId, String crossId) {
+        return PlanFixtures.HttpV4.anApiKey()
+            .toBuilder()
+            .id(planId)
+            .crossId(crossId)
+            .name("plan of " + apiId)
+            .apiId(apiId)
+            .referenceType(GenericPlanEntity.ReferenceType.API)
+            .referenceId(apiId)
+            .environmentId(environmentId)
+            .build();
+    }
+
+    /** A plan as an import or a promotion sends it: no id, a cross id. */
+    private static PlanWithFlows anIncomingKeylessPlan(String crossId) {
+        var keyless = PlanFixtures.HttpV4.aKeyless();
+        return PlanWithFlows.builder()
+            .id(null)
+            .crossId(crossId)
+            .name("incoming plan")
+            .type(keyless.getType())
+            .definitionVersion(keyless.getDefinitionVersion())
+            .planDefinitionHttpV4(keyless.getPlanDefinitionHttpV4())
+            .flows(Collections.emptyList())
+            .build();
     }
 }
