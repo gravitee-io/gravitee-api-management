@@ -25,6 +25,7 @@ import { throwError } from 'rxjs';
 import { of } from 'rxjs/internal/observable/of';
 
 import { InvitationConfirmationComponent } from './invitation-confirmation.component';
+import { SignInService } from '../../../services/sign-in.service';
 import { TokenService } from '../../../services/token.service';
 import { UsersService } from '../../../services/users.service';
 import { AppTestingModule } from '../../../testing/app-testing.module';
@@ -160,5 +161,15 @@ describe('InvitationConfirmationComponent', () => {
 
     const errorEl = await harnessLoader.getHarness(MatErrorHarness);
     expect(await errorEl.getText()).toContain('Unable to accept the invitation');
+  });
+
+  it('should keep the Login link opening the login page instead of starting SSO', () => {
+    const signIn = jest.spyOn(SignInService.prototype, 'signIn').mockReturnValue();
+    const logInLink: HTMLAnchorElement = fixture.debugElement.nativeElement.querySelector('a[routerLink="/log-in"]');
+
+    logInLink.click();
+
+    expect(signIn).not.toHaveBeenCalled();
+    signIn.mockRestore();
   });
 });

@@ -19,9 +19,10 @@ import { OAuthService } from 'angular-oauth2-oidc';
 
 import { authGuard } from './auth.guard';
 import { fakeUser } from '../entities/user/user.fixtures';
+import { AuthService } from '../services/auth.service';
 import { ConfigService } from '../services/config.service';
 import { CurrentUserService } from '../services/current-user.service';
-import { AppTestingModule } from '../testing/app-testing.module';
+import { AppTestingModule, ConfigServiceStub } from '../testing/app-testing.module';
 
 describe('authGuard', () => {
   let currentUserService: CurrentUserService;
@@ -73,6 +74,23 @@ describe('authGuard', () => {
     expect(executeGuard(activatedRoute.snapshot, { url, root: activatedRoute.snapshot })).toBeTruthy();
     expect(parseUrl).not.toHaveBeenCalled();
     expect(createUrlTree).toHaveBeenCalledWith(['/log-in'], { queryParams: { redirectUrl: url } });
+  });
+
+  it('should send an unauthenticated user to the login page without starting SSO when the shortcut applies', () => {
+    const authenticateSSO = jest.spyOn(TestBed.inject(AuthService), 'authenticateSSO').mockReturnValue();
+    const createUrlTree = jest.spyOn(router, 'createUrlTree');
+    const config = TestBed.inject(ConfigService) as unknown as ConfigServiceStub;
+    config.configuration = {
+      portalNext: { skipLoginWithSingleIdp: { enabled: true } },
+      authentication: { localLogin: { enabled: false }, forceLogin: { enabled: true } },
+      portal: { userCreation: { enabled: false } },
+    };
+    const url = '/test';
+
+    expect(executeGuard(activatedRoute.snapshot, { url, root: activatedRoute.snapshot })).toBeTruthy();
+
+    expect(createUrlTree).toHaveBeenCalledWith(['/log-in'], { queryParams: { redirectUrl: url } });
+    expect(authenticateSSO).not.toHaveBeenCalled();
   });
 
   it('should allow unauthenticated user, anonymous routes', () => {

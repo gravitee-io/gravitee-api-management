@@ -25,6 +25,7 @@ import { MatInputHarness } from '@angular/material/input/testing';
 import { ActivatedRoute } from '@angular/router';
 
 import { ResetPasswordComponent } from './reset-password.component';
+import { SignInService } from '../../../services/sign-in.service';
 import { AppTestingModule, TESTING_BASE_URL } from '../../../testing/app-testing.module';
 
 describe('ResetPasswordComponent', () => {
@@ -123,4 +124,14 @@ describe('ResetPasswordComponent', () => {
     expect(req.request.body).toEqual(expectedParams);
     req.error(new ProgressEvent('error'), { status: 500 });
   };
+
+  it('should keep the Back to login link opening the login page instead of starting SSO', () => {
+    const signIn = jest.spyOn(SignInService.prototype, 'signIn').mockReturnValue();
+    const logInLink: HTMLAnchorElement = fixture.debugElement.nativeElement.querySelector('a[routerLink="/log-in"]');
+
+    logInLink.click();
+
+    expect(signIn).not.toHaveBeenCalled();
+    signIn.mockRestore();
+  });
 });

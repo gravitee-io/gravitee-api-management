@@ -119,6 +119,32 @@ describe('AuthService', () => {
     expect(removeProviderIdSpy).not.toHaveBeenCalled();
   });
 
+  it('should not start SSO when the visitor comes back from the provider', done => {
+    const idp = { id: 'google', name: 'Google' } as IdentityProvider;
+    jest.spyOn(service, 'getProviderId').mockReturnValue(idp.id!);
+    jest
+      .spyOn(TestBed.inject(IdentityProviderService) as unknown as IdentityProviderServiceStub, 'getPortalIdentityProvider')
+      .mockReturnValue(of(idp));
+    jest.spyOn(TestBed.inject(OAuthService) as unknown as OAuthServiceStub, 'tryLoginCodeFlow').mockResolvedValue();
+    const initCodeFlow = jest.spyOn(TestBed.inject(OAuthService) as unknown as OAuthServiceStub, 'initCodeFlow').mockReturnValue();
+
+    service.load().subscribe(() => {
+      expect(initCodeFlow).not.toHaveBeenCalled();
+      done();
+    });
+  });
+
+  it('should not start SSO on logout', () => {
+    jest.spyOn(service, 'getProviderId').mockReturnValue('google');
+    jest.spyOn(TestBed.inject(OAuthService) as unknown as OAuthServiceStub, 'logOut').mockReturnValue();
+    const initCodeFlow = jest.spyOn(TestBed.inject(OAuthService) as unknown as OAuthServiceStub, 'initCodeFlow').mockReturnValue();
+
+    service.logout().subscribe();
+    httpTestingController.expectOne(`${TESTING_BASE_URL}/auth/logout`).flush({});
+
+    expect(initCodeFlow).not.toHaveBeenCalled();
+  });
+
   it('should retrieve token on load from SSO provider', done => {
     const idp = { id: 'google', name: 'Google' } as IdentityProvider;
 
