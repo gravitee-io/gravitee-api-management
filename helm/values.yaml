@@ -1782,6 +1782,18 @@ gateway:
 #      # gateway already reuses them, so set it only to turn the reuse off.
 #      refreshConnectionReuse: false
 #
+#    # How often, in milliseconds, the gateway checks the credential of each open client connection and closes the
+#    # ones whose API key was revoked or expired, or whose subscription was closed, paused or has ended. Clients only
+#    # authenticate when they connect, and API key plans never re-authenticate, so without this check an open
+#    # connection outlives its credential. Default is 10000; 0 or less turns the check off.
+#    credentialRevalidationInterval: 10000
+#
+#    # OAuth2 and JWT plans: the longest time, in milliseconds, a client connection stays authenticated with one token.
+#    # The client must re-authenticate before the token expires or this lifetime ends, whichever comes first, or the
+#    # gateway closes the connection. Default is 3600000 (1 hour).
+#    oauthbearer:
+#      maxTokenLifetime: 3600000
+#
 #    # Routing Port Mode: applies only when routingMode is `port`. In `host` routing mode the listener always
 #    # serves TLS and SNI.
 #    routingPortMode:
