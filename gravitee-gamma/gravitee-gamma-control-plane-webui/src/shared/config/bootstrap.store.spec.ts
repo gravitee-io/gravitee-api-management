@@ -75,4 +75,28 @@ describe('bootstrapStore', () => {
 
         expect(useBootstrapStore.getState().config?.identityProviders).toEqual([]);
     });
+
+    it('should treat a missing exposeIdToken setting as exposed', async () => {
+        respondWith('get', `${TEST_MANAGEMENT_BASE}/console`, { authentication: { localLogin: { enabled: true } } });
+
+        await useBootstrapStore.getState().initialize();
+
+        expect(useBootstrapStore.getState().config?.idTokenExposed).toBe(true);
+    });
+
+    it('should store idTokenExposed from console settings', async () => {
+        respondWith('get', `${TEST_MANAGEMENT_BASE}/console`, { authentication: { exposeIdToken: { enabled: false } } });
+
+        await useBootstrapStore.getState().initialize();
+
+        expect(useBootstrapStore.getState().config?.idTokenExposed).toBe(false);
+    });
+
+    it('should treat the ID token as not exposed when the console settings cannot be read', async () => {
+        respondWithError('get', `${TEST_MANAGEMENT_BASE}/console`, 500);
+
+        await useBootstrapStore.getState().initialize();
+
+        expect(useBootstrapStore.getState().config?.idTokenExposed).toBe(false);
+    });
 });

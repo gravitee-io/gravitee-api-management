@@ -27,4 +27,5 @@ export const bootstrapHandlers = [
         }),
     ),
     http.get(`${TEST_MANAGEMENT_BASE}/social-identities`, () => HttpResponse.json([])),
+    http.get(`${TEST_MANAGEMENT_BASE}/console`, () => HttpResponse.json({})),
 ];
