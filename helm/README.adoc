@@ -1082,6 +1082,30 @@ and `+maxUnavailable: 0+` to keep a gateway on each node during a rollout
 (Kubernetes 1.22 or later)
 |`+type: RollingUpdate+`, `+rollingUpdate.maxUnavailable: 1+`
 
+|`+gateway.deployment.dnsPolicy+` |Pod
+https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/#pod-s-dns-policy[DNS
+policy]: `+ClusterFirst+`, `+ClusterFirstWithHostNet+`, `+Default+` or
+`+None+`. `+None+` requires `+dnsConfig.nameservers+`; `+Default+` uses the
+node resolver, so cluster service names stop resolving;
+`+ClusterFirstWithHostNet+` has no effect, as the chart does not set
+`+hostNetwork+`. Rendered only when set. The same key exists under
+`+api.deployment+` (Management API pods and upgrader job), `+ui.deployment+`,
+`+portal.deployment+`, `+gammaUi.deployment+` and `+kafkaConsole.deployment+`
+|`+""+` (Kubernetes default, `+ClusterFirst+`)
+
+|`+gateway.deployment.dnsConfig+` |Pod
+https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/#pod-dns-config[DNS
+config] (`+nameservers+`, `+searches+`, `+options+`), merged with the one
+`+dnsPolicy+` generates. `+options: [{name: ndots, value: "2"}]+` is a
+sensible value for pods calling external backends: a host name with at least 2
+dots is looked up as given first, instead of after every cluster search domain
+(Kubernetes default `+ndots+` is 5). Search domains are kept, so in-cluster
+names still resolve; one with 2 dots or more, such as
+`+service.namespace.svc+`, takes one extra lookup unless fully qualified.
+Rendered only when set. The same key exists under the other components'
+`+deployment+`
+|`+{}+`
+
 |`+gateway.image.repository+` |Gravitee Gateway image repository
 |`+graviteeio/gateway+`
 
