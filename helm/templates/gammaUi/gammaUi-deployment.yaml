@@ -98,6 +98,12 @@ spec:
       {{- if .Values.gammaUi.deployment.hostAliases }}
       hostAliases: {{ toYaml .Values.gammaUi.deployment.hostAliases | nindent 6 }}
       {{- end }}
+      {{- if .Values.gammaUi.deployment.dnsPolicy }}
+      dnsPolicy: {{ .Values.gammaUi.deployment.dnsPolicy }}
+      {{- end }}
+      {{- if .Values.gammaUi.deployment.dnsConfig }}
+      dnsConfig: {{ toYaml .Values.gammaUi.deployment.dnsConfig | nindent 8 }}
+      {{- end }}
 
     {{- if or .Values.gammaUi.extraInitContainers }}
       initContainers:
