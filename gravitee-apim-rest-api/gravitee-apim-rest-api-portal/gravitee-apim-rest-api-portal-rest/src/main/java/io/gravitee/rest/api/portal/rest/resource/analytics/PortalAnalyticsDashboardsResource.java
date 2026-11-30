@@ -54,7 +54,9 @@ public class PortalAnalyticsDashboardsResource extends AbstractResource<Analytic
     @RequirePortalAuth
     public Response listDashboards(@BeanParam PaginationParam paginationParam) {
         var executionContext = GraviteeContext.getExecutionContext();
-        var dashboards = listDashboardsUseCase.execute(new ListDashboardsUseCase.Input(executionContext.getEnvironmentId())).dashboards();
+        var dashboards = listDashboardsUseCase
+            .execute(new ListDashboardsUseCase.Input(executionContext.getOrganizationId(), executionContext.getEnvironmentId()))
+            .dashboards();
 
         return createListResponse(executionContext, dashboards, effectivePagination(paginationParam, dashboards.size()));
     }

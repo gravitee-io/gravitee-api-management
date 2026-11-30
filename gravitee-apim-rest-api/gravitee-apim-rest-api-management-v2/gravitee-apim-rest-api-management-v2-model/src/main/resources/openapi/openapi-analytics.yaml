@@ -1002,6 +1002,10 @@ paths:
             summary: List custom analytics dashboards
             description: |
                 Retrieves a paginated list of all custom analytics dashboards for the current environment.
+
+                While the organization setting `logging.user.displayed` is off, a `USER` condition saved earlier is
+                returned with its name and operator but without its `value`, which is the end-user identity; computing
+                that widget is refused with technical code `observability.filter.end_user_not_displayed`.
             tags:
                 - dashboards
             parameters:
@@ -1203,7 +1207,11 @@ paths:
                                 format: uri
                                 example: "/environments/{envId}/analytics/dashboards/d0152e36-ad24-4f74-a4df-443074d5a796"
                 "400":
-                    description: Bad request - Invalid dashboard definition.
+                    description: |
+                        Bad request - Invalid dashboard definition.
+
+                        A widget request naming `USER` while the organization setting `logging.user.displayed` is off
+                        is refused with technical code `observability.filter.end_user_not_displayed`.
                     content:
                         application/json:
                             schema:
@@ -1230,6 +1238,10 @@ paths:
             summary: Get a custom analytics dashboard
             description: |
                 Retrieves a custom analytics dashboard by its unique identifier.
+
+                While the organization setting `logging.user.displayed` is off, a `USER` condition saved earlier is
+                returned with its name and operator but without its `value`, which is the end-user identity; computing
+                that widget is refused with technical code `observability.filter.end_user_not_displayed`.
             tags:
                 - dashboards
             responses:
@@ -1280,7 +1292,16 @@ paths:
                             schema:
                                 $ref: "#/components/schemas/Dashboard"
                 "400":
-                    description: Bad request - The provided dashboard update payload is invalid.
+                    description: |
+                        Bad request - The provided dashboard update payload is invalid.
+
+                        A widget request naming `USER` while the organization setting `logging.user.displayed` is off
+                        is refused with technical code `observability.filter.end_user_not_displayed` and the message
+                        "Dashboard widgets name the end user (USER) while the organization setting
+                        'logging.user.displayed' is off: remove them or enable the setting". A dashboard saved with a
+                        `USER` condition before the setting was turned off is read with that condition's `value` set to
+                        `null`; sending it back as read is refused the same way, so it cannot be updated until the
+                        `USER` widget is removed or the setting enabled.
                     content:
                         application/json:
                             schema:
@@ -2555,7 +2576,10 @@ components:
                     $ref: "#/components/schemas/Operator"
                 value:
                     type: string
-                    description: Filter value (string for EQ)
+                    nullable: true
+                    description: |
+                        Filter value (string for EQ). `null` only on a `USER` condition of a stored dashboard returned
+                        while the organization setting `logging.user.displayed` is off: the end-user identity is masked.
             example: { name: "API", operator: "EQ", value: "api-id" }
 
         NumberFilter:
@@ -2583,9 +2607,13 @@ components:
                     $ref: "#/components/schemas/Operator"
                 value:
                     type: array
+                    nullable: true
                     items:
                         type: string
-                    description: Filter value (array for IN operator)
+                    description: |
+                        Filter value (array for IN operator). `null` only on a `USER` condition of a stored dashboard
+                        returned while the organization setting `logging.user.displayed` is off: the end-user identities
+                        are masked.
             example: { name: "HTTP_STATUS_CODE_GROUP", operator: "IN", value: ["2xx", "3xx"] }
 
         MeasuresRequest:

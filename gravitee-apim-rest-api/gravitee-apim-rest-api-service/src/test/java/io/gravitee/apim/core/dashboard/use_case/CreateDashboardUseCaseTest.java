@@ -18,10 +18,13 @@ package io.gravitee.apim.core.dashboard.use_case;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import fixtures.core.model.DashboardWidgetFixtures;
 import inmemory.AuditCrudServiceInMemory;
 import inmemory.DashboardCrudServiceInMemory;
+import inmemory.ParametersQueryServiceInMemory;
 import inmemory.UserCrudServiceInMemory;
 import io.gravitee.apim.core.analytics_engine.domain_service.AnalyticsQueryValidator;
+import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
 import io.gravitee.apim.core.analytics_engine.exception.InvalidQueryException;
 import io.gravitee.apim.core.analytics_engine.query_service.AnalyticsDefinitionQueryService;
 import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
@@ -31,6 +34,9 @@ import io.gravitee.apim.core.dashboard.model.Dashboard;
 import io.gravitee.apim.core.dashboard.model.DashboardWidget;
 import io.gravitee.apim.infra.domain_service.analytics_engine.definition.AnalyticsDefinitionYAMLQueryService;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
+import io.gravitee.repository.management.model.Parameter;
+import io.gravitee.repository.management.model.ParameterReferenceType;
+import io.gravitee.rest.api.model.parameters.Key;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
@@ -39,12 +45,19 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class CreateDashboardUseCaseTest {
 
+    private static final String END_USER_REFUSAL =
+        "Dashboard widgets name the end user (USER) while the organization setting 'logging.user.displayed' is off: remove them or enable the setting";
+
     private DashboardCrudServiceInMemory dashboardCrudServiceInMemory;
     private AuditCrudServiceInMemory auditCrudServiceInMemory;
+    private final ParametersQueryServiceInMemory parameters = new ParametersQueryServiceInMemory();
+    private final EndUserDisplaySettingDomainService endUserDisplaySetting = new EndUserDisplaySettingDomainService(parameters);
     private CreateDashboardUseCase useCase;
 
     private static AuditInfo auditInfo() {
@@ -110,7 +123,7 @@ class CreateDashboardUseCaseTest {
         var definitionQueryService = new AnalyticsDefinitionYAMLQueryService();
         var analyticsQueryValidator = new AnalyticsQueryValidator(definitionQueryService);
         var dashboardDomainService = new DashboardDomainService(dashboardCrudServiceInMemory, analyticsQueryValidator);
-        useCase = new CreateDashboardUseCase(dashboardDomainService, auditDomainService);
+        useCase = new CreateDashboardUseCase(dashboardDomainService, auditDomainService, endUserDisplaySetting);
     }
 
     @AfterEach
@@ -169,5 +182,56 @@ class CreateDashboardUseCaseTest {
                 .hasMessageContaining("by clause");
             assertThat(dashboardCrudServiceInMemory.storage()).isEmpty();
         }
+    }
+
+    @Nested
+    class EndUser {
+
+        @ParameterizedTest
+        @MethodSource("fixtures.core.model.DashboardWidgetFixtures#namingTheEndUser")
+        void should_refuse_a_widget_naming_the_end_user_while_the_organization_does_not_display_it(DashboardWidget widget) {
+            var dashboard = Dashboard.builder().name("Alice").widgets(List.of(widget)).build();
+
+            assertThatThrownBy(() -> useCase.execute(new CreateDashboardUseCase.Input(dashboard, auditInfo()))).isInstanceOfSatisfying(
+                InvalidQueryException.class,
+                refusal -> {
+                    assertThat(refusal.getTechnicalCode()).isEqualTo("observability.filter.end_user_not_displayed");
+                    assertThat(refusal.getMessage()).isEqualTo(END_USER_REFUSAL);
+                }
+            );
+            assertThat(dashboardCrudServiceInMemory.storage()).isEmpty();
+            assertThat(auditCrudServiceInMemory.storage()).isEmpty();
+        }
+
+        /** The end-user check runs before the dashboard's own validation, so a hidden end user is refused first. */
+        @Test
+        void should_refuse_the_end_user_before_validating_the_dashboard() {
+            var dashboard = Dashboard.builder().name(" ").widgets(List.of(DashboardWidgetFixtures.measuresFilteringOnTheEndUser())).build();
+
+            assertThatThrownBy(() -> useCase.execute(new CreateDashboardUseCase.Input(dashboard, auditInfo()))).isInstanceOfSatisfying(
+                InvalidQueryException.class,
+                refusal -> {
+                    assertThat(refusal.getTechnicalCode()).isEqualTo("observability.filter.end_user_not_displayed");
+                    assertThat(refusal.getMessage()).isEqualTo(END_USER_REFUSAL);
+                }
+            );
+        }
+
+        @Test
+        void should_create_a_widget_naming_the_end_user_while_the_organization_displays_it() {
+            givenTheOrganizationDisplaysTheEndUser();
+            var dashboard = Dashboard.builder()
+                .name("Alice")
+                .widgets(List.of(DashboardWidgetFixtures.measuresFilteringOnTheEndUser()))
+                .build();
+
+            useCase.execute(new CreateDashboardUseCase.Input(dashboard, auditInfo()));
+
+            assertThat(dashboardCrudServiceInMemory.storage()).hasSize(1);
+        }
+    }
+
+    private void givenTheOrganizationDisplaysTheEndUser() {
+        parameters.initWith(List.of(new Parameter(Key.LOGGING_USER_DISPLAYED.key(), "org-1", ParameterReferenceType.ORGANIZATION, "true")));
     }
 }

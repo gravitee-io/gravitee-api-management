@@ -42,8 +42,10 @@ public class PortalAnalyticsDashboardResource extends AbstractResource {
     @Produces(MediaType.APPLICATION_JSON)
     @RequirePortalAuth
     public Response getDashboard(@PathParam("dashboardId") String dashboardId) {
-        var environmentId = GraviteeContext.getExecutionContext().getEnvironmentId();
-        var dashboard = getDashboardUseCase.execute(new GetDashboardUseCase.Input(environmentId, dashboardId)).dashboard();
+        var executionContext = GraviteeContext.getExecutionContext();
+        var dashboard = getDashboardUseCase
+            .execute(new GetDashboardUseCase.Input(executionContext.getOrganizationId(), executionContext.getEnvironmentId(), dashboardId))
+            .dashboard();
 
         return Response.ok(PortalAnalyticsDashboardMapper.INSTANCE.toDto(dashboard)).build();
     }
