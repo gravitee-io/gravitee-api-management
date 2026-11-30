@@ -1,0 +1,59 @@
+suite: Test Management API default configmap - Live sessions
+templates:
+  - "api/api-configmap.yaml"
+tests:
+  - it: Does not set the live sessions by default
+    template: api/api-configmap.yaml
+    asserts:
+      - notMatchRegex:
+          path: data["gravitee.yml"]
+          pattern: liveSessions
+  - it: Does not set the live sessions without a maximum duration
+    template: api/api-configmap.yaml
+    set:
+      api:
+        liveSessions:
+          maxDuration: null
+    asserts:
+      - notMatchRegex:
+          path: data["gravitee.yml"]
+          pattern: liveSessions
+  - it: Writes the maximum duration of the live sessions as an integer
+    template: api/api-configmap.yaml
+    set:
+      api:
+        liveSessions:
+          maxDuration: 3600000
+    asserts:
+      - matchRegex:
+          path: data["gravitee.yml"]
+          pattern: |
+            liveSessions:
+              maxDuration: 3600000
+      - notMatchRegex:
+          path: data["gravitee.yml"]
+          pattern: 3\.6e\+06
+  - it: Writes a maximum duration above an hour
+    template: api/api-configmap.yaml
+    set:
+      api:
+        liveSessions:
+          maxDuration: 28800000
+    asserts:
+      - matchRegex:
+          path: data["gravitee.yml"]
+          pattern: |
+            liveSessions:
+              maxDuration: 28800000
+  - it: Writes a zero maximum duration, so that the Management API warns about it
+    template: api/api-configmap.yaml
+    set:
+      api:
+        liveSessions:
+          maxDuration: 0
+    asserts:
+      - matchRegex:
+          path: data["gravitee.yml"]
+          pattern: |
+            liveSessions:
+              maxDuration: 0

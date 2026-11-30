@@ -1030,6 +1030,10 @@ api:
   # Specify the visibility duration of a gateway in Unknown State (in seconds)
   gateway:
     unknownExpireAfter: 604800
+  # Longest duration of a live session, in milliseconds. Unset, the Management API applies its default, 3600000 (an hour).
+  # A number of milliseconds is expected, not a text such as 1h.
+  # liveSessions:
+  #   maxDuration: 3600000
   service:
     type: ClusterIP
     # externalTrafficPolicy is used only when configuring type "NodePort" or "LoadBalancer"

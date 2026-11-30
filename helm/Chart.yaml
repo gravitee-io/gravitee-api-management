@@ -52,3 +52,8 @@ annotations:
           url: https://github.com/gravitee-io/gravitee-api-management/pull/23161
     - kind: fixed
       description: "Add `api.image.tagSuffix` and `gateway.image.tagSuffix`, appended to `appVersion` when `image.tag` is unset; unset, the suffix stays `-debian`"
+    - kind: added
+      description: "Add `api.liveSessions.maxDuration` to set the longest duration of a live session, in milliseconds, in the management API `gravitee.yml`; not rendered unless set, and the Management API then applies its default, `3600000` (FOUND-529)"
+      links:
+        - name: Github PR
+          url: https://github.com/gravitee-io/gravitee-api-management/pull/23578
