@@ -27,6 +27,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -55,6 +56,7 @@ import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.configuration.flow.FlowService;
 import io.gravitee.rest.api.service.converter.ApiConverter;
 import io.gravitee.rest.api.service.converter.PlanConverter;
+import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
 import io.gravitee.rest.api.service.exceptions.GroupNotFoundException;
 import io.gravitee.rest.api.service.exceptions.PlanFlowRequiredException;
 import io.gravitee.rest.api.service.exceptions.PlanGeneralConditionStatusException;
@@ -163,6 +165,27 @@ public class PlanService_UpdateTest {
 
         verify(planRepository).update(any());
         verify(parameterService).findAsBoolean(eq(GraviteeContext.getExecutionContext()), any(), eq(ParameterReferenceType.ENVIRONMENT));
+    }
+
+    @Test
+    public void shouldNotUpdateAPlanThatBelongsToAnApiProduct() throws TechnicalException {
+        // The import's ownership check only looks at API plans: an API Product plan id reaches update.
+        when(plan.getSecurity()).thenReturn(Plan.PlanSecurityType.API_KEY);
+        when(plan.getReferenceType()).thenReturn(Plan.PlanReferenceType.API_PRODUCT);
+        when(plan.getReferenceId()).thenReturn("api-product-id");
+        when(planRepository.findById(PLAN_ID)).thenReturn(Optional.of(plan));
+        when(
+            parameterService.findAsBoolean(eq(GraviteeContext.getExecutionContext()), any(), eq(ParameterReferenceType.ENVIRONMENT))
+        ).thenReturn(true);
+        when(apiRepository.findById("api-product-id")).thenReturn(Optional.empty());
+
+        UpdatePlanEntity updatePlan = mock(UpdatePlanEntity.class);
+        when(updatePlan.getId()).thenReturn(PLAN_ID);
+
+        assertThrows(ApiNotFoundException.class, () -> planService.update(GraviteeContext.getExecutionContext(), updatePlan));
+
+        verify(planRepository, never()).update(any());
+        verifyNoInteractions(flowService, auditService);
     }
 
     @Test
