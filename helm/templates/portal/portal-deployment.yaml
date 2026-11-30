@@ -103,6 +103,12 @@ spec:
       {{- if .Values.portal.deployment.hostAliases }}
       hostAliases: {{ toYaml .Values.portal.deployment.hostAliases | nindent 6 }}
       {{- end }}
+      {{- if .Values.portal.deployment.dnsPolicy }}
+      dnsPolicy: {{ .Values.portal.deployment.dnsPolicy }}
+      {{- end }}
+      {{- if .Values.portal.deployment.dnsConfig }}
+      dnsConfig: {{ toYaml .Values.portal.deployment.dnsConfig | nindent 8 }}
+      {{- end }}
 
     {{- if or .Values.portal.extraInitContainers }}
       initContainers:
