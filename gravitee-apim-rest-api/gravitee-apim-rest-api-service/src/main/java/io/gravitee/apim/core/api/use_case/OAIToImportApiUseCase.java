@@ -21,6 +21,7 @@ import io.gravitee.apim.core.api.domain_service.import_definition.ImportDefiniti
 import io.gravitee.apim.core.api.model.ApiWithFlows;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.rest.api.model.ImportSwaggerDescriptorEntity;
+import java.util.List;
 import lombok.Builder;
 
 @UseCase
@@ -40,7 +41,7 @@ public class OAIToImportApiUseCase {
         }
     }
 
-    public record Output(ApiWithFlows apiWithFlows) {}
+    public record Output(ApiWithFlows apiWithFlows, List<String> skippedPaths) {}
 
     private final OAIDomainService oaiDomainService;
     private final ImportDefinitionCreateDomainService importDefinitionCreateDomainService;
@@ -66,7 +67,7 @@ public class OAIToImportApiUseCase {
 
         if (importDefinition != null) {
             final ApiWithFlows apiWithFlows = importDefinitionCreateDomainService.create(input.auditInfo, importDefinition);
-            return new Output(apiWithFlows);
+            return new Output(apiWithFlows, importDefinition.getSkippedPaths());
         }
 
         return null;
