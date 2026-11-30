@@ -169,7 +169,6 @@ public class PlanService_UpdateTest {
 
     @Test
     public void shouldNotUpdateAPlanThatBelongsToAnApiProduct() throws TechnicalException {
-        // The import's ownership check only looks at API plans: an API Product plan id reaches update.
         when(plan.getSecurity()).thenReturn(Plan.PlanSecurityType.API_KEY);
         when(plan.getReferenceType()).thenReturn(Plan.PlanReferenceType.API_PRODUCT);
         when(plan.getReferenceId()).thenReturn("api-product-id");

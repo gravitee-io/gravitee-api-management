@@ -226,16 +226,21 @@ public class PlanSearchServiceImpl extends TransactionalService implements PlanS
 
     /**
      * A plan of an API Product, or of another API, is not the API's. A plan written before 4.11 has no reference type
-     * and carries its API in the deprecated {@code api} field only, as every plan did before reference types existed.
+     * and carries its API in the deprecated {@code api} field only: without a type, either field naming another API
+     * is a mismatch.
      */
     private static boolean isOwnedByAnotherReference(final Plan plan, final String apiId) {
         if (plan.getReferenceType() == null) {
-            return plan.getApi() != null && !plan.getApi().equals(apiId);
+            return isAnotherApi(plan.getApi(), apiId) || isAnotherApi(plan.getReferenceId(), apiId);
         }
         if (plan.getReferenceType() != Plan.PlanReferenceType.API) {
             return true;
         }
-        return plan.getReferenceId() != null && !plan.getReferenceId().equals(apiId);
+        return isAnotherApi(plan.getReferenceId(), apiId);
+    }
+
+    private static boolean isAnotherApi(final String planApiId, final String apiId) {
+        return planApiId != null && !planApiId.equals(apiId);
     }
 
     @Override
