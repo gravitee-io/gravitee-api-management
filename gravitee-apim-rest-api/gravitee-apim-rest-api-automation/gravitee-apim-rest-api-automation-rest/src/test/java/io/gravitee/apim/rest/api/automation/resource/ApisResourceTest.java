@@ -471,6 +471,44 @@ class ApisResourceTest extends AbstractResourceTest {
         }
 
         @Test
+        void should_resolve_page_parent_and_general_conditions_with_uuid() {
+            expectEntity("api-with-uuid-and-page-references.json", false, true);
+
+            var input = ArgumentCaptor.forClass(ImportApiCRDUseCase.Input.class);
+            verify(importApiCRDUseCase).execute(input.capture());
+            var spec = input.getValue().spec();
+            SoftAssertions.assertSoftly(soft -> {
+                soft.assertThat(spec.getPages().get("terms").getParentId()).isEqualTo("9a2b2c1e-3f4d-4e5f-8a6b-7c8d9e0f1a2b");
+                soft.assertThat(spec.getPlans().get("KEY_LESS").getGeneralConditions()).isEqualTo("4c5d6e7f-8a9b-4c0d-9e1f-2a3b4c5d6e7f");
+            });
+        }
+
+        @Test
+        void should_leave_an_unknown_parent_hrid_unresolved_with_uuid() {
+            try (
+                var response = rootTarget()
+                    .queryParam("dryRun", false)
+                    .queryParam("hridContainsUUID", true)
+                    .request()
+                    .accept(MediaType.APPLICATION_JSON_TYPE)
+                    .put(
+                        Entity.json(
+                            readJSON("api-with-uuid-and-page-references.json").replace(
+                                "\"parentHrid\": \"docs-folder\"",
+                                "\"parentHrid\": \"no-such-page\""
+                            )
+                        )
+                    )
+            ) {
+                assertThat(response.getStatus()).isEqualTo(200);
+            }
+
+            var input = ArgumentCaptor.forClass(ImportApiCRDUseCase.Input.class);
+            verify(importApiCRDUseCase).execute(input.capture());
+            assertThat(input.getValue().spec().getPages().get("terms").getParentId()).isNull();
+        }
+
+        @Test
         void should_return_400_and_no_fqcn_when_use_case_throws_validation_domain_exception() {
             when(importApiCRDUseCase.execute(any(ImportApiCRDUseCase.Input.class))).thenThrow(
                 new io.gravitee.apim.core.exception.ValidationDomainException("bad payload")
