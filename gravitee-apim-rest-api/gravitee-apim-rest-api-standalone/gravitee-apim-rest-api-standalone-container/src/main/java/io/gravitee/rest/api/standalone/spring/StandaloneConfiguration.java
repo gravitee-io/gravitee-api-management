@@ -17,6 +17,7 @@ package io.gravitee.rest.api.standalone.spring;
 
 import io.gravitee.apim.rest.api.automation.spring.GammaAutomationConfiguration;
 import io.gravitee.gamma.rest.infra.config.GammaGuardrailsConfiguration;
+import io.gravitee.gamma.rest.infra.config.GammaLiveSessionsConfiguration;
 import io.gravitee.gamma.rest.infra.config.GammaObservabilityConfiguration;
 import io.gravitee.gamma.rest.infra.config.GammaPluginsConfiguration;
 import io.gravitee.integration.controller.spring.IntegrationControllerConfiguration;
@@ -50,6 +51,7 @@ import org.springframework.context.annotation.Import;
         GammaPluginsConfiguration.class,
         GammaObservabilityConfiguration.class,
         GammaGuardrailsConfiguration.class,
+        GammaLiveSessionsConfiguration.class,
         GammaAutomationConfiguration.class,
     }
 )

@@ -1,0 +1,112 @@
+/*
+ * Copyright © 2015 The Gravitee team (http://gravitee.io)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.gravitee.gamma.rest.resources.live_session;
+
+import static io.gravitee.common.http.HttpStatusCode.UNAUTHORIZED_401;
+import static jakarta.ws.rs.client.Entity.json;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import jakarta.annotation.Priority;
+import jakarta.ws.rs.client.Entity;
+import jakarta.ws.rs.container.ContainerRequestContext;
+import jakarta.ws.rs.container.ContainerRequestFilter;
+import java.util.stream.Stream;
+import org.glassfish.jersey.server.ResourceConfig;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+
+/** A caller Spring Security let through without a Gravitee user behind it. */
+class LiveSessionsResourceUnidentifiedCallerTest extends AbstractLiveSessionResourceTest {
+
+    private static volatile Authentication caller;
+
+    @Override
+    protected void decorate(ResourceConfig resourceConfig) {
+        super.decorate(resourceConfig);
+        resourceConfig.register(UnidentifiedCallerFilter.class);
+    }
+
+    @AfterEach
+    void forgetTheCaller() {
+        caller = null;
+    }
+
+    static Stream<Arguments> unidentifiedCallers() {
+        return Stream.of(
+            Arguments.of("no authentication", null),
+            Arguments.of("a principal that is not a user", new UsernamePasswordAuthenticationToken("anonymousUser", ""))
+        );
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("unidentifiedCallers")
+    void should_answer_401_to_a_caller_who_is_not_a_user(String caseName, Authentication unidentified) {
+        // Given
+        fixture.givenADeployedApi();
+        caller = unidentified;
+
+        // When
+        var response = start(aRequest());
+
+        // Then
+        assertThat(response.getStatus()).isEqualTo(UNAUTHORIZED_401);
+        shouldHaveStartedNothing();
+    }
+
+    static Stream<Arguments> invalidBodies() {
+        return Stream.of(
+            Arguments.of("no body", json("")),
+            Arguments.of("a null body", json("null")),
+            Arguments.of("an empty object", json("{}")),
+            Arguments.of("no apiId", json(aRequestWithout("apiId"))),
+            Arguments.of("no duration", json(aRequestWithout("duration"))),
+            Arguments.of("no includeBodies", json(aRequestWithout("includeBodies"))),
+            Arguments.of("a name of 257 characters", json(aRequestWith("name", "a".repeat(257))))
+        );
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidBodies")
+    void should_answer_401_before_looking_at_the_body(String caseName, Entity<?> body) {
+        // Given
+        fixture.givenADeployedApi();
+
+        // When
+        var response = start(body);
+
+        // Then
+        assertThat(response.getStatus()).isEqualTo(UNAUTHORIZED_401);
+        shouldHaveStartedNothing();
+    }
+
+    /** Runs after the filter that authenticates the caller of the other tests. */
+    @Priority(20)
+    public static class UnidentifiedCallerFilter implements ContainerRequestFilter {
+
+        @Override
+        public void filter(ContainerRequestContext requestContext) {
+            SecurityContextHolder.clearContext();
+            if (caller != null) {
+                SecurityContextHolder.getContext().setAuthentication(caller);
+            }
+        }
+    }
+}

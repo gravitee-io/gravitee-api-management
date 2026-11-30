@@ -18,6 +18,7 @@ package io.gravitee.gamma.rest.resources;
 import io.gravitee.gamma.rest.resources.credential.CredentialsResource;
 import io.gravitee.gamma.rest.resources.gravitee_plugin.PluginResource;
 import io.gravitee.gamma.rest.resources.guardrail.GuardrailsResource;
+import io.gravitee.gamma.rest.resources.live_session.LiveSessionsResource;
 import io.gravitee.gamma.rest.resources.observability.GammaObservabilityResource;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.container.ResourceContext;
@@ -58,6 +59,14 @@ public class GammaRootResource {
     @Path("/organizations/{orgId}/environments/{envId}/credentials")
     public CredentialsResource getCredentialsResource() {
         return resourceContext.getResource(CredentialsResource.class);
+    }
+
+    /**
+     * Live sessions of the environment, each on one API. See {@link LiveSessionsResource} for the contract.
+     */
+    @Path("/organizations/{orgId}/environments/{envId}/live-sessions")
+    public LiveSessionsResource getLiveSessionsResource() {
+        return resourceContext.getResource(LiveSessionsResource.class);
     }
 
     /**
