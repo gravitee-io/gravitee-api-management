@@ -236,6 +236,7 @@ import io.gravitee.rest.api.service.ConfigService;
 import io.gravitee.rest.api.service.CustomUserFieldService;
 import io.gravitee.rest.api.service.DashboardService;
 import io.gravitee.rest.api.service.EnvironmentService;
+import io.gravitee.rest.api.service.EventService;
 import io.gravitee.rest.api.service.FetcherService;
 import io.gravitee.rest.api.service.GroupService;
 import io.gravitee.rest.api.service.IdentityService;
@@ -905,6 +906,11 @@ public class ResourceContextConfiguration {
     @Bean
     public ApiEventQueryService apiEventQueryService() {
         return mock(ApiEventQueryService.class);
+    }
+
+    @Bean
+    public EventService eventService() {
+        return mock(EventService.class);
     }
 
     @Bean
