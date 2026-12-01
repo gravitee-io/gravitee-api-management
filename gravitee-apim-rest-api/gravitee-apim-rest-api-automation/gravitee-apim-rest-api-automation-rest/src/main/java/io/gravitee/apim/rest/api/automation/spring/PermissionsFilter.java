@@ -17,6 +17,7 @@ package io.gravitee.apim.rest.api.automation.spring;
 
 import io.gravitee.apim.core.application.crud_service.ApplicationCrudService;
 import io.gravitee.apim.core.utils.CollectionUtils;
+import io.gravitee.apim.rest.api.automation.exception.HRIDNotFoundException;
 import io.gravitee.apim.rest.api.automation.helpers.ApiIdResolver;
 import io.gravitee.apim.rest.api.automation.helpers.HRIDHelper;
 import io.gravitee.apim.rest.api.automation.resource.ApiResource;
@@ -28,6 +29,8 @@ import io.gravitee.rest.api.service.PermissionService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.common.HRIDToUUID;
+import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
+import io.gravitee.rest.api.service.exceptions.ApplicationNotFoundException;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
 import io.gravitee.rest.api.service.exceptions.UnauthorizedAccessException;
 import io.gravitee.rest.api.service.v4.ApiSearchService;
@@ -85,34 +88,55 @@ public class PermissionsFilter implements ContainerRequestFilter {
     }
 
     protected void filter(Permissions permissions, ContainerRequestContext requestContext, ExecutionContext executionContext) {
-        Stream.of(permissions.value()).forEach(permission -> mustBeInEnvironment(permission, requestContext, executionContext));
-        Stream.of(permissions.value())
-            .filter(permission -> hasPermission(permission, requestContext, executionContext))
+        List<Reference> references = Stream.of(permissions.value())
+            .map(permission -> reference(permission, requestContext, executionContext))
+            .toList();
+        references.forEach(reference -> mustBeInEnvironment(reference, executionContext));
+        references
+            .stream()
+            .filter(reference -> hasPermission(executionContext, reference.permission(), reference.id()))
             .findAny()
             .orElseThrow(ForbiddenAccessException::new);
     }
 
-    // The permission check does not scope an API or application to the caller's environment: these lookups throw
-    // not found outside it.
-    private void mustBeInEnvironment(Permission permission, ContainerRequestContext requestContext, ExecutionContext executionContext) {
-        switch (permission.value().getScope()) {
-            case API -> Optional.ofNullable(getApiId(requestContext, executionContext)).ifPresent(apiId ->
-                apiSearchService.findRepositoryApiById(executionContext, apiId)
+    /**
+     * @param id the id the permission is checked on
+     * @param hrid the path segment the caller sent, named in a not found answer
+     */
+    private record Reference(Permission permission, String id, String hrid) {}
+
+    private Reference reference(Permission permission, ContainerRequestContext requestContext, ExecutionContext executionContext) {
+        return switch (permission.value().getScope()) {
+            case ENVIRONMENT -> new Reference(permission, executionContext.getEnvironmentId(), null);
+            case API -> new Reference(
+                permission,
+                authorizeApiId(requestContext, executionContext),
+                getFirstPathParameter(requestContext, API_HRID_PATH_PARAM)
             );
-            case APPLICATION -> Optional.ofNullable(getApplicationPathParameter(requestContext, HRID_PATH_PARAM)).ifPresent(applicationId ->
-                applicationCrudService.findById(applicationId, executionContext.getEnvironmentId())
+            case APPLICATION -> new Reference(
+                permission,
+                getApplicationPathParameter(requestContext, HRID_PATH_PARAM),
+                getFirstPathParameter(requestContext, HRID_PATH_PARAM)
             );
-            default -> {}
-        }
+            default -> new Reference(permission, null, null);
+        };
     }
 
-    private boolean hasPermission(Permission permission, ContainerRequestContext requestContext, ExecutionContext executionContext) {
-        return switch (permission.value().getScope()) {
-            case ENVIRONMENT -> hasPermission(executionContext, permission, executionContext.getEnvironmentId());
-            case API -> hasPermission(executionContext, permission, authorizeApiId(requestContext, executionContext));
-            case APPLICATION -> hasPermission(executionContext, permission, getApplicationPathParameter(requestContext, HRID_PATH_PARAM));
-            default -> false;
-        };
+    // The permission check does not scope an API or application to the caller's environment. Outside it, answer as
+    // the resources do for an HRID that names nothing.
+    private void mustBeInEnvironment(Reference reference, ExecutionContext executionContext) {
+        if (reference.id() == null) {
+            return;
+        }
+        try {
+            switch (reference.permission().value().getScope()) {
+                case API -> apiSearchService.findRepositoryApiById(executionContext, reference.id());
+                case APPLICATION -> applicationCrudService.findById(reference.id(), executionContext.getEnvironmentId());
+                default -> {}
+            }
+        } catch (ApiNotFoundException | ApplicationNotFoundException e) {
+            throw new HRIDNotFoundException(reference.hrid());
+        }
     }
 
     private boolean hasPermission(final ExecutionContext executionContext, Permission permission, String referenceId) {
@@ -176,6 +200,11 @@ public class PermissionsFilter implements ContainerRequestFilter {
         return hridContainsUUID
             ? pathParams.getFirst()
             : HRIDToUUID.application().context(executionContext).hrid(pathParams.getFirst()).id();
+    }
+
+    private static String getFirstPathParameter(ContainerRequestContext requestContext, String key) {
+        List<String> pathParams = requestContext.getUriInfo().getPathParameters().get(key);
+        return CollectionUtils.isEmpty(pathParams) ? null : pathParams.getFirst();
     }
 
     private static boolean hridContainsUUID(ContainerRequestContext requestContext, String param) {
