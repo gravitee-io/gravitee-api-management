@@ -16,6 +16,7 @@
 package io.gravitee.rest.api.service.impl;
 
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import io.gravitee.apim.core.notification.model.*;
 import io.gravitee.common.http.HttpMethod;
@@ -27,14 +28,18 @@ import io.gravitee.rest.api.model.v4.api.GenericApiModel;
 import io.gravitee.rest.api.service.notification.ApiHook;
 import io.gravitee.rest.api.service.notification.Hook;
 import io.gravitee.rest.api.service.notifiers.WebNotifierService;
+import io.gravitee.rest.api.service.notifiers.WebhookNotifierPolicy;
 import io.gravitee.rest.api.service.notifiers.impl.WebhookNotifierServiceImpl;
 import java.util.HashMap;
 import java.util.Map;
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
+import org.springframework.mock.env.MockEnvironment;
+import org.springframework.test.util.ReflectionTestUtils;
 
 @RunWith(MockitoJUnitRunner.class)
 public class WebhookNotifierServiceImplTest {
@@ -46,6 +51,15 @@ public class WebhookNotifierServiceImplTest {
 
     @InjectMocks
     private WebhookNotifierServiceImpl webhookNotifierService;
+
+    @Before
+    public void setUp() {
+        useWebhookPolicy(new MockEnvironment().withProperty("notifiers.webhook.whitelist[0]", "http://example.com/webhook"));
+    }
+
+    private void useWebhookPolicy(MockEnvironment environment) {
+        ReflectionTestUtils.setField(webhookNotifierService, "webhookNotifierPolicy", new WebhookNotifierPolicy(environment));
+    }
 
     @Test
     public void shouldCallWebNotifierServiceWithCreatedJsonFromParamsWithNotificationData() {
@@ -169,5 +183,34 @@ public class WebhookNotifierServiceImplTest {
             expectedBody,
             false
         );
+    }
+
+    @Test
+    public void shouldNotSendWebhookOutsideOfTheWhitelist() {
+        webhookNotifierService.trigger(
+            ORGANIZATION_ID,
+            ApiHook.API_STARTED,
+            webhook("https://forbidden.example.com/hooks/not-allowed"),
+            new HashMap<>()
+        );
+
+        verifyNoInteractions(webNotifierService);
+    }
+
+    @Test
+    public void shouldNotSendWebhookWhenWebhookNotifiersAreDisabled() {
+        useWebhookPolicy(new MockEnvironment().withProperty("notifiers.webhook.enabled", "false"));
+
+        webhookNotifierService.trigger(ORGANIZATION_ID, ApiHook.API_STARTED, webhook("http://example.com/webhook"), new HashMap<>());
+
+        verifyNoInteractions(webNotifierService);
+    }
+
+    private static GenericNotificationConfig webhook(String url) {
+        GenericNotificationConfig genericNotificationConfig = new GenericNotificationConfig();
+        genericNotificationConfig.setId("123");
+        genericNotificationConfig.setNotifier("default-webhook");
+        genericNotificationConfig.setConfig(url);
+        return genericNotificationConfig;
     }
 }
