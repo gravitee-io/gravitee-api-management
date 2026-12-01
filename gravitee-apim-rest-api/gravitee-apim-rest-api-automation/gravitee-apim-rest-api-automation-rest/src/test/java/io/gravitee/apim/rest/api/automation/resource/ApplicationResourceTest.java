@@ -19,8 +19,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -31,15 +33,21 @@ import io.gravitee.apim.rest.api.automation.resource.base.AbstractResourceTest;
 import io.gravitee.rest.api.model.ApplicationEntity;
 import io.gravitee.rest.api.model.application.ApplicationSettings;
 import io.gravitee.rest.api.model.application.OAuthClientSettings;
+import io.gravitee.rest.api.model.permissions.RolePermission;
+import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.service.ApplicationService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.common.HRIDToUUID;
 import io.gravitee.rest.api.service.exceptions.ApplicationNotFoundException;
 import jakarta.inject.Inject;
+import jakarta.ws.rs.client.Invocation;
 import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.function.Function;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Nested;
@@ -196,4 +204,46 @@ class ApplicationResourceTest extends AbstractResourceTest {
     protected String contextPath() {
         return "/organizations/" + ORGANIZATION + "/environments/" + ENVIRONMENT + "/applications";
     }
+
+    @Nested
+    class OutsideTheEnvironment {
+
+        private final String applicationId = UUID.randomUUID().toString();
+
+        @Test
+        void should_answer_get_on_an_application_outside_the_environment_as_on_an_application_that_does_not_exist() {
+            expectSameAnswerAsForAnApplicationThatDoesNotExist(Invocation.Builder::get);
+        }
+
+        @Test
+        void should_answer_delete_on_an_application_outside_the_environment_as_on_an_application_that_does_not_exist() {
+            expectSameAnswerAsForAnApplicationThatDoesNotExist(Invocation.Builder::delete);
+
+            verify(applicationService, never()).archive(any(), eq(applicationId));
+        }
+
+        private void expectSameAnswerAsForAnApplicationThatDoesNotExist(Function<Invocation.Builder, Response> call) {
+            doThrow(new ApplicationNotFoundException(applicationId))
+                .when(permissionService)
+                .hasPermission(any(), eq(RolePermission.APPLICATION_DEFINITION), eq(applicationId), any(RolePermissionAction[].class));
+            var answerForNoApplication = answer(call);
+
+            doReturn(false)
+                .when(permissionService)
+                .hasPermission(any(), eq(RolePermission.APPLICATION_DEFINITION), eq(applicationId), any(RolePermissionAction[].class));
+            when(applicationService.findById(any(), eq(applicationId))).thenThrow(new ApplicationNotFoundException(applicationId));
+            var answerForApplicationOutsideTheEnvironment = answer(call);
+
+            assertThat(answerForNoApplication.status()).isEqualTo(404);
+            assertThat(answerForApplicationOutsideTheEnvironment).isEqualTo(answerForNoApplication);
+        }
+
+        private Answer answer(Function<Invocation.Builder, Response> call) {
+            try (var response = call.apply(rootTarget().queryParam("hridContainsUUID", true).path(applicationId).request())) {
+                return new Answer(response.getStatus(), response.readEntity(String.class));
+            }
+        }
+    }
+
+    private record Answer(int status, String body) {}
 }
