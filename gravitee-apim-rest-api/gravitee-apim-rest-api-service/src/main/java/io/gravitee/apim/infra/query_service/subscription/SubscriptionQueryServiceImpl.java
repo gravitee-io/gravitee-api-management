@@ -142,7 +142,9 @@ public class SubscriptionQueryServiceImpl implements SubscriptionQueryService {
     public List<SubscriptionEntity> findActiveByApplicationIdsAndApiIds(Set<String> applicationIds, Set<String> apiIds) {
         var criteria = SubscriptionCriteria.builder()
             .statuses(List.of(SubscriptionStatus.ACCEPTED.name(), SubscriptionStatus.PENDING.name(), SubscriptionStatus.PAUSED.name()))
-            .apis(List.copyOf(apiIds))
+            // Not apis(): the repositories ignore it unless referenceTypes is set
+            .referenceType(io.gravitee.repository.management.model.SubscriptionReferenceType.API)
+            .referenceIds(List.copyOf(apiIds))
             .applications(List.copyOf(applicationIds))
             .build();
         try {
