@@ -34,11 +34,15 @@ public interface DefinitionContextMapper {
                 .origin(DefinitionContext.OriginEnum.MANAGEMENT)
                 .mode(DefinitionContext.ModeEnum.FULLY_MANAGED)
                 .syncFrom(DefinitionContext.SyncFromEnum.MANAGEMENT);
-        } else if (originContext instanceof OriginContext.Kubernetes) {
+        } else if (originContext instanceof OriginContext.Kubernetes kubernetes) {
             return new DefinitionContext()
                 .origin(DefinitionContext.OriginEnum.KUBERNETES)
                 .mode(DefinitionContext.ModeEnum.FULLY_MANAGED)
-                .syncFrom(DefinitionContext.SyncFromEnum.KUBERNETES);
+                .syncFrom(
+                    kubernetes.syncFrom() == null
+                        ? DefinitionContext.SyncFromEnum.MANAGEMENT
+                        : DefinitionContext.SyncFromEnum.fromValue(kubernetes.syncFrom().toUpperCase())
+                );
         }
         return null;
     }
