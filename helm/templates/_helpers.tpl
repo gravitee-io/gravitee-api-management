@@ -417,6 +417,8 @@ Gateway API Docker images tag.
 {{- define "gateway.dockerTag" -}}
 {{- if .Values.gateway.image.tag -}}
 {{- .Values.gateway.image.tag -}}
+{{- else if hasKey .Values.gateway.image "tagSuffix" -}}
+{{- printf "%s%s" .Chart.AppVersion (.Values.gateway.image.tagSuffix | default "") -}}
 {{- else -}}
 {{- printf "%s-debian" .Chart.AppVersion -}}
 {{- end -}}
@@ -486,6 +488,8 @@ Management API Docker images tag.
 {{- define "api.dockerTag" -}}
 {{- if .Values.api.image.tag -}}
 {{- .Values.api.image.tag -}}
+{{- else if hasKey .Values.api.image "tagSuffix" -}}
+{{- printf "%s%s" .Chart.AppVersion (.Values.api.image.tagSuffix | default "") -}}
 {{- else -}}
 {{- printf "%s-debian" .Chart.AppVersion -}}
 {{- end -}}

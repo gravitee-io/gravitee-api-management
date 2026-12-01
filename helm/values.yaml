@@ -735,6 +735,8 @@ api:
   image:
     repository: graviteeio/apim-management-api
     # tag: 3.0.2
+    # Appended to the chart appVersion when tag is unset. Defaults to -debian; set it to "" for the chainguard image.
+    # tagSuffix: -debian
     pullPolicy: Always
     # pullSecrets: gravitee_secrets
   env: []
@@ -2441,6 +2443,8 @@ gateway:
   image:
     repository: graviteeio/apim-gateway
     # tag: 3.0.2
+    # Appended to the chart appVersion when tag is unset. Defaults to -debian; set it to "" for the chainguard image.
+    # tagSuffix: -debian
     pullPolicy: Always
     # pullSecrets: gravitee_secrets
   env: []
