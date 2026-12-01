@@ -25,6 +25,7 @@ import io.gravitee.rest.api.model.v4.policy.ApiProtocolType;
 import io.gravitee.rest.api.model.v4.policy.FlowPhase;
 import io.gravitee.rest.api.model.v4.policy.PolicyPluginEntity;
 import io.gravitee.rest.api.service.JsonSchemaService;
+import io.gravitee.rest.api.service.exceptions.InvalidDataException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.impl.AbstractPluginService;
 import io.gravitee.rest.api.service.v4.PolicyPluginService;
@@ -118,6 +119,9 @@ public class PolicyPluginServiceImpl extends AbstractPluginService<PolicyPlugin<
 
     @Override
     public String validatePolicyConfiguration(final String policyPluginId, final String configuration) {
+        if (policyPluginId == null || policyPluginId.isBlank()) {
+            throw new InvalidDataException("Policy plugin id is required.");
+        }
         // Ignore validation for internal policies
         if (INTERNAL_POLICIES_ID.contains(policyPluginId)) {
             return configuration;

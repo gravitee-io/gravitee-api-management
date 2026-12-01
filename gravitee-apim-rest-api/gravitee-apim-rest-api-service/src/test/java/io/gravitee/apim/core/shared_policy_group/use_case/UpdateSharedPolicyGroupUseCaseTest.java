@@ -262,6 +262,62 @@ public class UpdateSharedPolicyGroupUseCaseTest {
     }
 
     @Test
+    void should_throw_exception_when_enabled_step_has_no_policy() {
+        // Given
+        var existingSharedPolicyGroup = SharedPolicyGroupFixtures.aSharedPolicyGroup();
+        sharedPolicyGroupCrudService.initWith(List.of(existingSharedPolicyGroup));
+
+        // When
+        var toUpdate = UpdateSharedPolicyGroup.builder().steps(List.of(Step.builder().name("check").configuration("{}").build())).build();
+        var throwable = Assertions.catchThrowable(() ->
+            updateSharedPolicyGroupUseCase.execute(
+                new UpdateSharedPolicyGroupUseCase.Input(existingSharedPolicyGroup.getId(), toUpdate, AUDIT_INFO)
+            )
+        );
+
+        // Then
+        Assertions.assertThat(throwable)
+            .isInstanceOf(InvalidDataException.class)
+            .hasMessage("Policy is required for enabled step at index 0.");
+    }
+
+    @Test
+    void should_throw_exception_when_enabled_step_has_blank_policy() {
+        // Given
+        var existingSharedPolicyGroup = SharedPolicyGroupFixtures.aSharedPolicyGroup();
+        sharedPolicyGroupCrudService.initWith(List.of(existingSharedPolicyGroup));
+
+        // When
+        var toUpdate = UpdateSharedPolicyGroup.builder().steps(List.of(Step.builder().policy(" ").build())).build();
+        var throwable = Assertions.catchThrowable(() ->
+            updateSharedPolicyGroupUseCase.execute(
+                new UpdateSharedPolicyGroupUseCase.Input(existingSharedPolicyGroup.getId(), toUpdate, AUDIT_INFO)
+            )
+        );
+
+        // Then
+        Assertions.assertThat(throwable)
+            .isInstanceOf(InvalidDataException.class)
+            .hasMessage("Policy is required for enabled step at index 0.");
+    }
+
+    @Test
+    void should_update_when_disabled_step_has_no_policy() {
+        // Given
+        var existingSharedPolicyGroup = SharedPolicyGroupFixtures.aSharedPolicyGroup();
+        sharedPolicyGroupCrudService.initWith(List.of(existingSharedPolicyGroup));
+
+        // When
+        var toUpdate = UpdateSharedPolicyGroup.builder().steps(List.of(Step.builder().name("check").enabled(false).build())).build();
+        var updated = updateSharedPolicyGroupUseCase.execute(
+            new UpdateSharedPolicyGroupUseCase.Input(existingSharedPolicyGroup.getId(), toUpdate, AUDIT_INFO)
+        );
+
+        // Then
+        Assertions.assertThat(updated.sharedPolicyGroup().getSteps()).hasSize(1);
+    }
+
+    @Test
     void should_throw_exception_when_policy_validation_fails() {
         // Given
         var existingSharedPolicyGroup = SharedPolicyGroupFixtures.aSharedPolicyGroup();
