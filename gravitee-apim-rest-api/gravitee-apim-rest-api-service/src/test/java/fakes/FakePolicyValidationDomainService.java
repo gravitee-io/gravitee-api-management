@@ -42,7 +42,7 @@ public class FakePolicyValidationDomainService implements PolicyValidationDomain
     @Override
     public void validatePoliciesFlowPhase(List<String> policyIds, ApiType apiType, FlowPhase phase) throws UnexpectedPoliciesException {
         policyIds.forEach(policyId -> {
-            if (policyId.contains("throw_unexpected_policy_exception")) {
+            if (policyId != null && policyId.contains("throw_unexpected_policy_exception")) {
                 throw new UnexpectedPoliciesException(List.of(policyId), apiType.name(), phase.name());
             }
         });
