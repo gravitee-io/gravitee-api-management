@@ -547,6 +547,27 @@ class ApiResourceTest extends AbstractResourceTest {
             verify(apiService, never()).delete(any(), eq(apiId), anyBoolean());
         }
 
+        @Test
+        void should_answer_not_found_to_get_on_an_api_outside_the_environment_when_permission_is_granted() {
+            when(apiSearchServiceV4.findRepositoryApiById(any(), eq(apiId))).thenThrow(new ApiNotFoundException(apiId));
+
+            expectApiNotFound(answer(Invocation.Builder::get));
+            verify(exportApiCRDUseCase, never()).execute(any());
+        }
+
+        @Test
+        void should_answer_not_found_to_delete_on_an_api_outside_the_environment_when_permission_is_granted() {
+            when(apiSearchServiceV4.findRepositoryApiById(any(), eq(apiId))).thenThrow(new ApiNotFoundException(apiId));
+
+            expectApiNotFound(answer(Invocation.Builder::delete));
+            verify(apiService, never()).delete(any(), eq(apiId), anyBoolean());
+        }
+
+        private void expectApiNotFound(Answer answer) {
+            assertThat(answer.status()).isEqualTo(404);
+            assertThat(answer.body()).contains("api.notFound");
+        }
+
         private void expectSameAnswerAsForAnApiThatDoesNotExist(Function<Invocation.Builder, Response> call) {
             doThrow(new ApiNotFoundException(apiId))
                 .when(permissionService)
