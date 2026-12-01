@@ -33,6 +33,46 @@ paths:
         parameters:
             - $ref: "#/components/parameters/orgIdParam"
             - $ref: "#/components/parameters/envIdParam"
+        get:
+            tags:
+                - Live sessions
+            summary: List the live sessions of an API
+            description: |
+                Newest first, whatever their state: running, stopped or expired. An API runs one session at a time, so a running
+                session is the first one of the first page. A page after the last one is empty.
+
+                Requires the `API_LIVE_SESSION` permission with the READ action on the API of the query.
+            operationId: listLiveSessions
+            parameters:
+                - $ref: "#/components/parameters/apiIdParam"
+                - $ref: "#/components/parameters/pageParam"
+                - $ref: "#/components/parameters/perPageParam"
+            responses:
+                "200":
+                    description: One page of the sessions of the API.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/LiveSessionsResponse"
+                "400":
+                    description: |
+                        - `apiId` is missing or blank.
+                        - `page` or `perPage` is not a number, or is out of bounds.
+                        - The page is out of range: `(page - 1) * perPage` must not exceed 2147483647.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                "401":
+                    $ref: "#/components/responses/Unauthorized"
+                "403":
+                    description: The caller lacks the permission to read the sessions of this API.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                "404":
+                    $ref: "#/components/responses/NotFound"
         post:
             tags:
                 - Live sessions
@@ -101,6 +141,32 @@ components:
             schema:
                 type: string
                 default: DEFAULT
+        apiIdParam:
+            name: apiId
+            in: query
+            required: true
+            description: Id of the API whose sessions are listed.
+            schema:
+                type: string
+        pageParam:
+            name: page
+            in: query
+            description: The page to list, counted from 1.
+            schema:
+                type: integer
+                format: int32
+                minimum: 1
+                default: 1
+        perPageParam:
+            name: perPage
+            in: query
+            description: How many sessions a page holds.
+            schema:
+                type: integer
+                format: int32
+                minimum: 1
+                maximum: 100
+                default: 10
 
     responses:
         BadRequest:
@@ -205,6 +271,54 @@ components:
                     description: Absent until a manual stop.
                 stoppedBy:
                     $ref: "#/components/schemas/LiveSessionUser"
+
+        LiveSessionsResponse:
+            type: object
+            required:
+                - data
+                - pagination
+            properties:
+                data:
+                    type: array
+                    items:
+                        $ref: "#/components/schemas/LiveSession"
+                pagination:
+                    $ref: "#/components/schemas/Pagination"
+
+        Pagination:
+            type: object
+            required:
+                - totalCount
+                - page
+                - perPage
+                - pageCount
+                - pageItemsCount
+            properties:
+                totalCount:
+                    type: integer
+                    format: int64
+                    description: The sessions of the API, on every page.
+                    example: 12
+                page:
+                    type: integer
+                    format: int32
+                    description: The page asked for, counted from 1.
+                    example: 1
+                perPage:
+                    type: integer
+                    format: int32
+                    description: The page size asked for.
+                    example: 10
+                pageCount:
+                    type: integer
+                    format: int32
+                    description: Zero when the API has no session.
+                    example: 2
+                pageItemsCount:
+                    type: integer
+                    format: int32
+                    description: The sessions of this page.
+                    example: 10
 
         LiveSessionUser:
             type: object

@@ -22,6 +22,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
+import io.gravitee.gamma.rest.resources.dto.PaginatedResponseDto;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.reflect.RecordComponent;
@@ -35,6 +36,7 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /** The live sessions OpenAPI file is hand-written: these checks keep it in step with the records the endpoint uses. */
@@ -42,11 +44,14 @@ import org.junit.jupiter.params.provider.MethodSource;
 class LiveSessionsOpenApiSpecTest {
 
     private static final JsonNode SPEC = readSpec();
+    private static final String LIST = "/paths/~1organizations~1{orgId}~1environments~1{envId}~1live-sessions/get";
 
     static Stream<Arguments> documentedRecords() {
         return Stream.of(
             Arguments.of("StartLiveSession", StartLiveSessionRequestDto.class),
             Arguments.of("LiveSession", LiveSessionDto.class),
+            Arguments.of("LiveSessionsResponse", PaginatedResponseDto.class),
+            Arguments.of("Pagination", PaginatedResponseDto.Pagination.class),
             Arguments.of("LiveSessionUser", LiveSessionDto.User.class),
             Arguments.of("LiveSessionConflict", LiveSessionConflictDto.class)
         );
@@ -88,6 +93,93 @@ class LiveSessionsOpenApiSpecTest {
 
         // Then
         assertThat(names(responses)).containsExactly("201", "400", "401", "403", "404", "409");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("alwaysPresentProperties")
+    void should_require_the_properties_that_are_always_present(String schema, Class<? extends Record> type) {
+        // Given
+        var properties = Arrays.stream(type.getRecordComponents()).map(LiveSessionsOpenApiSpecTest::jsonName).toList();
+
+        // When
+        var required = texts(SPEC.at("/components/schemas/" + schema + "/required"));
+
+        // Then
+        assertThat(required).containsExactlyElementsOf(properties);
+    }
+
+    static Stream<Arguments> alwaysPresentProperties() {
+        return Stream.of(
+            Arguments.of("LiveSessionsResponse", PaginatedResponseDto.class),
+            Arguments.of("Pagination", PaginatedResponseDto.Pagination.class)
+        );
+    }
+
+    @Test
+    void should_document_every_answer_of_the_list() {
+        // When
+        var responses = SPEC.at(LIST + "/responses");
+
+        // Then
+        assertThat(names(responses)).containsExactly("200", "400", "401", "403", "404");
+    }
+
+    @Test
+    void should_document_the_list_as_pages_of_sessions() {
+        // When
+        var response = SPEC.at(LIST + "/responses/200/content/application~1json/schema/$ref").asText();
+        var items = SPEC.at("/components/schemas/LiveSessionsResponse/properties/data/items/$ref").asText();
+
+        // Then
+        assertThat(response).isEqualTo("#/components/schemas/LiveSessionsResponse");
+        assertThat(items).isEqualTo("#/components/schemas/LiveSession");
+    }
+
+    @Test
+    void should_document_the_parameters_of_the_list() {
+        // When
+        var operation = SPEC.at(LIST);
+        var parameters = operation
+            .path("parameters")
+            .valueStream()
+            .map(parameter -> SPEC.at(parameter.path("$ref").asText().substring(1)))
+            .toList();
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(operation.path("operationId").asText()).isEqualTo("listLiveSessions");
+            softly
+                .assertThat(parameters)
+                .extracting(parameter -> parameter.path("name").asText())
+                .containsExactly("apiId", "page", "perPage");
+            softly
+                .assertThat(parameters)
+                .extracting(parameter -> parameter.path("in").asText())
+                .containsOnly("query");
+            softly
+                .assertThat(parameters)
+                .extracting(parameter -> parameter.path("required").asBoolean())
+                .containsExactly(true, false, false);
+        });
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        textBlock = """
+        pageParam,    1, , 1
+        perPageParam, 1, 100, 10
+        """
+    )
+    void should_document_the_bounds_of_a_page(String parameter, int minimum, Integer maximum, int defaultValue) {
+        // When
+        var schema = SPEC.at("/components/parameters/" + parameter + "/schema");
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(schema.path("minimum").asInt()).as("minimum").isEqualTo(minimum);
+            softly.assertThat(schema.has("maximum") ? schema.path("maximum").asInt() : null).as("maximum").isEqualTo(maximum);
+            softly.assertThat(schema.path("default").asInt()).as("default").isEqualTo(defaultValue);
+        });
     }
 
     @Test
