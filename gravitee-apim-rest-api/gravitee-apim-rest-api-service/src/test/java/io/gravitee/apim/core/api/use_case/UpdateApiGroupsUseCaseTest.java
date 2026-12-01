@@ -171,7 +171,9 @@ class UpdateApiGroupsUseCaseTest {
                     .id(API_ID)
                     .environmentId(ENV_ID)
                     .groups(Set.of("old-group"))
-                    .originContext(new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED))
+                    .originContext(
+                        new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, OriginContext.Origin.KUBERNETES.name())
+                    )
                     .build()
             )
         );

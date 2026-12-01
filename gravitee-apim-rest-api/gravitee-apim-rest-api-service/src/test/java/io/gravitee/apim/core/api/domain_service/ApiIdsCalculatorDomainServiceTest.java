@@ -493,7 +493,11 @@ class ApiIdsCalculatorDomainServiceTest {
                 .filter(page -> page.getId() != null && !page.getId().isEmpty())
                 .collect(Collectors.toMap(Page::getName, Page::getId));
 
-            toRecalculate.getApiExport().setOriginContext(new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED));
+            toRecalculate
+                .getApiExport()
+                .setOriginContext(
+                    new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, OriginContext.Origin.KUBERNETES.name())
+                );
             final ImportDefinition result = cut.recalculateApiDefinitionIds(ENVIRONMENT_ID, toRecalculate);
 
             // Verify ids has properly been recalculated when empty

@@ -93,7 +93,7 @@ public abstract class SharedPolicyGroupAdapter {
         if ("MANAGEMENT".equalsIgnoreCase(origin)) {
             return new OriginContext.Management();
         } else if ("KUBERNETES".equalsIgnoreCase(origin)) {
-            return new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED);
+            return new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, OriginContext.Origin.KUBERNETES.name());
         }
 
         return null;
