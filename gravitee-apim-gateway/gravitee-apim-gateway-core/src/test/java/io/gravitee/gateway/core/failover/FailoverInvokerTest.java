@@ -37,6 +37,11 @@ import io.gravitee.gateway.api.stream.ReadStream;
 import io.gravitee.gateway.core.invoker.V3InvokerAttributes;
 import io.gravitee.reporter.api.http.Metrics;
 import io.vertx.core.Vertx;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -131,5 +136,36 @@ class FailoverInvokerTest {
         final ProxyConnection failoverConnection = connection.getValue();
         assertThat(failoverConnection).isNotSameAs(upstreamConnection);
         verify(connector, times(1)).request(eq(proxyRequest), eq(context), any());
+    }
+
+    @Test
+    void shouldNotFailWhenCallerSetsNoEndHandlerOnBadGatewayResponse() throws Exception {
+        final Queue<Throwable> unhandledErrors = new ConcurrentLinkedQueue<>();
+        vertx.exceptionHandler(unhandledErrors::add);
+        doAnswer(invocation -> {
+            invocation.<Handler<ProxyConnection>>getArgument(2).handle(upstreamConnection);
+            return null;
+        })
+            .when(connector)
+            .request(eq(proxyRequest), eq(context), any());
+        // Like a caller whose exchange is already over: it ignores the response and sets no end handler
+        final AtomicReference<ProxyResponse> badGateway = new AtomicReference<>();
+        final CountDownLatch completed = new CountDownLatch(1);
+        cut.invoke(context, stream, connection ->
+            connection.responseHandler(response -> {
+                badGateway.set(response);
+                // Runs once the failover completion, which sends this response, is done
+                Vertx.currentContext().runOnContext(v -> completed.countDown());
+            })
+        );
+        verify(upstreamConnection, timeout(5000)).responseHandler(any());
+        final ArgumentCaptor<Object> published = ArgumentCaptor.forClass(Object.class);
+        verify(context).setAttribute(eq(V3InvokerAttributes.ATTR_INTERNAL_V3_CANCEL_UPSTREAM), published.capture());
+
+        ((Runnable) published.getValue()).run();
+
+        assertThat(completed.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(badGateway.get().status()).isEqualTo(502);
+        assertThat(unhandledErrors).isEmpty();
     }
 }
