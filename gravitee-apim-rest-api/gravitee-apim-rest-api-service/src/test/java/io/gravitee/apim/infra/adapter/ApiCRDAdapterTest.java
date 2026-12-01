@@ -38,6 +38,7 @@ import io.gravitee.rest.api.model.v4.nativeapi.NativeApiEntity;
 import io.gravitee.rest.api.model.v4.nativeapi.NativePlanEntity;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import io.gravitee.rest.api.model.v4.plan.PlanEntity;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -251,6 +252,29 @@ class ApiCRDAdapterTest {
         });
     }
 
+    @Test
+    void should_keep_the_name_key_on_the_oldest_plan_when_a_newer_plan_has_the_same_name() {
+        var olderPlan = plan("plan-b", null, "Gold", new Date(1_000));
+        var newerPlan = plan("plan-a", null, "Gold", new Date(2_000));
+
+        var keys = keysById(toCRDSpec(newerPlan, olderPlan).getPlans());
+
+        SoftAssertions.assertSoftly(soft -> {
+            soft.assertThat(keys).containsEntry("plan-b", "Gold");
+            soft.assertThat(keys.get("plan-a")).matches("Gold-\\d{8}");
+        });
+    }
+
+    @Test
+    void should_keep_the_name_key_on_a_dated_plan_rather_than_on_a_plan_without_a_creation_date() {
+        var datedPlan = plan("plan-b", null, "Gold", new Date(1_000));
+        var undatedPlan = plan("plan-a", null, "Gold", null);
+
+        var keys = keysById(toCRDSpec(undatedPlan, datedPlan).getPlans());
+
+        assertThat(keys).containsEntry("plan-b", "Gold");
+    }
+
     @ParameterizedTest
     @CsvSource(
         textBlock = """
@@ -338,7 +362,11 @@ class ApiCRDAdapterTest {
     }
 
     private static GenericPlanEntity plan(String id, String hrid, String name) {
-        return PlanEntity.builder().id(id).hrid(hrid).name(name).security(new PlanSecurity("key-less", "{}")).build();
+        return plan(id, hrid, name, null);
+    }
+
+    private static GenericPlanEntity plan(String id, String hrid, String name, Date createdAt) {
+        return PlanEntity.builder().id(id).hrid(hrid).name(name).createdAt(createdAt).security(new PlanSecurity("key-less", "{}")).build();
     }
 
     private static ApiCRDSpec toCRDSpec(GenericPlanEntity... plans) {
