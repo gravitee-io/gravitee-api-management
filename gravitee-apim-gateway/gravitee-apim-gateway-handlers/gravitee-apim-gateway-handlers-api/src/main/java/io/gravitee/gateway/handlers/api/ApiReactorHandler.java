@@ -48,6 +48,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
@@ -107,9 +108,10 @@ public class ApiReactorHandler extends AbstractReactorHandler<Api> {
     @Override
     protected void doHandle(final ExecutionContext context, Handler<ExecutionContext> endHandler) {
         final Request request = context.request();
+        final Exchange exchange = new Exchange(endHandler);
 
-        // Set the timeout handler on the request
-        request.timeoutHandler(result -> handleError(context, endHandler, TIMEOUT_PROCESSOR_FAILURE));
+        // Until a connection is handed over, the request timeout cancels what the invoker has in flight (failover attempts)
+        request.timeoutHandler(result -> failAndCancel(context, exchange, TIMEOUT_PROCESSOR_FAILURE, () -> cancelPendingUpstream(context)));
 
         // Pause the request and resume it as soon as all the stream are plugged and we have processed the HEAD part
         // of the request. (see handleProxyInvocation method).
@@ -138,29 +140,33 @@ public class ApiReactorHandler extends AbstractReactorHandler<Api> {
         pendingRequests.incrementAndGet();
 
         // It's time to process incoming client request
-        handleClientRequest(context, endHandler);
+        handleClientRequest(context, exchange);
     }
 
-    private void handleClientRequest(final ExecutionContext context, Handler<ExecutionContext> endHandler) {
+    private void handleClientRequest(final ExecutionContext context, final Exchange exchange) {
         final StreamableProcessor<ExecutionContext, Buffer> chain = requestProcessorChain.create();
 
         chain
-            .handler(__ -> handleProxyInvocation(context, endHandler, chain))
-            .streamErrorHandler(failure -> handleError(context, endHandler, failure))
-            .errorHandler(failure -> handleError(context, endHandler, failure))
-            .exitHandler(__ -> {
-                pendingRequests.decrementAndGet();
+            .handler(ctx -> handleProxyInvocation(context, exchange, chain))
+            .streamErrorHandler(failure -> failAndCancel(context, exchange, failure, () -> cancelPendingUpstream(context)))
+            .errorHandler(failure -> handleError(context, exchange, failure))
+            .exitHandler(result -> {
                 context.request().resume();
-                endHandler.handle(context);
+                exchange.end(context);
             })
             .handle(context);
     }
 
     private void handleProxyInvocation(
         final ExecutionContext context,
-        Handler<ExecutionContext> endHandler,
+        final Exchange exchange,
         final StreamableProcessor<ExecutionContext, Buffer> chain
     ) {
+        // The exchange can be over before the request policies are done (request timeout): the backend must not be called
+        if (exchange.isTerminated()) {
+            return;
+        }
+
         // Call an invoker to get a proxy connection (connection to an underlying backend, default to HTTP)
         Invoker upstreamInvoker = getInvoker(context);
 
@@ -169,28 +175,24 @@ public class ApiReactorHandler extends AbstractReactorHandler<Api> {
         upstreamInvoker.invoke(context, chain, connection -> {
             context.request().customFrameHandler(connection::writeCustomFrame);
 
-            connection.responseHandler(proxyResponse -> handleProxyResponse(context, endHandler, proxyResponse));
+            connection.responseHandler(proxyResponse -> handleProxyResponse(context, exchange, proxyResponse));
 
             // Lets the dispatcher cancel the upstream call when the client goes away before the exchange ends.
-            // Same sequence as the stream error handler below: cancel, then end the exchange so that it is reported
-            // and no longer counted as pending, whatever the connector does once cancelled.
             context.setAttribute(
                 V3InvokerAttributes.ATTR_INTERNAL_V3_CANCEL_UPSTREAM,
-                (Runnable) () -> {
-                    connection.cancel();
-                    handleError(context, endHandler, CLIENT_CLOSED_PROCESSOR_FAILURE);
-                }
+                (Runnable) () -> failAndCancel(context, exchange, CLIENT_CLOSED_PROCESSOR_FAILURE, connection::cancel)
             );
 
+            // The request timeout ends the response to the client, the backend call must not outlive it.
+            context.request().timeoutHandler(result -> failAndCancel(context, exchange, TIMEOUT_PROCESSOR_FAILURE, connection::cancel));
+
             // Override the stream error handler to be able to cancel connection to backend
-            chain.streamErrorHandler(failure -> {
-                context
-                    .request()
-                    .metrics()
-                    .setApiResponseTimeMs(System.currentTimeMillis() - context.request().metrics().getApiResponseTimeMs());
+            chain.streamErrorHandler(failure -> failAndCancel(context, exchange, failure, connection::cancel));
+
+            // The exchange can be over before the connection is handed over (request timeout while connecting).
+            if (exchange.isTerminated()) {
                 connection.cancel();
-                handleError(context, endHandler, failure);
-            });
+            }
         });
 
         // Plug server request stream to request processor stream
@@ -207,42 +209,42 @@ public class ApiReactorHandler extends AbstractReactorHandler<Api> {
         }
     }
 
+    private static void cancelPendingUpstream(ExecutionContext context) {
+        if (context.getAttribute(V3InvokerAttributes.ATTR_INTERNAL_V3_CANCEL_UPSTREAM) instanceof Runnable cancel) {
+            cancel.run();
+        }
+    }
+
     protected Invoker getInvoker(ExecutionContext context) {
         return (Invoker) context.getAttribute(ExecutionContext.ATTR_INVOKER);
     }
 
-    private void handleProxyResponse(
-        final ExecutionContext context,
-        Handler<ExecutionContext> endHandler,
-        final ProxyResponse proxyResponse
-    ) {
-        // If the response is not yet ended (by a request timeout for example)
-        if (!context.response().ended()) {
-            if (proxyResponse == null || !proxyResponse.connected()) {
-                context.response().status((proxyResponse == null) ? HttpStatusCode.SERVICE_UNAVAILABLE_503 : proxyResponse.status());
-                context
-                    .request()
-                    .metrics()
-                    .setApiResponseTimeMs(System.currentTimeMillis() - context.request().metrics().getApiResponseTimeMs());
-                if (proxyResponse instanceof ProcessorFailure) {
-                    handleError(context, endHandler, (ProcessorFailure) proxyResponse);
-                } else {
-                    endHandler.handle(context);
-                    pendingRequests.decrementAndGet();
-                }
+    private void handleProxyResponse(final ExecutionContext context, final Exchange exchange, final ProxyResponse proxyResponse) {
+        if (exchange.isTerminated()) {
+            return;
+        }
+        if (context.response().ended()) {
+            // The response was ended outside of this exchange: release the backend call and end the exchange anyway, so that
+            // it is reported and released
+            if (proxyResponse != null && proxyResponse.connected()) {
+                proxyResponse.cancel();
+            }
+            stopApiResponseTime(context);
+            exchange.end(context);
+        } else if (proxyResponse == null || !proxyResponse.connected()) {
+            context.response().status((proxyResponse == null) ? HttpStatusCode.SERVICE_UNAVAILABLE_503 : proxyResponse.status());
+            stopApiResponseTime(context);
+            if (proxyResponse instanceof ProcessorFailure) {
+                handleError(context, exchange, (ProcessorFailure) proxyResponse);
             } else {
-                handleClientResponse(context, endHandler, proxyResponse);
+                exchange.end(context);
             }
         } else {
-            pendingRequests.decrementAndGet();
+            handleClientResponse(context, exchange, proxyResponse);
         }
     }
 
-    private void handleClientResponse(
-        final ExecutionContext context,
-        Handler<ExecutionContext> endHandler,
-        final ProxyResponse proxyResponse
-    ) {
+    private void handleClientResponse(final ExecutionContext context, final Exchange exchange, final ProxyResponse proxyResponse) {
         // Set the status
         context.response().status(proxyResponse.status());
         context.response().reason(proxyResponse.reason());
@@ -256,23 +258,18 @@ public class ApiReactorHandler extends AbstractReactorHandler<Api> {
         proxyResponse.customFrameHandler(frame -> context.response().writeCustomFrame(frame));
 
         chain
-            .errorHandler(failure -> {
-                proxyResponse.cancel();
-                handleError(context, endHandler, failure);
-            })
-            .streamErrorHandler(failure -> {
-                proxyResponse.cancel();
-                handleError(context, endHandler, failure);
-            })
-            .exitHandler(__ -> {
-                endHandler.handle(context);
-                pendingRequests.decrementAndGet();
-            })
+            .errorHandler(failure -> failAndCancel(context, exchange, failure, proxyResponse::cancel))
+            .streamErrorHandler(failure -> failAndCancel(context, exchange, failure, proxyResponse::cancel))
+            .exitHandler(result -> exchange.end(context))
             .handler(stream -> {
-                chain.bodyHandler(chunk -> context.response().write(chunk)).endHandler(__ -> endHandler.handle(context));
+                chain.bodyHandler(chunk -> context.response().write(chunk)).endHandler(result -> exchange.end(context));
 
                 proxyResponse
                     .bodyHandler(buffer -> {
+                        // A chunk that arrives after the exchange is over (before the cancellation took effect) is dropped
+                        if (exchange.isTerminated()) {
+                            return;
+                        }
                         chain.write(buffer);
 
                         if (context.response().writeQueueFull()) {
@@ -280,20 +277,21 @@ public class ApiReactorHandler extends AbstractReactorHandler<Api> {
                             context.response().drainHandler(aVoid -> proxyResponse.resume());
                         }
                     })
-                    .endHandler(__ -> {
+                    .endHandler(result -> {
+                        // A backend that ends after the exchange (request timeout, client gone) must not end it a second time
+                        if (exchange.isTerminated()) {
+                            return;
+                        }
+
                         // Write trailers
                         final HttpHeaders trailers = proxyResponse.trailers();
                         if (trailers != null && !trailers.isEmpty()) {
                             trailers.forEach((entry -> context.response().trailers().add(entry.getKey(), entry.getValue())));
                         }
 
-                        context
-                            .request()
-                            .metrics()
-                            .setApiResponseTimeMs(System.currentTimeMillis() - context.request().metrics().getApiResponseTimeMs());
+                        stopApiResponseTime(context);
 
                         chain.end();
-                        pendingRequests.decrementAndGet();
                     });
 
                 // Resume response read
@@ -302,33 +300,103 @@ public class ApiReactorHandler extends AbstractReactorHandler<Api> {
             .handle(context);
     }
 
-    private void handleError(ExecutionContext context, Handler<ExecutionContext> endHandler, ProcessorFailure failure) {
-        if (context.request().metrics().getApiResponseTimeMs() > Integer.MAX_VALUE) {
-            context
-                .request()
-                .metrics()
-                .setApiResponseTimeMs(System.currentTimeMillis() - context.request().metrics().getApiResponseTimeMs());
+    /**
+     * Fails the exchange before cancelling the upstream call, so that what the connector does once cancelled (like ending
+     * the backend response) finds the exchange over and is ignored.
+     */
+    private void failAndCancel(ExecutionContext context, final Exchange exchange, ProcessorFailure failure, Runnable cancel) {
+        try {
+            handleError(context, exchange, failure);
+        } finally {
+            cancel.run();
         }
+    }
+
+    private void handleError(ExecutionContext context, final Exchange exchange, ProcessorFailure failure) {
+        // The first failure ends the exchange, a later one (e.g. the backend reset by the cancellation) is ignored
+        if (!exchange.fail()) {
+            return;
+        }
+        stopApiResponseTime(context);
         context.setAttribute(ExecutionContext.ATTR_PREFIX + "failure", failure);
 
         // Ensure we are consuming everything from the inbound queue
         if (!context.request().ended()) {
-            context.request().bodyHandler(__ -> {});
-            context.request().endHandler(__ -> {});
+            context.request().bodyHandler(chunk -> {});
+            context.request().endHandler(result -> {});
             context.request().resume();
         }
 
-        errorProcessorChain
-            .create()
-            .handler(__ -> {
-                endHandler.handle(context);
-                pendingRequests.decrementAndGet();
-            })
-            .errorHandler(__ -> {
-                endHandler.handle(context);
-                pendingRequests.decrementAndGet();
-            })
-            .handle(context);
+        try {
+            errorProcessorChain
+                .create()
+                .handler(ctx -> exchange.endFailed(context))
+                .errorHandler(errorChainFailure -> exchange.endFailed(context))
+                .handle(context);
+        } catch (RuntimeException e) {
+            // The error flow cannot end the exchange: end it here so that it is still reported and released
+            exchange.endFailed(context);
+            throw e;
+        }
+    }
+
+    /**
+     * The API response time holds the start timestamp of the upstream call until the call ends: turn it into a duration once.
+     */
+    private static void stopApiResponseTime(ExecutionContext context) {
+        final long apiResponseTime = context.request().metrics().getApiResponseTimeMs();
+        if (apiResponseTime > Integer.MAX_VALUE) {
+            context.request().metrics().setApiResponseTimeMs(System.currentTimeMillis() - apiResponseTime);
+        }
+    }
+
+    /**
+     * Ends a v3 exchange once. Callbacks that come after the end, like a backend that ends its response after a request
+     * timeout or a client abort, must neither report the call again nor release the pending request twice.
+     */
+    private final class Exchange {
+
+        private final Handler<ExecutionContext> endHandler;
+        private final AtomicBoolean failed = new AtomicBoolean();
+        private final AtomicBoolean ended = new AtomicBoolean();
+
+        private Exchange(final Handler<ExecutionContext> endHandler) {
+            this.endHandler = endHandler;
+        }
+
+        /**
+         * @return <code>true</code> for the first failure of a running exchange, which then owns its end.
+         */
+        private boolean fail() {
+            return !ended.get() && failed.compareAndSet(false, true);
+        }
+
+        private boolean isTerminated() {
+            return failed.get() || ended.get();
+        }
+
+        /**
+         * Ends an exchange that no failure owns. A failed exchange ends when its error flow is done.
+         */
+        private void end(final ExecutionContext context) {
+            if (!failed.get()) {
+                doEnd(context);
+            }
+        }
+
+        private void endFailed(final ExecutionContext context) {
+            doEnd(context);
+        }
+
+        private void doEnd(final ExecutionContext context) {
+            if (ended.compareAndSet(false, true)) {
+                try {
+                    endHandler.handle(context);
+                } finally {
+                    pendingRequests.decrementAndGet();
+                }
+            }
+        }
     }
 
     @Override
@@ -359,6 +427,10 @@ public class ApiReactorHandler extends AbstractReactorHandler<Api> {
             long timeout = System.currentTimeMillis() + pendingRequestsTimeout;
             stopUntil(timeout);
         }
+    }
+
+    int pendingRequests() {
+        return pendingRequests.get();
     }
 
     private void stopUntil(long timeout) throws Exception {
