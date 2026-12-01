@@ -40,14 +40,17 @@ import io.gravitee.gamma.rest.core.live_session.inmemory.InMemoryLiveSessionOver
 import io.gravitee.gamma.rest.core.live_session.inmemory.InMemoryLiveSessionRepository;
 import io.gravitee.gamma.rest.core.live_session.inmemory.InMemoryLiveSessionSettingsPort;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
+import io.gravitee.gamma.rest.core.live_session.use_case.ListLiveSessionsUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.StartLiveSessionUseCase;
 import io.gravitee.rest.api.model.EventType;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.UnaryOperator;
+import java.util.stream.IntStream;
 
 /** The live session domain, wired to in-memory stores. */
 public class LiveSessionFixture {
@@ -57,6 +60,7 @@ public class LiveSessionFixture {
     public final UserCrudServiceInMemory users = new UserCrudServiceInMemory() {
         @Override
         public Set<BaseUserEntity> findBaseUsersByIds(List<String> userIds) {
+            userReads.add(userIds);
             if (usersFailure != null) {
                 throw usersFailure;
             }
@@ -67,6 +71,9 @@ public class LiveSessionFixture {
     public final InMemoryLiveSessionRepository sessions = new InMemoryLiveSessionRepository();
     public final InMemoryLiveSessionOverlayPort overlay = new InMemoryLiveSessionOverlayPort();
     public final InMemoryLiveSessionSettingsPort settings = new InMemoryLiveSessionSettingsPort();
+
+    /** The ids of each read of the users. */
+    public final List<List<String>> userReads = new ArrayList<>();
 
     private RuntimeException usersFailure;
 
@@ -85,6 +92,8 @@ public class LiveSessionFixture {
         overlay,
         new AuditDomainService(audits, users, new JacksonJsonDiffProcessor())
     );
+
+    public final ListLiveSessionsUseCase listLiveSessions = new ListLiveSessionsUseCase(apis, sessions, liveSessionUsers);
 
     public Api givenAnApi(Api api) {
         return apis.create(api.toBuilder().id(API_ID).environmentId(ENVIRONMENT_ID).build());
@@ -143,6 +152,13 @@ public class LiveSessionFixture {
         );
     }
 
+    /** Sessions of the API, the last one the newest, each created by a user of its own. */
+    public void givenSessions(int count) {
+        IntStream.rangeClosed(1, count).forEach(i ->
+            givenASession(session -> session.id("session-" + i).createdAt(NOW.plusSeconds(i)).createdBy("user-" + i))
+        );
+    }
+
     /** Deleted the way the Management API does it: the row stays, archived. */
     public void givenADeletedUser(String id, String firstname, String lastname) {
         users.initWith(
@@ -170,6 +186,7 @@ public class LiveSessionFixture {
         apis.reset();
         latestEvents.reset();
         users.reset();
+        userReads.clear();
         usersFailure = null;
         audits.reset();
         sessions.reset();

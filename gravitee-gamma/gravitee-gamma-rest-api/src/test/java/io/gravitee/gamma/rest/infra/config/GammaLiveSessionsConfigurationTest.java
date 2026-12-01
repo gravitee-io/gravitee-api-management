@@ -47,6 +47,7 @@ import io.gravitee.apim.core.user.crud_service.UserCrudService;
 import io.gravitee.apim.infra.adapter.GraviteeJacksonMapper;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonSerializer;
+import io.gravitee.gamma.rest.core.live_session.use_case.ListLiveSessionsUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.StartLiveSessionUseCase;
 import io.gravitee.gamma.rest.infra.adapter.inmemory.InMemoryLiveSessionSpi;
 import io.gravitee.repository.management.api.LiveSessionRepository;
@@ -134,6 +135,28 @@ class GammaLiveSessionsConfigurationTest {
 
             // Then
             assertThat(spi.findAll()).extracting(LiveSession::getId).containsExactly(SESSION_ID);
+        }
+    }
+
+    @Test
+    void should_list_the_sessions_of_an_api_from_the_apim_parent_context() throws Exception {
+        try (var context = parentContext()) {
+            // Given
+            context.register(GammaLiveSessionsConfiguration.class);
+            context.refresh();
+            context.getBeanFactory().registerSingleton("liveSessionRepository", spi);
+            spi.create(LiveSession.builder().id(SESSION_ID).apiId(API_ID).createdAt(new Date()).createdBy(USER_ID).build());
+
+            // When
+            var page = context
+                .getBean(ListLiveSessionsUseCase.class)
+                .execute(new ListLiveSessionsUseCase.Input(ENVIRONMENT_ID, API_ID, 1, 10))
+                .page();
+
+            // Then
+            assertThat(page.getContent())
+                .extracting(listed -> listed.session().id())
+                .containsExactly(SESSION_ID);
         }
     }
 

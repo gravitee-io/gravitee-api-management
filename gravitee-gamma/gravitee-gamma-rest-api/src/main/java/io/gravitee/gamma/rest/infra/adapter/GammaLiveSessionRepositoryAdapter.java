@@ -15,8 +15,10 @@
  */
 package io.gravitee.gamma.rest.infra.adapter;
 
+import io.gravitee.common.data.domain.Page;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.gamma.rest.core.live_session.port.repository.LiveSessionRepository;
+import io.gravitee.repository.management.api.search.builder.PageableBuilder;
 import java.time.Instant;
 import java.util.Date;
 import java.util.Optional;
@@ -46,6 +48,17 @@ public class GammaLiveSessionRepositoryAdapter implements LiveSessionRepository 
             () -> liveSessionRepository.findLatestByApiId(apiId).map(GammaLiveSessionRepositoryAdapter::toCore),
             "Failed to find the latest live session of API '%s'".formatted(apiId)
         );
+    }
+
+    @Override
+    public Page<LiveSession> findByApiId(String apiId, int pageNumber, int pageSize) {
+        var page = RepositoryCalls.wrap(
+            // the core counts pages from one, the SPI from zero
+            () -> liveSessionRepository.findByApiId(apiId, new PageableBuilder().pageNumber(pageNumber - 1).pageSize(pageSize).build()),
+            "Failed to find the live sessions of API '%s'".formatted(apiId)
+        );
+        var sessions = page.getContent().stream().map(GammaLiveSessionRepositoryAdapter::toCore).toList();
+        return new Page<>(sessions, pageNumber, sessions.size(), page.getTotalElements());
     }
 
     @Override

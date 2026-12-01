@@ -28,6 +28,8 @@ import java.util.Set;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /** The behaviour every {@link LiveSessionRepository} must honour, whatever store sits behind it. */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -97,6 +99,75 @@ public abstract class LiveSessionRepositoryContractTest {
 
         // Then
         assertThat(latest).isEmpty();
+    }
+
+    @Test
+    void should_list_the_sessions_of_the_api_newest_first() {
+        // Given
+        repository().create(aLiveSession().id("b").createdAt(NOW).build());
+        repository().create(aLiveSession().id("a").createdAt(NOW.plusMillis(2)).build());
+        repository().create(aLiveSession().id("c").createdAt(NOW.plusMillis(1)).build());
+
+        // When
+        var page = repository().findByApiId(API_ID, 1, 10);
+
+        // Then
+        assertThat(page.getContent()).extracting(LiveSession::id).containsExactly("a", "c", "b");
+    }
+
+    @Test
+    void should_list_the_sessions_of_the_same_instant_by_descending_id() {
+        // Given
+        repository().create(aLiveSession().id("b").createdAt(NOW).build());
+        repository().create(aLiveSession().id("c").createdAt(NOW).build());
+        repository().create(aLiveSession().id("a").createdAt(NOW).build());
+
+        // When
+        var page = repository().findByApiId(API_ID, 1, 10);
+
+        // Then
+        assertThat(page.getContent()).extracting(LiveSession::id).containsExactly("c", "b", "a");
+    }
+
+    @Test
+    void should_list_no_session_of_another_api() {
+        // Given
+        repository().create(aLiveSession().id("listed").build());
+        repository().create(aLiveSession().id("of-another-api").apiId("another-api").build());
+
+        // When
+        var page = repository().findByApiId(API_ID, 1, 10);
+
+        // Then
+        assertThat(page.getContent()).extracting(LiveSession::id).containsExactly("listed");
+        assertThat(page.getTotalElements()).isOne();
+    }
+
+    @ParameterizedTest(name = "page {0}")
+    @CsvSource({ "1, 'c,b'", "2, 'a'", "3, ''" })
+    void should_list_the_page_asked_for_and_count_every_session(int pageNumber, String expectedIds) {
+        // Given
+        repository().create(aLiveSession().id("a").createdAt(NOW).build());
+        repository().create(aLiveSession().id("b").createdAt(NOW.plusMillis(1)).build());
+        repository().create(aLiveSession().id("c").createdAt(NOW.plusMillis(2)).build());
+
+        // When
+        var page = repository().findByApiId(API_ID, pageNumber, 2);
+
+        // Then
+        assertThat(String.join(",", page.getContent().stream().map(LiveSession::id).toList())).isEqualTo(expectedIds);
+        assertThat(page.getPageNumber()).isEqualTo(pageNumber);
+        assertThat(page.getTotalElements()).isEqualTo(3);
+    }
+
+    @Test
+    void should_list_an_empty_page_for_an_api_that_has_no_session() {
+        // When
+        var page = repository().findByApiId(API_ID, 1, 10);
+
+        // Then
+        assertThat(page.getContent()).isEmpty();
+        assertThat(page.getTotalElements()).isZero();
     }
 
     @Test

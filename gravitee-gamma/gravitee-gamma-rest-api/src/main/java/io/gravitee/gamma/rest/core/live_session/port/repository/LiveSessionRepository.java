@@ -15,6 +15,7 @@
  */
 package io.gravitee.gamma.rest.core.live_session.port.repository;
 
+import io.gravitee.common.data.domain.Page;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import java.util.Optional;
 
@@ -24,6 +25,13 @@ public interface LiveSessionRepository {
 
     /** The newest session of the API, running or not. */
     Optional<LiveSession> findLatestByApiId(String apiId);
+
+    /**
+     * The sessions of the API, newest first. Two sessions of the same instant are sorted by descending id.
+     *
+     * @param pageNumber counted from 1
+     */
+    Page<LiveSession> findByApiId(String apiId, int pageNumber, int pageSize);
 
     void delete(String sessionId);
 }

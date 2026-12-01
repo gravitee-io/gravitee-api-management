@@ -15,6 +15,7 @@
  */
 package io.gravitee.gamma.rest.core.live_session.inmemory;
 
+import io.gravitee.common.data.domain.Page;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.gamma.rest.core.live_session.port.repository.LiveSessionRepository;
 import java.util.ArrayList;
@@ -43,6 +44,17 @@ public class InMemoryLiveSessionRepository implements LiveSessionRepository {
             .stream()
             .filter(session -> session.apiId().equals(apiId))
             .max(Comparator.comparing(LiveSession::createdAt));
+    }
+
+    @Override
+    public Page<LiveSession> findByApiId(String apiId, int pageNumber, int pageSize) {
+        var found = sessions
+            .stream()
+            .filter(session -> session.apiId().equals(apiId))
+            .sorted(Comparator.comparing(LiveSession::createdAt).thenComparing(LiveSession::id).reversed())
+            .toList();
+        var content = found.stream().skip((long) (pageNumber - 1) * pageSize).limit(pageSize).toList();
+        return new Page<>(content, pageNumber, content.size(), found.size());
     }
 
     @Override
