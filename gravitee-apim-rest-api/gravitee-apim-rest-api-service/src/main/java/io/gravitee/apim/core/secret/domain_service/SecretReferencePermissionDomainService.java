@@ -107,9 +107,6 @@ public class SecretReferencePermissionDomainService {
             needsSecretRead = true;
             validateStoreReference(organizationId, environmentId, userId, storeReference.get());
         }
-        // The gateway works out a per-request reference's path at request time, so it can name any secret of the store.
-        // A static reference the definition already had is kept, but an enabled per-request one needs the read permission
-        // on every save, so a user without it cannot edit the flows or the endpoint around it to point it elsewhere.
         if (!needsSecretRead) {
             needsSecretRead = current
                 .stream()
@@ -186,8 +183,7 @@ public class SecretReferencePermissionDomainService {
         return Optional.of("/" + SecretReference.GRAVITEE_PROVIDER + "/" + schemeLess.substring(providerEnd + 1).trim());
     }
 
-    // A per-request reference to Gravitee's store: the gateway resolves its path at request time, so it needs the read
-    // permission whoever saves. A fixed start that names another provider stays that provider whatever the request adds.
+    // A fixed start that names another provider stays that provider whatever the request adds after it.
     private boolean isDynamicStoreReference(String expression) {
         if (pathUnlessDynamic(expression).isPresent()) {
             return false;
