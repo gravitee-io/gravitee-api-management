@@ -426,11 +426,7 @@ class ImportDefinitionPlanDomainServiceTest {
     @Test
     @SneakyThrows
     void should_not_heal_a_legacy_plan_of_another_api() {
-        var otherApiLegacyPlan = aPlanOf(OTHER_API_ID, ENVIRONMENT_ID, "other-api-legacy-plan", "legacy-cross-id")
-            .toBuilder()
-            .referenceType(null)
-            .referenceId(null)
-            .build();
+        var otherApiLegacyPlan = asLegacyPlan(aPlanOf(OTHER_API_ID, ENVIRONMENT_ID, "other-api-legacy-plan", "legacy-cross-id"));
         initializer.planCrudServiceInMemory.initWith(List.of(otherApiLegacyPlan));
 
         service.upsertPlanWithFlows(EXISTING_API, Set.of(anIncomingKeylessPlan("legacy-cross-id")), AUDIT_INFO);
@@ -458,11 +454,7 @@ class ImportDefinitionPlanDomainServiceTest {
     @Test
     @SneakyThrows
     void should_heal_only_the_legacy_plan_of_the_target_api_when_another_api_shares_its_cross_id() {
-        var legacyPlan = aPlanOf(API_ID, ENVIRONMENT_ID, "legacy-plan", "shared-cross-id")
-            .toBuilder()
-            .referenceType(null)
-            .referenceId(null)
-            .build();
+        var legacyPlan = asLegacyPlan(aPlanOf(API_ID, ENVIRONMENT_ID, "legacy-plan", "shared-cross-id"));
         var otherApiPlan = aPlanOf(OTHER_API_ID, ENVIRONMENT_ID, "other-api-plan", "shared-cross-id");
         initializer.planCrudServiceInMemory.initWith(List.of(legacyPlan, otherApiPlan));
 
@@ -502,6 +494,11 @@ class ImportDefinitionPlanDomainServiceTest {
             .referenceId(apiId)
             .environmentId(environmentId)
             .build();
+    }
+
+    /** A plan as written before 4.11: its API is in the deprecated {@code api} field only. */
+    private static Plan asLegacyPlan(Plan plan) {
+        return plan.toBuilder().referenceType(null).referenceId(null).build();
     }
 
     /** A plan as an import or a promotion sends it: no id, a cross id. */
