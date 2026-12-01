@@ -29,6 +29,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -66,7 +67,7 @@ class RuntimeOverlayRegistryTest {
         }
     };
     private final DefaultGenericEventManager genericEventManager = new DefaultGenericEventManager(clock);
-    private final DefaultRuntimeOverlayRegistry registry = new DefaultRuntimeOverlayRegistry(clock);
+    private final DefaultRuntimeOverlayRegistry registry = new DefaultRuntimeOverlayRegistry(clock, List.of(), apiId -> null);
 
     @BeforeEach
     void subscribe() {
@@ -136,7 +137,7 @@ class RuntimeOverlayRegistryTest {
         void should_feed_a_late_subscriber_with_the_overlays_held() {
             // Given
             var manager = new DefaultGenericEventManager(clock);
-            var lateRegistry = new DefaultRuntimeOverlayRegistry(clock);
+            var lateRegistry = new DefaultRuntimeOverlayRegistry(clock, List.of(), apiId -> null);
             manager.upsert(tracing("session-1", "{\"apiId\":\"api-1\"}", NOW));
             manager.commit();
 

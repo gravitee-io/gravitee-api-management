@@ -22,7 +22,8 @@ import lombok.NoArgsConstructor;
 
 /**
  * The runtime overlay kinds the gateway reads. Readers look overlays up with these constants, so they depend on the
- * {@link io.gravitee.gateway.api.runtimeoverlay.RuntimeOverlayRegistry} port and never on its implementation.
+ * {@link io.gravitee.gateway.api.runtimeoverlay.RuntimeOverlayRegistry} port and never on its implementation; the
+ * reactors read the contributions of the overlays through {@link RuntimeOverlayContributions}.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class RuntimeOverlayKinds {

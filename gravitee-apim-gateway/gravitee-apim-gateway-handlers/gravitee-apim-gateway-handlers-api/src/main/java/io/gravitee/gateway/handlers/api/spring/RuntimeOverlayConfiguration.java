@@ -16,10 +16,16 @@
 package io.gravitee.gateway.handlers.api.spring;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.gravitee.common.event.EventManager;
 import io.gravitee.gateway.api.genericevent.GenericEventRegistry;
+import io.gravitee.gateway.handlers.api.manager.ApiManager;
 import io.gravitee.gateway.handlers.api.runtimeoverlay.DefaultRuntimeOverlayRegistry;
+import io.gravitee.gateway.handlers.api.runtimeoverlay.RuntimeOverlayApiDeploymentListener;
+import io.gravitee.gateway.handlers.api.runtimeoverlay.RuntimeOverlayContributor;
 import io.gravitee.gateway.handlers.api.runtimeoverlay.RuntimeOverlayEventSubscriber;
+import io.gravitee.gateway.reactor.ReactorEvent;
 import java.time.Clock;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -32,9 +38,22 @@ public class RuntimeOverlayConfiguration {
 
     private static final String RUNTIME_OVERLAY_KIND_PREFIX = "runtime-overlay";
 
+    @Bean(destroyMethod = "close")
+    public DefaultRuntimeOverlayRegistry runtimeOverlayRegistry(
+        ObjectProvider<RuntimeOverlayContributor<?, ?>> contributors,
+        ApiManager apiManager
+    ) {
+        return new DefaultRuntimeOverlayRegistry(Clock.systemUTC(), contributors.orderedStream().toList(), apiManager::get);
+    }
+
     @Bean
-    public DefaultRuntimeOverlayRegistry runtimeOverlayRegistry() {
-        return new DefaultRuntimeOverlayRegistry(Clock.systemUTC());
+    public RuntimeOverlayApiDeploymentListener runtimeOverlayApiDeploymentListener(
+        EventManager eventManager,
+        DefaultRuntimeOverlayRegistry runtimeOverlayRegistry
+    ) {
+        var listener = new RuntimeOverlayApiDeploymentListener(runtimeOverlayRegistry);
+        eventManager.subscribeForEvents(listener, ReactorEvent.class);
+        return listener;
     }
 
     @Bean(destroyMethod = "cancel")
