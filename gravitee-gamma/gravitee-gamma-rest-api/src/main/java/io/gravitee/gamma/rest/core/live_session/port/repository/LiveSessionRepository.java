@@ -23,6 +23,9 @@ import java.util.Optional;
 public interface LiveSessionRepository {
     LiveSession create(LiveSession session);
 
+    /** The session of that id, only when it belongs to the environment. */
+    Optional<LiveSession> findByIdAndEnvironmentId(String id, String environmentId);
+
     /** The newest session of the API, running or not. */
     Optional<LiveSession> findLatestByApiId(String apiId);
 

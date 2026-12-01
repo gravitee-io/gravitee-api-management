@@ -123,6 +123,18 @@ class GammaLiveSessionRepositoryAdapterTest extends LiveSessionRepositoryContrac
         }
 
         @Test
+        void should_report_a_session_it_cannot_find_by_its_id() {
+            // Given
+            spi.failWith(failure);
+
+            // When
+            var thrown = catchThrowable(() -> adapter.findByIdAndEnvironmentId(SESSION_ID, ENVIRONMENT_ID));
+
+            // Then
+            shouldReport(thrown, SESSION_ID);
+        }
+
+        @Test
         void should_report_a_session_it_cannot_find() {
             // Given
             spi.failWith(failure);

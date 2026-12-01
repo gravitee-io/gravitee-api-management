@@ -40,6 +40,7 @@ import io.gravitee.gamma.rest.core.live_session.inmemory.InMemoryLiveSessionOver
 import io.gravitee.gamma.rest.core.live_session.inmemory.InMemoryLiveSessionRepository;
 import io.gravitee.gamma.rest.core.live_session.inmemory.InMemoryLiveSessionSettingsPort;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
+import io.gravitee.gamma.rest.core.live_session.use_case.GetLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.ListLiveSessionsUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.StartLiveSessionUseCase;
 import io.gravitee.rest.api.model.EventType;
@@ -94,6 +95,8 @@ public class LiveSessionFixture {
     );
 
     public final ListLiveSessionsUseCase listLiveSessions = new ListLiveSessionsUseCase(apis, sessions, liveSessionUsers);
+
+    public final GetLiveSessionUseCase getLiveSession = new GetLiveSessionUseCase(sessions, liveSessionUsers);
 
     public Api givenAnApi(Api api) {
         return apis.create(api.toBuilder().id(API_ID).environmentId(ENVIRONMENT_ID).build());
