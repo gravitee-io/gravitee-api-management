@@ -379,7 +379,9 @@ class ApiAdapterTest {
             var apiWithKubernetesContext = ApiAdapter.INSTANCE.toRepository(
                 ApiFixtures.aProxyApiV4()
                     .toBuilder()
-                    .originContext(new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED))
+                    .originContext(
+                        new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, OriginContext.Origin.KUBERNETES.name())
+                    )
                     .build()
             );
             SoftAssertions.assertSoftly(soft -> {

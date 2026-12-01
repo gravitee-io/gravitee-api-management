@@ -34,10 +34,6 @@ public sealed interface OriginContext {
     }
 
     record Kubernetes(Origin origin, Kubernetes.Mode mode, String syncFrom) implements OriginContext {
-        public Kubernetes(Kubernetes.Mode mode) {
-            this(mode, Origin.KUBERNETES.name());
-        }
-
         public Kubernetes(Kubernetes.Mode mode, String syncFrom) {
             this(Origin.KUBERNETES, mode, syncFrom);
         }
