@@ -51,6 +51,8 @@ import io.gravitee.gateway.dictionary.EnvironmentDictionaryTemplateVariableProvi
 import io.gravitee.gateway.env.GatewayConfiguration;
 import io.gravitee.gateway.env.RequestTimeoutConfiguration;
 import io.gravitee.gateway.handlers.accesspoint.manager.AccessPointManager;
+import io.gravitee.gateway.handlers.api.runtimeoverlay.DefaultRuntimeOverlayRegistry;
+import io.gravitee.gateway.handlers.api.runtimeoverlay.RuntimeOverlayContributions;
 import io.gravitee.gateway.platform.organization.manager.OrganizationManager;
 import io.gravitee.gateway.policy.impl.PolicyLoader;
 import io.gravitee.gateway.reactive.core.connection.ConnectionDrainManager;
@@ -83,6 +85,7 @@ import io.gravitee.plugin.entrypoint.EntrypointConnectorPluginManager;
 import io.gravitee.plugin.policy.PolicyPlugin;
 import io.gravitee.plugin.resource.ResourcePlugin;
 import io.gravitee.resource.api.ResourceManager;
+import java.time.Clock;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -284,6 +287,16 @@ class DefaultApiReactorFactoryTest {
             assertThat(reactor).extracting("pendingRequestsTimeout").isEqualTo(10_000L);
             assertThat(reactor).extracting("loggingExcludedResponseType").isNull();
             assertThat(reactor).extracting("loggingMaxSize").isNull();
+        }
+
+        @Test
+        void should_give_the_runtime_overlay_contributions_to_the_api_reactor() {
+            var registry = new DefaultRuntimeOverlayRegistry(Clock.systemUTC(), List.of(), apiId -> null);
+            lenient().when(applicationContext.getBean(RuntimeOverlayContributions.class)).thenReturn(registry);
+
+            var reactor = cut.create(anApi());
+
+            assertThat(reactor).extracting("runtimeOverlayContributions").isSameAs(registry);
         }
 
         @Test

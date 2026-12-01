@@ -47,6 +47,7 @@ import appender.MemoryAppender;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.LoggerContext;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.common.component.Lifecycle;
 import io.gravitee.common.event.EventManager;
 import io.gravitee.common.http.HttpMethod;
@@ -54,8 +55,11 @@ import io.gravitee.definition.model.v4.analytics.Analytics;
 import io.gravitee.definition.model.v4.listener.http.HttpListener;
 import io.gravitee.definition.model.v4.listener.http.Path;
 import io.gravitee.definition.model.v4.listener.subscription.SubscriptionListener;
+import io.gravitee.gateway.api.genericevent.GenericEvent;
 import io.gravitee.gateway.api.handler.Handler;
 import io.gravitee.gateway.api.proxy.ProxyConnection;
+import io.gravitee.gateway.api.runtimeoverlay.RuntimeOverlay;
+import io.gravitee.gateway.api.runtimeoverlay.RuntimeOverlayKind;
 import io.gravitee.gateway.api.service.Subscription;
 import io.gravitee.gateway.api.stream.ReadWriteStream;
 import io.gravitee.gateway.core.component.CompositeComponentProvider;
@@ -64,6 +68,11 @@ import io.gravitee.gateway.handlers.accesspoint.manager.AccessPointManager;
 import io.gravitee.gateway.handlers.api.ReactableApiProduct;
 import io.gravitee.gateway.handlers.api.event.ApiProductEventType;
 import io.gravitee.gateway.handlers.api.registry.ApiProductRegistry;
+import io.gravitee.gateway.handlers.api.runtimeoverlay.DefaultRuntimeOverlayRegistry;
+import io.gravitee.gateway.handlers.api.runtimeoverlay.RuntimeOverlayContribution;
+import io.gravitee.gateway.handlers.api.runtimeoverlay.RuntimeOverlayContributor;
+import io.gravitee.gateway.handlers.api.runtimeoverlay.RuntimeOverlayEventSubscriber;
+import io.gravitee.gateway.handlers.api.runtimeoverlay.RuntimeOverlayKinds;
 import io.gravitee.gateway.opentelemetry.TracingContext;
 import io.gravitee.gateway.reactive.api.ApiType;
 import io.gravitee.gateway.reactive.api.ExecutionFailure;
@@ -106,10 +115,12 @@ import io.gravitee.gateway.resource.ResourceLifecycleManager;
 import io.gravitee.node.api.Node;
 import io.gravitee.node.api.configuration.Configuration;
 import io.gravitee.node.logging.LogEntry;
+import io.gravitee.node.opentelemetry.tracer.noop.NoOpTracer;
 import io.gravitee.plugin.apiservice.ApiServicePluginManager;
 import io.gravitee.plugin.entrypoint.EntrypointConnectorPluginManager;
 import io.gravitee.reporter.api.v4.metric.Metrics;
 import io.gravitee.resource.api.Resource;
+import io.gravitee.runtime.overlay.definition.tracing.TracingPayload;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.CompletableEmitter;
@@ -117,10 +128,14 @@ import io.reactivex.rxjava3.core.CompletableObserver;
 import io.reactivex.rxjava3.observers.TestObserver;
 import io.reactivex.rxjava3.plugins.RxJavaPlugins;
 import io.reactivex.rxjava3.schedulers.TestScheduler;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -345,6 +360,7 @@ class DefaultApiReactorTest {
         lenient().when(ctx.response()).thenReturn(response);
         lenient().when(ctx.getInternalAttribute(ATTR_INTERNAL_INVOKER)).thenReturn(defaultInvoker);
         lenient().when(ctx.getInternalAttribute(ATTR_INTERNAL_INVOKER_SKIP)).thenReturn(false);
+        lenient().when(ctx.getInternalAttribute(DefaultApiReactor.ATTR_INTERNAL_RUNTIME_OVERLAY_CONTRIBUTIONS)).thenReturn(null);
 
         lenient().when(request.contextPath()).thenReturn("/contextPath");
         lenient().when(request.timestamp()).thenReturn(System.currentTimeMillis());
@@ -1624,6 +1640,144 @@ class DefaultApiReactorTest {
             when(resourceLifecycleManager.getResource("unknown", Resource.class)).thenReturn(null);
 
             assertThat(cut.resource("unknown", Resource.class)).isEmpty();
+        }
+    }
+
+    @Nested
+    class RuntimeOverlays {
+
+        private final TracingContext sessionTracingContext = new TracingContext(new NoOpTracer(), true, true);
+        private TracingContext contributedTracingContext = sessionTracingContext;
+        private final DefaultRuntimeOverlayRegistry registry = spy(
+            new DefaultRuntimeOverlayRegistry(Clock.systemUTC(), List.of(new SessionContributor()), apiId -> api)
+        );
+        private DefaultExecutionContext requestContext;
+
+        @BeforeEach
+        void setUp() {
+            requestContext = new DefaultExecutionContext(request, response);
+        }
+
+        @Test
+        void should_keep_the_deployed_tracing_context_without_overlay_with_a_single_registry_read() {
+            // Given
+            cut.setRuntimeOverlayContributions(registry);
+
+            // When
+            var requestTracingContext = cut.tracingContext(requestContext);
+            cut.prepareExecutionContext(requestContext);
+
+            // Then
+            assertThat(requestTracingContext).isSameAs(tracingContext);
+            assertThat(
+                requestContext.<Boolean>getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_VERBOSE_ENABLED)
+            ).isFalse();
+            verify(registry, times(1)).activeFor(API_ID);
+        }
+
+        @Test
+        void should_use_the_tracing_context_of_an_active_session() {
+            // Given
+            cut.setRuntimeOverlayContributions(registry);
+            startSession();
+
+            // When
+            var requestTracingContext = cut.tracingContext(requestContext);
+
+            // Then
+            assertThat(requestTracingContext).isSameAs(sessionTracingContext);
+        }
+
+        @Test
+        void should_let_the_attributes_of_an_active_session_override_the_deployed_ones() {
+            // Given
+            cut.setRuntimeOverlayContributions(registry);
+            startSession();
+
+            // When
+            cut.tracingContext(requestContext);
+            cut.prepareExecutionContext(requestContext);
+
+            // Then
+            assertThat(
+                requestContext.<Boolean>getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_VERBOSE_ENABLED)
+            ).isTrue();
+            verify(registry, times(1)).activeFor(API_ID);
+        }
+
+        @Test
+        void should_keep_the_deployed_tracing_context_when_the_session_contributes_none() {
+            // Given
+            contributedTracingContext = null;
+            cut.setRuntimeOverlayContributions(registry);
+            startSession();
+
+            // When
+            var requestTracingContext = cut.tracingContext(requestContext);
+            cut.prepareExecutionContext(requestContext);
+
+            // Then
+            assertThat(requestTracingContext).isSameAs(tracingContext);
+            assertThat(
+                requestContext.<Boolean>getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_VERBOSE_ENABLED)
+            ).isTrue();
+        }
+
+        @Test
+        void should_keep_the_deployed_tracing_context_without_reading_a_registry_never_set() {
+            // Given
+            startSession();
+
+            // When
+            var requestTracingContext = cut.tracingContext(requestContext);
+            cut.prepareExecutionContext(requestContext);
+
+            // Then
+            assertThat(requestTracingContext).isSameAs(tracingContext);
+            assertThat(
+                requestContext.<Boolean>getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_VERBOSE_ENABLED)
+            ).isFalse();
+            verify(registry, never()).activeFor(any());
+        }
+
+        private void startSession() {
+            new RuntimeOverlayEventSubscriber(registry, new ObjectMapper()).onUpsert(
+                new GenericEvent(
+                    TracingPayload.KIND,
+                    "session-1",
+                    ENVIRONMENT_ID,
+                    ORGANIZATION_ID,
+                    Instant.now().plus(Duration.ofHours(1)),
+                    Instant.now(),
+                    "{\"apiId\":\"" + API_ID + "\"}"
+                )
+            );
+        }
+
+        private class SessionContributor implements RuntimeOverlayContributor<TracingPayload, Api> {
+
+            @Override
+            public RuntimeOverlayKind<TracingPayload> kind() {
+                return RuntimeOverlayKinds.TRACING;
+            }
+
+            @Override
+            public Class<Api> apiType() {
+                return Api.class;
+            }
+
+            @Override
+            public Optional<RuntimeOverlayContribution> contribute(RuntimeOverlay<TracingPayload> overlay, Api api) {
+                return Optional.of(
+                    new RuntimeOverlayContribution(
+                        contributedTracingContext,
+                        Map.of(InternalContextAttributes.ATTR_INTERNAL_TRACING_VERBOSE_ENABLED, true)
+                    )
+                );
+            }
+
+            @Override
+            public void release(RuntimeOverlayContribution contribution) {}
         }
     }
 }

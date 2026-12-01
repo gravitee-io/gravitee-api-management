@@ -16,6 +16,7 @@
 package io.gravitee.gateway.reactive.reactor;
 
 import io.gravitee.gateway.api.handler.Handler;
+import io.gravitee.gateway.opentelemetry.TracingContext;
 import io.gravitee.gateway.reactive.core.context.MutableExecutionContext;
 import io.gravitee.gateway.reactor.ReactableApi;
 import io.gravitee.gateway.reactor.handler.ReactorHandler;
@@ -32,6 +33,14 @@ public interface ApiReactor<T extends ReactableApi<?>> extends ReactorHandler {
     T api();
 
     Completable handle(final MutableExecutionContext ctx);
+
+    /**
+     * The tracing context of the given request, asked before its root span is opened. Defaults to the tracing context
+     * of the deployed API.
+     */
+    default TracingContext tracingContext(final MutableExecutionContext ctx) {
+        return tracingContext();
+    }
 
     /**
      * The started resource of the given name and type declared by this API, or empty when there is none.

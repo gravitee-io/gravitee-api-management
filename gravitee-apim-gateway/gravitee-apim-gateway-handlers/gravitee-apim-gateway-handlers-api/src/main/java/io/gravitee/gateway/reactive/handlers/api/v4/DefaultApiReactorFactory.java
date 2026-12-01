@@ -28,6 +28,7 @@ import io.gravitee.gateway.dictionary.DictionaryManager;
 import io.gravitee.gateway.env.GatewayConfiguration;
 import io.gravitee.gateway.env.RequestTimeoutConfiguration;
 import io.gravitee.gateway.handlers.accesspoint.manager.AccessPointManager;
+import io.gravitee.gateway.handlers.api.runtimeoverlay.RuntimeOverlayContributions;
 import io.gravitee.gateway.opentelemetry.TracingContext;
 import io.gravitee.gateway.platform.organization.manager.OrganizationManager;
 import io.gravitee.gateway.policy.PolicyConfigurationFactory;
@@ -383,7 +384,17 @@ public class DefaultApiReactorFactory extends AbstractApiReactorFactory<Api> {
             logGuardService,
             apiProductRuntimeRegistry
         );
+        reactor.setRuntimeOverlayContributions(runtimeOverlayContributions());
         return reactor;
+    }
+
+    private RuntimeOverlayContributions runtimeOverlayContributions() {
+        try {
+            return applicationContext.getBean(RuntimeOverlayContributions.class);
+        } catch (BeansException e) {
+            // Runtime overlays may not be loaded: requests then keep the deployed tracing context
+            return null;
+        }
     }
 
     protected TracingContext createTracingContext(final Api api, final String apiType) {
