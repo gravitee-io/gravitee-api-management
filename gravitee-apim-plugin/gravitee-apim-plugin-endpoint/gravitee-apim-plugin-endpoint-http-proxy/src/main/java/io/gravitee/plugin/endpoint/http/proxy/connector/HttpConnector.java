@@ -50,6 +50,7 @@ import io.gravitee.plugin.endpoint.http.proxy.client.UriHelper;
 import io.gravitee.plugin.endpoint.http.proxy.configuration.HttpProxyEndpointConnectorConfiguration;
 import io.gravitee.plugin.endpoint.http.proxy.configuration.HttpProxyEndpointConnectorSharedConfiguration;
 import io.gravitee.plugin.endpoint.http.proxy.failure.ConnectionFailureClassifier;
+import io.netty.handler.codec.http2.Http2Error;
 import io.reactivex.rxjava3.annotations.NonNull;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
@@ -60,7 +61,6 @@ import io.vertx.core.http.HttpHeaders;
 import io.vertx.core.http.HttpMethod;
 import io.vertx.core.http.HttpVersion;
 import io.vertx.core.http.RequestOptions;
-import io.vertx.core.http.StreamResetException;
 import io.vertx.core.http.impl.headers.HeadersMultiMap;
 import io.vertx.rxjava3.core.http.HttpClientRequest;
 import io.vertx.rxjava3.core.http.HttpClientResponse;
@@ -398,8 +398,10 @@ public class HttpConnector implements ProxyConnector {
         HttpResponse response,
         String absoluteUri
     ) {
-        // A backend failure while streaming the response body (after status/headers were committed) is recorded on
-        // the metrics below so the truncated response is observable instead of reported as a success.
+        // Set when the downstream cancels: the reset it then sends to the backend can fail the body right away, and the
+        // client response is not ours to abort in that case.
+        final AtomicBoolean cancelled = new AtomicBoolean();
+
         return endpointResponse
             .toFlowable()
             .map(Buffer::buffer)
@@ -408,20 +410,23 @@ public class HttpConnector implements ProxyConnector {
                 copyHeaders(endpointResponse.trailers(), response.trailers())
             )
             .onErrorResumeNext(throwable -> {
-                if (throwable instanceof StreamResetException) {
-                    // Means that we have manually reset the stream because the downstream request has been cancelled (see doOnCancel).
+                if (cancelled.get()) {
+                    // The stream was reset by us because the downstream request has been cancelled (see doOnCancel).
                     ctx.withLogger(log).debug("Stream reset to the backend [{}]", absoluteUri);
                 } else {
                     ctx
                         .withLogger(log)
                         .error("Exception occurred while handling response chunk from upstream [{}]", absoluteUri, throwable);
-                    // The response status/headers are already committed to the client, so we cannot change them; record
-                    // the backend failure on the metrics so the (otherwise silent) truncated response is observable.
+                    // The response status/headers may already be committed to the client, so we cannot change them; record
+                    // the backend failure on the metrics so the truncated response is observable, then abort the client
+                    // response so that it does not read the truncated body as a complete one.
                     recordBackendResponseStreamFailure(ctx, throwable);
+                    abortDownstreamResponse(ctx, response, absoluteUri);
                 }
                 return Flowable.empty();
             })
             .doOnCancel(() -> {
+                cancelled.set(true);
                 try {
                     ctx.withLogger(log).debug("Downstream request has been cancelled, cancelling upstream request to [{}]", absoluteUri);
 
@@ -450,6 +455,21 @@ public class HttpConnector implements ProxyConnector {
         metrics.setErrorMessage(
             throwable.getMessage() != null ? throwable.getMessage() : "Connection error while streaming the backend response"
         );
+    }
+
+    /**
+     * Aborts the client response after the upstream body broke: the HTTP/1.1 connection is closed, or the HTTP/2 stream
+     * reset. When the body streams through, the status and headers are already written, so ending the response normally
+     * would either leave the client waiting for the rest of an announced {@code Content-Length}, or close a chunked body
+     * as if it were complete. When a response policy buffers the body, the body breaks before the head is written: the
+     * client then gets no status at all, instead of the truncated body under the backend's head, which either announces
+     * a {@code Content-Length} it never reaches or, when chunked, frames the truncated body as complete.
+     */
+    private void abortDownstreamResponse(final HttpExecutionContext ctx, final HttpResponse response, final String absoluteUri) {
+        if (response instanceof VertxHttpServerResponse vertxHttpServerResponse) {
+            ctx.withLogger(log).debug("Aborting the client response after the upstream response body from [{}] broke", absoluteUri);
+            vertxHttpServerResponse.getNativeResponse().reset(Http2Error.INTERNAL_ERROR.code());
+        }
     }
 
     protected HttpClientRequest customizeHttpClientRequest(final HttpClientRequest httpClientRequest) {
