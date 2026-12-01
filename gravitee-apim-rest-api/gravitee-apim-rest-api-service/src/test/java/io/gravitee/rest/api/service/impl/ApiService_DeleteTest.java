@@ -49,6 +49,7 @@ import java.util.Optional;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -282,6 +283,22 @@ public class ApiService_DeleteTest {
             eq(API_ID),
             anyMap()
         );
+    }
+
+    @Test
+    public void shouldWriteUnpublishEventWhenSyncedFromKubernetesButPublishedToGateways() throws Exception {
+        api.setSyncFrom(Api.ORIGIN_KUBERNETES);
+        when(apiRepository.findById(API_ID)).thenReturn(Optional.of(api));
+        when(eventService.isApiPublishedToGateways(API_ID)).thenReturn(true);
+
+        apiService.delete(GraviteeContext.getExecutionContext(), API_ID, false);
+
+        InOrder inOrder = inOrder(eventService);
+        inOrder.verify(eventService).isApiPublishedToGateways(API_ID);
+        inOrder.verify(eventService).deleteApiEvents(API_ID);
+        inOrder
+            .verify(eventService)
+            .createApiEvent(any(ExecutionContext.class), anySet(), anyString(), eq(EventType.UNPUBLISH_API), eq(API_ID), anyMap());
     }
 
     @Test
