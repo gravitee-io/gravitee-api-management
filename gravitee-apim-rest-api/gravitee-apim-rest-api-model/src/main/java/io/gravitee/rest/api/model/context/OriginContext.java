@@ -38,6 +38,13 @@ public sealed interface OriginContext {
             this(Origin.KUBERNETES, mode, syncFrom);
         }
 
+        /**
+         * Whether the API is synced from Kubernetes. The stored value is free text: any other value, or none, means management.
+         */
+        public boolean syncsFromKubernetes() {
+            return Origin.KUBERNETES.name().equalsIgnoreCase(syncFrom);
+        }
+
         public enum Mode {
             /** Mode indicating the api is fully managed by the origin and so, only the origin should be able to manage the api. */
             FULLY_MANAGED,
