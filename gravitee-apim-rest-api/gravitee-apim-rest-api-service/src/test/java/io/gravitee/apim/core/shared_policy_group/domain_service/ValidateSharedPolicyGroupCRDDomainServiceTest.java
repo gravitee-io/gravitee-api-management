@@ -189,6 +189,34 @@ class ValidateSharedPolicyGroupCRDDomainServiceTest {
                 errors -> assertThat(errors).hasSize(1).extracting(Validator.Error::getMessage).contains("Invalid policy configuration")
             );
         }
+
+        @Test
+        void should_return_error_when_enabled_step_has_no_policy() {
+            SharedPolicyGroupCRD aCRD = SharedPolicyGroupFixtures.aSharedPolicyGroupCRD()
+                .toBuilder()
+                .steps(List.of(Step.builder().name("Test step").configuration("{}").build()))
+                .build();
+
+            var result = cut.validateAndSanitize(new ValidateSharedPolicyGroupCRDDomainService.Input(AUDIT_INFO, aCRD));
+
+            assertThat(result.severe()).hasValueSatisfying(errors ->
+                assertThat(errors)
+                    .extracting(Validator.Error::getMessage)
+                    .containsExactly("Policy is required for enabled step at index 0.")
+            );
+        }
+
+        @Test
+        void should_not_return_error_when_disabled_step_has_no_policy() {
+            SharedPolicyGroupCRD aCRD = SharedPolicyGroupFixtures.aSharedPolicyGroupCRD()
+                .toBuilder()
+                .steps(List.of(Step.builder().name("Test step").enabled(false).build()))
+                .build();
+
+            var result = cut.validateAndSanitize(new ValidateSharedPolicyGroupCRDDomainService.Input(AUDIT_INFO, aCRD));
+
+            assertThat(result.severe()).isEmpty();
+        }
     }
 
     @Nested
@@ -247,6 +275,38 @@ class ValidateSharedPolicyGroupCRDDomainServiceTest {
                 sanitized -> {},
                 errors -> assertThat(errors).hasSize(1).extracting(Validator.Error::getMessage).contains("Invalid policy configuration")
             );
+        }
+
+        @Test
+        void should_return_error_when_enabled_step_has_no_policy() {
+            SharedPolicyGroupCRD aCRD = SharedPolicyGroupFixtures.aSharedPolicyGroupCRD()
+                .toBuilder()
+                .crossId("spg-cross-id")
+                .steps(List.of(Step.builder().name("Test step").configuration("{}").build()))
+                .build();
+            sharedPolicyGroupCrudService.initWith(List.of(aCRD.toSharedPolicyGroup()));
+
+            var result = cut.validateAndSanitize(new ValidateSharedPolicyGroupCRDDomainService.Input(AUDIT_INFO, aCRD));
+
+            assertThat(result.severe()).hasValueSatisfying(errors ->
+                assertThat(errors)
+                    .extracting(Validator.Error::getMessage)
+                    .containsExactly("Policy is required for enabled step at index 0.")
+            );
+        }
+
+        @Test
+        void should_not_return_error_when_disabled_step_has_no_policy() {
+            SharedPolicyGroupCRD aCRD = SharedPolicyGroupFixtures.aSharedPolicyGroupCRD()
+                .toBuilder()
+                .crossId("spg-cross-id")
+                .steps(List.of(Step.builder().name("Test step").enabled(false).build()))
+                .build();
+            sharedPolicyGroupCrudService.initWith(List.of(aCRD.toSharedPolicyGroup()));
+
+            var result = cut.validateAndSanitize(new ValidateSharedPolicyGroupCRDDomainService.Input(AUDIT_INFO, aCRD));
+
+            assertThat(result.severe()).isEmpty();
         }
     }
 }

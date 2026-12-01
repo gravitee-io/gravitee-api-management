@@ -29,6 +29,7 @@ import io.gravitee.rest.api.model.v4.policy.ApiProtocolType;
 import io.gravitee.rest.api.model.v4.policy.FlowPhase;
 import io.gravitee.rest.api.model.v4.policy.PolicyPluginEntity;
 import io.gravitee.rest.api.service.JsonSchemaService;
+import io.gravitee.rest.api.service.exceptions.InvalidDataException;
 import io.gravitee.rest.api.service.exceptions.PluginNotFoundException;
 import io.gravitee.rest.api.service.v4.PolicyPluginService;
 import java.io.IOException;
@@ -102,6 +103,12 @@ public class PolicyPluginServiceImplTest {
 
         assertEquals(CONFIGURATION, resultConfiguration);
         verify(pluginManager, times(0)).get(policyId, true);
+    }
+
+    @Test
+    public void should_fail_to_validate_configuration_when_policy_id_is_null_or_blank() {
+        assertThrows(InvalidDataException.class, () -> cut.validatePolicyConfiguration((String) null, CONFIGURATION));
+        assertThrows(InvalidDataException.class, () -> cut.validatePolicyConfiguration(" ", CONFIGURATION));
     }
 
     @Test
