@@ -370,11 +370,31 @@ public class PropertyDomainServiceTest {
         }
 
         @Test
-        void leaves_new_keys_flagged_encrypted_unchecked() {
-            var incoming = List.of(EncryptableProperty.builder().key("new-key").value("whatever").encrypted(true).build());
+        void rejects_a_new_key_flagged_encrypted_whose_value_is_not_ciphertext() throws GeneralSecurityException {
+            when(dataEncryptor.decrypt("not-a-ciphertext")).thenThrow(new GeneralSecurityException("bad padding"));
+            var incoming = List.of(EncryptableProperty.builder().key("new-key").value("not-a-ciphertext").encrypted(true).build());
+
+            assertThatThrownBy(() -> cut.validateClassification(List.of(storedEncrypted), incoming)).isInstanceOf(
+                ApiPropertyNotCiphertextException.class
+            );
+        }
+
+        @Test
+        void accepts_a_new_key_flagged_encrypted_with_ciphertext_this_installation_can_decrypt() throws GeneralSecurityException {
+            when(dataEncryptor.decrypt("promoted-ciphertext")).thenReturn("anything");
+            var incoming = List.of(EncryptableProperty.builder().key("new-key").value("promoted-ciphertext").encrypted(true).build());
 
             assertThatCode(() -> cut.validateClassification(List.of(storedEncrypted), incoming)).doesNotThrowAnyException();
-            verifyNoInteractions(dataEncryptor);
+        }
+
+        @Test
+        void rejects_a_value_that_is_not_ciphertext_when_nothing_is_stored_yet() throws GeneralSecurityException {
+            when(dataEncryptor.decrypt("not-a-ciphertext")).thenThrow(new GeneralSecurityException("bad padding"));
+            var incoming = List.of(EncryptableProperty.builder().key("secret").value("not-a-ciphertext").encrypted(true).build());
+
+            assertThatThrownBy(() -> cut.validateClassification((List<Property>) null, incoming)).isInstanceOf(
+                ApiPropertyNotCiphertextException.class
+            );
         }
 
         @Test
