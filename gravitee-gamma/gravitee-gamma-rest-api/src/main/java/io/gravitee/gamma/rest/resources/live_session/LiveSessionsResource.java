@@ -36,8 +36,10 @@ import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DefaultValue;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
+import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
+import jakarta.ws.rs.container.ResourceContext;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
@@ -49,6 +51,9 @@ import jakarta.ws.rs.core.UriInfo;
  */
 @Produces(MediaType.APPLICATION_JSON)
 public class LiveSessionsResource {
+
+    @Context
+    private ResourceContext resourceContext;
 
     @Context
     private UriInfo uriInfo;
@@ -127,6 +132,11 @@ public class LiveSessionsResource {
         );
     }
 
+    @Path("/{sessionId}")
+    public LiveSessionResource getLiveSessionResource() {
+        return resourceContext.getResource(LiveSessionResource.class);
+    }
+
     private static void requireApi(StartLiveSessionRequestDto request) {
         if (request == null || request.apiId() == null || request.apiId().isBlank()) {
             throw new MissingLiveSessionFieldException("apiId");
@@ -134,7 +144,7 @@ public class LiveSessionsResource {
     }
 
     // A session keeps the id of its creator, so a caller without one must not get through.
-    private static AuditInfo identifiedCaller() {
+    static AuditInfo identifiedCaller() {
         var auditInfo = CurrentAuditInfo.of();
         if (auditInfo.actor().userId() == null) {
             throw new UnauthorizedAccessException();

@@ -17,6 +17,7 @@ package io.gravitee.gamma.rest.resources.live_session;
 
 import static io.gravitee.common.http.HttpStatusCode.UNAUTHORIZED_401;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.API_ID;
+import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.SESSION_ID;
 import static jakarta.ws.rs.client.Entity.json;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -135,6 +136,34 @@ class LiveSessionsResourceUnidentifiedCallerTest extends AbstractLiveSessionReso
 
         // When
         var response = target.request().get();
+
+        // Then
+        assertThat(response.getStatus()).isEqualTo(UNAUTHORIZED_401);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("unidentifiedCallers")
+    void should_answer_401_to_a_caller_who_is_not_a_user_and_reads_a_session(String caseName, Authentication unidentified) {
+        // Given
+        fixture.givenASession(session -> session);
+        caller = unidentified;
+
+        // When
+        var response = rootTarget(SESSION_ID).request().get();
+
+        // Then
+        assertThat(response.getStatus()).isEqualTo(UNAUTHORIZED_401);
+        assertThat(fixture.userReads).isEmpty();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("unidentifiedCallers")
+    void should_answer_401_before_looking_for_the_session(String caseName, Authentication unidentified) {
+        // Given
+        caller = unidentified;
+
+        // When
+        var response = rootTarget("unknown").request().get();
 
         // Then
         assertThat(response.getStatus()).isEqualTo(UNAUTHORIZED_401);
