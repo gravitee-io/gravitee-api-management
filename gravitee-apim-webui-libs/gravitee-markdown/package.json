@@ -2,8 +2,8 @@
   "name": "@gravitee/gravitee-markdown",
   "version": "0.0.1",
   "peerDependencies": {
-    "@angular/common": "20.3.16",
-    "@angular/core": "20.3.16",
+    "@angular/common": "20.3.31",
+    "@angular/core": "20.3.31",
     "dompurify": "3.4.16"
   },
   "dependencies": {
