@@ -15,11 +15,8 @@
  */
 package io.gravitee.rest.api.service.impl;
 
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import io.gravitee.apim.core.notification.model.*;
 import io.gravitee.common.http.HttpMethod;
@@ -35,17 +32,16 @@ import io.gravitee.rest.api.service.notifiers.WebhookNotifierPolicy;
 import io.gravitee.rest.api.service.notifiers.impl.WebhookNotifierServiceImpl;
 import java.util.HashMap;
 import java.util.Map;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Nested;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.MockitoJUnitRunner;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.util.ReflectionTestUtils;
 
-@ExtendWith(MockitoExtension.class)
+@RunWith(MockitoJUnitRunner.class)
 public class WebhookNotifierServiceImplTest {
 
     private static final String ORGANIZATION_ID = "DEFAULT";
@@ -56,8 +52,8 @@ public class WebhookNotifierServiceImplTest {
     @InjectMocks
     private WebhookNotifierServiceImpl webhookNotifierService;
 
-    @BeforeEach
-    void setUp() {
+    @Before
+    public void setUp() {
         useWebhookPolicy(new MockEnvironment().withProperty("notifiers.webhook.whitelist[0]", "http://example.com/webhook"));
     }
 
@@ -191,34 +187,30 @@ public class WebhookNotifierServiceImplTest {
 
     @Test
     public void shouldNotSendWebhookOutsideOfTheWhitelist() {
+        webhookNotifierService.trigger(
+            ORGANIZATION_ID,
+            ApiHook.API_STARTED,
+            webhook("https://forbidden.example.com/hooks/not-allowed"),
+            new HashMap<>()
+        );
+
+        verifyNoInteractions(webNotifierService);
+    }
+
+    @Test
+    public void shouldNotSendWebhookWhenWebhookNotifiersAreDisabled() {
+        useWebhookPolicy(new MockEnvironment().withProperty("notifiers.webhook.enabled", "false"));
+
+        webhookNotifierService.trigger(ORGANIZATION_ID, ApiHook.API_STARTED, webhook("http://example.com/webhook"), new HashMap<>());
+
+        verifyNoInteractions(webNotifierService);
+    }
+
+    private static GenericNotificationConfig webhook(String url) {
         GenericNotificationConfig genericNotificationConfig = new GenericNotificationConfig();
         genericNotificationConfig.setId("123");
         genericNotificationConfig.setNotifier("default-webhook");
-        genericNotificationConfig.setConfig("https://forbidden.example.com/hooks/not-allowed");
-
-        webhookNotifierService.trigger(ORGANIZATION_ID, ApiHook.API_STARTED, genericNotificationConfig, new HashMap<>());
-
-        verify(webNotifierService, never()).request(anyString(), any(), anyString(), any(), anyString(), anyBoolean());
-    }
-
-    @Nested
-    class WithWebhookNotifiersDisabled {
-
-        @BeforeEach
-        void setUp() {
-            useWebhookPolicy(new MockEnvironment().withProperty("notifiers.webhook.enabled", "false"));
-        }
-
-        @Test
-        public void shouldNotSendWebhook() {
-            GenericNotificationConfig genericNotificationConfig = new GenericNotificationConfig();
-            genericNotificationConfig.setId("123");
-            genericNotificationConfig.setNotifier("default-webhook");
-            genericNotificationConfig.setConfig("http://example.com/webhook");
-
-            webhookNotifierService.trigger(ORGANIZATION_ID, ApiHook.API_STARTED, genericNotificationConfig, new HashMap<>());
-
-            verify(webNotifierService, never()).request(anyString(), any(), anyString(), any(), anyString(), anyBoolean());
-        }
+        genericNotificationConfig.setConfig(url);
+        return genericNotificationConfig;
     }
 }
