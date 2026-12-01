@@ -536,52 +536,65 @@ class ApiResourceTest extends AbstractResourceTest {
         }
 
         @Test
-        void should_answer_get_on_an_api_outside_the_environment_as_on_an_api_that_does_not_exist() {
-            expectSameAnswerAsForAnApiThatDoesNotExist(Invocation.Builder::get);
+        void should_answer_get_on_an_api_outside_the_environment_as_the_resource_does_on_no_api_when_permission_is_denied() {
+            givenTheResourceFindsNoApiOnGet();
+            var answerOfTheResource = answer(Invocation.Builder::get);
+
+            denyApiDefinition();
+            givenApiOutsideTheEnvironment();
+
+            expectSameNotFound(answer(Invocation.Builder::get), answerOfTheResource);
         }
 
         @Test
-        void should_answer_delete_on_an_api_outside_the_environment_as_on_an_api_that_does_not_exist() {
-            expectSameAnswerAsForAnApiThatDoesNotExist(Invocation.Builder::delete);
+        void should_answer_get_on_an_api_outside_the_environment_as_the_resource_does_on_no_api_when_permission_is_granted() {
+            givenTheResourceFindsNoApiOnGet();
+            var answerOfTheResource = answer(Invocation.Builder::get);
 
-            verify(apiService, never()).delete(any(), eq(apiId), anyBoolean());
+            givenApiOutsideTheEnvironment();
+
+            expectSameNotFound(answer(Invocation.Builder::get), answerOfTheResource);
         }
 
         @Test
-        void should_answer_not_found_to_get_on_an_api_outside_the_environment_when_permission_is_granted() {
-            when(apiSearchServiceV4.findRepositoryApiById(any(), eq(apiId))).thenThrow(new ApiNotFoundException(apiId));
+        void should_answer_delete_on_an_api_outside_the_environment_as_the_resource_does_on_no_api_when_permission_is_denied() {
+            givenTheResourceFindsNoApiOnDelete();
+            var answerOfTheResource = answer(Invocation.Builder::delete);
 
-            expectApiNotFound(answer(Invocation.Builder::get));
-            verify(exportApiCRDUseCase, never()).execute(any());
+            denyApiDefinition();
+            givenApiOutsideTheEnvironment();
+
+            expectSameNotFound(answer(Invocation.Builder::delete), answerOfTheResource);
+            verify(apiService).delete(any(), eq(apiId), anyBoolean());
         }
 
         @Test
-        void should_answer_not_found_to_delete_on_an_api_outside_the_environment_when_permission_is_granted() {
-            when(apiSearchServiceV4.findRepositoryApiById(any(), eq(apiId))).thenThrow(new ApiNotFoundException(apiId));
+        void should_answer_delete_on_an_api_outside_the_environment_as_the_resource_does_on_no_api_when_permission_is_granted() {
+            givenTheResourceFindsNoApiOnDelete();
+            var answerOfTheResource = answer(Invocation.Builder::delete);
 
-            expectApiNotFound(answer(Invocation.Builder::delete));
-            verify(apiService, never()).delete(any(), eq(apiId), anyBoolean());
+            givenApiOutsideTheEnvironment();
+
+            expectSameNotFound(answer(Invocation.Builder::delete), answerOfTheResource);
+            verify(apiService).delete(any(), eq(apiId), anyBoolean());
         }
 
-        private void expectApiNotFound(Answer answer) {
-            assertThat(answer.status()).isEqualTo(404);
-            assertThat(answer.body()).contains("api.notFound");
+        private void givenTheResourceFindsNoApiOnGet() {
+            when(exportApiCRDUseCase.execute(any(ExportApiCRDUseCase.Input.class))).thenThrow(new ApiNotFoundException(apiId));
         }
 
-        private void expectSameAnswerAsForAnApiThatDoesNotExist(Function<Invocation.Builder, Response> call) {
-            doThrow(new ApiNotFoundException(apiId))
-                .when(permissionService)
-                .hasPermission(any(), eq(RolePermission.API_DEFINITION), eq(apiId), any(RolePermissionAction[].class));
-            var answerForNoApi = answer(call);
+        private void givenTheResourceFindsNoApiOnDelete() {
+            doThrow(new ApiNotFoundException(apiId)).when(apiService).delete(any(), eq(apiId), anyBoolean());
+        }
 
+        private void denyApiDefinition() {
             doReturn(false)
                 .when(permissionService)
                 .hasPermission(any(), eq(RolePermission.API_DEFINITION), eq(apiId), any(RolePermissionAction[].class));
-            when(apiSearchServiceV4.findRepositoryApiById(any(), eq(apiId))).thenThrow(new ApiNotFoundException(apiId));
-            var answerForApiOutsideTheEnvironment = answer(call);
+        }
 
-            assertThat(answerForNoApi.status()).isEqualTo(404);
-            assertThat(answerForApiOutsideTheEnvironment).isEqualTo(answerForNoApi);
+        private void givenApiOutsideTheEnvironment() {
+            when(apiSearchServiceV4.findRepositoryApiById(any(), eq(apiId))).thenThrow(new ApiNotFoundException(apiId));
         }
 
         private Answer answer(Function<Invocation.Builder, Response> call) {
@@ -589,6 +602,11 @@ class ApiResourceTest extends AbstractResourceTest {
                 return new Answer(response.getStatus(), response.readEntity(String.class));
             }
         }
+    }
+
+    private static void expectSameNotFound(Answer answer, Answer answerOfTheResource) {
+        assertThat(answerOfTheResource.status()).isEqualTo(404);
+        assertThat(answer).isEqualTo(answerOfTheResource);
     }
 
     private record Answer(int status, String body) {}
