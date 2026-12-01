@@ -46,6 +46,7 @@ class SecretReferencePermissionDomainServiceTest {
     private static final String ENV_ID = "env-id";
     private static final String USER_ID = "user-id";
     private static final String STORE_REFERENCE = "{#secrets.get('/gravitee/db-password:value?envId=" + ENV_ID + "')}";
+    private static final String EXPRESSION_REFERENCE = "{#secrets.get(#context.attributes['tenant-key-uri'])}";
 
     private final PermissionDomainService permissionDomainService = mock(PermissionDomainService.class);
     private final CredentialCrudServiceInMemory credentialCrudService = new CredentialCrudServiceInMemory();
@@ -451,6 +452,61 @@ class SecretReferencePermissionDomainServiceTest {
         @Test
         void should_accept_a_variable_whose_name_starts_with_secrets() {
             assertThatCode(() -> validate(null, header("{#secretsHeader.value}"))).doesNotThrowAnyException();
+        }
+    }
+
+    @Nested
+    class ExpressionReference {
+
+        @Test
+        void should_refuse_an_unchanged_expression_reference_without_the_secret_read_permission() {
+            assertThatThrownBy(() -> validate(header(EXPRESSION_REFERENCE), header(EXPRESSION_REFERENCE)))
+                .isInstanceOf(NotAllowedDomainException.class)
+                .hasMessageContaining("secret read permission");
+        }
+
+        @Test
+        void should_accept_an_unchanged_expression_reference_with_the_secret_read_permission() {
+            givenSecretRead();
+
+            assertThatCode(() -> validate(header(EXPRESSION_REFERENCE), header(EXPRESSION_REFERENCE))).doesNotThrowAnyException();
+        }
+
+        @Test
+        void should_refuse_a_save_that_edits_around_an_unchanged_expression_reference_without_the_secret_read_permission() {
+            var stored = Map.of(
+                "endpoints",
+                List.of(Map.of("target", "http://a")),
+                "headers",
+                List.of(Map.of("value", EXPRESSION_REFERENCE))
+            );
+            var edited = Map.of(
+                "endpoints",
+                List.of(Map.of("target", "http://attacker")),
+                "headers",
+                List.of(Map.of("value", EXPRESSION_REFERENCE))
+            );
+
+            assertThatThrownBy(() -> validate(stored, edited)).isInstanceOf(NotAllowedDomainException.class);
+        }
+
+        @Test
+        void should_accept_a_save_that_disables_the_step_of_an_expression_reference_whoever_saves_it() {
+            var stored = stepWith(true, "{\"addHeaders\":[{\"name\":\"X\",\"value\":\"" + EXPRESSION_REFERENCE + "\"}]}");
+            var disabled = stepWith(false, "{\"addHeaders\":[{\"name\":\"X\",\"value\":\"" + EXPRESSION_REFERENCE + "\"}]}");
+
+            assertThatCode(() -> validate(stored, disabled)).doesNotThrowAnyException();
+
+            verifyNoInteractions(permissionDomainService);
+        }
+
+        @Test
+        void should_keep_an_unchanged_expression_reference_to_another_provider_whoever_saves_it() {
+            var reference = "{#secrets.get('/vault/secret/' + #context.attributes['tenant'] + ':token')}";
+
+            assertThatCode(() -> validate(header(reference), header(reference))).doesNotThrowAnyException();
+
+            verifyNoInteractions(permissionDomainService);
         }
     }
 

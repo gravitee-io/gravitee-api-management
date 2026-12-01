@@ -48,9 +48,10 @@ import lombok.RequiredArgsConstructor;
  * in the environment of the definition, and to the secret of a credential only for the owner of that credential or an
  * admin. A reference whose path the gateway works out per request can name any secret, so it needs the read permission too,
  * unless the text the path starts with already names another provider.
- * A definition may not use the {@code #secrets} variable in any other way. A reference the definition already had at the
- * same place with the same {@code enabled} state is kept whoever saves it; list elements are placed by id or name where
- * unique.
+ * A definition may not use the {@code #secrets} variable in any other way. A static reference the definition already had
+ * at the same place with the same {@code enabled} state is kept whoever saves it; list elements are placed by id or name
+ * where unique. A per-request reference to Gravitee's store needs the read permission on every save, because the saver
+ * can edit the flows or the endpoint around it to make it resolve another secret.
  */
 @DomainService
 @RequiredArgsConstructor
@@ -86,8 +87,9 @@ public class SecretReferencePermissionDomainService {
                 "This definition calls the gateway's internal secret functions. Reference a secret with {#secrets.get(...)} only."
             );
         }
+        var current = references(SECRETS_GET, definition);
         var stored = references(SECRETS_GET, previous);
-        var added = references(SECRETS_GET, definition)
+        var added = current
             .stream()
             .filter(reference -> !stored.contains(reference) && !stored.contains(reference.enabledAgain()))
             .map(Reference::expression)
@@ -96,9 +98,7 @@ public class SecretReferencePermissionDomainService {
         for (String expression : added) {
             var path = pathUnlessDynamic(expression);
             if (path.isEmpty()) {
-                // A provider named in full by the leading text stays the provider whatever the request adds after it.
-                var prefix = expressionParser.pathPrefix(expression);
-                needsSecretRead |= prefix.isEmpty() || asStoreReference(prefix.get()).isPresent();
+                // A per-request reference is handled below, over the whole definition, not only the added references.
                 continue;
             }
             var storeReference = asStoreReference(path.get());
@@ -107,6 +107,17 @@ public class SecretReferencePermissionDomainService {
             }
             needsSecretRead = true;
             validateStoreReference(organizationId, environmentId, userId, storeReference.get());
+        }
+        // The gateway works out a per-request reference's path at request time, so it can name any secret of the store.
+        // A static reference the definition already had is kept, but an enabled per-request one needs the read permission
+        // on every save, so a user without it cannot edit the flows or the endpoint around it to point it elsewhere.
+        if (!needsSecretRead) {
+            needsSecretRead = current
+                .stream()
+                .filter(Reference::enabled)
+                .map(Reference::expression)
+                .distinct()
+                .anyMatch(this::isDynamicStoreReference);
         }
         if (needsSecretRead && userId != null && !canReadSecrets(organizationId, environmentId, userId)) {
             throw new SecretReferenceNotAllowedException(
@@ -174,6 +185,16 @@ public class SecretReferencePermissionDomainService {
             return Optional.empty();
         }
         return Optional.of("/" + SecretReference.GRAVITEE_PROVIDER + "/" + schemeLess.substring(providerEnd + 1).trim());
+    }
+
+    // A per-request reference to Gravitee's store: the gateway resolves its path at request time, so it needs the read
+    // permission whoever saves. A fixed start that names another provider stays that provider whatever the request adds.
+    private boolean isDynamicStoreReference(String expression) {
+        if (pathUnlessDynamic(expression).isPresent()) {
+            return false;
+        }
+        var prefix = expressionParser.pathPrefix(expression);
+        return prefix.isEmpty() || asStoreReference(prefix.get()).isPresent();
     }
 
     private Optional<String> pathUnlessDynamic(String expression) {
