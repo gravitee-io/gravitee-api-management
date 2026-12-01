@@ -280,7 +280,7 @@ public class DefaultHttpRequestDispatcher implements HttpRequestDispatcher {
             );
             mutableCtx.request().contextPath(httpAcceptor.path());
             markTracingRoute(vertxContext, httpAcceptor.path());
-            TracingContext tracingContext = apiReactor.tracingContext();
+            TracingContext tracingContext = apiReactor.tracingContext(mutableCtx);
             mutableCtx.tracer(new io.gravitee.gateway.reactive.api.tracing.Tracer(vertxContext, tracingContext.opentelemetryTracer()));
             mutableCtx.setInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_REACTABLE_API, apiReactor.api());
             registerClientCloseClassifier(httpServerRequest, mutableCtx);

@@ -354,7 +354,36 @@ class DefaultHttpRequestDispatcherTest {
             when(httpAcceptorResolver.resolve(HOST, PATH, SERVER_ID)).thenReturn(handlerEntrypoint);
             when(handlerEntrypoint.path()).thenReturn(ACCEPTOR_PATH);
             when(handlerEntrypoint.reactor()).thenReturn(apiReactor);
-            when(apiReactor.tracingContext()).thenReturn(tracingContext);
+            lenient().when(apiReactor.tracingContext(any(MutableExecutionContext.class))).thenReturn(tracingContext);
+        }
+
+        @Test
+        void should_open_the_root_span_with_the_tracing_context_of_the_request() {
+            // Given
+            var sessionTracer = spy(new NoOpTracer());
+            when(apiReactor.tracingContext(any(MutableExecutionContext.class))).thenReturn(new TracingContext(sessionTracer, true, true));
+            when(apiReactor.handle(any(MutableExecutionContext.class))).thenReturn(Completable.complete());
+
+            // When
+            cut.dispatch(rxRequest, SERVER_ID).test().assertComplete();
+
+            // Then
+            verify(sessionTracer).startRootSpanFrom(any(), any());
+            verify(sessionTracer, timeout(1000)).endWithResponseAndError(any(), any(), any(), eq((Throwable) null));
+            verify(spyNoopTracer, never()).startRootSpanFrom(any(), any());
+        }
+
+        @Test
+        void should_open_the_root_span_with_the_deployed_tracing_context_outside_a_session() {
+            // Given
+            when(apiReactor.handle(any(MutableExecutionContext.class))).thenReturn(Completable.complete());
+
+            // When
+            cut.dispatch(rxRequest, SERVER_ID).test().assertComplete();
+
+            // Then
+            verify(apiReactor).tracingContext(any(MutableExecutionContext.class));
+            verify(spyNoopTracer).startRootSpanFrom(any(), any());
         }
 
         @Test
