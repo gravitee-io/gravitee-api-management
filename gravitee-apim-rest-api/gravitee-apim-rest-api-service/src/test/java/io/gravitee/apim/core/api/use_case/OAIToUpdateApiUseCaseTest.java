@@ -317,7 +317,9 @@ class OAIToUpdateApiUseCaseTest {
             ApiFixtures.aProxyApiV4()
                 .toBuilder()
                 .id(API_ID)
-                .originContext(new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED))
+                .originContext(
+                    new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, OriginContext.Origin.KUBERNETES.name())
+                )
                 .build(),
             Set.of("/stored")
         );

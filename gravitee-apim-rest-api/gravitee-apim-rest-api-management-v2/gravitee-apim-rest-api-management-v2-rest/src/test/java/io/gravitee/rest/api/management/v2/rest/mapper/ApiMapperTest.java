@@ -415,7 +415,7 @@ public class ApiMapperTest {
             return Stream.of(
                 arguments(new OriginContext.Management(), new ManagementOriginContext().origin(BaseOriginContext.OriginEnum.MANAGEMENT)),
                 arguments(
-                    new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED),
+                    new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, OriginContext.Origin.KUBERNETES.name()),
                     new KubernetesOriginContext()
                         .mode(KubernetesOriginContext.ModeEnum.FULLY_MANAGED)
                         .syncFrom(KubernetesOriginContext.SyncFromEnum.KUBERNETES)
