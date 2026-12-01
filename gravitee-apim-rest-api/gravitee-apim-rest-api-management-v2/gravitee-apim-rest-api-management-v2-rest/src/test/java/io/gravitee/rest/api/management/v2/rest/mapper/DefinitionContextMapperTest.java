@@ -21,6 +21,7 @@ import io.gravitee.rest.api.management.v2.rest.model.DefinitionContext;
 import io.gravitee.rest.api.model.context.OriginContext;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mapstruct.factory.Mappers;
 
@@ -60,12 +61,16 @@ public class DefinitionContextMapperTest {
         assertThat(result.getSyncFrom()).isEqualTo(DefinitionContext.SyncFromEnum.fromValue(syncFrom.name()));
     }
 
-    @Test
-    void shouldMapAMissingSyncFromOfAKubernetesOriginAsManagement() {
-        var context = new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, null);
+    @ParameterizedTest
+    @CsvSource(
+        value = { "kubernetes, KUBERNETES", "management, MANAGEMENT", "unexpected, MANAGEMENT", "NULL, MANAGEMENT" },
+        nullValues = "NULL"
+    )
+    void shouldMapAnyOtherStoredSyncFromOfAKubernetesOriginAsTheDeleteReadsIt(String stored, DefinitionContext.SyncFromEnum expected) {
+        var context = new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, stored);
 
         DefinitionContext result = definitionContextMapper.map(context);
 
-        assertThat(result.getSyncFrom()).isEqualTo(DefinitionContext.SyncFromEnum.MANAGEMENT);
+        assertThat(result.getSyncFrom()).isEqualTo(expected);
     }
 }
