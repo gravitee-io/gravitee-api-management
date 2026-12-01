@@ -692,6 +692,11 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
             // Delete flows
             flowCrudService.saveApiFlows(apiId, null);
 
+            // A ConfigMap feeds the gateways of an API synced from Kubernetes (GKO-195), unless its latest event published it
+            // through the repository. Read before the events are deleted.
+            boolean unpublishFromGateways =
+                !Origin.KUBERNETES.name().equalsIgnoreCase(api.getSyncFrom()) || eventService.isApiPublishedToGateways(apiId);
+
             // Delete events
             eventService.deleteApiEvents(apiId);
 
@@ -703,7 +708,7 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
                 properties.put(Event.EventProperties.USER.getValue(), getAuthenticatedUser().getUsername());
             }
 
-            if (!Origin.KUBERNETES.name().equalsIgnoreCase(api.getSyncFrom())) {
+            if (unpublishFromGateways) {
                 eventService.createApiEvent(
                     executionContext,
                     singleton(executionContext.getEnvironmentId()),
