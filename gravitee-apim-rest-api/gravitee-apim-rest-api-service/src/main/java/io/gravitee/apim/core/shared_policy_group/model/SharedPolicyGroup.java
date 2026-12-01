@@ -27,6 +27,8 @@ import io.gravitee.rest.api.service.common.UuidString;
 import java.time.ZonedDateTime;
 import java.util.Date;
 import java.util.List;
+import java.util.OptionalInt;
+import java.util.stream.IntStream;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -226,6 +228,15 @@ public class SharedPolicyGroup {
 
     public boolean hasName() {
         return this.name != null && !this.name.isEmpty();
+    }
+
+    public OptionalInt indexOfEnabledStepWithoutPolicy() {
+        if (steps == null) {
+            return OptionalInt.empty();
+        }
+        return IntStream.range(0, steps.size())
+            .filter(i -> steps.get(i).isEnabled() && (steps.get(i).getPolicy() == null || steps.get(i).getPolicy().isBlank()))
+            .findFirst();
     }
 
     public boolean isDeployed() {
