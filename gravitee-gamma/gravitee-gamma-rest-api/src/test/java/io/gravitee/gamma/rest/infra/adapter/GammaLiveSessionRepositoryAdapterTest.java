@@ -135,6 +135,18 @@ class GammaLiveSessionRepositoryAdapterTest extends LiveSessionRepositoryContrac
         }
 
         @Test
+        void should_report_the_sessions_it_cannot_list() {
+            // Given
+            spi.failWith(failure);
+
+            // When
+            var thrown = catchThrowable(() -> adapter.findByApiId(API_ID, 1, 10));
+
+            // Then
+            shouldReport(thrown, API_ID);
+        }
+
+        @Test
         void should_report_a_session_it_cannot_delete() {
             // Given
             spi.failWith(failure);
