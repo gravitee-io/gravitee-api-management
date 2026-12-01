@@ -218,7 +218,9 @@ public class ApiResource_UpdateApiPathMappingsTest extends AbstractNonAdminApiRe
     @Test
     public void should_reject_path_mapping_change_on_kubernetes_api_when_user_lacks_gateway_definition_update() {
         ApiEntity apiEntity = storedHttpApiWithPathMappings(Set.of("/kept"));
-        apiEntity.setOriginContext(new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED));
+        apiEntity.setOriginContext(
+            new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, OriginContext.Origin.KUBERNETES.name())
+        );
         stubLacksGatewayDefinitionUpdate(apiEntity);
 
         var updateApiV4 = updateApiWithPathMappings(List.of("/charges/:chargeId"));
@@ -232,7 +234,9 @@ public class ApiResource_UpdateApiPathMappingsTest extends AbstractNonAdminApiRe
     @Test
     public void should_keep_stored_listeners_when_kubernetes_request_does_not_change_path_mappings() {
         ApiEntity apiEntity = storedHttpApiWithPathMappings(Set.of("/kept"));
-        apiEntity.setOriginContext(new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED));
+        apiEntity.setOriginContext(
+            new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, OriginContext.Origin.KUBERNETES.name())
+        );
         stubLacksGatewayDefinitionUpdate(apiEntity);
         var storedPaths = ((HttpListener) apiEntity.getListeners().getFirst()).getPaths();
 
@@ -261,7 +265,9 @@ public class ApiResource_UpdateApiPathMappingsTest extends AbstractNonAdminApiRe
     @Test
     public void should_apply_path_mappings_on_kubernetes_api_when_user_has_gateway_definition_update() {
         ApiEntity apiEntity = storedHttpApiWithPathMappings(Set.of("/kept"));
-        apiEntity.setOriginContext(new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED));
+        apiEntity.setOriginContext(
+            new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, OriginContext.Origin.KUBERNETES.name())
+        );
         when(apiSearchServiceV4.findGenericById(GraviteeContext.getExecutionContext(), API, false, false, false)).thenReturn(apiEntity);
         when(
             apiServiceV4.update(eq(GraviteeContext.getExecutionContext()), eq(API), any(UpdateApiEntity.class), eq(false), eq(USER_NAME))

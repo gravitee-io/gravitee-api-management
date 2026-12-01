@@ -1568,7 +1568,12 @@ class ImportApiCRDUseCaseTest {
         }
 
         private static Api managedByAutomation(Api api) {
-            return api.toBuilder().originContext(new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED)).build();
+            return api
+                .toBuilder()
+                .originContext(
+                    new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, OriginContext.Origin.KUBERNETES.name())
+                )
+                .build();
         }
 
         @Test
