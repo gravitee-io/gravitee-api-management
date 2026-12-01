@@ -15,7 +15,9 @@
  */
 package io.gravitee.repository.management.api;
 
+import io.gravitee.common.data.domain.Page;
 import io.gravitee.repository.exceptions.TechnicalException;
+import io.gravitee.repository.management.api.search.Pageable;
 import io.gravitee.repository.management.model.LiveSession;
 import java.util.Optional;
 
@@ -25,6 +27,12 @@ import java.util.Optional;
 public interface LiveSessionRepository extends CrudRepository<LiveSession, String> {
     /** The session of the API with the newest {@code createdAt}, stopped or not. */
     Optional<LiveSession> findLatestByApiId(String apiId) throws TechnicalException;
+
+    /**
+     * The sessions of the API, newest {@code createdAt} first, then highest {@code id} first: two sessions of the same
+     * instant keep their order from one page to the next.
+     */
+    Page<LiveSession> findByApiId(String apiId, Pageable pageable) throws TechnicalException;
 
     void deleteByEnvironmentId(String environmentId) throws TechnicalException;
 }

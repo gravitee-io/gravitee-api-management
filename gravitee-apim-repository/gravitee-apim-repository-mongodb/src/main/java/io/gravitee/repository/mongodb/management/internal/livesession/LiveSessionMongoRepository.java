@@ -17,6 +17,8 @@ package io.gravitee.repository.mongodb.management.internal.livesession;
 
 import io.gravitee.repository.mongodb.management.internal.model.LiveSessionMongo;
 import java.util.Optional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.mongodb.repository.MongoRepository;
 import org.springframework.stereotype.Repository;
 
@@ -26,6 +28,8 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface LiveSessionMongoRepository extends MongoRepository<LiveSessionMongo, String> {
     Optional<LiveSessionMongo> findFirstByApiIdOrderByCreatedAtDesc(String apiId);
+
+    Page<LiveSessionMongo> findByApiId(String apiId, Pageable pageable);
 
     void deleteByEnvironmentId(String environmentId);
 }
