@@ -17,6 +17,10 @@ package io.gravitee.rest.api.service.impl;
 
 import static io.gravitee.repository.management.model.Event.EventProperties.API_ID;
 import static io.gravitee.repository.management.model.Event.EventProperties.ID;
+import static io.gravitee.repository.management.model.EventType.PUBLISH_API;
+import static io.gravitee.repository.management.model.EventType.START_API;
+import static io.gravitee.repository.management.model.EventType.STOP_API;
+import static io.gravitee.repository.management.model.EventType.UNPUBLISH_API;
 import static java.util.stream.Collectors.toSet;
 import static org.apache.commons.lang3.StringUtils.isBlank;
 import static org.springframework.util.CollectionUtils.isEmpty;
@@ -62,6 +66,7 @@ import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.Collection;
 import java.util.Date;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -291,6 +296,24 @@ public class EventServiceImpl extends TransactionalService implements EventServi
                 ex
             );
         }
+    }
+
+    @Override
+    public boolean isApiPublishedToGateways(String apiId) {
+        return eventLatestRepository
+            .search(
+                EventCriteria.builder()
+                    .types(EnumSet.of(PUBLISH_API, START_API, STOP_API, UNPUBLISH_API))
+                    .property(API_ID.getValue(), apiId)
+                    .build(),
+                API_ID,
+                0L,
+                1L
+            )
+            .stream()
+            .findFirst()
+            .map(latest -> EnumSet.of(PUBLISH_API, START_API, STOP_API).contains(latest.getType()))
+            .orElse(false);
     }
 
     @Override
