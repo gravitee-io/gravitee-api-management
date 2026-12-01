@@ -104,7 +104,7 @@ public class FlowServiceImpl extends AbstractService implements FlowService {
                 final ArrayNode enumNode = (ArrayNode) consumers.get("items").get("enum");
 
                 Map<String, String> titleMap = new HashMap<>();
-                tags.forEach(tagEntity -> titleMap.put(tagEntity.getId(), tagEntity.getName()));
+                tags.forEach(tagEntity -> titleMap.put(tagEntity.getKey(), tagEntity.getName()));
 
                 titleMap.keySet().forEach(enumNode::add);
                 JsonNode titleMapNode = mapper.valueToTree(titleMap);
