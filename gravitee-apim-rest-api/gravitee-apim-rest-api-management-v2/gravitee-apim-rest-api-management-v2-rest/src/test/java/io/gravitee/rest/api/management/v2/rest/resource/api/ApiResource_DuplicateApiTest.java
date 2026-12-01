@@ -23,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -37,10 +38,12 @@ import io.gravitee.apim.core.api.model.import_definition.GraviteeDefinition;
 import io.gravitee.apim.core.api.model.import_definition.PlanDescriptor;
 import io.gravitee.apim.core.api.use_case.ExportApiUseCase;
 import io.gravitee.apim.core.api.use_case.ImportApiDefinitionUseCase;
+import io.gravitee.definition.model.Properties;
 import io.gravitee.definition.model.v4.nativeapi.NativeEndpoint;
 import io.gravitee.definition.model.v4.nativeapi.NativeEndpointGroup;
 import io.gravitee.definition.model.v4.nativeapi.NativeEntrypoint;
 import io.gravitee.definition.model.v4.nativeapi.kafka.KafkaListener;
+import io.gravitee.definition.model.v4.property.Property;
 import io.gravitee.rest.api.management.v2.rest.mapper.DuplicateApiMapper;
 import io.gravitee.rest.api.management.v2.rest.model.ApiV2;
 import io.gravitee.rest.api.management.v2.rest.model.ApiV4;
@@ -58,6 +61,7 @@ import jakarta.ws.rs.core.Response;
 import java.util.List;
 import java.util.Set;
 import org.assertj.core.api.SoftAssertions;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -164,6 +168,93 @@ class ApiResource_DuplicateApiTest extends ApiResourceTest {
         assertThat(error.getMessage()).isEqualTo("Cannot find a host for Kafka Listener");
 
         verifyNoInteractions(exportApiUseCase, importApiDefinitionUseCase);
+    }
+
+    @Nested
+    class EncryptedProperties {
+
+        private static final Property ENCRYPTED = new Property("secret", "ciphertext", true, false);
+
+        @Test
+        void should_return_403_when_a_caller_who_cannot_update_the_api_duplicates_its_encrypted_properties() {
+            denyUpdate();
+            var apiEntity = ApiFixtures.aModelHttpApiV4().toBuilder().id(API).properties(List.of(ENCRYPTED)).build();
+            when(apiSearchServiceV4.findGenericById(GraviteeContext.getExecutionContext(), API, true, true, true)).thenReturn(apiEntity);
+
+            final Response response = rootTarget().request().post(Entity.json(aDuplicateApiOptions()));
+
+            assertThat(response.getStatus()).isEqualTo(FORBIDDEN_403);
+            assertThat(response.readEntity(Error.class).getTechnicalCode()).isEqualTo("permission.missing");
+            verifyNoInteractions(apiDuplicateService);
+        }
+
+        @Test
+        void should_return_403_when_a_caller_who_cannot_update_the_api_duplicates_encrypted_properties_of_a_v2_api() {
+            denyUpdate();
+            var apiEntity = ApiFixtures.aModelApiV2()
+                .toBuilder()
+                .id(API)
+                .properties(new Properties(List.of(new io.gravitee.definition.model.Property("secret", "ciphertext", true))))
+                .build();
+            when(apiSearchServiceV4.findGenericById(GraviteeContext.getExecutionContext(), API, true, true, true)).thenReturn(apiEntity);
+
+            final Response response = rootTarget().request().post(Entity.json(aDuplicateApiOptions()));
+
+            assertThat(response.getStatus()).isEqualTo(FORBIDDEN_403);
+            verifyNoInteractions(apiDuplicatorService);
+        }
+
+        @Test
+        void should_return_403_when_a_caller_who_cannot_update_the_api_duplicates_encrypted_properties_of_a_native_api() {
+            // the shared context does not reset this mock between tests
+            reset(importApiDefinitionUseCase);
+            denyUpdate();
+            var apiEntity = ApiFixtures.aModelNativeApiV4().toBuilder().id(API).properties(List.of(ENCRYPTED)).build();
+            when(apiSearchServiceV4.findGenericById(GraviteeContext.getExecutionContext(), API, true, true, true)).thenReturn(apiEntity);
+
+            final Response response = rootTarget().request().post(Entity.json(new DuplicateApiOptions().host("copy.kafka")));
+
+            assertThat(response.getStatus()).isEqualTo(FORBIDDEN_403);
+            verifyNoInteractions(exportApiUseCase, importApiDefinitionUseCase);
+        }
+
+        @Test
+        void should_duplicate_an_api_without_encrypted_properties_when_caller_cannot_update_it() {
+            denyUpdate();
+            var apiEntity = ApiFixtures.aModelHttpApiV4().toBuilder().id(API).properties(List.of(new Property("plain", "visible"))).build();
+            when(apiSearchServiceV4.findGenericById(GraviteeContext.getExecutionContext(), API, true, true, true)).thenReturn(apiEntity);
+            when(apiDuplicateService.duplicate(any(), any(), any())).thenReturn(
+                ApiFixtures.aModelHttpApiV4().toBuilder().id("duplicate").build()
+            );
+
+            final Response response = rootTarget().request().post(Entity.json(aDuplicateApiOptions()));
+
+            assertThat(response.getStatus()).isEqualTo(OK_200);
+        }
+
+        @Test
+        void should_duplicate_encrypted_properties_when_caller_can_update_the_api() {
+            var apiEntity = ApiFixtures.aModelHttpApiV4().toBuilder().id(API).properties(List.of(ENCRYPTED)).build();
+            when(apiSearchServiceV4.findGenericById(GraviteeContext.getExecutionContext(), API, true, true, true)).thenReturn(apiEntity);
+            when(apiDuplicateService.duplicate(any(), any(), any())).thenReturn(
+                ApiFixtures.aModelHttpApiV4().toBuilder().id("duplicate").build()
+            );
+
+            final Response response = rootTarget().request().post(Entity.json(aDuplicateApiOptions()));
+
+            assertThat(response.getStatus()).isEqualTo(OK_200);
+        }
+
+        private void denyUpdate() {
+            when(
+                permissionService.hasPermission(
+                    GraviteeContext.getExecutionContext(),
+                    RolePermission.API_DEFINITION,
+                    API,
+                    RolePermissionAction.UPDATE
+                )
+            ).thenReturn(false);
+        }
     }
 
     @Test

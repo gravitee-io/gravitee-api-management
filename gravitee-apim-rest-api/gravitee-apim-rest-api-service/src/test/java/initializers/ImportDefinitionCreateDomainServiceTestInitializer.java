@@ -56,6 +56,7 @@ import io.gravitee.apim.core.api.domain_service.CreateApiDomainService;
 import io.gravitee.apim.core.api.domain_service.ValidateApiDomainService;
 import io.gravitee.apim.core.api.domain_service.import_definition.ImportDefinitionCreateDomainService;
 import io.gravitee.apim.core.api.domain_service.import_definition.ImportDefinitionPageParentValidationDomainService;
+import io.gravitee.apim.core.api.domain_service.property.PropertyDomainService;
 import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
 import io.gravitee.apim.core.category.domain_service.CreateCategoryApiDomainService;
 import io.gravitee.apim.core.documentation.domain_service.ApiDocumentationDomainService;
@@ -73,6 +74,7 @@ import io.gravitee.apim.infra.domain_service.api.ApiImportDomainServiceLegacyWra
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
 import io.gravitee.apim.infra.sanitizer.HtmlSanitizerImpl;
 import io.gravitee.apim.infra.template.FreemarkerTemplateProcessor;
+import io.gravitee.common.util.DataEncryptor;
 import io.gravitee.rest.api.service.sanitizer.HtmlSanitizer;
 import java.util.List;
 import org.springframework.mock.env.MockEnvironment;
@@ -92,6 +94,7 @@ public class ImportDefinitionCreateDomainServiceTestInitializer {
     public final ApiImportDomainServiceLegacyWrapper apiImportDomainService = mock(ApiImportDomainServiceLegacyWrapper.class);
     public final PolicyValidationDomainService policyValidationDomainService = mock(PolicyValidationDomainService.class);
     public final ValidateApiDomainService validateApiDomainService = mock(ValidateApiDomainService.class);
+    public final DataEncryptor dataEncryptor = mock(DataEncryptor.class);
 
     // In Memory
     public final MembershipCrudServiceInMemory membershipCrudService = new MembershipCrudServiceInMemory();
@@ -230,7 +233,8 @@ public class ImportDefinitionCreateDomainServiceTestInitializer {
             categoryDomainService,
             new ImportApiGroupsDomainService(groupQueryService, new CreateGroupDomainServiceInMemory(groupQueryService)),
             new ImportDefinitionPageParentValidationDomainService(pageCrudService),
-            pageSourceDomainService
+            pageSourceDomainService,
+            new PropertyDomainService(dataEncryptor)
         );
     }
 }
