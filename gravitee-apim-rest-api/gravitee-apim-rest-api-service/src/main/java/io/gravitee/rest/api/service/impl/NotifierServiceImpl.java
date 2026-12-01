@@ -58,6 +58,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.AllArgsConstructor;
@@ -187,6 +188,7 @@ public class NotifierServiceImpl extends AbstractService implements NotifierServ
             .referenceType(NotificationReferenceType.APPLICATION)
             .referenceId(applicationId)
             .params(params)
+            .recipients(recipients)
             .build();
         triggerPortalNotifications(executionContext, data);
         triggerGenericNotifications(executionContext, data);
@@ -265,47 +267,56 @@ public class NotifierServiceImpl extends AbstractService implements NotifierServ
             var notificationConfigs = genericNotificationConfigs
                 .stream()
                 .collect(Collectors.groupingBy(GenericNotificationConfig::getNotifier));
-            if (!notificationConfigs.isEmpty()) {
-                list().forEach(notifier -> {
-                    switch (notifier.type()) {
-                        case EMAIL -> {
-                            var recipients = notificationConfigs
-                                .getOrDefault(notifier.getId(), Collections.emptyList())
-                                .stream()
-                                .map(GenericNotificationConfig::getConfig)
-                                .collect(Collectors.toList());
-
-                            if (!CollectionUtils.isEmpty(data.recipients)) {
-                                var emailAdditionalRecipients = data.recipients
-                                    .stream()
-                                    .filter(r -> r.type().equals(DEFAULT_EMAIL_NOTIFIER_ID))
-                                    .map(Recipient::value)
-                                    .toList();
-                                recipients.addAll(emailAdditionalRecipients);
-                            }
-
-                            // extract emails from templated string (eg: ${api.primaryOwner.email})
-                            var processedRecipients = emailRecipientsService.processTemplatedRecipients(recipients, data.params);
-                            // extract emails of opted-in users if trial instance
-                            var validRecipients = parameterService.findAsBoolean(
-                                    executionContext,
-                                    Key.TRIAL_INSTANCE,
-                                    ParameterReferenceType.SYSTEM
-                                )
-                                ? emailRecipientsService.filterRegisteredUser(executionContext, processedRecipients)
-                                : processedRecipients;
-
-                            emailNotifierService.trigger(executionContext, data.hook, data.params, validRecipients);
-                        }
-                        case WEBHOOK -> {
-                            notificationConfigs
-                                .getOrDefault(notifier.getId(), Collections.emptyList())
-                                .forEach(config -> webhookNotifierService.trigger(data.hook, config, data.params));
-                        }
-                        default -> LOGGER.error("Unknown notifier {}", notifier.getType());
-                    }
-                });
+            if (notificationConfigs.isEmpty() && CollectionUtils.isEmpty(data.recipients)) {
+                LOGGER.debug(
+                    "No GenericNotificationConfig for hook {} (referenceType={}, referenceId={}); email/webhook notifiers are skipped",
+                    data.hook.name(),
+                    data.referenceType,
+                    data.referenceId
+                );
+                return;
             }
+            list().forEach(notifier -> {
+                switch (notifier.type()) {
+                    case EMAIL -> {
+                        var recipientsToProcess = notificationConfigs
+                            .getOrDefault(notifier.getId(), Collections.emptyList())
+                            .stream()
+                            .map(GenericNotificationConfig::getConfig)
+                            .toList();
+
+                        // a recipient given by the caller is one address held by the platform, never a template nor a list:
+                        // it is kept out of template processing so it is neither evaluated nor split into extra recipients
+                        var verbatimRecipients = Stream.ofNullable(data.recipients)
+                            .flatMap(List::stream)
+                            .filter(r -> Recipient.EMAIL_TYPE.equals(r.type()))
+                            .map(Recipient::value)
+                            .toList();
+
+                        // extract emails from templated string (eg: ${api.primaryOwner.email})
+                        var recipients = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+                        recipients.addAll(emailRecipientsService.processTemplatedRecipients(recipientsToProcess, data.params));
+                        recipients.addAll(verbatimRecipients);
+
+                        // extract emails of opted-in users if trial instance
+                        Collection<String> validRecipients = parameterService.findAsBoolean(
+                                executionContext,
+                                Key.TRIAL_INSTANCE,
+                                ParameterReferenceType.SYSTEM
+                            )
+                            ? emailRecipientsService.filterRegisteredUser(executionContext, recipients)
+                            : recipients;
+
+                        emailNotifierService.trigger(executionContext, data.hook, data.params, validRecipients);
+                    }
+                    case WEBHOOK -> {
+                        notificationConfigs
+                            .getOrDefault(notifier.getId(), Collections.emptyList())
+                            .forEach(config -> webhookNotifierService.trigger(data.hook, config, data.params));
+                    }
+                    default -> LOGGER.error("Unknown notifier {}", notifier.getType());
+                }
+            });
         } catch (TechnicalException e) {
             LOGGER.error("Error looking for GenericNotificationConfig with {}", data, e);
         }
