@@ -16,7 +16,9 @@
 package io.gravitee.gamma.rest.core.live_session.port;
 
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.API_ID;
+import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.ENVIRONMENT_ID;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.NOW;
+import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.SESSION_ID;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.USER_ID;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aLiveSession;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -76,6 +78,60 @@ public abstract class LiveSessionRepositoryContractTest {
 
         // Then
         assertThat(latest).get().extracting(LiveSession::filters).isEqualTo(new LiveSession.Filters(Set.of(), Set.of(), Set.of()));
+    }
+
+    @Test
+    void should_find_a_session_of_the_environment_with_every_field() {
+        // Given
+        var session = aLiveSession()
+            .filters(new LiveSession.Filters(Set.of("GET", "POST"), Set.of("/checkout"), Set.of(500, 503)))
+            .stoppedAt(NOW.plusMillis(1))
+            .stoppedBy(USER_ID)
+            .build();
+        repository().create(session);
+        repository().create(aLiveSession().id("another-session").build());
+
+        // When
+        var found = repository().findByIdAndEnvironmentId(SESSION_ID, ENVIRONMENT_ID);
+
+        // Then
+        assertThat(found).contains(session);
+    }
+
+    @Test
+    void should_find_no_session_for_an_unknown_id() {
+        // Given
+        repository().create(aLiveSession().build());
+
+        // When
+        var found = repository().findByIdAndEnvironmentId("unknown", ENVIRONMENT_ID);
+
+        // Then
+        assertThat(found).isEmpty();
+    }
+
+    @Test
+    void should_find_no_session_of_another_environment() {
+        // Given
+        repository().create(aLiveSession().environmentId("another-environment").build());
+
+        // When
+        var found = repository().findByIdAndEnvironmentId(SESSION_ID, ENVIRONMENT_ID);
+
+        // Then
+        assertThat(found).isEmpty();
+    }
+
+    @Test
+    void should_find_no_session_stored_without_an_environment() {
+        // Given
+        repository().create(aLiveSession().environmentId(null).build());
+
+        // When
+        var found = repository().findByIdAndEnvironmentId(SESSION_ID, ENVIRONMENT_ID);
+
+        // Then
+        assertThat(found).isEmpty();
     }
 
     @Test

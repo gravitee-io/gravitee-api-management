@@ -39,6 +39,14 @@ public class InMemoryLiveSessionRepository implements LiveSessionRepository {
     }
 
     @Override
+    public Optional<LiveSession> findByIdAndEnvironmentId(String id, String environmentId) {
+        return sessions
+            .stream()
+            .filter(session -> session.id().equals(id) && environmentId.equals(session.environmentId()))
+            .findFirst();
+    }
+
+    @Override
     public Optional<LiveSession> findLatestByApiId(String apiId) {
         return sessions
             .stream()

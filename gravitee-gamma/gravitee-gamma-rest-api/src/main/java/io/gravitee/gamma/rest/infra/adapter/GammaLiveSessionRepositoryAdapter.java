@@ -43,6 +43,15 @@ public class GammaLiveSessionRepositoryAdapter implements LiveSessionRepository 
     }
 
     @Override
+    public Optional<LiveSession> findByIdAndEnvironmentId(String id, String environmentId) {
+        var found = RepositoryCalls.wrap(
+            () -> liveSessionRepository.findById(id),
+            "Failed to find live session '%s' of environment '%s'".formatted(id, environmentId)
+        );
+        return found.filter(session -> environmentId.equals(session.getEnvironmentId())).map(GammaLiveSessionRepositoryAdapter::toCore);
+    }
+
+    @Override
     public Optional<LiveSession> findLatestByApiId(String apiId) {
         return RepositoryCalls.wrap(
             () -> liveSessionRepository.findLatestByApiId(apiId).map(GammaLiveSessionRepositoryAdapter::toCore),
