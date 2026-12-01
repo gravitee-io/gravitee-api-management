@@ -20,6 +20,8 @@ import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
 import io.gravitee.rest.api.management.v2.rest.model.DefinitionContext;
 import io.gravitee.rest.api.model.context.OriginContext;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mapstruct.factory.Mappers;
 
 public class DefinitionContextMapperTest {
@@ -39,12 +41,31 @@ public class DefinitionContextMapperTest {
 
     @Test
     void shouldMapDefinitionContextWithKubernetesOriginString() {
-        var context = new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED);
+        var context = new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, OriginContext.Origin.KUBERNETES.name());
 
         io.gravitee.rest.api.management.v2.rest.model.DefinitionContext result = definitionContextMapper.map(context);
 
         assertThat(result).isNotNull();
         assertThat(result.getOrigin()).isEqualTo(DefinitionContext.OriginEnum.KUBERNETES);
         assertThat(result.getMode()).isEqualTo(DefinitionContext.ModeEnum.FULLY_MANAGED);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = OriginContext.Origin.class, names = { "KUBERNETES", "MANAGEMENT" })
+    void shouldMapTheSyncFromOfAKubernetesOrigin(OriginContext.Origin syncFrom) {
+        var context = new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, syncFrom.name());
+
+        DefinitionContext result = definitionContextMapper.map(context);
+
+        assertThat(result.getSyncFrom()).isEqualTo(DefinitionContext.SyncFromEnum.fromValue(syncFrom.name()));
+    }
+
+    @Test
+    void shouldMapAMissingSyncFromOfAKubernetesOriginAsManagement() {
+        var context = new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, null);
+
+        DefinitionContext result = definitionContextMapper.map(context);
+
+        assertThat(result.getSyncFrom()).isEqualTo(DefinitionContext.SyncFromEnum.MANAGEMENT);
     }
 }
