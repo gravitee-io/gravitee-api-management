@@ -16,6 +16,7 @@
 package io.gravitee.apim.core.documentation.domain_service;
 
 import io.gravitee.apim.core.documentation.model.Page;
+import io.gravitee.apim.core.documentation.model.PageSource;
 
 /**
  * @author Antoine CORDIER (antoine.cordier at graviteesource.com)
@@ -28,4 +29,28 @@ public interface PageSourceDomainService {
     void removeSensitiveData(Page page);
 
     void mergeSensitiveData(Page oldPage, Page newPage);
+
+    /**
+     * Returns a copy of the source with its secrets masked, for a response or a record that leaves the stored page; the given
+     * source keeps its secrets.
+     */
+    default PageSource withoutSensitiveData(PageSource source) {
+        if (source == null) {
+            return null;
+        }
+        // The map mirrors the configuration, secrets included, and only the configuration is masked
+        var copy = Page.builder().source(source.toBuilder().configurationMap(null).build()).build();
+        removeSensitiveData(copy);
+        return copy.getSource();
+    }
+
+    /**
+     * Returns a copy of the page with the secrets of its source masked; the given page keeps them.
+     */
+    default Page withoutSensitiveData(Page page) {
+        if (page == null || page.getSource() == null) {
+            return page;
+        }
+        return page.toBuilder().source(withoutSensitiveData(page.getSource())).build();
+    }
 }

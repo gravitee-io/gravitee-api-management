@@ -176,7 +176,8 @@ public class ImportDefinitionCreateDomainServiceTestInitializer {
             pageCrudService,
             pageRevisionCrudService,
             auditDomainService,
-            indexer
+            indexer,
+            pageSourceDomainService
         );
         apiIdsCalculatorDomainService = new ApiIdsCalculatorDomainService(apiQueryService, pageQueryService, planQueryService);
 

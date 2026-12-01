@@ -21,6 +21,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -113,6 +114,14 @@ public class PageService_AutoFetchTest {
     @BeforeEach
     public void setUp() throws Exception {
         pageService.setObjectMapper(mapper);
+        lenient().when(mockPage.toBuilder()).thenCallRealMethod();
+    }
+
+    // A page's audit records a copy of it, made with its builder
+    private static Page pageMock() {
+        Page page = mock(Page.class);
+        lenient().when(page.toBuilder()).thenCallRealMethod();
+        return page;
     }
 
     @Test
@@ -376,20 +385,20 @@ public class PageService_AutoFetchTest {
         pageSource.setConfiguration("{\"autoFetch\": true, \"fetchCron\" : \"* * * * * *\"}");
         Date updatedAt = new Date(Instant.now().minus(2, ChronoUnit.SECONDS).toEpochMilli());
 
-        Page firstPage = mock(Page.class);
+        Page firstPage = pageMock();
         when(firstPage.getSource()).thenReturn(pageSource);
         when(firstPage.getReferenceType()).thenReturn(PageReferenceType.ENVIRONMENT);
         when(firstPage.getReferenceId()).thenReturn("envId");
         when(firstPage.getUpdatedAt()).thenReturn(updatedAt);
         when(firstPage.getVisibility()).thenReturn(Visibility.PUBLIC.name());
 
-        Page failingPage = mock(Page.class);
+        Page failingPage = pageMock();
         when(failingPage.getSource()).thenReturn(pageSource);
         when(failingPage.getUpdatedAt()).thenReturn(updatedAt);
         when(failingPage.getId()).thenReturn("failing-page-id");
         when(failingPage.getType()).thenThrow(new TechnicalManagementException("Unable to update fetched page"));
 
-        Page lastPage = mock(Page.class);
+        Page lastPage = pageMock();
         when(lastPage.getSource()).thenReturn(pageSource);
         when(lastPage.getReferenceType()).thenReturn(PageReferenceType.ENVIRONMENT);
         when(lastPage.getReferenceId()).thenReturn("envId");
@@ -427,7 +436,7 @@ public class PageService_AutoFetchTest {
         invalidPageSource.setType("type");
         invalidPageSource.setConfiguration(sourceConfiguration);
 
-        Page invalidPage = mock(Page.class);
+        Page invalidPage = pageMock();
         when(invalidPage.getSource()).thenReturn(invalidPageSource);
         when(invalidPage.getId()).thenReturn("invalid-page-id");
 
@@ -435,7 +444,7 @@ public class PageService_AutoFetchTest {
         validPageSource.setType("type");
         validPageSource.setConfiguration("{\"autoFetch\": true, \"fetchCron\" : \"* * * * * *\"}");
 
-        Page validPage = mock(Page.class);
+        Page validPage = pageMock();
         when(validPage.getSource()).thenReturn(validPageSource);
         when(validPage.getReferenceType()).thenReturn(PageReferenceType.ENVIRONMENT);
         when(validPage.getReferenceId()).thenReturn("envId");

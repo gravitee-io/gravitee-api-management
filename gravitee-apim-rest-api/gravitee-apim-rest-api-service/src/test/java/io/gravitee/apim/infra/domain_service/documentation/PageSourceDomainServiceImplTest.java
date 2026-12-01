@@ -39,6 +39,7 @@ import io.gravitee.rest.api.fetcher.FetcherConfigurationFactory;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -133,6 +134,45 @@ class PageSourceDomainServiceImplTest {
         JsonNode configuration = new ObjectMapper().readTree(page.getSource().getConfiguration());
         assertThat(configuration.get("sensitiveData").textValue()).isEqualTo(PageSourceDomainServiceImpl.SENSITIVE_DATA_REPLACEMENT);
         assertThat(configuration.get("nonSensitiveData").textValue()).isEqualTo("I'm not a sensitive data");
+    }
+
+    @Test
+    void should_mask_a_copy_of_the_page_and_leave_the_page_untouched() throws JsonProcessingException {
+        when(applicationContext.getAutowireCapableBeanFactory()).thenReturn(mock(AutowireCapableBeanFactory.class));
+        when(fetcherPlugin.fetcher()).thenReturn(DummyFetcher.class);
+        when(fetcherPlugin.configuration()).thenReturn(DummyFetcherConfiguration.class);
+        when(fetcherPlugin.clazz()).thenReturn("io.gravitee.apim.infra.domain_service.documentation.DummyFetcher");
+        when(pluginManager.get("dummy-fetcher")).thenReturn(fetcherPlugin);
+        when(fetcherConfigurationFactory.create(any(), any())).thenReturn(
+            new DummyFetcherConfiguration("I'm not a sensitive data", "stored-secret-token")
+        );
+        var storedConfiguration = "{\"nonSensitiveData\":\"I'm not a sensitive data\",\"sensitiveData\":\"stored-secret-token\"}";
+        var source = PageSource.builder()
+            .type("dummy-fetcher")
+            .configuration(storedConfiguration)
+            .configurationMap(Map.of("sensitiveData", "stored-secret-token"))
+            .build();
+        Page page = Page.builder().id("page-id").name("page").source(source).build();
+
+        var masked = cut.withoutSensitiveData(page);
+
+        JsonNode configuration = new ObjectMapper().readTree(masked.getSource().getConfiguration());
+        assertThat(configuration.get("sensitiveData").textValue()).isEqualTo(PageSourceDomainServiceImpl.SENSITIVE_DATA_REPLACEMENT);
+        assertThat(configuration.get("nonSensitiveData").textValue()).isEqualTo("I'm not a sensitive data");
+        assertThat(masked.getSource().getConfigurationMap()).isNull();
+        assertThat(masked.getId()).isEqualTo("page-id");
+        assertThat(masked.getName()).isEqualTo("page");
+        assertThat(page.getSource().getConfiguration()).isEqualTo(storedConfiguration);
+        assertThat(page.getSource().getConfigurationMap()).containsEntry("sensitiveData", "stored-secret-token");
+    }
+
+    @Test
+    void should_return_a_page_without_source_as_is() {
+        Page page = Page.builder().id("page-id").build();
+
+        assertThat(cut.withoutSensitiveData(page)).isSameAs(page);
+        assertThat(cut.withoutSensitiveData((Page) null)).isNull();
+        verifyNoInteractions(pluginManager);
     }
 
     @Test
