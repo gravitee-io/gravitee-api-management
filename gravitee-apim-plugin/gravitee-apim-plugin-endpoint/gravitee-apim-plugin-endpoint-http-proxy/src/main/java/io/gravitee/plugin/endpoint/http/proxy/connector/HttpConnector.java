@@ -49,6 +49,7 @@ import io.gravitee.plugin.endpoint.http.proxy.client.HttpClientFactory;
 import io.gravitee.plugin.endpoint.http.proxy.client.UriHelper;
 import io.gravitee.plugin.endpoint.http.proxy.configuration.HttpProxyEndpointConnectorConfiguration;
 import io.gravitee.plugin.endpoint.http.proxy.configuration.HttpProxyEndpointConnectorSharedConfiguration;
+import io.netty.handler.codec.http2.Http2Error;
 import io.reactivex.rxjava3.annotations.NonNull;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
@@ -59,7 +60,6 @@ import io.vertx.core.http.HttpHeaders;
 import io.vertx.core.http.HttpMethod;
 import io.vertx.core.http.HttpVersion;
 import io.vertx.core.http.RequestOptions;
-import io.vertx.core.http.StreamResetException;
 import io.vertx.core.http.impl.headers.HeadersMultiMap;
 import io.vertx.rxjava3.core.http.HttpClientRequest;
 import io.vertx.rxjava3.core.http.HttpClientResponse;
@@ -68,6 +68,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import lombok.extern.slf4j.Slf4j;
 
@@ -272,6 +273,7 @@ public class HttpConnector implements ProxyConnector {
         HttpResponse response,
         String absoluteUri
     ) {
+        final AtomicBoolean cancelled = new AtomicBoolean();
         return endpointResponse
             .toFlowable()
             .map(Buffer::buffer)
@@ -280,15 +282,19 @@ public class HttpConnector implements ProxyConnector {
                 copyHeaders(endpointResponse.trailers(), response.trailers())
             )
             .onErrorResumeNext(throwable -> {
-                if (throwable instanceof StreamResetException) {
-                    // Means that we have manually reset the stream because the downstream request has been cancelled (see doOnCancel).
+                if (cancelled.get()) {
+                    // The reset sent to the backend on cancel (see doOnCancel) can fail the response body right away,
+                    // before the subscription is cancelled: the client response is not ours to abort then.
                     log.debug("Stream reset to the backend [{}]", absoluteUri);
                 } else {
-                    log.error("Exception occurred while handling response chunk from upstream [{}]", absoluteUri, throwable);
+                    // A reset sent by the backend on its HTTP/2 stream lands here too.
+                    log.warn("Response body from upstream [{}] broke, aborting the client response: {}", absoluteUri, throwable.toString());
+                    abortDownstreamResponse(response, absoluteUri);
                 }
                 return Flowable.empty();
             })
             .doOnCancel(() -> {
+                cancelled.set(true);
                 try {
                     log.debug("Downstream request has been cancelled, cancelling upstream request to [{}]", absoluteUri);
 
@@ -298,6 +304,21 @@ public class HttpConnector implements ProxyConnector {
                     log.debug("Can't properly reset endpoint request to backend [{}]", absoluteUri, e);
                 }
             });
+    }
+
+    /**
+     * Aborts the client response after the upstream body broke: the HTTP/1.1 connection is closed, or the HTTP/2 stream
+     * reset. When the body streams through, the status and headers are already written, so ending the response normally
+     * would either leave the client waiting for the rest of an announced {@code Content-Length}, or close a chunked body
+     * as if it were complete. When a response policy buffers the body, the body breaks before the head is written: the
+     * client then gets no status at all, instead of the truncated body under the backend's head, which either announces
+     * a {@code Content-Length} it never reaches or, when chunked, frames the truncated body as complete.
+     */
+    private void abortDownstreamResponse(final HttpResponse response, final String absoluteUri) {
+        if (response instanceof VertxHttpServerResponse vertxHttpServerResponse) {
+            log.debug("Aborting the client response after the upstream response body from [{}] broke", absoluteUri);
+            vertxHttpServerResponse.getNativeResponse().reset(Http2Error.INTERNAL_ERROR.code());
+        }
     }
 
     protected HttpClientRequest customizeHttpClientRequest(final HttpClientRequest httpClientRequest) {
