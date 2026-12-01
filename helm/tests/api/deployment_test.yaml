@@ -612,3 +612,41 @@ tests:
           count: 1
       - isEmpty:
           path: spec.template.spec.containers[0].env
+
+  - it: Drop the image tag suffix when tagSuffix is empty
+    template: api/api-deployment.yaml
+    chart:
+      appVersion: 1.0.0-app
+    set:
+      api:
+        image:
+          tagSuffix: ""
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: graviteeio/apim-management-api:1.0.0-app
+
+  - it: Append a custom image tag suffix
+    template: api/api-deployment.yaml
+    chart:
+      appVersion: 1.0.0-app
+    set:
+      api:
+        image:
+          tagSuffix: -chainguard
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: graviteeio/apim-management-api:1.0.0-app-chainguard
+
+  - it: Ignore the image tag suffix when the tag is set
+    template: api/api-deployment.yaml
+    set:
+      api:
+        image:
+          tag: 3.17.0
+          tagSuffix: ""
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: graviteeio/apim-management-api:3.17.0
