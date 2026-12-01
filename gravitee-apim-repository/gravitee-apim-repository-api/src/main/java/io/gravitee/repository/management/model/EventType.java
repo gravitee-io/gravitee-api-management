@@ -50,6 +50,10 @@ public enum EventType {
     UNPUBLISH_AUTHZ_PDP,
     PUBLISH_AUTHZ_SCHEMA,
     UNPUBLISH_AUTHZ_SCHEMA,
+    // Nothing publishes these since 4.14, but 4.13.x gateways still request them through the bridge,
+    // which rejects the whole sync on an unknown type.
+    PUBLISH_CREDENTIAL,
+    UNPUBLISH_CREDENTIAL,
     PUBLISH_GENERIC_EVENT,
     UNPUBLISH_GENERIC_EVENT,
 }
