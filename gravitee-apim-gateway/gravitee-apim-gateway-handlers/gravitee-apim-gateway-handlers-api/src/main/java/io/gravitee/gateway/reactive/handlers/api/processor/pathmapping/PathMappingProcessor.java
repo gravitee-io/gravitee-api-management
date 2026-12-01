@@ -15,8 +15,7 @@
  */
 package io.gravitee.gateway.reactive.handlers.api.processor.pathmapping;
 
-import static java.util.Comparator.comparing;
-
+import io.gravitee.definition.model.PathMapping;
 import io.gravitee.definition.model.v4.listener.ListenerType;
 import io.gravitee.definition.model.v4.listener.http.HttpListener;
 import io.gravitee.gateway.reactive.api.context.ContextAttributes;
@@ -48,23 +47,12 @@ public class PathMappingProcessor implements Processor {
 
     @Override
     public Completable execute(final HttpExecutionContextInternal ctx) {
-        return Completable.fromRunnable(() -> {
-            Map<String, Pattern> pathMappings = getPathMappings(ctx);
-
-            String path = ctx.request().pathInfo();
-            String finalPath = path.endsWith("/") ? path : path + '/';
-
-            pathMappings
-                .entrySet()
-                .stream()
-                .filter(regexMappedPath -> regexMappedPath.getValue().matcher(finalPath).matches())
-                .map(Map.Entry::getKey)
-                .min(comparing(this::countOccurrencesOf))
-                .ifPresent(resolvedMappedPath -> {
-                    ctx.metrics().setMappedPath(resolvedMappedPath);
-                    ctx.setAttribute(ContextAttributes.ATTR_MAPPED_PATH, resolvedMappedPath);
-                });
-        });
+        return Completable.fromRunnable(() ->
+            PathMapping.resolve(getPathMappings(ctx), ctx.request().pathInfo()).ifPresent(resolvedMappedPath -> {
+                ctx.metrics().setMappedPath(resolvedMappedPath);
+                ctx.setAttribute(ContextAttributes.ATTR_MAPPED_PATH, resolvedMappedPath);
+            })
+        );
     }
 
     private Map<String, Pattern> getPathMappings(final HttpExecutionContextInternal ctx) {
@@ -81,10 +69,6 @@ public class PathMappingProcessor implements Processor {
             io.gravitee.definition.model.Api api = ctx.getComponent(io.gravitee.definition.model.Api.class);
             return api.getPathMappings();
         }
-    }
-
-    private Integer countOccurrencesOf(final String str) {
-        return str.length() - str.replace(":", "").length();
     }
 
     private static class Holder {
