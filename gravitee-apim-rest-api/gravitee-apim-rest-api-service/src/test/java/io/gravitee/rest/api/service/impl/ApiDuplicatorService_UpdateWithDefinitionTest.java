@@ -71,7 +71,6 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.context.SecurityContextImpl;
-import org.springframework.test.util.ReflectionTestUtils;
 
 /**
  * @author Azize Elamrani (azize.elamrani at graviteesource.com)
@@ -685,10 +684,9 @@ public class ApiDuplicatorService_UpdateWithDefinitionTest {
         String toBeImport = Resources.toString(resource, Charsets.UTF_8);
 
         // The definition id is the target API id: the real calculator keeps the plan ids of the payload as they are.
-        ReflectionTestUtils.setField(
-            apiDuplicatorService,
-            "apiIdsCalculatorService",
-            new ApiIdsCalculatorServiceImpl(apiService, pageService, planService)
+        ApiIdsCalculatorService idsCalculator = new ApiIdsCalculatorServiceImpl(apiService, pageService, planService);
+        when(apiIdsCalculatorService.recalculateApiDefinitionIds(any(), any(), any())).thenAnswer(invocation ->
+            idsCalculator.recalculateApiDefinitionIds(invocation.getArgument(0), invocation.getArgument(1), invocation.getArgument(2))
         );
 
         // plan-id1, carried by the payload, belongs to another reference.
@@ -696,18 +694,7 @@ public class ApiDuplicatorService_UpdateWithDefinitionTest {
         foreignPlan.setId("plan-id1");
         foreignPlan.setReferenceType(referenceType);
         foreignPlan.setReferenceId(referenceId);
-        PlanRepository planRepository = mock(PlanRepository.class);
-        when(planRepository.findByIdIn(List.of("plan-id1"))).thenReturn(Set.of(foreignPlan));
-        PlanSearchServiceImpl planSearchService = new PlanSearchServiceImpl(
-            planRepository,
-            null,
-            null,
-            null,
-            null,
-            objectMapper,
-            null,
-            null
-        );
+        PlanSearchServiceImpl planSearchService = planOwnershipCheckOver(foreignPlan);
         when(planService.anyPlanMismatchWithApi(anyList(), anyString())).thenAnswer(invocation ->
             planSearchService.anyPlanMismatchWithApi(invocation.getArgument(0), invocation.getArgument(1))
         );
@@ -721,6 +708,13 @@ public class ApiDuplicatorService_UpdateWithDefinitionTest {
         verify(planService, never()).update(any(), any(UpdatePlanEntity.class));
         verify(planService, never()).delete(any(), anyString());
         verify(apiService, never()).update(any(), any(), any(UpdateApiEntity.class));
+    }
+
+    /** The plan search service over a repository holding only {@code plan}: the ownership check needs nothing else. */
+    private PlanSearchServiceImpl planOwnershipCheckOver(Plan plan) throws TechnicalException {
+        PlanRepository planRepository = mock(PlanRepository.class);
+        when(planRepository.findByIdIn(List.of(plan.getId()))).thenReturn(Set.of(plan));
+        return new PlanSearchServiceImpl(planRepository, null, null, null, null, objectMapper, null, null);
     }
 
     @Test
