@@ -31,7 +31,6 @@ import static io.gravitee.rest.api.model.permissions.RolePermission.ENVIRONMENT_
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -41,13 +40,13 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.gravitee.apim.core.application.crud_service.ApplicationCrudService;
 import io.gravitee.apim.rest.api.automation.resource.ApiDocumentationResource;
 import io.gravitee.apim.rest.api.automation.resource.ApiResource;
 import io.gravitee.apim.rest.api.automation.resource.ApiSubscriptionResource;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.rest.annotation.Permission;
 import io.gravitee.rest.api.rest.annotation.Permissions;
-import io.gravitee.rest.api.service.ApplicationService;
 import io.gravitee.rest.api.service.PermissionService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
@@ -86,7 +85,7 @@ class PermissionsFilterTest {
     protected ApiSearchService apiSearchService;
 
     @Mock
-    protected ApplicationService applicationService;
+    protected ApplicationCrudService applicationCrudService;
 
     @Mock
     protected Permissions permissions;
@@ -243,12 +242,20 @@ class PermissionsFilterTest {
         }
 
         @Test
-        void should_authorize_an_api_outside_the_environment_when_permission_is_granted() {
+        void should_throw_not_found_when_permission_is_granted_on_an_api_outside_the_environment() {
             queryParams.put(HRID_CONTAINS_UUID_QUERY_PARAM, List.of("true"));
             ExecutionContext executionContext = GraviteeContext.getExecutionContext();
             givenApiOutsideTheEnvironment(executionContext, API_HRID);
 
-            assertDoesNotThrow(() -> permissionFilter.filter(permissions, containerRequestContext, executionContext));
+            assertThrows(ApiNotFoundException.class, () -> permissionFilter.filter(permissions, containerRequestContext, executionContext));
+        }
+
+        @Test
+        void should_look_up_the_hrid_derived_id_in_the_environment_without_flags() {
+            ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+            givenApiOutsideTheEnvironment(executionContext, hridDerivedId(API_HRID));
+
+            assertThrows(ApiNotFoundException.class, () -> permissionFilter.filter(permissions, containerRequestContext, executionContext));
         }
 
         // Mirrors a real request context: getHeaderString joins repeated headers with ','
@@ -295,7 +302,7 @@ class PermissionsFilterTest {
     }
 
     private void givenApplicationOutsideTheEnvironment(ExecutionContext executionContext, String applicationId) {
-        when(applicationService.findById(eq(executionContext), eq(applicationId))).thenThrow(
+        when(applicationCrudService.findById(eq(applicationId), eq(executionContext.getEnvironmentId()))).thenThrow(
             new ApplicationNotFoundException(applicationId)
         );
     }
@@ -432,12 +439,25 @@ class PermissionsFilterTest {
         }
 
         @Test
-        void should_authorize_an_application_outside_the_environment_when_permission_is_granted() {
+        void should_throw_not_found_when_permission_is_granted_on_an_application_outside_the_environment() {
             when(permissionService.hasPermission(any(), eq(APPLICATION_DEFINITION), eq(HRID), eq(READ))).thenReturn(true);
             ExecutionContext executionContext = GraviteeContext.getExecutionContext();
             givenApplicationOutsideTheEnvironment(executionContext, HRID);
 
-            assertDoesNotThrow(() -> permissionFilter.filter(permissions, containerRequestContext, executionContext));
+            assertThrows(ApplicationNotFoundException.class, () ->
+                permissionFilter.filter(permissions, containerRequestContext, executionContext)
+            );
+        }
+
+        @Test
+        void should_look_up_the_hrid_derived_id_in_the_environment_without_flags() {
+            when(containerRequestContext.getUriInfo().getQueryParameters()).thenReturn(new MultivaluedHashMap<>());
+            ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+            givenApplicationOutsideTheEnvironment(executionContext, HRIDToUUID.application().context(executionContext).hrid(HRID).id());
+
+            assertThrows(ApplicationNotFoundException.class, () ->
+                permissionFilter.filter(permissions, containerRequestContext, executionContext)
+            );
         }
 
         @Test
