@@ -31,6 +31,9 @@ import io.gravitee.repository.elasticsearch.v4.log.adapter.connection.SearchConn
 import io.gravitee.repository.elasticsearch.v4.log.adapter.connection.SearchConnectionLogErrorKeysResponseAdapter;
 import io.gravitee.repository.elasticsearch.v4.log.adapter.connection.SearchMetricsQueryAdapter;
 import io.gravitee.repository.elasticsearch.v4.log.adapter.connection.SearchMetricsResponseAdapter;
+import io.gravitee.repository.elasticsearch.v4.log.adapter.decision.FindDecisionLogQueryAdapter;
+import io.gravitee.repository.elasticsearch.v4.log.adapter.decision.SearchDecisionLogsQueryAdapter;
+import io.gravitee.repository.elasticsearch.v4.log.adapter.decision.SearchDecisionLogsResponseAdapter;
 import io.gravitee.repository.elasticsearch.v4.log.adapter.guardrail.SearchGuardrailDecisionLogsQueryAdapter;
 import io.gravitee.repository.elasticsearch.v4.log.adapter.guardrail.SearchGuardrailDecisionLogsResponseAdapter;
 import io.gravitee.repository.elasticsearch.v4.log.adapter.message.SearchMessageMetricsQueryAdapter;
@@ -44,6 +47,9 @@ import io.gravitee.repository.log.v4.model.LogResponse;
 import io.gravitee.repository.log.v4.model.authz.AuthzDecisionLog;
 import io.gravitee.repository.log.v4.model.authz.AuthzDecisionLogQuery;
 import io.gravitee.repository.log.v4.model.connection.*;
+import io.gravitee.repository.log.v4.model.decision.DecisionLog;
+import io.gravitee.repository.log.v4.model.decision.DecisionLogLookup;
+import io.gravitee.repository.log.v4.model.decision.DecisionLogQuery;
 import io.gravitee.repository.log.v4.model.guardrail.GuardrailDecisionLog;
 import io.gravitee.repository.log.v4.model.guardrail.GuardrailDecisionLogQuery;
 import io.gravitee.repository.log.v4.model.message.MessageMetrics;
@@ -260,6 +266,43 @@ public class MetricsElasticsearchRepository extends AbstractElasticsearchReposit
                 .blockingGet();
         } catch (RuntimeException e) {
             throw new AnalyticsException("Failed to search Guardrail decision logs for apis " + query.getApiIds(), e);
+        }
+    }
+
+    @Override
+    public LogResponse<DecisionLog> searchDecisionLogs(QueryContext queryContext, DecisionLogQuery query) throws AnalyticsException {
+        query.validate();
+        var clusters = ClusterUtils.extractClusterIndexPrefixes(configuration);
+        var index = this.indexNameGenerator.getWildcardIndexName(queryContext.placeholder(), Type.DECISIONS, clusters);
+        // Outside the try: a page past the window is the caller's error, not a search that went wrong.
+        var searchQuery = SearchDecisionLogsQueryAdapter.adapt(queryContext, query, configuration.getMaxResultWindow());
+
+        try {
+            return this.client.search(index, null, searchQuery)
+                .map(response -> SearchDecisionLogsResponseAdapter.adapt(response, configuration.getMaxResultWindow()))
+                .blockingGet();
+        } catch (RuntimeException e) {
+            throw new AnalyticsException(
+                "Failed to search " + query.getDecisionPointType() + " decision logs for apis " + query.getApiIds(),
+                e
+            );
+        }
+    }
+
+    @Override
+    public Optional<DecisionLog> findDecisionLog(QueryContext queryContext, DecisionLogLookup lookup) throws AnalyticsException {
+        var clusters = ClusterUtils.extractClusterIndexPrefixes(configuration);
+        var index = this.indexNameGenerator.getWildcardIndexName(queryContext.placeholder(), Type.DECISIONS, clusters);
+
+        try {
+            return this.client.search(index, null, FindDecisionLogQueryAdapter.adapt(queryContext, lookup))
+                .map(SearchDecisionLogsResponseAdapter::adaptFirst)
+                .blockingGet();
+        } catch (RuntimeException e) {
+            throw new AnalyticsException(
+                "Failed to find " + lookup.decisionPointType() + " decision " + lookup.eventId() + " for api " + lookup.apiId(),
+                e
+            );
         }
     }
 }
