@@ -23,12 +23,14 @@ import io.gravitee.apim.rest.api.automation.resource.ApiSubscriptionResource;
 import io.gravitee.apim.rest.api.automation.resource.ApiSubscriptionsResource;
 import io.gravitee.rest.api.rest.annotation.Permission;
 import io.gravitee.rest.api.rest.annotation.Permissions;
+import io.gravitee.rest.api.service.ApplicationService;
 import io.gravitee.rest.api.service.PermissionService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.common.HRIDToUUID;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
 import io.gravitee.rest.api.service.exceptions.UnauthorizedAccessException;
+import io.gravitee.rest.api.service.v4.ApiSearchService;
 import jakarta.annotation.Priority;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.HttpMethod;
@@ -68,6 +70,12 @@ public class PermissionsFilter implements ContainerRequestFilter {
     @Inject
     private PermissionService permissionService;
 
+    @Inject
+    private ApiSearchService apiSearchService;
+
+    @Inject
+    private ApplicationService applicationService;
+
     @Override
     public void filter(ContainerRequestContext requestContext) {
         findRequiredPermissions().ifPresent(requiredPermissions -> {
@@ -80,7 +88,30 @@ public class PermissionsFilter implements ContainerRequestFilter {
         Stream.of(permissions.value())
             .filter(permission -> hasPermission(permission, requestContext, executionContext))
             .findAny()
-            .orElseThrow(ForbiddenAccessException::new);
+            .orElseThrow(() -> forbidden(permissions, requestContext, executionContext));
+    }
+
+    // The permission check finds an API or application in any environment: one outside the caller's environment
+    // gets the same not found as an id that names nothing.
+    private ForbiddenAccessException forbidden(
+        Permissions permissions,
+        ContainerRequestContext requestContext,
+        ExecutionContext executionContext
+    ) {
+        Stream.of(permissions.value()).forEach(permission -> mustBeInEnvironment(permission, requestContext, executionContext));
+        return new ForbiddenAccessException();
+    }
+
+    private void mustBeInEnvironment(Permission permission, ContainerRequestContext requestContext, ExecutionContext executionContext) {
+        switch (permission.value().getScope()) {
+            case API -> Optional.ofNullable(getApiId(requestContext, executionContext)).ifPresent(apiId ->
+                apiSearchService.findRepositoryApiById(executionContext, apiId)
+            );
+            case APPLICATION -> Optional.ofNullable(getApplicationPathParameter(requestContext, HRID_PATH_PARAM)).ifPresent(applicationId ->
+                applicationService.findById(executionContext, applicationId)
+            );
+            default -> {}
+        }
     }
 
     private boolean hasPermission(Permission permission, ContainerRequestContext requestContext, ExecutionContext executionContext) {
