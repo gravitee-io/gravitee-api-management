@@ -46,6 +46,7 @@ import lombok.CustomLog;
 public class FailoverInvoker extends EndpointInvoker {
 
     private static final String errorMessageFormat = "[%s] %s";
+    private static final String UPSTREAM_CANCELLED = "Upstream call cancelled";
 
     private final Vertx vertx;
 
@@ -67,7 +68,8 @@ public class FailoverInvoker extends EndpointInvoker {
 
         final String apiId = String.valueOf(context.getAttribute(ExecutionContext.ATTR_API));
 
-        // Lets the caller cancel the attempt in flight, and stop retrying, when the client goes away before any response head.
+        // Lets the caller cancel the attempt in flight, and stop retrying, when the client goes away or the request times out
+        // before any response head.
         final AtomicBoolean cancelled = new AtomicBoolean();
         final AtomicReference<Promise<ProxyConnection>> pendingAttempt = new AtomicReference<>();
         final AtomicReference<ProxyConnection> pendingConnection = new AtomicReference<>();
@@ -81,7 +83,7 @@ public class FailoverInvoker extends EndpointInvoker {
                 }
                 final Promise<ProxyConnection> attempt = pendingAttempt.get();
                 if (attempt != null) {
-                    attempt.tryFail(new CancellationException("Client closed the request"));
+                    attempt.tryFail(new CancellationException(UPSTREAM_CANCELLED));
                 }
             }
         );
@@ -91,7 +93,7 @@ public class FailoverInvoker extends EndpointInvoker {
                     @Override
                     public void handle(Promise<ProxyConnection> event) {
                         if (cancelled.get()) {
-                            event.tryFail(new CancellationException("Client closed the request"));
+                            event.tryFail(new CancellationException(UPSTREAM_CANCELLED));
                             return;
                         }
                         pendingAttempt.set(event);
@@ -197,7 +199,11 @@ public class FailoverInvoker extends EndpointInvoker {
         private void sendBadGatewayResponse() {
             FailoverClientResponse response = new FailoverClientResponse();
             this.responseHandler.handle(response);
-            response.endHandler().handle(null);
+            // No end handler is set when the caller's exchange is already over (request timeout, client gone)
+            final Handler<Void> endHandler = response.endHandler();
+            if (endHandler != null) {
+                endHandler.handle(null);
+            }
         }
     }
 

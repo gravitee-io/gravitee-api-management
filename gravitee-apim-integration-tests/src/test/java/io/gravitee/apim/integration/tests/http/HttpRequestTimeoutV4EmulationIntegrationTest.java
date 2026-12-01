@@ -360,4 +360,46 @@ class HttpRequestTimeoutV4EmulationIntegrationTest {
                 });
         }
     }
+
+    @Nested
+    @GatewayTest
+    @DeployApi("/apis/http/api.json")
+    class StreamingResponse extends AbstractGatewayTest {
+
+        private static final long STREAM_DURATION_MS = 2000;
+
+        private final StreamingBackend backend = new StreamingBackend();
+
+        @Override
+        protected void configureGateway(GatewayConfigurationBuilder gatewayConfigurationBuilder) {
+            super.configureGateway(gatewayConfigurationBuilder);
+            gatewayConfigurationBuilder.set("api.jupiterMode.enabled", "true");
+            gatewayConfigurationBuilder.set("http.requestTimeout", REQUEST_TIMEOUT);
+        }
+
+        @Override
+        public void configureApi(io.gravitee.definition.model.Api api) {
+            backend.target(api);
+            registerATearDownHandler("streaming-backend", backend::close);
+        }
+
+        @Test
+        @DisplayName("Should not cut a response stream that keeps sending data past the request timeout")
+        void shouldNotCutStreamThatKeepsSendingPastRequestTimeout(HttpClient httpClient) {
+            httpClient
+                .rxRequest(HttpMethod.GET, "/test?id=emulation&durationMs=" + STREAM_DURATION_MS)
+                .flatMap(HttpClientRequest::rxSend)
+                .flatMap(response -> {
+                    assertThat(response.statusCode()).isEqualTo(200);
+                    return response.rxBody();
+                })
+                .test()
+                .awaitDone(STREAM_DURATION_MS * 5, TimeUnit.MILLISECONDS)
+                .assertComplete()
+                .assertValue(body -> body.toString().endsWith("end\n"));
+
+            assertThat(backend.stream("emulation").completed()).isTrue();
+            assertThat(backend.stream("emulation").closedBeforeEnd()).isFalse();
+        }
+    }
 }
