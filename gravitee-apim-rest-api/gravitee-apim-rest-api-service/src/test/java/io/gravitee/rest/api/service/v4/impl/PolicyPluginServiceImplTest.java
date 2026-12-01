@@ -31,6 +31,7 @@ import io.gravitee.rest.api.model.v4.policy.ApiProtocolType;
 import io.gravitee.rest.api.model.v4.policy.FlowPhase;
 import io.gravitee.rest.api.model.v4.policy.PolicyPluginEntity;
 import io.gravitee.rest.api.service.JsonSchemaService;
+import io.gravitee.rest.api.service.exceptions.InvalidDataException;
 import io.gravitee.rest.api.service.exceptions.PluginNotFoundException;
 import io.gravitee.rest.api.service.v4.PolicyPluginService;
 import java.io.IOException;
@@ -101,6 +102,16 @@ public class PolicyPluginServiceImplTest {
 
         assertEquals(CONFIGURATION, resultConfiguration);
         verify(pluginManager, times(0)).get(policyId, true);
+    }
+
+    @Test(expected = InvalidDataException.class)
+    public void should_fail_to_validate_configuration_when_policy_id_is_null() {
+        cut.validatePolicyConfiguration((String) null, CONFIGURATION);
+    }
+
+    @Test(expected = InvalidDataException.class)
+    public void should_fail_to_validate_configuration_when_policy_id_is_blank() {
+        cut.validatePolicyConfiguration(" ", CONFIGURATION);
     }
 
     @Test(expected = PluginNotFoundException.class)
