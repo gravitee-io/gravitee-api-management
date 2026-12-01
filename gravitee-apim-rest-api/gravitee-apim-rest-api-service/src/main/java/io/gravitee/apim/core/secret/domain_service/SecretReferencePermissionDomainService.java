@@ -98,7 +98,6 @@ public class SecretReferencePermissionDomainService {
         for (String expression : added) {
             var path = pathUnlessDynamic(expression);
             if (path.isEmpty()) {
-                // A per-request reference is handled below, over the whole definition, not only the added references.
                 continue;
             }
             var storeReference = asStoreReference(path.get());
