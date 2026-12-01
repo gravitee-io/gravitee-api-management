@@ -252,6 +252,53 @@ public class CreateSharedPolicyGroupUseCaseTest {
     }
 
     @Test
+    void should_throw_exception_when_enabled_step_has_no_policy() {
+        // Given
+        var toCreate = SharedPolicyGroupFixtures.aCreateSharedPolicyGroup();
+        toCreate.setSteps(List.of(Step.builder().name("check").configuration("{}").build()));
+
+        // When
+        var throwable = Assertions.catchThrowable(() ->
+            createSharedPolicyGroupUseCase.execute(new CreateSharedPolicyGroupUseCase.Input(toCreate, AUDIT_INFO))
+        );
+
+        // Then
+        Assertions.assertThat(throwable)
+            .isInstanceOf(InvalidDataException.class)
+            .hasMessage("Policy is required for enabled step at index 0.");
+    }
+
+    @Test
+    void should_throw_exception_when_enabled_step_has_blank_policy() {
+        // Given
+        var toCreate = SharedPolicyGroupFixtures.aCreateSharedPolicyGroup();
+        toCreate.setSteps(List.of(Step.builder().policy("policyId").build(), Step.builder().policy(" ").build()));
+
+        // When
+        var throwable = Assertions.catchThrowable(() ->
+            createSharedPolicyGroupUseCase.execute(new CreateSharedPolicyGroupUseCase.Input(toCreate, AUDIT_INFO))
+        );
+
+        // Then
+        Assertions.assertThat(throwable)
+            .isInstanceOf(InvalidDataException.class)
+            .hasMessage("Policy is required for enabled step at index 1.");
+    }
+
+    @Test
+    void should_create_when_disabled_step_has_no_policy() {
+        // Given
+        var toCreate = SharedPolicyGroupFixtures.aCreateSharedPolicyGroup();
+        toCreate.setSteps(List.of(Step.builder().name("check").enabled(false).build()));
+
+        // When
+        var created = createSharedPolicyGroupUseCase.execute(new CreateSharedPolicyGroupUseCase.Input(toCreate, AUDIT_INFO));
+
+        // Then
+        Assertions.assertThat(created.sharedPolicyGroup().getSteps()).hasSize(1);
+    }
+
+    @Test
     void should_throw_exception_when_policy_validation_fails() {
         // Given
         var toCreate = SharedPolicyGroupFixtures.aCreateSharedPolicyGroup();

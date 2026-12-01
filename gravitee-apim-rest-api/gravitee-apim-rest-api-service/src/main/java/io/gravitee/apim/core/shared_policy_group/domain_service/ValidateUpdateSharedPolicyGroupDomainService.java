@@ -69,6 +69,12 @@ public class ValidateUpdateSharedPolicyGroupDomainService implements Validator<V
                 throw new SharedPolicyGroupDuplicateCrossIdException(sharedPolicyGroup.getCrossId(), environmentId);
             });
 
+        sharedPolicyGroup
+            .indexOfEnabledStepWithoutPolicy()
+            .ifPresent(index -> {
+                throw new InvalidDataException("Policy is required for enabled step at index " + index + ".");
+            });
+
         // Validate and sanitize policies configuration
         if (sharedPolicyGroup.getSteps() != null) {
             sharedPolicyGroup
