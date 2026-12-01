@@ -48,6 +48,8 @@ import static io.gravitee.rest.api.model.parameters.Key.PORTAL_AUTHENTICATION_FO
 import static io.gravitee.rest.api.model.parameters.Key.PORTAL_NEXT_APPLICATIONS_MEMBERSHIP_ENABLED;
 import static io.gravitee.rest.api.model.parameters.Key.PORTAL_NEXT_APPLICATIONS_MEMBERSHIP_INVITATIONS_ENABLED;
 import static io.gravitee.rest.api.model.parameters.Key.PORTAL_NEXT_APPLICATIONS_MEMBERSHIP_TRANSFER_OWNERSHIP_ENABLED;
+import static io.gravitee.rest.api.model.parameters.Key.PORTAL_NEXT_CERTIFICATE_DOWNLOAD_ENABLED;
+import static io.gravitee.rest.api.model.parameters.Key.PORTAL_NEXT_CSR_UPLOAD_ENABLED;
 import static io.gravitee.rest.api.model.parameters.Key.PORTAL_NEXT_SEARCH_FUZZY;
 import static io.gravitee.rest.api.model.parameters.Key.PORTAL_NEXT_SKIP_LOGIN_WITH_SINGLE_IDP_ENABLED;
 import static io.gravitee.rest.api.model.parameters.Key.PORTAL_SCHEDULER_NOTIFICATIONS;
@@ -642,6 +644,90 @@ class ConfigServiceTest {
             GraviteeContext.getExecutionContext(),
             PORTAL_NEXT_SKIP_LOGIN_WITH_SINGLE_IDP_ENABLED,
             (String) null,
+            "DEFAULT",
+            ParameterReferenceType.ENVIRONMENT
+        );
+    }
+
+    @Test
+    void should_default_csr_upload_and_certificate_download_to_false() {
+        assertThat(PORTAL_NEXT_CSR_UPLOAD_ENABLED.defaultValue()).isEqualTo("false");
+        assertThat(PORTAL_NEXT_CERTIFICATE_DOWNLOAD_ENABLED.defaultValue()).isEqualTo("false");
+    }
+
+    @Test
+    void should_read_csr_upload_and_certificate_download_as_off_when_never_stored() {
+        when(
+            mockParameterService.findAll(
+                eq(GraviteeContext.getExecutionContext()),
+                any(List.class),
+                any(Function.class),
+                eq("DEFAULT"),
+                eq(ParameterReferenceType.ENVIRONMENT)
+            )
+        ).thenReturn(new HashMap<>());
+
+        PortalSettingsEntity portalSettings = configService.getPortalSettings(GraviteeContext.getExecutionContext());
+
+        assertThat(portalSettings.getPortalNext().getCsrUpload().isEnabled()).isFalse();
+        assertThat(portalSettings.getPortalNext().getCertificateDownload().isEnabled()).isFalse();
+    }
+
+    @Test
+    void should_read_csr_upload_independently_of_certificate_download() {
+        when(
+            mockParameterService.findAll(
+                eq(GraviteeContext.getExecutionContext()),
+                any(List.class),
+                any(Function.class),
+                eq("DEFAULT"),
+                eq(ParameterReferenceType.ENVIRONMENT)
+            )
+        ).thenReturn(Map.of(PORTAL_NEXT_CSR_UPLOAD_ENABLED.key(), List.of("true")));
+
+        PortalSettingsEntity portalSettings = configService.getPortalSettings(GraviteeContext.getExecutionContext());
+
+        assertThat(portalSettings.getPortalNext().getCsrUpload().isEnabled()).isTrue();
+        assertThat(portalSettings.getPortalNext().getCertificateDownload().isEnabled()).isFalse();
+    }
+
+    @Test
+    void should_read_certificate_download_independently_of_csr_upload() {
+        when(
+            mockParameterService.findAll(
+                eq(GraviteeContext.getExecutionContext()),
+                any(List.class),
+                any(Function.class),
+                eq("DEFAULT"),
+                eq(ParameterReferenceType.ENVIRONMENT)
+            )
+        ).thenReturn(Map.of(PORTAL_NEXT_CERTIFICATE_DOWNLOAD_ENABLED.key(), List.of("true")));
+
+        PortalSettingsEntity portalSettings = configService.getPortalSettings(GraviteeContext.getExecutionContext());
+
+        assertThat(portalSettings.getPortalNext().getCsrUpload().isEnabled()).isFalse();
+        assertThat(portalSettings.getPortalNext().getCertificateDownload().isEnabled()).isTrue();
+    }
+
+    @Test
+    void should_save_csr_upload_and_certificate_download() {
+        PortalSettingsEntity portalSettingsEntity = new PortalSettingsEntity();
+        portalSettingsEntity.getPortalNext().setCsrUpload(new Enabled(true));
+        portalSettingsEntity.getPortalNext().setCertificateDownload(new Enabled(false));
+
+        configService.save(GraviteeContext.getExecutionContext(), portalSettingsEntity);
+
+        verify(mockParameterService).save(
+            GraviteeContext.getExecutionContext(),
+            PORTAL_NEXT_CSR_UPLOAD_ENABLED,
+            "true",
+            "DEFAULT",
+            ParameterReferenceType.ENVIRONMENT
+        );
+        verify(mockParameterService).save(
+            GraviteeContext.getExecutionContext(),
+            PORTAL_NEXT_CERTIFICATE_DOWNLOAD_ENABLED,
+            "false",
             "DEFAULT",
             ParameterReferenceType.ENVIRONMENT
         );

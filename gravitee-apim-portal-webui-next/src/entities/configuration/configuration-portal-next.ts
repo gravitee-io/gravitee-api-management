@@ -40,6 +40,12 @@ export class ConfigurationPortalNext {
   skipLoginWithSingleIdp?: {
     enabled?: boolean;
   };
+  csrUpload?: {
+    enabled?: boolean;
+  };
+  certificateDownload?: {
+    enabled?: boolean;
+  };
   applications?: {
     membership?: {
       enabled?: boolean;

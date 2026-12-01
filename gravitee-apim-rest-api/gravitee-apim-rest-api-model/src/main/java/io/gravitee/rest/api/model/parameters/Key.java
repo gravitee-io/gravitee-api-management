@@ -150,6 +150,12 @@ public enum Key {
         Boolean.FALSE.toString(),
         new HashSet<>(singletonList(ENVIRONMENT))
     ),
+    PORTAL_NEXT_CSR_UPLOAD_ENABLED("portal.next.csrUpload.enabled", Boolean.FALSE.toString(), new HashSet<>(singletonList(ENVIRONMENT))),
+    PORTAL_NEXT_CERTIFICATE_DOWNLOAD_ENABLED(
+        "portal.next.certificateDownload.enabled",
+        Boolean.FALSE.toString(),
+        new HashSet<>(singletonList(ENVIRONMENT))
+    ),
     PORTAL_NEXT_SKIP_LOGIN_WITH_SINGLE_IDP_ENABLED(
         "portal.next.skipLoginWithSingleIdp.enabled",
         Boolean.FALSE.toString(),

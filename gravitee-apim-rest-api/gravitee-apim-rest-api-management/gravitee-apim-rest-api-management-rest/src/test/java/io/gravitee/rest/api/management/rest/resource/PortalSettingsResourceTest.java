@@ -20,13 +20,17 @@ import static io.gravitee.common.http.HttpStatusCode.FORBIDDEN_403;
 import static io.gravitee.common.http.HttpStatusCode.NOT_FOUND_404;
 import static io.gravitee.common.http.HttpStatusCode.OK_200;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.gravitee.rest.api.model.permissions.RolePermission;
+import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.model.settings.BrandedSenderConfig;
 import io.gravitee.rest.api.model.settings.Email;
+import io.gravitee.rest.api.model.settings.Enabled;
 import io.gravitee.rest.api.model.settings.PortalSettingsEntity;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.exceptions.EnvironmentNotFoundException;
@@ -37,11 +41,15 @@ import jakarta.ws.rs.core.Response;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 /**
  * @author GraviteeSource Team
  */
 public class PortalSettingsResourceTest extends AbstractResourceTest {
+
+    private static final String CERTIFICATE_SETTINGS =
+        "{\"portalNext\": {\"csrUpload\": {\"enabled\": true}, \"certificateDownload\": {\"enabled\": false}}}";
 
     @Override
     protected String contextPath() {
@@ -120,5 +128,50 @@ public class PortalSettingsResourceTest extends AbstractResourceTest {
             "must be a valid email address, optionally with a display name (e.g. \"Name <user@example.com>\")",
             response.readEntity(JsonNode.class).get("message").asText()
         );
+    }
+
+    @Test
+    public void should_save_csr_upload_and_certificate_download() {
+        final Response response = envTarget().request().post(Entity.json(CERTIFICATE_SETTINGS));
+
+        assertEquals(OK_200, response.getStatus(), response.readEntity(String.class));
+        ArgumentCaptor<PortalSettingsEntity> saved = ArgumentCaptor.forClass(PortalSettingsEntity.class);
+        verify(configService).save(any(ExecutionContext.class), saved.capture());
+        assertTrue(saved.getValue().getPortalNext().getCsrUpload().isEnabled());
+        assertFalse(saved.getValue().getPortalNext().getCertificateDownload().isEnabled());
+    }
+
+    @Test
+    public void should_return_csr_upload_and_certificate_download() {
+        PortalSettingsEntity settings = new PortalSettingsEntity();
+        settings.getPortalNext().setCsrUpload(new Enabled(true));
+        settings.getPortalNext().setCertificateDownload(new Enabled(false));
+        when(configService.getPortalSettings(any(ExecutionContext.class))).thenReturn(settings);
+
+        final Response response = envTarget().request().get();
+
+        assertEquals(OK_200, response.getStatus());
+        JsonNode portalNext = response.readEntity(JsonNode.class).get("portalNext");
+        assertTrue(portalNext.get("csrUpload").get("enabled").asBoolean());
+        assertFalse(portalNext.get("certificateDownload").get("enabled").asBoolean());
+    }
+
+    @Test
+    public void should_refuse_to_save_without_the_environment_settings_permission() {
+        when(
+            permissionService.hasPermission(
+                any(),
+                eq(RolePermission.ENVIRONMENT_SETTINGS),
+                any(),
+                eq(RolePermissionAction.CREATE),
+                eq(RolePermissionAction.UPDATE),
+                eq(RolePermissionAction.DELETE)
+            )
+        ).thenReturn(false);
+
+        final Response response = envTarget().request().post(Entity.json(CERTIFICATE_SETTINGS));
+
+        assertEquals(FORBIDDEN_403, response.getStatus());
+        verify(configService, never()).save(any(ExecutionContext.class), any(PortalSettingsEntity.class));
     }
 }

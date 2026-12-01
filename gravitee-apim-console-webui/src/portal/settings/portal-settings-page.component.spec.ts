@@ -172,6 +172,21 @@ describe('PortalSettingsPageComponent', () => {
     expect(savedSettings.cors).toEqual(settings.cors);
   });
 
+  it('preserves the CSR upload and certificate download settings when another setting is saved', async () => {
+    const settings = fakePortalSettings();
+    settings.portalNext.csrUpload = { enabled: true };
+    settings.portalNext.certificateDownload = { enabled: true };
+    await init(settings);
+
+    await (await harness.getMtlsToggle()).toggle();
+    await harness.submit();
+
+    const savedSettings = portalSettingsService.save.mock.calls[0][0] as PortalSettings;
+    expect(savedSettings.portalNext.mtls).toEqual({ enabled: true });
+    expect(savedSettings.portalNext.csrUpload).toEqual({ enabled: true });
+    expect(savedSettings.portalNext.certificateDownload).toEqual({ enabled: true });
+  });
+
   it('preserves application membership child values when the disabled parent is saved', async () => {
     const settings = fakePortalSettings();
     settings.portalNext.applications.membership.enabled = true;
