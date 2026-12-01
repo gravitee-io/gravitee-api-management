@@ -111,7 +111,7 @@ public class FlowServiceImpl extends TransactionalService implements FlowService
                 final ArrayNode enumNode = (ArrayNode) tagsNode.get("items").get("enum");
 
                 Map<String, String> titleMap = new HashMap<>();
-                tags.forEach(tagEntity -> titleMap.put(tagEntity.getId(), tagEntity.getName()));
+                tags.forEach(tagEntity -> titleMap.put(tagEntity.getKey(), tagEntity.getName()));
 
                 titleMap.keySet().forEach(enumNode::add);
                 JsonNode titleMapNode = mapper.valueToTree(titleMap);
