@@ -36,6 +36,7 @@ import inmemory.PlanQueryServiceInMemory;
 import io.gravitee.apim.core.api.domain_service.ApiPolicyValidatorDomainService;
 import io.gravitee.apim.core.api.exception.ApiNotFoundException;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.debug.exceptions.DebugApiEncryptedPropertyNotStoredException;
 import io.gravitee.apim.core.debug.exceptions.DebugApiInvalidDefinitionVersionException;
 import io.gravitee.apim.core.debug.exceptions.DebugApiNoCompatibleInstanceException;
 import io.gravitee.apim.core.debug.exceptions.DebugApiNoValidPlanException;
@@ -51,6 +52,8 @@ import io.gravitee.definition.model.Logging;
 import io.gravitee.definition.model.LoggingContent;
 import io.gravitee.definition.model.LoggingMode;
 import io.gravitee.definition.model.LoggingScope;
+import io.gravitee.definition.model.Properties;
+import io.gravitee.definition.model.Property;
 import io.gravitee.definition.model.Proxy;
 import io.gravitee.definition.model.debug.DebugApiV2;
 import io.gravitee.definition.model.debug.DebugApiV4;
@@ -213,6 +216,44 @@ class DebugApiUseCaseTest {
                     .isEqualTo(new Logging(LoggingMode.NONE, LoggingScope.NONE, LoggingContent.NONE, null));
                 softly.assertThat(debugApiFromEvent.getServices()).usingRecursiveComparison().isEqualTo(healthcheckService(false));
             });
+        }
+    }
+
+    @Nested
+    class ApiV2WithEmbeddedEncryptedProperties {
+
+        @Test
+        @SneakyThrows
+        void should_debug_with_the_stored_ciphertext_whatever_value_the_request_carries() {
+            instanceQueryService.initWith(List.of(validInstance()));
+            var stored = ApiFixtures.aProxyApiV2().setTags(Set.of("valid-tag"));
+            stored.getApiDefinition().setProperties(new Properties(List.of(new Property("secret", "stored-ciphertext", true))));
+            givenExistingApiDefinition(stored, Api.class);
+            var debugged = ApiFixtures.aProxyApiV2().setTags(Set.of("valid-tag")).getApiDefinition();
+            debugged.setPlans(List.of(PlanFixtures.aKeylessV2()));
+            debugged.setProperties(new Properties(List.of(new Property("secret", "request-ciphertext", true))));
+
+            final DebugApiUseCase.Output output = cut.execute(new DebugApiUseCase.Input(API_ID, aDebugApiV2(debugged), AUDIT_INFO));
+
+            final DebugApiV2 debugApiFromEvent = GraviteeJacksonMapper.getInstance().readValue(
+                output.debugApiEvent().getPayload(),
+                DebugApiV2.class
+            );
+            assertThat(debugApiFromEvent.getProperties().getValues()).containsEntry("secret", "stored-ciphertext");
+        }
+
+        @Test
+        void should_reject_an_encrypted_property_the_api_does_not_store() {
+            instanceQueryService.initWith(List.of(validInstance()));
+            givenExistingApiDefinition(ApiFixtures.aProxyApiV2().setTags(Set.of("valid-tag")), Api.class);
+            var debugged = ApiFixtures.aProxyApiV2().setTags(Set.of("valid-tag")).getApiDefinition();
+            debugged.setPlans(List.of(PlanFixtures.aKeylessV2()));
+            debugged.setProperties(new Properties(List.of(new Property("unknown", "request-ciphertext", true))));
+
+            assertThatThrownBy(() -> cut.execute(new DebugApiUseCase.Input(API_ID, aDebugApiV2(debugged), AUDIT_INFO)))
+                .isInstanceOf(DebugApiEncryptedPropertyNotStoredException.class)
+                .hasMessageContaining("unknown");
+            assertThat(eventCrudService.storage()).isEmpty();
         }
     }
 
