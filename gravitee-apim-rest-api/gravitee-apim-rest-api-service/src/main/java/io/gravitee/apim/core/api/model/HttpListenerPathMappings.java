@@ -19,16 +19,11 @@ import io.gravitee.definition.model.PathMapping;
 import io.gravitee.definition.model.v4.listener.Listener;
 import io.gravitee.definition.model.v4.listener.http.HttpListener;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Function;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 public final class HttpListenerPathMappings {
 
@@ -56,10 +51,13 @@ public final class HttpListenerPathMappings {
             if (!replaced && listener instanceof HttpListener httpListener) {
                 replaced = true;
                 var linkedMappings = new LinkedHashSet<>(mappings);
-                Map<String, Pattern> patternMap = linkedMappings
-                    .stream()
-                    .collect(Collectors.toMap(Function.identity(), PathMapping::buildPattern, (a, b) -> a, LinkedHashMap::new));
-                result.add(httpListener.toBuilder().pathMappings(linkedMappings).pathMappingsPattern(patternMap).build());
+                result.add(
+                    httpListener
+                        .toBuilder()
+                        .pathMappings(linkedMappings)
+                        .pathMappingsPattern(PathMapping.patternsOf(linkedMappings))
+                        .build()
+                );
             } else {
                 result.add(listener);
             }
