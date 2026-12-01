@@ -17,6 +17,8 @@ package io.gravitee.apim.infra.adapter;
 
 import static com.google.common.base.Functions.identity;
 import static java.util.Comparator.comparing;
+import static java.util.Comparator.naturalOrder;
+import static java.util.Comparator.nullsLast;
 import static java.util.stream.Collectors.toMap;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -36,6 +38,7 @@ import io.gravitee.rest.api.model.v4.api.ExportApiEntity;
 import io.gravitee.rest.api.model.v4.api.GenericApiEntity;
 import io.gravitee.rest.api.model.v4.nativeapi.NativeApiEntity;
 import io.gravitee.rest.api.model.v4.nativeapi.NativePlanEntity;
+import io.gravitee.rest.api.model.v4.plan.BasePlanEntity;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import io.gravitee.rest.api.model.v4.plan.PlanEntity;
 import java.util.HashMap;
@@ -108,12 +111,17 @@ public interface ApiCRDAdapter {
 
     default Map<String, PlanCRD> mapPlans(ExportApiEntity definition) {
         var plansMap = new HashMap<String, PlanCRD>();
-        // Plans keyed by their HRID claim their keys before any name can, and a tie goes to the same plan on every export.
+        // Plans keyed by their HRID claim their keys before any name can, and a tie goes to the oldest plan, so a
+        // plan added later cannot take the key of a plan GKO already applied.
         var nonClosedPlans = definition
             .getPlans()
             .stream()
             .filter(plan -> !plan.isClosed())
-            .sorted(comparing((GenericPlanEntity plan) -> chosenHrid(plan) == null).thenComparing(GenericPlanEntity::getId))
+            .sorted(
+                comparing((GenericPlanEntity plan) -> chosenHrid(plan) == null)
+                    .thenComparing(plan -> plan instanceof BasePlanEntity base ? base.getCreatedAt() : null, nullsLast(naturalOrder()))
+                    .thenComparing(GenericPlanEntity::getId)
+            )
             .toList();
         for (var plan : nonClosedPlans) {
             var key = planKey(plan);
