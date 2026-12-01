@@ -21,18 +21,24 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 import static org.mockito.Mockito.times;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.definition.model.flow.Flow;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.FlowRepository;
 import io.gravitee.repository.management.model.flow.FlowReferenceType;
 import io.gravitee.repository.management.model.flow.selector.FlowOperator;
+import io.gravitee.rest.api.model.TagEntity;
+import io.gravitee.rest.api.model.TagReferenceType;
+import io.gravitee.rest.api.service.TagService;
+import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.converter.FlowConverter;
 import io.gravitee.rest.api.service.impl.configuration.flow.FlowServiceImpl;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.stream.Collectors;
+import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -55,6 +61,9 @@ public class FlowServiceTest {
 
     @Mock
     private FlowRepository flowRepository;
+
+    @Mock
+    private TagService tagService;
 
     @Spy
     private FlowConverter flowConverter = new FlowConverter(new ObjectMapper());
@@ -245,5 +254,22 @@ public class FlowServiceTest {
         when(flow.getOrder()).thenReturn(order);
         when(flow.getOperator()).thenReturn(FlowOperator.STARTS_WITH);
         return flow;
+    }
+
+    @Test
+    public void shouldOfferTagKeysInPlatformFlowSchemaForm() throws Exception {
+        TagEntity tag = new TagEntity();
+        tag.setId("3f1d9c52-7a4b-4e0f-9c1e-2b8d6f0a7e11");
+        tag.setKey("internal");
+        tag.setName("Internal gateways");
+        when(tagService.findByReference("org-id", TagReferenceType.ORGANIZATION)).thenReturn(List.of(tag));
+
+        JsonNode consumers = new ObjectMapper()
+            .readTree(flowService.getPlatformFlowSchemaForm(new ExecutionContext("org-id")))
+            .get("properties")
+            .get("consumers");
+
+        Assertions.assertThat(consumers.get("items").get("enum").toString()).isEqualTo("[\"internal\"]");
+        Assertions.assertThat(consumers.get("x-schema-form").get("titleMap").toString()).isEqualTo("{\"internal\":\"Internal gateways\"}");
     }
 }

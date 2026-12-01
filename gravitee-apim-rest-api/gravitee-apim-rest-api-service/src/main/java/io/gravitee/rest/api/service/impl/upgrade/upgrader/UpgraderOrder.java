@@ -79,6 +79,7 @@ public class UpgraderOrder {
     public static final int PORTAL_REFERENCES_UPGRADER = 728;
     // After DEFAULT_PORTAL_UPGRADER, so the default portals it creates are linked too.
     public static final int PORTAL_ACCESS_POINT_UPGRADER = 729;
+    public static final int ORGANIZATION_FLOW_TAG_KEY_UPGRADER = 730;
     public static final int CLUSTER_ROLES_UPGRADER = 900;
     public static final int CLUSTER_CROSS_ID_UPGRADER = 901;
     public static final int API_ENDPOINT_WEIGHT_UPGRADER = 560;
