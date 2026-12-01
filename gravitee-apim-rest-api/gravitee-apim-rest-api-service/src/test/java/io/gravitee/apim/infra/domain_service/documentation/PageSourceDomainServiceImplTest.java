@@ -167,6 +167,43 @@ class PageSourceDomainServiceImplTest {
     }
 
     @Test
+    void should_leave_an_unset_secret_empty_in_the_masked_copy() throws JsonProcessingException {
+        givenDummyFetcherPlugin();
+        when(fetcherConfigurationFactory.create(any(), any())).thenReturn(new DummyFetcherConfiguration("I'm not a sensitive data", null));
+        Page page = Page.builder().source(dummySource("I'm not a sensitive data", null)).build();
+
+        var masked = cut.withoutSensitiveData(page);
+
+        JsonNode configuration = new ObjectMapper().readTree(masked.getSource().getConfiguration());
+        assertThat(configuration.get("sensitiveData").isNull()).isTrue();
+    }
+
+    @Test
+    void should_reject_a_masked_placeholder_left_in_a_page_source() {
+        givenDummyFetcherPlugin();
+        when(fetcherConfigurationFactory.create(any(), any())).thenReturn(
+            new DummyFetcherConfiguration("I'm not a sensitive data", PageSourceDomainServiceImpl.SENSITIVE_DATA_REPLACEMENT)
+        );
+        Page page = Page.builder().source(dummySource()).build();
+
+        assertThatThrownBy(() -> cut.rejectSensitivePlaceholders(page))
+            .isInstanceOf(InvalidPageSourceException.class)
+            .hasMessageContaining("sensitiveData")
+            .hasMessageContaining("actual value");
+    }
+
+    @Test
+    void should_accept_a_page_source_whose_secrets_hold_actual_values() {
+        givenDummyFetcherPlugin();
+        when(fetcherConfigurationFactory.create(any(), any())).thenReturn(
+            new DummyFetcherConfiguration("I'm not a sensitive data", "stored-secret-token")
+        );
+        Page page = Page.builder().source(dummySource()).build();
+
+        assertThatCode(() -> cut.rejectSensitivePlaceholders(page)).doesNotThrowAnyException();
+    }
+
+    @Test
     void should_return_a_page_without_source_as_is() {
         Page page = Page.builder().id("page-id").build();
 
@@ -621,6 +658,15 @@ class PageSourceDomainServiceImplTest {
 
     private static PageSource dummySource() {
         return dummySource("I'm not a sensitive data", "I'm a sensitive data, I should be masked");
+    }
+
+    @SuppressWarnings("unchecked")
+    private void givenDummyFetcherPlugin() {
+        when(applicationContext.getAutowireCapableBeanFactory()).thenReturn(mock(AutowireCapableBeanFactory.class));
+        when(fetcherPlugin.fetcher()).thenReturn(DummyFetcher.class);
+        when(fetcherPlugin.configuration()).thenReturn(DummyFetcherConfiguration.class);
+        when(fetcherPlugin.clazz()).thenReturn("io.gravitee.apim.infra.domain_service.documentation.DummyFetcher");
+        when(pluginManager.get("dummy-fetcher")).thenReturn(fetcherPlugin);
     }
 
     private static PageSource dummySource(String nonSensitiveData, String sensitiveData) {

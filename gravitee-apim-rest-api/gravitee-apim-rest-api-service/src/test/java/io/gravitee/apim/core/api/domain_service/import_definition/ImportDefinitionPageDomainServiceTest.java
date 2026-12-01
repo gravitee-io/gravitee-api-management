@@ -21,8 +21,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import fixtures.core.model.PageFixtures;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.documentation.exception.InvalidPageSourceException;
 import io.gravitee.apim.core.documentation.model.Page;
+import io.gravitee.apim.core.documentation.model.PageSource;
 import io.gravitee.apim.core.exception.NotFoundDomainException;
+import io.gravitee.apim.infra.domain_service.documentation.PageSourceDomainServiceImpl;
 import io.gravitee.common.utils.TimeProvider;
 import java.sql.Date;
 import java.time.Clock;
@@ -51,6 +54,9 @@ class ImportDefinitionPageDomainServiceTest {
         .actor(AuditActor.builder().userId(USER).build())
         .build();
     private static final Instant INSTANT_NOW = Instant.parse("2025-11-12T10:15:30Z");
+    // Value that the in-memory page source service recognises as a stored secret.
+    private static final String SECRET = "I'm a sensitive" + " data";
+    private static final String MASK = PageSourceDomainServiceImpl.SENSITIVE_DATA_REPLACEMENT;
 
     private static final ImportDefinitionPageDomainServiceTestInitializer initializer =
         new ImportDefinitionPageDomainServiceTestInitializer();
@@ -86,6 +92,41 @@ class ImportDefinitionPageDomainServiceTest {
                 assertThat(createdPage.getCreatedAt()).isEqualTo(INSTANT_NOW);
                 assertThat(createdPage.getUpdatedAt()).isEqualTo(INSTANT_NOW);
             });
+    }
+
+    @Test
+    void should_restore_the_stored_secret_when_a_masked_export_is_imported_onto_the_existing_page() {
+        var storedConfiguration = "{\"token\":\"" + SECRET + "\"}";
+        var existingInDb = PageFixtures.aPage()
+            .toBuilder()
+            .source(PageSource.builder().type("github-fetcher").configuration(storedConfiguration).build())
+            .build();
+        initializer.pageCrudServiceInMemory.createDocumentationPage(existingInDb);
+        initializer.pageQueryServiceInMemory.initWith(List.of(existingInDb));
+
+        var imported = existingInDb
+            .toBuilder()
+            .source(PageSource.builder().type("github-fetcher").configuration("{\"token\":\"" + MASK + "\"}").build())
+            .build();
+        service.upsertPages(API_ID, List.of(imported), AUDIT_INFO);
+
+        assertThat(initializer.pageCrudServiceInMemory.storage())
+            .singleElement()
+            .satisfies(p -> assertThat(p.getSource().getConfiguration()).isEqualTo(storedConfiguration));
+    }
+
+    @Test
+    void should_reject_a_masked_secret_for_a_page_that_does_not_exist_yet() {
+        var imported = PageFixtures.aPage()
+            .toBuilder()
+            .source(PageSource.builder().type("github-fetcher").configuration("{\"token\":\"" + MASK + "\"}").build())
+            .build();
+
+        assertThatThrownBy(() -> service.upsertPages(API_ID, List.of(imported), AUDIT_INFO))
+            .isInstanceOf(InvalidPageSourceException.class)
+            .hasMessageContaining("token")
+            .hasMessageContaining("actual value");
+        assertThat(initializer.pageCrudServiceInMemory.storage()).isEmpty();
     }
 
     @Test

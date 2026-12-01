@@ -70,7 +70,8 @@ public class ImportDefinitionPageDomainServiceTestInitializer {
             apiDocumentationDomainService,
             createApiDocumentationDomainService,
             updateApiDocumentationDomainService,
-            new ImportDefinitionPageParentValidationDomainService(pageCrudServiceInMemory)
+            new ImportDefinitionPageParentValidationDomainService(pageCrudServiceInMemory),
+            new PageSourceDomainServiceInMemory()
         );
     }
 

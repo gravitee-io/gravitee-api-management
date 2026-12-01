@@ -32,17 +32,16 @@ public interface PageSourceDomainService {
 
     /**
      * Returns a copy of the source with its secrets masked, for a response or a record that leaves the stored page; the given
-     * source keeps its secrets.
+     * source keeps its secrets. A secret that is not set stays empty, so the placeholder in the copy always stands for a hidden
+     * value.
      */
-    default PageSource withoutSensitiveData(PageSource source) {
-        if (source == null) {
-            return null;
-        }
-        // The map mirrors the configuration, secrets included, and only the configuration is masked
-        var copy = Page.builder().source(source.toBuilder().configurationMap(null).build()).build();
-        removeSensitiveData(copy);
-        return copy.getSource();
-    }
+    PageSource withoutSensitiveData(PageSource source);
+
+    /**
+     * Rejects a source that still holds the masked placeholder in a secret, as when an exported definition is imported where no
+     * stored secret can replace it.
+     */
+    void rejectSensitivePlaceholders(Page page);
 
     /**
      * Returns a copy of the page with the secrets of its source masked; the given page keeps them.

@@ -68,6 +68,33 @@ public class PageSourceDomainServiceImpl implements PageSourceDomainService {
 
     @Override
     public void removeSensitiveData(Page page) {
+        maskSensitiveData(page, true);
+    }
+
+    @Override
+    public PageSource withoutSensitiveData(PageSource source) {
+        if (source == null) {
+            return null;
+        }
+        // The map mirrors the configuration, secrets included, and only the configuration is masked
+        var copy = Page.builder().source(source.toBuilder().configurationMap(null).build()).build();
+        maskSensitiveData(copy, false);
+        return copy.getSource();
+    }
+
+    @Override
+    public void rejectSensitivePlaceholders(Page page) {
+        loadFetcher(page).ifPresent(fetcher -> {
+            FetcherConfiguration fetcherConfiguration = fetcher.getConfiguration();
+            for (Field field : fetcherConfiguration.getClass().getDeclaredFields()) {
+                if (field.isAnnotationPresent(Sensitive.class) && SENSITIVE_DATA_REPLACEMENT.equals(read(field, fetcherConfiguration))) {
+                    throw InvalidPageSourceException.unresolvedSensitivePlaceholder(field.getName());
+                }
+            }
+        });
+    }
+
+    private void maskSensitiveData(Page page, boolean maskUnsetSecrets) {
         // Without its fetcher plugin, which fields are secret is unknown: hide the whole configuration rather than return it raw
         if (page.getSource() != null && loadPlugin(page.getSource()).isEmpty()) {
             page.getSource().setConfiguration(null);
@@ -77,7 +104,7 @@ public class PageSourceDomainServiceImpl implements PageSourceDomainService {
             FetcherConfiguration fetcherConfiguration = fetcher.getConfiguration();
             Field[] fields = fetcherConfiguration.getClass().getDeclaredFields();
             for (Field field : fields) {
-                if (field.isAnnotationPresent(Sensitive.class)) {
+                if (field.isAnnotationPresent(Sensitive.class) && (maskUnsetSecrets || isSet(read(field, fetcherConfiguration)))) {
                     boolean accessible = field.isAccessible();
                     field.setAccessible(true);
                     try {
@@ -90,6 +117,22 @@ public class PageSourceDomainServiceImpl implements PageSourceDomainService {
             }
             page.getSource().setConfiguration((new ObjectMapper().valueToTree(fetcherConfiguration).toString()));
         });
+    }
+
+    private static Object read(Field field, FetcherConfiguration fetcherConfiguration) {
+        boolean accessible = field.isAccessible();
+        field.setAccessible(true);
+        try {
+            return field.get(fetcherConfiguration);
+        } catch (IllegalAccessException e) {
+            throw new TechnicalDomainException("Unable to read the source configuration field %s".formatted(field.getName()), e);
+        } finally {
+            field.setAccessible(accessible);
+        }
+    }
+
+    private static boolean isSet(Object value) {
+        return value instanceof String text ? !text.isEmpty() : value != null;
     }
 
     @Override

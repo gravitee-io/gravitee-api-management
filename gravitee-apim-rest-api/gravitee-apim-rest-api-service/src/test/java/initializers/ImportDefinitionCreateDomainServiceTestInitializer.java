@@ -229,7 +229,8 @@ public class ImportDefinitionCreateDomainServiceTestInitializer {
             documentationValidationDomainService,
             categoryDomainService,
             new ImportApiGroupsDomainService(groupQueryService, new CreateGroupDomainServiceInMemory(groupQueryService)),
-            new ImportDefinitionPageParentValidationDomainService(pageCrudService)
+            new ImportDefinitionPageParentValidationDomainService(pageCrudService),
+            pageSourceDomainService
         );
     }
 }

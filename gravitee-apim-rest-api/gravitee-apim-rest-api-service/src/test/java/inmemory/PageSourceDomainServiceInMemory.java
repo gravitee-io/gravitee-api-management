@@ -15,9 +15,12 @@
  */
 package inmemory;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.apim.core.documentation.domain_service.PageSourceDomainService;
 import io.gravitee.apim.core.documentation.exception.InvalidPageSourceException;
 import io.gravitee.apim.core.documentation.model.Page;
+import io.gravitee.apim.core.documentation.model.PageSource;
 import io.gravitee.apim.infra.domain_service.documentation.PageSourceDomainServiceImpl;
 import java.util.Map;
 import org.springframework.scheduling.support.CronExpression;
@@ -48,6 +51,37 @@ public class PageSourceDomainServiceInMemory implements PageSourceDomainService 
                         .getConfiguration()
                         .replace("I'm a sensitive data", "\"" + PageSourceDomainServiceImpl.SENSITIVE_DATA_REPLACEMENT + "\"")
                 );
+        }
+    }
+
+    @Override
+    public PageSource withoutSensitiveData(PageSource source) {
+        if (source == null) {
+            return null;
+        }
+        var copy = Page.builder().source(source.toBuilder().configurationMap(null).build()).build();
+        removeSensitiveData(copy);
+        return copy.getSource();
+    }
+
+    /** Treats every configuration field holding the placeholder as a secret. */
+    @Override
+    public void rejectSensitivePlaceholders(Page page) {
+        if (page.getSource() == null || page.getSource().getConfiguration() == null) {
+            return;
+        }
+        try {
+            new ObjectMapper()
+                .readTree(page.getSource().getConfiguration())
+                .properties()
+                .stream()
+                .filter(field -> PageSourceDomainServiceImpl.SENSITIVE_DATA_REPLACEMENT.equals(field.getValue().asText()))
+                .findFirst()
+                .ifPresent(field -> {
+                    throw InvalidPageSourceException.unresolvedSensitivePlaceholder(field.getKey());
+                });
+        } catch (JsonProcessingException e) {
+            throw new IllegalArgumentException(e);
         }
     }
 

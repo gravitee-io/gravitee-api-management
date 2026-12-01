@@ -35,6 +35,7 @@ import io.gravitee.apim.core.api.model.import_definition.ImportDefinitionSubEnti
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.documentation.domain_service.CreateApiDocumentationDomainService;
 import io.gravitee.apim.core.documentation.domain_service.DocumentationValidationDomainService;
+import io.gravitee.apim.core.documentation.domain_service.PageSourceDomainService;
 import io.gravitee.apim.core.documentation.exception.InvalidPageParentException;
 import io.gravitee.apim.core.documentation.model.Page;
 import io.gravitee.apim.core.group.domain_service.ImportApiGroupsDomainService;
@@ -78,6 +79,7 @@ public class ImportDefinitionCreateDomainService {
     private final CategoryDomainService categoryDomainService;
     private final ImportApiGroupsDomainService importApiGroupsDomainService;
     private final ImportDefinitionPageParentValidationDomainService pageParentValidationDomainService;
+    private final PageSourceDomainService pageSourceDomainService;
 
     public ImportDefinitionCreateDomainService(
         ApiImportDomainService apiImportDomainService,
@@ -92,7 +94,8 @@ public class ImportDefinitionCreateDomainService {
         DocumentationValidationDomainService documentationValidationDomainService,
         CategoryDomainService categoryDomainService,
         ImportApiGroupsDomainService importApiGroupsDomainService,
-        ImportDefinitionPageParentValidationDomainService pageParentValidationDomainService
+        ImportDefinitionPageParentValidationDomainService pageParentValidationDomainService,
+        PageSourceDomainService pageSourceDomainService
     ) {
         this.apiImportDomainService = apiImportDomainService;
         this.apiPrimaryOwnerFactory = apiPrimaryOwnerFactory;
@@ -107,6 +110,7 @@ public class ImportDefinitionCreateDomainService {
         this.categoryDomainService = categoryDomainService;
         this.importApiGroupsDomainService = importApiGroupsDomainService;
         this.pageParentValidationDomainService = pageParentValidationDomainService;
+        this.pageSourceDomainService = pageSourceDomainService;
     }
 
     public ApiWithFlows create(AuditInfo auditInfo, ImportDefinition importDefinition) {
@@ -246,6 +250,8 @@ public class ImportDefinitionCreateDomainService {
                 )
                 .toList();
             pageParentValidationDomainService.validate(preparedPages);
+            // A new API has no stored secret to restore over the placeholder of an exported definition
+            preparedPages.forEach(pageSourceDomainService::rejectSensitivePlaceholders);
             preparedPages
                 .stream()
                 .map(page -> {
