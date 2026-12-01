@@ -16,6 +16,7 @@
 package io.gravitee.rest.api.service.impl;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -755,6 +756,52 @@ public class EventServiceTest {
         Flow flow = new Flow();
         flow.setName(name);
         return flow;
+    }
+
+    @Test
+    public void should_tell_an_api_is_published_to_gateways_when_its_latest_event_publishes_it() {
+        givenLatestApiEvent(EventType.PUBLISH_API);
+
+        assertTrue(eventService.isApiPublishedToGateways(API_ID));
+    }
+
+    @Test
+    public void should_tell_an_api_is_published_to_gateways_when_its_latest_event_starts_it() {
+        givenLatestApiEvent(EventType.START_API);
+
+        assertTrue(eventService.isApiPublishedToGateways(API_ID));
+    }
+
+    @Test
+    public void should_tell_an_api_is_published_to_gateways_when_its_latest_event_stops_it() {
+        givenLatestApiEvent(EventType.STOP_API);
+
+        assertTrue(eventService.isApiPublishedToGateways(API_ID));
+    }
+
+    @Test
+    public void should_tell_an_api_is_not_published_to_gateways_when_its_latest_event_unpublishes_it() {
+        givenLatestApiEvent(EventType.UNPUBLISH_API);
+
+        assertFalse(eventService.isApiPublishedToGateways(API_ID));
+    }
+
+    @Test
+    public void should_tell_an_api_is_not_published_to_gateways_when_it_has_no_event() {
+        assertFalse(eventService.isApiPublishedToGateways(API_ID));
+    }
+
+    private void givenLatestApiEvent(EventType type) {
+        Event latest = new Event();
+        latest.setType(type);
+        when(
+            eventLatestRepository.search(
+                argThat(criteria -> API_ID.equals(criteria.getProperties().get(Event.EventProperties.API_ID.getValue()))),
+                eq(Event.EventProperties.API_ID),
+                eq(0L),
+                eq(1L)
+            )
+        ).thenReturn(List.of(latest));
     }
 
     private NativeFlow buildNativeFlow(String name) {

@@ -46,6 +46,7 @@ import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
@@ -178,6 +179,7 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -653,6 +655,22 @@ public class ApiServiceImplTest {
             eq(API_ID),
             anyMap()
         );
+    }
+
+    @Test
+    public void shouldDeleteAndWriteEventWhenSyncedFromKubernetesButPublishedToGateways() throws Exception {
+        api.setSyncFrom(Api.ORIGIN_KUBERNETES);
+        when(apiRepository.findById(API_ID)).thenReturn(Optional.of(api));
+        when(eventService.isApiPublishedToGateways(API_ID)).thenReturn(true);
+
+        apiService.delete(GraviteeContext.getExecutionContext(), API_ID, false);
+
+        InOrder inOrder = inOrder(eventService);
+        inOrder.verify(eventService).isApiPublishedToGateways(API_ID);
+        inOrder.verify(eventService).deleteApiEvents(API_ID);
+        inOrder
+            .verify(eventService)
+            .createApiEvent(any(ExecutionContext.class), anySet(), anyString(), eq(EventType.UNPUBLISH_API), eq(API_ID), anyMap());
     }
 
     @Test
