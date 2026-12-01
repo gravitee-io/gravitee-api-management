@@ -39,9 +39,9 @@ public interface DefinitionContextMapper {
                 .origin(DefinitionContext.OriginEnum.KUBERNETES)
                 .mode(DefinitionContext.ModeEnum.FULLY_MANAGED)
                 .syncFrom(
-                    kubernetes.syncFrom() == null
-                        ? DefinitionContext.SyncFromEnum.MANAGEMENT
-                        : DefinitionContext.SyncFromEnum.fromValue(kubernetes.syncFrom().toUpperCase())
+                    OriginContext.Origin.KUBERNETES.name().equalsIgnoreCase(kubernetes.syncFrom())
+                        ? DefinitionContext.SyncFromEnum.KUBERNETES
+                        : DefinitionContext.SyncFromEnum.MANAGEMENT
                 );
         }
         return null;
