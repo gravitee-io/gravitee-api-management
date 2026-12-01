@@ -25,6 +25,9 @@ import io.gravitee.repository.log.v4.model.connection.Metrics;
 import io.gravitee.repository.log.v4.model.connection.MetricsQuery;
 import io.gravitee.repository.log.v4.model.connection.NativeApiMetrics;
 import io.gravitee.repository.log.v4.model.connection.NativeApiMetricsQuery;
+import io.gravitee.repository.log.v4.model.decision.DecisionLog;
+import io.gravitee.repository.log.v4.model.decision.DecisionLogLookup;
+import io.gravitee.repository.log.v4.model.decision.DecisionLogQuery;
 import io.gravitee.repository.log.v4.model.guardrail.GuardrailDecisionLog;
 import io.gravitee.repository.log.v4.model.guardrail.GuardrailDecisionLogQuery;
 import io.gravitee.repository.log.v4.model.message.MessageMetrics;
@@ -61,4 +64,20 @@ public interface MetricsRepository {
 
     LogResponse<GuardrailDecisionLog> searchGuardrailDecisionLogs(QueryContext queryContext, GuardrailDecisionLogQuery query)
         throws AnalyticsException;
+
+    /**
+     * Decisions of any kind, read as the gateway reported them: a new kind of decision needs no change here, its
+     * {@link DecisionLogQuery#getDecisionPointType() type} is a value of the query.
+     *
+     * <p>The total counts at most the decisions a search can page through ({@code max_result_window}), so a paginator never
+     * offers a page that cannot be served; a page past them is refused.
+     *
+     * @throws IllegalArgumentException when the query is refused (see {@link DecisionLogQuery#validate()}) or its page
+     *     reaches past the decisions a search serves: the caller's error, not a failed search.
+     * @throws AnalyticsException when the search itself fails.
+     */
+    LogResponse<DecisionLog> searchDecisionLogs(QueryContext queryContext, DecisionLogQuery query) throws AnalyticsException;
+
+    /** One decision of a kind on an api, by the id of its event, whatever its phase; empty when there is none. */
+    Optional<DecisionLog> findDecisionLog(QueryContext queryContext, DecisionLogLookup lookup) throws AnalyticsException;
 }
