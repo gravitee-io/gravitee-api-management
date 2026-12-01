@@ -20,6 +20,7 @@ import io.gravitee.rest.api.management.v2.rest.model.KubernetesOriginContext;
 import io.gravitee.rest.api.management.v2.rest.model.ManagementOriginContext;
 import io.gravitee.rest.api.model.context.OriginContext;
 import org.mapstruct.Mapper;
+import org.mapstruct.Mapping;
 import org.mapstruct.factory.Mappers;
 
 @Mapper
@@ -54,7 +55,16 @@ public interface OriginContextMapper {
     }
 
     ManagementOriginContext map(OriginContext.Management source);
+
+    @Mapping(target = "syncFrom", expression = "java(mapSyncFrom(source))")
     KubernetesOriginContext map(OriginContext.Kubernetes source);
+
+    default KubernetesOriginContext.SyncFromEnum mapSyncFrom(OriginContext.Kubernetes source) {
+        return source.syncsFromKubernetes()
+            ? KubernetesOriginContext.SyncFromEnum.KUBERNETES
+            : KubernetesOriginContext.SyncFromEnum.MANAGEMENT;
+    }
+
     IntegrationOriginContext map(OriginContext.Integration source);
     OriginContext.Management map(ManagementOriginContext source);
     OriginContext.Kubernetes map(KubernetesOriginContext source);
