@@ -16,9 +16,12 @@
 package io.gravitee.gamma.rest.resources.live_session;
 
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.gamma.rest.core.live_session.exception.MissingLiveSessionApiException;
 import io.gravitee.gamma.rest.core.live_session.exception.MissingLiveSessionFieldException;
+import io.gravitee.gamma.rest.core.live_session.use_case.ListLiveSessionsUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.StartLiveSessionUseCase;
 import io.gravitee.gamma.rest.resources.CurrentAuditInfo;
+import io.gravitee.gamma.rest.resources.dto.PaginatedResponseDto;
 import io.gravitee.gamma.rest.resources.live_session.dto.LiveSessionDto;
 import io.gravitee.gamma.rest.resources.live_session.dto.StartLiveSessionRequestDto;
 import io.gravitee.rest.api.model.permissions.RolePermission;
@@ -30,8 +33,11 @@ import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
 import io.gravitee.rest.api.service.exceptions.UnauthorizedAccessException;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.DefaultValue;
+import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
@@ -52,6 +58,9 @@ public class LiveSessionsResource {
 
     @Inject
     private StartLiveSessionUseCase startLiveSessionUseCase;
+
+    @Inject
+    private ListLiveSessionsUseCase listLiveSessionsUseCase;
 
     /**
      * Checks the permission by hand: the API is in the body, where {@code @Permissions} does not look. It would read the
@@ -81,6 +90,41 @@ public class LiveSessionsResource {
         return Response.created(uriInfo.getAbsolutePathBuilder().path(session.session().id()).build())
             .entity(LiveSessionDto.from(session))
             .build();
+    }
+
+    /**
+     * Checks the permission by hand: {@code @Permissions} reads the API of {@code api} before the one of {@code apiId}, and
+     * would let a caller name an API there and list the sessions of another.
+     * <p>
+     * The bounds of the page are checked by the use case, after the permission, for the reason the start gives.
+     */
+    @GET
+    public PaginatedResponseDto<LiveSessionDto> listLiveSessions(
+        @QueryParam("apiId") String apiId,
+        @QueryParam("page") @DefaultValue("1") int page,
+        @QueryParam("perPage") @DefaultValue("10") int perPage
+    ) {
+        var environmentId = identifiedCaller().environmentId();
+        if (apiId == null || apiId.isBlank()) {
+            throw new MissingLiveSessionApiException();
+        }
+        if (
+            !permissionService.hasPermission(
+                GraviteeContext.getExecutionContext(),
+                RolePermission.API_LIVE_SESSION,
+                apiId,
+                RolePermissionAction.READ
+            )
+        ) {
+            throw new ForbiddenAccessException();
+        }
+        var sessions = listLiveSessionsUseCase.execute(new ListLiveSessionsUseCase.Input(environmentId, apiId, page, perPage)).page();
+        return PaginatedResponseDto.of(
+            sessions.getContent().stream().map(LiveSessionDto::from).toList(),
+            sessions.getTotalElements(),
+            page,
+            perPage
+        );
     }
 
     private static void requireApi(StartLiveSessionRequestDto request) {

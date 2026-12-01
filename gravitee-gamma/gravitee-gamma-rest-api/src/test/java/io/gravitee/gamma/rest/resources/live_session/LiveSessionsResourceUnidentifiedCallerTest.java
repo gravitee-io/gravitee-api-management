@@ -16,6 +16,7 @@
 package io.gravitee.gamma.rest.resources.live_session;
 
 import static io.gravitee.common.http.HttpStatusCode.UNAUTHORIZED_401;
+import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.API_ID;
 import static jakarta.ws.rs.client.Entity.json;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -23,6 +24,7 @@ import jakarta.annotation.Priority;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ContainerRequestFilter;
+import java.util.Map;
 import java.util.stream.Stream;
 import org.glassfish.jersey.server.ResourceConfig;
 import org.junit.jupiter.api.AfterEach;
@@ -95,6 +97,47 @@ class LiveSessionsResourceUnidentifiedCallerTest extends AbstractLiveSessionReso
         // Then
         assertThat(response.getStatus()).isEqualTo(UNAUTHORIZED_401);
         shouldHaveStartedNothing();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("unidentifiedCallers")
+    void should_answer_401_to_a_caller_who_is_not_a_user_and_lists(String caseName, Authentication unidentified) {
+        // Given
+        fixture.givenADeployedApi();
+        caller = unidentified;
+
+        // When
+        var response = rootTarget().queryParam("apiId", API_ID).request().get();
+
+        // Then
+        assertThat(response.getStatus()).isEqualTo(UNAUTHORIZED_401);
+    }
+
+    static Stream<Arguments> invalidQueries() {
+        return Stream.of(
+            Arguments.of("no apiId", Map.of()),
+            Arguments.of("an empty apiId", Map.of("apiId", "")),
+            Arguments.of("an unknown API", Map.of("apiId", "unknown")),
+            Arguments.of("a page 0", Map.of("apiId", API_ID, "page", "0")),
+            Arguments.of("no item per page", Map.of("apiId", API_ID, "perPage", "0"))
+        );
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidQueries")
+    void should_answer_401_before_looking_at_the_query(String caseName, Map<String, String> query) {
+        // Given
+        fixture.givenADeployedApi();
+        var target = rootTarget();
+        for (var parameter : query.entrySet()) {
+            target = target.queryParam(parameter.getKey(), parameter.getValue());
+        }
+
+        // When
+        var response = target.request().get();
+
+        // Then
+        assertThat(response.getStatus()).isEqualTo(UNAUTHORIZED_401);
     }
 
     /** Runs after the filter that authenticates the caller of the other tests. */
