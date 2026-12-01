@@ -44,6 +44,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.longThat;
 import static org.mockito.Mockito.after;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -75,16 +76,20 @@ import io.gravitee.gateway.reactive.api.context.http.HttpExecutionContext;
 import io.gravitee.gateway.reactive.api.context.http.HttpRequest;
 import io.gravitee.gateway.reactive.api.context.http.HttpResponse;
 import io.gravitee.gateway.reactive.api.tracing.Tracer;
+import io.gravitee.gateway.reactive.http.vertx.VertxHttpServerResponse;
 import io.gravitee.node.api.configuration.Configuration;
 import io.gravitee.node.api.opentelemetry.Span;
 import io.gravitee.node.opentelemetry.tracer.noop.NoOpTracer;
+import io.gravitee.plugin.configurations.http.ProtocolVersion;
 import io.gravitee.plugin.endpoint.http.proxy.client.HttpClientFactory;
 import io.gravitee.plugin.endpoint.http.proxy.configuration.HttpProxyEndpointConnectorConfiguration;
 import io.gravitee.plugin.endpoint.http.proxy.configuration.HttpProxyEndpointConnectorSharedConfiguration;
 import io.gravitee.plugin.endpoint.http.proxy.failure.ConnectionFailureClassifier;
 import io.gravitee.reporter.api.v4.metric.Metrics;
+import io.netty.handler.codec.http2.Http2Error;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
+import io.reactivex.rxjava3.core.FlowableTransformer;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.observers.TestObserver;
 import io.reactivex.rxjava3.subscribers.TestSubscriber;
@@ -96,6 +101,8 @@ import io.vertx.core.internal.VertxInternal;
 import io.vertx.core.net.impl.ConnectionBase;
 import io.vertx.rxjava3.core.Vertx;
 import io.vertx.rxjava3.core.http.HttpClientRequest;
+import io.vertx.rxjava3.core.http.HttpServer;
+import io.vertx.rxjava3.core.http.HttpServerResponse;
 import java.io.IOException;
 import java.nio.channels.ClosedChannelException;
 import java.time.Instant;
@@ -200,6 +207,7 @@ class HttpConnectorTest {
     private HttpProxyEndpointConnectorConfiguration configuration;
     private HttpProxyEndpointConnectorSharedConfiguration sharedConfiguration;
     private HttpConnector cut;
+    private final TestSubscriber<Buffer> responseChunks = new TestSubscriber<>();
 
     @BeforeAll
     static void setup() {
@@ -1897,5 +1905,129 @@ class HttpConnectorTest {
             writeAttempted.countDown();
             throw new ConcurrentModificationException();
         }
+    }
+
+    @Test
+    void should_abort_client_response_when_backend_body_breaks_after_headers() throws InterruptedException {
+        final HttpServerResponse nativeResponse = mockVertxResponse();
+        when(request.method()).thenReturn(HttpMethod.GET);
+        wiremock.stubFor(get("/team").willReturn(aResponse().withStatus(200).withFault(Fault.MALFORMED_RESPONSE_CHUNK)));
+
+        consumeResponseChunks();
+
+        verify(nativeResponse).reset(Http2Error.INTERNAL_ERROR.code());
+    }
+
+    @Test
+    void should_not_abort_client_response_when_backend_body_completes() throws InterruptedException {
+        final HttpServerResponse nativeResponse = mockVertxResponse();
+        when(request.method()).thenReturn(HttpMethod.GET);
+        wiremock.stubFor(get("/team").willReturn(ok(BACKEND_RESPONSE_BODY)));
+
+        consumeResponseChunks();
+
+        verify(nativeResponse, never()).reset(anyLong());
+    }
+
+    @Test
+    void should_abort_client_response_when_backend_resets_its_http2_stream_mid_body() throws InterruptedException {
+        final AtomicReference<io.vertx.core.http.HttpVersion> backendRequestVersion = new AtomicReference<>();
+        final HttpServer backend = vertx
+            .createHttpServer()
+            .requestHandler(backendRequest -> {
+                backendRequestVersion.set(backendRequest.version());
+                final HttpServerResponse backendResponse = backendRequest.response();
+                backendResponse.setChunked(true);
+                backendResponse.write(BACKEND_RESPONSE_BODY).subscribe(() -> backendResponse.reset(Http2Error.CANCEL.code()));
+            })
+            .rxListen(0)
+            .blockingGet();
+        try {
+            configuration.setTarget("http://localhost:" + backend.actualPort() + "/team");
+            sharedConfiguration.getHttpOptions().setVersion(ProtocolVersion.HTTP_2);
+            cut = new HttpConnector(configuration, sharedConfiguration, new HttpClientFactory());
+            final HttpServerResponse nativeResponse = mockVertxResponse();
+            when(request.method()).thenReturn(HttpMethod.GET);
+
+            consumeResponseChunks();
+
+            assertThat(backendRequestVersion.get()).isEqualTo(io.vertx.core.http.HttpVersion.HTTP_2);
+            verify(nativeResponse).reset(Http2Error.INTERNAL_ERROR.code());
+        } finally {
+            backend.rxClose().blockingAwait(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    void should_not_abort_client_response_when_backend_resets_its_http2_stream_after_the_full_body() throws InterruptedException {
+        final AtomicReference<io.vertx.core.http.HttpVersion> backendRequestVersion = new AtomicReference<>();
+        final HttpServer backend = vertx
+            .createHttpServer()
+            .requestHandler(backendRequest -> {
+                backendRequestVersion.set(backendRequest.version());
+                final HttpServerResponse backendResponse = backendRequest.response();
+                backendResponse.putHeader(CONTENT_LENGTH, String.valueOf(BACKEND_RESPONSE_BODY.length()));
+                backendResponse.write(BACKEND_RESPONSE_BODY).subscribe(() -> backendResponse.reset(Http2Error.CANCEL.code()));
+            })
+            .rxListen(0)
+            .blockingGet();
+        try {
+            configuration.setTarget("http://localhost:" + backend.actualPort() + "/team");
+            sharedConfiguration.getHttpOptions().setVersion(ProtocolVersion.HTTP_2);
+            cut = new HttpConnector(configuration, sharedConfiguration, new HttpClientFactory());
+            final HttpServerResponse nativeResponse = mockVertxResponse();
+            when(request.method()).thenReturn(HttpMethod.GET);
+
+            consumeResponseChunks();
+
+            assertThat(backendRequestVersion.get()).isEqualTo(io.vertx.core.http.HttpVersion.HTTP_2);
+            verify(nativeResponse, never()).reset(anyLong());
+        } finally {
+            backend.rxClose().blockingAwait(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    void should_not_abort_client_response_when_client_cancels_mid_body() throws InterruptedException {
+        final HttpServerResponse nativeResponse = mockVertxResponse(chunks -> chunks.take(1));
+        when(request.method()).thenReturn(HttpMethod.GET);
+        wiremock.stubFor(get("/team").willReturn(ok(BACKEND_RESPONSE_BODY.repeat(50)).withChunkedDribbleDelay(50, 5000)));
+
+        consumeResponseChunks();
+
+        verify(nativeResponse, never()).reset(anyLong());
+    }
+
+    private HttpServerResponse mockVertxResponse() {
+        return mockVertxResponse(chunks -> chunks);
+    }
+
+    /**
+     * Subscribes to the response chunks as soon as the connector sets them, as the server response does: the upstream
+     * body is read from the moment the response head arrives. The consumer runs on the thread that emits the chunks, so
+     * a cancel it makes happens on the event loop, as a client cancel does.
+     */
+    private HttpServerResponse mockVertxResponse(final FlowableTransformer<Buffer, Buffer> consumer) {
+        final VertxHttpServerResponse vertxResponse = mock(VertxHttpServerResponse.class);
+        final HttpServerResponse nativeResponse = mock(HttpServerResponse.class);
+        when(ctx.response()).thenReturn(vertxResponse);
+        when(vertxResponse.headers()).thenReturn(responseHeaders);
+        lenient().when(vertxResponse.trailers()).thenReturn(HttpHeaders.create());
+        lenient().when(vertxResponse.getNativeResponse()).thenReturn(nativeResponse);
+        doAnswer(invocation -> {
+            invocation.<Flowable<Buffer>>getArgument(0).compose(consumer).subscribe(responseChunks);
+            return null;
+        })
+            .when(vertxResponse)
+            .chunks(any());
+        return nativeResponse;
+    }
+
+    private void consumeResponseChunks() throws InterruptedException {
+        final TestObserver<Void> obs = cut.connect(ctx).test();
+        assertNoTimeout(obs);
+        obs.assertComplete();
+        responseChunks.await(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        responseChunks.assertComplete();
     }
 }
