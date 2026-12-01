@@ -142,7 +142,11 @@ public interface ApiCRDAdapter {
             if (plansMap.containsKey(key)) {
                 key = key + "-" + stableSuffix(plan);
             }
-            plansMap.put(key, toCRDPlan(plan));
+            var freeKey = key;
+            for (var rank = 2; plansMap.containsKey(freeKey); rank++) {
+                freeKey = key + "-" + rank;
+            }
+            plansMap.put(freeKey, toCRDPlan(plan));
         }
         return plansMap;
     }

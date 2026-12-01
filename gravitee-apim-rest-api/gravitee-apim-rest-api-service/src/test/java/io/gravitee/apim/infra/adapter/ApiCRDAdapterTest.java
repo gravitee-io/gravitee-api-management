@@ -275,6 +275,22 @@ class ApiCRDAdapterTest {
         assertThat(keys).containsEntry("plan-b", "Gold");
     }
 
+    @Test
+    void should_export_every_plan_when_a_suffixed_key_is_another_plan_hrid() {
+        var goldPlan = plan("plan-gold", "Gold", "Gold");
+        var namePlan = plan("plan-name", null, "Gold");
+        var suffixedKey = keysById(toCRDSpec(goldPlan, namePlan).getPlans()).get("plan-name");
+        var suffixedKeyPlan = plan("plan-suffixed", suffixedKey, "Silver");
+
+        var keys = keysById(toCRDSpec(goldPlan, namePlan, suffixedKeyPlan).getPlans());
+
+        SoftAssertions.assertSoftly(soft -> {
+            soft.assertThat(keys).containsOnlyKeys("plan-gold", "plan-name", "plan-suffixed");
+            soft.assertThat(keys).containsEntry("plan-gold", "Gold").containsEntry("plan-suffixed", suffixedKey);
+            soft.assertThat(keys.get("plan-name")).isNotIn("Gold", suffixedKey);
+        });
+    }
+
     @ParameterizedTest
     @CsvSource(
         textBlock = """
