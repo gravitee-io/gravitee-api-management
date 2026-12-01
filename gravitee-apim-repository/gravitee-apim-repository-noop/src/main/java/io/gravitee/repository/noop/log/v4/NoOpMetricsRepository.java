@@ -25,6 +25,9 @@ import io.gravitee.repository.log.v4.model.connection.Metrics;
 import io.gravitee.repository.log.v4.model.connection.MetricsQuery;
 import io.gravitee.repository.log.v4.model.connection.NativeApiMetrics;
 import io.gravitee.repository.log.v4.model.connection.NativeApiMetricsQuery;
+import io.gravitee.repository.log.v4.model.decision.DecisionLog;
+import io.gravitee.repository.log.v4.model.decision.DecisionLogLookup;
+import io.gravitee.repository.log.v4.model.decision.DecisionLogQuery;
 import io.gravitee.repository.log.v4.model.guardrail.GuardrailDecisionLog;
 import io.gravitee.repository.log.v4.model.guardrail.GuardrailDecisionLogQuery;
 import io.gravitee.repository.log.v4.model.message.MessageMetrics;
@@ -74,5 +77,16 @@ public class NoOpMetricsRepository implements MetricsRepository {
     @Override
     public LogResponse<GuardrailDecisionLog> searchGuardrailDecisionLogs(QueryContext queryContext, GuardrailDecisionLogQuery query) {
         return new LogResponse<>(0, List.of());
+    }
+
+    @Override
+    public LogResponse<DecisionLog> searchDecisionLogs(QueryContext queryContext, DecisionLogQuery query) {
+        query.validate();
+        return new LogResponse<>(0, List.of());
+    }
+
+    @Override
+    public Optional<DecisionLog> findDecisionLog(QueryContext queryContext, DecisionLogLookup lookup) {
+        return Optional.empty();
     }
 }
