@@ -195,7 +195,9 @@ class ApisResourceTest extends AbstractResourceTest {
             return Api.builder()
                 .id("api-id")
                 .environmentId(ENVIRONMENT)
-                .originContext(new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED))
+                .originContext(
+                    new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, OriginContext.Origin.KUBERNETES.name())
+                )
                 .build();
         }
 
