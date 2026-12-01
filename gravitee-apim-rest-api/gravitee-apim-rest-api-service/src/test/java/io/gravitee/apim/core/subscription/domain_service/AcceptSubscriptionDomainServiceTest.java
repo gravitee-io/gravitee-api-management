@@ -529,8 +529,9 @@ class AcceptSubscriptionDomainServiceTest {
                     )
                 )
             );
-            assertThat(triggerNotificationDomainService.getHookNotifications()).containsExactly(
+            assertThat(triggerNotificationDomainService.getApiNotifications()).containsExactly(
                 new SubscriptionRejectedApiHookContext(
+                    SubscriptionReferenceType.API,
                     subscription.getReferenceId(),
                     "application-id",
                     "plan-published",
