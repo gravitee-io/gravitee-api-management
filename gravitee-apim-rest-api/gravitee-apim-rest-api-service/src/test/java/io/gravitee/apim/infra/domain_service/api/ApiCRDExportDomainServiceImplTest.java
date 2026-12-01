@@ -186,7 +186,7 @@ class ApiCRDExportDomainServiceImplTest {
             false
         );
 
-        assertThat(spec.getPlans()).containsOnlyKeys("plan-name");
+        assertThat(spec.getPlans()).containsOnlyKeys("plan-hrid");
     }
 
     private void givenTheCallerIsAnApiMemberWithRole(Map<RolePermission, Set<RolePermissionAction>> role) {
