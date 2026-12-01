@@ -338,6 +338,14 @@ data:
       mesh:
         refreshConnectionReuse: {{ $kafkaMesh.refreshConnectionReuse }}
       {{- end}}
+      {{- if hasKey .Values.gateway.kafka "credentialRevalidationInterval" }}
+      credentialRevalidationInterval: {{ .Values.gateway.kafka.credentialRevalidationInterval }}
+      {{- end}}
+      {{- $kafkaOauthbearer := .Values.gateway.kafka.oauthbearer | default dict }}
+      {{- if hasKey $kafkaOauthbearer "maxTokenLifetime" }}
+      oauthbearer:
+        maxTokenLifetime: {{ $kafkaOauthbearer.maxTokenLifetime }}
+      {{- end}}
       {{- /* `probe.secured` is a deprecated alias of `secured`, which the Kafka listener also reads in `port` routing mode */}}
       {{- $kafkaProbe := .Values.gateway.kafka.probe | default dict }}
       {{- if hasKey $kafkaProbe "secured" }}
