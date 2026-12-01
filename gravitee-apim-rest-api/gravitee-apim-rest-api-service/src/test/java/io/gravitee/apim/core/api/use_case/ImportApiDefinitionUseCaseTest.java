@@ -35,6 +35,7 @@ import initializers.ImportDefinitionCreateDomainServiceTestInitializer;
 import inmemory.ApiCrudServiceInMemory;
 import inmemory.InMemoryAlternative;
 import io.gravitee.apim.core.api.exception.ApiImportedWithErrorException;
+import io.gravitee.apim.core.api.exception.ApiPropertyNotCiphertextException;
 import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.api.model.NewApiMetadata;
 import io.gravitee.apim.core.api.model.import_definition.ApiExport;
@@ -78,6 +79,7 @@ import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.UuidString;
 import io.gravitee.rest.api.service.exceptions.ApiAlreadyExistsException;
 import io.gravitee.rest.api.service.exceptions.ApiDefinitionVersionNotSupportedException;
+import java.security.GeneralSecurityException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -342,6 +344,20 @@ class ImportApiDefinitionUseCaseTest {
             assertThat(
                 importDefinitionCreateDomainServiceTestInitializer.groupQueryService.findByNames(ENVIRONMENT_ID, Set.of("Helios"))
             ).hasSize(1);
+        }
+
+        @Test
+        void should_reject_an_encrypted_property_whose_value_is_not_ciphertext() throws GeneralSecurityException {
+            when(importDefinitionCreateDomainServiceTestInitializer.dataEncryptor.decrypt("not-a-ciphertext")).thenThrow(
+                new GeneralSecurityException("bad padding")
+            );
+            var importDefinition = anApiProxyImportDefinition();
+            importDefinition.getApiExport().setProperties(List.of(new Property("unknown", "not-a-ciphertext", true, false)));
+
+            var throwable = catchThrowable(() -> useCase.execute(new ImportApiDefinitionUseCase.Input(importDefinition, AUDIT_INFO)));
+
+            assertThat(throwable).isInstanceOf(ApiPropertyNotCiphertextException.class);
+            assertThat(apiCrudService.storage()).isEmpty();
         }
 
         @Test
