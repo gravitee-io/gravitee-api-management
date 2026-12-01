@@ -126,7 +126,9 @@ class ApiCRDTargetDomainServiceTest {
             .id(id)
             .environmentId(environmentId)
             .crossId(crossId)
-            .originContext(new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED))
+            .originContext(
+                new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, OriginContext.Origin.KUBERNETES.name())
+            )
             .build();
     }
 
