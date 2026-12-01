@@ -24,6 +24,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import inmemory.SharedPolicyGroupCrudServiceInMemory;
 import io.gravitee.apim.core.flow.crud_service.FlowCrudService;
 import io.gravitee.apim.core.shared_policy_group.crud_service.SharedPolicyGroupCrudService;
@@ -34,7 +36,10 @@ import io.gravitee.repository.management.api.FlowRepository;
 import io.gravitee.repository.management.model.flow.Flow;
 import io.gravitee.repository.management.model.flow.FlowReferenceType;
 import io.gravitee.repository.management.model.flow.FlowStep;
+import io.gravitee.rest.api.model.TagEntity;
+import io.gravitee.rest.api.model.TagReferenceType;
 import io.gravitee.rest.api.service.TagService;
+import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.v4.FlowService;
 import io.gravitee.rest.api.service.v4.mapper.FlowMapper;
@@ -206,5 +211,22 @@ public class FlowServiceImplTest {
             () -> assertThat(flows.get(1).getRequest().get(0).getName()).isEqualTo("spg-name-1"),
             () -> assertThat(flows.get(1).getRequest().get(1).getName()).isEqualTo("op-1")
         );
+    }
+
+    @Test
+    public void shouldOfferTagKeysInPlatformFlowSchemaForm() throws Exception {
+        TagEntity tag = new TagEntity();
+        tag.setId("3f1d9c52-7a4b-4e0f-9c1e-2b8d6f0a7e11");
+        tag.setKey("internal");
+        tag.setName("Internal gateways");
+        when(tagService.findByReference("org-id", TagReferenceType.ORGANIZATION)).thenReturn(List.of(tag));
+
+        JsonNode tags = new ObjectMapper()
+            .readTree(flowService.getPlatformFlowSchemaForm(new ExecutionContext("org-id")))
+            .get("properties")
+            .get("tags");
+
+        assertThat(tags.get("items").get("enum").toString()).isEqualTo("[\"internal\"]");
+        assertThat(tags.get("x-schema-form").get("titleMap").toString()).isEqualTo("{\"internal\":\"Internal gateways\"}");
     }
 }
