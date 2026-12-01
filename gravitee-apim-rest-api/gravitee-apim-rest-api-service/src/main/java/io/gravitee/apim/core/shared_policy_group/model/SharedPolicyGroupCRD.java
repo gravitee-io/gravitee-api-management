@@ -85,7 +85,9 @@ public class SharedPolicyGroupCRD {
             .name(name)
             .description(description)
             .apiType(apiType)
-            .originContext(new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED))
+            .originContext(
+                new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, OriginContext.Origin.KUBERNETES.name())
+            )
             .prerequisiteMessage(prerequisiteMessage)
             .steps(steps)
             .phase(phase)
@@ -100,7 +102,9 @@ public class SharedPolicyGroupCRD {
             .name(name)
             .description(description)
             .apiType(apiType)
-            .originContext(new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED))
+            .originContext(
+                new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, OriginContext.Origin.KUBERNETES.name())
+            )
             .prerequisiteMessage(prerequisiteMessage)
             .steps(steps)
             .phase(phase)

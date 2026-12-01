@@ -198,7 +198,9 @@ class ImportApiPathMappingsUseCaseTest {
                 .toBuilder()
                 .id(API_ID)
                 .environmentId(ENV_ID)
-                .originContext(new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED))
+                .originContext(
+                    new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, OriginContext.Origin.KUBERNETES.name())
+                )
                 .build(),
             Set.of("/existing")
         );
