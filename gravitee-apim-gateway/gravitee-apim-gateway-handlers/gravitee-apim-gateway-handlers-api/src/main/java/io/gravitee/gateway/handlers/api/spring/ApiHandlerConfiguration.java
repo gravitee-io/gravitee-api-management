@@ -16,6 +16,7 @@
 package io.gravitee.gateway.handlers.api.spring;
 
 import io.gravitee.common.event.EventManager;
+import io.gravitee.common.http.GraviteeHttpHeader;
 import io.gravitee.common.util.DataEncryptor;
 import io.gravitee.gateway.core.classloader.DefaultClassLoader;
 import io.gravitee.gateway.core.component.ComponentProvider;
@@ -49,6 +50,7 @@ import io.gravitee.gateway.reactive.flow.condition.evaluation.PathBasedCondition
 import io.gravitee.gateway.reactive.handlers.api.processor.ApiProcessorChainFactory;
 import io.gravitee.gateway.reactive.handlers.api.v4.DefaultApiReactorFactory;
 import io.gravitee.gateway.reactive.handlers.api.v4.TcpApiReactorFactory;
+import io.gravitee.gateway.reactive.handlers.api.v4.TracingRuntimeOverlayContributor;
 import io.gravitee.gateway.reactive.platform.organization.policy.OrganizationPolicyChainFactoryManager;
 import io.gravitee.gateway.reactive.policy.HttpPolicyFactory;
 import io.gravitee.gateway.reactive.policy.PolicyFactory;
@@ -304,6 +306,22 @@ public class ApiHandlerConfiguration {
             dictionaryManager,
             logGuardService,
             connectionDrainManager
+        );
+    }
+
+    @Bean
+    public TracingRuntimeOverlayContributor tracingRuntimeOverlayContributor(
+        OpenTelemetryConfiguration openTelemetryConfiguration,
+        OpenTelemetryFactory openTelemetryFactory,
+        @Autowired(required = false) List<InstrumenterTracerFactory> instrumenterTracerFactories,
+        Environment environment
+    ) {
+        return new TracingRuntimeOverlayContributor(
+            node,
+            openTelemetryFactory,
+            instrumenterTracerFactories,
+            openTelemetryConfiguration,
+            environment.getProperty("policy.api-key.header", GraviteeHttpHeader.X_GRAVITEE_API_KEY)
         );
     }
 

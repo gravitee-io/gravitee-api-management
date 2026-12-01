@@ -1,0 +1,282 @@
+/*
+ * Copyright © 2015 The Gravitee team (http://gravitee.io)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.gravitee.gateway.reactive.handlers.api.v4;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import io.gravitee.definition.model.v4.analytics.Analytics;
+import io.gravitee.definition.model.v4.analytics.tracing.MaskingType;
+import io.gravitee.definition.model.v4.analytics.tracing.Tracing;
+import io.gravitee.definition.model.v4.analytics.tracing.TracingMaskingStrategy;
+import io.gravitee.definition.model.v4.analytics.tracing.TracingRedactionConfig;
+import io.gravitee.definition.model.v4.analytics.tracing.TracingRedactionRule;
+import io.gravitee.gateway.api.runtimeoverlay.RuntimeOverlay;
+import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
+import io.gravitee.node.api.Node;
+import io.gravitee.node.api.opentelemetry.Tracer;
+import io.gravitee.node.api.opentelemetry.redaction.RedactionConfig;
+import io.gravitee.node.api.opentelemetry.redaction.RedactionRule;
+import io.gravitee.node.opentelemetry.OpenTelemetryFactory;
+import io.gravitee.node.opentelemetry.configuration.OpenTelemetryConfiguration;
+import io.gravitee.node.opentelemetry.exporter.redact.RedactSpanExporter;
+import io.gravitee.runtime.overlay.definition.tracing.TracingPayload;
+import io.opentelemetry.api.common.AttributeKey;
+import io.opentelemetry.api.common.Attributes;
+import io.opentelemetry.sdk.common.CompletableResultCode;
+import io.opentelemetry.sdk.trace.SdkTracerProvider;
+import io.opentelemetry.sdk.trace.data.SpanData;
+import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor;
+import io.opentelemetry.sdk.trace.export.SpanExporter;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+class TracingRuntimeOverlayContributorTest {
+
+    private static final RuntimeOverlay<TracingPayload> SESSION = new RuntimeOverlay<>("session-1", new TracingPayload("api-1"));
+
+    private final OpenTelemetryFactory openTelemetryFactory = mock(OpenTelemetryFactory.class);
+    private final OpenTelemetryConfiguration openTelemetryConfiguration = mock(OpenTelemetryConfiguration.class);
+    private final Tracer tracer = mock(Tracer.class);
+    private TracingRuntimeOverlayContributor cut;
+
+    @BeforeEach
+    void setUp() {
+        when(openTelemetryConfiguration.isTracesEnabled()).thenReturn(true);
+        when(openTelemetryFactory.createTracer(any(), any(), any(), any(), any(), anyMap(), any(RedactionConfig.class))).thenReturn(tracer);
+        cut = new TracingRuntimeOverlayContributor(
+            mock(Node.class),
+            openTelemetryFactory,
+            List.of(),
+            openTelemetryConfiguration,
+            "X-My-Key"
+        );
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void should_create_the_session_tracer_with_the_resource_attributes_of_a_v4_apim_tracer() {
+        // When
+        cut.contribute(SESSION, api(true));
+
+        // Then
+        ArgumentCaptor<Map<String, String>> captor = ArgumentCaptor.forClass(Map.class);
+        verify(openTelemetryFactory).createTracer(any(), any(), any(), any(), any(), captor.capture(), any(RedactionConfig.class));
+        assertThat(captor.getValue())
+            .containsEntry("gravitee.module", "apim")
+            .containsEntry("gravitee.api.type", "API_V4")
+            .containsEntry("gravitee.api.id", "api-1");
+    }
+
+    @Test
+    void should_create_the_session_tracer_with_the_session_rules_before_the_api_rules() {
+        // Given
+        var api = api(true, partialRule("enduser.id"));
+
+        // When
+        cut.contribute(SESSION, api);
+
+        // Then
+        assertThat(redactionConfig().rules())
+            .extracting(RedactionRule::attributeNamePattern)
+            .containsExactly(
+                "http.request.header.authorization",
+                "http.request.header.proxy-authorization",
+                "http.request.header.cookie",
+                "http.request.header.X-Gravitee-Api-Key",
+                "http.request.header.X-My-Key",
+                "http.response.header.set-cookie",
+                "jwt.token",
+                "oauth.token",
+                "oauth.access_token",
+                "enduser.id"
+            );
+    }
+
+    @Test
+    void should_fully_mask_the_credential_headers_despite_a_broad_partial_api_rule() {
+        // Given
+        var api = api(true, partialRule("http.request.header.*"));
+        cut.contribute(SESSION, api);
+
+        // When
+        var exported = exportThrough(
+            redactionConfig(),
+            Attributes.of(
+                AttributeKey.stringKey("http.request.header.Authorization"),
+                "Bearer my-secret-token",
+                AttributeKey.stringKey("http.request.header.Accept"),
+                "application/json"
+            )
+        );
+
+        // Then
+        assertThat(exported.get(AttributeKey.stringKey("http.request.header.Authorization"))).isEqualTo("[REDACTED]");
+        assertThat(exported.get(AttributeKey.stringKey("http.request.header.Accept"))).isEqualTo("ap************on");
+    }
+
+    @Test
+    void should_fully_mask_the_tokens_the_policies_copy_into_context_attributes() {
+        // Given
+        cut.contribute(SESSION, api(true));
+
+        // When
+        var exported = exportThrough(
+            redactionConfig(),
+            Attributes.of(
+                AttributeKey.stringKey("jwt.token"),
+                "my-jwt",
+                AttributeKey.stringKey("oauth.token"),
+                "my-oauth-token",
+                AttributeKey.stringKey("oauth.access_token"),
+                "my-access-token"
+            )
+        );
+
+        // Then
+        assertThat(exported.get(AttributeKey.stringKey("jwt.token"))).isEqualTo("[REDACTED]");
+        assertThat(exported.get(AttributeKey.stringKey("oauth.token"))).isEqualTo("[REDACTED]");
+        assertThat(exported.get(AttributeKey.stringKey("oauth.access_token"))).isEqualTo("[REDACTED]");
+    }
+
+    @Test
+    void should_stop_the_created_tracer_when_it_fails_to_start() throws Exception {
+        // Given
+        doThrow(new IllegalStateException("instrumenter failed")).when(tracer).start();
+
+        // When
+        var thrown = catchThrowable(() -> cut.contribute(SESSION, api(true)));
+
+        // Then
+        assertThat(thrown).isInstanceOf(IllegalStateException.class).hasMessageContaining("session-1");
+        verify(tracer).stop();
+    }
+
+    @Test
+    void should_contribute_a_started_verbose_tracing_context_and_the_verbose_attribute() throws Exception {
+        // When
+        var contribution = cut.contribute(SESSION, api(true)).orElseThrow();
+
+        // Then
+        assertThat(contribution.tracingContext().isEnabled()).isTrue();
+        assertThat(contribution.tracingContext().isVerbose()).isTrue();
+        assertThat(contribution.tracingContext().opentelemetryTracer()).isSameAs(tracer);
+        assertThat(contribution.tracingContext().lifecycleState().name()).isEqualTo("STARTED");
+        assertThat(contribution.internalAttributes()).containsEntry(InternalContextAttributes.ATTR_INTERNAL_TRACING_VERBOSE_ENABLED, true);
+        verify(tracer).start();
+    }
+
+    @Test
+    void should_stop_the_tracing_context_on_release() throws Exception {
+        // Given
+        var contribution = cut.contribute(SESSION, api(true)).orElseThrow();
+
+        // When
+        cut.release(contribution);
+
+        // Then
+        verify(tracer).stop();
+    }
+
+    @Test
+    void should_contribute_nothing_for_an_api_deployed_without_tracing() {
+        // When
+        var contribution = cut.contribute(SESSION, api(false));
+
+        // Then
+        assertThat(contribution).isEmpty();
+        verify(openTelemetryFactory, never()).createTracer(any(), any(), any(), any(), any(), anyMap(), any(RedactionConfig.class));
+    }
+
+    private RedactionConfig redactionConfig() {
+        var captor = ArgumentCaptor.forClass(RedactionConfig.class);
+        verify(openTelemetryFactory).createTracer(any(), any(), any(), any(), any(), anyMap(), captor.capture());
+        return captor.getValue();
+    }
+
+    private static Attributes exportThrough(RedactionConfig config, Attributes attributes) {
+        var exported = new ArrayList<SpanData>();
+        var collector = new SpanExporter() {
+            @Override
+            public CompletableResultCode export(Collection<SpanData> spans) {
+                exported.addAll(spans);
+                return CompletableResultCode.ofSuccess();
+            }
+
+            @Override
+            public CompletableResultCode flush() {
+                return CompletableResultCode.ofSuccess();
+            }
+
+            @Override
+            public CompletableResultCode shutdown() {
+                return CompletableResultCode.ofSuccess();
+            }
+        };
+        try (
+            var provider = SdkTracerProvider.builder()
+                .addSpanProcessor(SimpleSpanProcessor.create(new RedactSpanExporter(collector, config)))
+                .build()
+        ) {
+            provider.get("test").spanBuilder("policy").setAllAttributes(attributes).startSpan().end();
+        }
+        return exported.getFirst().getAttributes();
+    }
+
+    private static TracingRedactionRule partialRule(String pattern) {
+        var strategy = new TracingMaskingStrategy();
+        strategy.setType(MaskingType.PARTIAL);
+        strategy.setPrefixLength(2);
+        strategy.setSuffixLength(2);
+        var rule = new TracingRedactionRule();
+        rule.setAttributeNamePattern(pattern);
+        rule.setMaskingStrategy(strategy);
+        return rule;
+    }
+
+    private static Api api(boolean tracingEnabled, TracingRedactionRule... rules) {
+        var tracing = new Tracing();
+        tracing.setEnabled(tracingEnabled);
+        if (rules.length > 0) {
+            var redaction = new TracingRedactionConfig();
+            redaction.setRules(List.of(rules));
+            tracing.setRedaction(redaction);
+        }
+        var analytics = new Analytics();
+        analytics.setEnabled(true);
+        analytics.setTracing(tracing);
+        var definition = new io.gravitee.definition.model.v4.Api();
+        definition.setId("api-1");
+        definition.setName("API 1");
+        definition.setAnalytics(analytics);
+        return new Api(definition);
+    }
+}
