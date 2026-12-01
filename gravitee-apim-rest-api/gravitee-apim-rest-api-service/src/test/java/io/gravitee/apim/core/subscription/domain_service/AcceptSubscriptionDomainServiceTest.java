@@ -472,17 +472,16 @@ class AcceptSubscriptionDomainServiceTest {
                     new Recipient("EMAIL", "subscriber@mail.fake"),
                     new SubscriptionRejectedApplicationHookContext(
                         "application-id",
-                        SubscriptionReferenceType.API,
-                        subscription.getReferenceId(),
+                        subscription.getApiId(),
                         "plan-published",
                         "subscription-id",
                         USER_ID
                     )
                 )
             );
-            assertThat(triggerNotificationDomainService.getHookNotifications()).containsExactly(
+            assertThat(triggerNotificationDomainService.getApiNotifications()).containsExactly(
                 new SubscriptionRejectedApiHookContext(
-                    subscription.getReferenceId(),
+                    subscription.getApiId(),
                     "application-id",
                     "plan-published",
                     "subscription-id",

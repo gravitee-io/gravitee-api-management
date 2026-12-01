@@ -30,11 +30,6 @@ import io.gravitee.apim.core.subscription.crud_service.SubscriptionCrudService;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.user.crud_service.UserCrudService;
 import java.util.Collections;
-<<<<<<< HEAD
-import java.util.List;
-=======
-import lombok.CustomLog;
->>>>>>> 51ecc7a (fix(notifier): address review round 13 of email subscriber on subscription decisio (APIM-16030))
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 

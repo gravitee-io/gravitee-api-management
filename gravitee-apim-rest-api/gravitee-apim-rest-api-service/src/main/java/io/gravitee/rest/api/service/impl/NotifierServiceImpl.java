@@ -40,7 +40,6 @@ import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.exceptions.NotifierNotFoundException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.notification.ApiHook;
-import io.gravitee.rest.api.service.notification.ApiProductHook;
 import io.gravitee.rest.api.service.notification.ApplicationHook;
 import io.gravitee.rest.api.service.notification.Hook;
 import io.gravitee.rest.api.service.notification.PortalHook;
@@ -64,7 +63,8 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
-import lombok.CustomLog;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
@@ -74,7 +74,6 @@ import org.springframework.util.CollectionUtils;
  * @author Nicolas GERAUD (nicolas.geraud at graviteesource.com)
  * @author GraviteeSource Team
  */
-@CustomLog
 @Component
 public class NotifierServiceImpl extends AbstractService implements NotifierService {
 
@@ -83,6 +82,8 @@ public class NotifierServiceImpl extends AbstractService implements NotifierServ
      */
     public static final String DEFAULT_EMAIL_NOTIFIER_ID = "default-email";
     private static final String DEFAULT_WEBHOOK_NOTIFIER_ID = "default-webhook";
+
+    private final Logger LOGGER = LoggerFactory.getLogger(NotifierServiceImpl.class);
 
     private static final io.gravitee.rest.api.model.NotifierEntity DEFAULT_EMAIL_NOTIFIER;
 
@@ -145,40 +146,10 @@ public class NotifierServiceImpl extends AbstractService implements NotifierServ
     @Override
     @Async
     public void trigger(final ExecutionContext executionContext, final ApiHook hook, final String apiId, Map<String, Object> params) {
-        trigger(executionContext, hook, NotificationReferenceType.API, apiId, params);
-    }
-
-    @Override
-    @Async
-    public void trigger(
-        final ExecutionContext executionContext,
-        final ApiHook hook,
-        final NotificationReferenceType referenceType,
-        final String referenceId,
-        Map<String, Object> params
-    ) {
         var triggerNotificationsData = TriggerNotificationsData.builder()
             .hook(hook)
-            .referenceType(referenceType)
-            .referenceId(referenceId)
-            .params(params)
-            .build();
-        triggerPortalNotifications(executionContext, triggerNotificationsData);
-        triggerGenericNotifications(executionContext, triggerNotificationsData);
-    }
-
-    @Override
-    @Async
-    public void trigger(
-        final ExecutionContext executionContext,
-        final ApiProductHook hook,
-        final String apiProductId,
-        final Map<String, Object> params
-    ) {
-        var triggerNotificationsData = TriggerNotificationsData.builder()
-            .hook(hook)
-            .referenceType(NotificationReferenceType.API_PRODUCT)
-            .referenceId(apiProductId)
+            .referenceType(NotificationReferenceType.API)
+            .referenceId(apiId)
             .params(params)
             .build();
         triggerPortalNotifications(executionContext, triggerNotificationsData);
@@ -258,7 +229,7 @@ public class NotifierServiceImpl extends AbstractService implements NotifierServ
                 portalNotificationService.create(executionContext, data.hook, userIds, data.params);
             }
         } catch (TechnicalException e) {
-            log.error("Error looking for PortalNotificationConfig with {}", data, e);
+            LOGGER.error("Error looking for PortalNotificationConfig with {}", data, e);
         }
     }
 
@@ -297,7 +268,7 @@ public class NotifierServiceImpl extends AbstractService implements NotifierServ
                 .stream()
                 .collect(Collectors.groupingBy(GenericNotificationConfig::getNotifier));
             if (notificationConfigs.isEmpty() && CollectionUtils.isEmpty(data.recipients)) {
-                log.debug(
+                LOGGER.debug(
                     "No GenericNotificationConfig for hook {} (referenceType={}, referenceId={}); email/webhook notifiers are skipped",
                     data.hook.name(),
                     data.referenceType,
@@ -341,15 +312,13 @@ public class NotifierServiceImpl extends AbstractService implements NotifierServ
                     case WEBHOOK -> {
                         notificationConfigs
                             .getOrDefault(notifier.getId(), Collections.emptyList())
-                            .forEach(config ->
-                                webhookNotifierService.trigger(executionContext.getOrganizationId(), data.hook, config, data.params)
-                            );
+                            .forEach(config -> webhookNotifierService.trigger(data.hook, config, data.params));
                     }
-                    default -> log.error("Unknown notifier {}", notifier.getType());
+                    default -> LOGGER.error("Unknown notifier {}", notifier.getType());
                 }
             });
         } catch (TechnicalException e) {
-            log.error("Error looking for GenericNotificationConfig with {}", data, e);
+            LOGGER.error("Error looking for GenericNotificationConfig with {}", data, e);
         }
     }
 
@@ -364,7 +333,7 @@ public class NotifierServiceImpl extends AbstractService implements NotifierServ
     @Override
     public Set<io.gravitee.rest.api.model.NotifierEntity> findAll() {
         try {
-            log.debug("List all notifiers");
+            LOGGER.debug("List all notifiers");
             final Collection<NotifierPlugin> plugins = notifierManager.findAll();
 
             Set<io.gravitee.rest.api.model.NotifierEntity> notifiers = plugins
@@ -375,13 +344,14 @@ public class NotifierServiceImpl extends AbstractService implements NotifierServ
 
             return notifiers;
         } catch (Exception ex) {
+            LOGGER.error("An error occurs while trying to list all notifiers", ex);
             throw new TechnicalManagementException("An error occurs while trying to list all notifiers", ex);
         }
     }
 
     @Override
     public io.gravitee.rest.api.model.NotifierEntity findById(String notifier) {
-        log.debug("Find policy by ID: {}", notifier);
+        LOGGER.debug("Find policy by ID: {}", notifier);
 
         if (DEFAULT_EMAIL_NOTIFIER_ID.equals(notifier)) {
             return DEFAULT_EMAIL_NOTIFIER;
@@ -399,7 +369,7 @@ public class NotifierServiceImpl extends AbstractService implements NotifierServ
     @Override
     public String getSchema(String notifier) {
         try {
-            log.debug("Find notifier schema by ID: {}", notifier);
+            LOGGER.debug("Find notifier schema by ID: {}", notifier);
             if (DEFAULT_EMAIL_NOTIFIER_ID.equals(notifier)) {
                 final URL url = getClass().getResource("/notifiers/" + DEFAULT_EMAIL_NOTIFIER_ID + ".json");
 
@@ -417,6 +387,7 @@ public class NotifierServiceImpl extends AbstractService implements NotifierServ
                 return notifierManager.getSchema(notifier);
             }
         } catch (IOException ioex) {
+            LOGGER.error("An error occurs while trying to get notifier schema for notifier {}", notifier, ioex);
             throw new TechnicalManagementException("An error occurs while trying to get notifier schema for notifier " + notifier, ioex);
         }
     }

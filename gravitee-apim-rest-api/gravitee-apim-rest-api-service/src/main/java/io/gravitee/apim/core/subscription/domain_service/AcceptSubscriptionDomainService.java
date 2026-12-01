@@ -313,14 +313,11 @@ public class AcceptSubscriptionDomainService {
             rejectedSubscription.getApplicationId()
         );
 
-        // only a federated plan reaches this path, and a federated plan always belongs to an API
-        String referenceId = rejectedSubscription.getReferenceId();
-        triggerNotificationDomainService.triggerApiSubscriptionNotification(
+        triggerNotificationDomainService.triggerApiNotification(
             organizationId,
             environmentId,
-            referenceId,
             new SubscriptionRejectedApiHookContext(
-                referenceId,
+                rejectedSubscription.getApiId(),
                 rejectedSubscription.getApplicationId(),
                 rejectedSubscription.getPlanId(),
                 rejectedSubscription.getId(),
@@ -332,8 +329,7 @@ public class AcceptSubscriptionDomainService {
             environmentId,
             new SubscriptionRejectedApplicationHookContext(
                 rejectedSubscription.getApplicationId(),
-                rejectedSubscription.getReferenceType(),
-                referenceId,
+                rejectedSubscription.getApiId(),
                 rejectedSubscription.getPlanId(),
                 rejectedSubscription.getId(),
                 applicationPrimaryOwner.id()
