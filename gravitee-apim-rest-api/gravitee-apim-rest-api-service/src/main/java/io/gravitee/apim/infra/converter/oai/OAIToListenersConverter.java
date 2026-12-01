@@ -26,11 +26,9 @@ import io.gravitee.rest.api.service.swagger.converter.extension.VirtualHost;
 import io.gravitee.rest.api.service.swagger.converter.extension.XGraviteeIODefinition;
 import java.net.URI;
 import java.util.Collection;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.NoArgsConstructor;
 
@@ -58,10 +56,7 @@ public class OAIToListenersConverter {
 
         if (pathMappings != null) {
             var linked = new LinkedHashSet<>(pathMappings);
-            var patterns = linked
-                .stream()
-                .collect(Collectors.toMap(Function.identity(), PathMapping::buildPattern, (a, b) -> a, LinkedHashMap::new));
-            listener.pathMappings(linked).pathMappingsPattern(patterns);
+            listener.pathMappings(linked).pathMappingsPattern(PathMapping.patternsOf(linked));
         }
 
         return singletonList(listener.paths(paths).build());

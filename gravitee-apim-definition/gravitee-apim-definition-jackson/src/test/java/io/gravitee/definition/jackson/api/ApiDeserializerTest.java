@@ -96,7 +96,7 @@ public class ApiDeserializerTest extends AbstractTest {
         assertEquals(1, api.getPathMappings().size());
         Pattern pattern = api.getPathMappings().get("/echo/:*test/.*");
         assertNotNull(pattern);
-        assertEquals("/echo/[^/]*/.*/*", pattern.pattern());
+        assertEquals("/echo/[^/]+/.*/*", pattern.pattern());
         assertFalse(pattern.matcher("/echo").matches());
         assertFalse(pattern.matcher("/echo/").matches());
         assertFalse(pattern.matcher("/echo/anything").matches());
@@ -111,9 +111,9 @@ public class ApiDeserializerTest extends AbstractTest {
         assertEquals(1, api.getPathMappings().size());
         Pattern pattern = api.getPathMappings().get("/echo/:test");
         assertNotNull(pattern);
-        assertEquals("/echo/[^/]*/*", pattern.pattern());
+        assertEquals("/echo/[^/]+/*", pattern.pattern());
         assertFalse(pattern.matcher("/echo").matches());
-        assertTrue(pattern.matcher("/echo/").matches());
+        assertFalse(pattern.matcher("/echo/").matches());
         assertTrue(pattern.matcher("/echo/anything").matches());
         assertTrue(pattern.matcher("/echo/anything/").matches());
         assertFalse(pattern.matcher("/echo/anything/anything-else").matches());

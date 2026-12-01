@@ -15,8 +15,7 @@
  */
 package io.gravitee.gateway.handlers.api.processor.pathmapping;
 
-import static java.util.Comparator.comparing;
-
+import io.gravitee.definition.model.PathMapping;
 import io.gravitee.gateway.api.ExecutionContext;
 import io.gravitee.gateway.core.processor.AbstractProcessor;
 import java.util.Map;
@@ -36,24 +35,11 @@ public class PathMappingProcessor extends AbstractProcessor<ExecutionContext> {
 
     @Override
     public void handle(ExecutionContext result) {
-        String path = result.request().pathInfo();
-        String finalPath = path.endsWith("/") ? path : path + '/';
-
-        mapping
-            .entrySet()
-            .stream()
-            .filter(regexMappedPath -> regexMappedPath.getValue().matcher(finalPath).matches())
-            .map(Map.Entry::getKey)
-            .min(comparing(o -> countOccurrencesOf(o, ":")))
-            .ifPresent(resolvedMappedPath -> {
-                result.request().metrics().setMappedPath(resolvedMappedPath);
-                result.setAttribute(ExecutionContext.ATTR_MAPPED_PATH, resolvedMappedPath);
-            });
+        PathMapping.resolve(mapping, result.request().pathInfo()).ifPresent(resolvedMappedPath -> {
+            result.request().metrics().setMappedPath(resolvedMappedPath);
+            result.setAttribute(ExecutionContext.ATTR_MAPPED_PATH, resolvedMappedPath);
+        });
 
         next.handle(null);
-    }
-
-    private Integer countOccurrencesOf(String str, String sub) {
-        return str.length() - str.replace(sub, "").length();
     }
 }
