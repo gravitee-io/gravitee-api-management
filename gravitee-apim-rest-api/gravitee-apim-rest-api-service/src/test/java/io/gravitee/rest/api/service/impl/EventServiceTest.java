@@ -68,6 +68,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -791,6 +793,39 @@ public class EventServiceTest {
         Flow flow = new Flow();
         flow.setName(name);
         return flow;
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = EventType.class, names = { "PUBLISH_API", "START_API", "STOP_API" })
+    void should_tell_an_api_is_published_to_gateways_when_its_latest_event_deploys_it(EventType latestEventType) {
+        givenLatestApiEvent(latestEventType);
+
+        assertTrue(eventService.isApiPublishedToGateways(API_ID));
+    }
+
+    @Test
+    void should_tell_an_api_is_not_published_to_gateways_when_its_latest_event_unpublishes_it() {
+        givenLatestApiEvent(EventType.UNPUBLISH_API);
+
+        assertFalse(eventService.isApiPublishedToGateways(API_ID));
+    }
+
+    @Test
+    void should_tell_an_api_is_not_published_to_gateways_when_it_has_no_event() {
+        assertFalse(eventService.isApiPublishedToGateways(API_ID));
+    }
+
+    private void givenLatestApiEvent(EventType type) {
+        Event latest = new Event();
+        latest.setType(type);
+        when(
+            eventLatestRepository.search(
+                argThat(criteria -> API_ID.equals(criteria.getProperties().get(Event.EventProperties.API_ID.getValue()))),
+                eq(Event.EventProperties.API_ID),
+                eq(0L),
+                eq(1L)
+            )
+        ).thenReturn(List.of(latest));
     }
 
     private NativeFlow buildNativeFlow(String name) {
