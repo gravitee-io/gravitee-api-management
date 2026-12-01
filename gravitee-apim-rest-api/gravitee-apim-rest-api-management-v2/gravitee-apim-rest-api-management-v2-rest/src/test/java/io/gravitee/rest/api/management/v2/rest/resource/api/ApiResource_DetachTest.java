@@ -88,7 +88,9 @@ public class ApiResource_DetachTest extends ApiResourceTest {
             .toBuilder()
             .id(API)
             .environmentId(ENVIRONMENT)
-            .originContext(new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED))
+            .originContext(
+                new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, OriginContext.Origin.KUBERNETES.name())
+            )
             .build();
 
         apiCrudService.initWith(List.of(kubernetesApi));
