@@ -89,6 +89,11 @@ public interface EventService {
 
     void deleteApiEvents(String apiId);
 
+    /**
+     * Whether the gateways hold the API through the repository: its latest event publishes, starts or stops it.
+     */
+    boolean isApiPublishedToGateways(String apiId);
+
     Page<EventEntity> search(
         ExecutionContext executionContext,
         List<EventType> eventTypes,

@@ -194,6 +194,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -789,6 +790,22 @@ public class ApiServiceImplTest {
             eq(API_ID),
             anyMap()
         );
+    }
+
+    @Test
+    public void shouldDeleteAndWriteEventWhenSyncedFromKubernetesButPublishedToGateways() throws Exception {
+        api.setSyncFrom(Api.ORIGIN_KUBERNETES);
+        when(apiRepository.findById(API_ID)).thenReturn(Optional.of(api));
+        when(eventService.isApiPublishedToGateways(API_ID)).thenReturn(true);
+
+        apiService.delete(GraviteeContext.getExecutionContext(), API_ID, false);
+
+        InOrder inOrder = inOrder(eventService);
+        inOrder.verify(eventService).isApiPublishedToGateways(API_ID);
+        inOrder.verify(eventService).deleteApiEvents(API_ID);
+        inOrder
+            .verify(eventService)
+            .createApiEvent(any(ExecutionContext.class), anySet(), anyString(), eq(EventType.UNPUBLISH_API), eq(API_ID), anyMap());
     }
 
     @Test
