@@ -705,6 +705,44 @@ public class SubscriptionRepositoryTest extends AbstractManagementRepositoryTest
     }
 
     @Test
+    public void should_return_api_and_api_product_subscriptions_newest_first_when_no_sort_is_given() throws TechnicalException {
+        SubscriptionCriteria criteria = SubscriptionCriteria.builder()
+            .referenceTypes(Set.of(SubscriptionReferenceType.API, SubscriptionReferenceType.API_PRODUCT))
+            .applications(Set.of("app4"))
+            .build();
+
+        List<Subscription> subscriptions = subscriptionRepository.search(criteria);
+
+        assertEquals(
+            List.of("sub-legacy-push", "sub5", "sub8", "sub7", "sub6", "sub-api-product-1"),
+            subscriptions.stream().map(Subscription::getId).toList()
+        );
+    }
+
+    @Test
+    public void should_page_api_and_api_product_subscriptions_newest_first_when_no_sort_is_given() throws TechnicalException {
+        SubscriptionCriteria criteria = SubscriptionCriteria.builder()
+            .referenceTypes(Set.of(SubscriptionReferenceType.API, SubscriptionReferenceType.API_PRODUCT))
+            .applications(Set.of("app4"))
+            .build();
+
+        Page<Subscription> firstPage = subscriptionRepository.search(
+            criteria,
+            null,
+            new PageableBuilder().pageNumber(0).pageSize(4).build()
+        );
+        Page<Subscription> secondPage = subscriptionRepository.search(
+            criteria,
+            null,
+            new PageableBuilder().pageNumber(1).pageSize(4).build()
+        );
+
+        assertEquals(List.of("sub-legacy-push", "sub5", "sub8", "sub7"), firstPage.getContent().stream().map(Subscription::getId).toList());
+        assertEquals(List.of("sub6", "sub-api-product-1"), secondPage.getContent().stream().map(Subscription::getId).toList());
+        assertEquals(6, firstPage.getTotalElements());
+    }
+
+    @Test
     public void shouldSearchByReferenceIdsAndType() throws TechnicalException {
         // Criteria with referenceIds/referenceType for API subscriptions
         // Expects both the migrated subscription (referenceId/referenceType set) and the legacy one (only api field set)
