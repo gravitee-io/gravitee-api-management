@@ -86,6 +86,12 @@ public class ValidateCreateSharedPolicyGroupDomainService implements Validator<V
             }
         );
 
+        sharedPolicyGroupToCreate
+            .indexOfEnabledStepWithoutPolicy()
+            .ifPresent(index -> {
+                throw new InvalidDataException("Policy is required for enabled step at index " + index + ".");
+            });
+
         // Validate and sanitize policies configuration
         if (sharedPolicyGroupToCreate.getSteps() != null) {
             sharedPolicyGroupToCreate
