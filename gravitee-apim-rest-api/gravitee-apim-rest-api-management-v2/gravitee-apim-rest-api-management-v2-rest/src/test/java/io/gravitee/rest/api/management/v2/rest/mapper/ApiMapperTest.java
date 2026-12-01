@@ -436,6 +436,27 @@ public class ApiMapperTest {
                         .origin(BaseOriginContext.OriginEnum.KUBERNETES)
                 ),
                 arguments(
+                    new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, "kubernetes"),
+                    new KubernetesOriginContext()
+                        .mode(KubernetesOriginContext.ModeEnum.FULLY_MANAGED)
+                        .syncFrom(KubernetesOriginContext.SyncFromEnum.KUBERNETES)
+                        .origin(BaseOriginContext.OriginEnum.KUBERNETES)
+                ),
+                arguments(
+                    new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, "unexpected"),
+                    new KubernetesOriginContext()
+                        .mode(KubernetesOriginContext.ModeEnum.FULLY_MANAGED)
+                        .syncFrom(KubernetesOriginContext.SyncFromEnum.MANAGEMENT)
+                        .origin(BaseOriginContext.OriginEnum.KUBERNETES)
+                ),
+                arguments(
+                    new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, null),
+                    new KubernetesOriginContext()
+                        .mode(KubernetesOriginContext.ModeEnum.FULLY_MANAGED)
+                        .syncFrom(KubernetesOriginContext.SyncFromEnum.MANAGEMENT)
+                        .origin(BaseOriginContext.OriginEnum.KUBERNETES)
+                ),
+                arguments(
                     new OriginContext.Integration("integID"),
                     new IntegrationOriginContext().integrationId("integID").origin(BaseOriginContext.OriginEnum.INTEGRATION)
                 ),
