@@ -241,6 +241,7 @@ class ApplicationResourceTest extends AbstractResourceTest {
             denyApplicationDefinition();
 
             expectSameNotFound(answer(Invocation.Builder::get), answerOfTheResource);
+            verify(applicationService).findById(any(), eq(applicationId));
         }
 
         @Test
@@ -248,6 +249,7 @@ class ApplicationResourceTest extends AbstractResourceTest {
             var answerOfTheResource = answerOfTheResourceFindingNoApplicationOnGet();
 
             expectSameNotFound(answer(Invocation.Builder::get), answerOfTheResource);
+            verify(applicationService).findById(any(), eq(applicationId));
         }
 
         @Test
