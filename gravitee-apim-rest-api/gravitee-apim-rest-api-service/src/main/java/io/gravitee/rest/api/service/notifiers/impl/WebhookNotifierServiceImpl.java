@@ -63,15 +63,7 @@ public class WebhookNotifierServiceImpl implements WebhookNotifierService {
     WebhookNotifierPolicy webhookNotifierPolicy;
 
     @Override
-<<<<<<< HEAD
     public void trigger(final Hook hook, GenericNotificationConfig genericNotificationConfig, final Map<String, Object> params) {
-=======
-    public void trigger(
-        String organizationId,
-        final Hook hook,
-        GenericNotificationConfig genericNotificationConfig,
-        final Map<String, Object> params
-    ) {
         if (!webhookNotifierPolicy.isAllowed(genericNotificationConfig.getConfig())) {
             log.warn(
                 "Webhook notification {} not sent: webhook notifiers are disabled or its URL is not in notifiers.webhook.whitelist",
@@ -80,7 +72,6 @@ public class WebhookNotifierServiceImpl implements WebhookNotifierService {
             return;
         }
 
->>>>>>> 7e906c9 (fix(notifiers): enforce webhook whitelist on API webhooks (APIM-15668))
         //body
         String body = toJson(hook, params);
 
