@@ -48,7 +48,6 @@ import io.gravitee.rest.api.management.v2.rest.model.FlowV4;
 import io.gravitee.rest.api.management.v2.rest.model.GenericApi;
 import io.gravitee.rest.api.management.v2.rest.model.IngestedApi;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationOriginContext;
-import io.gravitee.rest.api.management.v2.rest.model.KubernetesOriginContext;
 import io.gravitee.rest.api.management.v2.rest.model.ManagementOriginContext;
 import io.gravitee.rest.api.management.v2.rest.model.PageCRD;
 import io.gravitee.rest.api.management.v2.rest.model.UpdateApiFederated;
@@ -504,18 +503,7 @@ public interface ApiMapper {
     @Named("computeOriginContext")
     default BaseOriginContext computeOriginContext(GenericApiEntity api) {
         return switch (api.getOriginContext()) {
-            case OriginContext.Kubernetes kube -> {
-                var ctx = new KubernetesOriginContext();
-                ctx.origin(BaseOriginContext.OriginEnum.KUBERNETES);
-                if (kube.mode() == OriginContext.Kubernetes.Mode.FULLY_MANAGED) {
-                    ctx.mode(KubernetesOriginContext.ModeEnum.FULLY_MANAGED);
-                }
-                switch (kube.syncFrom().toUpperCase()) {
-                    case "KUBERNETES" -> ctx.setSyncFrom(KubernetesOriginContext.SyncFromEnum.KUBERNETES);
-                    case "MANAGEMENT" -> ctx.setSyncFrom(KubernetesOriginContext.SyncFromEnum.MANAGEMENT);
-                }
-                yield ctx;
-            }
+            case OriginContext.Kubernetes kube -> OriginContextMapper.INSTANCE.map(kube);
             case OriginContext.Management ignored -> new ManagementOriginContext().origin(BaseOriginContext.OriginEnum.MANAGEMENT);
             case OriginContext.Integration inte -> {
                 var ctx = new IntegrationOriginContext();
