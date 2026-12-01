@@ -36,15 +36,7 @@ import io.gravitee.rest.api.model.v4.api.GenericApiModel;
 import io.gravitee.rest.api.service.*;
 import io.gravitee.rest.api.service.builder.EmailNotificationBuilder;
 import io.gravitee.rest.api.service.common.ExecutionContext;
-<<<<<<< HEAD
 import io.gravitee.rest.api.service.exceptions.*;
-=======
-import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
-import io.gravitee.rest.api.service.exceptions.MessageDeliveryFailedException;
-import io.gravitee.rest.api.service.exceptions.MessageEmptyException;
-import io.gravitee.rest.api.service.exceptions.MessageRecipientFormatException;
-import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
->>>>>>> 9e33cd7 (fix(notifiers): address review round 4 of enforce webhook whitelist on API webhook (APIM-15668))
 import io.gravitee.rest.api.service.notification.ApiHook;
 import io.gravitee.rest.api.service.notification.Hook;
 import io.gravitee.rest.api.service.notification.NotificationTemplateService;
@@ -54,13 +46,8 @@ import io.gravitee.rest.api.service.v4.ApiTemplateService;
 import java.util.*;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
-<<<<<<< HEAD
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.InitializingBean;
-=======
-import lombok.CustomLog;
->>>>>>> 9e33cd7 (fix(notifiers): address review round 4 of enforce webhook whitelist on API webhook (APIM-15668))
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;

@@ -27,15 +27,8 @@ import io.gravitee.rest.api.service.common.UuidString;
 import io.gravitee.rest.api.service.exceptions.BadNotificationConfigException;
 import io.gravitee.rest.api.service.exceptions.NotificationConfigNotFoundException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
-<<<<<<< HEAD
-import java.util.*;
-=======
 import io.gravitee.rest.api.service.notifiers.WebhookNotifierPolicy;
-import java.util.Date;
-import java.util.List;
-import java.util.Objects;
-import java.util.Optional;
->>>>>>> 7e906c9 (fix(notifiers): enforce webhook whitelist on API webhooks (APIM-15668))
+import java.util.*;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -50,11 +43,9 @@ import org.springframework.stereotype.Component;
 @Component
 public class GenericNotificationConfigServiceImpl extends AbstractService implements GenericNotificationConfigService {
 
-<<<<<<< HEAD
-    private final Logger LOGGER = LoggerFactory.getLogger(GenericNotificationConfigServiceImpl.class);
-=======
     private static final String WEBHOOK_NOTIFIER_ID = "default-webhook";
->>>>>>> 7e906c9 (fix(notifiers): enforce webhook whitelist on API webhooks (APIM-15668))
+
+    private final Logger LOGGER = LoggerFactory.getLogger(GenericNotificationConfigServiceImpl.class);
 
     @Lazy
     @Autowired
