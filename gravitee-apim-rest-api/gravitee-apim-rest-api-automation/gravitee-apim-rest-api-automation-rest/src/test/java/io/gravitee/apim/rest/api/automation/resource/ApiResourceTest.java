@@ -544,6 +544,7 @@ class ApiResourceTest extends AbstractResourceTest {
             givenApiOutsideTheEnvironment();
 
             expectSameNotFound(answer(Invocation.Builder::get), answerOfTheResource);
+            verify(exportApiCRDUseCase).execute(any(ExportApiCRDUseCase.Input.class));
         }
 
         @Test
@@ -554,6 +555,7 @@ class ApiResourceTest extends AbstractResourceTest {
             givenApiOutsideTheEnvironment();
 
             expectSameNotFound(answer(Invocation.Builder::get), answerOfTheResource);
+            verify(exportApiCRDUseCase).execute(any(ExportApiCRDUseCase.Input.class));
         }
 
         @Test
