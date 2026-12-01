@@ -31,6 +31,7 @@ import static io.gravitee.rest.api.model.permissions.RolePermission.ENVIRONMENT_
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -46,11 +47,15 @@ import io.gravitee.apim.rest.api.automation.resource.ApiSubscriptionResource;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.rest.annotation.Permission;
 import io.gravitee.rest.api.rest.annotation.Permissions;
+import io.gravitee.rest.api.service.ApplicationService;
 import io.gravitee.rest.api.service.PermissionService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.common.HRIDToUUID;
+import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
+import io.gravitee.rest.api.service.exceptions.ApplicationNotFoundException;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
+import io.gravitee.rest.api.service.v4.ApiSearchService;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ResourceInfo;
 import jakarta.ws.rs.core.MultivaluedHashMap;
@@ -76,6 +81,12 @@ class PermissionsFilterTest {
 
     @Mock
     protected PermissionService permissionService;
+
+    @Mock
+    protected ApiSearchService apiSearchService;
+
+    @Mock
+    protected ApplicationService applicationService;
 
     @Mock
     protected Permissions permissions;
@@ -211,6 +222,35 @@ class PermissionsFilterTest {
             verify(permissionService).hasPermission(any(), eq(API_DEFINITION), eq(hridDerivedId(API_HRID)), eq(READ));
         }
 
+        @Test
+        void should_throw_not_found_when_permission_is_denied_on_an_api_outside_the_environment() {
+            queryParams.put(HRID_CONTAINS_UUID_QUERY_PARAM, List.of("true"));
+            when(permissionService.hasPermission(any(), eq(API_DEFINITION), any(), eq(READ))).thenReturn(false);
+            ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+            givenApiOutsideTheEnvironment(executionContext, API_HRID);
+
+            assertThrows(ApiNotFoundException.class, () -> permissionFilter.filter(permissions, containerRequestContext, executionContext));
+        }
+
+        @Test
+        void should_throw_not_found_when_permission_is_denied_on_an_api_outside_the_environment_with_set_hrid_header() {
+            givenSetHridHeader("true");
+            when(permissionService.hasPermission(any(), eq(API_DEFINITION), any(), eq(READ))).thenReturn(false);
+            ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+            givenApiOutsideTheEnvironment(executionContext, API_HRID);
+
+            assertThrows(ApiNotFoundException.class, () -> permissionFilter.filter(permissions, containerRequestContext, executionContext));
+        }
+
+        @Test
+        void should_authorize_an_api_outside_the_environment_when_permission_is_granted() {
+            queryParams.put(HRID_CONTAINS_UUID_QUERY_PARAM, List.of("true"));
+            ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+            givenApiOutsideTheEnvironment(executionContext, API_HRID);
+
+            assertDoesNotThrow(() -> permissionFilter.filter(permissions, containerRequestContext, executionContext));
+        }
+
         // Mirrors a real request context: getHeaderString joins repeated headers with ','
         private void givenSetHridHeader(String... values) {
             headers.put(HEADER_X_GRAVITEE_SET_HRID, List.of(values));
@@ -247,6 +287,17 @@ class PermissionsFilterTest {
 
             verify(permissionService).hasPermission(any(), eq(API_DOCUMENTATION), eq(hridDerivedId(API_HRID)), eq(READ));
         }
+    }
+
+    // The environment-scoped lookups throw for an id outside the caller's environment and return the object otherwise
+    private void givenApiOutsideTheEnvironment(ExecutionContext executionContext, String apiId) {
+        when(apiSearchService.findRepositoryApiById(eq(executionContext), eq(apiId))).thenThrow(new ApiNotFoundException(apiId));
+    }
+
+    private void givenApplicationOutsideTheEnvironment(ExecutionContext executionContext, String applicationId) {
+        when(applicationService.findById(eq(executionContext), eq(applicationId))).thenThrow(
+            new ApplicationNotFoundException(applicationId)
+        );
     }
 
     private static String hridDerivedId(String apiHrid) {
@@ -286,6 +337,15 @@ class PermissionsFilterTest {
                 () -> permissionFilter.filter(permissions, containerRequestContext, executionContext),
                 "You do not have sufficient rights to access this resource"
             );
+        }
+
+        @Test
+        void should_throw_not_found_when_permission_is_denied_on_an_api_outside_the_environment() {
+            when(permissionService.hasPermission(any(), eq(API_SUBSCRIPTION), eq(API_HRID), eq(READ))).thenReturn(false);
+            ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+            givenApiOutsideTheEnvironment(executionContext, API_HRID);
+
+            assertThrows(ApiNotFoundException.class, () -> permissionFilter.filter(permissions, containerRequestContext, executionContext));
         }
 
         @Test
@@ -358,6 +418,26 @@ class PermissionsFilterTest {
                 () -> permissionFilter.filter(permissions, containerRequestContext, executionContext),
                 "You do not have sufficient rights to access this resource"
             );
+        }
+
+        @Test
+        void should_throw_not_found_when_permission_is_denied_on_an_application_outside_the_environment() {
+            when(permissionService.hasPermission(any(), eq(APPLICATION_DEFINITION), eq(HRID), eq(READ))).thenReturn(false);
+            ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+            givenApplicationOutsideTheEnvironment(executionContext, HRID);
+
+            assertThrows(ApplicationNotFoundException.class, () ->
+                permissionFilter.filter(permissions, containerRequestContext, executionContext)
+            );
+        }
+
+        @Test
+        void should_authorize_an_application_outside_the_environment_when_permission_is_granted() {
+            when(permissionService.hasPermission(any(), eq(APPLICATION_DEFINITION), eq(HRID), eq(READ))).thenReturn(true);
+            ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+            givenApplicationOutsideTheEnvironment(executionContext, HRID);
+
+            assertDoesNotThrow(() -> permissionFilter.filter(permissions, containerRequestContext, executionContext));
         }
 
         @Test
