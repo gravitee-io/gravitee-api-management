@@ -19,7 +19,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import io.gravitee.repository.exceptions.TechnicalException;
+import io.gravitee.repository.management.api.search.Pageable;
+import io.gravitee.repository.management.api.search.builder.PageableBuilder;
 import io.gravitee.repository.management.model.LiveSession;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.Set;
 import java.util.function.UnaryOperator;
@@ -36,6 +39,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 class LiveSessionRepositoryTest extends AbstractManagementRepositoryTest {
 
     private static final long LONGER_THAN_AN_INT = Integer.MAX_VALUE + 1L;
+    private static final String LISTED_API = "api-listed";
+    private static final long CREATED_AT = 1700000000123L;
     private static final Date STOPPED_AT = new Date(1700000100456L);
     private static final String STOPPED_BY = "user-2";
 
@@ -205,6 +210,96 @@ class LiveSessionRepositoryTest extends AbstractManagementRepositoryTest {
     }
 
     @Test
+    void should_list_the_sessions_of_an_api_newest_first() throws Exception {
+        // Given
+        createListedSession("session-b", CREATED_AT);
+        createListedSession("session-a", CREATED_AT + 2);
+        createListedSession("session-c", CREATED_AT + 1);
+
+        // When
+        var page = liveSessionRepository.findByApiId(LISTED_API, page(0, 10));
+
+        // Then
+        assertThat(page.getContent()).extracting(LiveSession::getId).containsExactly("session-a", "session-c", "session-b");
+    }
+
+    @Test
+    void should_list_every_field_of_a_session() throws Exception {
+        // Given
+        var session = stopped(aSession().toBuilder().apiId(LISTED_API).filters(THREE_FILTERS).build());
+        liveSessionRepository.create(session);
+
+        // When
+        var page = liveSessionRepository.findByApiId(LISTED_API, page(0, 10));
+
+        // Then
+        assertThat(page.getContent()).containsExactly(session);
+    }
+
+    @Test
+    void should_list_the_sessions_of_the_same_instant_by_descending_id_without_repeating_nor_skipping_any() throws Exception {
+        // Given
+        createListedSession("session-b", CREATED_AT);
+        createListedSession("session-e", CREATED_AT);
+        createListedSession("session-a", CREATED_AT);
+        createListedSession("session-d", CREATED_AT);
+        createListedSession("session-c", CREATED_AT);
+
+        // When
+        var ids = new ArrayList<String>();
+        for (int pageNumber = 0; pageNumber < 3; pageNumber++) {
+            liveSessionRepository
+                .findByApiId(LISTED_API, page(pageNumber, 2))
+                .getContent()
+                .forEach(session -> ids.add(session.getId()));
+        }
+
+        // Then
+        assertThat(ids).containsExactly("session-e", "session-d", "session-c", "session-b", "session-a");
+    }
+
+    @Test
+    void should_leave_the_sessions_of_another_api_out_of_the_list() throws Exception {
+        // Given
+        createListedSession("session-listed", CREATED_AT);
+        createSessionNewerThanTheFixture("another-api");
+
+        // When
+        var page = liveSessionRepository.findByApiId(LISTED_API, page(0, 10));
+
+        // Then
+        assertThat(page.getContent()).extracting(LiveSession::getId).containsExactly("session-listed");
+        assertThat(page.getTotalElements()).isOne();
+    }
+
+    @ParameterizedTest(name = "page {0}")
+    @CsvSource({ "0, 2", "1, 1", "2, 0" })
+    void should_count_the_sessions_of_the_api_on_every_page(int pageNumber, int expectedSize) throws Exception {
+        // Given
+        createListedSession("session-a", CREATED_AT);
+        createListedSession("session-b", CREATED_AT);
+        createListedSession("session-c", CREATED_AT);
+
+        // When
+        var page = liveSessionRepository.findByApiId(LISTED_API, page(pageNumber, 2));
+
+        // Then
+        assertThat(page.getContent()).hasSize(expectedSize);
+        assertThat(page.getPageElements()).isEqualTo(expectedSize);
+        assertThat(page.getTotalElements()).isEqualTo(3);
+    }
+
+    @Test
+    void should_list_no_session_for_an_api_without_session() throws Exception {
+        // When
+        var page = liveSessionRepository.findByApiId("api-without-session", page(0, 10));
+
+        // Then
+        assertThat(page.getContent()).isEmpty();
+        assertThat(page.getTotalElements()).isZero();
+    }
+
+    @Test
     void should_set_the_stop_fields_of_a_session() throws Exception {
         // Given
         var running = liveSessionRepository.findById("session-newest").orElseThrow();
@@ -299,6 +394,14 @@ class LiveSessionRepositoryTest extends AbstractManagementRepositoryTest {
 
     private void createSessionNewerThanTheFixture(String apiId) throws TechnicalException {
         liveSessionRepository.create(aSession().toBuilder().apiId(apiId).createdAt(new Date(1900000000000L)).build());
+    }
+
+    private void createListedSession(String id, long createdAt) throws TechnicalException {
+        liveSessionRepository.create(aSession().toBuilder().id(id).apiId(LISTED_API).createdAt(new Date(createdAt)).build());
+    }
+
+    private static Pageable page(int pageNumber, int pageSize) {
+        return new PageableBuilder().pageNumber(pageNumber).pageSize(pageSize).build();
     }
 
     private static LiveSession stopped(LiveSession session) {

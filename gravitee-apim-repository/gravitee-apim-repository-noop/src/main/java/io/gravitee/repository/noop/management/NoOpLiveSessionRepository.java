@@ -15,9 +15,12 @@
  */
 package io.gravitee.repository.noop.management;
 
+import io.gravitee.common.data.domain.Page;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.LiveSessionRepository;
+import io.gravitee.repository.management.api.search.Pageable;
 import io.gravitee.repository.management.model.LiveSession;
+import java.util.List;
 import java.util.Optional;
 
 public class NoOpLiveSessionRepository extends AbstractNoOpManagementRepository<LiveSession, String> implements LiveSessionRepository {
@@ -25,6 +28,11 @@ public class NoOpLiveSessionRepository extends AbstractNoOpManagementRepository<
     @Override
     public Optional<LiveSession> findLatestByApiId(String apiId) throws TechnicalException {
         return Optional.empty();
+    }
+
+    @Override
+    public Page<LiveSession> findByApiId(String apiId, Pageable pageable) throws TechnicalException {
+        return new Page<>(List.of(), 0, 0, 0L);
     }
 
     @Override

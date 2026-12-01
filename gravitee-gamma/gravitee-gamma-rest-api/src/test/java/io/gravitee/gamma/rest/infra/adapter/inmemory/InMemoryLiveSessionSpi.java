@@ -15,8 +15,10 @@
  */
 package io.gravitee.gamma.rest.infra.adapter.inmemory;
 
+import io.gravitee.common.data.domain.Page;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.LiveSessionRepository;
+import io.gravitee.repository.management.api.search.Pageable;
 import io.gravitee.repository.management.model.LiveSession;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -42,6 +44,18 @@ public class InMemoryLiveSessionSpi implements LiveSessionRepository {
             .stream()
             .filter(row -> row.getApiId().equals(apiId))
             .max(Comparator.comparing(LiveSession::getCreatedAt));
+    }
+
+    @Override
+    public Page<LiveSession> findByApiId(String apiId, Pageable pageable) throws TechnicalException {
+        var sessions = rows()
+            .values()
+            .stream()
+            .filter(row -> row.getApiId().equals(apiId))
+            .sorted(Comparator.comparing(LiveSession::getCreatedAt).thenComparing(LiveSession::getId).reversed())
+            .toList();
+        var content = sessions.stream().skip(pageable.from()).limit(pageable.pageSize()).toList();
+        return new Page<>(content, pageable.pageNumber(), content.size(), sessions.size());
     }
 
     @Override

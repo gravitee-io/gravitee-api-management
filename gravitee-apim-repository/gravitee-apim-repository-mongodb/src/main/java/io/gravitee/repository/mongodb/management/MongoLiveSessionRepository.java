@@ -15,8 +15,10 @@
  */
 package io.gravitee.repository.mongodb.management;
 
+import io.gravitee.common.data.domain.Page;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.LiveSessionRepository;
+import io.gravitee.repository.management.api.search.Pageable;
 import io.gravitee.repository.management.model.LiveSession;
 import io.gravitee.repository.mongodb.management.internal.livesession.LiveSessionMongoRepository;
 import io.gravitee.repository.mongodb.management.mapper.GraviteeMapper;
@@ -25,6 +27,8 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.FindAndReplaceOptions;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
@@ -115,6 +119,25 @@ public class MongoLiveSessionRepository implements LiveSessionRepository {
             return internalRepository.findFirstByApiIdOrderByCreatedAtDesc(apiId).map(mapper::map);
         } catch (Exception e) {
             throw new TechnicalException("Failed to find the latest live session of API " + apiId, e);
+        }
+    }
+
+    @Override
+    public Page<LiveSession> findByApiId(String apiId, Pageable pageable) throws TechnicalException {
+        log.debug("MongoLiveSessionRepository.findByApiId({}, {})", apiId, pageable);
+        try {
+            var sessions = internalRepository.findByApiId(
+                apiId,
+                PageRequest.of(pageable.pageNumber(), pageable.pageSize(), Sort.by(Sort.Direction.DESC, "createdAt", "_id"))
+            );
+            return new Page<>(
+                sessions.getContent().stream().map(mapper::map).toList(),
+                pageable.pageNumber(),
+                sessions.getNumberOfElements(),
+                sessions.getTotalElements()
+            );
+        } catch (Exception e) {
+            throw new TechnicalException("Failed to find the live sessions of API " + apiId, e);
         }
     }
 
