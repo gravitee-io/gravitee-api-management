@@ -100,23 +100,25 @@ public class PropertyDomainService {
         rejectChangedValuesThatAreNotCiphertext(storedProperties, incomingProperties);
     }
 
+    // A value flagged encrypted is stored as given, so it must be ciphertext this installation can decrypt.
     private void rejectChangedValuesThatAreNotCiphertext(List<Property> storedProperties, List<EncryptableProperty> incomingProperties) {
-        if (storedProperties == null || incomingProperties == null) {
+        if (incomingProperties == null) {
             return;
         }
-        Map<String, String> storedCiphertextByKey = storedProperties
-            .stream()
-            .filter(Objects::nonNull)
-            .filter(Property::isEncrypted)
-            .filter(property -> property.getValue() != null)
-            .collect(Collectors.toMap(Property::getKey, Property::getValue, (first, second) -> first));
+        Map<String, String> storedCiphertextByKey = storedProperties == null
+            ? Map.of()
+            : storedProperties
+                .stream()
+                .filter(Objects::nonNull)
+                .filter(Property::isEncrypted)
+                .filter(property -> property.getValue() != null)
+                .collect(Collectors.toMap(Property::getKey, Property::getValue, (first, second) -> first));
         incomingProperties
             .stream()
             .filter(Objects::nonNull)
             .filter(EncryptableProperty::isEncrypted)
             .filter(incoming -> !ENCRYPTED_VALUE_MASK.equals(incoming.getValue()))
-            .filter(incoming -> storedCiphertextByKey.containsKey(incoming.getKey()))
-            .filter(incoming -> !storedCiphertextByKey.get(incoming.getKey()).equals(incoming.getValue()))
+            .filter(incoming -> !Objects.equals(storedCiphertextByKey.get(incoming.getKey()), incoming.getValue()))
             .filter(incoming -> !decrypts(incoming.getValue()))
             .findFirst()
             .ifPresent(incoming -> {
