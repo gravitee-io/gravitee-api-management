@@ -24,11 +24,13 @@ import static org.mockito.Mockito.*;
 
 import io.gravitee.definition.model.PathMapping;
 import io.gravitee.gateway.reactive.handlers.api.processor.AbstractProcessorTest;
-import io.gravitee.reporter.api.v4.log.Log;
+import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * @author Guillaume LAMIRAND (guillaume.lamirand at graviteesource.com)
@@ -136,5 +138,47 @@ class PathMappingProcessorTest extends AbstractProcessorTest {
         String path = "/prefix/:foo/.*/:bar";
         Pattern pattern = PathMapping.buildPattern(path);
         assertTrue(pattern.matcher("/prefix/abc/whatever/xyz").matches());
+    }
+
+    @Test
+    void should_map_item_path_when_only_parameterized_mapping_is_declared() {
+        api.setPathMappings(PathMapping.patternsOf(List.of("/charges/:chargeId")));
+        when(mockRequest.pathInfo()).thenReturn("/charges/8f3a");
+        pathMappingProcessor.execute(spyCtx).test().assertResult();
+        assertThat(spyCtx.metrics().getMappedPath()).isEqualTo("/charges/:chargeId");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "/charges", "/charges/" })
+    void should_not_map_collection_path_when_only_parameterized_mapping_is_declared(String pathInfo) {
+        api.setPathMappings(PathMapping.patternsOf(List.of("/charges/:chargeId")));
+        when(mockRequest.pathInfo()).thenReturn(pathInfo);
+        pathMappingProcessor.execute(spyCtx).test().assertResult();
+        verify(spyCtx, never()).metrics();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "/ok", "/ok/" })
+    void should_pick_canonical_slash_form_when_both_slash_variants_are_declared(String pathInfo) {
+        api.setPathMappings(PathMapping.patternsOf(List.of("/ok", "/ok/")));
+        when(mockRequest.pathInfo()).thenReturn(pathInfo);
+        pathMappingProcessor.execute(spyCtx).test().assertResult();
+        assertThat(spyCtx.metrics().getMappedPath()).isEqualTo("/ok/");
+    }
+
+    @Test
+    void should_prefer_longest_literal_prefix_on_equal_param_count() {
+        api.setPathMappings(PathMapping.patternsOf(List.of("/a/:x/c", "/a/b/:y")));
+        when(mockRequest.pathInfo()).thenReturn("/a/b/c");
+        pathMappingProcessor.execute(spyCtx).test().assertResult();
+        assertThat(spyCtx.metrics().getMappedPath()).isEqualTo("/a/b/:y");
+    }
+
+    @Test
+    void should_prefer_static_path_over_wildcard() {
+        api.setPathMappings(PathMapping.patternsOf(List.of("/a/.*", "/a/b")));
+        when(mockRequest.pathInfo()).thenReturn("/a/b");
+        pathMappingProcessor.execute(spyCtx).test().assertResult();
+        assertThat(spyCtx.metrics().getMappedPath()).isEqualTo("/a/b");
     }
 }
