@@ -39,6 +39,8 @@ import io.gravitee.gateway.core.component.ComponentProvider;
 import io.gravitee.gateway.env.RequestTimeoutConfiguration;
 import io.gravitee.gateway.handlers.accesspoint.manager.AccessPointManager;
 import io.gravitee.gateway.handlers.api.registry.ApiProductRegistry;
+import io.gravitee.gateway.handlers.api.runtimeoverlay.RuntimeOverlayContribution;
+import io.gravitee.gateway.handlers.api.runtimeoverlay.RuntimeOverlayContributions;
 import io.gravitee.gateway.opentelemetry.TracingContext;
 import io.gravitee.gateway.reactive.api.ComponentType;
 import io.gravitee.gateway.reactive.api.ExecutionFailure;
@@ -132,6 +134,7 @@ public class DefaultApiReactor extends AbstractApiReactor {
     static final String API_PRODUCT_RUNTIME_STOPPED = "API_PRODUCT_RUNTIME_STOPPED";
     private static final String ATTR_INTERNAL_TRACING_REQUEST_SPAN = "analytics.tracing.request.span";
     private static final String ATTR_INTERNAL_TRACING_RESPONSE_SPAN = "analytics.tracing.response.span";
+    static final String ATTR_INTERNAL_RUNTIME_OVERLAY_CONTRIBUTIONS = "runtime-overlay.contributions";
 
     protected final List<ChainHook> processorChainHooks;
 
@@ -171,6 +174,7 @@ public class DefaultApiReactor extends AbstractApiReactor {
     protected List<Acceptor<?>> acceptors;
     protected final LogGuardService logGuardService;
     private final ApiProductRuntimeRegistry apiProductRuntimeRegistry;
+    private RuntimeOverlayContributions runtimeOverlayContributions;
     private final PolicyActionExecutor endpointRequestActionExecutor;
     private final PolicyActionExecutor entrypointResponseActionExecutor;
     private final PolicyActionExecutor terminateActionExecutor;
@@ -407,6 +411,40 @@ public class DefaultApiReactor extends AbstractApiReactor {
         ctx.setInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_VERBOSE_ENABLED, tracingContext.isVerbose());
         ctx.setInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_VALIDATE_SUBSCRIPTION, validateSubscriptionEnabled);
         ctx.logEntries(DEFAULT_EXECUTION_CONTEXT_LOG_ENTRIES);
+        List<RuntimeOverlayContribution> contributions = ctx.getInternalAttribute(ATTR_INTERNAL_RUNTIME_OVERLAY_CONTRIBUTIONS);
+        if (contributions != null) {
+            contributions.forEach(contribution -> contribution.internalAttributes().forEach(ctx::setInternalAttribute));
+        }
+    }
+
+    /**
+     * Reads the active runtime overlays once per request: the contributions kept here are the ones
+     * {@link #prepareExecutionContext(MutableExecutionContext)} applies, so an overlay ending in between cannot pair the
+     * deployed tracer with the attributes of a session.
+     */
+    @Override
+    public TracingContext tracingContext(final MutableExecutionContext ctx) {
+        if (runtimeOverlayContributions == null) {
+            return tracingContext;
+        }
+        var contributions = runtimeOverlayContributions.activeFor(api.getId());
+        if (contributions.isEmpty()) {
+            return tracingContext;
+        }
+        ctx.setInternalAttribute(ATTR_INTERNAL_RUNTIME_OVERLAY_CONTRIBUTIONS, contributions);
+        return contributions
+            .stream()
+            .map(RuntimeOverlayContribution::tracingContext)
+            .filter(Objects::nonNull)
+            .findFirst()
+            .orElse(tracingContext);
+    }
+
+    /**
+     * Without it, requests ignore the runtime overlays and keep the deployed tracing context.
+     */
+    public void setRuntimeOverlayContributions(final RuntimeOverlayContributions runtimeOverlayContributions) {
+        this.runtimeOverlayContributions = runtimeOverlayContributions;
     }
 
     private void prepareMetrics(HttpExecutionContext ctx) {
