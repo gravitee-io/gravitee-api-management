@@ -397,3 +397,41 @@ tests:
       - equal:
           path: spec.template.spec.containers[0].volumeMounts[0].name
           value: vault-token
+
+  - it: Drop the image tag suffix when tagSuffix is empty
+    template: gateway/gateway-deployment.yaml
+    chart:
+      appVersion: 1.0.0-app
+    set:
+      gateway:
+        image:
+          tagSuffix: ""
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: graviteeio/apim-gateway:1.0.0-app
+
+  - it: Append a custom image tag suffix
+    template: gateway/gateway-deployment.yaml
+    chart:
+      appVersion: 1.0.0-app
+    set:
+      gateway:
+        image:
+          tagSuffix: -chainguard
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: graviteeio/apim-gateway:1.0.0-app-chainguard
+
+  - it: Ignore the image tag suffix when the tag is set
+    template: gateway/gateway-deployment.yaml
+    set:
+      gateway:
+        image:
+          tag: 3.17.0
+          tagSuffix: ""
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: graviteeio/apim-gateway:3.17.0
