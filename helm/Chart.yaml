@@ -1,8 +1,8 @@
 apiVersion: v1
 name: apim
 # Also update CHANGELOG.md
-version: 4.14.1
-appVersion: 4.14.1
+version: 4.14.2
+appVersion: 4.14.2
 description: Official Gravitee.io Helm chart for API Management
 home: https://gravitee.io
 sources:
@@ -29,9 +29,4 @@ annotations:
   ###########
   # "changes" must be the last section in this file, because a CI job clean it after each release
   ###########
-  artifacthub.io/changes: |
-    - kind: fixed
-      description: "Add `api.image.tagSuffix` and `gateway.image.tagSuffix`, appended to `appVersion` when `image.tag` is unset; unset, the suffix stays `-debian`, and `\"\"` runs the chainguard image of the chart version"
-      links:
-        - name: Github PR
-          url: https://github.com/gravitee-io/gravitee-api-management/pull/23543
+  artifacthub.io/changes: 
