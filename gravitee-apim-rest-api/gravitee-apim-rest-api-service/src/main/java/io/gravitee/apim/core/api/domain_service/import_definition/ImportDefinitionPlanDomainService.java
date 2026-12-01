@@ -112,7 +112,7 @@ class ImportDefinitionPlanDomainService {
     /**
      * A plan written before 4.11 carries its API in the deprecated {@code api} field only, so
      * {@code findByApiId} misses it. It is the only plan a cross id may match outside the target API's plans:
-     * cross ids are shared across environments by promotion and are predictable for APIs managed by HRID.
+     * cross ids are shared across environments by promotion.
      */
     private static boolean isLegacyPlanOf(Api api, Plan plan) {
         return plan.getReferenceId() == null && api.getId().equals(plan.getApiId());
