@@ -1,0 +1,54 @@
+/*
+ * Copyright © 2015 The Gravitee team (http://gravitee.io)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.gravitee.gateway.reactive.handlers.api.v4;
+
+import io.gravitee.common.util.Version;
+import io.gravitee.gateway.opentelemetry.TracerResourceAttributes;
+import io.gravitee.node.api.Node;
+import io.gravitee.node.api.opentelemetry.InstrumenterTracerFactory;
+import io.gravitee.node.api.opentelemetry.Tracer;
+import io.gravitee.node.api.opentelemetry.redaction.RedactionConfig;
+import io.gravitee.node.opentelemetry.OpenTelemetryFactory;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+
+/**
+ * Creates the OpenTelemetry tracer of an API, identified by the gateway node and the API resource attributes.
+ */
+@RequiredArgsConstructor
+final class ApiTracerCreator {
+
+    /** OTel {@code gravitee.module} resource-attribute value of the V4 reactors of APIM. */
+    static final String APIM_MODULE = "apim";
+    /** OTel {@code gravitee.api.type} resource-attribute value of the V4 HTTP proxy APIs. */
+    static final String V4_API_TYPE = "API_V4";
+
+    private final Node node;
+    private final OpenTelemetryFactory openTelemetryFactory;
+    private final List<InstrumenterTracerFactory> instrumenterTracerFactories;
+
+    Tracer create(final Api api, final String apiType, final String module, final RedactionConfig redactionConfig) {
+        return openTelemetryFactory.createTracer(
+            node.id(),
+            node.application(),
+            "gravitee",
+            Version.RUNTIME_VERSION.MAJOR_VERSION,
+            instrumenterTracerFactories,
+            TracerResourceAttributes.of(module, api.getId(), api.getName(), apiType, api.getOrganizationId(), api.getEnvironmentId()),
+            redactionConfig
+        );
+    }
+}

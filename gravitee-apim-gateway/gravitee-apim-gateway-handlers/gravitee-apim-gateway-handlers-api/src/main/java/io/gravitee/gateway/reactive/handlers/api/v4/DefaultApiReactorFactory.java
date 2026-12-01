@@ -16,7 +16,6 @@
 package io.gravitee.gateway.reactive.handlers.api.v4;
 
 import io.gravitee.common.event.EventManager;
-import io.gravitee.common.util.Version;
 import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.definition.model.v4.listener.ListenerType;
@@ -29,7 +28,6 @@ import io.gravitee.gateway.dictionary.DictionaryManager;
 import io.gravitee.gateway.env.GatewayConfiguration;
 import io.gravitee.gateway.env.RequestTimeoutConfiguration;
 import io.gravitee.gateway.handlers.accesspoint.manager.AccessPointManager;
-import io.gravitee.gateway.opentelemetry.TracerResourceAttributes;
 import io.gravitee.gateway.opentelemetry.TracingContext;
 import io.gravitee.gateway.platform.organization.manager.OrganizationManager;
 import io.gravitee.gateway.policy.PolicyConfigurationFactory;
@@ -79,9 +77,6 @@ import org.springframework.context.ApplicationContext;
  */
 public class DefaultApiReactorFactory extends AbstractApiReactorFactory<Api> {
 
-    /** OTel {@code gravitee.module} resource-attribute value identifying this reactor. */
-    private static final String MODULE = "apim";
-
     protected final Node node;
     protected final EntrypointConnectorPluginManager entrypointConnectorPluginManager;
     protected final EndpointConnectorPluginManager endpointConnectorPluginManager;
@@ -102,6 +97,7 @@ public class DefaultApiReactorFactory extends AbstractApiReactorFactory<Api> {
     protected final HttpAcceptorFactory httpAcceptorFactory;
     protected final LogGuardService logGuardService;
     private final ConnectionDrainManager connectionDrainManager;
+    private final ApiTracerCreator apiTracerCreator;
 
     public DefaultApiReactorFactory(
         final ApplicationContext applicationContext,
@@ -148,6 +144,7 @@ public class DefaultApiReactorFactory extends AbstractApiReactorFactory<Api> {
         this.instrumenterTracerFactories = instrumenterTracerFactories;
         this.logGuardService = logGuardService;
         this.connectionDrainManager = connectionDrainManager;
+        this.apiTracerCreator = new ApiTracerCreator(node, openTelemetryFactory, instrumenterTracerFactories);
     }
 
     // FIXME: this constructor is here to keep compatibility with Message Reactor plugin. it will be deleted when Message Reactor has been updated
@@ -382,7 +379,7 @@ public class DefaultApiReactorFactory extends AbstractApiReactorFactory<Api> {
             accessPointManager,
             eventManager,
             httpAcceptorFactory,
-            createTracingContext(api, "API_V4"),
+            createTracingContext(api, ApiTracerCreator.V4_API_TYPE),
             logGuardService,
             apiProductRuntimeRegistry
         );
@@ -390,7 +387,7 @@ public class DefaultApiReactorFactory extends AbstractApiReactorFactory<Api> {
     }
 
     protected TracingContext createTracingContext(final Api api, final String apiType) {
-        return createTracingContext(api, apiType, MODULE);
+        return createTracingContext(api, apiType, ApiTracerCreator.APIM_MODULE);
     }
 
     /**
@@ -403,15 +400,7 @@ public class DefaultApiReactorFactory extends AbstractApiReactorFactory<Api> {
     protected TracingContext createTracingContext(final Api api, final String apiType, final String module) {
         boolean tracingEnabled = isApiTracingEnabled(api);
         if (tracingEnabled) {
-            Tracer tracer = openTelemetryFactory.createTracer(
-                node.id(),
-                node.application(),
-                "gravitee",
-                Version.RUNTIME_VERSION.MAJOR_VERSION,
-                instrumenterTracerFactories,
-                TracerResourceAttributes.of(module, api.getId(), api.getName(), apiType, api.getOrganizationId(), api.getEnvironmentId()),
-                TracingRedactionMapper.toRedactionConfig(api)
-            );
+            Tracer tracer = apiTracerCreator.create(api, apiType, module, TracingRedactionMapper.toRedactionConfig(api));
             return new TracingContext(tracer, true, isApiTracingVerboseEnabled(api));
         }
         return TracingContext.noop();
