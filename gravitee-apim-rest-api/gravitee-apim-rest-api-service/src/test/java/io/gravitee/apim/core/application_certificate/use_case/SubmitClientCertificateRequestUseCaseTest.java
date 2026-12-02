@@ -33,6 +33,7 @@ import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequ
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequestStatus;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.parameters.domain_service.ParameterGuards;
 import io.gravitee.apim.infra.domain_service.application_certificates.CertificateSigningRequestValidationDomainServiceImpl;
 import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.definition.model.Origin;
@@ -74,7 +75,7 @@ class SubmitClientCertificateRequestUseCaseTest {
         new ClientCertificateRequestCrudServiceInMemory();
 
     private final SubmitClientCertificateRequestUseCase cut = new SubmitClientCertificateRequestUseCase(
-        parametersQueryService,
+        new ParameterGuards(parametersQueryService),
         applicationCrudService,
         new CertificateSigningRequestValidationDomainServiceImpl(),
         clientCertificateRequestCrudService

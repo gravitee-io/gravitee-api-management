@@ -23,11 +23,8 @@ import io.gravitee.apim.core.application_certificate.exception.ClientCertificate
 import io.gravitee.apim.core.application_certificate.model.CertificateSigningRequest;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequest;
 import io.gravitee.apim.core.audit.model.AuditInfo;
-import io.gravitee.apim.core.parameters.model.ParameterContext;
-import io.gravitee.apim.core.parameters.query_service.ParametersQueryService;
+import io.gravitee.apim.core.parameters.domain_service.ParameterGuards;
 import io.gravitee.definition.model.Origin;
-import io.gravitee.rest.api.model.parameters.Key;
-import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import lombok.RequiredArgsConstructor;
 
 /**
@@ -37,16 +34,14 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class SubmitClientCertificateRequestUseCase {
 
-    private final ParametersQueryService parametersQueryService;
+    private final ParameterGuards parameterGuards;
     private final ApplicationCrudService applicationCrudService;
     private final CertificateSigningRequestValidationDomainService certificateSigningRequestValidationDomainService;
     private final ClientCertificateRequestCrudService clientCertificateRequestCrudService;
 
     public Output execute(Input input) {
         var auditInfo = input.auditInfo();
-        if (!isCsrUploadEnabled(auditInfo)) {
-            throw ClientCertificateRequestNotAllowedException.csrUploadDisabled();
-        }
+        parameterGuards.ensureCsrUploadEnabled(auditInfo, ClientCertificateRequestNotAllowedException.csrUploadDisabled());
         var application = applicationCrudService.findById(input.applicationId(), auditInfo.environmentId());
         if (application.getOrigin() == Origin.KUBERNETES) {
             throw ClientCertificateRequestNotAllowedException.managedByKubernetes(input.applicationId());
@@ -59,13 +54,6 @@ public class SubmitClientCertificateRequestUseCase {
             ClientCertificateRequest.submit(input.applicationId(), auditInfo.environmentId(), csr, auditInfo.actor().userId())
         );
         return new Output(created);
-    }
-
-    private boolean isCsrUploadEnabled(AuditInfo auditInfo) {
-        return parametersQueryService.findAsBoolean(
-            Key.PORTAL_NEXT_CSR_UPLOAD_ENABLED,
-            new ParameterContext(auditInfo.environmentId(), auditInfo.organizationId(), ParameterReferenceType.ENVIRONMENT)
-        );
     }
 
     public record Input(String applicationId, String csr, AuditInfo auditInfo) {}
