@@ -18,6 +18,17 @@ import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import Processor from 'asciidoctor';
 import purify from 'dompurify';
 
+// asciidoctor renders `video::…[youtube]` and `video::…[vimeo]` as iframes on these hosts.
+const VIDEO_EMBED_SOURCE = /^https:\/\/(www\.youtube\.com\/embed\/|player\.vimeo\.com\/video\/)/;
+
+// A dedicated instance, so that the iframe hook does not apply to other DOMPurify users.
+const sanitizer = purify(window);
+sanitizer.addHook('uponSanitizeElement', (node, data) => {
+  if (data.tagName === 'iframe' && !VIDEO_EMBED_SOURCE.test((node as Element).getAttribute('src') ?? '')) {
+    node.parentNode?.removeChild(node);
+  }
+});
+
 @Component({
   selector: 'app-page-asciidoc',
   imports: [],
@@ -36,6 +47,14 @@ export class PageAsciidocComponent implements OnChanges {
     const content = processor.convert(this.content ?? '', { attributes: { showtitle: true } }) as string;
     // asciidoctor copies passthrough blocks and `pass:[]` macros to the output as raw HTML. DOMPurify
     // drops scripts and event handlers; the bypass then keeps the styles Angular's sanitizer would strip.
-    this.asciidoc = this.domSanitizer.bypassSecurityTrustHtml(purify.sanitize(content));
+    // The page renders in a shadow root, where ids cannot clobber `document` properties, so ids such as
+    // `title` or `images` are kept for the section anchors.
+    this.asciidoc = this.domSanitizer.bypassSecurityTrustHtml(
+      sanitizer.sanitize(content, {
+        ADD_TAGS: ['iframe'],
+        ADD_ATTR: ['allowfullscreen', 'frameborder'],
+        SANITIZE_DOM: false,
+      }),
+    );
   }
 }
