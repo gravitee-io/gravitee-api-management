@@ -15,6 +15,7 @@
  */
 package io.gravitee.integration.controller.command.hello;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -26,13 +27,16 @@ import inmemory.IntegrationCrudServiceInMemory;
 import io.gravitee.apim.core.environment.model.Environment;
 import io.gravitee.apim.core.exception.TechnicalDomainException;
 import io.gravitee.apim.core.integration.model.Integration;
+import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.use_case.CheckIntegrationUseCase;
+import io.gravitee.apim.core.integration.use_case.RecordIntegrationAgentConnectionUseCase;
 import io.gravitee.apim.core.permission.domain_service.PermissionDomainService;
 import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.exchange.api.command.CommandStatus;
 import io.gravitee.exchange.api.command.hello.HelloReplyPayload;
 import io.gravitee.integration.api.command.IntegrationCommandType;
 import io.gravitee.integration.api.command.hello.HelloCommand;
+import io.gravitee.integration.api.model.OrganisationRead;
 import io.gravitee.integration.controller.command.IntegrationCommandContext;
 import io.gravitee.integration.controller.command.IntegrationControllerCommandHandlerFactory;
 import io.gravitee.rest.api.model.permissions.RolePermission;
@@ -87,7 +91,8 @@ class HelloCommandHandlerTest {
     void setUp() {
         var factory = new IntegrationControllerCommandHandlerFactory(
             new CheckIntegrationUseCase(integrationCrudServiceInMemory, environmentCrudService, permissionDomainService),
-            null
+            null,
+            new RecordIntegrationAgentConnectionUseCase(integrationCrudServiceInMemory)
         );
 
         commandHandler = (HelloCommandHandler) factory
@@ -142,6 +147,81 @@ class HelloCommandHandlerTest {
                 return true;
             })
             .assertNoErrors();
+    }
+
+    @Test
+    void should_record_the_capabilities_and_the_organization_the_agent_reports() {
+        givenIntegration(solaceIntegration(null));
+        givenEnvironmentIntegrationPermission();
+
+        commandHandler.handle(upgradedAgentHello("org-1")).test().awaitDone(10, TimeUnit.SECONDS).assertNoErrors();
+
+        var state = integrationCrudServiceInMemory.findApiIntegrationById(INTEGRATION_ID).orElseThrow().agentState();
+        SoftAssertions.assertSoftly(soft -> {
+            soft.assertThat(state.capabilities()).containsExactlyInAnyOrder("mtls", "identity");
+            soft.assertThat(state.identityReported()).isTrue();
+            soft.assertThat(state.recordedOrganizationId()).isEqualTo("org-1");
+            soft.assertThat(state.held()).isFalse();
+        });
+    }
+
+    @Test
+    void should_reply_succeeded_and_hold_the_integration_when_the_agent_reads_another_organization() {
+        givenIntegration(solaceIntegration(IntegrationAgentState.initial().connected(Set.of("mtls", "identity"), "org-1")));
+        givenEnvironmentIntegrationPermission();
+
+        commandHandler
+            .handle(upgradedAgentHello("org-2"))
+            .test()
+            .awaitDone(10, TimeUnit.SECONDS)
+            .assertValue(reply -> reply.getCommandStatus() == CommandStatus.SUCCEEDED);
+
+        var state = integrationCrudServiceInMemory.findApiIntegrationById(INTEGRATION_ID).orElseThrow().agentState();
+        SoftAssertions.assertSoftly(soft -> {
+            soft.assertThat(state.recordedOrganizationId()).isEqualTo("org-1");
+            soft.assertThat(state.holdMessage()).isEqualTo("Organization mismatch: reconnect the agent to org-1");
+        });
+    }
+
+    @Test
+    void should_record_nothing_when_the_check_fails() {
+        givenIntegration(solaceIntegration(null));
+
+        commandHandler.handle(upgradedAgentHello("org-1")).test().awaitDone(10, TimeUnit.SECONDS).assertNoErrors();
+
+        assertThat(integrationCrudServiceInMemory.findApiIntegrationById(INTEGRATION_ID).orElseThrow().agentState()).isNull();
+    }
+
+    private static Integration.ApiIntegration solaceIntegration(IntegrationAgentState state) {
+        return new Integration.ApiIntegration(
+            INTEGRATION_ID,
+            "test-name",
+            "integration-description",
+            "solace",
+            ENVIRONMENT.getId(),
+            Instant.parse("2020-02-03T20:22:02.00Z").atZone(ZoneId.systemDefault()),
+            Instant.parse("2020-02-03T20:22:02.00Z").atZone(ZoneId.systemDefault()),
+            Set.of(),
+            state
+        );
+    }
+
+    private static HelloCommand upgradedAgentHello(String organizationId) {
+        return new HelloCommand(
+            COMMAND_ID,
+            new HelloCommand.Payload(INTEGRATION_ID, "solace", Set.of("mtls", "identity"), new OrganisationRead(organizationId, null))
+        );
+    }
+
+    private void givenEnvironmentIntegrationPermission() {
+        givenPermission(
+            RolePermission.ENVIRONMENT_INTEGRATION,
+            ENVIRONMENT.getId(),
+            RolePermissionAction.CREATE,
+            RolePermissionAction.READ,
+            RolePermissionAction.UPDATE,
+            RolePermissionAction.DELETE
+        );
     }
 
     @Test
@@ -209,6 +289,7 @@ class HelloCommandHandlerTest {
         lenient().when(spied.findById(any())).thenThrow(new TechnicalDomainException("error"));
         commandHandler = new HelloCommandHandler(
             new CheckIntegrationUseCase(spied, environmentCrudService, permissionDomainService),
+            new RecordIntegrationAgentConnectionUseCase(spied),
             CONTEXT
         );
 
@@ -223,6 +304,32 @@ class HelloCommandHandlerTest {
                     soft.assertThat(reply.getErrorDetails()).isEqualTo("error");
                 });
 
+                return true;
+            })
+            .assertNoErrors();
+    }
+
+    @Test
+    void should_reply_a_generic_error_when_the_agent_connection_cannot_be_recorded() {
+        givenIntegration(solaceIntegration(null));
+        givenEnvironmentIntegrationPermission();
+        var recordUseCase = mock(RecordIntegrationAgentConnectionUseCase.class);
+        Mockito.doThrow(new TechnicalDomainException("connection refused by db-host:5432")).when(recordUseCase).execute(any());
+        commandHandler = new HelloCommandHandler(
+            new CheckIntegrationUseCase(integrationCrudServiceInMemory, environmentCrudService, permissionDomainService),
+            recordUseCase,
+            CONTEXT
+        );
+
+        commandHandler
+            .handle(upgradedAgentHello("org-1"))
+            .test()
+            .awaitDone(10, TimeUnit.SECONDS)
+            .assertValue(reply -> {
+                SoftAssertions.assertSoftly(soft -> {
+                    soft.assertThat(reply.getCommandStatus()).isEqualTo(CommandStatus.ERROR);
+                    soft.assertThat(reply.getErrorDetails()).isEqualTo("Unable to record the agent connection");
+                });
                 return true;
             })
             .assertNoErrors();

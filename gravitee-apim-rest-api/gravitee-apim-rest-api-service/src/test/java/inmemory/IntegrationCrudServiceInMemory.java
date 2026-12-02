@@ -17,6 +17,7 @@ package inmemory;
 
 import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
 import io.gravitee.apim.core.integration.model.Integration;
+import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import java.util.*;
 
 public class IntegrationCrudServiceInMemory implements IntegrationCrudService, InMemoryAlternative<Integration> {
@@ -58,6 +59,11 @@ public class IntegrationCrudServiceInMemory implements IntegrationCrudService, I
         );
         storage.set(index, integration);
         return integration;
+    }
+
+    @Override
+    public void updateAgentState(String integrationId, IntegrationAgentState agentState) {
+        findApiIntegrationById(integrationId).ifPresent(integration -> update(integration.withAgentState(agentState)));
     }
 
     @Override

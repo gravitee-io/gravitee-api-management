@@ -19,11 +19,13 @@ import static io.gravitee.apim.core.integration.model.IntegrationSubscription.ap
 import static io.gravitee.apim.core.integration.model.IntegrationSubscription.oAuth;
 
 import io.gravitee.apim.core.exception.TechnicalDomainException;
+import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
 import io.gravitee.apim.core.integration.exception.IntegrationDiscoveryException;
 import io.gravitee.apim.core.integration.exception.IntegrationIngestionException;
 import io.gravitee.apim.core.integration.exception.IntegrationSubscriptionException;
 import io.gravitee.apim.core.integration.model.DiscoveredApis;
 import io.gravitee.apim.core.integration.model.IngestStarted;
+import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.apim.core.integration.model.IntegrationSubscription;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
@@ -61,9 +63,14 @@ import org.springframework.stereotype.Component;
 public class IntegrationAgentImpl implements IntegrationAgent {
 
     private final Optional<ExchangeController> exchangeController;
+    private final IntegrationCrudService integrationCrudService;
 
-    public IntegrationAgentImpl(@Qualifier("integrationExchangeController") Optional<ExchangeController> exchangeController) {
+    public IntegrationAgentImpl(
+        @Qualifier("integrationExchangeController") Optional<ExchangeController> exchangeController,
+        IntegrationCrudService integrationCrudService
+    ) {
         this.exchangeController = exchangeController;
+        this.integrationCrudService = integrationCrudService;
     }
 
     @Override
@@ -164,11 +171,23 @@ public class IntegrationAgentImpl implements IntegrationAgent {
             Subscription.builder().graviteeSubscriptionId(subscription.getId()).metadata(metadata).build()
         );
 
-        return sendUnsubscribeCommand(new UnsubscribeCommand(payload), integrationId).flatMapCompletable(reply ->
-            reply.getCommandStatus() == CommandStatus.ERROR
-                ? Completable.error(new IntegrationSubscriptionException(reply.getErrorDetails()))
-                : Completable.complete()
-        );
+        return Completable.fromRunnable(() ->
+            integrationCrudService.findApiIntegrationById(integrationId).ifPresent(Integration.ApiIntegration::checkFederatedCloseAllowed)
+        )
+            .andThen(Single.defer(() -> sendUnsubscribeCommand(new UnsubscribeCommand(payload), integrationId)))
+            .flatMapCompletable(reply ->
+                reply.getCommandStatus() == CommandStatus.ERROR
+                    ? Completable.error(new IntegrationSubscriptionException(reply.getErrorDetails()))
+                    : Completable.complete()
+            );
+    }
+
+    @Override
+    public boolean closesWithOldAgent(String integrationId) {
+        return integrationCrudService
+            .findApiIntegrationById(integrationId)
+            .map(Integration.ApiIntegration::agentUpgradeRequired)
+            .orElse(false);
     }
 
     @Override

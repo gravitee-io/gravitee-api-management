@@ -16,6 +16,7 @@
 package io.gravitee.integration.controller.command.hello;
 
 import io.gravitee.apim.core.integration.use_case.CheckIntegrationUseCase;
+import io.gravitee.apim.core.integration.use_case.RecordIntegrationAgentConnectionUseCase;
 import io.gravitee.exchange.api.command.CommandHandler;
 import io.gravitee.exchange.api.command.hello.HelloReply;
 import io.gravitee.exchange.api.command.hello.HelloReplyPayload;
@@ -30,7 +31,10 @@ import lombok.RequiredArgsConstructor;
 @CustomLog
 public class HelloCommandHandler implements CommandHandler<HelloCommand, HelloReply> {
 
+    private static final String RECORD_FAILURE_MESSAGE = "Unable to record the agent connection";
+
     private final CheckIntegrationUseCase checkIntegrationUseCase;
+    private final RecordIntegrationAgentConnectionUseCase recordIntegrationAgentConnectionUseCase;
     private final IntegrationCommandContext integrationCommandContext;
 
     @Override
@@ -52,7 +56,21 @@ public class HelloCommandHandler implements CommandHandler<HelloCommand, HelloRe
             );
 
             if (result.success()) {
+                try {
+                    recordIntegrationAgentConnectionUseCase.execute(
+                        new RecordIntegrationAgentConnectionUseCase.Input(
+                            payload.getTargetId(),
+                            payload.getCapabilities(),
+                            payload.getOrganisation() != null ? payload.getOrganisation().id() : null
+                        )
+                    );
+                } catch (RuntimeException e) {
+                    // Refused rather than connected: an organization read that is not recorded would never be checked.
+                    log.error("Unable to record the agent connection for integration [{}]", payload.getTargetId(), e);
+                    return new HelloReply(command.getId(), RECORD_FAILURE_MESSAGE);
+                }
                 integrationCommandContext.setIntegrationId(payload.getTargetId());
+                // A held integration still gets a successful reply: the agent must stay connected to resume it.
                 return new HelloReply(command.getId(), HelloReplyPayload.builder().targetId(payload.getTargetId()).build());
             }
 

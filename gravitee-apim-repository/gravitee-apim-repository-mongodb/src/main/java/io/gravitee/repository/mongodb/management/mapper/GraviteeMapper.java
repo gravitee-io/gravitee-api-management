@@ -19,6 +19,7 @@ import io.gravitee.node.api.Monitoring;
 import io.gravitee.node.api.upgrader.UpgradeRecord;
 import io.gravitee.repository.management.model.*;
 import io.gravitee.repository.management.model.flow.Flow;
+import io.gravitee.repository.management.model.integration.IntegrationAgentState;
 import io.gravitee.repository.mongodb.management.internal.model.*;
 import java.util.Collection;
 import java.util.List;
@@ -234,6 +235,8 @@ public interface GraviteeMapper {
     Integration map(IntegrationMongo integrationMongo);
 
     IntegrationMongo map(Integration toMap);
+
+    IntegrationMongo.AgentState map(IntegrationAgentState toMap);
 
     // Invitation mapping
     Invitation map(InvitationMongo toMap);

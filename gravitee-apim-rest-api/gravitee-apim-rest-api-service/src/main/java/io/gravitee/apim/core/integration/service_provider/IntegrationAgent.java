@@ -74,6 +74,14 @@ public interface IntegrationAgent {
 
     Single<DiscoveredApis> discoverApis(String integrationId);
 
+    /**
+     * Whether a close sent now goes to an agent that predates recorded identities: it closes by the current client id,
+     * so it may miss an access request created under an earlier one.
+     * @param integrationId The integration id
+     * @return true when the integration's agent has never reported the identity capability
+     */
+    boolean closesWithOldAgent(String integrationId);
+
     enum Status {
         CONNECTED,
         DISCONNECTED,

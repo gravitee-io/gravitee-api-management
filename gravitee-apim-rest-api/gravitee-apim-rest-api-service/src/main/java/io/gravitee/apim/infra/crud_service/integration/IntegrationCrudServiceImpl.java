@@ -17,6 +17,7 @@ package io.gravitee.apim.infra.crud_service.integration;
 
 import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
 import io.gravitee.apim.core.integration.model.Integration;
+import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.infra.adapter.IntegrationAdapter;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.IntegrationRepository;
@@ -87,6 +88,15 @@ public class IntegrationCrudServiceImpl extends AbstractService implements Integ
             return specificAdapter.toEntity(updatedIntegration);
         } catch (TechnicalException e) {
             throw new TechnicalManagementException("An error occurred when updating integration: " + integration.id(), e);
+        }
+    }
+
+    @Override
+    public void updateAgentState(String integrationId, IntegrationAgentState agentState) {
+        try {
+            integrationRepository.updateAgentState(integrationId, IntegrationAdapter.INSTANCE.toRepository(agentState));
+        } catch (TechnicalException e) {
+            throw new TechnicalManagementException("An error occurred when updating the agent state of integration: " + integrationId, e);
         }
     }
 

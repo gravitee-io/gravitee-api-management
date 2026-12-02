@@ -95,7 +95,9 @@ import io.gravitee.apim.core.event.crud_service.EventLatestCrudService;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.flow.domain_service.FlowValidationDomainService;
 import io.gravitee.apim.core.group.model.Group;
+import io.gravitee.apim.core.integration.exception.IntegrationAgentRefusedException;
 import io.gravitee.apim.core.integration.model.Integration;
+import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.apim.core.membership.domain_service.ApiPrimaryOwnerDomainService;
 import io.gravitee.apim.core.membership.domain_service.ApiPrimaryOwnerFactory;
@@ -554,6 +556,29 @@ class IngestFederatedApisUseCaseTest {
         }
 
         @Test
+        void should_not_apply_an_ingest_report_while_the_integration_is_held() {
+            // Given
+            givenAnIngestJob(INGEST_JOB);
+            integrationCrudService.update(
+                integrationCrudService
+                    .findApiIntegrationById(INTEGRATION_ID)
+                    .orElseThrow()
+                    .withAgentState(IntegrationAgentState.initial().connected(Set.of(IntegrationAgentState.IDENTITY), null))
+            );
+            var apiToIngest = IntegrationApiFixtures.anIntegrationApiForIntegration(INTEGRATION_ID);
+
+            // When
+            var obs = useCase
+                .execute(new IngestFederatedApisUseCase.Input(ORGANIZATION_ID, INGEST_JOB_ID, List.of(apiToIngest), false))
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS);
+
+            // Then
+            obs.assertError(IntegrationAgentRefusedException.class);
+            assertThat(apiCrudService.storage()).isEmpty();
+        }
+
+        @Test
         void should_create_federated_api_with_default_version_if_none_exist() {
             // Given
             var expectedDefaultApiVersion = "0.0.0";
@@ -958,6 +983,44 @@ class IngestFederatedApisUseCaseTest {
 
     @Nested
     class PlanCreation {
+
+        @Test
+        void should_skip_a_plan_of_an_unsupported_type_and_ingest_the_rest_of_the_batch() {
+            // Given
+            givenAnIngestJob(INGEST_JOB);
+            var apiWithMtlsPlan = IntegrationApiFixtures.anIntegrationApiForIntegration(INTEGRATION_ID)
+                .toBuilder()
+                .uniqueId("uid-1")
+                .id("asset-1")
+                .plans(
+                    List.of(
+                        new IntegrationApi.Plan("plan-mtls", "mTLS", "Certificate plan", null, List.of()),
+                        new IntegrationApi.Plan("plan-oauth", "OAuth2", "Client credentials", IntegrationApi.PlanType.OAUTH2, List.of())
+                    )
+                )
+                .build();
+            var otherApi = IntegrationApiFixtures.anIntegrationApiForIntegration(INTEGRATION_ID)
+                .toBuilder()
+                .uniqueId("uid-2")
+                .id("asset-2")
+                .plans(List.of(new IntegrationApi.Plan("plan-key", "Key", "API key", IntegrationApi.PlanType.API_KEY, List.of())))
+                .build();
+
+            // When
+            useCase
+                .execute(new IngestFederatedApisUseCase.Input(ORGANIZATION_ID, INGEST_JOB_ID, List.of(apiWithMtlsPlan, otherApi), false))
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertNoErrors();
+
+            // Then
+            assertThat(apiCrudService.storage())
+                .extracting(Api::getId)
+                .containsExactlyInAnyOrder("environment-idintegration-iduid-1", "environment-idintegration-iduid-2");
+            assertThat(planCrudService.storage())
+                .extracting(Plan::getId)
+                .containsExactlyInAnyOrder("environment-idintegration-iduid-1plan-oauth", "environment-idintegration-iduid-2plan-key");
+        }
 
         @Test
         void should_create_all_plans_associated() {

@@ -18,6 +18,7 @@ package io.gravitee.apim.core.subscription.domain_service;
 import static fixtures.core.model.MembershipFixtures.anApplicationPrimaryOwnerUserMembership;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import fixtures.ApplicationModelFixtures;
 import fixtures.core.model.AuditInfoFixtures;
@@ -32,6 +33,8 @@ import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
 import io.gravitee.apim.core.audit.model.AuditEntity;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.audit.model.event.SubscriptionAuditEvent;
+import io.gravitee.apim.core.integration.exception.IntegrationAgentRefusedException;
+import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
 import io.gravitee.apim.core.notification.model.Recipient;
 import io.gravitee.apim.core.notification.model.hook.SubscriptionAcceptedApiHookContext;
@@ -58,6 +61,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.AfterAll;
@@ -648,6 +652,41 @@ class AcceptSubscriptionDomainServiceTest {
                 )
             );
         }
+    }
+
+    @Test
+    void should_refuse_a_federated_approval_and_keep_the_subscription_pending_while_the_integration_is_held() {
+        // Given
+        Plan plan = PlanFixtures.HttpV4.anApiKey()
+            .toBuilder()
+            .definitionVersion(DefinitionVersion.FEDERATED)
+            .id("plan-published")
+            .federatedPlanDefinition(FederatedPlan.builder().security(PlanSecurity.builder().type("api-key").build()).build())
+            .build()
+            .setPlanStatus(PlanStatus.PUBLISHED);
+        SubscriptionEntity subscription = givenExistingSubscription(
+            SubscriptionFixtures.aSubscription().toBuilder().planId(plan.getId()).status(SubscriptionEntity.Status.PENDING).build()
+        );
+        apiCrudService.create(
+            Api.builder().id(subscription.getApiId()).originContext(new OriginContext.Integration("integration-id")).build()
+        );
+        integrationCrudService.initWith(
+            List.of(
+                IntegrationFixture.anApiIntegration().withAgentState(
+                    IntegrationAgentState.initial().connected(Set.of(IntegrationAgentState.IDENTITY), null)
+                )
+            )
+        );
+
+        // When
+        var throwable = catchThrowable(() -> accept(subscription, plan));
+
+        // Then
+        assertThat(throwable)
+            .isInstanceOf(IntegrationAgentRefusedException.class)
+            .hasMessage("Organization unreadable: give the agent's token read access to the Solace Cloud organization");
+        assertThat(subscriptionCrudService.get(subscription.getId()).getStatus()).isEqualTo(SubscriptionEntity.Status.PENDING);
+        assertThat(triggerNotificationDomainService.getHookNotifications()).isEmpty();
     }
 
     private SubscriptionEntity givenExistingSubscription(SubscriptionEntity subscription) {

@@ -31,8 +31,10 @@ import io.reactivex.rxjava3.core.Single;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public class IntegrationAgentInMemory implements IntegrationAgent, InMemoryAlternative<IntegrationApi> {
 
@@ -42,6 +44,8 @@ public class IntegrationAgentInMemory implements IntegrationAgent, InMemoryAlter
     Map<String, List<String>> subscriptions = new HashMap<>();
     Map<String, List<SubscriptionEntity>> closedSubscriptions = new HashMap<>();
     Map<String, Throwable> subscriptionFailures = new HashMap<>();
+    Set<String> integrationsWithOldAgent = new HashSet<>();
+    Map<String, Throwable> unsubscribeFailures = new HashMap<>();
 
     @Override
     public Single<Status> getAgentStatusFor(String integrationId) {
@@ -101,6 +105,10 @@ public class IntegrationAgentInMemory implements IntegrationAgent, InMemoryAlter
 
     @Override
     public Completable unsubscribe(String integrationId, FederatedApi api, SubscriptionEntity subscription) {
+        var failure = unsubscribeFailures.get(integrationId);
+        if (failure != null) {
+            return Completable.error(failure);
+        }
         return Completable.fromRunnable(() -> {
             var subscriptions = closedSubscriptions.computeIfAbsent(integrationId, value -> new ArrayList<>());
             subscriptions.add(subscription);
@@ -116,6 +124,11 @@ public class IntegrationAgentInMemory implements IntegrationAgent, InMemoryAlter
     }
 
     @Override
+    public boolean closesWithOldAgent(String integrationId) {
+        return integrationsWithOldAgent.contains(integrationId);
+    }
+
+    @Override
     public void initWith(List<IntegrationApi> items) {
         this.storage.addAll(items);
     }
@@ -125,6 +138,8 @@ public class IntegrationAgentInMemory implements IntegrationAgent, InMemoryAlter
         this.storage.clear();
         this.statuses.clear();
         this.subscriptionFailures.clear();
+        this.integrationsWithOldAgent.clear();
+        this.unsubscribeFailures.clear();
     }
 
     @Override
@@ -142,6 +157,14 @@ public class IntegrationAgentInMemory implements IntegrationAgent, InMemoryAlter
 
     public void configureApisNumberToIngest(String integrationId, Long total) {
         apisNumberToIngest.put(integrationId, total);
+    }
+
+    public void configureUnsubscribeFailureFor(String integrationId, Throwable failure) {
+        unsubscribeFailures.put(integrationId, failure);
+    }
+
+    public void configureOldAgentFor(String integrationId) {
+        integrationsWithOldAgent.add(integrationId);
     }
 
     public void configureSubscriptionFailureFor(String integrationId, Throwable failure) {
