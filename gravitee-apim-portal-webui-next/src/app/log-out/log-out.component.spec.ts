@@ -16,13 +16,23 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { ComponentFixture, fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { Router } from '@angular/router';
+import { firstValueFrom } from 'rxjs';
 
 import { LogOutComponent } from './log-out.component';
 import { fakePortalNavigationLink } from '../../entities/portal-navigation/portal-navigation-item.fixture';
 import { fakeUser } from '../../entities/user/user.fixtures';
+import { ConfigService } from '../../services/config.service';
 import { CurrentUserService } from '../../services/current-user.service';
+import { IdentityProviderService } from '../../services/identity-provider.service';
 import { PortalNavigationItemsService } from '../../services/portal-navigation-items.service';
-import { AppTestingModule, TESTING_BASE_URL, TESTING_PORTAL_BASE_URL } from '../../testing/app-testing.module';
+import { SignInService } from '../../services/sign-in.service';
+import {
+  AppTestingModule,
+  ConfigServiceStub,
+  IdentityProviderServiceStub,
+  TESTING_BASE_URL,
+  TESTING_PORTAL_BASE_URL,
+} from '../../testing/app-testing.module';
 
 describe('LogOutComponent', () => {
   let fixture: ComponentFixture<LogOutComponent>;
@@ -43,6 +53,24 @@ describe('LogOutComponent', () => {
 
   afterEach(() => {
     httpTestingController.verify();
+    sessionStorage.clear();
+  });
+
+  it('should not send the visitor to the provider again after logging out', async () => {
+    (TestBed.inject(ConfigService) as unknown as ConfigServiceStub).configuration = {
+      portalNext: { skipLoginWithSingleIdp: { enabled: true } },
+      authentication: { localLogin: { enabled: false }, forceLogin: { enabled: true } },
+      portal: { userCreation: { enabled: false } },
+    };
+    (TestBed.inject(IdentityProviderService) as unknown as IdentityProviderServiceStub).providers = [{ id: 'google', name: 'Google' }];
+    jest.spyOn(router, 'navigate').mockResolvedValue(true);
+    currentUserService.user.set(fakeUser());
+
+    fixture.detectChanges();
+    httpTestingController.expectOne(`${TESTING_BASE_URL}/auth/logout`).flush({});
+    httpTestingController.expectOne(`${TESTING_PORTAL_BASE_URL}/portal-navigation-items?area=TOP_NAVBAR&loadChildren=false`).flush({});
+
+    expect(await firstValueFrom(TestBed.inject(SignInService).startAutomaticRedirect('/catalog'))).toBe(false);
   });
 
   it('should logout', () => {
