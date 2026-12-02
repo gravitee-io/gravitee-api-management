@@ -240,6 +240,17 @@ describe('bootstrapStore', () => {
         expect(useBootstrapStore.getState().config?.managementTitle).toBe('ACME');
     });
 
+    it('should clear the management title when a refresh returns none', async () => {
+        respondWith('get', `${TEST_MANAGEMENT_BASE}/console`, { management: { title: 'ACME' } });
+        await useBootstrapStore.getState().initialize();
+        useBootstrapStore.setState({ loginMethodsFetchedAt: 0 });
+        respondWith('get', `${TEST_MANAGEMENT_BASE}/console`, { reCaptcha: { enabled: false } });
+
+        await useBootstrapStore.getState().refreshLoginMethods();
+
+        expect(useBootstrapStore.getState().config?.managementTitle).toBeUndefined();
+    });
+
     it('should refresh the registration settings without a full reload', async () => {
         await useBootstrapStore.getState().initialize();
         useBootstrapStore.setState({ loginMethodsFetchedAt: 0 });
