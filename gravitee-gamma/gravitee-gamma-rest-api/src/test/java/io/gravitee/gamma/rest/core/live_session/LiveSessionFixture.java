@@ -44,6 +44,7 @@ import io.gravitee.gamma.rest.core.live_session.use_case.GetLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.ListLiveSessionsUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.StartLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.StopLiveSessionUseCase;
+import io.gravitee.gamma.rest.core.live_session.use_case.UpdateLiveSessionUseCase;
 import io.gravitee.rest.api.model.EventType;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -102,6 +103,13 @@ public class LiveSessionFixture {
     public final StopLiveSessionUseCase stopLiveSession = new StopLiveSessionUseCase(
         sessions,
         overlay,
+        new AuditDomainService(audits, users, new JacksonJsonDiffProcessor())
+    );
+
+    public final UpdateLiveSessionUseCase updateLiveSession = new UpdateLiveSessionUseCase(
+        sessions,
+        validateLiveSession,
+        liveSessionUsers,
         new AuditDomainService(audits, users, new JacksonJsonDiffProcessor())
     );
 

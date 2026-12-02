@@ -34,6 +34,14 @@ public interface LiveSessionRepository {
      */
     boolean stop(String sessionId, Instant stoppedAt, String stoppedBy);
 
+    /**
+     * Writes only the name of the stored session of that id, so that a stop saved since the session was read is kept.
+     *
+     * @return the stored session after the write
+     * @throws LiveSessionNotFoundException when no session of that id is stored
+     */
+    LiveSession updateName(String sessionId, String name);
+
     /** The session of that id, only when it belongs to the environment. */
     Optional<LiveSession> findByIdAndEnvironmentId(String id, String environmentId);
 

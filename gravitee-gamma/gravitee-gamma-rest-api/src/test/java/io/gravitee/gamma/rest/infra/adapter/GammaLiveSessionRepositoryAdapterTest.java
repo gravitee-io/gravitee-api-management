@@ -196,6 +196,18 @@ class GammaLiveSessionRepositoryAdapterTest extends LiveSessionRepositoryContrac
         }
 
         @Test
+        void should_report_a_session_it_cannot_rename() {
+            // Given
+            spi.failWith(failure);
+
+            // When
+            var thrown = catchThrowable(() -> adapter.updateName(SESSION_ID, "Bug du header"));
+
+            // Then
+            shouldReport(thrown, SESSION_ID);
+        }
+
+        @Test
         void should_report_a_session_it_cannot_delete() {
             // Given
             spi.failWith(failure);

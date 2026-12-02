@@ -32,6 +32,8 @@ public class InMemoryLiveSessionRepository implements LiveSessionRepository {
     private RuntimeException stopFailure;
     private RuntimeException deleteFailure;
     private Runnable beforeNextStop = () -> {};
+    private RuntimeException updateNameFailure;
+    private Runnable beforeNextNameUpdate;
 
     @Override
     public LiveSession create(LiveSession session) {
@@ -94,6 +96,26 @@ public class InMemoryLiveSessionRepository implements LiveSessionRepository {
     }
 
     @Override
+    public LiveSession updateName(String sessionId, String name) {
+        if (updateNameFailure != null) {
+            throw updateNameFailure;
+        }
+        if (beforeNextNameUpdate != null) {
+            var concurrentWrite = beforeNextNameUpdate;
+            beforeNextNameUpdate = null;
+            concurrentWrite.run();
+        }
+        var stored = sessions
+            .stream()
+            .filter(session -> session.id().equals(sessionId))
+            .findFirst()
+            .orElseThrow(() -> new LiveSessionNotFoundException(sessionId));
+        var renamed = stored.toBuilder().name(name).build();
+        sessions.replaceAll(session -> session.id().equals(sessionId) ? renamed : session);
+        return renamed;
+    }
+
+    @Override
     public void delete(String sessionId) {
         if (deleteFailure != null) {
             throw deleteFailure;
@@ -122,11 +144,22 @@ public class InMemoryLiveSessionRepository implements LiveSessionRepository {
         deleteFailure = failure;
     }
 
+    public void failToUpdateName(RuntimeException failure) {
+        updateNameFailure = failure;
+    }
+
+    /** Runs once, right before the next write of a name, as the write of another request would. */
+    public void beforeTheNextNameUpdate(Runnable concurrentWrite) {
+        beforeNextNameUpdate = concurrentWrite;
+    }
+
     public void reset() {
         sessions.clear();
         createFailure = null;
         stopFailure = null;
         deleteFailure = null;
         beforeNextStop = () -> {};
+        updateNameFailure = null;
+        beforeNextNameUpdate = null;
     }
 }
