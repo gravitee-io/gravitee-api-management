@@ -22,7 +22,16 @@
         "assets": [
           "gravitee-apim-portal-webui-next/src/assets",
           {
+<<<<<<< HEAD
             "glob": "oauth2-redirect.html",
+=======
+            "glob": "**/*",
+            "input": "node_modules/@gravitee/ui-particles-angular/assets",
+            "output": "assets/"
+          },
+          {
+            "glob": "oauth2-redirect.*",
+>>>>>>> f959f05 (fix(portal): package swagger-ui oauth2-redirect.js (PORTAL-365))
             "input": "node_modules/swagger-ui/dist",
             "output": "/"
           },
