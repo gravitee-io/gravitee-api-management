@@ -90,16 +90,6 @@ export class PortalNavigationComponent implements OnInit {
 
     this.portalUrl$ = this.portalSettingsService
       .get()
-<<<<<<< HEAD
-      .pipe(
-        map((settings) =>
-          isEmpty(settings?.portal?.url)
-            ? undefined
-            : this.constants.env.baseURL.replace('{:envId}', this.constants.org.currentEnv.id) + '/portal/redirect?version=next',
-        ),
-      );
-=======
-      .pipe(map(settings => (isEmpty(settings?.portal?.url) ? undefined : toPortalRedirectUrl(this.constants, true))));
->>>>>>> 44bc686 (fix(console): open portal root when new portal is default (PORTAL-362))
+      .pipe(map((settings) => (isEmpty(settings?.portal?.url) ? undefined : toPortalRedirectUrl(this.constants, true))));
   }
 }

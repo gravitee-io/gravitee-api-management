@@ -19,9 +19,4 @@ export * from './simple-validator';
 export * from './propertiesParser';
 export * from './bitfield';
 export * from './hostPattern.util';
-<<<<<<< HEAD
-=======
-export * from './api-access.util';
-export * from './encrypted-value-mask.util';
 export * from './portal-redirect.util';
->>>>>>> 44bc686 (fix(console): open portal root when new portal is default (PORTAL-362))
