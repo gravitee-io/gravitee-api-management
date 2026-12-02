@@ -18,11 +18,13 @@ package io.gravitee.rest.api.service.impl;
 import static io.gravitee.definition.model.DefinitionVersion.V2;
 import static io.gravitee.repository.management.model.Plan.Status.PUBLISHED;
 import static java.util.Arrays.asList;
+import static org.junit.Assert.assertThrows;
 import static org.mockito.AdditionalAnswers.returnsFirstArg;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -170,7 +172,7 @@ public class PlanService_UpdateTest {
     @Test
     public void shouldNotUpdateAPlanThatBelongsToAnApiProduct() throws TechnicalException {
         when(plan.getSecurity()).thenReturn(Plan.PlanSecurityType.API_KEY);
-        when(plan.getReferenceType()).thenReturn(Plan.PlanReferenceType.API_PRODUCT);
+        lenient().when(plan.getReferenceType()).thenReturn(Plan.PlanReferenceType.API_PRODUCT);
         when(plan.getReferenceId()).thenReturn("api-product-id");
         when(planRepository.findById(PLAN_ID)).thenReturn(Optional.of(plan));
         when(

@@ -666,9 +666,6 @@ public class ApiDuplicatorService_UpdateWithDefinitionTest {
         apiDuplicatorService.updateWithImportedDefinition(GraviteeContext.getExecutionContext(), API_ID, toBeImport);
     }
 
-<<<<<<< HEAD
-    @Test(expected = ForbiddenAccessException.class)
-=======
     @Test
     public void shouldNotWriteAPlanOfAnotherApi_whenDefinitionIdMatchesTargetApi() throws Exception {
         shouldRefuseForeignPlanBeforeAnyWrite(Plan.PlanReferenceType.API, "another-api");
@@ -717,8 +714,7 @@ public class ApiDuplicatorService_UpdateWithDefinitionTest {
         return new PlanSearchServiceImpl(planRepository, null, null, null, null, objectMapper, null, null);
     }
 
-    @Test
->>>>>>> adef99c (fix(rest-api): refuse plans of other references in the v2 import ownership check)
+    @Test(expected = ForbiddenAccessException.class)
     public void shouldRaiseAForbiddenAccessException_whenUserNotAuthenticated() throws IOException {
         // unauthenticate user
         SecurityContextHolder.setContext(new SecurityContextImpl());
