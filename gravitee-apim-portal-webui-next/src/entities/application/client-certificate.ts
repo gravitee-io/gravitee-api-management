@@ -28,6 +28,12 @@ export interface ClientCertificate {
   endsAt?: string;
 }
 
+export interface ClientCertificateDownload {
+  id: string;
+  name: string;
+  certificate: string;
+}
+
 export interface CreateClientCertificateInput {
   name: string;
   certificate: string;

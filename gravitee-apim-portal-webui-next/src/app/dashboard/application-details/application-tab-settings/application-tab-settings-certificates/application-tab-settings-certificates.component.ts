@@ -20,14 +20,16 @@ import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTabsModule } from '@angular/material/tabs';
 import { differenceInCalendarDays } from 'date-fns';
+import { kebabCase } from 'lodash';
 import { EMPTY, map, Observable, of, switchMap, tap } from 'rxjs';
 
 import { AddCertificateDialogComponent, AddCertificateDialogData } from './add-certificate-dialog/add-certificate-dialog.component';
 import { ConfirmDialogComponent, ConfirmDialogData } from '../../../../../components/confirm-dialog/confirm-dialog.component';
 import { PaginatedTableComponent, TableAction, TableColumn } from '../../../../../components/paginated-table/paginated-table.component';
-import { ClientCertificate } from '../../../../../entities/application/client-certificate';
+import { ClientCertificate, ClientCertificateDownload } from '../../../../../entities/application/client-certificate';
 import { UserApplicationPermissions } from '../../../../../entities/permission/permission';
 import { ApplicationCertificateService } from '../../../../../services/application-certificate.service';
+import { ConfigService } from '../../../../../services/config.service';
 
 interface CertificateTableRow {
   certificate: ClientCertificate;
@@ -49,6 +51,7 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
   private readonly certService = inject(ApplicationCertificateService);
   private readonly dialog = inject(MatDialog);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly configService = inject(ConfigService);
 
   applicationId = input.required<string>();
   userApplicationPermissions = input.required<UserApplicationPermissions>();
@@ -65,6 +68,9 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
   historyCertificates = computed(() => this.certificates().filter(c => c.status === 'REVOKED'));
   activeRows = computed(() => this.activeCertificates().map(cert => this.toTableRow(cert)));
   historyRows = computed(() => this.historyCertificates().map(cert => this.toTableRow(cert)));
+  canDownload = computed(
+    () => this.configService.configuration?.portalNext?.certificateDownload?.enabled === true && this.activeCertificates().length > 0,
+  );
 
   tableColumns: TableColumn[] = [
     { id: 'name', label: 'Name' },
@@ -164,12 +170,34 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
       });
   }
 
+  downloadLatestCertificate(): void {
+    this.error.set(null);
+    this.certService
+      .getLatest(this.applicationId())
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: latest => this.saveAsPemFile(latest),
+        error: () => {
+          this.error.set($localize`:@@downloadCertificateError:An error occurred while downloading the certificate. Please try again`);
+        },
+      });
+  }
+
   onActiveAction(event: { actionId: string; row: CertificateTableRow }): void {
     this.handleCertificateAction(event);
   }
 
   onHistoryAction(event: { actionId: string; row: CertificateTableRow }): void {
     this.handleCertificateAction(event);
+  }
+
+  private saveAsPemFile(latest: ClientCertificateDownload): void {
+    const url = URL.createObjectURL(new Blob([latest.certificate], { type: 'application/x-pem-file' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${kebabCase(latest.name) || 'certificate'}.pem`;
+    link.click();
+    URL.revokeObjectURL(url);
   }
 
   private formatEndsAtDisplay(endsAt: string | undefined): string {
