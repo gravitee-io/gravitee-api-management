@@ -92,6 +92,7 @@ export class GvPageComponent implements OnChanges, OnDestroy {
           const { GvPageRedocComponent } = await import('../gv-page-redoc/gv-page-redoc.component');
           componentFactory = this.componentFactoryResolver.resolveComponentFactory(GvPageRedocComponent);
         } else {
+          // Swagger, Scalar, and RapiDoc: classic portal uses Swagger UI (Scalar/RapiDoc are next-portal embeds).
           const { GvPageSwaggerUIComponent } = await import('../gv-page-swaggerui/gv-page-swaggerui.component');
           componentFactory = this.componentFactoryResolver.resolveComponentFactory(GvPageSwaggerUIComponent);
         }

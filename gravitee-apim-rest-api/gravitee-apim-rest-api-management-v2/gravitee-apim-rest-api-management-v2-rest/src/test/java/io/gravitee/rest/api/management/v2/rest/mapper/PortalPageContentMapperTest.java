@@ -20,14 +20,22 @@ import static org.assertj.core.api.Assertions.assertThat;
 import fixtures.core.model.PortalPageContentFixtures;
 import fixtures.core.model.SwaggerUiConfigurationFixtures;
 import io.gravitee.apim.core.open_api.OpenApi;
+import io.gravitee.apim.core.portal_page.model.GraviteeConfiguration;
 import io.gravitee.apim.core.portal_page.model.OpenApiPageContent;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
+import io.gravitee.apim.core.portal_page.model.RapiDocConfiguration;
 import io.gravitee.apim.core.portal_page.model.RedocConfiguration;
+import io.gravitee.apim.core.portal_page.model.ScalarConfiguration;
+import io.gravitee.apim.core.portal_page.model.StoplightConfiguration;
 import io.gravitee.apim.core.portal_page.model.SwaggerUiConfiguration;
 import io.gravitee.rest.api.management.v2.rest.model.BasePortalPageOpenApiConfiguration;
 import io.gravitee.rest.api.management.v2.rest.model.PortalPageContentType;
+import io.gravitee.rest.api.management.v2.rest.model.PortalPageGraviteeConfiguration;
 import io.gravitee.rest.api.management.v2.rest.model.PortalPageOpenApiConfiguration;
+import io.gravitee.rest.api.management.v2.rest.model.PortalPageRapiDocConfiguration;
 import io.gravitee.rest.api.management.v2.rest.model.PortalPageRedocConfiguration;
+import io.gravitee.rest.api.management.v2.rest.model.PortalPageScalarConfiguration;
+import io.gravitee.rest.api.management.v2.rest.model.PortalPageStoplightConfiguration;
 import io.gravitee.rest.api.management.v2.rest.model.PortalPageSwaggerConfiguration;
 import io.gravitee.rest.api.management.v2.rest.model.UpdatePortalPageContent;
 import org.junit.jupiter.api.BeforeEach;
@@ -176,6 +184,97 @@ class PortalPageContentMapperTest {
             configuration -> {
                 assertThat(configuration.getViewer()).isEqualTo(BasePortalPageOpenApiConfiguration.ViewerEnum.REDOC);
                 assertThat(configuration.getTryItURL()).isEqualTo("https://redoc.example.com");
+            }
+        );
+    }
+
+    @Test
+    void should_map_openapi_page_content_with_scalar_configuration() {
+        var content = new OpenApiPageContent(
+            PortalPageContentId.of("12345678-1234-1234-1234-123456789abd"),
+            "ORG",
+            "ENV",
+            OpenApi.of("openapi: 3.0.0"),
+            new ScalarConfiguration("https://scalar.example.com", true)
+        );
+
+        var result = mapper.map(content);
+
+        assertThat(result.getConfiguration()).isNotNull();
+        assertThat(result.getConfiguration().getActualInstance()).isInstanceOfSatisfying(
+            PortalPageScalarConfiguration.class,
+            configuration -> {
+                assertThat(configuration.getViewer()).isEqualTo(BasePortalPageOpenApiConfiguration.ViewerEnum.SCALAR);
+                assertThat(configuration.getTryItURL()).isEqualTo("https://scalar.example.com");
+                assertThat(configuration.getShowEndpointsAsSubmenu()).isTrue();
+            }
+        );
+    }
+
+    @Test
+    void should_map_openapi_page_content_with_rapidoc_configuration() {
+        var content = new OpenApiPageContent(
+            PortalPageContentId.of("12345678-1234-1234-1234-123456789abe"),
+            "ORG",
+            "ENV",
+            OpenApi.of("openapi: 3.0.0"),
+            new RapiDocConfiguration("https://rapidoc.example.com")
+        );
+
+        var result = mapper.map(content);
+
+        assertThat(result.getConfiguration()).isNotNull();
+        assertThat(result.getConfiguration().getActualInstance()).isInstanceOfSatisfying(
+            PortalPageRapiDocConfiguration.class,
+            configuration -> {
+                assertThat(configuration.getViewer()).isEqualTo(BasePortalPageOpenApiConfiguration.ViewerEnum.RAPIDOC);
+                assertThat(configuration.getTryItURL()).isEqualTo("https://rapidoc.example.com");
+            }
+        );
+    }
+
+    @Test
+    void should_map_openapi_page_content_with_stoplight_configuration() {
+        var content = new OpenApiPageContent(
+            PortalPageContentId.of("12345678-1234-1234-1234-123456789ac0"),
+            "ORG",
+            "ENV",
+            OpenApi.of("openapi: 3.0.0"),
+            new StoplightConfiguration("https://stoplight.example.com")
+        );
+
+        var result = mapper.map(content);
+
+        assertThat(result.getConfiguration()).isNotNull();
+        assertThat(result.getConfiguration().getActualInstance()).isInstanceOfSatisfying(
+            PortalPageStoplightConfiguration.class,
+            configuration -> {
+                assertThat(configuration.getViewer()).isEqualTo(BasePortalPageOpenApiConfiguration.ViewerEnum.STOPLIGHT);
+                assertThat(configuration.getTryItURL()).isEqualTo("https://stoplight.example.com");
+            }
+        );
+    }
+
+    @Test
+    void should_map_openapi_page_content_with_gravitee_configuration() {
+        var content = new OpenApiPageContent(
+            PortalPageContentId.of("12345678-1234-1234-1234-123456789abf"),
+            "ORG",
+            "ENV",
+            OpenApi.of("openapi: 3.0.0"),
+            new GraviteeConfiguration("https://gravitee.example.com", true, false)
+        );
+
+        var result = mapper.map(content);
+
+        assertThat(result.getConfiguration()).isNotNull();
+        assertThat(result.getConfiguration().getActualInstance()).isInstanceOfSatisfying(
+            PortalPageGraviteeConfiguration.class,
+            configuration -> {
+                assertThat(configuration.getViewer()).isEqualTo(BasePortalPageOpenApiConfiguration.ViewerEnum.GRAVITEE);
+                assertThat(configuration.getTryItURL()).isEqualTo("https://gravitee.example.com");
+                assertThat(configuration.getShowEndpointsAsSubmenu()).isTrue();
+                assertThat(configuration.getGroupEndpointsByPath()).isFalse();
             }
         );
     }

@@ -148,7 +148,16 @@ interface PortalForm {
       gravitee: FormGroup<{
         enabled: FormControl<boolean>;
       }>;
-      defaultType: FormControl<'Swagger' | 'Redoc' | 'Gravitee'>;
+      scalar: FormGroup<{
+        enabled: FormControl<boolean>;
+      }>;
+      rapidoc: FormGroup<{
+        enabled: FormControl<boolean>;
+      }>;
+      stoplight: FormGroup<{
+        enabled: FormControl<boolean>;
+      }>;
+      defaultType: FormControl<'Swagger' | 'Redoc' | 'Gravitee' | 'Scalar' | 'RapiDoc' | 'Stoplight'>;
     }>;
   }>;
   cors: FormGroup<{
@@ -539,6 +548,24 @@ export class PortalSettingsComponent implements OnInit {
               disabled: this.isReadonly('open.api.doc.type.gravitee.enabled'),
             }),
           }),
+          scalar: new FormGroup({
+            enabled: new FormControl({
+              value: this.settings.openAPIDocViewer.openAPIDocType.scalar?.enabled ?? true,
+              disabled: this.isReadonly('open.api.doc.type.scalar.enabled'),
+            }),
+          }),
+          rapidoc: new FormGroup({
+            enabled: new FormControl({
+              value: this.settings.openAPIDocViewer.openAPIDocType.rapidoc?.enabled ?? true,
+              disabled: this.isReadonly('open.api.doc.type.rapidoc.enabled'),
+            }),
+          }),
+          stoplight: new FormGroup({
+            enabled: new FormControl({
+              value: this.settings.openAPIDocViewer.openAPIDocType.stoplight?.enabled ?? true,
+              disabled: this.isReadonly('open.api.doc.type.stoplight.enabled'),
+            }),
+          }),
           defaultType: new FormControl({
             value: this.settings.openAPIDocViewer.openAPIDocType.defaultType,
             disabled: this.isReadonly('open.api.doc.type.default'),
@@ -709,6 +736,21 @@ export class PortalSettingsComponent implements OnInit {
       .valueChanges.pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.syncOpenApiViewerControls());
 
+    this.portalForm
+      .get('openAPIDocViewer.openAPIDocType.scalar.enabled')
+      .valueChanges.pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.syncOpenApiViewerControls());
+
+    this.portalForm
+      .get('openAPIDocViewer.openAPIDocType.rapidoc.enabled')
+      .valueChanges.pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.syncOpenApiViewerControls());
+
+    this.portalForm
+      .get('openAPIDocViewer.openAPIDocType.stoplight.enabled')
+      .valueChanges.pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.syncOpenApiViewerControls());
+
     this.syncOpenApiViewerControls();
   }
 
@@ -716,12 +758,22 @@ export class PortalSettingsComponent implements OnInit {
     const swagger = this.portalForm.get('openAPIDocViewer.openAPIDocType.swagger.enabled');
     const redoc = this.portalForm.get('openAPIDocViewer.openAPIDocType.redoc.enabled');
     const gravitee = this.portalForm.get('openAPIDocViewer.openAPIDocType.gravitee.enabled');
+    const scalar = this.portalForm.get('openAPIDocViewer.openAPIDocType.scalar.enabled');
+    const rapidoc = this.portalForm.get('openAPIDocViewer.openAPIDocType.rapidoc.enabled');
+    const stoplight = this.portalForm.get('openAPIDocViewer.openAPIDocType.stoplight.enabled');
     const defaultType = this.portalForm.get('openAPIDocViewer.openAPIDocType.defaultType');
 
-    const viewers: Array<{ control: typeof swagger; value: 'Swagger' | 'Redoc' | 'Gravitee'; readonlyKey: string }> = [
+    const viewers: Array<{
+      control: typeof swagger;
+      value: 'Swagger' | 'Redoc' | 'Gravitee' | 'Scalar' | 'RapiDoc' | 'Stoplight';
+      readonlyKey: string;
+    }> = [
       { control: swagger, value: 'Swagger', readonlyKey: 'open.api.doc.type.swagger.enabled' },
       { control: redoc, value: 'Redoc', readonlyKey: 'open.api.doc.type.redoc.enabled' },
       { control: gravitee, value: 'Gravitee', readonlyKey: 'open.api.doc.type.gravitee.enabled' },
+      { control: scalar, value: 'Scalar', readonlyKey: 'open.api.doc.type.scalar.enabled' },
+      { control: rapidoc, value: 'RapiDoc', readonlyKey: 'open.api.doc.type.rapidoc.enabled' },
+      { control: stoplight, value: 'Stoplight', readonlyKey: 'open.api.doc.type.stoplight.enabled' },
     ];
 
     const enabledViewers = viewers.filter(viewer => viewer.control.value);

@@ -50,6 +50,8 @@ interface OpenApiFormControls {
   showExtensions: FormControl<boolean>;
   showCommonExtensions: FormControl<boolean>;
   maxDisplayedTags: FormControl<number | null>;
+  showEndpointsAsSubmenu: FormControl<boolean>;
+  groupEndpointsByPath: FormControl<boolean>;
 }
 
 function parseBoolean(value: string | boolean | undefined): boolean {
@@ -103,6 +105,14 @@ export class OpenApiConfigDialogComponent {
     showExtensions: new FormControl(parseBoolean(this.configuration.showExtensions), { nonNullable: true }),
     showCommonExtensions: new FormControl(parseBoolean(this.configuration.showCommonExtensions), { nonNullable: true }),
     maxDisplayedTags: new FormControl<number | null>(parseNumber(this.configuration.maxDisplayedTags)),
+    showEndpointsAsSubmenu: new FormControl(parseBoolean(this.configuration.showEndpointsAsSubmenu), { nonNullable: true }),
+    // Default true when unset so existing Gravitee submenu pages keep path grouping.
+    groupEndpointsByPath: new FormControl(
+      this.configuration.groupEndpointsByPath === undefined
+        ? true
+        : parseBoolean(this.configuration.groupEndpointsByPath),
+      { nonNullable: true },
+    ),
   });
   readonly viewerEnum = OpenApiViewer;
   readonly docExpansionEnum = OpenApiDocExpansion;
@@ -111,8 +121,14 @@ export class OpenApiConfigDialogComponent {
   private readonly entrypointsAsServers = toSignal(this.form.controls.entrypointsAsServers.valueChanges, {
     initialValue: this.form.controls.entrypointsAsServers.value,
   });
+  private readonly showEndpointsAsSubmenu = toSignal(this.form.controls.showEndpointsAsSubmenu.valueChanges, {
+    initialValue: this.form.controls.showEndpointsAsSubmenu.value,
+  });
 
   readonly isSwaggerViewer = computed(() => this.viewer() === OpenApiViewer.Swagger);
+  readonly isGraviteeViewer = computed(() => this.viewer() === OpenApiViewer.Gravitee);
+  /** Path grouping applies to the Gravitee renderer endpoint submenu. */
+  readonly showGroupEndpointsByPath = computed(() => this.isGraviteeViewer() || this.showEndpointsAsSubmenu());
   private readonly shouldUseEntrypointsAsServers = computed(() => this.isSwaggerViewer() && this.entrypointsAsServers());
 
   private readonly syncEntrypointsAsServersEffect = effect(() => {
@@ -128,6 +144,19 @@ export class OpenApiConfigDialogComponent {
 
   onSave(): void {
     const formValue = this.form.getRawValue();
+    // Management API uses a viewer discriminator oneOf. Non-Swagger viewers only accept the
+    // Redoc-shaped body (viewer + tryItURL + showEndpointsAsSubmenu). Sending Swagger fields
+    // with SCALAR/RAPIDOC/STOPLIGHT/REDOC can make multiple schemas match and fail deserialization.
+    if (formValue.viewer !== OpenApiViewer.Swagger) {
+      this.dialogRef.close({
+        viewer: formValue.viewer,
+        tryItURL: formValue.tryItURL,
+        showEndpointsAsSubmenu: formValue.showEndpointsAsSubmenu,
+        groupEndpointsByPath: formValue.groupEndpointsByPath,
+      });
+      return;
+    }
+
     this.dialogRef.close({
       viewer: formValue.viewer,
       tryItURL: formValue.tryItURL,
@@ -144,6 +173,8 @@ export class OpenApiConfigDialogComponent {
       showExtensions: formValue.showExtensions,
       showCommonExtensions: formValue.showCommonExtensions,
       maxDisplayedTags: formValue.maxDisplayedTags,
+      showEndpointsAsSubmenu: formValue.showEndpointsAsSubmenu,
+      groupEndpointsByPath: formValue.groupEndpointsByPath,
     });
   }
 

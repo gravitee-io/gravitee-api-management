@@ -17,6 +17,9 @@ export enum OpenApiViewer {
   Swagger = 'SWAGGER',
   Redoc = 'REDOC',
   Gravitee = 'GRAVITEE',
+  Scalar = 'SCALAR',
+  RapiDoc = 'RAPIDOC',
+  Stoplight = 'STOPLIGHT',
 }
 
 export enum OpenApiDocExpansion {
@@ -28,17 +31,27 @@ export enum OpenApiDocExpansion {
 export interface OpenApiViewerConfiguration {
   viewer: OpenApiViewer;
   tryItURL: string;
-  tryIt: boolean;
-  disableSyntaxHighlight: boolean;
-  tryItAnonymous: boolean;
-  showURL: boolean;
+  /**
+   * When true, OpenAPI operations are listed as submenu items under this page in the portal docs tree.
+   */
+  showEndpointsAsSubmenu?: boolean;
+  /**
+   * When true (and endpoints are shown as a submenu), group operations by the first path segment.
+   * Used by the Gravitee OpenAPI renderer. Defaults to true.
+   */
+  groupEndpointsByPath?: boolean;
+  /** Swagger UI only — omit for Redoc / Scalar / RapiDoc / Gravitee / Stoplight payloads. */
+  tryIt?: boolean;
+  disableSyntaxHighlight?: boolean;
+  tryItAnonymous?: boolean;
+  showURL?: boolean;
   entrypointsAsServers?: boolean;
   contextPathAsServerPath?: boolean;
-  displayOperationId: boolean;
-  usePkce: boolean;
-  docExpansion: OpenApiDocExpansion;
-  enableFiltering: boolean;
-  showExtensions: boolean;
-  showCommonExtensions: boolean;
-  maxDisplayedTags: number;
+  displayOperationId?: boolean;
+  usePkce?: boolean;
+  docExpansion?: OpenApiDocExpansion;
+  enableFiltering?: boolean;
+  showExtensions?: boolean;
+  showCommonExtensions?: boolean;
+  maxDisplayedTags?: number;
 }

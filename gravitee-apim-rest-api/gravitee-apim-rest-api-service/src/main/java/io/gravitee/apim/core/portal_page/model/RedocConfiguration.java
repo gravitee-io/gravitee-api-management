@@ -17,9 +17,18 @@ package io.gravitee.apim.core.portal_page.model;
 
 import jakarta.validation.constraints.NotNull;
 
-public record RedocConfiguration(@NotNull String tryItUrl) implements OpenApiConfiguration {
+public record RedocConfiguration(@NotNull String tryItUrl, boolean showEndpointsAsSubmenu, boolean groupEndpointsByPath) implements
+    OpenApiConfiguration {
     public RedocConfiguration() {
-        this("");
+        this("", false, true);
+    }
+
+    public RedocConfiguration(String tryItUrl) {
+        this(tryItUrl, false, true);
+    }
+
+    public RedocConfiguration(String tryItUrl, boolean showEndpointsAsSubmenu) {
+        this(tryItUrl, showEndpointsAsSubmenu, true);
     }
 
     @Override

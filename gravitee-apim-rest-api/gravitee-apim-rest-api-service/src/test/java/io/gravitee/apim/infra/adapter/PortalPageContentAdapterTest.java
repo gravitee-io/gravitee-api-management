@@ -145,6 +145,97 @@ class PortalPageContentAdapterTest {
         }
 
         @Test
+        void should_map_openapi_content_with_scalar_configuration_to_entity() {
+            // Given
+            var repositoryContent = anOpenApiPageContent(
+                "550e8400-e29b-41d4-a716-446655440007",
+                "openapi: 3.0.0",
+                "{\"viewer\":\"SCALAR\",\"tryItUrl\":\"https://scalar.example.com\",\"showEndpointsAsSubmenu\":true}"
+            );
+
+            // When
+            var entity = adapter.toEntity(repositoryContent);
+
+            // Then
+            assertThat(entity).isInstanceOf(OpenApiPageContent.class);
+            var openApiContent = (OpenApiPageContent) entity;
+            assertThat(openApiContent.getViewerSettings()).isInstanceOfSatisfying(
+                io.gravitee.apim.core.portal_page.model.ScalarConfiguration.class,
+                configuration -> {
+                    assertThat(configuration.tryItUrl()).isEqualTo("https://scalar.example.com");
+                    assertThat(configuration.showEndpointsAsSubmenu()).isTrue();
+                }
+            );
+        }
+
+        @Test
+        void should_map_openapi_content_with_rapidoc_configuration_to_entity() {
+            // Given
+            var repositoryContent = anOpenApiPageContent(
+                "550e8400-e29b-41d4-a716-446655440008",
+                "openapi: 3.0.0",
+                "{\"viewer\":\"RAPIDOC\",\"tryItUrl\":\"https://rapidoc.example.com\"}"
+            );
+
+            // When
+            var entity = adapter.toEntity(repositoryContent);
+
+            // Then
+            assertThat(entity).isInstanceOf(OpenApiPageContent.class);
+            var openApiContent = (OpenApiPageContent) entity;
+            assertThat(openApiContent.getViewerSettings()).isInstanceOfSatisfying(
+                io.gravitee.apim.core.portal_page.model.RapiDocConfiguration.class,
+                configuration -> assertThat(configuration.tryItUrl()).isEqualTo("https://rapidoc.example.com")
+            );
+        }
+
+        @Test
+        void should_map_openapi_content_with_stoplight_configuration_to_entity() {
+            // Given
+            var repositoryContent = anOpenApiPageContent(
+                "550e8400-e29b-41d4-a716-44665544000a",
+                "openapi: 3.0.0",
+                "{\"viewer\":\"STOPLIGHT\",\"tryItUrl\":\"https://stoplight.example.com\"}"
+            );
+
+            // When
+            var entity = adapter.toEntity(repositoryContent);
+
+            // Then
+            assertThat(entity).isInstanceOf(OpenApiPageContent.class);
+            var openApiContent = (OpenApiPageContent) entity;
+            assertThat(openApiContent.getViewerSettings()).isInstanceOfSatisfying(
+                io.gravitee.apim.core.portal_page.model.StoplightConfiguration.class,
+                configuration -> assertThat(configuration.tryItUrl()).isEqualTo("https://stoplight.example.com")
+            );
+        }
+
+        @Test
+        void should_map_openapi_content_with_gravitee_configuration_to_entity() {
+            // Given
+            var repositoryContent = anOpenApiPageContent(
+                "550e8400-e29b-41d4-a716-446655440009",
+                "openapi: 3.0.0",
+                "{\"viewer\":\"GRAVITEE\",\"tryItUrl\":\"https://gravitee.example.com\",\"showEndpointsAsSubmenu\":true,\"groupEndpointsByPath\":false}"
+            );
+
+            // When
+            var entity = adapter.toEntity(repositoryContent);
+
+            // Then
+            assertThat(entity).isInstanceOf(OpenApiPageContent.class);
+            var openApiContent = (OpenApiPageContent) entity;
+            assertThat(openApiContent.getViewerSettings()).isInstanceOfSatisfying(
+                io.gravitee.apim.core.portal_page.model.GraviteeConfiguration.class,
+                configuration -> {
+                    assertThat(configuration.tryItUrl()).isEqualTo("https://gravitee.example.com");
+                    assertThat(configuration.showEndpointsAsSubmenu()).isTrue();
+                    assertThat(configuration.groupEndpointsByPath()).isFalse();
+                }
+            );
+        }
+
+        @Test
         void should_map_openapi_content_with_swagger_configuration_to_entity() {
             // Given
             var repositoryContent = io.gravitee.repository.management.model.PortalPageContent.builder()

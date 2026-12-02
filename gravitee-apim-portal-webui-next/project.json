@@ -55,6 +55,11 @@
         ],
         "scripts": [
           {
+            "input": "node_modules/@stoplight/elements/web-components.min.js",
+            "inject": true,
+            "bundleName": "stoplight-elements"
+          },
+          {
             "input": "node_modules/@asyncapi/web-component/lib/asyncapi-web-component.js",
             "inject": true,
             "bundleName": "asyncapi-web-component"
@@ -66,6 +71,16 @@
             "input": "node_modules/swagger-ui/dist/swagger-ui.css",
             "inject": true,
             "bundleName": "swagger-ui"
+          },
+          {
+            "input": "node_modules/@scalar/api-reference/dist/style.css",
+            "inject": true,
+            "bundleName": "scalar-api-reference"
+          },
+          {
+            "input": "node_modules/@stoplight/elements/styles.min.css",
+            "inject": true,
+            "bundleName": "stoplight-elements"
           }
         ],
         "stylePreprocessorOptions": {

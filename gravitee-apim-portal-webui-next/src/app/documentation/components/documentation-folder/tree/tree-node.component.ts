@@ -47,6 +47,21 @@ export class TreeNodeComponent {
   nodeSelected = output<string>();
 
   isSelected = computed(() => this.selectedId() === this.node().id);
+  /** OpenAPI pages that expose endpoint children behave like folders in the nav tree. */
+  isOpenApiSubmenuPage = computed(() => this.node().type === 'PAGE' && !!this.node().children?.length);
+  isContainer = computed(
+    () =>
+      this.node().type === 'FOLDER' ||
+      this.node().type === 'API' ||
+      this.node().type === 'API_PRODUCT' ||
+      this.node().type === 'OPERATION_GROUP' ||
+      this.isOpenApiSubmenuPage(),
+  );
+
+  /**
+   * Containers open only when their own id is in expandedIds (or the user toggles them).
+   * OpenAPI path groups stay minimized by default when the parent Gravitee page is selected.
+   */
   isExpanded = linkedSignal(() => this.expandedIds().has(this.node().id));
 
   link = viewChild<ElementRef>('link');
@@ -72,9 +87,19 @@ export class TreeNodeComponent {
       case 'FOLDER':
       case 'API':
       case 'API_PRODUCT':
+      case 'OPERATION_GROUP':
         this.toggleNode();
         break;
       case 'PAGE':
+        if (this.isOpenApiSubmenuPage()) {
+          // Match folder behavior: expand/collapse only; content comes from Description/operations.
+          this.toggleNode();
+          break;
+        }
+        this.selectNode();
+        break;
+      case 'OPERATION':
+      case 'DESCRIPTION':
         this.selectNode();
         break;
       case 'LINK': {

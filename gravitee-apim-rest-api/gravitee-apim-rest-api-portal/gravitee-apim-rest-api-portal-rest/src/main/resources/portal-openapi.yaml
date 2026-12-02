@@ -7653,13 +7653,22 @@ components:
                     $ref: "#/components/schemas/Enabled"
                 gravitee:
                     $ref: "#/components/schemas/Enabled"
+                scalar:
+                    $ref: "#/components/schemas/Enabled"
+                rapidoc:
+                    $ref: "#/components/schemas/Enabled"
+                stoplight:
+                    $ref: "#/components/schemas/Enabled"
                 defaultType:
-                    description: Default OpenAPI viewer type (Swagger, Redoc or Gravitee)
+                    description: Default OpenAPI viewer type (Swagger, Redoc, Gravitee, Scalar, RapiDoc or Stoplight)
                     type: string
                     enum:
                         - Swagger
                         - Redoc
                         - Gravitee
+                        - Scalar
+                        - RapiDoc
+                        - Stoplight
 
         CategorizedLinks:
             properties:
@@ -8324,12 +8333,24 @@ components:
                     type: boolean
                     description: Use API context-path as OpenAPI server URL path.
                     default: false
+                show_endpoints_as_submenu:
+                    type: boolean
+                    description: When true, OpenAPI operations are listed as submenu items under this page in the documentation navigation.
+                    default: false
+                group_endpoints_by_path:
+                    type: boolean
+                    description: When true (and endpoints are shown as a submenu), group operations by the first path segment. Used by the Gravitee OpenAPI renderer.
+                    default: true
                 viewer:
                     type: string
                     description: The type of viewer for OpenAPI specification. Default is 'Swagger'
                     enum:
                         - Swagger
                         - Redoc
+                        - Gravitee
+                        - Scalar
+                        - RapiDoc
+                        - Stoplight
                     default: Swagger
         RatingAnswer:
             required:

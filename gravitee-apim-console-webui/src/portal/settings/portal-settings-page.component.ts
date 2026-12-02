@@ -26,7 +26,7 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { GioBannerModule, GioFormSlideToggleModule, GioLoaderModule, GioSaveBarModule } from '@gravitee/ui-particles-angular';
 import { isEqual } from 'lodash';
-import { EMPTY } from 'rxjs';
+import { EMPTY, merge } from 'rxjs';
 import { catchError, tap } from 'rxjs/operators';
 
 import { PortalHeaderComponent } from '../components/header/portal-header.component';
@@ -52,6 +52,24 @@ interface PortalSettingsPageForm {
   }>;
   openAPIDocViewer: FormGroup<{
     openAPIDocType: FormGroup<{
+      swagger: FormGroup<{
+        enabled: FormControl<boolean>;
+      }>;
+      redoc: FormGroup<{
+        enabled: FormControl<boolean>;
+      }>;
+      gravitee: FormGroup<{
+        enabled: FormControl<boolean>;
+      }>;
+      scalar: FormGroup<{
+        enabled: FormControl<boolean>;
+      }>;
+      rapidoc: FormGroup<{
+        enabled: FormControl<boolean>;
+      }>;
+      stoplight: FormGroup<{
+        enabled: FormControl<boolean>;
+      }>;
       defaultType: FormControl<OpenApiViewer>;
     }>;
   }>;
@@ -95,9 +113,6 @@ export class PortalSettingsPageComponent implements HasUnsavedChanges {
     stream: () => this.portalSettingsService.get(),
   });
 
-  readonly isSwaggerEnabled = signal(false);
-  readonly isRedocEnabled = signal(false);
-  readonly isGraviteeEnabled = signal(false);
   readonly availableKafkaMechanisms = ['PLAIN', 'SCRAM-SHA-256', 'SCRAM-SHA-512'];
 
   constructor() {
@@ -120,13 +135,24 @@ export class PortalSettingsPageComponent implements HasUnsavedChanges {
         this.updateAutomaticValidationState(form, settings, enabled);
       });
 
+      const openApiType = form.controls.openAPIDocViewer.controls.openAPIDocType;
+      const viewerSyncSubscription = merge(
+        openApiType.controls.swagger.controls.enabled.valueChanges,
+        openApiType.controls.redoc.controls.enabled.valueChanges,
+        openApiType.controls.gravitee.controls.enabled.valueChanges,
+        openApiType.controls.scalar.controls.enabled.valueChanges,
+        openApiType.controls.rapidoc.controls.enabled.valueChanges,
+        openApiType.controls.stoplight.controls.enabled.valueChanges,
+      ).subscribe(() => this.syncOpenApiViewerControls(form));
+      this.syncOpenApiViewerControls(form);
+
       this.settingsForm.set(form);
       this.formInitialValues.set(form.getRawValue());
-      this.isSwaggerEnabled.set(settings.openAPIDocViewer?.openAPIDocType?.swagger?.enabled ?? false);
-      this.isRedocEnabled.set(settings.openAPIDocViewer?.openAPIDocType?.redoc?.enabled ?? false);
-      this.isGraviteeEnabled.set(settings.openAPIDocViewer?.openAPIDocType?.gravitee?.enabled ?? true);
 
-      onCleanup(() => registrationSubscription.unsubscribe());
+      onCleanup(() => {
+        registrationSubscription.unsubscribe();
+        viewerSyncSubscription.unsubscribe();
+      });
     });
   }
 
@@ -165,6 +191,7 @@ export class PortalSettingsPageComponent implements HasUnsavedChanges {
     const settings = this.currentSettings();
     if (settings) {
       this.updateAutomaticValidationState(form, settings, initialValues.portal.userCreation.enabled);
+      this.syncOpenApiViewerControls(form);
     }
     form.markAsPristine();
   }
@@ -243,6 +270,60 @@ export class PortalSettingsPageComponent implements HasUnsavedChanges {
       }),
       openAPIDocViewer: new FormGroup({
         openAPIDocType: new FormGroup({
+          swagger: new FormGroup({
+            enabled: new FormControl(
+              {
+                value: openApiDocType?.swagger?.enabled ?? true,
+                disabled: !this.canUpdate || PortalSettingsService.isReadonly(settings, 'open.api.doc.type.swagger.enabled'),
+              },
+              { nonNullable: true },
+            ),
+          }),
+          redoc: new FormGroup({
+            enabled: new FormControl(
+              {
+                value: openApiDocType?.redoc?.enabled ?? true,
+                disabled: !this.canUpdate || PortalSettingsService.isReadonly(settings, 'open.api.doc.type.redoc.enabled'),
+              },
+              { nonNullable: true },
+            ),
+          }),
+          gravitee: new FormGroup({
+            enabled: new FormControl(
+              {
+                value: openApiDocType?.gravitee?.enabled ?? true,
+                disabled: !this.canUpdate || PortalSettingsService.isReadonly(settings, 'open.api.doc.type.gravitee.enabled'),
+              },
+              { nonNullable: true },
+            ),
+          }),
+          scalar: new FormGroup({
+            enabled: new FormControl(
+              {
+                value: openApiDocType?.scalar?.enabled ?? true,
+                disabled: !this.canUpdate || PortalSettingsService.isReadonly(settings, 'open.api.doc.type.scalar.enabled'),
+              },
+              { nonNullable: true },
+            ),
+          }),
+          rapidoc: new FormGroup({
+            enabled: new FormControl(
+              {
+                value: openApiDocType?.rapidoc?.enabled ?? true,
+                disabled: !this.canUpdate || PortalSettingsService.isReadonly(settings, 'open.api.doc.type.rapidoc.enabled'),
+              },
+              { nonNullable: true },
+            ),
+          }),
+          stoplight: new FormGroup({
+            enabled: new FormControl(
+              {
+                value: openApiDocType?.stoplight?.enabled ?? true,
+                disabled: !this.canUpdate || PortalSettingsService.isReadonly(settings, 'open.api.doc.type.stoplight.enabled'),
+              },
+              { nonNullable: true },
+            ),
+          }),
           defaultType: new FormControl(
             {
               value: openApiDocType?.defaultType ?? 'Swagger',
@@ -258,6 +339,68 @@ export class PortalSettingsPageComponent implements HasUnsavedChanges {
       form.disable();
     }
     return form;
+  }
+
+  private syncOpenApiViewerControls(form: FormGroup<PortalSettingsPageForm>): void {
+    const settings = this.currentSettings();
+    if (!settings) {
+      return;
+    }
+
+    const openApiType = form.controls.openAPIDocViewer.controls.openAPIDocType;
+    const viewers: Array<{
+      control: FormControl<boolean>;
+      value: OpenApiViewer;
+      readonlyKey: string;
+    }> = [
+      {
+        control: openApiType.controls.swagger.controls.enabled,
+        value: 'Swagger',
+        readonlyKey: 'open.api.doc.type.swagger.enabled',
+      },
+      {
+        control: openApiType.controls.redoc.controls.enabled,
+        value: 'Redoc',
+        readonlyKey: 'open.api.doc.type.redoc.enabled',
+      },
+      {
+        control: openApiType.controls.gravitee.controls.enabled,
+        value: 'Gravitee',
+        readonlyKey: 'open.api.doc.type.gravitee.enabled',
+      },
+      {
+        control: openApiType.controls.scalar.controls.enabled,
+        value: 'Scalar',
+        readonlyKey: 'open.api.doc.type.scalar.enabled',
+      },
+      {
+        control: openApiType.controls.rapidoc.controls.enabled,
+        value: 'RapiDoc',
+        readonlyKey: 'open.api.doc.type.rapidoc.enabled',
+      },
+      {
+        control: openApiType.controls.stoplight.controls.enabled,
+        value: 'Stoplight',
+        readonlyKey: 'open.api.doc.type.stoplight.enabled',
+      },
+    ];
+
+    const enabledViewers = viewers.filter(viewer => viewer.control.value);
+    viewers.forEach(viewer => {
+      if (!this.canUpdate || PortalSettingsService.isReadonly(settings, viewer.readonlyKey)) {
+        return;
+      }
+      if (enabledViewers.length === 1 && viewer.control.value) {
+        viewer.control.disable({ emitEvent: false });
+      } else {
+        viewer.control.enable({ emitEvent: false });
+      }
+    });
+
+    const defaultType = openApiType.controls.defaultType;
+    if (!enabledViewers.some(viewer => viewer.value === defaultType.value) && enabledViewers.length > 0) {
+      defaultType.setValue(enabledViewers[0].value, { emitEvent: false });
+    }
   }
 
   private updateAutomaticValidationState(
@@ -296,9 +439,12 @@ export class PortalSettingsPageComponent implements HasUnsavedChanges {
         openAPIDocType: {
           ...settings.openAPIDocViewer?.openAPIDocType,
           defaultType: formValue.openAPIDocViewer.openAPIDocType.defaultType,
-          swagger: settings.openAPIDocViewer?.openAPIDocType?.swagger ?? { enabled: false },
-          redoc: settings.openAPIDocViewer?.openAPIDocType?.redoc ?? { enabled: false },
-          gravitee: settings.openAPIDocViewer?.openAPIDocType?.gravitee ?? { enabled: true },
+          swagger: { enabled: formValue.openAPIDocViewer.openAPIDocType.swagger.enabled },
+          redoc: { enabled: formValue.openAPIDocViewer.openAPIDocType.redoc.enabled },
+          gravitee: { enabled: formValue.openAPIDocViewer.openAPIDocType.gravitee.enabled },
+          scalar: { enabled: formValue.openAPIDocViewer.openAPIDocType.scalar.enabled },
+          rapidoc: { enabled: formValue.openAPIDocViewer.openAPIDocType.rapidoc.enabled },
+          stoplight: { enabled: formValue.openAPIDocViewer.openAPIDocType.stoplight.enabled },
         },
       },
     };

@@ -9,6 +9,13 @@ setupZoneTestEnv();
 // This means we will not be able to test Swagger in our components tests
 jest.mock('swagger-ui', () => jest.fn(() => ({ initOAuth: () => jest.fn() })));
 
+// Scalar, RapiDoc, and Stoplight pull in browser/web-component runtimes that are heavy for Jest.
+jest.mock('@scalar/api-reference', () => ({
+  createApiReference: jest.fn(() => ({ destroy: jest.fn() })),
+}));
+jest.mock('rapidoc', () => ({}));
+jest.mock('@stoplight/elements/web-components.min.js', () => ({}));
+
 // Same for asciidoctor: its Opal runtime does not survive Jest 30, which hands it a global Date
 // whose `hasOwnProperty` is a boolean rather than the method. The console mocks it for the same
 // reason; no test here asserts on rendered asciidoc, only that the component is mounted.

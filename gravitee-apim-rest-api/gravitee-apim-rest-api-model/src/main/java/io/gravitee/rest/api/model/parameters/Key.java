@@ -230,6 +230,21 @@ public enum Key {
         "true",
         new HashSet<>(Arrays.asList(ENVIRONMENT, ORGANIZATION, SYSTEM))
     ),
+    OPEN_API_DOC_TYPE_SCALAR_ENABLED(
+        "open.api.doc.type.scalar.enabled",
+        "true",
+        new HashSet<>(Arrays.asList(ENVIRONMENT, ORGANIZATION, SYSTEM))
+    ),
+    OPEN_API_DOC_TYPE_RAPIDOC_ENABLED(
+        "open.api.doc.type.rapidoc.enabled",
+        "true",
+        new HashSet<>(Arrays.asList(ENVIRONMENT, ORGANIZATION, SYSTEM))
+    ),
+    OPEN_API_DOC_TYPE_STOPLIGHT_ENABLED(
+        "open.api.doc.type.stoplight.enabled",
+        "true",
+        new HashSet<>(Arrays.asList(ENVIRONMENT, ORGANIZATION, SYSTEM))
+    ),
     OPEN_API_DOC_TYPE_DEFAULT("open.api.doc.type.default", "Swagger", new HashSet<>(Arrays.asList(ENVIRONMENT, ORGANIZATION, SYSTEM))),
 
     API_SCORE_ENABLED("api.score.enabled", Boolean.FALSE.toString(), new HashSet<>(singletonList(ENVIRONMENT))),
@@ -533,11 +548,7 @@ public enum Key {
     PORTAL_NEXT_CATALOG_CARDS_VIEW_LABEL("portal.next.catalog.cardsView.label", "Cards", new HashSet<>(singletonList(ENVIRONMENT))),
     PORTAL_NEXT_CATALOG_LIST_VIEW_ENABLED("portal.next.catalog.listView.enabled", "true", new HashSet<>(singletonList(ENVIRONMENT))),
     PORTAL_NEXT_CATALOG_LIST_VIEW_LABEL("portal.next.catalog.listView.label", "List", new HashSet<>(singletonList(ENVIRONMENT))),
-    PORTAL_NEXT_CATALOG_DEFAULT_DISPLAY_MODE(
-        "portal.next.catalog.defaultDisplayMode",
-        "grid",
-        new HashSet<>(singletonList(ENVIRONMENT))
-    ),
+    PORTAL_NEXT_CATALOG_DEFAULT_DISPLAY_MODE("portal.next.catalog.defaultDisplayMode", "grid", new HashSet<>(singletonList(ENVIRONMENT))),
     PORTAL_NEXT_CATALOG_LIST_COLUMNS(
         "portal.next.catalog.listColumns",
         "name,labels,category,version,mcp",

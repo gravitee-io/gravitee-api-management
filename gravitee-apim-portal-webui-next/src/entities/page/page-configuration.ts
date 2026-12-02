@@ -85,6 +85,16 @@ export interface PageConfiguration {
    */
   context_path_as_server_path?: boolean;
   /**
+   * When true, OpenAPI operations are listed as submenu items under this page in the documentation
+   * navigation and are not shown in the in-page endpoints list.
+   */
+  show_endpoints_as_submenu?: boolean;
+  /**
+   * When true (and endpoints are shown as a submenu), group operations by the first path segment.
+   * Used by the Gravitee OpenAPI renderer. Defaults to true.
+   */
+  group_endpoints_by_path?: boolean;
+  /**
    * The type of viewer for OpenAPI specification. Default is \'Swagger\'
    */
   viewer?: ViewerEnum;
@@ -96,9 +106,12 @@ export const DocExpansionEnum = {
   Full: 'full' as DocExpansionEnum,
   None: 'none' as DocExpansionEnum,
 };
-export type ViewerEnum = 'Swagger' | 'Redoc' | 'Gravitee';
+export type ViewerEnum = 'Swagger' | 'Redoc' | 'Gravitee' | 'Scalar' | 'RapiDoc' | 'Stoplight';
 export const ViewerEnum = {
   Swagger: 'Swagger' as ViewerEnum,
   Redoc: 'Redoc' as ViewerEnum,
   Gravitee: 'Gravitee' as ViewerEnum,
+  Scalar: 'Scalar' as ViewerEnum,
+  RapiDoc: 'RapiDoc' as ViewerEnum,
+  Stoplight: 'Stoplight' as ViewerEnum,
 };

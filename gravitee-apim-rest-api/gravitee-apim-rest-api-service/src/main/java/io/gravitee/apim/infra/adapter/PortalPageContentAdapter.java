@@ -21,12 +21,16 @@ import io.gravitee.apim.core.gravitee_markdown.GraviteeMarkdown;
 import io.gravitee.apim.core.open_api.OpenApi;
 import io.gravitee.apim.core.portal_page.model.AsyncApiPageContent;
 import io.gravitee.apim.core.portal_page.model.AutomationMetadata;
+import io.gravitee.apim.core.portal_page.model.GraviteeConfiguration;
 import io.gravitee.apim.core.portal_page.model.GraviteeMarkdownPageContent;
 import io.gravitee.apim.core.portal_page.model.OpenApiConfiguration;
 import io.gravitee.apim.core.portal_page.model.OpenApiPageContent;
 import io.gravitee.apim.core.portal_page.model.PortalPageContent;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
+import io.gravitee.apim.core.portal_page.model.RapiDocConfiguration;
 import io.gravitee.apim.core.portal_page.model.RedocConfiguration;
+import io.gravitee.apim.core.portal_page.model.ScalarConfiguration;
+import io.gravitee.apim.core.portal_page.model.StoplightConfiguration;
 import io.gravitee.apim.core.portal_page.model.SwaggerUiConfiguration;
 import io.gravitee.repository.management.model.AutomationTargetReferenceType;
 import jakarta.annotation.Nullable;
@@ -173,7 +177,31 @@ public interface PortalPageContentAdapter {
                 OpenApiConfiguration.Viewer.valueOf(viewerNode.asText())
             );
             return switch (viewer.orElse(OpenApiConfiguration.Viewer.REDOC)) {
-                case REDOC -> new RedocConfiguration(optionalText(node, "tryItUrl", optionalText(node, "tryItURL", "")));
+                case REDOC -> new RedocConfiguration(
+                    optionalText(node, "tryItUrl", optionalText(node, "tryItURL", "")),
+                    optionalBoolean(node, "showEndpointsAsSubmenu", false),
+                    optionalBoolean(node, "groupEndpointsByPath", true)
+                );
+                case SCALAR -> new ScalarConfiguration(
+                    optionalText(node, "tryItUrl", optionalText(node, "tryItURL", "")),
+                    optionalBoolean(node, "showEndpointsAsSubmenu", false),
+                    optionalBoolean(node, "groupEndpointsByPath", true)
+                );
+                case RAPIDOC -> new RapiDocConfiguration(
+                    optionalText(node, "tryItUrl", optionalText(node, "tryItURL", "")),
+                    optionalBoolean(node, "showEndpointsAsSubmenu", false),
+                    optionalBoolean(node, "groupEndpointsByPath", true)
+                );
+                case GRAVITEE -> new GraviteeConfiguration(
+                    optionalText(node, "tryItUrl", optionalText(node, "tryItURL", "")),
+                    optionalBoolean(node, "showEndpointsAsSubmenu", false),
+                    optionalBoolean(node, "groupEndpointsByPath", true)
+                );
+                case STOPLIGHT -> new StoplightConfiguration(
+                    optionalText(node, "tryItUrl", optionalText(node, "tryItURL", "")),
+                    optionalBoolean(node, "showEndpointsAsSubmenu", false),
+                    optionalBoolean(node, "groupEndpointsByPath", true)
+                );
                 case SWAGGER -> new SwaggerUiConfiguration(
                     optionalBoolean(node, "displayOperationId", false),
                     optionalText(node, "docExpansion", "none"),
@@ -188,7 +216,9 @@ public interface PortalPageContentAdapter {
                     optionalText(node, "tryItUrl", optionalText(node, "tryItURL", "")),
                     optionalBoolean(node, "usePkce", false),
                     optionalBoolean(node, "entrypointsAsServers", false),
-                    optionalBoolean(node, "contextPathAsServerPath", false)
+                    optionalBoolean(node, "contextPathAsServerPath", false),
+                    optionalBoolean(node, "showEndpointsAsSubmenu", false),
+                    optionalBoolean(node, "groupEndpointsByPath", true)
                 );
             };
         } catch (Exception e) {
@@ -203,6 +233,32 @@ public interface PortalPageContentAdapter {
             case RedocConfiguration redoc -> {
                 values.put("viewer", OpenApiConfiguration.Viewer.REDOC);
                 values.put("tryItUrl", redoc.tryItUrl());
+                values.put("showEndpointsAsSubmenu", redoc.showEndpointsAsSubmenu());
+                values.put("groupEndpointsByPath", redoc.groupEndpointsByPath());
+            }
+            case ScalarConfiguration scalar -> {
+                values.put("viewer", OpenApiConfiguration.Viewer.SCALAR);
+                values.put("tryItUrl", scalar.tryItUrl());
+                values.put("showEndpointsAsSubmenu", scalar.showEndpointsAsSubmenu());
+                values.put("groupEndpointsByPath", scalar.groupEndpointsByPath());
+            }
+            case RapiDocConfiguration rapidoc -> {
+                values.put("viewer", OpenApiConfiguration.Viewer.RAPIDOC);
+                values.put("tryItUrl", rapidoc.tryItUrl());
+                values.put("showEndpointsAsSubmenu", rapidoc.showEndpointsAsSubmenu());
+                values.put("groupEndpointsByPath", rapidoc.groupEndpointsByPath());
+            }
+            case GraviteeConfiguration gravitee -> {
+                values.put("viewer", OpenApiConfiguration.Viewer.GRAVITEE);
+                values.put("tryItUrl", gravitee.tryItUrl());
+                values.put("showEndpointsAsSubmenu", gravitee.showEndpointsAsSubmenu());
+                values.put("groupEndpointsByPath", gravitee.groupEndpointsByPath());
+            }
+            case StoplightConfiguration stoplight -> {
+                values.put("viewer", OpenApiConfiguration.Viewer.STOPLIGHT);
+                values.put("tryItUrl", stoplight.tryItUrl());
+                values.put("showEndpointsAsSubmenu", stoplight.showEndpointsAsSubmenu());
+                values.put("groupEndpointsByPath", stoplight.groupEndpointsByPath());
             }
             case SwaggerUiConfiguration swagger -> {
                 values.put("viewer", OpenApiConfiguration.Viewer.SWAGGER);
@@ -220,6 +276,8 @@ public interface PortalPageContentAdapter {
                 values.put("usePkce", swagger.usePkce());
                 values.put("entrypointsAsServers", swagger.entrypointsAsServers());
                 values.put("contextPathAsServerPath", swagger.contextPathAsServerPath());
+                values.put("showEndpointsAsSubmenu", swagger.showEndpointsAsSubmenu());
+                values.put("groupEndpointsByPath", swagger.groupEndpointsByPath());
             }
         }
         return JSON.writeValueAsString(values);

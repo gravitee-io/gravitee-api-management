@@ -21,6 +21,12 @@
       <app-page-gravitee [page]="page" />
     } @else if (effectiveViewer === viewerEnum.Redoc) {
       <app-page-redoc [page]="page" />
+    } @else if (effectiveViewer === viewerEnum.Scalar) {
+      <app-scalar-content-viewer [content]="page.content ?? ''" [tryItUrl]="page.configuration?.try_it_url" />
+    } @else if (effectiveViewer === viewerEnum.RapiDoc) {
+      <app-rapidoc-content-viewer [content]="page.content ?? ''" [tryItUrl]="page.configuration?.try_it_url" />
+    } @else if (effectiveViewer === viewerEnum.Stoplight) {
+      <app-stoplight-content-viewer [content]="page.content ?? ''" [tryItUrl]="page.configuration?.try_it_url" />
     } @else {
       <app-page-swagger [page]="page" />
     }

@@ -74,11 +74,13 @@ export namespace PageConfiguration {
         Full: 'full' as DocExpansionEnum,
         None: 'none' as DocExpansionEnum
     };
-    export type ViewerEnum = 'Swagger' | 'Redoc' | 'Gravitee';
+    export type ViewerEnum = 'Swagger' | 'Redoc' | 'Gravitee' | 'Scalar' | 'RapiDoc';
     export const ViewerEnum = {
         Swagger: 'Swagger' as ViewerEnum,
         Redoc: 'Redoc' as ViewerEnum,
-        Gravitee: 'Gravitee' as ViewerEnum
+        Gravitee: 'Gravitee' as ViewerEnum,
+        Scalar: 'Scalar' as ViewerEnum,
+        RapiDoc: 'RapiDoc' as ViewerEnum
     };
 }
 

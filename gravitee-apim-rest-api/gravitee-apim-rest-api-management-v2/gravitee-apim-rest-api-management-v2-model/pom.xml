@@ -107,6 +107,10 @@
 						<dateLibrary>java8</dateLibrary>
                         <enumPropertyNaming>legacy</enumPropertyNaming>
 						<useBeanValidation>true</useBeanValidation>
+						<!-- Required so oneOf OpenAPI viewer configs (Swagger/Redoc/Scalar/RapiDoc)
+						     deserialize via the viewer discriminator instead of matching multiple
+						     equal-shaped schemas (Failed deserialization: N classes match, expected 1). -->
+						<useOneOfDiscriminatorLookup>true</useOneOfDiscriminatorLookup>
 					</configOptions>
 					<typeMappings>
 						<typeMapping>BigDecimal=Number</typeMapping>

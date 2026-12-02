@@ -62,7 +62,7 @@ export interface NodeMovedEvent {
   newOrder: number;
 }
 
-type NodeMenuActionType = 'create' | 'edit' | 'delete' | 'publish' | 'unpublish' | 'fetchAll';
+type NodeMenuActionType = 'create' | 'edit' | 'configure' | 'delete' | 'publish' | 'unpublish' | 'fetchAll';
 
 export interface NodeMenuActionEvent {
   node: SectionNode;
@@ -350,6 +350,14 @@ export class FlatTreeComponent {
   onEdit(node: FlatTreeNode) {
     this.nodeMenuAction.emit({
       action: 'edit',
+      itemType: node.type,
+      node: this.mapFlatTreeNodeToSectionNode(node),
+    });
+  }
+
+  onConfigure(node: FlatTreeNode) {
+    this.nodeMenuAction.emit({
+      action: 'configure',
       itemType: node.type,
       node: this.mapFlatTreeNodeToSectionNode(node),
     });

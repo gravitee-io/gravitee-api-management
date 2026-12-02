@@ -516,6 +516,9 @@ export class PortalNavigationItemsComponent implements HasUnsavedChanges {
         case 'unpublish':
           this.handlePublishToggle(event.node.data);
           break;
+        case 'configure':
+          this.configureOpenApiFromNode(event.node);
+          break;
         default: {
           if (event.itemType === 'API' && event.action !== 'edit') {
             this.createApiSection(event.node.data);
@@ -1189,11 +1192,38 @@ export class PortalNavigationItemsComponent implements HasUnsavedChanges {
   onConfigure() {
     const navItem = this.selectedNavigationItem()?.data as PortalNavigationPage | undefined;
     if (!navItem) return;
+    this.openOpenApiConfigDialog(navItem, this.currentPageConfiguration());
+  }
 
+  private configureOpenApiFromNode(node: SectionNode) {
+    const navItem = node.data as PortalNavigationPage | undefined;
+    if (!navItem || navItem.type !== 'PAGE' || !navItem.portalPageContentId) {
+      return;
+    }
+
+    this.navigateToItemByNavId(navItem.id);
+    this.portalPageContentService
+      .getPageContent(navItem.portalPageContentId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: content => {
+          if (content.type !== 'OPENAPI') {
+            this.snackBarService.error('OpenAPI viewer configuration is only available for OpenAPI pages.');
+            return;
+          }
+          this.currentPageContentType.set(content.type);
+          this.currentPageConfiguration.set(content.configuration ?? {});
+          this.openOpenApiConfigDialog(navItem, content.configuration ?? {});
+        },
+        error: () => this.snackBarService.error('Failed to load page configuration.'),
+      });
+  }
+
+  private openOpenApiConfigDialog(navItem: PortalNavigationPage, configuration: Partial<OpenApiViewerConfiguration>) {
     this.matDialog
       .open<OpenApiConfigDialogComponent, OpenApiConfigDialogData, OpenApiViewerConfiguration>(OpenApiConfigDialogComponent, {
         width: GIO_DIALOG_WIDTH.MEDIUM,
-        data: { configuration: this.currentPageConfiguration() },
+        data: { configuration },
       })
       .afterClosed()
       .pipe(
@@ -1204,8 +1234,8 @@ export class PortalNavigationItemsComponent implements HasUnsavedChanges {
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe({
-        next: configuration => {
-          this.currentPageConfiguration.set(configuration);
+        next: savedConfiguration => {
+          this.currentPageConfiguration.set(savedConfiguration);
           this.snackBarService.success('OpenAPI viewer configuration saved.');
         },
         error: () => this.snackBarService.error('Failed to save configuration.'),

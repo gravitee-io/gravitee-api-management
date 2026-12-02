@@ -21,9 +21,13 @@ import { PageMarkdownComponent } from './page-markdown/page-markdown.component';
 import { PageGraviteeComponent } from './page-gravitee/page-gravitee.component';
 import { PageRedocComponent } from './page-redoc/page-redoc.component';
 import { PageSwaggerComponent } from './page-swagger/page-swagger.component';
+import { resolveOpenApiViewer } from '../../app/documentation/services/openapi-viewer.util';
 import { Page } from '../../entities/page/page';
 import { ViewerEnum } from '../../entities/page/page-configuration';
 import { ConfigService } from '../../services/config.service';
+import { RapidocContentViewerComponent } from '../rapidoc-content-viewer/rapidoc-content-viewer.component';
+import { ScalarContentViewerComponent } from '../scalar-content-viewer/scalar-content-viewer.component';
+import { StoplightContentViewerComponent } from '../stoplight-content-viewer/stoplight-content-viewer.component';
 
 @Component({
   selector: 'app-page',
@@ -34,6 +38,9 @@ import { ConfigService } from '../../services/config.service';
     PageAsyncApiComponent,
     PageRedocComponent,
     PageGraviteeComponent,
+    RapidocContentViewerComponent,
+    ScalarContentViewerComponent,
+    StoplightContentViewerComponent,
   ],
   templateUrl: './page.component.html',
   styleUrl: './page.component.scss',
@@ -51,18 +58,9 @@ export class PageComponent {
   protected readonly viewerEnum = ViewerEnum;
 
   get effectiveViewer(): ViewerEnum {
-    // Match portal-gamma runtime behavior: portal-level defaultType wins over the page's
-    // stored viewer (page viewer remains an authoring/editor preference).
-    const configuredViewer =
-      this.configService.configuration.openAPIDocViewer?.openAPIDocType?.defaultType ?? this.page.configuration?.viewer;
-    const normalized = configuredViewer?.toLowerCase();
-
-    if (normalized === ViewerEnum.Gravitee.toLowerCase()) {
-      return ViewerEnum.Gravitee;
-    }
-    if (normalized === ViewerEnum.Redoc.toLowerCase()) {
-      return ViewerEnum.Redoc;
-    }
-    return ViewerEnum.Swagger;
+    return resolveOpenApiViewer(
+      this.page.configuration?.viewer,
+      this.configService.configuration.openAPIDocViewer?.openAPIDocType?.defaultType,
+    );
   }
 }

@@ -16,15 +16,22 @@
 import { Injectable } from '@angular/core';
 
 import { Breadcrumb } from '../../../components/breadcrumbs/breadcrumbs.component';
+import { HttpMethod } from '../../../components/page/page-gravitee/page-gravitee.models';
 import { PortalNavigationItem, PortalNavigationItemType } from '../../../entities/portal-navigation/portal-navigation-item';
+
+export type TreeNodeType = PortalNavigationItemType | 'OPERATION' | 'OPERATION_GROUP' | 'DESCRIPTION';
 
 export interface TreeNode {
   id: string;
   label: string;
-  type: PortalNavigationItemType;
+  type: TreeNodeType;
   data?: PortalNavigationItem;
   children?: TreeNode[];
   breadcrumbs?: Breadcrumb[];
+  /** Present on virtual OPERATION / DESCRIPTION / OPERATION_GROUP nodes generated from an OpenAPI page. */
+  parentPageId?: string;
+  operationId?: string;
+  method?: HttpMethod;
 }
 
 export type DocumentationSubscriptionTarget = { type: 'API'; apiId: string } | { type: 'API_PRODUCT'; apiProductId: string };
@@ -205,7 +212,12 @@ export function expandedContainerIds(nodes: TreeNode[]): ReadonlySet<string> {
   const walk = (list: TreeNode[]) => {
     for (const node of list) {
       const children = node.children ?? [];
-      if (children.length && node.type !== 'PAGE' && node.type !== 'LINK') {
+      if (
+        children.length &&
+        node.type !== 'LINK' &&
+        node.type !== 'OPERATION' &&
+        node.type !== 'DESCRIPTION'
+      ) {
         ids.add(node.id);
         walk(children);
       }
@@ -219,8 +231,14 @@ function nodeMatchesQuery(node: TreeNode, normalizedQuery: string, contentById: 
   if (node.label.toLowerCase().includes(normalizedQuery)) {
     return true;
   }
+  if (node.method?.toLowerCase().includes(normalizedQuery)) {
+    return true;
+  }
   if (node.data?.type === 'LINK' && node.data.url.toLowerCase().includes(normalizedQuery)) {
     return true;
+  }
+  if (node.type === 'OPERATION' || node.type === 'OPERATION_GROUP' || node.type === 'DESCRIPTION') {
+    return false;
   }
   if (node.type !== 'PAGE') {
     return false;

@@ -40,6 +40,11 @@ import { ApiService } from '../../../../services/api.service';
 import { CurrentUserService } from '../../../../services/current-user.service';
 import { PortalNavigationItemsService } from '../../../../services/portal-navigation-items.service';
 import { ApiTabToolsComponent } from '../../../api/api-details/api-tab-tools/api-tab-tools.component';
+import {
+  attachOpenApiEndpointChildren,
+  buildOpenApiOperationNodeId,
+  parseOpenApiOperationNodeId,
+} from '../../services/openapi-endpoint-nav.util';
 import { DocumentationActionContext, expandedContainerIds, filterTreeByQuery, TreeNode, TreeService } from '../../services/tree.service';
 
 interface FolderData {
@@ -79,6 +84,7 @@ export class DocumentationFolderComponent {
   navItem = input.required<PortalNavigationItem>();
   navId$ = toObservable(this.navItem).pipe(map(({ id }) => id));
   selectedId$ = this.activatedRoute.queryParams.pipe(map(({ selectedId }) => selectedId));
+  selectedOperationId$ = this.activatedRoute.queryParams.pipe(map(({ operation }) => operation as string | undefined));
 
   folderData = toSignal<FolderData | undefined>(this.loadFolderData());
   folderLoading = signal(false);
@@ -99,6 +105,16 @@ export class DocumentationFolderComponent {
     this.searchQuery().trim() ? expandedContainerIds(this.displayedTree()) : this.expandedNodeIds(),
   );
   breadcrumbs = signal<Breadcrumb[]>([]);
+  selectedOperationId = toSignal(this.selectedOperationId$, { initialValue: undefined });
+  /** Tree selection can be a page id or a virtual operation node id. */
+  selectedTreeNodeId = toSignal(
+    this.activatedRoute.queryParams.pipe(
+      map(({ selectedId, operation }) =>
+        selectedId && operation ? buildOpenApiOperationNodeId(selectedId, operation) : (selectedId as string | null),
+      ),
+    ),
+    { initialValue: null as string | null },
+  );
 
   documentationActionContext = signal<DocumentationActionContext>({ apiId: null, subscriptionTarget: null });
   mcpDrawerOpen = signal(false);
@@ -118,8 +134,32 @@ export class DocumentationFolderComponent {
     private readonly treeService: TreeService,
   ) {}
 
-  onSelect(selectedPageId: string) {
-    this.navigateToPage(selectedPageId);
+  onSelect(selectedNodeId: string) {
+    const operationRef = parseOpenApiOperationNodeId(selectedNodeId);
+    if (operationRef) {
+      this.navigateToPage(operationRef.pageId, operationRef.operationId);
+      this.expandOpenApiOperationAncestors(selectedNodeId, operationRef.pageId);
+      return;
+    }
+    this.navigateToPage(selectedNodeId);
+  }
+
+  /** Keep endpoint submenu selection in sync while the user scrolls the continuous spec. */
+  onActiveOperationChange(operationId: string) {
+    const selectedId = this.activatedRoute.snapshot.queryParamMap.get('selectedId');
+    if (!selectedId) {
+      return;
+    }
+    if (this.activatedRoute.snapshot.queryParamMap.get('operation') === operationId) {
+      return;
+    }
+    this.expandOpenApiOperationAncestors(buildOpenApiOperationNodeId(selectedId, operationId), selectedId);
+    this.router.navigate([], {
+      relativeTo: this.activatedRoute,
+      queryParams: { selectedId, operation: operationId },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
   }
 
   onFolderSearch(term: string) {
@@ -175,7 +215,31 @@ export class DocumentationFolderComponent {
     return this.itemsService.getNavigationItems('TOP_NAVBAR', true, navId).pipe(
       tap(children => this.treeService.init(this.navItem(), children)),
       tap(() => this.tree.set(this.treeService.getTree())),
-      switchMap(children => this.loadContentOrRedirect(selectedId, children)),
+      switchMap(children =>
+        this.enrichOpenApiEndpointSubmenus(children).pipe(switchMap(() => this.loadContentOrRedirect(selectedId, children))),
+      ),
+    );
+  }
+
+  private enrichOpenApiEndpointSubmenus(children: PortalNavigationItem[]): Observable<void> {
+    const pages = children.filter(item => item.type === 'PAGE');
+    if (!pages.length) {
+      return of(void 0);
+    }
+
+    return forkJoin(
+      pages.map(page =>
+        this.itemsService.getNavigationItemContent(page.id).pipe(
+          map(content => [page.id, content] as const),
+          catchError(() => of([page.id, null] as const)),
+        ),
+      ),
+    ).pipe(
+      tap(entries => {
+        const contentByPageId = new Map<string, PortalPageContent | null>(entries);
+        this.tree.set(attachOpenApiEndpointChildren(this.treeService.getTree(), contentByPageId));
+      }),
+      map(() => void 0),
     );
   }
 
@@ -209,8 +273,47 @@ export class DocumentationFolderComponent {
     return this.itemsService.getNavigationItemContent(selectedId).pipe(
       tap(() => this.breadcrumbs.set(this.treeService.getBreadcrumbsByNodeId(selectedId))),
       tap(() => this.documentationActionContext.set(documentationActionContext)),
+      // Keep the page path open, including OpenAPI pages that grow virtual endpoint children.
+      // Path groups stay collapsed unless a specific operation is selected.
+      tap(() => {
+        const operationId = this.activatedRoute.snapshot.queryParamMap.get('operation') ?? undefined;
+        const baseExpanded = this.treeService.ancestorIds(selectedId);
+        if (!operationId) {
+          this.expandedNodeIds.set(baseExpanded);
+          return;
+        }
+        this.expandedNodeIds.set(
+          new Set([...baseExpanded, ...this.findOpenApiAncestorIds(buildOpenApiOperationNodeId(selectedId, operationId))]),
+        );
+      }),
       map(selectedPageContent => ({ children, selectedPageContent })),
     );
+  }
+
+  /** Expand the OpenAPI page and any path group that contains the selected operation. */
+  private expandOpenApiOperationAncestors(operationNodeId: string, pageId: string): void {
+    this.expandedNodeIds.update(
+      ids => new Set([...ids, pageId, ...this.findOpenApiAncestorIds(operationNodeId)]),
+    );
+  }
+
+  /** Walk the rendered tree for virtual OpenAPI ancestors (page / path groups). */
+  private findOpenApiAncestorIds(nodeId: string): string[] {
+    const ancestors: string[] = [];
+    const visit = (nodes: TreeNode[], parents: string[]): boolean => {
+      for (const node of nodes) {
+        if (node.id === nodeId) {
+          ancestors.push(...parents);
+          return true;
+        }
+        if (node.children?.length && visit(node.children, [...parents, node.id])) {
+          return true;
+        }
+      }
+      return false;
+    };
+    visit(this.tree(), []);
+    return ancestors;
   }
 
   private resetFolderSearch() {
@@ -256,10 +359,11 @@ export class DocumentationFolderComponent {
     }
   }
 
-  private navigateToPage(selectedId: string) {
+  private navigateToPage(selectedId: string, operationId?: string) {
     this.router.navigate([], {
       relativeTo: this.activatedRoute,
-      queryParams: { selectedId },
+      queryParams: { selectedId, operation: operationId ?? null },
+      queryParamsHandling: 'merge',
     });
   }
 

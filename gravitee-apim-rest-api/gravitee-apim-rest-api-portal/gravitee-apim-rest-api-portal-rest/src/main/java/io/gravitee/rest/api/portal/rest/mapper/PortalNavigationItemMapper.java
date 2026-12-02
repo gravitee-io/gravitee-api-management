@@ -18,6 +18,7 @@ package io.gravitee.rest.api.portal.rest.mapper;
 import io.gravitee.apim.core.portal.model.PortalArea;
 import io.gravitee.apim.core.portal_category.model.PortalCategoryId;
 import io.gravitee.apim.core.portal_page.model.AsyncApiPageContent;
+import io.gravitee.apim.core.portal_page.model.GraviteeConfiguration;
 import io.gravitee.apim.core.portal_page.model.GraviteeMarkdownPageContent;
 import io.gravitee.apim.core.portal_page.model.OpenApiConfiguration;
 import io.gravitee.apim.core.portal_page.model.OpenApiPageContent;
@@ -30,8 +31,11 @@ import io.gravitee.apim.core.portal_page.model.PortalNavigationLink;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationPage;
 import io.gravitee.apim.core.portal_page.model.PortalPageContent;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
+import io.gravitee.apim.core.portal_page.model.RapiDocConfiguration;
 import io.gravitee.apim.core.portal_page.model.RedocConfiguration;
 import io.gravitee.apim.core.portal_page.model.RenderedPageContent;
+import io.gravitee.apim.core.portal_page.model.ScalarConfiguration;
+import io.gravitee.apim.core.portal_page.model.StoplightConfiguration;
 import io.gravitee.apim.core.portal_page.model.SwaggerUiConfiguration;
 import io.gravitee.rest.api.portal.rest.model.PageConfiguration;
 import jakarta.annotation.Nonnull;
@@ -95,6 +99,10 @@ public interface PortalNavigationItemMapper {
         return switch (configuration) {
             case SwaggerUiConfiguration cfg -> map(cfg);
             case RedocConfiguration cfg -> mapRedocConfiguration(cfg);
+            case ScalarConfiguration cfg -> mapScalarConfiguration(cfg);
+            case RapiDocConfiguration cfg -> mapRapiDocConfiguration(cfg);
+            case GraviteeConfiguration cfg -> mapGraviteeConfiguration(cfg);
+            case StoplightConfiguration cfg -> mapStoplightConfiguration(cfg);
         };
     }
 
@@ -114,6 +122,8 @@ public interface PortalNavigationItemMapper {
         configuration.setUsePkce(cfg.usePkce());
         configuration.setEntrypointsAsServers(cfg.entrypointsAsServers());
         configuration.setContextPathAsServerPath(cfg.contextPathAsServerPath());
+        configuration.setShowEndpointsAsSubmenu(cfg.showEndpointsAsSubmenu());
+        configuration.setGroupEndpointsByPath(cfg.groupEndpointsByPath());
         configuration.setViewer(PageConfiguration.ViewerEnum.SWAGGER);
         return configuration;
     }
@@ -122,6 +132,44 @@ public interface PortalNavigationItemMapper {
         var configuration = new PageConfiguration();
         configuration.setViewer(PageConfiguration.ViewerEnum.REDOC);
         configuration.setTryItUrl(cfg.tryItUrl());
+        configuration.setShowEndpointsAsSubmenu(cfg.showEndpointsAsSubmenu());
+        configuration.setGroupEndpointsByPath(cfg.groupEndpointsByPath());
+        return configuration;
+    }
+
+    private static PageConfiguration mapScalarConfiguration(ScalarConfiguration cfg) {
+        var configuration = new PageConfiguration();
+        configuration.setViewer(PageConfiguration.ViewerEnum.SCALAR);
+        configuration.setTryItUrl(cfg.tryItUrl());
+        configuration.setShowEndpointsAsSubmenu(cfg.showEndpointsAsSubmenu());
+        configuration.setGroupEndpointsByPath(cfg.groupEndpointsByPath());
+        return configuration;
+    }
+
+    private static PageConfiguration mapRapiDocConfiguration(RapiDocConfiguration cfg) {
+        var configuration = new PageConfiguration();
+        configuration.setViewer(PageConfiguration.ViewerEnum.RAPIDOC);
+        configuration.setTryItUrl(cfg.tryItUrl());
+        configuration.setShowEndpointsAsSubmenu(cfg.showEndpointsAsSubmenu());
+        configuration.setGroupEndpointsByPath(cfg.groupEndpointsByPath());
+        return configuration;
+    }
+
+    private static PageConfiguration mapGraviteeConfiguration(GraviteeConfiguration cfg) {
+        var configuration = new PageConfiguration();
+        configuration.setViewer(PageConfiguration.ViewerEnum.GRAVITEE);
+        configuration.setTryItUrl(cfg.tryItUrl());
+        configuration.setShowEndpointsAsSubmenu(cfg.showEndpointsAsSubmenu());
+        configuration.setGroupEndpointsByPath(cfg.groupEndpointsByPath());
+        return configuration;
+    }
+
+    private static PageConfiguration mapStoplightConfiguration(StoplightConfiguration cfg) {
+        var configuration = new PageConfiguration();
+        configuration.setViewer(PageConfiguration.ViewerEnum.STOPLIGHT);
+        configuration.setTryItUrl(cfg.tryItUrl());
+        configuration.setShowEndpointsAsSubmenu(cfg.showEndpointsAsSubmenu());
+        configuration.setGroupEndpointsByPath(cfg.groupEndpointsByPath());
         return configuration;
     }
 

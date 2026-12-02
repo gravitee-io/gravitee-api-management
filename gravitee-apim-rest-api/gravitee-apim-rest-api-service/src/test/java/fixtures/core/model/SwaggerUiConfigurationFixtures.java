@@ -36,6 +36,8 @@ public class SwaggerUiConfigurationFixtures {
             "https://try-it.example.com",
             true,
             false,
+            true,
+            false,
             true
         );
     }

@@ -48,8 +48,39 @@
           <mat-option [value]="viewerEnum.Swagger">SwaggerUI</mat-option>
           <mat-option [value]="viewerEnum.Redoc">Redoc</mat-option>
           <mat-option [value]="viewerEnum.Gravitee">Gravitee Renderer</mat-option>
+          <mat-option [value]="viewerEnum.Scalar">Scalar</mat-option>
+          <mat-option [value]="viewerEnum.RapiDoc">RapiDoc</mat-option>
+          <mat-option [value]="viewerEnum.Stoplight">Stoplight Elements</mat-option>
         </mat-select>
       </mat-form-field>
+
+      <gio-form-slide-toggle>
+        <mat-slide-toggle gioFormSlideToggle data-testid="show-endpoints-as-submenu-toggle" formControlName="showEndpointsAsSubmenu" />
+        <gio-form-label>
+          <div>Display endpoints as submenu</div>
+          <div class="mat-body-2">
+            Off: keep a single page with the in-page endpoints list. On: list each operation under this page in the
+            portal navigation and hide the in-page endpoints list.
+          </div>
+        </gio-form-label>
+      </gio-form-slide-toggle>
+
+      @if (showGroupEndpointsByPath()) {
+        <gio-form-slide-toggle>
+          <mat-slide-toggle
+            gioFormSlideToggle
+            data-testid="group-endpoints-by-path-toggle"
+            formControlName="groupEndpointsByPath"
+          />
+          <gio-form-label>
+            <div>Group endpoints by first path segment</div>
+            <div class="mat-body-2">
+              When endpoints are shown as a submenu, nest operations under folders named after the first path segment
+              (e.g. <code>/products/&#123;id&#125;</code> under Products).
+            </div>
+          </gio-form-label>
+        </gio-form-slide-toggle>
+      }
 
       @if (isSwaggerViewer()) {
         <gio-form-slide-toggle>

@@ -20,7 +20,10 @@ import { GraviteeMarkdownViewerHarness } from '@gravitee/gravitee-markdown';
 import { DivHarness } from '../../testing/div.harness';
 import { PageAsyncApiHarness } from '../page/page-async-api/page-async-api.harness';
 import { PageSwaggerHarness } from '../page/page-swagger/page-swagger.harness';
+import { RapidocContentViewerHarness } from '../rapidoc-content-viewer/rapidoc-content-viewer.harness';
 import { RedocContentViewerHarness } from '../redoc-content-viewer/redoc-content-viewer.harness';
+import { ScalarContentViewerHarness } from '../scalar-content-viewer/scalar-content-viewer.harness';
+import { StoplightContentViewerHarness } from '../stoplight-content-viewer/stoplight-content-viewer.harness';
 
 export class NavigationItemContentViewerHarness extends ComponentHarness {
   public static hostSelector = 'app-navigation-item-content-viewer';
@@ -28,6 +31,9 @@ export class NavigationItemContentViewerHarness extends ComponentHarness {
   private locateGMDViewer = this.locatorForOptional(GraviteeMarkdownViewerHarness);
   private locateAsyncApiViewer = this.locatorForOptional(PageAsyncApiHarness);
   private locateRedocViewer = this.locatorForOptional(RedocContentViewerHarness);
+  private locateScalarViewer = this.locatorForOptional(ScalarContentViewerHarness);
+  private locateRapidocViewer = this.locatorForOptional(RapidocContentViewerHarness);
+  private locateStoplightViewer = this.locatorForOptional(StoplightContentViewerHarness);
   private readonly locateSwaggerViewer = this.locatorForOptional(PageSwaggerHarness);
   private locateEmptyState = this.locatorForOptional(DivHarness.with({ selector: '.empty-state' }));
 
@@ -51,6 +57,18 @@ export class NavigationItemContentViewerHarness extends ComponentHarness {
 
   public async getRedocViewer(): Promise<RedocContentViewerHarness | null> {
     return this.locateRedocViewer();
+  }
+
+  public async isShowingScalarContent(): Promise<boolean> {
+    return (await this.locateScalarViewer()) !== null;
+  }
+
+  public async isShowingRapidocContent(): Promise<boolean> {
+    return (await this.locateRapidocViewer()) !== null;
+  }
+
+  public async isShowingStoplightContent(): Promise<boolean> {
+    return (await this.locateStoplightViewer()) !== null;
   }
 
   public async getSwaggerViewer(): Promise<PageSwaggerHarness | null> {

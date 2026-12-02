@@ -96,6 +96,7 @@
     color: #4b5563;
     overflow-wrap: anywhere;
     border-bottom: 1px solid theme.$border-color;
+    scroll-margin-top: calc(var(--docs-sticky-header-offset, 0px) + 16px);
   }
 
   &__description-content {
@@ -197,6 +198,10 @@
     flex: 1;
     min-height: 0;
     align-items: start;
+
+    &--submenu:not(:has(.gravitee-docs__sidebar)) {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 
   &__sidebar {
@@ -318,34 +323,6 @@
     white-space: nowrap;
   }
 
-  &__schemas-toggle {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    width: 100%;
-    padding: 6px 8px;
-    border: none;
-    border-radius: 6px;
-    background: transparent;
-    font-size: 12px;
-    font-weight: 600;
-    color: #374151;
-    cursor: pointer;
-  }
-
-  &__schema-list {
-    margin: 6px 0 0;
-    padding: 0 8px;
-    list-style: none;
-
-    li {
-      padding: 4px 0;
-      font-size: 12px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      color: #6b7280;
-    }
-  }
-
   &__content-area {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 360px;
@@ -429,10 +406,24 @@
   }
 
   &__param-section-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
     padding: 12px 16px;
     background: #f9fafb;
     font-size: 13px;
     font-weight: 600;
+  }
+
+  &__content-type {
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: #eef2ff;
+    font-size: 11px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-weight: 500;
+    color: #4338ca;
   }
 
   &__param-list {
@@ -479,6 +470,10 @@
     font-size: 13px;
     line-height: 1.5;
     color: #4b5563;
+
+    &--padded {
+      padding: 12px 16px 4px;
+    }
   }
 
   &__param-meta {

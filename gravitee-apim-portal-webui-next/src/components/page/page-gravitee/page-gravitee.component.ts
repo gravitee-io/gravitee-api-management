@@ -24,6 +24,7 @@ import {
   computed,
   effect,
   inject,
+  output,
   signal,
   viewChild,
 } from '@angular/core';
@@ -33,15 +34,20 @@ import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { Page } from '../../../entities/page/page';
 import { ConfigService } from '../../../services/config.service';
 import { MarkdownService } from '../../../services/markdown.service';
+import { GraviteeSchemaTreeComponent } from './gravitee-schema-tree.component';
 import {
   GraviteeOperation,
+  GraviteeSchemaNode,
   GraviteeSpecView,
+  OPENAPI_DESCRIPTION_OPERATION_ID,
+  OPENAPI_DESCRIPTION_SECTION_ID,
   buildRequestUrl,
   downloadSpecContent,
   findOperationSectionElement,
   getDocsScrollContainer,
   getDocsStickyHeaderOffset,
   getOperationSectionId,
+  isOpenApiDescriptionOperationId,
   parseGraviteeSpec,
   scrollOperationSectionIntoView,
 } from './page-gravitee.models';
@@ -59,7 +65,7 @@ const CLICK_SCROLL_LOCK_MS = 800;
 @Component({
   selector: 'app-page-gravitee',
   standalone: true,
-  imports: [FormsModule, NgClass],
+  imports: [FormsModule, NgClass, GraviteeSchemaTreeComponent],
   templateUrl: './page-gravitee.component.html',
   styleUrl: './page-gravitee.component.scss',
 })
@@ -82,15 +88,28 @@ export class PageGraviteeComponent implements OnDestroy {
   private isClickScrolling = false;
   private clickScrollTimeoutId: number | null = null;
   private observedOperationIdsKey = '';
+  /** When scroll-spy updates the URL, skip the follow-up forced scroll from selectedOperationId. */
+  private suppressNextSelectionScroll = false;
 
   @Input({ required: true })
   set page(value: Page) {
     this.pageSignal.set(value);
   }
 
-  readonly schemasExpanded = signal(true);
+  private readonly selectedOperationIdSignal = signal<string | undefined>(undefined);
+
+  @Input()
+  set selectedOperationId(value: string | undefined) {
+    this.selectedOperationIdSignal.set(value);
+  }
+
+  /** Emitted when scroll-spy activates another operation (submenu nav sync). */
+  readonly activeOperationChange = output<string>();
+
   readonly descriptionExpanded = signal(false);
   readonly descriptionOverflows = signal(false);
+  readonly descriptionSectionId = OPENAPI_DESCRIPTION_SECTION_ID;
+  readonly descriptionOperationId = OPENAPI_DESCRIPTION_OPERATION_ID;
   readonly endpointSearch = signal('');
   readonly activeOperationId = signal<string | null>(null);
   readonly pathValues = signal<Record<string, string>>({});
@@ -120,13 +139,38 @@ export class PageGraviteeComponent implements OnDestroy {
     return this.domSanitizer.bypassSecurityTrustHtml(html);
   });
 
+  /** When true, portal nav lists operations; the in-page Endpoints sidebar is hidden. */
+  readonly endpointsAsSubmenu = computed(() => {
+    const configuration = this.pageSignal()?.configuration as
+      | (Page['configuration'] & { showEndpointsAsSubmenu?: boolean })
+      | undefined;
+    return configuration?.show_endpoints_as_submenu === true || configuration?.showEndpointsAsSubmenu === true;
+  });
+
   readonly activeOperation = computed<GraviteeOperation | null>(() => {
     const spec = this.view();
     if (!spec?.operations.length) {
       return null;
     }
-    return spec.operations.find(operation => operation.id === this.activeOperationId()) ?? spec.operations[0];
+    if (isOpenApiDescriptionOperationId(this.activeOperationId())) {
+      return null;
+    }
+    const matched = spec.operations.find(operation => operation.id === this.activeOperationId());
+    if (matched) {
+      return matched;
+    }
+    // Submenu mode: wait for a nav selection instead of defaulting to the first operation.
+    if (this.endpointsAsSubmenu()) {
+      return null;
+    }
+    return spec.operations[0];
   });
+
+  /**
+   * Always render every operation so scrolling past one endpoint reveals the next
+   * (Redoc-style continuous document). Nav selection only scrolls/highlights.
+   */
+  readonly displayedOperations = computed<GraviteeOperation[]>(() => this.view()?.operations ?? []);
 
   readonly filteredOperationsByTag = computed(() => {
     const spec = this.view();
@@ -197,12 +241,30 @@ export class PageGraviteeComponent implements OnDestroy {
           this.activeOperationId.set(null);
           return;
         }
+        if (!this.selectedServerUrl() && spec.servers[0]) {
+          this.selectedServerUrl.set(spec.servers[0]);
+        }
+        if (this.endpointsAsSubmenu()) {
+          const selectedId = this.selectedOperationIdSignal();
+          if (isOpenApiDescriptionOperationId(selectedId)) {
+            if (this.activeOperationId() !== OPENAPI_DESCRIPTION_OPERATION_ID) {
+              this.activateDescription({ notify: false });
+            }
+            return;
+          }
+          const selected = selectedId ? spec.operations.find(operation => operation.id === selectedId) : undefined;
+          if (selected) {
+            if (this.activeOperationId() !== selected.id) {
+              this.applyOperationState(selected, { resetTryIt: true });
+            }
+          } else if (!this.activeOperationId()) {
+            this.applyOperationState(spec.operations[0], { resetTryIt: true });
+          }
+          return;
+        }
         const current = this.activeOperationId();
         if (!current || !spec.operations.some(operation => operation.id === current)) {
           this.applyOperationState(spec.operations[0], { resetTryIt: true });
-        }
-        if (!this.selectedServerUrl() && spec.servers[0]) {
-          this.selectedServerUrl.set(spec.servers[0]);
         }
       },
       { allowSignalWrites: true },
@@ -215,7 +277,11 @@ export class PageGraviteeComponent implements OnDestroy {
     });
 
     effect(() => {
-      const operationIds = this.view()?.operations.map(operation => operation.id).join('|') ?? '';
+      const hasDescription = Boolean(this.descriptionHtml());
+      const operationIds = [
+        hasDescription ? OPENAPI_DESCRIPTION_OPERATION_ID : '',
+        ...this.displayedOperations().map(operation => operation.id),
+      ].join('|');
       if (operationIds !== this.observedOperationIdsKey) {
         this.observedOperationIdsKey = operationIds;
         queueMicrotask(() => {
@@ -231,6 +297,37 @@ export class PageGraviteeComponent implements OnDestroy {
         this.descriptionHtml();
         this.descriptionExpanded.set(false);
         queueMicrotask(() => this.setupDescriptionOverflowObserver());
+      },
+      { allowSignalWrites: true },
+    );
+
+    effect(
+      () => {
+        const operationId = this.selectedOperationIdSignal();
+        const spec = this.view();
+        if (!operationId || !spec) {
+          return;
+        }
+
+        const isDescription = isOpenApiDescriptionOperationId(operationId);
+        const isKnownOperation = spec.operations.some(operation => operation.id === operationId);
+        if (!isDescription && !isKnownOperation) {
+          return;
+        }
+
+        // Scroll-spy already activated this target and pushed the URL — don't yank scroll back.
+        if (operationId === this.activeOperationId() && this.suppressNextSelectionScroll) {
+          this.suppressNextSelectionScroll = false;
+          return;
+        }
+
+        queueMicrotask(() => {
+          if (isDescription) {
+            this.selectDescription();
+          } else {
+            this.selectOperation(operationId);
+          }
+        });
       },
       { allowSignalWrites: true },
     );
@@ -252,32 +349,56 @@ export class PageGraviteeComponent implements OnDestroy {
   selectOperation(operationId: string): void {
     const spec = this.view();
     const operation = spec?.operations.find(item => item.id === operationId);
-    const docsRoot = this.docsRoot()?.nativeElement ?? this.host.nativeElement;
-    const element = findOperationSectionElement(docsRoot, operationId);
-    if (!operation || !element) {
+    if (!operation) {
       return;
     }
 
-    if (this.clickScrollTimeoutId !== null) {
-      window.clearTimeout(this.clickScrollTimeoutId);
-    }
-
-    this.isClickScrolling = true;
+    this.beginClickScroll();
     this.applyOperationState(operation, { resetTryIt: true });
 
-    const scrollContainer = getDocsScrollContainer(docsRoot);
+    // In submenu mode the operation section may mount on the next tick after selection.
+    const docsRoot = this.docsRoot()?.nativeElement ?? this.host.nativeElement;
+    const scrollToOperation = () => {
+      const element = findOperationSectionElement(docsRoot, operationId);
+      if (!element) {
+        return;
+      }
+      scrollOperationSectionIntoView(element, getDocsScrollContainer(docsRoot));
+    };
     requestAnimationFrame(() => {
-      scrollOperationSectionIntoView(element, scrollContainer);
+      scrollToOperation();
+      if (this.endpointsAsSubmenu()) {
+        queueMicrotask(scrollToOperation);
+      }
     });
 
-    this.clickScrollTimeoutId = window.setTimeout(() => {
-      this.isClickScrolling = false;
-      this.clickScrollTimeoutId = null;
-    }, CLICK_SCROLL_LOCK_MS);
+    this.endClickScrollLater();
   }
 
-  toggleSchemas(): void {
-    this.schemasExpanded.update(value => !value);
+  selectDescription(): void {
+    if (!this.descriptionHtml()) {
+      return;
+    }
+
+    this.beginClickScroll();
+    this.activateDescription({ notify: false });
+
+    const docsRoot = this.docsRoot()?.nativeElement ?? this.host.nativeElement;
+    const scrollToDescription = () => {
+      const element =
+        (docsRoot.querySelector(`#${CSS.escape(OPENAPI_DESCRIPTION_SECTION_ID)}`) as HTMLElement | null) ??
+        document.getElementById(OPENAPI_DESCRIPTION_SECTION_ID);
+      if (!element) {
+        return;
+      }
+      scrollOperationSectionIntoView(element, getDocsScrollContainer(docsRoot));
+    };
+    requestAnimationFrame(() => {
+      scrollToDescription();
+      queueMicrotask(scrollToDescription);
+    });
+
+    this.endClickScrollLater();
   }
 
   toggleDescription(): void {
@@ -375,9 +496,57 @@ export class PageGraviteeComponent implements OnDestroy {
     return operation.parameters.filter(parameter => parameter.in === location);
   }
 
-  private applyOperationState(operation: GraviteeOperation, options: { resetTryIt: boolean }): void {
+  /** Flatten root object schemas to property rows (Redoc-style); keep wrappers for arrays/unions. */
+  schemaNodes(schema: GraviteeSchemaNode | undefined): GraviteeSchemaNode[] {
+    if (!schema) {
+      return [];
+    }
+    const isArrayOrUnion =
+      schema.type.startsWith('array') || schema.type === 'oneOf' || schema.type === 'anyOf';
+    if (!isArrayOrUnion && schema.children?.length) {
+      return schema.children;
+    }
+    return [schema];
+  }
+
+  private beginClickScroll(): void {
+    if (this.clickScrollTimeoutId !== null) {
+      window.clearTimeout(this.clickScrollTimeoutId);
+    }
+    this.isClickScrolling = true;
+  }
+
+  private endClickScrollLater(): void {
+    this.clickScrollTimeoutId = window.setTimeout(() => {
+      this.isClickScrolling = false;
+      this.clickScrollTimeoutId = null;
+    }, CLICK_SCROLL_LOCK_MS);
+  }
+
+  private activateDescription(options: { notify: boolean }): void {
+    const alreadyActive = this.activeOperationId() === OPENAPI_DESCRIPTION_OPERATION_ID;
+    this.activeOperationId.set(OPENAPI_DESCRIPTION_OPERATION_ID);
+    this.descriptionExpanded.set(true);
+    this.tryItError.set(null);
+    this.tryItResponse.set(null);
+
+    if (!alreadyActive && options.notify && this.endpointsAsSubmenu()) {
+      this.suppressNextSelectionScroll = true;
+      this.activeOperationChange.emit(OPENAPI_DESCRIPTION_OPERATION_ID);
+    }
+  }
+
+  private applyOperationState(
+    operation: GraviteeOperation,
+    options: { resetTryIt: boolean; notify?: boolean },
+  ): void {
     const alreadyActive = this.activeOperationId() === operation.id;
     this.activeOperationId.set(operation.id);
+
+    if (!alreadyActive && options.notify && this.endpointsAsSubmenu()) {
+      this.suppressNextSelectionScroll = true;
+      this.activeOperationChange.emit(operation.id);
+    }
 
     if (!options.resetTryIt && alreadyActive) {
       return;
@@ -403,7 +572,7 @@ export class PageGraviteeComponent implements OnDestroy {
     this.pathValues.set(nextPath);
     this.queryValues.set(nextQuery);
     this.headerValues.set(nextHeader);
-    this.body.set(operation.hasRequestBody ? '{\n  \n}' : '');
+    this.body.set(operation.hasRequestBody ? operation.requestBody?.example || '{\n  \n}' : '');
   }
 
   private setupDescriptionOverflowObserver(): void {
@@ -490,9 +659,18 @@ export class PageGraviteeComponent implements OnDestroy {
             (left, right) => left[1].boundingClientRect.top - right[1].boundingClientRect.top,
           );
           const nextId = sorted[0]?.[0];
+          if (!nextId || nextId === this.activeOperationId()) {
+            return;
+          }
+
+          if (isOpenApiDescriptionOperationId(nextId)) {
+            this.activateDescription({ notify: true });
+            return;
+          }
+
           const nextOperation = operations.find(operation => operation.id === nextId);
-          if (nextOperation && nextOperation.id !== this.activeOperationId()) {
-            this.applyOperationState(nextOperation, { resetTryIt: true });
+          if (nextOperation) {
+            this.applyOperationState(nextOperation, { resetTryIt: true, notify: true });
           }
         });
       },
@@ -503,7 +681,14 @@ export class PageGraviteeComponent implements OnDestroy {
       },
     );
 
-    for (const operation of operations) {
+    const descriptionElement = docsRoot.querySelector(
+      `#${CSS.escape(OPENAPI_DESCRIPTION_SECTION_ID)}`,
+    ) as HTMLElement | null;
+    if (descriptionElement) {
+      this.intersectionObserver.observe(descriptionElement);
+    }
+
+    for (const operation of this.displayedOperations()) {
       const element = findOperationSectionElement(docsRoot, operation.id);
       if (element) {
         this.intersectionObserver.observe(element);

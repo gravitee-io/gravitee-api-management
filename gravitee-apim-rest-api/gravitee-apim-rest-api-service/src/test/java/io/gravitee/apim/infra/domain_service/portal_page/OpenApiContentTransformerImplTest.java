@@ -125,7 +125,9 @@ class OpenApiContentTransformerImplTest {
             tryItUrl,
             false,
             entrypointsAsServers,
-            contextPathAsServerPath
+            contextPathAsServerPath,
+            false,
+            true
         );
     }
 

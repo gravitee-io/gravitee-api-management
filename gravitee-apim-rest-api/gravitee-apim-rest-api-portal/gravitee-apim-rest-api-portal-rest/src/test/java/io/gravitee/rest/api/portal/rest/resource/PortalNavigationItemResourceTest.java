@@ -275,7 +275,9 @@ public class PortalNavigationItemResourceTest extends AbstractResourceTest {
                 "https://sandbox.example.com",
                 true,
                 false,
-                false
+                false,
+                false,
+                true
             );
             var pageContent = PortalPageContentFixtures.anOpenApiPageContent(
                 contentId,
@@ -339,6 +341,8 @@ public class PortalNavigationItemResourceTest extends AbstractResourceTest {
                 "",
                 true,
                 true,
+                true,
+                false,
                 true
             );
             var pageContent = PortalPageContentFixtures.anOpenApiPageContent(

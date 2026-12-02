@@ -104,6 +104,71 @@
         <mat-card-title>API documentation</mat-card-title>
       </mat-card-header>
       <mat-card-content class="settings-card__content" formGroupName="openAPIDocType">
+        <div class="viewer-setting">
+          <div class="viewer-setting__label">Enabled OpenAPI viewers</div>
+          <div class="viewer-setting__hint">Disable a viewer to hide it from the default selection.</div>
+          <div class="viewer-setting__toggles">
+            <gio-form-slide-toggle
+              [matTooltip]="'Configuration provided by the system'"
+              [matTooltipDisabled]="!isSystemReadonly('open.api.doc.type.swagger.enabled')"
+              formGroupName="swagger"
+            >
+              <gio-form-label>Swagger UI</gio-form-label>
+              <mat-slide-toggle formControlName="enabled" gioFormSlideToggle aria-label="Swagger UI" data-testid="swagger-enabled"></mat-slide-toggle>
+            </gio-form-slide-toggle>
+            <gio-form-slide-toggle
+              [matTooltip]="'Configuration provided by the system'"
+              [matTooltipDisabled]="!isSystemReadonly('open.api.doc.type.redoc.enabled')"
+              formGroupName="redoc"
+            >
+              <gio-form-label>Redoc</gio-form-label>
+              <mat-slide-toggle formControlName="enabled" gioFormSlideToggle aria-label="Redoc" data-testid="redoc-enabled"></mat-slide-toggle>
+            </gio-form-slide-toggle>
+            <gio-form-slide-toggle
+              [matTooltip]="'Configuration provided by the system'"
+              [matTooltipDisabled]="!isSystemReadonly('open.api.doc.type.gravitee.enabled')"
+              formGroupName="gravitee"
+            >
+              <gio-form-label>Gravitee Renderer</gio-form-label>
+              <mat-slide-toggle
+                formControlName="enabled"
+                gioFormSlideToggle
+                aria-label="Gravitee Renderer"
+                data-testid="gravitee-enabled"
+              ></mat-slide-toggle>
+            </gio-form-slide-toggle>
+            <gio-form-slide-toggle
+              [matTooltip]="'Configuration provided by the system'"
+              [matTooltipDisabled]="!isSystemReadonly('open.api.doc.type.scalar.enabled')"
+              formGroupName="scalar"
+            >
+              <gio-form-label>Scalar</gio-form-label>
+              <mat-slide-toggle formControlName="enabled" gioFormSlideToggle aria-label="Scalar" data-testid="scalar-enabled"></mat-slide-toggle>
+            </gio-form-slide-toggle>
+            <gio-form-slide-toggle
+              [matTooltip]="'Configuration provided by the system'"
+              [matTooltipDisabled]="!isSystemReadonly('open.api.doc.type.rapidoc.enabled')"
+              formGroupName="rapidoc"
+            >
+              <gio-form-label>RapiDoc</gio-form-label>
+              <mat-slide-toggle formControlName="enabled" gioFormSlideToggle aria-label="RapiDoc" data-testid="rapidoc-enabled"></mat-slide-toggle>
+            </gio-form-slide-toggle>
+            <gio-form-slide-toggle
+              [matTooltip]="'Configuration provided by the system'"
+              [matTooltipDisabled]="!isSystemReadonly('open.api.doc.type.stoplight.enabled')"
+              formGroupName="stoplight"
+            >
+              <gio-form-label>Stoplight Elements</gio-form-label>
+              <mat-slide-toggle
+                formControlName="enabled"
+                gioFormSlideToggle
+                aria-label="Stoplight Elements"
+                data-testid="stoplight-enabled"
+              ></mat-slide-toggle>
+            </gio-form-slide-toggle>
+          </div>
+        </div>
+
         <div
           class="viewer-setting"
           [matTooltip]="'Configuration provided by the system'"
@@ -112,10 +177,47 @@
           <div id="default-openapi-viewer-label" class="viewer-setting__label">Default OpenAPI Viewer</div>
           <div class="viewer-setting__hint">Used when an OpenAPI page does not define its own viewer.</div>
           <mat-radio-group class="viewer-setting__options" formControlName="defaultType" aria-labelledby="default-openapi-viewer-label">
-            <mat-radio-button value="Swagger" [disabled]="!isSwaggerEnabled()" data-testid="swagger-viewer"> Swagger UI </mat-radio-button>
-            <mat-radio-button value="Redoc" [disabled]="!isRedocEnabled()" data-testid="redoc-viewer">Redoc</mat-radio-button>
-            <mat-radio-button value="Gravitee" [disabled]="!isGraviteeEnabled()" data-testid="gravitee-viewer">
+            <mat-radio-button
+              value="Swagger"
+              [disabled]="!form.get('openAPIDocViewer.openAPIDocType.swagger.enabled')?.value"
+              data-testid="swagger-viewer"
+            >
+              Swagger UI
+            </mat-radio-button>
+            <mat-radio-button
+              value="Redoc"
+              [disabled]="!form.get('openAPIDocViewer.openAPIDocType.redoc.enabled')?.value"
+              data-testid="redoc-viewer"
+            >
+              Redoc
+            </mat-radio-button>
+            <mat-radio-button
+              value="Gravitee"
+              [disabled]="!form.get('openAPIDocViewer.openAPIDocType.gravitee.enabled')?.value"
+              data-testid="gravitee-viewer"
+            >
               Gravitee Renderer
+            </mat-radio-button>
+            <mat-radio-button
+              value="Scalar"
+              [disabled]="!form.get('openAPIDocViewer.openAPIDocType.scalar.enabled')?.value"
+              data-testid="scalar-viewer"
+            >
+              Scalar
+            </mat-radio-button>
+            <mat-radio-button
+              value="RapiDoc"
+              [disabled]="!form.get('openAPIDocViewer.openAPIDocType.rapidoc.enabled')?.value"
+              data-testid="rapidoc-viewer"
+            >
+              RapiDoc
+            </mat-radio-button>
+            <mat-radio-button
+              value="Stoplight"
+              [disabled]="!form.get('openAPIDocViewer.openAPIDocType.stoplight.enabled')?.value"
+              data-testid="stoplight-viewer"
+            >
+              Stoplight Elements
             </mat-radio-button>
           </mat-radio-group>
         </div>

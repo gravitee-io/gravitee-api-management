@@ -526,7 +526,11 @@ public class ApplicationsResourceTest extends AbstractResourceTest {
 
         doReturn(new HashSet<>(Collections.singletonList(applicationA)))
             .when(applicationService)
-            .findByIdsAndStatus(eq(GraviteeContext.getExecutionContext()), eq(Collections.singletonList("A")), eq(ApplicationStatus.ACTIVE));
+            .findByIdsAndStatus(
+                eq(GraviteeContext.getExecutionContext()),
+                eq(Collections.singletonList("A")),
+                eq(ApplicationStatus.ACTIVE)
+            );
         doReturn(new Application().id("A").name("Payments App"))
             .when(applicationMapper)
             .convert(eq(GraviteeContext.getExecutionContext()), eq(applicationA), any());

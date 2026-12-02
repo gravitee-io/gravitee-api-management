@@ -235,7 +235,9 @@ class GetPortalPageContentByNavigationIdUseCaseTest {
             "https://sandbox.example.com",
             true,
             false,
-            false
+            false,
+            false,
+            true
         );
         var page = PortalNavigationItemFixtures.aPage(pageId, "OpenAPI page", null, contentId);
         page.markAsRoot();

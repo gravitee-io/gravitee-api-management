@@ -58,7 +58,7 @@
         animate.enter="documentation-folder__sidenav__tree-enter"
         class="documentation-folder__sidenav__tree"
         [tree]="displayedTree()"
-        [selectedId]="selectedId$ | async"
+        [selectedId]="selectedTreeNodeId()"
         [expandedIds]="visibleExpandedIds()"
         (selectNode)="onSelect($event)"
       />
@@ -83,6 +83,8 @@
       <app-navigation-item-content-viewer
         animate.enter="documentation-folder__main-content-enter"
         [pageContent]="folderData()?.selectedPageContent ?? null"
+        [selectedOperationId]="selectedOperationId()"
+        (activeOperationChange)="onActiveOperationChange($event)"
       />
     }
   </div>

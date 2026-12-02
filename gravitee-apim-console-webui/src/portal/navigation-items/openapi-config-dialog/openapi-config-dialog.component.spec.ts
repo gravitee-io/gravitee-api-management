@@ -63,7 +63,7 @@ describe('OpenApiConfigDialogComponent', () => {
     harness = await TestbedHarnessEnvironment.harnessForFixture(fixture, OpenApiConfigDialogHarness);
   }
 
-  it('should emit camelCase configuration keys on save', async () => {
+  it('should emit a Redoc-shaped payload for non-Swagger viewers', async () => {
     await init();
 
     component.form.patchValue({
@@ -71,16 +71,7 @@ describe('OpenApiConfigDialogComponent', () => {
       tryItURL: 'https://try-it.example.com',
       tryIt: true,
       disableSyntaxHighlight: true,
-      tryItAnonymous: true,
-      showURL: true,
-      entrypointsAsServers: true,
-      contextPathAsServerPath: true,
-      displayOperationId: true,
-      usePkce: true,
-      docExpansion: OpenApiDocExpansion.List,
-      enableFiltering: true,
-      showExtensions: true,
-      showCommonExtensions: true,
+      showEndpointsAsSubmenu: true,
       maxDisplayedTags: 12,
     });
 
@@ -89,6 +80,101 @@ describe('OpenApiConfigDialogComponent', () => {
     expect(dialogRefClose).toHaveBeenCalledWith({
       viewer: OpenApiViewer.Redoc,
       tryItURL: 'https://try-it.example.com',
+      showEndpointsAsSubmenu: true,
+      groupEndpointsByPath: true,
+    });
+  });
+
+  it('should emit a Redoc-shaped payload for Scalar', async () => {
+    await init();
+
+    component.form.patchValue({
+      viewer: OpenApiViewer.Scalar,
+      tryItURL: 'https://scalar.example.com',
+      showEndpointsAsSubmenu: false,
+      groupEndpointsByPath: false,
+      tryIt: true,
+      displayOperationId: true,
+    });
+
+    component.onSave();
+
+    expect(dialogRefClose).toHaveBeenCalledWith({
+      viewer: OpenApiViewer.Scalar,
+      tryItURL: 'https://scalar.example.com',
+      showEndpointsAsSubmenu: false,
+      groupEndpointsByPath: false,
+    });
+  });
+
+  it('should emit a Redoc-shaped payload for RapiDoc', async () => {
+    await init();
+
+    component.form.patchValue({
+      viewer: OpenApiViewer.RapiDoc,
+      tryItURL: 'https://rapidoc.example.com',
+      showEndpointsAsSubmenu: true,
+      groupEndpointsByPath: true,
+    });
+
+    component.onSave();
+
+    expect(dialogRefClose).toHaveBeenCalledWith({
+      viewer: OpenApiViewer.RapiDoc,
+      tryItURL: 'https://rapidoc.example.com',
+      showEndpointsAsSubmenu: true,
+      groupEndpointsByPath: true,
+    });
+  });
+
+  it('should emit a Redoc-shaped payload for Stoplight', async () => {
+    await init();
+
+    component.form.patchValue({
+      viewer: OpenApiViewer.Stoplight,
+      tryItURL: 'https://stoplight.example.com',
+      showEndpointsAsSubmenu: false,
+      groupEndpointsByPath: true,
+      tryIt: true,
+      displayOperationId: true,
+    });
+
+    component.onSave();
+
+    expect(dialogRefClose).toHaveBeenCalledWith({
+      viewer: OpenApiViewer.Stoplight,
+      tryItURL: 'https://stoplight.example.com',
+      showEndpointsAsSubmenu: false,
+      groupEndpointsByPath: true,
+    });
+  });
+
+  it('should emit path-grouping for Gravitee renderer', async () => {
+    await init();
+
+    component.form.patchValue({
+      viewer: OpenApiViewer.Gravitee,
+      tryItURL: '',
+      showEndpointsAsSubmenu: true,
+      groupEndpointsByPath: false,
+    });
+
+    component.onSave();
+
+    expect(dialogRefClose).toHaveBeenCalledWith({
+      viewer: OpenApiViewer.Gravitee,
+      tryItURL: '',
+      showEndpointsAsSubmenu: true,
+      groupEndpointsByPath: false,
+    });
+  });
+
+  it('should emit full Swagger configuration keys on save', async () => {
+    await init();
+
+    component.form.patchValue({
+      viewer: OpenApiViewer.Swagger,
+      tryItURL: 'https://try-it.example.com',
       tryIt: true,
       disableSyntaxHighlight: true,
       tryItAnonymous: true,
@@ -102,16 +188,41 @@ describe('OpenApiConfigDialogComponent', () => {
       showExtensions: true,
       showCommonExtensions: true,
       maxDisplayedTags: 12,
+      showEndpointsAsSubmenu: true,
+      groupEndpointsByPath: false,
+    });
+
+    component.onSave();
+
+    expect(dialogRefClose).toHaveBeenCalledWith({
+      viewer: OpenApiViewer.Swagger,
+      tryItURL: 'https://try-it.example.com',
+      tryIt: true,
+      disableSyntaxHighlight: true,
+      tryItAnonymous: true,
+      showURL: true,
+      entrypointsAsServers: true,
+      contextPathAsServerPath: true,
+      displayOperationId: true,
+      usePkce: true,
+      docExpansion: OpenApiDocExpansion.List,
+      enableFiltering: true,
+      showExtensions: true,
+      showCommonExtensions: true,
+      maxDisplayedTags: 12,
+      showEndpointsAsSubmenu: true,
+      groupEndpointsByPath: false,
     });
   });
 
-  it('should default missing entrypoint configuration keys to false on save', async () => {
+  it('should default missing entrypoint configuration keys to false on Swagger save', async () => {
     await init();
 
     component.onSave();
 
     expect(dialogRefClose).toHaveBeenCalledWith(
       expect.objectContaining({
+        viewer: OpenApiViewer.Swagger,
         entrypointsAsServers: false,
         contextPathAsServerPath: false,
       }),

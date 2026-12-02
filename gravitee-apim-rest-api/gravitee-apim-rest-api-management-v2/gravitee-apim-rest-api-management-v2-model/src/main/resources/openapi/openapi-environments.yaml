@@ -3143,11 +3143,19 @@ components:
       oneOf:
         - $ref: "#/components/schemas/PortalPageSwaggerConfiguration"
         - $ref: "#/components/schemas/PortalPageRedocConfiguration"
+        - $ref: "#/components/schemas/PortalPageScalarConfiguration"
+        - $ref: "#/components/schemas/PortalPageRapiDocConfiguration"
+        - $ref: "#/components/schemas/PortalPageGraviteeConfiguration"
+        - $ref: "#/components/schemas/PortalPageStoplightConfiguration"
       discriminator:
         propertyName: viewer
         mapping:
           SWAGGER: "#/components/schemas/PortalPageSwaggerConfiguration"
           REDOC: "#/components/schemas/PortalPageRedocConfiguration"
+          SCALAR: "#/components/schemas/PortalPageScalarConfiguration"
+          RAPIDOC: "#/components/schemas/PortalPageRapiDocConfiguration"
+          GRAVITEE: "#/components/schemas/PortalPageGraviteeConfiguration"
+          STOPLIGHT: "#/components/schemas/PortalPageStoplightConfiguration"
 
     BasePortalPageOpenApiConfiguration:
       type: object
@@ -3159,13 +3167,29 @@ components:
           enum:
             - SWAGGER
             - REDOC
+            - SCALAR
+            - RAPIDOC
+            - GRAVITEE
+            - STOPLIGHT
           default: SWAGGER
+        showEndpointsAsSubmenu:
+          type: boolean
+          description: When true, OpenAPI operations are listed as submenu items under this page in the Developer Portal documentation navigation.
+          default: false
+        groupEndpointsByPath:
+          type: boolean
+          description: When true (and endpoints are shown as a submenu), group operations by the first path segment (e.g. /products/{id} under Products). Used by the Gravitee OpenAPI renderer.
+          default: true
       required: [ viewer ]
       discriminator:
         propertyName: viewer
         mapping:
           SWAGGER: "#/components/schemas/PortalPageSwaggerConfiguration"
           REDOC: "#/components/schemas/PortalPageRedocConfiguration"
+          SCALAR: "#/components/schemas/PortalPageScalarConfiguration"
+          RAPIDOC: "#/components/schemas/PortalPageRapiDocConfiguration"
+          GRAVITEE: "#/components/schemas/PortalPageGraviteeConfiguration"
+          STOPLIGHT: "#/components/schemas/PortalPageStoplightConfiguration"
 
     PortalPageSwaggerConfiguration:
       type: object
@@ -3253,6 +3277,54 @@ components:
             tryItURL:
               type: string
               description: Base URL used as OpenAPI server URL for Redoc.
+              default: ""
+
+    PortalPageScalarConfiguration:
+      type: object
+      title: "PortalPageScalarConfiguration"
+      description: Scalar viewer configuration for a portal page content
+      allOf:
+        - $ref: "#/components/schemas/BasePortalPageOpenApiConfiguration"
+        - properties:
+            tryItURL:
+              type: string
+              description: Base URL used as OpenAPI server URL for Scalar.
+              default: ""
+
+    PortalPageRapiDocConfiguration:
+      type: object
+      title: "PortalPageRapiDocConfiguration"
+      description: RapiDoc viewer configuration for a portal page content
+      allOf:
+        - $ref: "#/components/schemas/BasePortalPageOpenApiConfiguration"
+        - properties:
+            tryItURL:
+              type: string
+              description: Base URL used as OpenAPI server URL for RapiDoc.
+              default: ""
+
+    PortalPageGraviteeConfiguration:
+      type: object
+      title: "PortalPageGraviteeConfiguration"
+      description: Gravitee renderer configuration for a portal page content
+      allOf:
+        - $ref: "#/components/schemas/BasePortalPageOpenApiConfiguration"
+        - properties:
+            tryItURL:
+              type: string
+              description: Base URL used as OpenAPI server URL for the Gravitee renderer.
+              default: ""
+
+    PortalPageStoplightConfiguration:
+      type: object
+      title: "PortalPageStoplightConfiguration"
+      description: Stoplight Elements viewer configuration for a portal page content
+      allOf:
+        - $ref: "#/components/schemas/BasePortalPageOpenApiConfiguration"
+        - properties:
+            tryItURL:
+              type: string
+              description: Base URL used as OpenAPI server URL for Stoplight Elements.
               default: ""
 
     PortalPageContent:

@@ -15,11 +15,22 @@
  */
 package io.gravitee.apim.core.portal_page.model;
 
-public sealed interface OpenApiConfiguration permits SwaggerUiConfiguration, RedocConfiguration {
+public sealed interface OpenApiConfiguration
+    permits
+        SwaggerUiConfiguration,
+        RedocConfiguration,
+        ScalarConfiguration,
+        RapiDocConfiguration,
+        GraviteeConfiguration,
+        StoplightConfiguration {
     Viewer viewer();
 
     enum Viewer {
         SWAGGER,
         REDOC,
+        SCALAR,
+        RAPIDOC,
+        GRAVITEE,
+        STOPLIGHT,
     }
 }

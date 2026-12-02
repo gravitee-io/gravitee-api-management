@@ -406,6 +406,152 @@ class PortalPageContentsResourceTest extends AbstractResourceTest {
         }
 
         @Test
+        void should_update_scalar_configuration_with_try_it_url() {
+            when(
+                permissionService.hasPermission(
+                    GraviteeContext.getExecutionContext(),
+                    RolePermission.ENVIRONMENT_DOCUMENTATION,
+                    ENVIRONMENT,
+                    RolePermissionAction.UPDATE
+                )
+            ).thenReturn(true);
+
+            var configuration = Map.of("viewer", "SCALAR", "tryItURL", "https://scalar.example.com");
+
+            Response response = target.path(CONTENT_ID).path("configuration").request().method("PATCH", Entity.json(configuration));
+
+            assertThat(response)
+                .hasStatus(OK_200)
+                .asEntity(io.gravitee.rest.api.management.v2.rest.model.PortalPageContent.class)
+                .satisfies(result ->
+                    assertThat(result.getConfiguration().getActualInstance()).isInstanceOfSatisfying(
+                        io.gravitee.rest.api.management.v2.rest.model.PortalPageScalarConfiguration.class,
+                        scalarConfiguration -> assertThat(scalarConfiguration.getTryItURL()).isEqualTo("https://scalar.example.com")
+                    )
+                );
+
+            var storedContent = (OpenApiPageContent) portalPageContentCrudService.storage().getFirst();
+            assertThat(storedContent.getViewerSettings()).isInstanceOfSatisfying(
+                io.gravitee.apim.core.portal_page.model.ScalarConfiguration.class,
+                scalarConfiguration -> assertThat(scalarConfiguration.tryItUrl()).isEqualTo("https://scalar.example.com")
+            );
+        }
+
+        @Test
+        void should_update_rapidoc_configuration_with_try_it_url() {
+            when(
+                permissionService.hasPermission(
+                    GraviteeContext.getExecutionContext(),
+                    RolePermission.ENVIRONMENT_DOCUMENTATION,
+                    ENVIRONMENT,
+                    RolePermissionAction.UPDATE
+                )
+            ).thenReturn(true);
+
+            var configuration = Map.of("viewer", "RAPIDOC", "tryItURL", "https://rapidoc.example.com");
+
+            Response response = target.path(CONTENT_ID).path("configuration").request().method("PATCH", Entity.json(configuration));
+
+            assertThat(response)
+                .hasStatus(OK_200)
+                .asEntity(io.gravitee.rest.api.management.v2.rest.model.PortalPageContent.class)
+                .satisfies(result ->
+                    assertThat(result.getConfiguration().getActualInstance()).isInstanceOfSatisfying(
+                        io.gravitee.rest.api.management.v2.rest.model.PortalPageRapiDocConfiguration.class,
+                        rapidocConfiguration -> assertThat(rapidocConfiguration.getTryItURL()).isEqualTo("https://rapidoc.example.com")
+                    )
+                );
+
+            var storedContent = (OpenApiPageContent) portalPageContentCrudService.storage().getFirst();
+            assertThat(storedContent.getViewerSettings()).isInstanceOfSatisfying(
+                io.gravitee.apim.core.portal_page.model.RapiDocConfiguration.class,
+                rapidocConfiguration -> assertThat(rapidocConfiguration.tryItUrl()).isEqualTo("https://rapidoc.example.com")
+            );
+        }
+
+        @Test
+        void should_update_stoplight_configuration_with_try_it_url() {
+            when(
+                permissionService.hasPermission(
+                    GraviteeContext.getExecutionContext(),
+                    RolePermission.ENVIRONMENT_DOCUMENTATION,
+                    ENVIRONMENT,
+                    RolePermissionAction.UPDATE
+                )
+            ).thenReturn(true);
+
+            var configuration = Map.of("viewer", "STOPLIGHT", "tryItURL", "https://stoplight.example.com");
+
+            Response response = target.path(CONTENT_ID).path("configuration").request().method("PATCH", Entity.json(configuration));
+
+            assertThat(response)
+                .hasStatus(OK_200)
+                .asEntity(io.gravitee.rest.api.management.v2.rest.model.PortalPageContent.class)
+                .satisfies(result ->
+                    assertThat(result.getConfiguration().getActualInstance()).isInstanceOfSatisfying(
+                        io.gravitee.rest.api.management.v2.rest.model.PortalPageStoplightConfiguration.class,
+                        stoplightConfiguration ->
+                            assertThat(stoplightConfiguration.getTryItURL()).isEqualTo("https://stoplight.example.com")
+                    )
+                );
+
+            var storedContent = (OpenApiPageContent) portalPageContentCrudService.storage().getFirst();
+            assertThat(storedContent.getViewerSettings()).isInstanceOfSatisfying(
+                io.gravitee.apim.core.portal_page.model.StoplightConfiguration.class,
+                stoplightConfiguration -> assertThat(stoplightConfiguration.tryItUrl()).isEqualTo("https://stoplight.example.com")
+            );
+        }
+
+        @Test
+        void should_update_gravitee_configuration_with_try_it_url() {
+            when(
+                permissionService.hasPermission(
+                    GraviteeContext.getExecutionContext(),
+                    RolePermission.ENVIRONMENT_DOCUMENTATION,
+                    ENVIRONMENT,
+                    RolePermissionAction.UPDATE
+                )
+            ).thenReturn(true);
+
+            var configuration = Map.of(
+                "viewer",
+                "GRAVITEE",
+                "tryItURL",
+                "https://gravitee.example.com",
+                "showEndpointsAsSubmenu",
+                true,
+                "groupEndpointsByPath",
+                false
+            );
+
+            Response response = target.path(CONTENT_ID).path("configuration").request().method("PATCH", Entity.json(configuration));
+
+            assertThat(response)
+                .hasStatus(OK_200)
+                .asEntity(io.gravitee.rest.api.management.v2.rest.model.PortalPageContent.class)
+                .satisfies(result ->
+                    assertThat(result.getConfiguration().getActualInstance()).isInstanceOfSatisfying(
+                        io.gravitee.rest.api.management.v2.rest.model.PortalPageGraviteeConfiguration.class,
+                        graviteeConfiguration -> {
+                            assertThat(graviteeConfiguration.getTryItURL()).isEqualTo("https://gravitee.example.com");
+                            assertThat(graviteeConfiguration.getShowEndpointsAsSubmenu()).isTrue();
+                            assertThat(graviteeConfiguration.getGroupEndpointsByPath()).isFalse();
+                        }
+                    )
+                );
+
+            var storedContent = (OpenApiPageContent) portalPageContentCrudService.storage().getFirst();
+            assertThat(storedContent.getViewerSettings()).isInstanceOfSatisfying(
+                io.gravitee.apim.core.portal_page.model.GraviteeConfiguration.class,
+                graviteeConfiguration -> {
+                    assertThat(graviteeConfiguration.tryItUrl()).isEqualTo("https://gravitee.example.com");
+                    assertThat(graviteeConfiguration.showEndpointsAsSubmenu()).isTrue();
+                    assertThat(graviteeConfiguration.groupEndpointsByPath()).isFalse();
+                }
+            );
+        }
+
+        @Test
         void should_return_403_when_insufficient_permissions() {
             // Given
             when(

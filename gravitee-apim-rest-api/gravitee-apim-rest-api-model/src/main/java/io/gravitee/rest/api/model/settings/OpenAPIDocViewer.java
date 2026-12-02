@@ -51,6 +51,15 @@ public class OpenAPIDocViewer {
         @ParameterKey(Key.OPEN_API_DOC_TYPE_GRAVITEE_ENABLED)
         private Enabled gravitee;
 
+        @ParameterKey(Key.OPEN_API_DOC_TYPE_SCALAR_ENABLED)
+        private Enabled scalar;
+
+        @ParameterKey(Key.OPEN_API_DOC_TYPE_RAPIDOC_ENABLED)
+        private Enabled rapidoc;
+
+        @ParameterKey(Key.OPEN_API_DOC_TYPE_STOPLIGHT_ENABLED)
+        private Enabled stoplight;
+
         @ParameterKey(Key.OPEN_API_DOC_TYPE_DEFAULT)
         private String defaultType;
 
@@ -76,6 +85,30 @@ public class OpenAPIDocViewer {
 
         public void setGravitee(Enabled gravitee) {
             this.gravitee = gravitee;
+        }
+
+        public Enabled getScalar() {
+            return scalar;
+        }
+
+        public void setScalar(Enabled scalar) {
+            this.scalar = scalar;
+        }
+
+        public Enabled getRapidoc() {
+            return rapidoc;
+        }
+
+        public void setRapidoc(Enabled rapidoc) {
+            this.rapidoc = rapidoc;
+        }
+
+        public Enabled getStoplight() {
+            return stoplight;
+        }
+
+        public void setStoplight(Enabled stoplight) {
+            this.stoplight = stoplight;
         }
 
         public String getDefaultType() {

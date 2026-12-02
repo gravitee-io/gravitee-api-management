@@ -258,7 +258,16 @@ export interface PortalSettingsOpenAPIDocViewer {
     gravitee: {
       enabled: boolean;
     };
-    defaultType: 'Swagger' | 'Redoc' | 'Gravitee';
+    scalar: {
+      enabled: boolean;
+    };
+    rapidoc: {
+      enabled: boolean;
+    };
+    stoplight: {
+      enabled: boolean;
+    };
+    defaultType: 'Swagger' | 'Redoc' | 'Gravitee' | 'Scalar' | 'RapiDoc' | 'Stoplight';
   };
 }
 export interface PortalSettingsPortalNext {

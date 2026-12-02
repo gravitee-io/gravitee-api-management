@@ -160,7 +160,9 @@ class OpenApiContentRendererTest {
             "https://sandbox.example.com",
             true,
             entrypointsAsServers,
-            contextPathAsServerPath
+            contextPathAsServerPath,
+            false,
+            true
         );
     }
 

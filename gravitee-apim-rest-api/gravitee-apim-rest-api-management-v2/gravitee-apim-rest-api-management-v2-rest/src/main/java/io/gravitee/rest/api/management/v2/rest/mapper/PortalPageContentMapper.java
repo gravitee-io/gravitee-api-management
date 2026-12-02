@@ -16,16 +16,24 @@
 package io.gravitee.rest.api.management.v2.rest.mapper;
 
 import io.gravitee.apim.core.portal_page.model.AsyncApiPageContent;
+import io.gravitee.apim.core.portal_page.model.GraviteeConfiguration;
 import io.gravitee.apim.core.portal_page.model.GraviteeMarkdownPageContent;
 import io.gravitee.apim.core.portal_page.model.OpenApiConfiguration;
 import io.gravitee.apim.core.portal_page.model.OpenApiPageContent;
 import io.gravitee.apim.core.portal_page.model.PortalPageContent;
+import io.gravitee.apim.core.portal_page.model.RapiDocConfiguration;
 import io.gravitee.apim.core.portal_page.model.RedocConfiguration;
+import io.gravitee.apim.core.portal_page.model.ScalarConfiguration;
+import io.gravitee.apim.core.portal_page.model.StoplightConfiguration;
 import io.gravitee.apim.core.portal_page.model.SwaggerUiConfiguration;
 import io.gravitee.apim.core.portal_page.model.UpdatePortalPageContent;
 import io.gravitee.rest.api.management.v2.rest.model.BasePortalPageOpenApiConfiguration;
+import io.gravitee.rest.api.management.v2.rest.model.PortalPageGraviteeConfiguration;
 import io.gravitee.rest.api.management.v2.rest.model.PortalPageOpenApiConfiguration;
+import io.gravitee.rest.api.management.v2.rest.model.PortalPageRapiDocConfiguration;
 import io.gravitee.rest.api.management.v2.rest.model.PortalPageRedocConfiguration;
+import io.gravitee.rest.api.management.v2.rest.model.PortalPageScalarConfiguration;
+import io.gravitee.rest.api.management.v2.rest.model.PortalPageStoplightConfiguration;
 import io.gravitee.rest.api.management.v2.rest.model.PortalPageSwaggerConfiguration;
 import jakarta.validation.constraints.NotNull;
 import java.util.Objects;
@@ -74,6 +82,10 @@ public interface PortalPageContentMapper {
         return switch (configuration) {
             case SwaggerUiConfiguration cfg -> new PortalPageOpenApiConfiguration(mapToDto(cfg));
             case RedocConfiguration cfg -> new PortalPageOpenApiConfiguration(mapRedocToDto(cfg));
+            case ScalarConfiguration cfg -> new PortalPageOpenApiConfiguration(mapScalarToDto(cfg));
+            case RapiDocConfiguration cfg -> new PortalPageOpenApiConfiguration(mapRapiDocToDto(cfg));
+            case GraviteeConfiguration cfg -> new PortalPageOpenApiConfiguration(mapGraviteeToDto(cfg));
+            case StoplightConfiguration cfg -> new PortalPageOpenApiConfiguration(mapStoplightToDto(cfg));
         };
     }
 
@@ -82,7 +94,31 @@ public interface PortalPageContentMapper {
             return null;
         }
         return switch (configuration.getActualInstance()) {
-            case PortalPageRedocConfiguration redoc -> new RedocConfiguration(Objects.requireNonNullElse(redoc.getTryItURL(), ""));
+            case PortalPageRedocConfiguration redoc -> new RedocConfiguration(
+                Objects.requireNonNullElse(redoc.getTryItURL(), ""),
+                Objects.requireNonNullElse(redoc.getShowEndpointsAsSubmenu(), false),
+                Objects.requireNonNullElse(redoc.getGroupEndpointsByPath(), true)
+            );
+            case PortalPageScalarConfiguration scalar -> new ScalarConfiguration(
+                Objects.requireNonNullElse(scalar.getTryItURL(), ""),
+                Objects.requireNonNullElse(scalar.getShowEndpointsAsSubmenu(), false),
+                Objects.requireNonNullElse(scalar.getGroupEndpointsByPath(), true)
+            );
+            case PortalPageRapiDocConfiguration rapidoc -> new RapiDocConfiguration(
+                Objects.requireNonNullElse(rapidoc.getTryItURL(), ""),
+                Objects.requireNonNullElse(rapidoc.getShowEndpointsAsSubmenu(), false),
+                Objects.requireNonNullElse(rapidoc.getGroupEndpointsByPath(), true)
+            );
+            case PortalPageGraviteeConfiguration gravitee -> new GraviteeConfiguration(
+                Objects.requireNonNullElse(gravitee.getTryItURL(), ""),
+                Objects.requireNonNullElse(gravitee.getShowEndpointsAsSubmenu(), false),
+                Objects.requireNonNullElse(gravitee.getGroupEndpointsByPath(), true)
+            );
+            case PortalPageStoplightConfiguration stoplight -> new StoplightConfiguration(
+                Objects.requireNonNullElse(stoplight.getTryItURL(), ""),
+                Objects.requireNonNullElse(stoplight.getShowEndpointsAsSubmenu(), false),
+                Objects.requireNonNullElse(stoplight.getGroupEndpointsByPath(), true)
+            );
             case PortalPageSwaggerConfiguration swagger -> new SwaggerUiConfiguration(
                 Objects.requireNonNullElse(swagger.getDisplayOperationId(), false),
                 mapDocExpansion(swagger.getDocExpansion()),
@@ -97,7 +133,9 @@ public interface PortalPageContentMapper {
                 Objects.requireNonNullElse(swagger.getTryItURL(), ""),
                 Objects.requireNonNullElse(swagger.getUsePkce(), false),
                 Objects.requireNonNullElse(swagger.getEntrypointsAsServers(), false),
-                Objects.requireNonNullElse(swagger.getContextPathAsServerPath(), false)
+                Objects.requireNonNullElse(swagger.getContextPathAsServerPath(), false),
+                Objects.requireNonNullElse(swagger.getShowEndpointsAsSubmenu(), false),
+                Objects.requireNonNullElse(swagger.getGroupEndpointsByPath(), true)
             );
             default -> throw new IllegalStateException("Cannot map configuration to OpenApi configuration");
         };
@@ -128,6 +166,8 @@ public interface PortalPageContentMapper {
             .entrypointsAsServers(cfg.entrypointsAsServers())
             .contextPathAsServerPath(cfg.contextPathAsServerPath());
         configuration.setViewer(BasePortalPageOpenApiConfiguration.ViewerEnum.SWAGGER);
+        configuration.setShowEndpointsAsSubmenu(cfg.showEndpointsAsSubmenu());
+        configuration.setGroupEndpointsByPath(cfg.groupEndpointsByPath());
         return configuration;
     }
 
@@ -135,6 +175,44 @@ public interface PortalPageContentMapper {
         var configuration = new PortalPageRedocConfiguration();
         configuration.setViewer(BasePortalPageOpenApiConfiguration.ViewerEnum.REDOC);
         configuration.setTryItURL(cfg.tryItUrl());
+        configuration.setShowEndpointsAsSubmenu(cfg.showEndpointsAsSubmenu());
+        configuration.setGroupEndpointsByPath(cfg.groupEndpointsByPath());
+        return configuration;
+    }
+
+    private static PortalPageScalarConfiguration mapScalarToDto(ScalarConfiguration cfg) {
+        var configuration = new PortalPageScalarConfiguration();
+        configuration.setViewer(BasePortalPageOpenApiConfiguration.ViewerEnum.SCALAR);
+        configuration.setTryItURL(cfg.tryItUrl());
+        configuration.setShowEndpointsAsSubmenu(cfg.showEndpointsAsSubmenu());
+        configuration.setGroupEndpointsByPath(cfg.groupEndpointsByPath());
+        return configuration;
+    }
+
+    private static PortalPageRapiDocConfiguration mapRapiDocToDto(RapiDocConfiguration cfg) {
+        var configuration = new PortalPageRapiDocConfiguration();
+        configuration.setViewer(BasePortalPageOpenApiConfiguration.ViewerEnum.RAPIDOC);
+        configuration.setTryItURL(cfg.tryItUrl());
+        configuration.setShowEndpointsAsSubmenu(cfg.showEndpointsAsSubmenu());
+        configuration.setGroupEndpointsByPath(cfg.groupEndpointsByPath());
+        return configuration;
+    }
+
+    private static PortalPageGraviteeConfiguration mapGraviteeToDto(GraviteeConfiguration cfg) {
+        var configuration = new PortalPageGraviteeConfiguration();
+        configuration.setViewer(BasePortalPageOpenApiConfiguration.ViewerEnum.GRAVITEE);
+        configuration.setTryItURL(cfg.tryItUrl());
+        configuration.setShowEndpointsAsSubmenu(cfg.showEndpointsAsSubmenu());
+        configuration.setGroupEndpointsByPath(cfg.groupEndpointsByPath());
+        return configuration;
+    }
+
+    private static PortalPageStoplightConfiguration mapStoplightToDto(StoplightConfiguration cfg) {
+        var configuration = new PortalPageStoplightConfiguration();
+        configuration.setViewer(BasePortalPageOpenApiConfiguration.ViewerEnum.STOPLIGHT);
+        configuration.setTryItURL(cfg.tryItUrl());
+        configuration.setShowEndpointsAsSubmenu(cfg.showEndpointsAsSubmenu());
+        configuration.setGroupEndpointsByPath(cfg.groupEndpointsByPath());
         return configuration;
     }
 }

@@ -376,6 +376,12 @@ public class ConfigurationMapper {
             if (docType.getGravitee() != null) {
                 configDocType.setGravitee(convert(docType.getGravitee()));
             }
+            if (docType.getScalar() != null) {
+                configDocType.setScalar(convert(docType.getScalar()));
+            }
+            if (docType.getRapidoc() != null) {
+                configDocType.setRapidoc(convert(docType.getRapidoc()));
+            }
             if (docType.getDefaultType() != null) {
                 try {
                     configDocType.setDefaultType(ConfigurationOpenAPIDocType.DefaultTypeEnum.fromValue(docType.getDefaultType()));

@@ -33,29 +33,33 @@
     <span class="material-icons tree__link__icon" aria-hidden="true">open_in_new</span>
   </a>
 } @else {
-  @let isContainer = node().type === 'FOLDER' || node().type === 'API' || node().type === 'API_PRODUCT';
-
   <button
     class="tree__row nav-button next-gen-small"
     role="treeitem"
     mat-stroked-button
-    [class.folder]="node().type === 'FOLDER'"
+    [class.folder]="node().type === 'FOLDER' || isOpenApiSubmenuPage()"
     [class.api]="node().type === 'API'"
     [class.api-product]="node().type === 'API_PRODUCT'"
+    [class.operation]="node().type === 'OPERATION'"
+    [class.operation-group]="node().type === 'OPERATION_GROUP'"
+    [class.description]="node().type === 'DESCRIPTION'"
     [class.selected]="isSelected()"
     [class.child]="level() > 0"
     [style.--level]="level()"
     [attr.aria-level]="level() + 1"
     [attr.aria-selected]="isSelected()"
-    [attr.aria-expanded]="isContainer ? isExpanded() : null"
+    [attr.aria-expanded]="isContainer() ? isExpanded() : null"
     (click)="onClick()"
-    (keydown.arrowright)="isContainer && isExpanded.set(true)"
-    (keydown.arrowleft)="isContainer && isExpanded.set(false)"
+    (keydown.arrowright)="isContainer() && isExpanded.set(true)"
+    (keydown.arrowleft)="isContainer() && isExpanded.set(false)"
   >
-    @if (isContainer) {
+    @if (isContainer()) {
       <span class="material-icons tree__icon" [class.expanded]="isExpanded()" [attr.data-test-icon]="'toggle'" aria-hidden="true">{{
         'keyboard_arrow_down'
       }}</span>
+    }
+    @if (node().type === 'OPERATION' && node().method) {
+      <span class="tree__method" [attr.data-method]="node().method">{{ node().method }}</span>
     }
     <span class="tree__label">{{ node().label }}</span>
   </button>

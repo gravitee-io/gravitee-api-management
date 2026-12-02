@@ -31,7 +31,9 @@ public record SwaggerUiConfiguration(
     @NotNull String tryItUrl,
     boolean usePkce,
     boolean entrypointsAsServers,
-    boolean contextPathAsServerPath
+    boolean contextPathAsServerPath,
+    boolean showEndpointsAsSubmenu,
+    boolean groupEndpointsByPath
 ) implements OpenApiConfiguration {
     @Override
     public Viewer viewer() {

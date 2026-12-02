@@ -203,6 +203,13 @@
       Edit
     </button>
 
+    @if (node.type === 'PAGE') {
+      <button mat-menu-item (click)="onConfigure(node)" data-testid="configure-openapi-node-button">
+        <mat-icon svgIcon="gio:settings"></mat-icon>
+        Configure OpenAPI Viewer
+      </button>
+    }
+
     @if (isUnpublished(node)) {
       @let publishState = publishStateByNodeId().get(node.id) ?? publishActionEnabledState;
       <span [matTooltip]="publishState.tooltip" [matTooltipDisabled]="!publishState.disabled" matTooltipPosition="right">

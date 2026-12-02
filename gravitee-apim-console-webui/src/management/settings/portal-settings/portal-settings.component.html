@@ -410,6 +410,33 @@
               <gio-form-label>Gravitee Renderer</gio-form-label>
               <mat-slide-toggle formControlName="enabled" gioFormSlideToggle aria-label="Gravitee Renderer"></mat-slide-toggle>
             </gio-form-slide-toggle>
+            <gio-form-slide-toggle
+              [matTooltip]="'Configuration provided by the system'"
+              [matTooltipDisabled]="!isReadonly('open.api.doc.type.scalar.enabled')"
+              formGroupName="scalar"
+              class="portal__form__card__form-field"
+            >
+              <gio-form-label>Scalar</gio-form-label>
+              <mat-slide-toggle formControlName="enabled" gioFormSlideToggle aria-label="Scalar"></mat-slide-toggle>
+            </gio-form-slide-toggle>
+            <gio-form-slide-toggle
+              [matTooltip]="'Configuration provided by the system'"
+              [matTooltipDisabled]="!isReadonly('open.api.doc.type.rapidoc.enabled')"
+              formGroupName="rapidoc"
+              class="portal__form__card__form-field"
+            >
+              <gio-form-label>RapiDoc</gio-form-label>
+              <mat-slide-toggle formControlName="enabled" gioFormSlideToggle aria-label="RapiDoc"></mat-slide-toggle>
+            </gio-form-slide-toggle>
+            <gio-form-slide-toggle
+              [matTooltip]="'Configuration provided by the system'"
+              [matTooltipDisabled]="!isReadonly('open.api.doc.type.stoplight.enabled')"
+              formGroupName="stoplight"
+              class="portal__form__card__form-field"
+            >
+              <gio-form-label>Stoplight Elements</gio-form-label>
+              <mat-slide-toggle formControlName="enabled" gioFormSlideToggle aria-label="Stoplight Elements"></mat-slide-toggle>
+            </gio-form-slide-toggle>
           </div>
           <div class="portal__form__card__radio-tab__group">
             <mat-radio-group class="portal__form__card__radio-group radio-group" formControlName="defaultType">
@@ -429,6 +456,24 @@
                 class="portal__form__card__radio-tab__group__radio-button"
                 [disabled]="!portalForm.get('openAPIDocViewer.openAPIDocType.gravitee.enabled').value"
                 [value]="'Gravitee'"
+                >Set as default
+              </mat-radio-button>
+              <mat-radio-button
+                class="portal__form__card__radio-tab__group__radio-button"
+                [disabled]="!portalForm.get('openAPIDocViewer.openAPIDocType.scalar.enabled').value"
+                [value]="'Scalar'"
+                >Set as default
+              </mat-radio-button>
+              <mat-radio-button
+                class="portal__form__card__radio-tab__group__radio-button"
+                [disabled]="!portalForm.get('openAPIDocViewer.openAPIDocType.rapidoc.enabled').value"
+                [value]="'RapiDoc'"
+                >Set as default
+              </mat-radio-button>
+              <mat-radio-button
+                class="portal__form__card__radio-tab__group__radio-button"
+                [disabled]="!portalForm.get('openAPIDocViewer.openAPIDocType.stoplight.enabled').value"
+                [value]="'Stoplight'"
                 >Set as default
               </mat-radio-button>
             </mat-radio-group>

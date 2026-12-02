@@ -97,14 +97,97 @@ describe('PageComponent', () => {
     beforeEach(() => {
       const configService = TestBed.inject(ConfigService) as unknown as ConfigServiceStub;
       configService.configuration = { openAPIDocViewer: { openAPIDocType: { defaultType: 'Gravitee' } } };
-      // Page-level Swagger must not override the portal default (portal-gamma runtime behavior).
-      component.page = fakePage({ type: 'SWAGGER', configuration: { viewer: ViewerEnum.Swagger } });
+      component.page = fakePage({ type: 'SWAGGER' });
       fixture.detectChanges();
     });
 
-    it('should show gravitee content when portal defaultType is Gravitee', () => {
+    it('should show gravitee content when portal defaultType is Gravitee and page has no viewer', () => {
       expect(component.effectiveViewer).toBe(ViewerEnum.Gravitee);
       expect(fixture.nativeElement.querySelector('app-page-gravitee')).toBeTruthy();
+      expect(fixture.nativeElement.querySelector('app-page-swagger')).toBeFalsy();
+    });
+  });
+
+  describe('page viewer wins over portal default', () => {
+    beforeEach(() => {
+      const configService = TestBed.inject(ConfigService) as unknown as ConfigServiceStub;
+      configService.configuration = { openAPIDocViewer: { openAPIDocType: { defaultType: 'Gravitee' } } };
+    });
+
+    it('should show swagger when page viewer is Swagger', () => {
+      component.page = fakePage({ type: 'SWAGGER', configuration: { viewer: ViewerEnum.Swagger } });
+      fixture.detectChanges();
+      expect(component.effectiveViewer).toBe(ViewerEnum.Swagger);
+      expect(fixture.nativeElement.querySelector('app-page-swagger')).toBeTruthy();
+      expect(fixture.nativeElement.querySelector('app-page-gravitee')).toBeFalsy();
+    });
+
+    it('should show scalar when page viewer is Scalar', () => {
+      component.page = fakePage({ type: 'SWAGGER', configuration: { viewer: ViewerEnum.Scalar } });
+      fixture.detectChanges();
+      expect(component.effectiveViewer).toBe(ViewerEnum.Scalar);
+      expect(fixture.nativeElement.querySelector('app-scalar-content-viewer')).toBeTruthy();
+      expect(fixture.nativeElement.querySelector('app-page-gravitee')).toBeFalsy();
+    });
+
+    it('should show rapidoc when page viewer is RapiDoc', () => {
+      component.page = fakePage({ type: 'SWAGGER', configuration: { viewer: ViewerEnum.RapiDoc } });
+      fixture.detectChanges();
+      expect(component.effectiveViewer).toBe(ViewerEnum.RapiDoc);
+      expect(fixture.nativeElement.querySelector('app-rapidoc-content-viewer')).toBeTruthy();
+      expect(fixture.nativeElement.querySelector('app-page-gravitee')).toBeFalsy();
+    });
+
+    it('should show stoplight when page viewer is Stoplight', () => {
+      component.page = fakePage({ type: 'SWAGGER', configuration: { viewer: ViewerEnum.Stoplight } });
+      fixture.detectChanges();
+      expect(component.effectiveViewer).toBe(ViewerEnum.Stoplight);
+      expect(fixture.nativeElement.querySelector('app-stoplight-content-viewer')).toBeTruthy();
+      expect(fixture.nativeElement.querySelector('app-page-gravitee')).toBeFalsy();
+    });
+  });
+
+  describe('scalar via env default', () => {
+    beforeEach(() => {
+      const configService = TestBed.inject(ConfigService) as unknown as ConfigServiceStub;
+      configService.configuration = { openAPIDocViewer: { openAPIDocType: { defaultType: 'Scalar' } } };
+      component.page = fakePage({ type: 'SWAGGER' });
+      fixture.detectChanges();
+    });
+
+    it('should show scalar content when portal defaultType is Scalar and page has no viewer', () => {
+      expect(component.effectiveViewer).toBe(ViewerEnum.Scalar);
+      expect(fixture.nativeElement.querySelector('app-scalar-content-viewer')).toBeTruthy();
+      expect(fixture.nativeElement.querySelector('app-page-swagger')).toBeFalsy();
+    });
+  });
+
+  describe('rapidoc via env default', () => {
+    beforeEach(() => {
+      const configService = TestBed.inject(ConfigService) as unknown as ConfigServiceStub;
+      configService.configuration = { openAPIDocViewer: { openAPIDocType: { defaultType: 'RapiDoc' } } };
+      component.page = fakePage({ type: 'SWAGGER' });
+      fixture.detectChanges();
+    });
+
+    it('should show rapidoc content when portal defaultType is RapiDoc and page has no viewer', () => {
+      expect(component.effectiveViewer).toBe(ViewerEnum.RapiDoc);
+      expect(fixture.nativeElement.querySelector('app-rapidoc-content-viewer')).toBeTruthy();
+      expect(fixture.nativeElement.querySelector('app-page-swagger')).toBeFalsy();
+    });
+  });
+
+  describe('stoplight via env default', () => {
+    beforeEach(() => {
+      const configService = TestBed.inject(ConfigService) as unknown as ConfigServiceStub;
+      configService.configuration = { openAPIDocViewer: { openAPIDocType: { defaultType: 'Stoplight' } } };
+      component.page = fakePage({ type: 'SWAGGER' });
+      fixture.detectChanges();
+    });
+
+    it('should show stoplight content when portal defaultType is Stoplight and page has no viewer', () => {
+      expect(component.effectiveViewer).toBe(ViewerEnum.Stoplight);
+      expect(fixture.nativeElement.querySelector('app-stoplight-content-viewer')).toBeTruthy();
       expect(fixture.nativeElement.querySelector('app-page-swagger')).toBeFalsy();
     });
   });

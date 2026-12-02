@@ -213,16 +213,120 @@ describe('NavigationItemContentViewerComponent', () => {
     const pageContent: PortalPageContent = {
       type: 'OPENAPI',
       content: 'openapi: 3.0.0\ninfo:\n  title: Test\n  version: 1.0.0',
-      configuration: { viewer: ViewerEnum.Swagger },
     };
 
     beforeEach(async () => {
       await init({ pageContent, defaultType: 'Gravitee' });
     });
 
-    it('should prefer portal Gravitee default over page Swagger viewer', () => {
+    it('should use portal Gravitee default when page has no viewer', () => {
       expect(fixture.componentInstance.effectiveViewer()).toBe(ViewerEnum.Gravitee);
       expect(fixture.nativeElement.querySelector('app-page-gravitee')).toBeTruthy();
+      expect(fixture.nativeElement.querySelector('app-page-swagger')).toBeFalsy();
+    });
+  });
+
+  describe('if page content is OPENAPI with Scalar viewer and portal defaultType is Gravitee', () => {
+    const pageContent: PortalPageContent = {
+      type: 'OPENAPI',
+      content: 'openapi: 3.0.0\ninfo:\n  title: Test\n  version: 1.0.0',
+      configuration: { viewer: ViewerEnum.Scalar },
+    };
+
+    beforeEach(async () => {
+      await init({ pageContent, defaultType: 'Gravitee' });
+    });
+
+    it('should prefer page Scalar viewer over portal Gravitee default', async () => {
+      expect(fixture.componentInstance.effectiveViewer()).toBe(ViewerEnum.Scalar);
+      expect(await harness.isShowingScalarContent()).toBe(true);
+      expect(fixture.nativeElement.querySelector('app-page-gravitee')).toBeFalsy();
+    });
+  });
+
+  describe('if page content is OPENAPI with RapiDoc viewer and portal defaultType is Gravitee', () => {
+    const pageContent: PortalPageContent = {
+      type: 'OPENAPI',
+      content: 'openapi: 3.0.0\ninfo:\n  title: Test\n  version: 1.0.0',
+      configuration: { viewer: ViewerEnum.RapiDoc },
+    };
+
+    beforeEach(async () => {
+      await init({ pageContent, defaultType: 'Gravitee' });
+    });
+
+    it('should prefer page RapiDoc viewer over portal Gravitee default', async () => {
+      expect(fixture.componentInstance.effectiveViewer()).toBe(ViewerEnum.RapiDoc);
+      expect(await harness.isShowingRapidocContent()).toBe(true);
+      expect(fixture.nativeElement.querySelector('app-page-gravitee')).toBeFalsy();
+    });
+  });
+
+  describe('if page content is OPENAPI with Stoplight viewer and portal defaultType is Gravitee', () => {
+    const pageContent: PortalPageContent = {
+      type: 'OPENAPI',
+      content: 'openapi: 3.0.0\ninfo:\n  title: Test\n  version: 1.0.0',
+      configuration: { viewer: ViewerEnum.Stoplight },
+    };
+
+    beforeEach(async () => {
+      await init({ pageContent, defaultType: 'Gravitee' });
+    });
+
+    it('should prefer page Stoplight viewer over portal Gravitee default', async () => {
+      expect(fixture.componentInstance.effectiveViewer()).toBe(ViewerEnum.Stoplight);
+      expect(await harness.isShowingStoplightContent()).toBe(true);
+      expect(fixture.nativeElement.querySelector('app-page-gravitee')).toBeFalsy();
+    });
+  });
+
+  describe('if page content is OPENAPI and portal defaultType is Scalar', () => {
+    const pageContent: PortalPageContent = {
+      type: 'OPENAPI',
+      content: 'openapi: 3.0.0\ninfo:\n  title: Test\n  version: 1.0.0',
+    };
+
+    beforeEach(async () => {
+      await init({ pageContent, defaultType: 'Scalar' });
+    });
+
+    it('should use portal Scalar default when page has no viewer', async () => {
+      expect(fixture.componentInstance.effectiveViewer()).toBe(ViewerEnum.Scalar);
+      expect(await harness.isShowingScalarContent()).toBe(true);
+      expect(fixture.nativeElement.querySelector('app-page-swagger')).toBeFalsy();
+    });
+  });
+
+  describe('if page content is OPENAPI and portal defaultType is RapiDoc', () => {
+    const pageContent: PortalPageContent = {
+      type: 'OPENAPI',
+      content: 'openapi: 3.0.0\ninfo:\n  title: Test\n  version: 1.0.0',
+    };
+
+    beforeEach(async () => {
+      await init({ pageContent, defaultType: 'RapiDoc' });
+    });
+
+    it('should use portal RapiDoc default when page has no viewer', async () => {
+      expect(fixture.componentInstance.effectiveViewer()).toBe(ViewerEnum.RapiDoc);
+      expect(await harness.isShowingRapidocContent()).toBe(true);
+      expect(fixture.nativeElement.querySelector('app-page-swagger')).toBeFalsy();
+    });
+  });
+
+  describe('if page content is OPENAPI and portal defaultType is Stoplight', () => {
+    const pageContent: PortalPageContent = {
+      type: 'OPENAPI',
+      content: 'openapi: 3.0.0\ninfo:\n  title: Test\n  version: 1.0.0',
+    };
+
+    beforeEach(async () => {
+      await init({ pageContent, defaultType: 'Stoplight' });
+    });
+
+    it('should use portal Stoplight default when page has no viewer', async () => {
+      expect(fixture.componentInstance.effectiveViewer()).toBe(ViewerEnum.Stoplight);
+      expect(await harness.isShowingStoplightContent()).toBe(true);
       expect(fixture.nativeElement.querySelector('app-page-swagger')).toBeFalsy();
     });
   });

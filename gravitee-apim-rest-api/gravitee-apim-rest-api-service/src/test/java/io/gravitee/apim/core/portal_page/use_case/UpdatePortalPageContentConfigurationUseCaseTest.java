@@ -77,6 +77,8 @@ class UpdatePortalPageContentConfigurationUseCaseTest {
             "https://example.com",
             true,
             true,
+            true,
+            false,
             true
         );
         var input = UpdatePortalPageContentConfigurationUseCase.Input.builder()

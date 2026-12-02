@@ -41,9 +41,12 @@ $folder-indent-step: $indent-step;
     text-align: left;
     height: fit-content;
 
+    // Containers (folders, APIs, OpenAPI submenu pages, path groups) share the same indent
+    // so chevron + label align with sibling folders.
     &.folder,
     &.api,
-    &.api-product {
+    &.api-product,
+    &.operation-group {
       padding-left: calc(#{$indent-base} + (var(--level) * #{$indent-step}));
 
       &.child {
@@ -70,9 +73,31 @@ $folder-indent-step: $indent-step;
     }
   }
 
+  &__method {
+    flex-shrink: 0;
+    margin-right: 8px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: color-mix(in srgb, theme.$primary-main-color 12%, transparent);
+    color: theme.$primary-main-color;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    line-height: 1.4;
+    text-transform: uppercase;
+  }
+
   &__label,
   &__link {
     overflow-wrap: anywhere;
+  }
+
+  &__row.operation {
+    gap: 0;
+  }
+
+  &__row.operation-group {
+    font-weight: 600;
   }
 
   &__link {

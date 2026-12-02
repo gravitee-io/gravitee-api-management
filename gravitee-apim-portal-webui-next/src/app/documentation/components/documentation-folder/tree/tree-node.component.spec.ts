@@ -28,7 +28,7 @@ describe('TreeNodeComponent', () => {
   let component: TreeNodeComponent;
   let harness: TreeNodeComponentHarness;
 
-  const init = async (params: Partial<{ node: TreeNode }> = {}) => {
+  const init = async (params: Partial<{ node: TreeNode; expandedIds: ReadonlySet<string> }> = {}) => {
     await TestBed.configureTestingModule({
       imports: [TreeNodeComponent, AppTestingModule],
       providers: [],
@@ -39,6 +39,7 @@ describe('TreeNodeComponent', () => {
     fixture.componentRef.setInput('node', params.node);
     fixture.componentRef.setInput('level', 0);
     fixture.componentRef.setInput('selectedId', null);
+    fixture.componentRef.setInput('expandedIds', params.expandedIds ?? new Set());
     harness = await TestbedHarnessEnvironment.harnessForFixture(fixture, TreeNodeComponentHarness);
     fixture.detectChanges();
   };
@@ -104,6 +105,49 @@ describe('TreeNodeComponent', () => {
 
       expect(selectNode).toHaveBeenCalled();
       expect(nodeSelected).toHaveBeenCalledWith(node.id);
+    });
+  });
+
+  describe('OpenAPI submenu page node', () => {
+    const node: TreeNode = {
+      id: 'openapi-page',
+      label: 'Open API Page',
+      type: 'PAGE',
+      children: [
+        {
+          id: 'openapi-page::op::__description__',
+          label: 'Description',
+          type: 'DESCRIPTION',
+          parentPageId: 'openapi-page',
+        },
+        {
+          id: 'openapi-page::group::products',
+          label: 'Products',
+          type: 'OPERATION_GROUP',
+          parentPageId: 'openapi-page',
+          children: [],
+        },
+      ],
+    };
+
+    it('renders as a folder-aligned container', async () => {
+      await init({ node });
+
+      const row = fixture.debugElement.query(By.css('.tree__row'));
+      expect(row.nativeElement.classList.contains('folder')).toBe(true);
+      expect(await harness.getAriaExpanded()).toBe('false');
+      expect(fixture.debugElement.query(By.css('.tree__icon'))).toBeTruthy();
+    });
+
+    it('toggles like a folder without selecting the page', async () => {
+      await init({ node });
+      const nodeSelected = jest.fn();
+      component.nodeSelected.subscribe(nodeSelected);
+
+      await harness.click();
+
+      expect(await harness.isExpanded()).toBe(true);
+      expect(nodeSelected).not.toHaveBeenCalled();
     });
   });
 
@@ -228,5 +272,37 @@ describe('TreeNodeComponent', () => {
     fixture.detectChanges();
 
     expect(row.nativeElement.classList.contains('selected')).toBe(true);
+  });
+
+  describe('OpenAPI path group node', () => {
+    const node: TreeNode = {
+      id: 'page1::group::products',
+      label: 'Products',
+      type: 'OPERATION_GROUP',
+      parentPageId: 'page1',
+      children: [
+        {
+          id: 'page1::op::listProducts',
+          label: 'GET List products',
+          type: 'OPERATION',
+          parentPageId: 'page1',
+          operationId: 'listProducts',
+        },
+      ],
+    };
+
+    it('stays collapsed when only the parent OpenAPI page is expanded', async () => {
+      await init({ node, expandedIds: new Set(['page1']) });
+
+      expect(await harness.getAriaExpanded()).toBe('false');
+      expect(await harness.isExpanded()).toBe(false);
+    });
+
+    it('expands when the group itself is in expandedIds', async () => {
+      await init({ node, expandedIds: new Set(['page1', 'page1::group::products']) });
+
+      expect(await harness.getAriaExpanded()).toBe('true');
+      expect(await harness.isExpanded()).toBe(true);
+    });
   });
 });
