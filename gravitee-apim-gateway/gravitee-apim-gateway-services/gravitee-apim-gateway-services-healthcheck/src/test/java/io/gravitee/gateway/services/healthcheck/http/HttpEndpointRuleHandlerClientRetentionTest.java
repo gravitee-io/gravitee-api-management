@@ -44,7 +44,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -59,8 +58,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.core.env.Environment;
 
 /**
- * Guards the shared-client workaround of the v2 health check: the client of a closed rule handler must leave the close
- * future of the context that created it, once its connection is closed.
+ * Guards that the client of a closed v2 health check rule handler leaves the close future of the context that created it,
+ * once its connection is closed.
  */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class HttpEndpointRuleHandlerClientRetentionTest {
@@ -155,54 +154,6 @@ class HttpEndpointRuleHandlerClientRetentionTest {
         assertThat(awaitRetained(closeFuture.get(), before.get()) - before.get()).isZero();
     }
 
-    @Test
-    void should_give_each_handler_its_own_shared_client() throws Exception {
-        // A fixed name would make every handler share the client, hence the options, of the first one created.
-        HttpEndpointRuleHandler<HttpEndpoint> first = new HttpEndpointRuleHandler<>(vertx, endpointRule(), templateEngine, environment);
-        HttpEndpointRuleHandler<HttpEndpoint> second = new HttpEndpointRuleHandler<>(vertx, endpointRule(), templateEngine, environment);
-        try {
-            assertThat(sharedHttpClientNames())
-                .hasSize(2)
-                .allMatch(name -> name.startsWith("healthcheck-"));
-        } finally {
-            first.close();
-            second.close();
-        }
-    }
-
-    @Test
-    void should_still_leak_when_the_client_comes_straight_from_vertx() throws Exception {
-        // This watches the Vert.x version the gateway is built against (vertx.version in the root pom).
-        AtomicReference<CloseFuture> closeFuture = new AtomicReference<>();
-        AtomicInteger delta = new AtomicInteger();
-
-        vertx
-            .deployVerticle(
-                new AbstractVerticle() {
-                    @Override
-                    public void start(Promise<Void> started) {
-                        closeFuture.set(((ContextInternal) context).closeFuture());
-                        int before = retained(closeFuture.get());
-                        List<Future<Void>> closes = new ArrayList<>();
-                        for (int i = 0; i < REDEPLOYS; i++) {
-                            closes.add(vertx.createHttpClient(new io.vertx.core.http.HttpClientOptions()).close());
-                        }
-                        Future.all(closes).onComplete(done -> {
-                            delta.set(retained(closeFuture.get()) - before);
-                            started.complete();
-                        });
-                    }
-                }
-            )
-            .await(10, TimeUnit.SECONDS);
-
-        assertThat(delta)
-            .as(
-                "[vertx-5.0-close-future-leak] Vert.x no longer leaks closed clients: remove the shared-client workaround of EndpointRuleHandler and this test"
-            )
-            .hasValue(REDEPLOYS);
-    }
-
     private static Future<Void> runCheck(HttpEndpointRuleHandler<HttpEndpoint> handler) {
         // A real health check: the handler sends its request to the local server and reports the endpoint status.
         Promise<Void> checked = Promise.promise();
@@ -231,10 +182,6 @@ class HttpEndpointRuleHandlerClientRetentionTest {
         return rule;
     }
 
-    private Set<String> sharedHttpClientNames() {
-        return vertx.sharedData().<String, Object>getLocalMap("__vertx.shared.httpClients").keySet();
-    }
-
     /** Waits for close() to complete asynchronously and returns the count observed once it settles or the wait expires. */
     private static int awaitRetained(CloseFuture closeFuture, int expected) {
         try {
@@ -255,8 +202,7 @@ class HttpEndpointRuleHandlerClientRetentionTest {
             return map == null ? 0 : map.size();
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(
-                "CloseFuture.children is gone: Vert.x internals changed, this does not mean the leak is fixed. " +
-                    "Re-check how closed clients are tracked before touching the shared-client workaround.",
+                "CloseFuture.children is gone: Vert.x internals changed, re-check how closed clients are tracked.",
                 e
             );
         }

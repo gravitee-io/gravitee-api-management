@@ -26,6 +26,7 @@ import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.http.HttpClient;
 import io.vertx.core.http.HttpServer;
+import io.vertx.core.internal.CloseableResource;
 import io.vertx.core.internal.VertxInternal;
 import java.lang.reflect.Field;
 import java.util.Map;
@@ -94,7 +95,8 @@ class WebNotifierServiceImplTest {
     }
 
     /**
-     * Vert.x keeps every client it creates in the private {@code children} map of its owner's close future, and
+     * Vert.x keeps every client it creates in the private {@code children} map of its owner's close future, behind a
+     * {@link CloseableResource} since 5.2, and
      * only releases them when that owner closes. Counting them is the only way to observe from a test that a
      * client is retained for the whole life of the node rather than released after the call that created it.
      */
@@ -103,7 +105,13 @@ class WebNotifierServiceImplTest {
         Field childrenField = closeFuture.getClass().getDeclaredField("children");
         childrenField.setAccessible(true);
         Map<?, ?> children = (Map<?, ?>) childrenField.get(closeFuture);
-        return children == null ? 0 : children.keySet().stream().filter(HttpClient.class::isInstance).count();
+        return children == null
+            ? 0
+            : children.keySet().stream().map(WebNotifierServiceImplTest::unwrap).filter(HttpClient.class::isInstance).count();
+    }
+
+    private static Object unwrap(Object child) {
+        return child instanceof CloseableResource<?> resource ? resource.get() : child;
     }
 
     private static <T> T await(Future<T> future) throws Exception {

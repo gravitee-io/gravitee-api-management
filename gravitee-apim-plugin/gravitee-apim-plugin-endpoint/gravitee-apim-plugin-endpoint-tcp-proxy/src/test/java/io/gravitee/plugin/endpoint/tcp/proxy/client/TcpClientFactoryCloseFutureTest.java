@@ -25,18 +25,13 @@ import io.gravitee.plugin.configurations.tcp.TcpTarget;
 import io.gravitee.plugin.endpoint.tcp.proxy.configuration.TcpProxyEndpointConnectorConfiguration;
 import io.gravitee.plugin.endpoint.tcp.proxy.configuration.TcpProxyEndpointConnectorSharedConfiguration;
 import io.vertx.core.AbstractVerticle;
-import io.vertx.core.Future;
-import io.vertx.core.Promise;
 import io.vertx.core.internal.CloseFuture;
 import io.vertx.core.internal.ContextInternal;
 import io.vertx.core.internal.VertxInternal;
-import io.vertx.core.net.NetClientOptions;
 import io.vertx.rxjava3.core.Vertx;
 import io.vertx.rxjava3.core.net.NetClient;
 import io.vertx.rxjava3.core.net.NetServer;
 import java.lang.reflect.Field;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -47,12 +42,8 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 
 /**
- * Guards the close future unregistration {@link TcpClientFactory} performs on the client it creates.
- *
- * <p>The workaround leans on Vert.x internals ({@code CleanableNetClient.unwrap()}, {@code CloseFuture.remove}): these
- * tests fail loudly if their shape changes, and {@link #should_still_leak_when_the_client_comes_straight_from_vertx()}
- * goes red once the gateway runs on a Vert.x carrying the upstream fix (5.2), at which point the workaround and this
- * class can both be deleted.
+ * Guards that the clients {@link TcpClientFactory} creates and closes do not pile up on the Vert.x close future of the
+ * creating context, which the gateway never undeploys.
  */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class TcpClientFactoryCloseFutureTest {
@@ -123,7 +114,7 @@ class TcpClientFactoryCloseFutureTest {
     }
 
     @Test
-    void should_return_a_client_that_still_connects_after_being_unregistered() {
+    void should_return_a_client_that_connects() {
         TcpClientFactory factory = new TcpClientFactory();
         NetClient client = factory.getOrBuildTcpClient(ctx, configuration(), new TcpProxyEndpointConnectorSharedConfiguration());
         try {
@@ -131,40 +122,6 @@ class TcpClientFactoryCloseFutureTest {
         } finally {
             factory.close();
         }
-    }
-
-    @Test
-    void should_still_leak_when_the_client_comes_straight_from_vertx() throws Exception {
-        // This watches the Vert.x version the gateway is built against (vertx.version in the root pom), on an event loop
-        // context like the one the production leak happens on.
-        AtomicReference<Integer> delta = new AtomicReference<>();
-
-        vertx
-            .getDelegate()
-            .deployVerticle(
-                new AbstractVerticle() {
-                    @Override
-                    public void start(Promise<Void> started) {
-                        CloseFuture closeFuture = ((ContextInternal) context).closeFuture();
-                        int before = retained(closeFuture);
-                        List<Future<Void>> closes = new ArrayList<>();
-                        for (int i = 0; i < REDEPLOYS; i++) {
-                            closes.add(vertx.createNetClient(new NetClientOptions()).close());
-                        }
-                        Future.all(closes).onComplete(done -> {
-                            delta.set(retained(closeFuture) - before);
-                            started.complete();
-                        });
-                    }
-                }
-            )
-            .await(10, TimeUnit.SECONDS);
-
-        assertThat(delta)
-            .as(
-                "[vertx-5.0-close-future-leak] Vert.x no longer leaks closed clients: remove releaseFromOwnerCloseFuture from TcpClientFactory and this test"
-            )
-            .hasValue(REDEPLOYS);
     }
 
     private void buildThenClose() {
@@ -194,8 +151,7 @@ class TcpClientFactoryCloseFutureTest {
             return map == null ? 0 : map.size();
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(
-                "CloseFuture.children is gone: Vert.x internals changed, this does not mean the leak is fixed. " +
-                    "Re-check how closed clients are tracked before touching releaseFromOwnerCloseFuture.",
+                "CloseFuture.children is gone: Vert.x internals changed, re-check how closed clients are tracked.",
                 e
             );
         }
