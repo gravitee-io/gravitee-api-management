@@ -110,6 +110,7 @@ import io.gravitee.repository.management.model.ApiLifecycleState;
 import io.gravitee.repository.management.model.LifecycleState;
 import io.gravitee.repository.management.model.Visibility;
 import io.gravitee.rest.api.model.EventType;
+import io.gravitee.rest.api.model.context.OriginContext;
 import io.gravitee.rest.api.model.v4.api.UpdateApiEntity;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.UuidString;
@@ -287,6 +288,27 @@ class RollbackApiUseCaseTest {
             clusterQueryService
         ).forEach(InMemoryAlternative::reset);
         reset(delegateApiService);
+    }
+
+    @Test
+    void should_not_rollback_an_api_managed_by_automation() {
+        var current = apiCrudService.get(API_ID);
+        current.setOriginContext(new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED));
+        apiCrudService.update(current);
+
+        var throwable = catchThrowable(() -> useCase.execute(new RollbackApiUseCase.Input(API_ID, "event-id", AUDIT_INFO)));
+
+        assertSoftly(softly -> {
+            softly
+                .assertThat(throwable)
+                .isInstanceOf(ValidationDomainException.class)
+                .hasMessageContaining("Terraform")
+                .hasMessageContaining("detach");
+            softly.assertThat(apiCrudService.get(API_ID).getName()).isEqualTo("api-name");
+            softly.assertThat(apiCrudService.get(API_ID).getOriginContext()).isInstanceOf(OriginContext.Kubernetes.class);
+            softly.assertThat(eventCrudService.storage()).isEmpty();
+        });
+        verifyNoInteractions(delegateApiService);
     }
 
     @Test

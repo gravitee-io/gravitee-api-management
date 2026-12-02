@@ -17,18 +17,26 @@ package io.gravitee.rest.api.service.impl;
 
 import static io.gravitee.repository.management.model.Api.AuditEvent.API_ROLLBACKED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.definition.model.ExecutionMode;
+import io.gravitee.repository.management.api.ApiRepository;
+import io.gravitee.repository.management.model.Api;
 import io.gravitee.rest.api.model.api.ApiEntity;
 import io.gravitee.rest.api.model.api.RollbackApiEntity;
 import io.gravitee.rest.api.service.ApiDuplicatorService;
 import io.gravitee.rest.api.service.AuditService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import io.gravitee.rest.api.service.exceptions.InvalidDataException;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -55,6 +63,16 @@ public class ApiService_RollbackTest {
 
     @Mock
     private ObjectMapper objectMapper;
+
+    @Mock
+    private ApiRepository apiRepository;
+
+    @BeforeEach
+    public void a_management_api() throws Exception {
+        Api api = new Api();
+        api.setOrigin("management");
+        when(apiRepository.findById(anyString())).thenReturn(Optional.of(api));
+    }
 
     @Test
     public void rollback_should_create_rollback_api_audit_log() {
@@ -110,5 +128,19 @@ public class ApiService_RollbackTest {
         assertEquals(apiEntityResult, apiEntity);
         assertEquals(apiEntity.getExecutionMode(), ExecutionMode.V3);
         assertEquals(apiEntity.getDescription(), "descriptiontest");
+    }
+
+    @Test
+    public void rollback_should_refuse_an_api_managed_by_automation() throws Exception {
+        Api api = new Api();
+        api.setOrigin("kubernetes");
+        when(apiRepository.findById("my-api-id")).thenReturn(Optional.of(api));
+
+        InvalidDataException thrown = assertThrows(InvalidDataException.class, () ->
+            apiService.rollback(GraviteeContext.getExecutionContext(), "my-api-id", new RollbackApiEntity())
+        );
+
+        assertTrue(thrown.getMessage().contains("Terraform"));
+        verifyNoInteractions(auditService, apiDuplicatorService);
     }
 }
