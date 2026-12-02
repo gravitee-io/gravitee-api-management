@@ -404,6 +404,19 @@ class PortalUIBootstrapResourceTest extends AbstractResourceTest {
         assertThat(bootstrap.get("baseURL")).isEqualTo(PORTAL_API_URL);
     }
 
+    // The portal URL was changed from http to https in the configuration file: the stored access point stays on http.
+    @Test
+    void should_call_the_configured_portal_api_when_only_the_scheme_differs_from_the_environment_portal_url() {
+        portalCrudService.initWith(List.of(aPortalOn(DEFAULT_ENV_PORTAL_ID, ENVIRONMENT, ORG_ID, "http://portal.acme.io/next")));
+
+        var response = bootstrap().queryParam("host", "portal.acme.io").request().get();
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        var bootstrap = response.readEntity(Map.class);
+        assertThat(bootstrap.get("portalId")).isEqualTo(DEFAULT_ENV_PORTAL_ID.toString());
+        assertThat(bootstrap.get("baseURL")).isEqualTo(PORTAL_API_URL);
+    }
+
     @Test
     void should_call_the_configured_portal_api_when_no_portal_is_on_the_host() {
         portalCrudService.initWith(
