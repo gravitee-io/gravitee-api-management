@@ -2457,6 +2457,39 @@ paths:
                     $ref: "#/components/responses/ApplicationNotFoundError"
                 500:
                     $ref: "#/components/responses/InternalServerError"
+    /applications/{applicationId}/certificates/_latest:
+        parameters:
+            - $ref: "#/components/parameters/applicationIdParam"
+        get:
+            tags:
+                - Application Client Certificates
+            summary: Get the application's latest certificate, PEM included
+            description: |
+                Returns the most recently added certificate of the application that is not revoked
+                (a scheduled certificate counts), with its PEM content, for download.
+
+                Refused with 403 when certificate download is disabled on the environment.
+
+                User must have the APPLICATION_DEFINITION[READ] permission.
+            operationId: getApplicationLatestCertificate
+            x-gravitee-portal: next
+            responses:
+                200:
+                    description: The latest client certificate with its PEM content
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/PortalClientCertificateDownload"
+                403:
+                    $ref: "#/components/responses/PermissionError"
+                404:
+                    description: Application not found, or the application has no certificate that is not revoked
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                500:
+                    $ref: "#/components/responses/InternalServerError"
     /applications/{applicationId}/certificates/{certId}:
         parameters:
             - $ref: "#/components/parameters/applicationIdParam"
@@ -9775,6 +9808,20 @@ components:
             enum:
                 - PENDING
                 - ISSUED
+        PortalClientCertificateDownload:
+            type: object
+            required:
+                - id
+                - name
+                - certificate
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                certificate:
+                    type: string
+                    description: PEM-encoded certificate.
         PortalClientCertificateStatus:
             type: string
             description: Status of a client certificate.

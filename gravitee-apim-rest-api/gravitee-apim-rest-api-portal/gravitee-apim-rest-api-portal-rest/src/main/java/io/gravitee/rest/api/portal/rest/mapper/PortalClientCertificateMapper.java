@@ -21,6 +21,7 @@ import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequ
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus;
 import io.gravitee.rest.api.portal.rest.model.CreatePortalClientCertificateInput;
 import io.gravitee.rest.api.portal.rest.model.PortalClientCertificate;
+import io.gravitee.rest.api.portal.rest.model.PortalClientCertificateDownload;
 import io.gravitee.rest.api.portal.rest.model.PortalClientCertificateRequest;
 import io.gravitee.rest.api.portal.rest.model.PortalClientCertificateStatus;
 import io.gravitee.rest.api.portal.rest.model.UpdatePortalClientCertificateInput;
@@ -46,6 +47,8 @@ public interface PortalClientCertificateMapper {
     default String toPem(CertificateSigningRequest csr) {
         return csr == null ? null : csr.pem();
     }
+
+    PortalClientCertificateDownload toDownloadDto(ClientCertificate domain);
 
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "crossId", ignore = true)
