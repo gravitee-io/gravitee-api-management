@@ -13,8 +13,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+<<<<<<< HEAD
 import { Component, HostListener, inject, OnInit } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+=======
+import { Component, computed, DestroyRef, HostListener, inject, OnInit, Signal, signal, viewChild } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { AbstractControl, FormControl, FormGroup, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
+>>>>>>> b90c4ed (fix(console): keep Add disabled for a blank navigation title (PORTAL-299))
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -62,6 +68,9 @@ interface SectionFormValues {
 
 type SectionForm = FormGroup<SectionFormControls>;
 
+// The backend rejects a blank title; reporting it as `required` reuses the "Title is required" message.
+const requiredNotBlank = (control: AbstractControl<string>): ValidationErrors | null => (control.value?.trim() ? null : { required: true });
+
 @Component({
   selector: 'section-editor-dialog',
   imports: [
@@ -80,7 +89,7 @@ type SectionForm = FormGroup<SectionFormControls>;
 })
 export class SectionEditorDialogComponent implements OnInit {
   form: SectionForm = new FormGroup<SectionFormControls>({
-    title: new FormControl<string>('', { validators: [Validators.required], nonNullable: true }),
+    title: new FormControl<string>('', { validators: [requiredNotBlank], nonNullable: true }),
     isPrivate: new FormControl(false),
   });
   public initialFormValues: SectionFormValues;
