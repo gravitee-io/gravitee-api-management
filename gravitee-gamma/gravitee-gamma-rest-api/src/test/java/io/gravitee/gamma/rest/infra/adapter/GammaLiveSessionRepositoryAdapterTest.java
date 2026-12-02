@@ -25,6 +25,7 @@ import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.USER_
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aLiveSession;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
 import io.gravitee.apim.core.exception.TechnicalDomainException;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession.Filters;
@@ -78,6 +79,25 @@ class GammaLiveSessionRepositoryAdapterTest extends LiveSessionRepositoryContrac
                 .filters(LiveSession.Filters.builder().methods(Set.of()).paths(Set.of()).statuses(Set.of()).build())
                 .build()
         );
+    }
+
+    @Test
+    void should_store_the_stop_of_a_session() throws Exception {
+        // Given
+        adapter.create(aLiveSession().build());
+
+        // When
+        adapter.update(aLiveSession().stoppedAt(NOW.plusMillis(1)).stoppedBy(USER_ID).build());
+
+        // Then
+        assertThat(spi.findById(SESSION_ID))
+            .get()
+            .satisfies(row ->
+                assertSoftly(softly -> {
+                    softly.assertThat(row.getStoppedAt()).isEqualTo(Date.from(NOW.plusMillis(1)));
+                    softly.assertThat(row.getStoppedBy()).isEqualTo(USER_ID);
+                })
+            );
     }
 
     static Stream<Arguments> storedFilters() {
@@ -156,6 +176,18 @@ class GammaLiveSessionRepositoryAdapterTest extends LiveSessionRepositoryContrac
 
             // Then
             shouldReport(thrown, API_ID);
+        }
+
+        @Test
+        void should_report_a_session_it_cannot_update() {
+            // Given
+            spi.failWith(failure);
+
+            // When
+            var thrown = catchThrowable(() -> adapter.update(aLiveSession().build()));
+
+            // Then
+            shouldReport(thrown, SESSION_ID);
         }
 
         @Test

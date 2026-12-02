@@ -23,7 +23,9 @@ import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.USER_
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aLiveSession;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
+import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionNotFoundException;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.gamma.rest.core.live_session.port.repository.LiveSessionRepository;
 import java.util.Set;
@@ -246,5 +248,49 @@ public abstract class LiveSessionRepositoryContractTest {
 
         // Then
         assertThat(failure).isNull();
+    }
+
+    @Test
+    void should_answer_the_updated_session_as_it_was_given() {
+        // Given
+        repository().create(aLiveSession().build());
+        var stopped = aLiveSession().stoppedAt(NOW.plusMillis(1)).stoppedBy(USER_ID).build();
+
+        // When
+        var updated = repository().update(stopped);
+
+        // Then
+        assertThat(updated).isEqualTo(stopped);
+    }
+
+    /** Deleted between its read and its update, by the deletion of its environment for one. */
+    @Test
+    void should_not_find_a_session_to_update_that_does_not_exist() {
+        // Given
+        repository().create(aLiveSession().id("other-session").build());
+
+        // When
+        var failure = catchThrowable(() -> repository().update(aLiveSession().stoppedAt(NOW).stoppedBy(USER_ID).build()));
+
+        // Then
+        assertThat(failure).isInstanceOf(LiveSessionNotFoundException.class).hasMessage("Live session 'session-id' not found");
+        assertThat(repository().findByIdAndEnvironmentId(SESSION_ID, ENVIRONMENT_ID)).isEmpty();
+    }
+
+    @Test
+    void should_save_the_stop_of_that_session_and_no_other() {
+        // Given
+        var other = repository().create(aLiveSession().id("other-session").build());
+        repository().create(aLiveSession().build());
+        var stopped = aLiveSession().stoppedAt(NOW.plusMillis(1)).stoppedBy(USER_ID).build();
+
+        // When
+        repository().update(stopped);
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(repository().findByIdAndEnvironmentId(SESSION_ID, ENVIRONMENT_ID)).as("stopped").contains(stopped);
+            softly.assertThat(repository().findByIdAndEnvironmentId("other-session", ENVIRONMENT_ID)).as("other").contains(other);
+        });
     }
 }

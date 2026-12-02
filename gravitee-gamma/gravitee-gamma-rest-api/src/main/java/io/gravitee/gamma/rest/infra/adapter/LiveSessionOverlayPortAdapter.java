@@ -41,13 +41,22 @@ public class LiveSessionOverlayPortAdapter implements LiveSessionOverlayPort {
 
     @Override
     public void publish(LiveSession session, AuditInfo auditInfo) {
-        var event = GenericEvent.builder()
+        publications.publish(event(session), PublicationOptions.latestOnly(), auditInfo);
+    }
+
+    /** The event of the publication, so that the withdrawal replaces its row. */
+    @Override
+    public void withdraw(LiveSession session, AuditInfo auditInfo) {
+        publications.withdraw(event(session), PublicationOptions.latestOnly(), auditInfo);
+    }
+
+    private GenericEvent event(LiveSession session) {
+        return GenericEvent.builder()
             .kind(TracingPayload.KIND)
             .id(session.id())
             .expiresAt(session.expiresAt())
             .payload(payload(session))
             .build();
-        publications.publish(event, PublicationOptions.latestOnly(), auditInfo);
     }
 
     private String payload(LiveSession session) {

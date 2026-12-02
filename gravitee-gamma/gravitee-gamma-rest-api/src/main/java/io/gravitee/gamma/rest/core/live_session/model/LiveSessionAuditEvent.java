@@ -20,4 +20,5 @@ import io.gravitee.apim.core.audit.model.event.AuditEvent;
 /** What a change of a live session records in the audit trail of its API. */
 public enum LiveSessionAuditEvent implements AuditEvent {
     LIVE_SESSION_CREATED,
+    LIVE_SESSION_STOPPED,
 }
