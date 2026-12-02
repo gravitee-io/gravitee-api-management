@@ -16,13 +16,16 @@
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, CanActivateFn, Router } from '@angular/router';
 import { OAuthService } from 'angular-oauth2-oidc';
+import { firstValueFrom, Observable } from 'rxjs';
 
 import { authGuard } from './auth.guard';
 import { fakeUser } from '../entities/user/user.fixtures';
 import { AuthService } from '../services/auth.service';
 import { ConfigService } from '../services/config.service';
 import { CurrentUserService } from '../services/current-user.service';
-import { AppTestingModule, ConfigServiceStub } from '../testing/app-testing.module';
+import { IdentityProviderService } from '../services/identity-provider.service';
+import { SignInService } from '../services/sign-in.service';
+import { AppTestingModule, ConfigServiceStub, IdentityProviderServiceStub } from '../testing/app-testing.module';
 
 describe('authGuard', () => {
   let currentUserService: CurrentUserService;
@@ -65,32 +68,84 @@ describe('authGuard', () => {
     expect(createUrlTree).not.toHaveBeenCalled();
   });
 
-  it('should redirect unauthenticated user to login', () => {
+  it('should redirect unauthenticated user to login', async () => {
     const parseUrl = jest.spyOn(router, 'parseUrl');
     const createUrlTree = jest.spyOn(router, 'createUrlTree');
     configService.configuration.authentication!.forceLogin!.enabled = true;
     const url = '/test';
 
-    expect(executeGuard(activatedRoute.snapshot, { url, root: activatedRoute.snapshot })).toBeTruthy();
+    await firstValueFrom(executeGuard(activatedRoute.snapshot, { url, root: activatedRoute.snapshot }) as Observable<unknown>);
+
     expect(parseUrl).not.toHaveBeenCalled();
     expect(createUrlTree).toHaveBeenCalledWith(['/log-in'], { queryParams: { redirectUrl: url } });
   });
 
-  it('should send an unauthenticated user to the login page without starting SSO when the shortcut applies', () => {
-    const authenticateSSO = jest.spyOn(TestBed.inject(AuthService), 'authenticateSSO').mockReturnValue();
-    const createUrlTree = jest.spyOn(router, 'createUrlTree');
-    const config = TestBed.inject(ConfigService) as unknown as ConfigServiceStub;
-    config.configuration = {
-      portalNext: { skipLoginWithSingleIdp: { enabled: true } },
-      authentication: { localLogin: { enabled: false }, forceLogin: { enabled: true } },
-      portal: { userCreation: { enabled: false } },
-    };
-    const url = '/test';
+  describe('when the portal forces authentication and the shortcut applies', () => {
+    const GOOGLE = { id: 'google', name: 'Google' };
 
-    expect(executeGuard(activatedRoute.snapshot, { url, root: activatedRoute.snapshot })).toBeTruthy();
+    beforeEach(() => {
+      const config = TestBed.inject(ConfigService) as unknown as ConfigServiceStub;
+      config.configuration = {
+        portalNext: { skipLoginWithSingleIdp: { enabled: true } },
+        authentication: { localLogin: { enabled: false }, forceLogin: { enabled: true } },
+        portal: { userCreation: { enabled: false } },
+      };
+      (TestBed.inject(IdentityProviderService) as unknown as IdentityProviderServiceStub).providers = [GOOGLE];
+    });
 
-    expect(createUrlTree).toHaveBeenCalledWith(['/log-in'], { queryParams: { redirectUrl: url } });
-    expect(authenticateSSO).not.toHaveBeenCalled();
+    afterEach(() => sessionStorage.clear());
+
+    it('should send the visitor straight to the only provider and leave the navigation unanswered', () => {
+      const authenticateSSO = jest.spyOn(TestBed.inject(AuthService), 'authenticateSSO').mockReturnValue();
+      const createUrlTree = jest.spyOn(router, 'createUrlTree');
+      const answers: unknown[] = [];
+
+      (executeGuard(activatedRoute.snapshot, { url: '/test', root: activatedRoute.snapshot }) as Observable<unknown>).subscribe(answer =>
+        answers.push(answer),
+      );
+
+      expect(authenticateSSO).toHaveBeenCalledWith(GOOGLE, '/test');
+      expect(answers).toEqual([]);
+      expect(createUrlTree).not.toHaveBeenCalled();
+    });
+
+    it('should open the login page once an automatic sign-in has already been attempted', async () => {
+      TestBed.inject(SignInService).blockAutomaticRedirect();
+      const authenticateSSO = jest.spyOn(TestBed.inject(AuthService), 'authenticateSSO').mockReturnValue();
+      const createUrlTree = jest.spyOn(router, 'createUrlTree');
+
+      await firstValueFrom(executeGuard(activatedRoute.snapshot, { url: '/test', root: activatedRoute.snapshot }) as Observable<unknown>);
+
+      expect(authenticateSSO).not.toHaveBeenCalled();
+      expect(createUrlTree).toHaveBeenCalledWith(['/log-in'], { queryParams: { redirectUrl: '/test' } });
+    });
+
+    it('should allow an automatic sign-in again once the visitor is authenticated', () => {
+      TestBed.inject(SignInService).blockAutomaticRedirect();
+      currentUserService.user.set(fakeUser());
+      executeGuard(activatedRoute.snapshot, { url: '/test', root: activatedRoute.snapshot });
+      currentUserService.clear();
+      const authenticateSSO = jest.spyOn(TestBed.inject(AuthService), 'authenticateSSO').mockReturnValue();
+
+      (executeGuard(activatedRoute.snapshot, { url: '/test', root: activatedRoute.snapshot }) as Observable<unknown>).subscribe();
+
+      expect(authenticateSSO).toHaveBeenCalledWith(GOOGLE, '/test');
+    });
+
+    it('should not start a sign-in when the visitor opens the login page directly', () => {
+      const authenticateSSO = jest.spyOn(TestBed.inject(AuthService), 'authenticateSSO').mockReturnValue();
+
+      expect(executeGuard(activatedRoute.snapshot, { url: '/log-in', root: activatedRoute.snapshot })).toBe(true);
+      expect(authenticateSSO).not.toHaveBeenCalled();
+    });
+
+    it('should not start a sign-in when the portal does not force authentication', () => {
+      configService.configuration.authentication!.forceLogin!.enabled = false;
+      const authenticateSSO = jest.spyOn(TestBed.inject(AuthService), 'authenticateSSO').mockReturnValue();
+
+      expect(executeGuard(activatedRoute.snapshot, { url: '/test', root: activatedRoute.snapshot })).toBe(true);
+      expect(authenticateSSO).not.toHaveBeenCalled();
+    });
   });
 
   it('should allow unauthenticated user, anonymous routes', () => {

@@ -13,10 +13,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { DOCUMENT } from '@angular/common';
 import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { of, Subject, throwError } from 'rxjs';
+import { firstValueFrom, of, Subject, throwError } from 'rxjs';
 
 import { AuthService } from './auth.service';
 import { ConfigService } from './config.service';
@@ -37,6 +38,7 @@ describe('SignInService', () => {
   let authenticateSSO: jest.SpyInstance;
   let navigate: jest.SpyInstance;
   let httpTestingController: HttpTestingController;
+  let reload: jest.Mock;
 
   const eligibleConfiguration: Configuration = {
     portalNext: { skipLoginWithSingleIdp: { enabled: true } },
@@ -45,9 +47,10 @@ describe('SignInService', () => {
   };
 
   beforeEach(() => {
+    reload = jest.fn();
     TestBed.configureTestingModule({
       imports: [AppTestingModule],
-      providers: [SignInService],
+      providers: [SignInService, { provide: DOCUMENT, useValue: { location: { reload } } }],
     });
     service = TestBed.inject(SignInService);
     configService = TestBed.inject(ConfigService) as unknown as ConfigServiceStub;
@@ -62,6 +65,7 @@ describe('SignInService', () => {
 
   afterEach(() => {
     httpTestingController.verify();
+    sessionStorage.clear();
   });
 
   describe('when every condition holds', () => {
@@ -135,6 +139,132 @@ describe('SignInService', () => {
 
       expect(authenticateSSO).not.toHaveBeenCalled();
       expect(navigate).toHaveBeenCalledWith(['/log-in']);
+    });
+  });
+
+  describe('forced login', () => {
+    it('should start SSO with the only provider', async () => {
+      const hasStarted = await firstValueFrom(service.startAutomaticRedirect('/catalog'));
+
+      expect(authenticateSSO).toHaveBeenCalledWith(GOOGLE, '/catalog');
+      expect(hasStarted).toBe(true);
+    });
+
+    it.each([
+      ['the setting is off', { ...eligibleConfiguration, portalNext: { skipLoginWithSingleIdp: { enabled: false } } }],
+      ['the login form is on', { ...eligibleConfiguration, authentication: { localLogin: { enabled: true } } }],
+      ['registration is on', { ...eligibleConfiguration, portal: { userCreation: { enabled: true } } }],
+    ])('should not start SSO when %s', async (_, configuration: Configuration) => {
+      configService.configuration = configuration;
+
+      const hasStarted = await firstValueFrom(service.startAutomaticRedirect('/catalog'));
+
+      expect(authenticateSSO).not.toHaveBeenCalled();
+      expect(hasStarted).toBe(false);
+    });
+
+    it.each([
+      ['there is no provider', []],
+      ['there are several providers', [GOOGLE, GITHUB]],
+    ])('should not start SSO when %s', async (_, providers: IdentityProvider[]) => {
+      identityProviderService.providers = providers;
+
+      const hasStarted = await firstValueFrom(service.startAutomaticRedirect('/catalog'));
+
+      expect(authenticateSSO).not.toHaveBeenCalled();
+      expect(hasStarted).toBe(false);
+    });
+
+    it('should not start SSO when the provider list cannot be read', async () => {
+      jest.spyOn(identityProviderService, 'getPortalIdentityProviders').mockReturnValue(throwError(() => new Error('nope')));
+
+      const hasStarted = await firstValueFrom(service.startAutomaticRedirect('/catalog'));
+
+      expect(authenticateSSO).not.toHaveBeenCalled();
+      expect(hasStarted).toBe(false);
+    });
+
+    it('should start the sign-in once when the guard runs for several route levels', () => {
+      const providers = new Subject<IdentityProvidersResponse>();
+      const fetchProviders = jest.spyOn(identityProviderService, 'getPortalIdentityProviders').mockReturnValue(providers);
+      const answers: boolean[] = [];
+
+      service.startAutomaticRedirect('/catalog').subscribe(answer => answers.push(answer));
+      service.startAutomaticRedirect('/catalog').subscribe(answer => answers.push(answer));
+      providers.next({ data: [GOOGLE], metadata: { pagination: { total: 1 } } });
+
+      expect(fetchProviders).toHaveBeenCalledTimes(1);
+      expect(authenticateSSO).toHaveBeenCalledTimes(1);
+      expect(answers).toEqual([true, true]);
+    });
+
+    it('should not start SSO a second time when the visitor comes back still anonymous', async () => {
+      await firstValueFrom(service.startAutomaticRedirect('/catalog'));
+      authenticateSSO.mockClear();
+
+      const hasStarted = await firstValueFrom(service.startAutomaticRedirect('/catalog'));
+
+      expect(authenticateSSO).not.toHaveBeenCalled();
+      expect(hasStarted).toBe(false);
+    });
+
+    it('should not start SSO after the visitor has logged out', async () => {
+      service.blockAutomaticRedirect();
+
+      const hasStarted = await firstValueFrom(service.startAutomaticRedirect('/catalog'));
+
+      expect(authenticateSSO).not.toHaveBeenCalled();
+      expect(hasStarted).toBe(false);
+    });
+
+    it('should start SSO again once the visitor has signed in', async () => {
+      await firstValueFrom(service.startAutomaticRedirect('/catalog'));
+      authenticateSSO.mockClear();
+      service.allowAutomaticRedirect();
+
+      const hasStarted = await firstValueFrom(service.startAutomaticRedirect('/catalog'));
+
+      expect(authenticateSSO).toHaveBeenCalledWith(GOOGLE, '/catalog');
+      expect(hasStarted).toBe(true);
+    });
+  });
+
+  describe('a page restored from the back-forward cache', () => {
+    const restorePage = (persisted: boolean) => {
+      const event = new Event('pageshow');
+      Object.defineProperty(event, 'persisted', { value: persisted });
+      window.dispatchEvent(event);
+    };
+
+    it('should reload when it was frozen while leaving for the provider', () => {
+      service.startAutomaticRedirect('/catalog').subscribe();
+
+      restorePage(true);
+
+      expect(reload).toHaveBeenCalled();
+    });
+
+    it('should not reload when no sign-in was started on it', () => {
+      restorePage(true);
+
+      expect(reload).not.toHaveBeenCalled();
+    });
+
+    it('should not reload when the provider list could not be read', () => {
+      jest.spyOn(identityProviderService, 'getPortalIdentityProviders').mockReturnValue(throwError(() => new Error('nope')));
+      service.startAutomaticRedirect('/catalog').subscribe();
+
+      restorePage(true);
+
+      expect(reload).not.toHaveBeenCalled();
+    });
+
+    it('should not reload when the page was loaded rather than restored', () => {
+      service.startAutomaticRedirect('/catalog').subscribe();
+
+      restorePage(false);
+
+      expect(reload).not.toHaveBeenCalled();
     });
   });
 

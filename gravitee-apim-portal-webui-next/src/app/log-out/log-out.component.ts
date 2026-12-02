@@ -21,6 +21,7 @@ import { switchMap, tap } from 'rxjs';
 import { AuthService } from '../../services/auth.service';
 import { CurrentUserService } from '../../services/current-user.service';
 import { PortalNavigationItemsService } from '../../services/portal-navigation-items.service';
+import { SignInService } from '../../services/sign-in.service';
 
 @Component({
   selector: 'app-log-out',
@@ -29,6 +30,7 @@ import { PortalNavigationItemsService } from '../../services/portal-navigation-i
 })
 export class LogOutComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
+  private readonly signInService = inject(SignInService);
 
   constructor(
     private readonly authService: AuthService,
@@ -38,6 +40,7 @@ export class LogOutComponent implements OnInit {
   ) {}
 
   ngOnInit() {
+    this.signInService.blockAutomaticRedirect();
     if (this.currentUserService.isAuthenticated()) {
       this.authService
         .logout()

@@ -14,12 +14,17 @@
  * limitations under the License.
  */
 import { inject } from '@angular/core';
-import { CanActivateFn, Router, RouterStateSnapshot } from '@angular/router';
+import { CanActivateFn, Router, RouterStateSnapshot, UrlTree } from '@angular/router';
 import { OAuthService } from 'angular-oauth2-oidc';
 import { isEmpty } from 'lodash';
+import { NEVER, of, switchMap } from 'rxjs';
 
 import { ConfigService } from '../services/config.service';
 import { CurrentUserService } from '../services/current-user.service';
+import { SignInService } from '../services/sign-in.service';
+
+// Answering would let the router act behind a browser that is already leaving for the provider.
+const LEAVING_FOR_PROVIDER = NEVER;
 
 export const authGuard: CanActivateFn = (route, state) => {
   return checkUserAuthenticated() || forceLogin(state);
@@ -27,6 +32,7 @@ export const authGuard: CanActivateFn = (route, state) => {
 
 function checkUserAuthenticated() {
   if (inject(CurrentUserService).isAuthenticated()) {
+    inject(SignInService).allowAutomaticRedirect();
     const redirectPath = getOAuthRedirectPath();
     return isEmpty(redirectPath) || inject(Router).parseUrl(redirectPath);
   }
@@ -41,10 +47,17 @@ function getOAuthRedirectPath() {
 }
 
 function forceLogin(state: RouterStateSnapshot) {
-  if (isForceLoginEnabled() && !isRouteAnonymous(state.url)) {
-    return inject(Router).navigate(['/log-in'], { queryParams: { redirectUrl: state.url } });
+  if (!isForceLoginEnabled() || isRouteAnonymous(state.url)) {
+    return true;
   }
-  return true;
+  const router = inject(Router);
+  return inject(SignInService)
+    .startAutomaticRedirect(state.url)
+    .pipe(switchMap(hasStarted => (hasStarted ? LEAVING_FOR_PROVIDER : of(openLogInPage(router, state.url)))));
+}
+
+function openLogInPage(router: Router, redirectUrl: string): UrlTree {
+  return router.createUrlTree(['/log-in'], { queryParams: { redirectUrl } });
 }
 
 function isForceLoginEnabled(): boolean {
