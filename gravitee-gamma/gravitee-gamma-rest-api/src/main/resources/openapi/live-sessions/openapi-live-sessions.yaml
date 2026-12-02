@@ -152,6 +152,55 @@ paths:
                             schema:
                                 $ref: "#/components/schemas/Error"
 
+        put:
+            tags:
+                - Live sessions
+            summary: Rename a live session
+            description: |
+                Renames a session whatever its state: running, stopped or expired. Only the name changes, and the gateways
+                are not told. A name that is already the name of the session once normalized changes nothing.
+
+                Requires the `API_LIVE_SESSION` permission with the UPDATE action on the API of the session. The name is
+                checked after the permission.
+            operationId: updateLiveSession
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/UpdateLiveSession"
+            responses:
+                "200":
+                    description: The session, with its new name.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/LiveSession"
+                "400":
+                    description: |
+                        - The name is missing, empty or blank.
+                        - The name exceeds 256 characters.
+                        - The name holds a control character.
+                        - A key is unknown. The message names it.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                "401":
+                    $ref: "#/components/responses/Unauthorized"
+                "403":
+                    description: The caller lacks the permission to update the sessions of the API of this session.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                "404":
+                    description: No session with this id in this environment.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+
     /organizations/{orgId}/environments/{envId}/live-sessions/{sessionId}/_stop:
         parameters:
             - $ref: "#/components/parameters/orgIdParam"
@@ -306,6 +355,21 @@ components:
                 includeBodies:
                     type: boolean
                     description: Recorded with the session. It is not sent to the gateways yet, so it does not decide whether bodies are captured (FOUND-541).
+
+        UpdateLiveSession:
+            type: object
+            additionalProperties: false
+            required:
+                - name
+            properties:
+                name:
+                    type: string
+                    description: |
+                        Any whitespace, line breaks included, becomes one space, and none is kept around the name. Its length is
+                        checked after that. A control character left in the name is refused, and so is a name that is empty,
+                        blank or made only of invisible characters, such as a zero-width space.
+                    maxLength: 256
+                    example: Bug du header
 
         LiveSession:
             type: object
