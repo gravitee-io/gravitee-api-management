@@ -80,7 +80,7 @@
               permission
               permission-only="'api-definition-u'"
               icon="code:time-schedule"
-              ng-show="(!$ctrl.eventsSelected[0].isCurrentAPI && $ctrl.eventsSelected[0].event.id != $ctrl.events[0].id) || (!$ctrl.eventsSelected[0].isCurrentAPI && $ctrl.eventsTimeline[0].isCurrentAPI)"
+              ng-show="((!$ctrl.eventsSelected[0].isCurrentAPI && $ctrl.eventsSelected[0].event.id != $ctrl.events[0].id) || (!$ctrl.eventsSelected[0].isCurrentAPI && $ctrl.eventsTimeline[0].isCurrentAPI)) && $ctrl.canRollback()"
               ng-click="$ctrl.showRollbackAPIConfirm($event, $ctrl.eventSelectedPayload)"
               >Rollback</gv-button
             >

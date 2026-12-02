@@ -420,6 +420,10 @@ class ApiHistoryControllerAjs {
     return this.eventsSelected.indexOf(_eventTimeline) > -1;
   }
 
+  canRollback(): boolean {
+    return this.api?.definition_context?.origin?.toLowerCase() !== 'kubernetes';
+  }
+
   rollback(_apiPayload) {
     const _apiDefinition = JSON.parse(_apiPayload.definition);
     _apiDefinition.id = this.api.id;
