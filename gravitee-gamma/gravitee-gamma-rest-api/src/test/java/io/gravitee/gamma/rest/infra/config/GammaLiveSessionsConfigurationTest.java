@@ -48,6 +48,7 @@ import io.gravitee.apim.infra.adapter.GraviteeJacksonMapper;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonSerializer;
 import io.gravitee.gamma.rest.core.live_session.model.UpdateLiveSessionCommand;
+import io.gravitee.gamma.rest.core.live_session.use_case.FindLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.GetLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.ListLiveSessionsUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.StartLiveSessionUseCase;
@@ -228,6 +229,31 @@ class GammaLiveSessionsConfigurationTest {
             assertThat(output.session().session().name()).isEqualTo("Bug du header");
             assertThat(spi.findById(SESSION_ID)).get().extracting(LiveSession::getName).isEqualTo("Bug du header");
             assertThat(latestEvents.storage()).containsExactly(startEvent);
+        }
+    }
+
+    @Test
+    void should_find_a_session_from_the_apim_parent_context() throws Exception {
+        try (var context = parentContext()) {
+            // Given
+            context.register(GammaLiveSessionsConfiguration.class);
+            context.refresh();
+            context.getBeanFactory().registerSingleton("liveSessionRepository", spi);
+            spi.create(
+                LiveSession.builder()
+                    .id(SESSION_ID)
+                    .environmentId(ENVIRONMENT_ID)
+                    .apiId(API_ID)
+                    .createdAt(new Date())
+                    .createdBy(USER_ID)
+                    .build()
+            );
+
+            // When
+            var found = context.getBean(FindLiveSessionUseCase.class).execute(new FindLiveSessionUseCase.Input(ENVIRONMENT_ID, SESSION_ID));
+
+            // Then
+            assertThat(found.session().apiId()).isEqualTo(API_ID);
         }
     }
 

@@ -40,6 +40,7 @@ import io.gravitee.gamma.rest.core.live_session.inmemory.InMemoryLiveSessionOver
 import io.gravitee.gamma.rest.core.live_session.inmemory.InMemoryLiveSessionRepository;
 import io.gravitee.gamma.rest.core.live_session.inmemory.InMemoryLiveSessionSettingsPort;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
+import io.gravitee.gamma.rest.core.live_session.use_case.FindLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.GetLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.ListLiveSessionsUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.StartLiveSessionUseCase;
@@ -99,6 +100,8 @@ public class LiveSessionFixture {
     public final ListLiveSessionsUseCase listLiveSessions = new ListLiveSessionsUseCase(apis, sessions, liveSessionUsers);
 
     public final GetLiveSessionUseCase getLiveSession = new GetLiveSessionUseCase(sessions, liveSessionUsers);
+
+    public final FindLiveSessionUseCase findLiveSession = new FindLiveSessionUseCase(sessions);
 
     public final StopLiveSessionUseCase stopLiveSession = new StopLiveSessionUseCase(
         sessions,

@@ -203,6 +203,62 @@ class LiveSessionsResourceUnidentifiedCallerTest extends AbstractLiveSessionReso
         assertThat(response.getStatus()).isEqualTo(UNAUTHORIZED_401);
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("unidentifiedCallers")
+    void should_answer_401_to_a_caller_who_is_not_a_user_and_renames_a_session(String caseName, Authentication unidentified) {
+        // Given
+        var running = fixture.givenASession(session -> session);
+        caller = unidentified;
+
+        // When
+        var response = rootTarget(SESSION_ID).request().put(json(Map.of("name", "Bug du header")));
+
+        // Then
+        assertThat(response.getStatus()).isEqualTo(UNAUTHORIZED_401);
+        assertSoftly(softly -> {
+            softly.assertThat(fixture.userReads).as("user reads").isEmpty();
+            softly.assertThat(fixture.sessions.sessions()).as("sessions").containsExactly(running);
+            softly.assertThat(fixture.audits.storage()).as("audits").isEmpty();
+        });
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("unidentifiedCallers")
+    void should_answer_401_before_looking_for_the_session_to_rename(String caseName, Authentication unidentified) {
+        // Given
+        caller = unidentified;
+
+        // When
+        var response = rootTarget("unknown").request().put(json(Map.of("name", "Bug du header")));
+
+        // Then
+        assertThat(response.getStatus()).isEqualTo(UNAUTHORIZED_401);
+    }
+
+    static Stream<Arguments> invalidNames() {
+        return Stream.of(
+            Arguments.of("no body", json("")),
+            Arguments.of("a null body", json("null")),
+            Arguments.of("no name", json("{}")),
+            Arguments.of("a blank name", json(Map.of("name", " "))),
+            Arguments.of("a name of 257 characters", json(Map.of("name", "a".repeat(257))))
+        );
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidNames")
+    void should_answer_401_before_looking_at_the_name(String caseName, Entity<?> body) {
+        // Given
+        var running = fixture.givenASession(session -> session);
+
+        // When
+        var response = rootTarget(SESSION_ID).request().put(body);
+
+        // Then
+        assertThat(response.getStatus()).isEqualTo(UNAUTHORIZED_401);
+        assertThat(fixture.sessions.sessions()).containsExactly(running);
+    }
+
     /** Runs after the filter that authenticates the caller of the other tests. */
     @Priority(20)
     public static class UnidentifiedCallerFilter implements ContainerRequestFilter {
