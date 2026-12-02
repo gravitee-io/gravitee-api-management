@@ -19,8 +19,17 @@ import io.gravitee.common.data.domain.Page;
 import io.gravitee.repository.management.api.search.Pageable;
 import io.gravitee.repository.mongodb.management.internal.model.IntegrationMongo;
 import java.util.Collection;
+import java.util.Optional;
 
 public interface IntegrationMongoRepositoryCustom {
+    /**
+     * Sets every field but the agent state, so a rename never overwrites what the agent reported.
+     */
+    Optional<IntegrationMongo> updateAllButAgentState(IntegrationMongo integration);
+
+    /** @return false when no integration has this id, or when its agent state records another organization */
+    boolean updateAgentState(String integrationId, String recordedOrganizationId, IntegrationMongo.AgentState agentState);
+
     Page<IntegrationMongo> findAllByEnvironmentId(String environmentId, Pageable pageable);
 
     Page<IntegrationMongo> findAllByEnvironmentIdAndGroups(

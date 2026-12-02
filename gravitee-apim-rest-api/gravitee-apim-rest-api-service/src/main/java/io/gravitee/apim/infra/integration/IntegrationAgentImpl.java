@@ -25,6 +25,7 @@ import io.gravitee.apim.core.integration.exception.IntegrationIngestionException
 import io.gravitee.apim.core.integration.exception.IntegrationSubscriptionException;
 import io.gravitee.apim.core.integration.model.DiscoveredApis;
 import io.gravitee.apim.core.integration.model.IngestStarted;
+import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.apim.core.integration.model.IntegrationSubscription;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
@@ -216,11 +217,23 @@ public class IntegrationAgentImpl implements IntegrationAgent {
             Subscription.builder().graviteeSubscriptionId(subscription.getId()).metadata(metadata).build()
         );
 
-        return sendUnsubscribeCommand(new UnsubscribeCommand(payload), integrationId).flatMapCompletable(reply ->
-            reply.getCommandStatus() == CommandStatus.ERROR
-                ? Completable.error(new IntegrationSubscriptionException(reply.getErrorDetails()))
-                : Completable.complete()
-        );
+        return Completable.fromRunnable(() ->
+            integrationCrudService.findApiIntegrationById(integrationId).ifPresent(Integration.ApiIntegration::checkFederatedCloseAllowed)
+        )
+            .andThen(Single.defer(() -> sendUnsubscribeCommand(new UnsubscribeCommand(payload), integrationId)))
+            .flatMapCompletable(reply ->
+                reply.getCommandStatus() == CommandStatus.ERROR
+                    ? Completable.error(new IntegrationSubscriptionException(reply.getErrorDetails()))
+                    : Completable.complete()
+            );
+    }
+
+    @Override
+    public boolean closesWithOldAgent(String integrationId) {
+        return integrationCrudService
+            .findApiIntegrationById(integrationId)
+            .map(Integration.ApiIntegration::agentUpgradeRequired)
+            .orElse(false);
     }
 
     /**

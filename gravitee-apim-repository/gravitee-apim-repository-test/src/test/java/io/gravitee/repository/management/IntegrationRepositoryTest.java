@@ -21,6 +21,8 @@ import io.gravitee.common.utils.UUID;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.search.builder.PageableBuilder;
 import io.gravitee.repository.management.model.Integration;
+import io.gravitee.repository.management.model.integration.A2aWellKnownUrl;
+import io.gravitee.repository.management.model.integration.IntegrationAgentState;
 import java.util.Date;
 import java.util.List;
 import java.util.Optional;
@@ -142,6 +144,163 @@ public class IntegrationRepositoryTest extends AbstractManagementRepositoryTest 
         final Optional<Integration> integration = integrationRepository.findByIntegrationId(id);
 
         assertThat(integration).hasValue(expectedIntegration);
+    }
+
+    @Test
+    public void should_store_and_update_the_agent_state() throws TechnicalException {
+        var integration = creatIntegration(UUID.random().toString(), new Date(1_470_157_767_000L))
+            .toBuilder()
+            .provider("solace")
+            .agentState(
+                IntegrationAgentState.builder()
+                    .capabilities(Set.of("mtls", "identity"))
+                    .identityReported(true)
+                    .recordedOrganizationId("org-1")
+                    .lastOrganizationId("org-2")
+                    .build()
+            )
+            .build();
+        integrationRepository.create(integration);
+
+        assertThat(integrationRepository.findByIntegrationId(integration.getId())).hasValue(integration);
+
+        var newState = integration.getAgentState().toBuilder().lastOrganizationId("org-1").build();
+        assertThat(integrationRepository.updateAgentState(integration.getId(), "org-1", newState)).isTrue();
+
+        assertThat(integrationRepository.findByIntegrationId(integration.getId())).hasValue(
+            integration.toBuilder().agentState(newState).build()
+        );
+    }
+
+    @Test
+    public void should_keep_the_agent_state_on_an_update_and_the_other_fields_on_an_agent_state_update() throws TechnicalException {
+        var state = IntegrationAgentState.builder()
+            .capabilities(Set.of("identity"))
+            .identityReported(true)
+            .recordedOrganizationId("org-1")
+            .build();
+        var integration = creatIntegration(UUID.random().toString(), new Date(1_470_157_767_000L))
+            .toBuilder()
+            .provider("solace")
+            .agentState(state)
+            .build();
+        integrationRepository.create(integration);
+
+        // A rename built from a copy read before the agent connected carries no agent state
+        var updated = integrationRepository.update(integration.toBuilder().name("renamed").agentState(null).build());
+        assertThat(updated.getAgentState()).isEqualTo(state);
+        assertThat(integrationRepository.findByIntegrationId(integration.getId()).orElseThrow().getAgentState()).isEqualTo(state);
+
+        var newState = state.toBuilder().lastOrganizationId("org-2").build();
+        assertThat(integrationRepository.updateAgentState(integration.getId(), "org-1", newState)).isTrue();
+
+        assertThat(integrationRepository.findByIntegrationId(integration.getId())).hasValue(
+            integration.toBuilder().name("renamed").agentState(newState).build()
+        );
+    }
+
+    @Test
+    public void should_record_the_first_organization_only_where_none_is_recorded() throws TechnicalException {
+        var integration = creatIntegration(UUID.random().toString(), new Date(1_470_157_767_000L)).toBuilder().provider("solace").build();
+        integrationRepository.create(integration);
+        var oldAgent = IntegrationAgentState.builder().capabilities(Set.of()).build();
+        var first = IntegrationAgentState.builder()
+            .capabilities(Set.of("identity"))
+            .identityReported(true)
+            .recordedOrganizationId("org-1")
+            .lastOrganizationId("org-1")
+            .build();
+        var other = first.toBuilder().recordedOrganizationId("org-2").lastOrganizationId("org-2").build();
+
+        // no state yet
+        assertThat(integrationRepository.updateAgentState(integration.getId(), "org-1", first)).isFalse();
+        assertThat(integrationRepository.updateAgentState(integration.getId(), null, oldAgent)).isTrue();
+        // a state without a recorded organization
+        assertThat(integrationRepository.updateAgentState(integration.getId(), "org-1", first)).isFalse();
+        assertThat(integrationRepository.updateAgentState(integration.getId(), null, first)).isTrue();
+        // a state with a recorded organization
+        assertThat(integrationRepository.updateAgentState(integration.getId(), null, other)).isFalse();
+        assertThat(integrationRepository.updateAgentState(integration.getId(), "org-2", other)).isFalse();
+        assertThat(integrationRepository.findByIntegrationId(integration.getId()).orElseThrow().getAgentState()).isEqualTo(first);
+
+        var reconnected = first.toBuilder().lastOrganizationId("org-2").build();
+        assertThat(integrationRepository.updateAgentState(integration.getId(), "org-1", reconnected)).isTrue();
+        assertThat(integrationRepository.findByIntegrationId(integration.getId()).orElseThrow().getAgentState()).isEqualTo(reconnected);
+    }
+
+    @Test
+    public void should_not_update_the_agent_state_of_an_unknown_integration() throws TechnicalException {
+        var state = IntegrationAgentState.builder().capabilities(Set.of("identity")).build();
+
+        assertThat(integrationRepository.updateAgentState("not-existing-id", null, state)).isFalse();
+        assertThat(integrationRepository.findByIntegrationId("not-existing-id")).isEmpty();
+    }
+
+    @Test
+    public void should_list_integrations_with_their_agent_state() throws TechnicalException {
+        var state = IntegrationAgentState.builder()
+            .capabilities(Set.of("identity"))
+            .identityReported(true)
+            .recordedOrganizationId("org-1")
+            .lastOrganizationId("org-1")
+            .build();
+        var integration = creatIntegration(UUID.random().toString(), new Date(1_470_157_767_000L))
+            .toBuilder()
+            .environmentId("agent-state-env")
+            .provider("solace")
+            .agentState(state)
+            .build();
+        integrationRepository.create(integration);
+        var pageable = new PageableBuilder().pageSize(10).pageNumber(0).build();
+
+        assertThat(integrationRepository.findAllByEnvironment("agent-state-env", pageable).getContent())
+            .extracting(Integration::getAgentState)
+            .containsExactly(state);
+        assertThat(
+            integrationRepository.findAllByEnvironmentAndGroups("agent-state-env", Set.of(), Set.of("group-1"), pageable).getContent()
+        )
+            .extracting(Integration::getAgentState)
+            .containsExactly(state);
+    }
+
+    @Test
+    public void should_update_the_well_known_urls() throws TechnicalException {
+        var integration = creatIntegration(UUID.random().toString(), new Date(1_470_157_767_000L))
+            .toBuilder()
+            .provider(Integration.A2A)
+            .wellKnownUrls(List.of(new A2aWellKnownUrl("https://one.example.com/.well-known/agent.json")))
+            .build();
+        integrationRepository.create(integration);
+        var changed = integration
+            .toBuilder()
+            .wellKnownUrls(List.of(new A2aWellKnownUrl("https://two.example.com/.well-known/agent.json")))
+            .build();
+
+        integrationRepository.update(changed);
+
+        assertThat(
+            integrationRepository.findByIntegrationId(integration.getId()).orElseThrow().getWellKnownUrls()
+        ).containsExactlyElementsOf(changed.getWellKnownUrls());
+    }
+
+    @Test
+    public void should_clear_the_fields_an_update_empties() throws TechnicalException {
+        var integration = creatIntegration(UUID.random().toString(), new Date(1_470_157_767_000L))
+            .toBuilder()
+            .groups(Set.of("group-1", "group-2"))
+            .wellKnownUrls(List.of(new A2aWellKnownUrl("https://one.example.com/.well-known/agent.json")))
+            .build();
+        integrationRepository.create(integration);
+
+        integrationRepository.update(integration.toBuilder().description(null).groups(Set.of()).wellKnownUrls(null).build());
+
+        var updated = integrationRepository.findByIntegrationId(integration.getId()).orElseThrow();
+        assertThat(updated.getDescription()).isNull();
+        assertThat(updated.getGroups()).isEmpty();
+        assertThat(updated.getWellKnownUrls()).isNullOrEmpty();
+        assertThat(updated.getProvider()).isEqualTo(integration.getProvider());
+        assertThat(updated.getEnvironmentId()).isEqualTo(integration.getEnvironmentId());
+        assertThat(updated.getCreatedAt()).isEqualTo(integration.getCreatedAt());
     }
 
     @Test

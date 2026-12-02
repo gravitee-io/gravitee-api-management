@@ -29,6 +29,7 @@ import io.gravitee.rest.api.management.v2.rest.model.CreateIntegration;
 import io.gravitee.rest.api.management.v2.rest.model.IngestionJob;
 import io.gravitee.rest.api.management.v2.rest.model.IngestionPreviewResponse;
 import io.gravitee.rest.api.management.v2.rest.model.IngestionPreviewResponseApisInner;
+import io.gravitee.rest.api.management.v2.rest.model.IntegrationAgentState;
 import java.util.List;
 import java.util.Set;
 import org.mapstruct.Mapper;
@@ -62,6 +63,7 @@ public interface IntegrationMapper {
     @Mapping(target = "description", expression = "java(source.description())")
     @Mapping(target = "provider", expression = "java(source.provider())")
     @Mapping(target = "groups", expression = "java(List.copyOf(source.groups()))")
+    @Mapping(target = "agentState", expression = "java(mapAgentState(source))")
     io.gravitee.rest.api.management.v2.rest.model.Integration map(Integration source);
 
     default io.gravitee.rest.api.management.v2.rest.model.Integration map(IntegrationView source) {
@@ -76,6 +78,7 @@ public interface IntegrationMapper {
     @Mapping(target = "description", expression = "java(integration.description())")
     @Mapping(target = "provider", expression = "java(integration.provider())")
     @Mapping(target = "groups", expression = "java(List.copyOf(integration.groups()))")
+    @Mapping(target = "agentState", expression = "java(mapAgentState(integration))")
     io.gravitee.rest.api.management.v2.rest.model.Integration map(IntegrationView source, Integration integration);
 
     @Mapping(target = "id", expression = "java(integration.id())")
@@ -90,6 +93,31 @@ public interface IntegrationMapper {
     UpdateIntegrationUseCase.Input.UpdateFields map(io.gravitee.rest.api.management.v2.rest.model.UpdateIntegration source);
 
     AsyncJobStatus map(AsyncJob.Status source);
+
+    default IntegrationAgentState mapAgentState(Integration integration) {
+        if (!(integration instanceof Integration.ApiIntegration apiIntegration)) {
+            return null;
+        }
+        if (apiIntegration.agentState() == null && !apiIntegration.agentUpgradeRequired()) {
+            return null;
+        }
+        var state = apiIntegration.agentStateOrInitial();
+        IntegrationAgentState.HoldReasonEnum holdReason = null;
+        if (state.organizationUnreadable()) {
+            holdReason = IntegrationAgentState.HoldReasonEnum.ORGANIZATION_UNREADABLE;
+        } else if (state.organizationMismatch()) {
+            holdReason = IntegrationAgentState.HoldReasonEnum.ORGANIZATION_MISMATCH;
+        }
+        return new IntegrationAgentState()
+            .capabilities(state.capabilities() != null ? state.capabilities().stream().sorted().toList() : null)
+            .mtlsSupported(state.mtlsSupported())
+            .recordedOrganizationId(state.recordedOrganizationId())
+            .held(state.held())
+            .holdReason(holdReason)
+            .holdMessage(state.holdMessage())
+            .agentUpgradeRequired(apiIntegration.agentUpgradeRequired())
+            .agentDowngraded(state.downgraded());
+    }
 
     static IngestionPreviewResponse mapper(DiscoveryUseCase.Output preview) {
         return new IngestionPreviewResponse()

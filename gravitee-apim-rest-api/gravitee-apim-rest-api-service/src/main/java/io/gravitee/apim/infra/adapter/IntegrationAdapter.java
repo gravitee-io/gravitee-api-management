@@ -16,6 +16,7 @@
 package io.gravitee.apim.infra.adapter;
 
 import io.gravitee.apim.core.integration.model.Integration;
+import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.integration.api.model.PlanSecurityType;
 import org.mapstruct.Mapper;
@@ -46,6 +47,8 @@ public interface IntegrationAdapter {
             case Integration.A2aIntegration a2a -> SPECIFIC_A2A_INTEGRATION_ADAPTER.toRepository(a2a);
         };
     }
+
+    io.gravitee.repository.management.model.integration.IntegrationAgentState toRepository(IntegrationAgentState agentState);
 
     IntegrationApi map(io.gravitee.integration.api.model.Api source, String integrationId);
 

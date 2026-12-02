@@ -51,6 +51,7 @@ import io.gravitee.rest.api.management.v2.rest.model.IngestedApisResponse;
 import io.gravitee.rest.api.management.v2.rest.model.IngestionPreviewResponse;
 import io.gravitee.rest.api.management.v2.rest.model.IngestionPreviewResponseApisInner;
 import io.gravitee.rest.api.management.v2.rest.model.Integration;
+import io.gravitee.rest.api.management.v2.rest.model.IntegrationAgentState;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationIngestionResponse;
 import io.gravitee.rest.api.management.v2.rest.model.Links;
 import io.gravitee.rest.api.management.v2.rest.model.Pagination;
@@ -69,6 +70,7 @@ import jakarta.ws.rs.core.Response;
 import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
@@ -183,6 +185,75 @@ public class IntegrationResourceTest extends AbstractResourceTest {
                         .primaryOwner(new PrimaryOwner().id("UnitTests").email("jane.doe@gravitee.io").displayName("Jane Doe"))
                         .groups(List.of())
                 );
+        }
+
+        @Test
+        void should_get_integration_with_its_agent_state() {
+            // Given
+            var base = IntegrationFixture.anApiIntegration();
+            givenAnIntegration(
+                new io.gravitee.apim.core.integration.model.Integration.ApiIntegration(
+                    INTEGRATION_ID,
+                    base.name(),
+                    base.description(),
+                    "solace",
+                    base.environmentId(),
+                    base.createdAt(),
+                    base.updatedAt(),
+                    base.groups(),
+                    io.gravitee.apim.core.integration.model.IntegrationAgentState.initial()
+                        .connected(Set.of("mtls", "identity"), "org-1")
+                        .connected(Set.of("mtls", "identity"), "org-2")
+                )
+            );
+
+            //When
+            Response response = target.request().get();
+
+            //Then
+            assertThat(response)
+                .hasStatus(HttpStatusCode.OK_200)
+                .asEntity(Integration.class)
+                .extracting(Integration::getAgentState)
+                .isEqualTo(
+                    new IntegrationAgentState()
+                        .capabilities(List.of("identity", "mtls"))
+                        .mtlsSupported(true)
+                        .recordedOrganizationId("org-1")
+                        .held(true)
+                        .holdReason(IntegrationAgentState.HoldReasonEnum.ORGANIZATION_MISMATCH)
+                        .holdMessage("Organization mismatch: reconnect the agent to org-1")
+                        .agentUpgradeRequired(false)
+                        .agentDowngraded(false)
+                );
+        }
+
+        @Test
+        void should_require_an_agent_upgrade_on_a_solace_integration_whose_agent_never_connected() {
+            // Given
+            var base = IntegrationFixture.anApiIntegration();
+            givenAnIntegration(
+                new io.gravitee.apim.core.integration.model.Integration.ApiIntegration(
+                    INTEGRATION_ID,
+                    base.name(),
+                    base.description(),
+                    "solace",
+                    base.environmentId(),
+                    base.createdAt(),
+                    base.updatedAt(),
+                    base.groups()
+                )
+            );
+
+            //When
+            Response response = target.request().get();
+
+            //Then
+            assertThat(response)
+                .hasStatus(HttpStatusCode.OK_200)
+                .asEntity(Integration.class)
+                .extracting(Integration::getAgentState)
+                .isEqualTo(new IntegrationAgentState().mtlsSupported(false).held(false).agentUpgradeRequired(true).agentDowngraded(false));
         }
 
         @Test
@@ -321,6 +392,37 @@ public class IntegrationResourceTest extends AbstractResourceTest {
                 .asEntity(Integration.class)
                 .isEqualTo(
                     new Integration().id(INTEGRATION_ID).name(updatedName).description(updatedDescription).provider(INTEGRATION_PROVIDER)
+                );
+        }
+
+        @Test
+        void should_answer_the_update_with_the_agent_state() {
+            //Given
+            integrationCrudServiceInMemory.initWith(
+                List.of(
+                    IntegrationFixture.anApiIntegration().withAgentState(
+                        io.gravitee.apim.core.integration.model.IntegrationAgentState.initial().connected(Set.of("identity"), "org-1")
+                    )
+                )
+            );
+            var updateIntegration = new io.gravitee.rest.api.management.v2.rest.model.UpdateIntegration().name("updated-name");
+
+            //When
+            Response response = target.request().put(Entity.json(updateIntegration));
+
+            //Then
+            assertThat(response)
+                .hasStatus(HttpStatusCode.OK_200)
+                .asEntity(Integration.class)
+                .extracting(Integration::getAgentState)
+                .isEqualTo(
+                    new IntegrationAgentState()
+                        .capabilities(List.of("identity"))
+                        .mtlsSupported(false)
+                        .recordedOrganizationId("org-1")
+                        .held(false)
+                        .agentUpgradeRequired(false)
+                        .agentDowngraded(false)
                 );
         }
 
