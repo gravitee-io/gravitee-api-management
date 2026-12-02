@@ -21,6 +21,7 @@ import io.gravitee.apim.core.parameters.model.ParameterContext;
 import io.gravitee.apim.core.parameters.query_service.ParametersQueryService;
 import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
+import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 
 /**
@@ -33,11 +34,11 @@ public class ParameterGuards {
     private final ParametersQueryService parametersQueryService;
 
     /**
-     * @param refusal thrown when the environment of {@code auditInfo} has CSR upload turned off
+     * @param refusal creates the exception thrown when the environment of {@code auditInfo} has CSR upload turned off
      */
-    public void ensureCsrUploadEnabled(AuditInfo auditInfo, RuntimeException refusal) {
+    public void ensureCsrUploadEnabled(AuditInfo auditInfo, Supplier<? extends RuntimeException> refusal) {
         if (!isEnabled(Key.PORTAL_NEXT_CSR_UPLOAD_ENABLED, auditInfo)) {
-            throw refusal;
+            throw refusal.get();
         }
     }
 

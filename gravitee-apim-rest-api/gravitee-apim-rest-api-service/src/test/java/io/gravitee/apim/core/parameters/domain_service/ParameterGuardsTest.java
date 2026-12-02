@@ -26,6 +26,7 @@ import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
@@ -34,6 +35,10 @@ import org.junit.jupiter.api.Test;
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class ParameterGuardsTest {
 
+    /** Fails the test if the guard creates its refusal while the setting is on. */
+    private static final Supplier<RuntimeException> REFUSAL_NOT_EXPECTED = () -> {
+        throw new AssertionError("The refusal is created only when the setting is off");
+    };
     private static final AuditInfo AUDIT_INFO = AuditInfo.builder().organizationId("ORG").environmentId("ENV").build();
 
     @Nested
@@ -43,7 +48,7 @@ class ParameterGuardsTest {
         void should_let_the_operation_through_when_csr_upload_is_enabled() {
             var cut = new ParameterGuards(new CsrUploadSetting(true));
 
-            assertThatCode(() -> cut.ensureCsrUploadEnabled(AUDIT_INFO, new IllegalStateException("refused"))).doesNotThrowAnyException();
+            assertThatCode(() -> cut.ensureCsrUploadEnabled(AUDIT_INFO, REFUSAL_NOT_EXPECTED)).doesNotThrowAnyException();
         }
 
         @Test
@@ -51,14 +56,14 @@ class ParameterGuardsTest {
             var cut = new ParameterGuards(new CsrUploadSetting(false));
             var refusal = new IllegalStateException("refused");
 
-            assertThatThrownBy(() -> cut.ensureCsrUploadEnabled(AUDIT_INFO, refusal)).isSameAs(refusal);
+            assertThatThrownBy(() -> cut.ensureCsrUploadEnabled(AUDIT_INFO, () -> refusal)).isSameAs(refusal);
         }
 
         @Test
         void should_read_the_setting_of_the_environment_of_the_caller() {
             var setting = new CsrUploadSetting(true);
 
-            new ParameterGuards(setting).ensureCsrUploadEnabled(AUDIT_INFO, new IllegalStateException("refused"));
+            new ParameterGuards(setting).ensureCsrUploadEnabled(AUDIT_INFO, REFUSAL_NOT_EXPECTED);
 
             assertThat(setting.contexts).containsExactly(new ParameterContext("ENV", "ORG", ParameterReferenceType.ENVIRONMENT));
         }

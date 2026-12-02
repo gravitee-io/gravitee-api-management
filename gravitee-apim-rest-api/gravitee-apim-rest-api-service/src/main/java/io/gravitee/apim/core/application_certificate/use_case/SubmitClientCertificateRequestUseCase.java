@@ -41,7 +41,7 @@ public class SubmitClientCertificateRequestUseCase {
 
     public Output execute(Input input) {
         var auditInfo = input.auditInfo();
-        parameterGuards.ensureCsrUploadEnabled(auditInfo, ClientCertificateRequestNotAllowedException.csrUploadDisabled());
+        parameterGuards.ensureCsrUploadEnabled(auditInfo, ClientCertificateRequestNotAllowedException::csrUploadDisabled);
         var application = applicationCrudService.findById(input.applicationId(), auditInfo.environmentId());
         if (application.getOrigin() == Origin.KUBERNETES) {
             throw ClientCertificateRequestNotAllowedException.managedByKubernetes(input.applicationId());
