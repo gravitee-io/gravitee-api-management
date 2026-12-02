@@ -327,7 +327,7 @@ class ApiCRDAdapterTest {
         ExamplePlan,                          Example Plan v2, ExamplePlan
         exampleplan,                          ExamplePlan,     exampleplan
         API Key,                              Gold,            API-Key
-        3f1c2a9e-7b4d-4c1e-9a2f-5d6e7f8a9b0c, ExamplePlan,     3f1c2a9e-7b4d-4c1e-9a2f-5d6e7f8a9b0c
+        af1c2a9e-7b4d-4c1e-9a2f-5d6e7f8a9b0c, ExamplePlan,     af1c2a9e-7b4d-4c1e-9a2f-5d6e7f8a9b0c
         """
     )
     void should_key_a_plan_by_its_hrid(String planHrid, String planName, String expectedKey) {
@@ -338,7 +338,7 @@ class ApiCRDAdapterTest {
 
     @Test
     void should_key_a_plan_by_its_name_when_its_hrid_is_the_plan_id_the_upgrader_copied() {
-        var planId = "3f1c2a9e-7b4d-4c1e-9a2f-5d6e7f8a9b0c";
+        var planId = "af1c2a9e-7b4d-4c1e-9a2f-5d6e7f8a9b0c";
 
         var spec = toCRDSpec(plan(planId, planId, "ExamplePlan"));
 
