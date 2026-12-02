@@ -82,6 +82,15 @@ class NoOpLiveSessionRepositoryTest extends AbstractNoOpRepositoryTest {
     }
 
     @Test
+    void should_update_the_name_of_no_live_session() throws TechnicalException {
+        // When
+        var updated = cut.updateName("session-1", "Renamed");
+
+        // Then
+        assertThat(updated).isNull();
+    }
+
+    @Test
     void should_delete_by_id_without_error() {
         // When
         var failure = catchThrowable(() -> cut.delete("session-1"));

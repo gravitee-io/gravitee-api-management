@@ -31,6 +31,7 @@ import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
 import org.springframework.data.mongodb.core.FindAndReplaceOptions;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
@@ -103,6 +104,25 @@ public class MongoLiveSessionRepository implements LiveSessionRepository {
             throw new TechnicalException("Failed to update live session " + item.getId(), e);
         }
         return replaced.orElseThrow(() -> new IllegalStateException("No live session found with id [" + item.getId() + "]"));
+    }
+
+    @Override
+    public LiveSession updateName(String id, String name) throws TechnicalException {
+        log.debug("MongoLiveSessionRepository.updateName({})", id);
+        Optional<LiveSession> renamed;
+        try {
+            renamed = Optional.ofNullable(
+                mongoTemplate.findAndModify(
+                    Query.query(Criteria.where("_id").is(id)),
+                    Update.update("name", name),
+                    FindAndModifyOptions.options().returnNew(true),
+                    LiveSessionMongo.class
+                )
+            ).map(mapper::map);
+        } catch (Exception e) {
+            throw new TechnicalException("Failed to update the name of live session " + id, e);
+        }
+        return renamed.orElseThrow(() -> new IllegalStateException("No live session found with id [" + id + "]"));
     }
 
     @Override

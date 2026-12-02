@@ -451,6 +451,61 @@ class LiveSessionRepositoryTest extends AbstractManagementRepositoryTest {
     }
 
     @Test
+    void should_update_only_the_name_of_a_session() throws Exception {
+        // Given
+        var running = liveSessionRepository.findById("session-newest").orElseThrow();
+
+        // When
+        var updated = liveSessionRepository.updateName("session-newest", "Renamed");
+
+        // Then
+        var expected = running.toBuilder().name("Renamed").build();
+        assertThat(updated).isEqualTo(expected);
+        assertThat(liveSessionRepository.findById("session-newest")).hasValue(expected);
+    }
+
+    @Test
+    void should_keep_the_stop_fields_and_every_other_field_of_a_stopped_session_when_updating_its_name() throws Exception {
+        // Given
+        var stopped = liveSessionRepository.findById("session-oldest").orElseThrow();
+
+        // When
+        var updated = liveSessionRepository.updateName("session-oldest", "Renamed");
+
+        // Then
+        var expected = stopped.toBuilder().name("Renamed").build();
+        assertThat(updated).isEqualTo(expected);
+        assertThat(liveSessionRepository.findById("session-oldest")).hasValueSatisfying(found -> {
+            assertThat(found).isEqualTo(expected);
+            assertThat(found.getStoppedAt()).isEqualTo(new Date(1600000300000L));
+            assertThat(found.getStoppedBy()).isEqualTo("user-2");
+            assertThat(found.getFilters()).isEqualTo(THREE_FILTERS);
+        });
+    }
+
+    @Test
+    void should_update_the_name_of_one_session_only() throws Exception {
+        // Given
+        var untouched = liveSessionRepository.findById("session-middle").orElseThrow();
+
+        // When
+        liveSessionRepository.updateName("session-newest", "Renamed");
+
+        // Then
+        assertThat(liveSessionRepository.findById("session-middle")).hasValue(untouched);
+    }
+
+    @Test
+    void should_refuse_to_update_the_name_of_a_missing_session_and_create_nothing() throws Exception {
+        // When
+        var failure = catchThrowable(() -> liveSessionRepository.updateName("session-new", "Renamed"));
+
+        // Then
+        assertThat(failure).isInstanceOf(IllegalStateException.class);
+        assertThat(liveSessionRepository.findById("session-new")).isEmpty();
+    }
+
+    @Test
     void should_delete_one_session_only() throws Exception {
         // When
         liveSessionRepository.delete("session-middle");
