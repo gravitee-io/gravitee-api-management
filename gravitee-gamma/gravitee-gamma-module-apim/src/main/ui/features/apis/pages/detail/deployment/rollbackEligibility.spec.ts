@@ -39,19 +39,25 @@ describe('canRollbackTo', () => {
     const live = event('live');
     const old = event('old');
 
+    const managed = { liveEventId: live.id, isNative: false, needsRedeploy: false, isKubernetes: false };
+
     it('allows rolling back to an older version', () => {
-        expect(canRollbackTo(old, { liveEventId: live.id, isNative: false, needsRedeploy: false })).toBe(true);
+        expect(canRollbackTo(old, managed)).toBe(true);
     });
 
     it('does not offer the version already in use', () => {
-        expect(canRollbackTo(live, { liveEventId: live.id, isNative: false, needsRedeploy: false })).toBe(false);
+        expect(canRollbackTo(live, managed)).toBe(false);
     });
 
     it('offers the version in use when the API has undeployed changes to discard', () => {
-        expect(canRollbackTo(live, { liveEventId: live.id, isNative: false, needsRedeploy: true })).toBe(true);
+        expect(canRollbackTo(live, { ...managed, needsRedeploy: true })).toBe(true);
     });
 
     it('never offers a rollback for a native API', () => {
-        expect(canRollbackTo(old, { liveEventId: live.id, isNative: true, needsRedeploy: true })).toBe(false);
+        expect(canRollbackTo(old, { ...managed, isNative: true, needsRedeploy: true })).toBe(false);
+    });
+
+    it('never offers a rollback for an API managed by an automation tool', () => {
+        expect(canRollbackTo(old, { ...managed, isKubernetes: true, needsRedeploy: true })).toBe(false);
     });
 });

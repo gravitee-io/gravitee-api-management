@@ -65,7 +65,12 @@ export function DeploymentHistoryPage() {
     const liveEvent = useLiveDeploymentEvent(apiId, page, events);
 
     const rollbackContext = useMemo(
-        () => ({ liveEventId: liveEvent?.id, isNative: isNativeApi(api), needsRedeploy }),
+        () => ({
+            liveEventId: liveEvent?.id,
+            isNative: isNativeApi(api),
+            needsRedeploy,
+            isKubernetes: api?.definitionContext?.origin === 'KUBERNETES',
+        }),
         [api, liveEvent, needsRedeploy],
     );
     const canRollbackToEvent = useCallback(
