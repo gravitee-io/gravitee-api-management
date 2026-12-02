@@ -20,6 +20,7 @@ import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.LiveSessionRepository;
 import io.gravitee.repository.management.api.search.Pageable;
 import io.gravitee.repository.management.model.LiveSession;
+import java.util.Date;
 import java.util.List;
 import java.util.Optional;
 
@@ -34,6 +35,9 @@ public class NoOpLiveSessionRepository extends AbstractNoOpManagementRepository<
     public Page<LiveSession> findByApiId(String apiId, Pageable pageable) throws TechnicalException {
         return new Page<>(List.of(), 0, 0, 0L);
     }
+
+    @Override
+    public void stop(String id, Date stoppedAt, String stoppedBy) throws TechnicalException {}
 
     @Override
     public void deleteByEnvironmentId(String environmentId) throws TechnicalException {}

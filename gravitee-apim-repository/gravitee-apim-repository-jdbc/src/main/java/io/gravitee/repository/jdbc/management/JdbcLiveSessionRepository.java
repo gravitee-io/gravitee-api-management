@@ -116,6 +116,26 @@ public class JdbcLiveSessionRepository extends JdbcAbstractCrudRepository<LiveSe
     }
 
     @Override
+    public void stop(String id, Date stoppedAt, String stoppedBy) throws TechnicalException {
+        log.debug("JdbcLiveSessionRepository.stop({})", id);
+        int rows;
+        try {
+            // MariaDB gives the first TIMESTAMP column ON UPDATE CURRENT_TIMESTAMP unless the statement sets it.
+            rows = jdbcTemplate.update(
+                "update " + this.tableName + " set stopped_at = ?, stopped_by = ?, created_at = created_at where id = ?",
+                stoppedAt,
+                stoppedBy,
+                id
+            );
+        } catch (Exception ex) {
+            throw new TechnicalException("Failed to stop live session " + id, ex);
+        }
+        if (rows == 0) {
+            throw new IllegalStateException("Unable to stop " + this.tableName + " " + id);
+        }
+    }
+
+    @Override
     public void deleteByEnvironmentId(String environmentId) throws TechnicalException {
         log.debug("JdbcLiveSessionRepository.deleteByEnvironmentId({})", environmentId);
         try {

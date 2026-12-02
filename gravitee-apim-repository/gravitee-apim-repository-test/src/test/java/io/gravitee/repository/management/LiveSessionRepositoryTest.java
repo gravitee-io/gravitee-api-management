@@ -373,6 +373,62 @@ class LiveSessionRepositoryTest extends AbstractManagementRepositoryTest {
     }
 
     @Test
+    void should_stop_a_session_by_setting_its_two_stop_fields() throws Exception {
+        // Given
+        var running = liveSessionRepository.findById("session-newest").orElseThrow();
+
+        // When
+        liveSessionRepository.stop("session-newest", STOPPED_AT, STOPPED_BY);
+
+        // Then
+        assertThat(liveSessionRepository.findById("session-newest")).hasValue(stopped(running));
+    }
+
+    @Test
+    void should_keep_a_name_stored_after_the_read_of_the_stop() throws Exception {
+        // Given
+        var read = liveSessionRepository.findById("session-newest").orElseThrow();
+        var renamed = read.toBuilder().name("Renamed").build();
+        liveSessionRepository.update(renamed);
+
+        // When
+        liveSessionRepository.stop(read.getId(), STOPPED_AT, STOPPED_BY);
+
+        // Then
+        assertThat(liveSessionRepository.findById("session-newest")).hasValue(stopped(renamed));
+    }
+
+    @Test
+    void should_stop_one_session_only() throws Exception {
+        // Given
+        var others = liveSessionRepository
+            .findAll()
+            .stream()
+            .filter(session -> !session.getId().equals("session-newest"))
+            .toList();
+
+        // When
+        liveSessionRepository.stop("session-newest", STOPPED_AT, STOPPED_BY);
+
+        // Then
+        assertThat(liveSessionRepository.findAll()).hasSize(others.size() + 1).containsAll(others);
+    }
+
+    @Test
+    void should_refuse_to_stop_a_missing_session_and_create_nothing() throws Exception {
+        // Given
+        var countBefore = liveSessionRepository.findAll().size();
+
+        // When
+        var failure = catchThrowable(() -> liveSessionRepository.stop("session-missing", STOPPED_AT, STOPPED_BY));
+
+        // Then
+        assertThat(failure).isInstanceOf(IllegalStateException.class);
+        assertThat(liveSessionRepository.findById("session-missing")).isEmpty();
+        assertThat(liveSessionRepository.findAll()).hasSize(countBefore);
+    }
+
+    @Test
     void should_delete_one_session_only() throws Exception {
         // When
         liveSessionRepository.delete("session-middle");

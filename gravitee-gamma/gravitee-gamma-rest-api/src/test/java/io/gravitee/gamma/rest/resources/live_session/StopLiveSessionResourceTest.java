@@ -409,7 +409,7 @@ class StopLiveSessionResourceTest extends AbstractLiveSessionResourceTest {
         void should_answer_500_and_leave_the_session_running_when_the_stop_cannot_be_saved() {
             // Given
             var running = givenARunningSession();
-            fixture.sessions.failToUpdate(new TechnicalDomainException("session store unavailable"));
+            fixture.sessions.failToStop(new TechnicalDomainException("session store unavailable"));
 
             // When
             var response = stop(SESSION_ID);
@@ -426,9 +426,9 @@ class StopLiveSessionResourceTest extends AbstractLiveSessionResourceTest {
         void should_stop_the_session_on_a_second_stop_after_a_failure() {
             // Given
             givenARunningSession();
-            fixture.sessions.failToUpdate(new TechnicalDomainException("session store unavailable"));
+            fixture.sessions.failToStop(new TechnicalDomainException("session store unavailable"));
             stop(SESSION_ID);
-            fixture.sessions.failToUpdate(null);
+            fixture.sessions.failToStop(null);
 
             // When
             var response = stop(SESSION_ID);

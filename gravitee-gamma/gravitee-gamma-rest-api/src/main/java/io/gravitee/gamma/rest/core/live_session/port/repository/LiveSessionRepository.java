@@ -18,6 +18,7 @@ package io.gravitee.gamma.rest.core.live_session.port.repository;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionNotFoundException;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
+import java.time.Instant;
 import java.util.Optional;
 
 /** The live sessions, as the domain needs them stored. */
@@ -25,11 +26,12 @@ public interface LiveSessionRepository {
     LiveSession create(LiveSession session);
 
     /**
-     * Replaces the stored session of the same id.
+     * Stores the stop of the session and nothing else: a change of another field stored since the session was read is
+     * kept.
      *
      * @throws LiveSessionNotFoundException when no session of that id is stored, as after the deletion of its environment
      */
-    LiveSession update(LiveSession session);
+    void stop(String sessionId, Instant stoppedAt, String stoppedBy);
 
     /** The session of that id, only when it belongs to the environment. */
     Optional<LiveSession> findByIdAndEnvironmentId(String id, String environmentId);

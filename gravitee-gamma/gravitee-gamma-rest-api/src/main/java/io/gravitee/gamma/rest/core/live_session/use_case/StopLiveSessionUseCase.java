@@ -57,10 +57,12 @@ public class StopLiveSessionUseCase {
             return new Output();
         }
 
-        var stopped = session.toBuilder().stoppedAt(now).stoppedBy(auditInfo.actor().userId()).build();
+        var stoppedBy = auditInfo.actor().userId();
+        var stopped = session.toBuilder().stoppedAt(now).stoppedBy(stoppedBy).build();
         liveSessionOverlay.withdraw(stopped, auditInfo);
-        var saved = liveSessionRepository.update(stopped);
-        audit(session, saved, auditInfo);
+        liveSessionRepository.stop(session.id(), now, stoppedBy);
+        // the stopped copy, not the row read again: a change stored by another request since the read is not the stop's
+        audit(session, stopped, auditInfo);
         return new Output();
     }
 

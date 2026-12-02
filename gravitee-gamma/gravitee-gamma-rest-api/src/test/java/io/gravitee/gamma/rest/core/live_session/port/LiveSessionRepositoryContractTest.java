@@ -41,6 +41,9 @@ public abstract class LiveSessionRepositoryContractTest {
 
     protected abstract LiveSessionRepository repository();
 
+    /** Changes the name of a stored session the way another request would, since the port has no rename. */
+    protected abstract void renameInTheStore(String sessionId, String name) throws Exception;
+
     @Test
     void should_answer_the_created_session_as_it_was_given() {
         // Given
@@ -251,46 +254,51 @@ public abstract class LiveSessionRepositoryContractTest {
     }
 
     @Test
-    void should_answer_the_updated_session_as_it_was_given() {
+    void should_save_the_stop_of_that_session_and_no_other() {
         // Given
-        repository().create(aLiveSession().build());
-        var stopped = aLiveSession().stoppedAt(NOW.plusMillis(1)).stoppedBy(USER_ID).build();
+        var other = repository().create(aLiveSession().id("other-session").build());
+        var running = repository().create(aLiveSession().build());
 
         // When
-        var updated = repository().update(stopped);
+        repository().stop(SESSION_ID, NOW.plusMillis(1), USER_ID);
 
         // Then
-        assertThat(updated).isEqualTo(stopped);
+        assertSoftly(softly -> {
+            softly
+                .assertThat(repository().findByIdAndEnvironmentId(SESSION_ID, ENVIRONMENT_ID))
+                .as("stopped")
+                .contains(running.toBuilder().stoppedAt(NOW.plusMillis(1)).stoppedBy(USER_ID).build());
+            softly.assertThat(repository().findByIdAndEnvironmentId("other-session", ENVIRONMENT_ID)).as("other").contains(other);
+        });
     }
 
-    /** Deleted between its read and its update, by the deletion of its environment for one. */
     @Test
-    void should_not_find_a_session_to_update_that_does_not_exist() {
+    void should_keep_a_name_changed_in_the_store_after_the_read() throws Exception {
+        // Given
+        repository().create(aLiveSession().build());
+        var read = repository().findByIdAndEnvironmentId(SESSION_ID, ENVIRONMENT_ID).orElseThrow();
+        renameInTheStore(SESSION_ID, "Renamed meanwhile");
+
+        // When
+        repository().stop(read.id(), NOW.plusMillis(1), USER_ID);
+
+        // Then
+        assertThat(repository().findByIdAndEnvironmentId(SESSION_ID, ENVIRONMENT_ID)).contains(
+            read.toBuilder().name("Renamed meanwhile").stoppedAt(NOW.plusMillis(1)).stoppedBy(USER_ID).build()
+        );
+    }
+
+    /** Deleted between its read and its stop, by the deletion of its environment for one. */
+    @Test
+    void should_not_find_a_session_to_stop_that_does_not_exist() {
         // Given
         repository().create(aLiveSession().id("other-session").build());
 
         // When
-        var failure = catchThrowable(() -> repository().update(aLiveSession().stoppedAt(NOW).stoppedBy(USER_ID).build()));
+        var failure = catchThrowable(() -> repository().stop(SESSION_ID, NOW, USER_ID));
 
         // Then
         assertThat(failure).isInstanceOf(LiveSessionNotFoundException.class).hasMessage("Live session 'session-id' not found");
         assertThat(repository().findByIdAndEnvironmentId(SESSION_ID, ENVIRONMENT_ID)).isEmpty();
-    }
-
-    @Test
-    void should_save_the_stop_of_that_session_and_no_other() {
-        // Given
-        var other = repository().create(aLiveSession().id("other-session").build());
-        repository().create(aLiveSession().build());
-        var stopped = aLiveSession().stoppedAt(NOW.plusMillis(1)).stoppedBy(USER_ID).build();
-
-        // When
-        repository().update(stopped);
-
-        // Then
-        assertSoftly(softly -> {
-            softly.assertThat(repository().findByIdAndEnvironmentId(SESSION_ID, ENVIRONMENT_ID)).as("stopped").contains(stopped);
-            softly.assertThat(repository().findByIdAndEnvironmentId("other-session", ENVIRONMENT_ID)).as("other").contains(other);
-        });
     }
 }

@@ -19,6 +19,7 @@ import io.gravitee.common.data.domain.Page;
 import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionNotFoundException;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.gamma.rest.core.live_session.port.repository.LiveSessionRepository;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -28,7 +29,7 @@ public class InMemoryLiveSessionRepository implements LiveSessionRepository {
 
     private final List<LiveSession> sessions = new ArrayList<>();
     private RuntimeException createFailure;
-    private RuntimeException updateFailure;
+    private RuntimeException stopFailure;
     private RuntimeException deleteFailure;
 
     @Override
@@ -68,15 +69,16 @@ public class InMemoryLiveSessionRepository implements LiveSessionRepository {
     }
 
     @Override
-    public LiveSession update(LiveSession session) {
-        if (updateFailure != null) {
-            throw updateFailure;
+    public void stop(String sessionId, Instant stoppedAt, String stoppedBy) {
+        if (stopFailure != null) {
+            throw stopFailure;
         }
-        if (sessions.stream().noneMatch(stored -> stored.id().equals(session.id()))) {
-            throw new LiveSessionNotFoundException(session.id());
+        if (sessions.stream().noneMatch(stored -> stored.id().equals(sessionId))) {
+            throw new LiveSessionNotFoundException(sessionId);
         }
-        sessions.replaceAll(stored -> stored.id().equals(session.id()) ? session : stored);
-        return session;
+        sessions.replaceAll(stored ->
+            stored.id().equals(sessionId) ? stored.toBuilder().stoppedAt(stoppedAt).stoppedBy(stoppedBy).build() : stored
+        );
     }
 
     @Override
@@ -95,8 +97,8 @@ public class InMemoryLiveSessionRepository implements LiveSessionRepository {
         createFailure = failure;
     }
 
-    public void failToUpdate(RuntimeException failure) {
-        updateFailure = failure;
+    public void failToStop(RuntimeException failure) {
+        stopFailure = failure;
     }
 
     public void failToDelete(RuntimeException failure) {
@@ -106,7 +108,7 @@ public class InMemoryLiveSessionRepository implements LiveSessionRepository {
     public void reset() {
         sessions.clear();
         createFailure = null;
-        updateFailure = null;
+        stopFailure = null;
         deleteFailure = null;
     }
 }

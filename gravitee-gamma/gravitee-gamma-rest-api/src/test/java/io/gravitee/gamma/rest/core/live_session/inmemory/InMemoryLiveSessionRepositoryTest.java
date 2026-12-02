@@ -26,4 +26,16 @@ class InMemoryLiveSessionRepositoryTest extends LiveSessionRepositoryContractTes
     protected LiveSessionRepository repository() {
         return repository;
     }
+
+    @Override
+    protected void renameInTheStore(String sessionId, String name) {
+        var stored = repository
+            .sessions()
+            .stream()
+            .filter(session -> session.id().equals(sessionId))
+            .findFirst()
+            .orElseThrow();
+        repository.delete(sessionId);
+        repository.create(stored.toBuilder().name(name).build());
+    }
 }

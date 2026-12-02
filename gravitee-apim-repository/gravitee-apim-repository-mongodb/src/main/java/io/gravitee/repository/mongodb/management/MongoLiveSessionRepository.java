@@ -21,7 +21,9 @@ import io.gravitee.repository.management.api.LiveSessionRepository;
 import io.gravitee.repository.management.api.search.Pageable;
 import io.gravitee.repository.management.model.LiveSession;
 import io.gravitee.repository.mongodb.management.internal.livesession.LiveSessionMongoRepository;
+import io.gravitee.repository.mongodb.management.internal.model.LiveSessionMongo;
 import io.gravitee.repository.mongodb.management.mapper.GraviteeMapper;
+import java.util.Date;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -33,6 +35,7 @@ import org.springframework.data.mongodb.core.FindAndReplaceOptions;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Component;
 
 /**
@@ -138,6 +141,26 @@ public class MongoLiveSessionRepository implements LiveSessionRepository {
             );
         } catch (Exception e) {
             throw new TechnicalException("Failed to find the live sessions of API " + apiId, e);
+        }
+    }
+
+    @Override
+    public void stop(String id, Date stoppedAt, String stoppedBy) throws TechnicalException {
+        log.debug("MongoLiveSessionRepository.stop({})", id);
+        long matched;
+        try {
+            matched = mongoTemplate
+                .updateFirst(
+                    Query.query(Criteria.where("_id").is(id)),
+                    Update.update("stoppedAt", stoppedAt).set("stoppedBy", stoppedBy),
+                    LiveSessionMongo.class
+                )
+                .getMatchedCount();
+        } catch (Exception e) {
+            throw new TechnicalException("Failed to stop live session " + id, e);
+        }
+        if (matched == 0) {
+            throw new IllegalStateException("No live session found with id [" + id + "]");
         }
     }
 

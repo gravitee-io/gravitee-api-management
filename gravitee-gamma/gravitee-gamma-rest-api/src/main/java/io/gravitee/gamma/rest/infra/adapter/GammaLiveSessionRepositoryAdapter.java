@@ -44,15 +44,18 @@ public class GammaLiveSessionRepositoryAdapter implements LiveSessionRepository 
     }
 
     @Override
-    public LiveSession update(LiveSession session) {
+    public void stop(String sessionId, Instant stoppedAt, String stoppedBy) {
         try {
-            return RepositoryCalls.wrap(
-                () -> toCore(liveSessionRepository.update(toRepository(session))),
-                "Failed to update live session '%s'".formatted(session.id())
+            RepositoryCalls.wrap(
+                () -> {
+                    liveSessionRepository.stop(sessionId, toDate(stoppedAt), stoppedBy);
+                    return null;
+                },
+                "Failed to stop live session '%s'".formatted(sessionId)
             );
         } catch (IllegalStateException absent) {
-            // how MongoDB and JDBC refuse to update an id they do not store
-            throw new LiveSessionNotFoundException(session.id());
+            // how MongoDB and JDBC refuse to stop an id they do not store
+            throw new LiveSessionNotFoundException(sessionId);
         }
     }
 

@@ -56,6 +56,11 @@ class GammaLiveSessionRepositoryAdapterTest extends LiveSessionRepositoryContrac
         return adapter;
     }
 
+    @Override
+    protected void renameInTheStore(String sessionId, String name) throws Exception {
+        spi.update(spi.findById(sessionId).orElseThrow().toBuilder().name(name).build());
+    }
+
     @Test
     void should_store_every_field_of_a_new_session() throws Exception {
         // Given
@@ -87,7 +92,7 @@ class GammaLiveSessionRepositoryAdapterTest extends LiveSessionRepositoryContrac
         adapter.create(aLiveSession().build());
 
         // When
-        adapter.update(aLiveSession().stoppedAt(NOW.plusMillis(1)).stoppedBy(USER_ID).build());
+        adapter.stop(SESSION_ID, NOW.plusMillis(1), USER_ID);
 
         // Then
         assertThat(spi.findById(SESSION_ID))
@@ -179,12 +184,12 @@ class GammaLiveSessionRepositoryAdapterTest extends LiveSessionRepositoryContrac
         }
 
         @Test
-        void should_report_a_session_it_cannot_update() {
+        void should_report_a_session_it_cannot_stop() {
             // Given
             spi.failWith(failure);
 
             // When
-            var thrown = catchThrowable(() -> adapter.update(aLiveSession().build()));
+            var thrown = catchThrowable(() -> adapter.stop(SESSION_ID, NOW, USER_ID));
 
             // Then
             shouldReport(thrown, SESSION_ID);
