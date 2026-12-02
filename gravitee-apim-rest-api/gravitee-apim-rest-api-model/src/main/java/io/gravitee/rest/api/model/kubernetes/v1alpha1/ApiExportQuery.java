@@ -41,6 +41,11 @@ public class ApiExportQuery {
 
     private String exclude;
 
+    /**
+     * Whether encrypted properties keep their ciphertext; only a caller who can update the API may receive it.
+     */
+    private boolean includeEncryptedValues;
+
     public String[] getExcludedFields() {
         return exclude == null ? new String[] {} : exclude.split(",");
     }

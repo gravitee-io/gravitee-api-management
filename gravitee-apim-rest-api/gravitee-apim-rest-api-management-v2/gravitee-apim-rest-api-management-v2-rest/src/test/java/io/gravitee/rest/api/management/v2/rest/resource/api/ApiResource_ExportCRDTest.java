@@ -16,6 +16,7 @@
 package io.gravitee.rest.api.management.v2.rest.resource.api;
 
 import static io.gravitee.apim.core.member.model.SystemRole.PRIMARY_OWNER;
+import static io.gravitee.apim.core.utils.EncryptedValueMask.ENCRYPTED_VALUE_MASK;
 import static io.gravitee.common.http.HttpStatusCode.FORBIDDEN_403;
 import static io.gravitee.common.http.HttpStatusCode.OK_200;
 import static org.assertj.core.api.Assertions.*;
@@ -27,6 +28,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import fixtures.core.model.ApiCRDFixtures;
 import inmemory.ApiCRDExportDomainServiceInMemory;
+import io.gravitee.apim.core.api.model.crd.ApiCRDSpec;
+import io.gravitee.apim.core.api.model.property.EncryptableProperty;
 import io.gravitee.apim.core.membership.model.Role;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.apim.core.validation.Validator;
@@ -118,6 +121,44 @@ public class ApiResource_ExportCRDTest extends ApiResourceTest {
             soft.assertThat(yamlNode.get("spec").get("listeners")).isNotEmpty();
             soft.assertThat(yamlNode.get("spec").get("endpointGroups")).isNotEmpty();
         });
+    }
+
+    @Test
+    public void should_export_encrypted_property_values_to_a_caller_who_can_update_the_api() throws JsonProcessingException {
+        apiCRDExportDomainService.initWith(List.of(aSpecWithAnEncryptedProperty()));
+
+        Response response = rootTarget().request().get();
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        var yamlNode = YAML.readTree(response.readEntity(String.class));
+        assertThat(yamlNode.at("/spec/properties/0/value").asText()).isEqualTo("ciphertext");
+    }
+
+    @Test
+    public void should_mask_encrypted_property_values_for_a_caller_who_can_only_read_the_api() throws JsonProcessingException {
+        when(
+            permissionService.hasPermission(
+                GraviteeContext.getExecutionContext(),
+                RolePermission.API_DEFINITION,
+                API,
+                RolePermissionAction.UPDATE
+            )
+        ).thenReturn(false);
+        apiCRDExportDomainService.initWith(List.of(aSpecWithAnEncryptedProperty()));
+
+        Response response = rootTarget().request().get();
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        var yamlNode = YAML.readTree(response.readEntity(String.class));
+        assertThat(yamlNode.at("/spec/properties/0/value").asText()).isEqualTo(ENCRYPTED_VALUE_MASK);
+        assertThat(yamlNode.at("/spec/properties/0/encrypted").asBoolean()).isTrue();
+    }
+
+    private static ApiCRDSpec aSpecWithAnEncryptedProperty() {
+        return ApiCRDFixtures.newBaseSpec()
+            .id(API)
+            .properties(List.of(EncryptableProperty.builder().key("secret").value("ciphertext").encrypted(true).build()))
+            .build();
     }
 
     @Test

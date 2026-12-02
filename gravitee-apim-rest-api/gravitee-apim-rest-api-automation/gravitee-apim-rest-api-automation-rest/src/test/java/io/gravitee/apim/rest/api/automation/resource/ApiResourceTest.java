@@ -194,6 +194,40 @@ class ApiResourceTest extends AbstractResourceTest {
         }
 
         @Test
+        void should_read_encrypted_property_values_when_caller_can_update_the_api() {
+            try (var ctx = mockStatic(GraviteeContext.class)) {
+                ctx.when(GraviteeContext::getExecutionContext).thenReturn(new ExecutionContext(ORGANIZATION, ENVIRONMENT));
+                // clean the shared mock so the verify counts only this test's call
+                reset(exportApiCRDUseCase);
+                when(exportApiCRDUseCase.execute(any(ExportApiCRDUseCase.Input.class))).thenReturn(
+                    new ExportApiCRDUseCase.Output(ApiCRDSpec.builder().id(API_ID).crossId(API_CROSS_ID).hrid(HRID).build())
+                );
+
+                expectEntity(HRID, false);
+
+                verify(exportApiCRDUseCase).execute(argThat(ExportApiCRDUseCase.Input::includeEncryptedValues));
+            }
+        }
+
+        @Test
+        void should_mask_encrypted_property_values_when_caller_can_only_read_the_api() {
+            try (var ctx = mockStatic(GraviteeContext.class)) {
+                ctx.when(GraviteeContext::getExecutionContext).thenReturn(new ExecutionContext(ORGANIZATION, ENVIRONMENT));
+                when(
+                    permissionService.hasPermission(any(), eq(RolePermission.API_DEFINITION), any(), eq(RolePermissionAction.UPDATE))
+                ).thenReturn(false);
+                reset(exportApiCRDUseCase);
+                when(exportApiCRDUseCase.execute(any(ExportApiCRDUseCase.Input.class))).thenReturn(
+                    new ExportApiCRDUseCase.Output(ApiCRDSpec.builder().id(API_ID).crossId(API_CROSS_ID).hrid(HRID).build())
+                );
+
+                expectEntity(HRID, false);
+
+                verify(exportApiCRDUseCase).execute(argThat(input -> !input.includeEncryptedValues()));
+            }
+        }
+
+        @Test
         void should_get_api_from_known_guid() {
             try (var ctx = mockStatic(GraviteeContext.class)) {
                 ctx.when(GraviteeContext::getExecutionContext).thenReturn(new ExecutionContext(ORGANIZATION, ENVIRONMENT));
