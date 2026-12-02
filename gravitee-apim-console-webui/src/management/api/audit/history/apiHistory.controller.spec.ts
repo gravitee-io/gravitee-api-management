@@ -38,6 +38,18 @@ describe('ApiHistoryControllerAjs', () => {
     );
   });
 
+  describe('canRollback', () => {
+    it('allows rollback for an API managed in the console', () => {
+      (controller as any).api = { definition_context: { origin: 'management' } };
+      expect(controller.canRollback()).toBe(true);
+    });
+
+    it('hides rollback for an API managed by automation', () => {
+      (controller as any).api = { definition_context: { origin: 'kubernetes' } };
+      expect(controller.canRollback()).toBe(false);
+    });
+  });
+
   describe('fetchGroupsConsumed', () => {
     it('should fetch and set groups correctly when payloads are valid', () => {
       const mockResponse = {
