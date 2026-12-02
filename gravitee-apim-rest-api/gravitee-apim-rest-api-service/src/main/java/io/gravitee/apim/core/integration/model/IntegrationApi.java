@@ -40,6 +40,7 @@ public record IntegrationApi(
         API_KEY,
         JWT,
         OAUTH2,
+        MTLS,
     }
 
     public record Page(PageType pageType, String content, String filename) {}

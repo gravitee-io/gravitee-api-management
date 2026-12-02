@@ -55,6 +55,7 @@ import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomain
 import io.gravitee.apim.core.subscription.domain_service.DeleteSubscriptionDomainService;
 import io.gravitee.apim.core.subscription.query_service.SubscriptionQueryService;
 import io.gravitee.common.utils.TimeProvider;
+import io.gravitee.rest.api.model.v4.plan.PlanSecurityType;
 import io.gravitee.rest.api.service.common.UuidString;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Maybe;
@@ -64,6 +65,7 @@ import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
@@ -126,8 +128,8 @@ public class IngestFederatedApisUseCase {
                         apiCrudService
                             .findById(federatedApi.getId())
                             .ifPresentOrElse(
-                                existingApi -> updateApi(bulk, federatedApi, api, auditInfo, primaryOwner),
-                                () -> createApi(bulk, federatedApi, api, auditInfo, primaryOwner)
+                                existingApi -> updateApi(bulk, federatedApi, api, integration, auditInfo, primaryOwner),
+                                () -> createApi(bulk, federatedApi, api, integration, auditInfo, primaryOwner)
                             );
                         List<ApiMetadata> metadata = metadata(api, federatedApi);
                         apiMetadataDomainService.saveApiMetadata(federatedApi.getId(), metadata, bulk.auditInfo());
@@ -151,6 +153,7 @@ public class IngestFederatedApisUseCase {
         ApiIndexerDomainService.Bulk bulk,
         Api federatedApi,
         IntegrationApi integrationApi,
+        Integration.ApiIntegration integration,
         AuditInfo auditInfo,
         PrimaryOwnerEntity primaryOwner
     ) {
@@ -165,6 +168,7 @@ public class IngestFederatedApisUseCase {
 
             ingestablePlans(integrationApi)
                 .map(plan -> PlanModelFactory.fromIntegration(plan, federatedApi))
+                .filter(plan -> isOffered(plan, integration))
                 .forEach(p -> createPlanDomainService.create(p, List.of(), federatedApi, bulk.auditInfo()));
 
             var pages = stream(integrationApi.pages())
@@ -201,6 +205,7 @@ public class IngestFederatedApisUseCase {
         ApiIndexerDomainService.Bulk bulk,
         Api federatedApi,
         IntegrationApi integrationApi,
+        Integration.ApiIntegration integration,
         AuditInfo auditInfo,
         PrimaryOwnerEntity primaryOwner
     ) {
@@ -210,6 +215,7 @@ public class IngestFederatedApisUseCase {
             updateFederatedApiDomainService.update(federatedApi.getId(), updater, auditInfo, primaryOwner, bulk.get());
             Collection<Plan> plans = planCrudService.findByApiId(federatedApi.getId());
             Map<String, Plan> existingPlanMap = plans.stream().collect(Collectors.toMap(Plan::getId, p -> p));
+            // Removals are decided on every plan the agent sent, so holding a new plan back never removes an existing one.
             Map<String, Plan> integrationPlanMap = ingestablePlans(integrationApi)
                 .map(plan -> PlanModelFactory.fromIntegration(plan, federatedApi))
                 .collect(Collectors.toMap(Plan::getId, p -> p));
@@ -234,9 +240,25 @@ public class IngestFederatedApisUseCase {
             for (String integratedPlanId : integrationPlanMap.keySet()) {
                 Plan planToUpdate = integrationPlanMap.get(integratedPlanId);
                 if (existingPlanMap.containsKey(integratedPlanId)) {
+                    var storedType = securityType(existingPlanMap.get(integratedPlanId));
+                    var incomingType = securityType(planToUpdate);
+                    if (!Objects.equals(storedType, incomingType)) {
+                        log.warn(
+                            "Not updating plan {} of API {}: the provider sent type {} for a plan stored as {}",
+                            integratedPlanId,
+                            federatedApi.getId(),
+                            incomingType,
+                            storedType
+                        );
+                        continue;
+                    }
                     log.debug("Plan has been updated in provider, so update in APIM");
-                    updatePlanDomainService.update(planToUpdate, List.of(), Map.of(), null, bulk.auditInfo());
-                } else {
+                    // An existing mTLS plan keeps the API owner's validation mode; other plan types reset it as before.
+                    var toUpdate = planToUpdate.getFederatedPlanDefinition().isMtls()
+                        ? planToUpdate.toBuilder().validation(null).build()
+                        : planToUpdate;
+                    updatePlanDomainService.update(toUpdate, List.of(), Map.of(), null, bulk.auditInfo());
+                } else if (isOffered(planToUpdate, integration)) {
                     log.debug("New plan in provider, so create in APIM");
                     createPlanDomainService.create(planToUpdate, List.of(), federatedApi, bulk.auditInfo());
                 }
@@ -283,6 +305,34 @@ public class IngestFederatedApisUseCase {
         } catch (Exception e) {
             log.warn("An error occurred while updating api {}", federatedApi, e);
         }
+    }
+
+    /** Stored plans may carry the enum name ("API_KEY") or the label ("api-key"): both read as the label. */
+    private static String securityType(Plan plan) {
+        var definition = plan.getFederatedPlanDefinition();
+        var type = definition != null && definition.getSecurity() != null ? definition.getSecurity().getType() : null;
+        var known = PlanSecurityType.valueOfLabel(type);
+        return known != null ? known.getLabel() : type;
+    }
+
+    /**
+     * An mTLS plan is offered only once the agent reports it can subscribe to one.
+     */
+    private static boolean isOffered(Plan plan, Integration.ApiIntegration integration) {
+        if (!plan.getFederatedPlanDefinition().isMtls()) {
+            return true;
+        }
+        var agentState = integration.agentState();
+        if (agentState != null && agentState.mtlsSupported()) {
+            return true;
+        }
+        log.warn(
+            "Skipping new mTLS plan {} of API {}: the agent of integration {} does not report mTLS support",
+            plan.getFederatedPlanDefinition().getProviderId(),
+            plan.getReferenceId(),
+            integration.id()
+        );
+        return false;
     }
 
     /**

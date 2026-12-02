@@ -15,6 +15,8 @@
  */
 package io.gravitee.repository.management.model.integration;
 
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -34,4 +36,17 @@ public class IntegrationAgentState {
     private String recordedOrganizationId;
 
     private String lastOrganizationId;
+
+    private Map<String, ProductPlanSetting> productPlanSettings;
+
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder(toBuilder = true)
+    @Data
+    public static class ProductPlanSetting {
+
+        private List<String> planTypes;
+
+        private String source;
+    }
 }
