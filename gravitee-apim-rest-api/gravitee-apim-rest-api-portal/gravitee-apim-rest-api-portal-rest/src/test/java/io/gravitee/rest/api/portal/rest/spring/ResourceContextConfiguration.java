@@ -84,6 +84,7 @@ import io.gravitee.apim.core.api_product.use_case.TransferApiProductOwnershipUse
 import io.gravitee.apim.core.apim.service_provider.ApimProductInfo;
 import io.gravitee.apim.core.application.domain_service.ValidateApplicationSettingsDomainService;
 import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateCrudService;
+import io.gravitee.apim.core.application_certificate.domain_service.CertificateSigningRequestValidationDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.MtlsSubscriptionSyncDomainService;
@@ -219,6 +220,7 @@ import io.gravitee.apim.infra.domain_service.analytics_engine.definition.Analyti
 import io.gravitee.apim.infra.domain_service.analytics_engine.processors.UnitEnrichmentPostProcessorImpl;
 import io.gravitee.apim.infra.domain_service.api.ApiHostValidatorDomainServiceImpl;
 import io.gravitee.apim.infra.domain_service.application.ValidateApplicationSettingsDomainServiceImpl;
+import io.gravitee.apim.infra.domain_service.application_certificates.CertificateSigningRequestValidationDomainServiceImpl;
 import io.gravitee.apim.infra.domain_service.documentation.ValidatePageSourceDomainServiceImpl;
 import io.gravitee.apim.infra.domain_service.group.ValidateGroupCRDDomainServiceImpl;
 import io.gravitee.apim.infra.domain_service.json_patch.JsonMergePatchServiceImpl;
@@ -1616,6 +1618,11 @@ public class ResourceContextConfiguration {
     @Bean
     public ClientCertificateCrudService clientCertificateCrudService() {
         return mock(ClientCertificateCrudService.class);
+    }
+
+    @Bean
+    public CertificateSigningRequestValidationDomainService certificateSigningRequestValidationDomainService() {
+        return new CertificateSigningRequestValidationDomainServiceImpl();
     }
 
     @Bean

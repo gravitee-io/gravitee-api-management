@@ -2325,6 +2325,44 @@ paths:
                 500:
                     $ref: "#/components/responses/InternalServerError"
 
+    /applications/{applicationId}/certificate-request:
+        parameters:
+            - $ref: "#/components/parameters/applicationIdParam"
+        post:
+            tags:
+                - Application Client Certificates
+            requestBody:
+                description: The certificate signing request to submit.
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/SubmitClientCertificateRequestInput"
+            summary: Submit a certificate signing request for an application
+            description: |
+                Stores a PEM-encoded PKCS#10 certificate signing request (CSR) on the application, for the signing service to read.
+                It replaces the request the application may already have. Only the format is checked.
+
+                Refused when CSR upload is not enabled on the environment, and on applications managed by Kubernetes.
+
+                User must have the APPLICATION_DEFINITION[UPDATE] permission.
+            operationId: submitApplicationCertificateRequest
+            x-gravitee-portal: next
+            responses:
+                201:
+                    description: The stored certificate signing request
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/PortalClientCertificateRequest"
+                400:
+                    $ref: "#/components/responses/BadRequestError"
+                403:
+                    $ref: "#/components/responses/PermissionError"
+                404:
+                    $ref: "#/components/responses/ApplicationNotFoundError"
+                500:
+                    $ref: "#/components/responses/InternalServerError"
     /applications/{applicationId}/certificates:
         parameters:
             - $ref: "#/components/parameters/applicationIdParam"
@@ -9709,6 +9747,34 @@ components:
                 endsAt:
                     type: string
                     format: date-time
+        SubmitClientCertificateRequestInput:
+            type: object
+            required:
+                - csr
+            properties:
+                csr:
+                    type: string
+                    maxLength: 16384
+                    description: PEM-encoded PKCS#10 certificate signing request, at most 16384 characters
+        PortalClientCertificateRequest:
+            type: object
+            properties:
+                id:
+                    type: string
+                csr:
+                    type: string
+                    description: PEM-encoded PKCS#10 certificate signing request, as submitted
+                status:
+                    $ref: "#/components/schemas/PortalClientCertificateRequestStatus"
+                createdAt:
+                    type: string
+                    format: date-time
+        PortalClientCertificateRequestStatus:
+            type: string
+            description: PENDING until the signing service posts the certificate, then ISSUED.
+            enum:
+                - PENDING
+                - ISSUED
         PortalClientCertificateStatus:
             type: string
             description: Status of a client certificate.

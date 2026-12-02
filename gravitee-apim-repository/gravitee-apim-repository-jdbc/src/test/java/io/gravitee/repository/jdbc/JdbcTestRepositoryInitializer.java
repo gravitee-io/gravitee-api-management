@@ -69,6 +69,7 @@ public class JdbcTestRepositoryInitializer implements TestRepositoryInitializer 
         "command_acknowledgments",
         "command_tags",
         "client_certificates",
+        "client_certificate_requests",
         "client_registration_providers",
         "client_registration_provider_scopes",
         "custom_dashboards",

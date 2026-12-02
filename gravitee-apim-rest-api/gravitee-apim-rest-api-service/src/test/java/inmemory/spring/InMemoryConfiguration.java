@@ -633,6 +633,11 @@ public class InMemoryConfiguration {
     }
 
     @Bean
+    public ClientCertificateRequestCrudServiceInMemory clientCertificateRequestCrudService() {
+        return new ClientCertificateRequestCrudServiceInMemory();
+    }
+
+    @Bean
     public SubscriptionFormCrudServiceInMemory subscriptionFormCrudService() {
         return new SubscriptionFormCrudServiceInMemory();
     }
