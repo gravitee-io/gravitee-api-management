@@ -15,6 +15,7 @@
  */
 import { ComponentHarness } from '@angular/cdk/testing';
 import { MatButtonHarness } from '@angular/material/button/testing';
+import { MatErrorHarness } from '@angular/material/form-field/testing';
 import { MatInputHarness } from '@angular/material/input/testing';
 import { DivHarness } from '@gravitee/ui-particles-angular/testing';
 import { GioFormSelectionInlineCardHarness } from '@gravitee/ui-particles-angular';
@@ -23,6 +24,7 @@ import { MatSlideToggleHarness } from '@angular/material/slide-toggle/testing';
 export class SectionEditorDialogHarness extends ComponentHarness {
   static hostSelector = 'section-editor-dialog';
   private locateTitleInput = this.locatorFor(MatInputHarness.with({ selector: '[formcontrolname="title"]' }));
+  private readonly locateErrors = this.locatorForAll(MatErrorHarness);
   private locateUrlInput = this.locatorFor(MatInputHarness.with({ selector: '[formcontrolname="url"]' }));
   private locateCancelButton = this.locatorFor(MatButtonHarness.with({ text: 'Cancel' }));
   private locateSubmitButton = this.locatorFor(MatButtonHarness.with({ text: /Add|Save/ }));
@@ -43,6 +45,13 @@ export class SectionEditorDialogHarness extends ComponentHarness {
   async setTitleInputValue(value: string): Promise<void> {
     const titleInput = await this.locateTitleInput();
     return titleInput.setValue(value);
+  }
+
+  async getTitleErrorMessages(): Promise<string[]> {
+    const titleInput = await this.locateTitleInput();
+    await titleInput.blur();
+    const errors = await this.locateErrors();
+    return Promise.all(errors.map(error => error.getText()));
   }
 
   async getTitleInputValue(): Promise<string> {
