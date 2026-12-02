@@ -43,6 +43,13 @@ mat-chip {
   }
 }
 
+// No chip token controls label wrapping, and plan metadata labels can be longer than the plan card.
+.plan-card__badges .mdc-evolution-chip__text-label {
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 mat-dialog-container {
   --mat-dialog-container-color: #{theme.$card-background-color};
   --mat-dialog-container-shape: #{theme.$container-shape};
