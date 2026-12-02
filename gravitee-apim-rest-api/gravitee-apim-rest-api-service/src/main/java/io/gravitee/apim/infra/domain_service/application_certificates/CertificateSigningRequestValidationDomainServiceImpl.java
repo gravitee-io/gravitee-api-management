@@ -20,9 +20,11 @@ import io.gravitee.apim.core.application_certificate.exception.InvalidCertificat
 import io.gravitee.apim.core.application_certificate.model.CertificateSigningRequest;
 import java.io.IOException;
 import java.io.StringReader;
+import java.util.Set;
 import lombok.CustomLog;
-import org.bouncycastle.openssl.PEMParser;
 import org.bouncycastle.pkcs.PKCS10CertificationRequest;
+import org.bouncycastle.util.io.pem.PemObject;
+import org.bouncycastle.util.io.pem.PemReader;
 import org.springframework.stereotype.Service;
 
 @CustomLog
@@ -30,28 +32,53 @@ import org.springframework.stereotype.Service;
 public class CertificateSigningRequestValidationDomainServiceImpl implements CertificateSigningRequestValidationDomainService {
 
     private static final String PEM_BEGIN = "-----BEGIN ";
-    private static final String PEM_END = "-----";
+    private static final Set<String> REQUEST_TYPES = Set.of("CERTIFICATE REQUEST", "NEW CERTIFICATE REQUEST");
 
     @Override
     public void validate(CertificateSigningRequest csr) {
-        // The parser skips text around the PEM blocks, so anything outside them is refused here rather than stored.
         var pem = csr.pem();
         if (pem.length() > MAX_LENGTH) {
             throw InvalidCertificateSigningRequestException.tooLong(MAX_LENGTH);
         }
-        var trimmed = pem.strip();
-        if (!trimmed.startsWith(PEM_BEGIN) || !trimmed.endsWith(PEM_END) || !containsOnlyOneRequest(trimmed)) {
+        if (!isOnlyOneRequest(pem.strip())) {
             throw InvalidCertificateSigningRequestException.notAPemRequest();
         }
     }
 
-    /** A private key or a certificate pasted after the request is refused too, so that it is never stored. */
-    private static boolean containsOnlyOneRequest(String pem) {
-        try (var parser = new PEMParser(new StringReader(pem))) {
-            return parser.readObject() instanceof PKCS10CertificationRequest && parser.readObject() == null;
+    /**
+     * The PEM reader skips any text outside its blocks, so the request must also start and end the content: nothing
+     * else, such as a private key or a note, is ever stored with it.
+     */
+    private static boolean isOnlyOneRequest(String pem) {
+        if (!pem.startsWith(PEM_BEGIN)) {
+            return false;
+        }
+        try (var reader = new PemReader(new StringReader(pem))) {
+            var request = reader.readPemObject();
+            return (
+                isHeaderlessRequest(request) &&
+                endsWithItsOwnEndLine(pem, request.getType()) &&
+                reader.readPemObject() == null &&
+                isPkcs10(request.getContent())
+            );
         } catch (IOException | RuntimeException e) {
             log.debug("Refused a certificate signing request that could not be parsed: {}", e.getMessage());
             return false;
         }
+    }
+
+    private static boolean isHeaderlessRequest(PemObject pemObject) {
+        return pemObject != null && REQUEST_TYPES.contains(pemObject.getType()) && pemObject.getHeaders().isEmpty();
+    }
+
+    /** The constructor parses the DER content and throws when it is not a PKCS#10 request. */
+    private static boolean isPkcs10(byte[] content) throws IOException {
+        new PKCS10CertificationRequest(content);
+        return true;
+    }
+
+    private static boolean endsWithItsOwnEndLine(String pem, String type) {
+        var endLine = "-----END " + type + "-----";
+        return pem.indexOf(endLine) == pem.length() - endLine.length();
     }
 }
