@@ -37,6 +37,7 @@ type Props = Readonly<{
     right: ApiEvent;
     onClose: () => void;
     onRollback: (eventId: string) => Promise<void>;
+    canRollback?: boolean;
     isRollingBack: boolean;
 }>;
 
@@ -45,7 +46,7 @@ const DIFF_MODES: { value: DiffMode; label: string }[] = [
     { value: 'line-by-line', label: 'Line-by-line' },
 ];
 
-export function DiffDialog({ left, right, onClose, onRollback, isRollingBack }: Props) {
+export function DiffDialog({ left, right, onClose, onRollback, canRollback = true, isRollingBack }: Props) {
     const [mode, setMode] = useState<DiffMode>('side-by-side');
     const [showRollbackConfirm, setShowRollbackConfirm] = useState(false);
 
@@ -132,7 +133,7 @@ export function DiffDialog({ left, right, onClose, onRollback, isRollingBack }: 
                                 Close
                             </Button>
                         </DialogClose>
-                        {changed && (
+                        {changed && canRollback && (
                             <Button size="sm" variant="destructive" onClick={() => setShowRollbackConfirm(true)}>
                                 Rollback to v{rightVersion}
                             </Button>
