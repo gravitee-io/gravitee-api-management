@@ -46,11 +46,41 @@ describe('PageAsciidocComponent', () => {
   // setup-jest.ts stubs asciidoctor with the identity, so the content below stands for the HTML that
   // asciidoctor emits (passthrough blocks and `pass:[]` macros are copied to the output as is).
   it('should keep safe HTML', async () => {
-    const asciidoc = await render('<h1>Title</h1><p>Some <strong>bold</strong> text and a <a href="https://gravitee.io">link</a>.</p>');
+    const asciidoc = await render(
+      '<h1>Title</h1><h2 id="_images" class="sect1" style="color: red">Images</h2><p>Some <strong>bold</strong> text and a <a href="https://gravitee.io">link</a>.</p>',
+    );
 
     expect(asciidoc.querySelector('h1')?.textContent).toEqual('Title');
+    const section = asciidoc.querySelector('h2');
+    expect(section?.id).toEqual('_images');
+    expect(section?.className).toEqual('sect1');
+    expect(section?.getAttribute('style')).toEqual('color: red');
     expect(asciidoc.querySelector('strong')?.textContent).toEqual('bold');
     expect(asciidoc.querySelector('a')?.getAttribute('href')).toEqual('https://gravitee.io');
+  });
+
+  it('should keep ids named after document properties', async () => {
+    const asciidoc = await render('<h2 id="title">Title</h2><h2 id="images">Images</h2>');
+
+    expect(Array.from(asciidoc.querySelectorAll('h2')).map(heading => heading.id)).toEqual(['title', 'images']);
+  });
+
+  it('should keep YouTube and Vimeo embeds', async () => {
+    const asciidoc = await render(
+      '<iframe src="https://www.youtube.com/embed/abc123?rel=0" frameborder="0" allowfullscreen></iframe>' +
+        '<iframe src="https://player.vimeo.com/video/987" frameborder="0" allowfullscreen></iframe>',
+    );
+
+    expect(Array.from(asciidoc.querySelectorAll('iframe')).map(iframe => iframe.getAttribute('src'))).toEqual([
+      'https://www.youtube.com/embed/abc123?rel=0',
+      'https://player.vimeo.com/video/987',
+    ]);
+  });
+
+  it('should remove iframes from other hosts', async () => {
+    const asciidoc = await render('<iframe src="https://example.com/embed"></iframe><iframe srcdoc="<p>x</p>"></iframe>');
+
+    expect(asciidoc.querySelector('iframe')).toBeNull();
   });
 
   it('should remove event handlers', async () => {
