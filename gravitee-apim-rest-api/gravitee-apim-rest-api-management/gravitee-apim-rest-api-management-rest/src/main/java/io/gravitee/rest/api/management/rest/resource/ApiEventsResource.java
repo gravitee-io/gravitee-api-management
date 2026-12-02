@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.management.rest.resource;
 
+import io.gravitee.apim.infra.json.jackson.EncryptedPropertyPayloadMask;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.repository.management.model.Event;
@@ -99,12 +100,16 @@ public class ApiEventsResource extends AbstractResource {
         if (executionContext.hasEnvironmentId()) {
             query.setEnvironmentIds(List.of(executionContext.getEnvironmentId()));
         }
-        return eventService
+        List<EventEntity> events = eventService
             .search(executionContext, query)
             .stream()
             .filter(event -> eventTypeListParam.contains(event.getType()))
             .sorted((e1, e2) -> e2.getCreatedAt().compareTo(e1.getCreatedAt()))
             .collect(Collectors.toList());
+        if (!canUpdateApiDefinition(executionContext, api)) {
+            events.forEach(event -> event.setPayload(EncryptedPropertyPayloadMask.mask(event.getPayload())));
+        }
+        return events;
     }
 
     @Path("{eventId}")
@@ -126,6 +131,7 @@ public class ApiEventsResource extends AbstractResource {
     public EventEntityPage searchApiEvents(@Parameter @BeanParam EventSearchParam eventSearchParam) {
         ExecutionContext executionContext = GraviteeContext.getExecutionContext();
         GenericApiEntity genericApi = apiSearchService.findGenericById(executionContext, api, false, false, false);
+        boolean maskEncryptedValues = !canUpdateApiDefinition(executionContext, api);
 
         Map<String, Object> properties = new HashMap<>();
         properties.put(Event.EventProperties.API_ID.getValue(), List.of(api));
@@ -147,6 +153,8 @@ public class ApiEventsResource extends AbstractResource {
                 if (!eventSearchParam.isWithPayload()) {
                     // Remove payload content from response since it's not required anymore
                     event.setPayload(null);
+                } else if (maskEncryptedValues) {
+                    event.setPayload(EncryptedPropertyPayloadMask.mask(event.getPayload()));
                 }
                 // complete event with API info
                 properties1.put("api_name", genericApi.getName());
