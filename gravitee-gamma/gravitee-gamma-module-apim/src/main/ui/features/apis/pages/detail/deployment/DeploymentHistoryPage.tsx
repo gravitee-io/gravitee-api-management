@@ -63,7 +63,7 @@ export function DeploymentHistoryPage() {
     const events = useMemo(() => data?.data ?? [], [data]);
     const totalCount = data?.pagination.totalCount ?? 0;
     const liveEvent = useMemo(() => (page === 1 && events.length > 0 ? events[0] : null), [page, events]);
-    const canRollback = api != null && !isNativeApi(api) && api.definitionContext?.origin !== 'KUBERNETES';
+    const canRollback = api !== undefined && !isNativeApi(api) && api.definitionContext?.origin !== 'KUBERNETES';
 
     const showDiff = selectedEvents.length === 2;
     const selectionCount = selectedEvents.length;
