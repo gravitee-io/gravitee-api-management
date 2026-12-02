@@ -136,6 +136,7 @@ describe('SectionEditorDialogComponent', () => {
         const dialog = await rootLoader.getHarness(SectionEditorDialogHarness);
         await dialog.setTitleInputValue('   ');
         expect(await dialog.isSubmitButtonDisabled()).toEqual(true);
+        expect(await dialog.getTitleErrorMessages()).toContain('Title is required');
       });
       it('should show Page Type selection when adding a page', async () => {
         const dialog = await rootLoader.getHarness(SectionEditorDialogHarness);
@@ -356,6 +357,7 @@ describe('SectionEditorDialogComponent', () => {
         await dialog.setTitleInputValue('   ');
         await dialog.setUrlInputValue('https://gravitee.io');
         expect(await dialog.isSubmitButtonDisabled()).toEqual(true);
+        expect(await dialog.getTitleErrorMessages()).toContain('Title is required');
       });
       it('should not show Page Type selection when adding a link', async () => {
         const dialog = await rootLoader.getHarness(SectionEditorDialogHarness);
@@ -411,6 +413,7 @@ describe('SectionEditorDialogComponent', () => {
         const dialog = await rootLoader.getHarness(SectionEditorDialogHarness);
         await dialog.setTitleInputValue('   ');
         expect(await dialog.isSubmitButtonDisabled()).toEqual(true);
+        expect(await dialog.getTitleErrorMessages()).toContain('Title is required');
       });
       it('should not show Page Type selection when adding a folder', async () => {
         const dialog = await rootLoader.getHarness(SectionEditorDialogHarness);
@@ -510,6 +513,7 @@ describe('SectionEditorDialogComponent', () => {
         const dialog = await rootLoader.getHarness(SectionEditorDialogHarness);
         await dialog.setTitleInputValue('   ');
         expect(await dialog.isSubmitButtonDisabled()).toEqual(true);
+        expect(await dialog.getTitleErrorMessages()).toContain('Title is required');
       });
     });
     describe('when editing a private page', () => {
