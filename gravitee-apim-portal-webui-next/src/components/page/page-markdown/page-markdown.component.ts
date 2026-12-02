@@ -43,8 +43,10 @@ export class PageMarkdownComponent implements OnChanges {
 
   ngOnChanges(): void {
     // DOMPurify drops scripts and event handlers; the bypass then keeps the ids and styles that
-    // Angular's own sanitizer would strip from the rendered page.
-    this.markdownHtml = this.domSanitizer.bypassSecurityTrustHtml(purify.sanitize(this.getRenderedContent()));
+    // Angular's own sanitizer would strip from the rendered page. The page renders in a shadow root,
+    // where ids cannot clobber `document` properties, so heading ids such as `title` or `images` are
+    // kept for the anchors.
+    this.markdownHtml = this.domSanitizer.bypassSecurityTrustHtml(purify.sanitize(this.getRenderedContent(), { SANITIZE_DOM: false }));
   }
 
   private getRenderedContent(): string {
