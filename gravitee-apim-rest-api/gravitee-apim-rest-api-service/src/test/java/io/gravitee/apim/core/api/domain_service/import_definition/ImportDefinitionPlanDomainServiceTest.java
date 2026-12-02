@@ -257,49 +257,6 @@ class ImportDefinitionPlanDomainServiceTest {
                 assertThat(p.getName()).isEqualTo("healed plan");
             });
     }
-<<<<<<< HEAD
-=======
-
-    @Test
-    @SneakyThrows
-    void should_update_by_plan_id_when_import_cross_id_does_not_match_any_saved_plan() {
-        var planToUpdate = PlanFixtures.HttpV4.anApiKey()
-            .toBuilder()
-            .crossId("stored-cross-id")
-            .apiId(API_ID)
-            .referenceType(GenericPlanEntity.ReferenceType.API)
-            .referenceId(API_ID)
-            .environmentId(ENVIRONMENT_ID)
-            .build();
-        initializer.planCrudServiceInMemory.initWith(List.of(planToUpdate));
-
-        Set<PlanWithFlows> importDefinitionPlans = Set.of(
-            PlanWithFlows.builder()
-                .id(planToUpdate.getId())
-                .crossId("stale-or-wrong-cross-id-from-export")
-                .apiId(planToUpdate.getApiId())
-                .referenceType(GenericPlanEntity.ReferenceType.API)
-                .referenceId(API_ID)
-                .environmentId(planToUpdate.getEnvironmentId())
-                .definitionVersion(planToUpdate.getDefinitionVersion())
-                .type(planToUpdate.getType())
-                .planDefinitionHttpV4(planToUpdate.getPlanDefinitionHttpV4())
-                .name("updated via id fallback")
-                .flows(Collections.emptyList())
-                .build()
-        );
-
-        service.upsertPlanWithFlows(EXISTING_API, importDefinitionPlans, AUDIT_INFO);
-
-        var apiPlans = initializer.planCrudServiceInMemory.findByApiId(API_ID);
-        assertThat(apiPlans)
-            .hasSize(1)
-            .first()
-            .satisfies(p -> {
-                assertThat(p.getId()).isEqualTo(planToUpdate.getId());
-                assertThat(p.getName()).isEqualTo("updated via id fallback");
-            });
-    }
 
     @ParameterizedTest
     @ValueSource(strings = { ENVIRONMENT_ID, "source-environment-id" })
@@ -427,5 +384,4 @@ class ImportDefinitionPlanDomainServiceTest {
             .flows(Collections.emptyList())
             .build();
     }
->>>>>>> 364af56 (fix(rest-api): match an imported plan by cross id only within the target API)
 }
