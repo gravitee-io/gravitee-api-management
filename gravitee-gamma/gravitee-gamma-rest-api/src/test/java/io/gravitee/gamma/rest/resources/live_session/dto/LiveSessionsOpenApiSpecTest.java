@@ -307,6 +307,90 @@ class LiveSessionsOpenApiSpecTest {
     }
 
     @Test
+    void should_document_every_answer_of_the_update() {
+        // When
+        var responses = SPEC.at(ONE_SESSION + "/put/responses");
+
+        // Then
+        assertThat(names(responses)).containsExactly("200", "400", "401", "403", "404");
+    }
+
+    @Test
+    void should_document_the_update_as_a_session_renamed_from_a_body() {
+        // When
+        var operation = SPEC.at(ONE_SESSION + "/put");
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(operation.path("operationId").asText()).isEqualTo("updateLiveSession");
+            softly
+                .assertThat(operation.at("/requestBody/content/application~1json/schema/$ref").asText())
+                .as("request body")
+                .isEqualTo("#/components/schemas/UpdateLiveSession");
+            softly
+                .assertThat(operation.at("/responses/200/content/application~1json/schema/$ref").asText())
+                .as("answer body")
+                .isEqualTo("#/components/schemas/LiveSession");
+            softly.assertThat(operation.at("/responses/401/$ref").asText()).isEqualTo("#/components/responses/Unauthorized");
+        });
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "400, name", "403, session", "404, session" })
+    void should_describe_the_refusals_of_the_update_in_the_operation(String status, String subject) {
+        // When
+        var response = SPEC.at(ONE_SESSION + "/put/responses/" + status);
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(response.path("description").asText()).contains(subject);
+            softly.assertThat(response.at("/content/application~1json/schema/$ref").asText()).isEqualTo("#/components/schemas/Error");
+        });
+    }
+
+    @Test
+    void should_document_the_parameters_of_the_update() {
+        // When
+        var operation = SPEC.at(ONE_SESSION + "/put");
+        var parameters = SPEC.at(ONE_SESSION + "/parameters")
+            .valueStream()
+            .map(parameter -> SPEC.at(parameter.path("$ref").asText().substring(1)))
+            .toList();
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(operation.has("parameters")).as("parameters of its own").isFalse();
+            softly
+                .assertThat(parameters)
+                .extracting(parameter -> parameter.path("name").asText())
+                .containsExactly("orgId", "envId", "sessionId");
+            softly
+                .assertThat(parameters)
+                .extracting(parameter -> parameter.path("in").asText())
+                .containsOnly("path");
+        });
+    }
+
+    @Test
+    void should_document_what_the_update_requires_and_refuses() {
+        // Given
+        var properties = Arrays.stream(UpdateLiveSessionRequestDto.class.getRecordComponents())
+            .map(LiveSessionsOpenApiSpecTest::jsonName)
+            .toList();
+
+        // When
+        var request = SPEC.at("/components/schemas/UpdateLiveSession");
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(names(request.path("properties"))).as("properties").containsExactlyElementsOf(properties);
+            softly.assertThat(texts(request.path("required"))).as("required properties").containsExactly("name");
+            softly.assertThat(request.path("additionalProperties").asBoolean(true)).as("unknown keys").isFalse();
+            softly.assertThat(request.at("/properties/name/maxLength").asInt()).as("name").isEqualTo(LiveSession.MAX_NAME_LENGTH);
+        });
+    }
+
+    @Test
     void should_be_listed_in_the_documentation() {
         // When
         var index = resource("/openapi/index.html");
