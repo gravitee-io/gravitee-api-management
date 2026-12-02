@@ -1890,6 +1890,13 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
         log.debug("Rollback API : {}", apiId);
 
         try {
+            Api stored = apiRepository.findById(apiId).orElseThrow(() -> new ApiNotFoundException(apiId));
+            if (DefinitionContext.isKubernetes(stored.getOrigin())) {
+                throw new InvalidDataException(
+                    "This API is managed by Terraform or the Gravitee Kubernetes Operator. Rollback does not change the gateway. Update the API in that tool, or detach it from automation before rolling back."
+                );
+            }
+
             // Audit
             auditService.createApiAuditLog(
                 executionContext,
@@ -1908,6 +1915,8 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
                 apiId,
                 objectMapper.writeValueAsString(rollbackApiEntity)
             );
+        } catch (InvalidDataException ex) {
+            throw ex;
         } catch (Exception ex) {
             throw new TechnicalManagementException("An error occurs while trying to rollback API: " + apiId, ex);
         }
