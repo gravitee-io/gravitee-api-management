@@ -31,7 +31,44 @@ describe('PageAsciidocComponent', () => {
     fixture.detectChanges();
   });
 
+  async function render(content: string): Promise<HTMLElement> {
+    fixture.componentRef.setInput('content', content);
+    await component.ngOnChanges();
+    fixture.detectChanges();
+    const root: ParentNode = fixture.nativeElement.shadowRoot ?? fixture.nativeElement;
+    return root.querySelector('#asciidoc') as HTMLElement;
+  }
+
   it('should create', () => {
     expect(component).toBeTruthy();
+  });
+
+  // setup-jest.ts stubs asciidoctor with the identity, so the content below stands for the HTML that
+  // asciidoctor emits (passthrough blocks and `pass:[]` macros are copied to the output as is).
+  it('should keep safe HTML', async () => {
+    const asciidoc = await render('<h1>Title</h1><p>Some <strong>bold</strong> text and a <a href="https://gravitee.io">link</a>.</p>');
+
+    expect(asciidoc.querySelector('h1')?.textContent).toEqual('Title');
+    expect(asciidoc.querySelector('strong')?.textContent).toEqual('bold');
+    expect(asciidoc.querySelector('a')?.getAttribute('href')).toEqual('https://gravitee.io');
+  });
+
+  it('should remove event handlers', async () => {
+    const asciidoc = await render('<img src="x" onerror="alert(1)"><svg onload="alert(2)"></svg>');
+
+    expect(asciidoc.querySelector('img')?.hasAttribute('onerror')).toBe(false);
+    expect(asciidoc.querySelector('svg')?.hasAttribute('onload')).toBe(false);
+  });
+
+  it('should remove script tags', async () => {
+    const asciidoc = await render('<script>alert(1)</script>');
+
+    expect(asciidoc.querySelector('script')).toBeNull();
+  });
+
+  it('should remove javascript links', async () => {
+    const asciidoc = await render('<a href="javascript:alert(1)">click me</a>');
+
+    expect(asciidoc.querySelector('a')?.hasAttribute('href')).toBe(false);
   });
 });
