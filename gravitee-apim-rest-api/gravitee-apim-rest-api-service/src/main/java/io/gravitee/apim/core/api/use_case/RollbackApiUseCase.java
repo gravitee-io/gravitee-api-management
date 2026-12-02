@@ -43,6 +43,7 @@ import io.gravitee.apim.core.plan.query_service.PlanQueryService;
 import io.gravitee.definition.model.v4.nativeapi.NativeApi;
 import io.gravitee.definition.model.v4.plan.Plan;
 import io.gravitee.definition.model.v4.plan.PlanStatus;
+import io.gravitee.rest.api.model.context.OriginContext;
 import java.time.ZonedDateTime;
 import java.util.Collection;
 import java.util.Collections;
@@ -79,7 +80,21 @@ public class RollbackApiUseCase {
     private final ApiPrimaryOwnerDomainService apiPrimaryOwnerDomainService;
     private final ApiStateDomainService apiStateService;
 
+    private void refuseWhenManagedByAutomation(String apiId) {
+        var managedByAutomation = apiCrudService
+            .findById(apiId)
+            .map(api -> api.getOriginContext() instanceof OriginContext.Kubernetes)
+            .orElse(false);
+        if (managedByAutomation) {
+            throw new ValidationDomainException(
+                "This API is managed by Terraform or the Gravitee Kubernetes Operator. Rollback does not change the gateway. Update the API in that tool, or detach it from automation before rolling back."
+            );
+        }
+    }
+
     public void execute(Input input) {
+        refuseWhenManagedByAutomation(input.apiId());
+
         // The caller was authorized on the API of the URL, and the deployment to restore is named by an id it hands
         // over in the body: without this, the authorization proved on one API would be spent on another one.
         Api api = eventQueryService

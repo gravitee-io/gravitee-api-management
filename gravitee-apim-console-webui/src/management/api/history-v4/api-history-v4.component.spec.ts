@@ -282,6 +282,55 @@ describe('ApiHistoryV4Component', () => {
         expect(await dialog.getActionsText()).toEqual('Close');
       });
     });
+
+    describe('Kubernetes API', () => {
+      beforeEach(() => {
+        expectApiGetRequest(fakeApiV4({ id: API_ID, deploymentState: 'DEPLOYED', definitionContext: { origin: 'KUBERNETES' } }));
+        expectApiEventsListRequest(
+          undefined,
+          undefined,
+          fakeEventsResponse({
+            data: [
+              fakeEvent({
+                id: '2',
+                type: 'PUBLISH_API',
+                properties: { DEPLOYMENT_NUMBER: '2' },
+                payload: JSON.stringify({ definition: JSON.stringify({ name: 'Foo' }) }),
+              }),
+              fakeEvent({
+                id: '1',
+                type: 'PUBLISH_API',
+                properties: { DEPLOYMENT_NUMBER: '1' },
+                payload: JSON.stringify({ definition: JSON.stringify({ name: 'Bar' }) }),
+              }),
+            ],
+          }),
+        );
+      });
+
+      it('should not allow rollback when comparing two versions', async () => {
+        const table = await loader.getHarness(MatTableHarness.with({ selector: '#deploymentsTable' }));
+        const rows = await table.getRows();
+        await (await (await rows[0].getCells({ columnName: 'checkbox' }))[0].getHarness(MatCheckboxHarness)).check();
+        await (await (await rows[1].getCells({ columnName: 'checkbox' }))[0].getHarness(MatCheckboxHarness)).check();
+
+        const dialog = await rootLoader.getHarness(MatDialogHarness);
+        expect(await dialog.getActionsText()).toEqual('Close');
+      });
+
+      it('should not allow rollback when viewing an older version', async () => {
+        const table = await loader.getHarness(MatTableHarness.with({ selector: '#deploymentsTable' }));
+        const rows = await table.getRows();
+        await (
+          await (
+            await rows[1].getCells({ columnName: 'action' })
+          )[0].getHarness(MatButtonHarness.with({ selector: '[aria-label="Button to show version"]' }))
+        ).click();
+
+        const dialog = await rootLoader.getHarness(MatDialogHarness);
+        expect(await dialog.getActionsText()).toEqual('Close');
+      });
+    });
   });
 
   describe('Compare with version to be deployed', () => {

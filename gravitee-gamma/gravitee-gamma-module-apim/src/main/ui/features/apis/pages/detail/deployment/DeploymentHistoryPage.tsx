@@ -35,6 +35,8 @@ import { useParams } from 'react-router-dom';
 
 import { DiffDialog } from './DiffDialog';
 import { SingleEventDialog } from './SingleEventDialog';
+import { isNativeApi } from './utils';
+import { useApiDetail } from '../../../hooks/useApiDetail';
 import { useApiEvents } from '../../../hooks/useApiEvents';
 import { rollbackApi } from '../../../services/apis';
 import type { ApiEvent } from '../../../types';
@@ -57,9 +59,11 @@ export function DeploymentHistoryPage() {
     const [rollbackError, setRollbackError] = useState<string | null>(null);
 
     const { data, isLoading } = useApiEvents(apiId, page, pageSize);
+    const { data: api } = useApiDetail(apiId);
     const events = useMemo(() => data?.data ?? [], [data]);
     const totalCount = data?.pagination.totalCount ?? 0;
     const liveEvent = useMemo(() => (page === 1 && events.length > 0 ? events[0] : null), [page, events]);
+    const canRollback = api != null && !isNativeApi(api) && api.definitionContext?.origin !== 'KUBERNETES';
 
     const showDiff = selectedEvents.length === 2;
     const selectionCount = selectedEvents.length;
@@ -299,6 +303,7 @@ export function DeploymentHistoryPage() {
                 <SingleEventDialog
                     event={singleViewEvent}
                     onRollback={handleRollback}
+                    canRollback={canRollback}
                     onClose={() => setSingleViewEvent(null)}
                     isRollingBack={isRollingBack}
                 />
@@ -310,6 +315,7 @@ export function DeploymentHistoryPage() {
                     right={selectedEvents[1]}
                     onClose={handleDiffClose}
                     onRollback={handleRollback}
+                    canRollback={canRollback}
                     isRollingBack={isRollingBack}
                 />
             ) : null}

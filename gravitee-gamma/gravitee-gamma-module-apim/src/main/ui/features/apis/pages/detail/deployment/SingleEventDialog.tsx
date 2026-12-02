@@ -32,11 +32,12 @@ import type { ApiEvent } from '../../../types';
 type Props = Readonly<{
     event: ApiEvent;
     onRollback: (eventId: string) => Promise<void>;
+    canRollback?: boolean;
     onClose: () => void;
     isRollingBack: boolean;
 }>;
 
-export function SingleEventDialog({ event, onRollback, onClose, isRollingBack }: Props) {
+export function SingleEventDialog({ event, onRollback, canRollback = true, onClose, isRollingBack }: Props) {
     const version = event.properties.DEPLOYMENT_NUMBER ?? '—';
     const definition = useMemo(() => extractDefinition(event), [event]);
 
@@ -75,9 +76,11 @@ export function SingleEventDialog({ event, onRollback, onClose, isRollingBack }:
                             Close
                         </Button>
                     </DialogClose>
-                    <Button size="sm" disabled={isRollingBack} onClick={() => onRollback(event.id)}>
-                        {isRollingBack ? 'Rolling back…' : `Rollback to v${version}`}
-                    </Button>
+                    {canRollback ? (
+                        <Button size="sm" disabled={isRollingBack} onClick={() => onRollback(event.id)}>
+                            {isRollingBack ? 'Rolling back…' : `Rollback to v${version}`}
+                        </Button>
+                    ) : null}
                 </DialogFooter>
             </DialogContent>
         </Dialog>
