@@ -18,6 +18,7 @@ package io.gravitee.gamma.rest.resources.live_session;
 import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionNotFoundException;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.gamma.rest.core.live_session.use_case.GetLiveSessionUseCase;
+import io.gravitee.gamma.rest.core.live_session.use_case.StopLiveSessionUseCase;
 import io.gravitee.gamma.rest.resources.live_session.dto.LiveSessionDto;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
@@ -27,9 +28,12 @@ import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.POST;
+import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
 
 /** One live session of an environment, reached through {@link LiveSessionsResource}. */
 @Produces(MediaType.APPLICATION_JSON)
@@ -40,6 +44,9 @@ public class LiveSessionResource {
 
     @Inject
     private GetLiveSessionUseCase getLiveSessionUseCase;
+
+    @Inject
+    private StopLiveSessionUseCase stopLiveSessionUseCase;
 
     /**
      * Checks the permission by hand, once the session is read: the URL does not name its API. {@code @Permissions} would
@@ -56,6 +63,25 @@ public class LiveSessionResource {
             throw new ForbiddenAccessException();
         }
         return LiveSessionDto.from(session);
+    }
+
+    /**
+     * Checks the permission by hand, once the session is read: the URL does not name its API. {@code @Permissions} would
+     * take the one of the query, and let a caller name an API there and stop a session of another. As for the read, a
+     * deleted API answers the 404 of an unknown session.
+     * <p>
+     * A session already stopped or expired is left as it is, with the same answer.
+     */
+    @POST
+    @Path("_stop")
+    public Response stopLiveSession(@PathParam("sessionId") String sessionId) {
+        var auditInfo = LiveSessionsResource.identifiedCaller();
+        var session = getLiveSessionUseCase.execute(new GetLiveSessionUseCase.Input(auditInfo.environmentId(), sessionId)).session();
+        if (!hasPermission(session.session(), RolePermissionAction.UPDATE)) {
+            throw new ForbiddenAccessException();
+        }
+        stopLiveSessionUseCase.execute(new StopLiveSessionUseCase.Input(auditInfo, sessionId));
+        return Response.noContent().build();
     }
 
     private boolean hasPermission(LiveSession session, RolePermissionAction action) {
