@@ -30,6 +30,7 @@ import static org.mockito.Mockito.when;
 import inmemory.ApplicationCrudServiceInMemory;
 import inmemory.ClientCertificateRequestCrudServiceInMemory;
 import inmemory.ParametersQueryServiceInMemory;
+import io.gravitee.apim.core.application_certificate.model.CertificateSigningRequest;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequest;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequestStatus;
 import io.gravitee.common.http.HttpStatusCode;
@@ -115,9 +116,9 @@ class PortalApplicationClientCertificateRequestResourceTest extends AbstractReso
             assertThat(clientCertificateRequestCrudService.storage())
                 .singleElement()
                 .satisfies(stored -> {
-                    assertThat(stored.id()).isEqualTo(body.getId());
-                    assertThat(stored.applicationId()).isEqualTo(APPLICATION_ID);
-                    assertThat(stored.createdBy()).isEqualTo(USER_NAME);
+                    assertThat(stored.getId()).isEqualTo(body.getId());
+                    assertThat(stored.getApplicationId()).isEqualTo(APPLICATION_ID);
+                    assertThat(stored.getCreatedBy()).isEqualTo(USER_NAME);
                 });
         }
 
@@ -140,7 +141,9 @@ class PortalApplicationClientCertificateRequestResourceTest extends AbstractReso
 
             assertThat(response.getStatus()).isEqualTo(HttpStatusCode.CREATED_201);
             assertThat(response.readEntity(PortalClientCertificateRequest.class).getCsr()).isEqualTo(second);
-            assertThat(clientCertificateRequestCrudService.storage()).extracting(ClientCertificateRequest::csr).containsExactly(second);
+            assertThat(clientCertificateRequestCrudService.storage())
+                .extracting(stored -> stored.getCsr().pem())
+                .containsExactly(second);
         }
     }
 
@@ -229,14 +232,15 @@ class PortalApplicationClientCertificateRequestResourceTest extends AbstractReso
     }
 
     private static ClientCertificateRequest aPreviousRequest() {
-        return ClientCertificateRequest.builder()
-            .id("0b44df92-f7c2-4c26-968c-b5d9a97dffe4")
-            .applicationId(APPLICATION_ID)
-            .environmentId("DEFAULT")
-            .csr(anRsaCsr())
-            .status(ClientCertificateRequestStatus.PENDING)
-            .createdBy("addb3147-47c7-4d84-992d-6cd7d6b7e9f0")
-            .createdAt(new Date(1764633600000L))
-            .build();
+        return new ClientCertificateRequest(
+            "0b44df92-f7c2-4c26-968c-b5d9a97dffe4",
+            APPLICATION_ID,
+            "DEFAULT",
+            new CertificateSigningRequest(anRsaCsr()),
+            ClientCertificateRequestStatus.PENDING,
+            "addb3147-47c7-4d84-992d-6cd7d6b7e9f0",
+            new Date(1764633600000L),
+            null
+        );
     }
 }

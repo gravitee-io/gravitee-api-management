@@ -20,17 +20,14 @@ import io.gravitee.apim.core.application.crud_service.ApplicationCrudService;
 import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateRequestCrudService;
 import io.gravitee.apim.core.application_certificate.domain_service.CertificateSigningRequestValidationDomainService;
 import io.gravitee.apim.core.application_certificate.exception.ClientCertificateRequestNotAllowedException;
+import io.gravitee.apim.core.application_certificate.model.CertificateSigningRequest;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequest;
-import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequestStatus;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.parameters.model.ParameterContext;
 import io.gravitee.apim.core.parameters.query_service.ParametersQueryService;
-import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.definition.model.Origin;
 import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
-import io.gravitee.rest.api.service.common.UuidString;
-import java.util.Date;
 import lombok.RequiredArgsConstructor;
 
 /**
@@ -54,19 +51,12 @@ public class SubmitClientCertificateRequestUseCase {
         if (application.getOrigin() == Origin.KUBERNETES) {
             throw ClientCertificateRequestNotAllowedException.managedByKubernetes(input.applicationId());
         }
-        certificateSigningRequestValidationDomainService.validate(input.csr());
+        var csr = new CertificateSigningRequest(input.csr());
+        certificateSigningRequestValidationDomainService.validate(csr);
 
         clientCertificateRequestCrudService.deleteByApplicationId(input.applicationId());
         var created = clientCertificateRequestCrudService.create(
-            ClientCertificateRequest.builder()
-                .id(UuidString.generateRandom())
-                .applicationId(input.applicationId())
-                .environmentId(auditInfo.environmentId())
-                .csr(input.csr())
-                .status(ClientCertificateRequestStatus.PENDING)
-                .createdBy(auditInfo.actor().userId())
-                .createdAt(Date.from(TimeProvider.instantNow()))
-                .build()
+            ClientCertificateRequest.submit(input.applicationId(), auditInfo.environmentId(), csr, auditInfo.actor().userId())
         );
         return new Output(created);
     }

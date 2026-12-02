@@ -38,12 +38,12 @@ public class ClientCertificateRequestCrudServiceImpl implements ClientCertificat
     @Override
     public ClientCertificateRequest create(ClientCertificateRequest request) {
         try {
-            log.debug("Create client certificate request for application: {}", request.applicationId());
+            log.debug("Create client certificate request for application: {}", request.getApplicationId());
             var created = clientCertificateRequestRepository.create(ClientCertificateRequestAdapter.INSTANCE.toRepo(request));
             return ClientCertificateRequestAdapter.INSTANCE.toDomain(created);
         } catch (TechnicalException e) {
             throw new TechnicalDomainException(
-                "An error occurred while creating the client certificate request of application " + request.applicationId(),
+                "An error occurred while creating the client certificate request of application " + request.getApplicationId(),
                 e
             );
         }

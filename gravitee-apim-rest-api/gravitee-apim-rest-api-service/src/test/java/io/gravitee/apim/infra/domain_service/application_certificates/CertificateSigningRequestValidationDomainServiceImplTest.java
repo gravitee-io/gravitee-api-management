@@ -27,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.gravitee.apim.core.application_certificate.exception.InvalidCertificateSigningRequestException;
+import io.gravitee.apim.core.application_certificate.model.CertificateSigningRequest;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -47,7 +48,7 @@ class CertificateSigningRequestValidationDomainServiceImplTest {
         @ParameterizedTest(name = "{0}")
         @MethodSource("csrs")
         void should_accept_a_pem_pkcs10_request(String caseName, String csr) {
-            assertThatCode(() -> cut.validate(csr)).doesNotThrowAnyException();
+            assertThatCode(() -> cut.validate(new CertificateSigningRequest(csr))).doesNotThrowAnyException();
         }
 
         static Stream<Arguments> csrs() {
@@ -72,7 +73,9 @@ class CertificateSigningRequestValidationDomainServiceImplTest {
         @ParameterizedTest(name = "{0}")
         @MethodSource("notCsrs")
         void should_refuse_anything_else(String caseName, String content) {
-            assertThatThrownBy(() -> cut.validate(content)).isInstanceOf(InvalidCertificateSigningRequestException.class);
+            assertThatThrownBy(() -> cut.validate(new CertificateSigningRequest(content))).isInstanceOf(
+                InvalidCertificateSigningRequestException.class
+            );
         }
 
         static Stream<Arguments> notCsrs() {
@@ -82,9 +85,6 @@ class CertificateSigningRequestValidationDomainServiceImplTest {
                 Arguments.of("a private key", aPrivateKey()),
                 Arguments.of("a public key", aPublicKey()),
                 Arguments.of("random text", "Please sign my application, thanks!"),
-                Arguments.of("empty", ""),
-                Arguments.of("blank", "  \n "),
-                Arguments.of("null", null),
                 Arguments.of("a CSR followed by its private key", csr + aPrivateKey()),
                 Arguments.of("a CSR followed by a certificate", csr + aCertificate()),
                 Arguments.of("text before the CSR", "my request:\n" + csr),
@@ -101,7 +101,7 @@ class CertificateSigningRequestValidationDomainServiceImplTest {
             var csr = aCsrLongerThan16384Characters();
             assertThat(csr.length()).isGreaterThan(16_384);
 
-            assertThatThrownBy(() -> cut.validate(csr))
+            assertThatThrownBy(() -> cut.validate(new CertificateSigningRequest(csr)))
                 .isInstanceOf(InvalidCertificateSigningRequestException.class)
                 .hasMessage("The certificate signing request is longer than the 16384 characters allowed.");
         }
@@ -110,7 +110,9 @@ class CertificateSigningRequestValidationDomainServiceImplTest {
         void should_refuse_a_request_padded_with_blank_lines_beyond_16384_characters() {
             var csr = anRsaCsr() + "\n".repeat(16_384);
 
-            assertThatThrownBy(() -> cut.validate(csr)).isInstanceOf(InvalidCertificateSigningRequestException.class);
+            assertThatThrownBy(() -> cut.validate(new CertificateSigningRequest(csr))).isInstanceOf(
+                InvalidCertificateSigningRequestException.class
+            );
         }
 
         private static String truncatedBody(String csr) {

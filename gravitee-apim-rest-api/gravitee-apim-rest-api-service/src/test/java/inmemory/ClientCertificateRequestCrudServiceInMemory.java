@@ -30,8 +30,8 @@ public class ClientCertificateRequestCrudServiceInMemory
     /** Refuses a second request for an application, as the unique index and constraint do. */
     @Override
     public ClientCertificateRequest create(ClientCertificateRequest request) {
-        if (storage.stream().anyMatch(stored -> stored.applicationId().equals(request.applicationId()))) {
-            throw new TechnicalDomainException("Application " + request.applicationId() + " already has a request");
+        if (storage.stream().anyMatch(stored -> stored.getApplicationId().equals(request.getApplicationId()))) {
+            throw new TechnicalDomainException("Application " + request.getApplicationId() + " already has a request");
         }
         storage.add(request);
         return request;
@@ -39,7 +39,7 @@ public class ClientCertificateRequestCrudServiceInMemory
 
     @Override
     public void deleteByApplicationId(String applicationId) {
-        storage.removeIf(request -> applicationId.equals(request.applicationId()));
+        storage.removeIf(request -> applicationId.equals(request.getApplicationId()));
     }
 
     @Override

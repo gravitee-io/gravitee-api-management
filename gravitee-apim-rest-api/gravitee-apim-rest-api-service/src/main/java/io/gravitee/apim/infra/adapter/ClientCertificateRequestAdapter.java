@@ -15,6 +15,7 @@
  */
 package io.gravitee.apim.infra.adapter;
 
+import io.gravitee.apim.core.application_certificate.model.CertificateSigningRequest;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequest;
 import org.mapstruct.Mapper;
 import org.mapstruct.factory.Mappers;
@@ -26,4 +27,12 @@ public interface ClientCertificateRequestAdapter {
     ClientCertificateRequest toDomain(io.gravitee.repository.management.model.ClientCertificateRequest request);
 
     io.gravitee.repository.management.model.ClientCertificateRequest toRepo(ClientCertificateRequest request);
+
+    default CertificateSigningRequest toCertificateSigningRequest(String pem) {
+        return pem == null ? null : new CertificateSigningRequest(pem);
+    }
+
+    default String toPem(CertificateSigningRequest csr) {
+        return csr == null ? null : csr.pem();
+    }
 }

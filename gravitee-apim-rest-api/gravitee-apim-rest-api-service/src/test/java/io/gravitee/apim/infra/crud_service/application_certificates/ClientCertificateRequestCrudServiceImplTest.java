@@ -21,6 +21,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.gravitee.apim.core.application_certificate.model.CertificateSigningRequest;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequest;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequestStatus;
 import io.gravitee.apim.core.exception.TechnicalDomainException;
@@ -42,15 +43,17 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class ClientCertificateRequestCrudServiceImplTest {
 
     private static final String APPLICATION_ID = "5f0e6b55-8a7b-4f5e-9d39-0c2d2f8b6a11";
-    private static final ClientCertificateRequest REQUEST = ClientCertificateRequest.builder()
-        .id("0b44df92-f7c2-4c26-968c-b5d9a97dffe4")
-        .applicationId(APPLICATION_ID)
-        .environmentId("DEFAULT")
-        .csr("-----BEGIN CERTIFICATE REQUEST-----\nMIIB\n-----END CERTIFICATE REQUEST-----\n")
-        .status(ClientCertificateRequestStatus.PENDING)
-        .createdBy("addb3147-47c7-4d84-992d-6cd7d6b7e9f0")
-        .createdAt(new Date(1764670530000L))
-        .build();
+    private static final String PEM = "-----BEGIN CERTIFICATE REQUEST-----\nMIIB\n-----END CERTIFICATE REQUEST-----\n";
+    private static final ClientCertificateRequest REQUEST = new ClientCertificateRequest(
+        "0b44df92-f7c2-4c26-968c-b5d9a97dffe4",
+        APPLICATION_ID,
+        "DEFAULT",
+        new CertificateSigningRequest(PEM),
+        ClientCertificateRequestStatus.PENDING,
+        "addb3147-47c7-4d84-992d-6cd7d6b7e9f0",
+        new Date(1764670530000L),
+        null
+    );
 
     @Mock
     ClientCertificateRequestRepository repository;
@@ -75,13 +78,13 @@ class ClientCertificateRequestCrudServiceImplTest {
             verify(repository).create(captor.capture());
             assertThat(captor.getValue()).isEqualTo(
                 io.gravitee.repository.management.model.ClientCertificateRequest.builder()
-                    .id(REQUEST.id())
+                    .id(REQUEST.getId())
                     .applicationId(APPLICATION_ID)
                     .environmentId("DEFAULT")
-                    .csr(REQUEST.csr())
+                    .csr(PEM)
                     .status(io.gravitee.repository.management.model.ClientCertificateRequestStatus.PENDING)
-                    .createdBy(REQUEST.createdBy())
-                    .createdAt(REQUEST.createdAt())
+                    .createdBy(REQUEST.getCreatedBy())
+                    .createdAt(REQUEST.getCreatedAt())
                     .build()
             );
             assertThat(created).isEqualTo(REQUEST);

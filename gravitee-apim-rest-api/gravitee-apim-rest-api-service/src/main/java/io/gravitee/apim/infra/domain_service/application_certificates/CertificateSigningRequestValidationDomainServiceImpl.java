@@ -17,6 +17,7 @@ package io.gravitee.apim.infra.domain_service.application_certificates;
 
 import io.gravitee.apim.core.application_certificate.domain_service.CertificateSigningRequestValidationDomainService;
 import io.gravitee.apim.core.application_certificate.exception.InvalidCertificateSigningRequestException;
+import io.gravitee.apim.core.application_certificate.model.CertificateSigningRequest;
 import java.io.IOException;
 import java.io.StringReader;
 import lombok.CustomLog;
@@ -32,12 +33,13 @@ public class CertificateSigningRequestValidationDomainServiceImpl implements Cer
     private static final String PEM_END = "-----";
 
     @Override
-    public void validate(String csr) {
+    public void validate(CertificateSigningRequest csr) {
         // The parser skips text around the PEM blocks, so anything outside them is refused here rather than stored.
-        if (csr != null && csr.length() > MAX_LENGTH) {
+        var pem = csr.pem();
+        if (pem.length() > MAX_LENGTH) {
             throw InvalidCertificateSigningRequestException.tooLong(MAX_LENGTH);
         }
-        var trimmed = csr == null ? "" : csr.strip();
+        var trimmed = pem.strip();
         if (!trimmed.startsWith(PEM_BEGIN) || !trimmed.endsWith(PEM_END) || !containsOnlyOneRequest(trimmed)) {
             throw InvalidCertificateSigningRequestException.notAPemRequest();
         }

@@ -16,6 +16,7 @@
 package io.gravitee.apim.core.application_certificate.domain_service;
 
 import io.gravitee.apim.core.application_certificate.exception.InvalidCertificateSigningRequestException;
+import io.gravitee.apim.core.application_certificate.model.CertificateSigningRequest;
 
 public interface CertificateSigningRequestValidationDomainService {
     /** 16 KB: room for RSA-16384 keys and long lists of subject alternative names. PEM is ASCII, so characters are bytes. */
@@ -27,5 +28,5 @@ public interface CertificateSigningRequestValidationDomainService {
      *
      * @throws InvalidCertificateSigningRequestException when the content is anything else
      */
-    void validate(String csr);
+    void validate(CertificateSigningRequest csr);
 }

@@ -28,6 +28,7 @@ import inmemory.ClientCertificateRequestCrudServiceInMemory;
 import inmemory.ParametersQueryServiceInMemory;
 import io.gravitee.apim.core.application_certificate.exception.ClientCertificateRequestNotAllowedException;
 import io.gravitee.apim.core.application_certificate.exception.InvalidCertificateSigningRequestException;
+import io.gravitee.apim.core.application_certificate.model.CertificateSigningRequest;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequest;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequestStatus;
 import io.gravitee.apim.core.audit.model.AuditActor;
@@ -102,15 +103,16 @@ class SubmitClientCertificateRequestUseCaseTest {
 
             var output = cut.execute(new SubmitClientCertificateRequestUseCase.Input(APPLICATION_ID, csr, AUDIT_INFO));
 
-            var expected = ClientCertificateRequest.builder()
-                .id("request-id")
-                .applicationId(APPLICATION_ID)
-                .environmentId(ENVIRONMENT_ID)
-                .csr(csr)
-                .status(ClientCertificateRequestStatus.PENDING)
-                .createdBy(USER_ID)
-                .createdAt(Date.from(NOW))
-                .build();
+            var expected = new ClientCertificateRequest(
+                "request-id",
+                APPLICATION_ID,
+                ENVIRONMENT_ID,
+                new CertificateSigningRequest(csr),
+                ClientCertificateRequestStatus.PENDING,
+                USER_ID,
+                Date.from(NOW),
+                null
+            );
             assertThat(output.clientCertificateRequest()).isEqualTo(expected);
             assertThat(clientCertificateRequestCrudService.storage()).containsExactly(expected);
         }
@@ -122,8 +124,10 @@ class SubmitClientCertificateRequestUseCaseTest {
 
             var output = cut.execute(new SubmitClientCertificateRequestUseCase.Input(APPLICATION_ID, csr, AUDIT_INFO));
 
-            assertThat(output.clientCertificateRequest().csr()).isEqualTo(csr);
-            assertThat(clientCertificateRequestCrudService.storage()).extracting(ClientCertificateRequest::csr).containsExactly(csr);
+            assertThat(output.clientCertificateRequest().getCsr().pem()).isEqualTo(csr);
+            assertThat(clientCertificateRequestCrudService.storage())
+                .extracting(stored -> stored.getCsr().pem())
+                .containsExactly(csr);
         }
 
         @Test
@@ -133,19 +137,19 @@ class SubmitClientCertificateRequestUseCaseTest {
 
             var output = cut.execute(new SubmitClientCertificateRequestUseCase.Input(APPLICATION_ID, csr, AUDIT_INFO));
 
-            assertThat(output.clientCertificateRequest().csr()).isEqualTo(csr);
+            assertThat(output.clientCertificateRequest().getCsr().pem()).isEqualTo(csr);
             assertThat(clientCertificateRequestCrudService.storage())
                 .singleElement()
                 .satisfies(stored -> {
-                    assertThat(stored.id()).isEqualTo("request-id");
-                    assertThat(stored.csr()).isEqualTo(csr);
-                    assertThat(stored.status()).isEqualTo(ClientCertificateRequestStatus.PENDING);
+                    assertThat(stored.getId()).isEqualTo("request-id");
+                    assertThat(stored.getCsr().pem()).isEqualTo(csr);
+                    assertThat(stored.getStatus()).isEqualTo(ClientCertificateRequestStatus.PENDING);
                 });
         }
 
         @Test
         void should_keep_the_requests_of_other_applications() {
-            var other = aPreviousRequest().toBuilder().id("other-request").applicationId("other-application").build();
+            var other = aRequest("other-request", "other-application");
             clientCertificateRequestCrudService.initWith(List.of(other));
 
             cut.execute(new SubmitClientCertificateRequestUseCase.Input(APPLICATION_ID, anRsaCsr(), AUDIT_INFO));
@@ -224,14 +228,19 @@ class SubmitClientCertificateRequestUseCaseTest {
     }
 
     private static ClientCertificateRequest aPreviousRequest() {
-        return ClientCertificateRequest.builder()
-            .id("previous-request")
-            .applicationId(APPLICATION_ID)
-            .environmentId(ENVIRONMENT_ID)
-            .csr("-----BEGIN CERTIFICATE REQUEST-----\nprevious\n-----END CERTIFICATE REQUEST-----\n")
-            .status(ClientCertificateRequestStatus.PENDING)
-            .createdBy(USER_ID)
-            .createdAt(Date.from(Instant.parse("2026-12-01T08:00:00Z")))
-            .build();
+        return aRequest("previous-request", APPLICATION_ID);
+    }
+
+    private static ClientCertificateRequest aRequest(String id, String applicationId) {
+        return new ClientCertificateRequest(
+            id,
+            applicationId,
+            ENVIRONMENT_ID,
+            new CertificateSigningRequest("-----BEGIN CERTIFICATE REQUEST-----\nprevious\n-----END CERTIFICATE REQUEST-----\n"),
+            ClientCertificateRequestStatus.PENDING,
+            USER_ID,
+            Date.from(Instant.parse("2026-12-01T08:00:00Z")),
+            null
+        );
     }
 }
