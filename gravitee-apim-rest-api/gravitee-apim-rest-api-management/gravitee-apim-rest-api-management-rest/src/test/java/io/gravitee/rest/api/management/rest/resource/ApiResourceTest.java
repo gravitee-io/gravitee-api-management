@@ -662,6 +662,38 @@ public class ApiResourceTest extends AbstractResourceTest {
         verify(apiService, never()).rollback(any(), any(), any());
     }
 
+    @Test
+    public void shouldReturnBadRequest_whenRollbackIsRefused() {
+        doThrow(new io.gravitee.rest.api.service.exceptions.InvalidDataException("managed by Terraform"))
+            .when(apiService)
+            .rollback(eq(GraviteeContext.getExecutionContext()), eq(API), any());
+
+        Response response = envTarget(API + "/rollback")
+            .request()
+            .post(
+                Entity.json(
+                    """
+                    {
+                      "id": "my-api",
+                      "name": "My Api",
+                      "version": "v1.0",
+                      "description": "rollback test for v2",
+                      "visibility": "PUBLIC",
+                      "proxy": {
+                        "virtual_hosts": [ { "path": "/test" } ],
+                        "groups": []
+                      },
+                      "plans": [],
+                      "flows": [],
+                      "paths": {}
+                    }
+                    """
+                )
+            );
+
+        assertEquals(BAD_REQUEST_400, response.getStatus());
+    }
+
     public void shouldSanitizeInvalidInlinePictureJson() throws Exception {
         reset(apiDuplicatorService);
         String json = "{\"picture\":\"data:image/svg+xml;base64,AAAA\"}";

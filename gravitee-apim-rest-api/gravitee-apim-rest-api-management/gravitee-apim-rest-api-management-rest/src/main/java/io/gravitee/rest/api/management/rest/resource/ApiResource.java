@@ -74,6 +74,7 @@ import io.gravitee.rest.api.service.QualityMetricsService;
 import io.gravitee.rest.api.service.SwaggerService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import io.gravitee.rest.api.service.exceptions.AbstractManagementException;
 import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
 import io.gravitee.rest.api.service.promotion.PromotionService;
@@ -453,6 +454,7 @@ public class ApiResource extends AbstractResource {
         description = "API successfully rollbacked",
         content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ApiEntity.class))
     )
+    @ApiResponse(responseCode = "400", description = "API is managed by Terraform or the Gravitee Kubernetes Operator")
     @ApiResponse(responseCode = "500", description = "Internal server error")
     @Permissions({ @Permission(value = RolePermission.API_DEFINITION, acls = RolePermissionAction.UPDATE) })
     public Response rollbackApi(@Parameter(name = "api", required = true) @Valid @NotNull final RollbackApiEntity apiEntity) {
@@ -462,6 +464,8 @@ public class ApiResource extends AbstractResource {
                 .tag(Long.toString(rollbackedApi.getUpdatedAt().getTime()))
                 .lastModified(rollbackedApi.getUpdatedAt())
                 .build();
+        } catch (AbstractManagementException e) {
+            throw e;
         } catch (Exception e) {
             return Response.status(Status.INTERNAL_SERVER_ERROR).entity(e).build();
         }
