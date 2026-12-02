@@ -19,6 +19,7 @@ import io.gravitee.apim.core.UseCase;
 import io.gravitee.apim.core.api.domain_service.ApiCRDExportDomainService;
 import io.gravitee.apim.core.api.model.crd.ApiCRDSpec;
 import io.gravitee.apim.core.api.model.crd.IDExportStrategy;
+import io.gravitee.apim.core.api.model.property.EncryptedPropertyMask;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import lombok.RequiredArgsConstructor;
 
@@ -34,11 +35,22 @@ public class ExportApiCRDUseCase {
 
     public record Output(ApiCRDSpec spec) {}
 
-    public record Input(String apiId, IDExportStrategy idExportStrategy, AuditInfo auditInfo, boolean exportNotifications) {}
+    /**
+     * @param includeEncryptedValues whether encrypted properties keep their ciphertext; only a caller who can update the API may receive it
+     */
+    public record Input(
+        String apiId,
+        IDExportStrategy idExportStrategy,
+        AuditInfo auditInfo,
+        boolean exportNotifications,
+        boolean includeEncryptedValues
+    ) {}
 
     public Output execute(Input input) {
-        return new Output(
-            exportDomainService.export(input.apiId(), input.idExportStrategy(), input.auditInfo(), input.exportNotifications())
-        );
+        var spec = exportDomainService.export(input.apiId(), input.idExportStrategy(), input.auditInfo(), input.exportNotifications());
+        if (!input.includeEncryptedValues()) {
+            spec = spec.toBuilder().properties(EncryptedPropertyMask.maskEncryptable(spec.getProperties())).build();
+        }
+        return new Output(spec);
     }
 }

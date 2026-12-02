@@ -105,11 +105,13 @@ public class ApiResource extends AbstractResource {
         var executionContext = GraviteeContext.getExecutionContext();
         var userDetails = getAuthenticatedUserDetails();
 
+        var apiId = ApiIdResolver.authorizedApiId(requestContext);
         var input = new ExportApiCRDUseCase.Input(
-            ApiIdResolver.authorizedApiId(requestContext),
+            apiId,
             IDExportStrategy.ALL,
             buildAuditInfo(executionContext, userDetails),
-            true
+            true,
+            hasPermission(executionContext, RolePermission.API_DEFINITION, apiId, RolePermissionAction.UPDATE)
         );
 
         try {
