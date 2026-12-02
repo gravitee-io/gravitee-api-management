@@ -49,8 +49,16 @@ describe('PageMarkdownComponent', () => {
     const markdown = render('# Title\n\nSome **bold** text and a [link](https://gravitee.io).');
 
     expect(markdown.querySelector('h1')?.textContent).toEqual('Title');
+    expect(markdown.querySelector('h1')?.id).toEqual('title');
     expect(markdown.querySelector('strong')?.textContent).toEqual('bold');
     expect(markdown.querySelector('a[href="https://gravitee.io"]')?.textContent).toEqual('link');
+  });
+
+  it('should keep styles of inline HTML', () => {
+    const markdown = render('<p style="color: red" class="note">Styled</p>');
+
+    const paragraph = markdown.querySelector('p.note');
+    expect(paragraph?.getAttribute('style')).toEqual('color: red');
   });
 
   it('should remove event handlers from inline HTML', () => {
@@ -69,6 +77,8 @@ describe('PageMarkdownComponent', () => {
   it('should remove javascript links', () => {
     const markdown = render('[click me](javascript:alert(1))');
 
-    expect(markdown.querySelector('a')?.getAttribute('href') ?? '').not.toContain('javascript:');
+    const link = markdown.querySelector('a');
+    expect(link?.textContent).toEqual('click me');
+    expect(link?.getAttribute('href') ?? '').not.toContain('javascript:');
   });
 });
