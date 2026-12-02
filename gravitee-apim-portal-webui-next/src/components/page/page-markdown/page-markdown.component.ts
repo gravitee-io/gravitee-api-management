@@ -15,6 +15,7 @@
  */
 import { Component, Input, OnChanges, ViewEncapsulation } from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
+import purify from 'dompurify';
 
 import { InnerLinkDirective } from '../../../directives/inner-link.directive';
 import { Page } from '../../../entities/page/page';
@@ -41,10 +42,9 @@ export class PageMarkdownComponent implements OnChanges {
   ) {}
 
   ngOnChanges(): void {
-    const renderedContent = this.getRenderedContent();
-    const parser = new DOMParser();
-    const document = parser.parseFromString(renderedContent, 'text/html');
-    this.markdownHtml = this.domSanitizer.bypassSecurityTrustHtml(document.body.outerHTML);
+    // DOMPurify drops scripts and event handlers; the bypass then keeps the ids and styles that
+    // Angular's own sanitizer would strip from the rendered page.
+    this.markdownHtml = this.domSanitizer.bypassSecurityTrustHtml(purify.sanitize(this.getRenderedContent()));
   }
 
   private getRenderedContent(): string {
