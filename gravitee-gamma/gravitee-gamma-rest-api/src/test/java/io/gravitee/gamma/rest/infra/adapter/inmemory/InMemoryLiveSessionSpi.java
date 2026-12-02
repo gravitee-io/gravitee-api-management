@@ -97,6 +97,18 @@ public class InMemoryLiveSessionSpi implements LiveSessionRepository {
         return true;
     }
 
+    /** Refuses an id it does not store the way MongoDB and JDBC do. */
+    @Override
+    public LiveSession updateName(String id, String name) throws TechnicalException {
+        var row = rows().get(id);
+        if (row == null) {
+            throw new IllegalStateException("No live session found with id [" + id + "]");
+        }
+        var renamed = row.toBuilder().name(name).build();
+        rows().put(id, renamed);
+        return renamed;
+    }
+
     @Override
     public void delete(String id) throws TechnicalException {
         rows().remove(id);

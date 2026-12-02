@@ -44,5 +44,14 @@ public interface LiveSessionRepository extends CrudRepository<LiveSession, Strin
      */
     boolean stop(String id, Date stoppedAt, String stoppedBy) throws TechnicalException;
 
+    /**
+     * Writes only the name of the session of that id: unlike {@link #update}, it cannot write back the stop of a session
+     * stored since the session was read.
+     *
+     * @return the stored session after the write
+     * @throws IllegalStateException when no session of that id is stored, as {@link #update} does
+     */
+    LiveSession updateName(String id, String name) throws TechnicalException;
+
     void deleteByEnvironmentId(String environmentId) throws TechnicalException;
 }

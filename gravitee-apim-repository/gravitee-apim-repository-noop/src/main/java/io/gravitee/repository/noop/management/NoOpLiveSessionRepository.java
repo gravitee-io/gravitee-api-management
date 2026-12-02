@@ -42,5 +42,10 @@ public class NoOpLiveSessionRepository extends AbstractNoOpManagementRepository<
     }
 
     @Override
+    public LiveSession updateName(String id, String name) throws TechnicalException {
+        return null;
+    }
+
+    @Override
     public void deleteByEnvironmentId(String environmentId) throws TechnicalException {}
 }

@@ -16,6 +16,7 @@
 package io.gravitee.repository.jdbc.management;
 
 import static io.gravitee.repository.jdbc.common.AbstractJdbcRepositoryConfiguration.createPagingClause;
+import static io.gravitee.repository.jdbc.common.AbstractJdbcRepositoryConfiguration.escapeReservedWord;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -139,6 +140,29 @@ public class JdbcLiveSessionRepository extends JdbcAbstractCrudRepository<LiveSe
             throw new IllegalStateException("Unable to stop " + this.tableName + " " + id);
         }
         return false;
+    }
+
+    @Override
+    public LiveSession updateName(String id, String name) throws TechnicalException {
+        log.debug("JdbcLiveSessionRepository.updateName({})", id);
+        // MariaDB gives the first TIMESTAMP column ON UPDATE CURRENT_TIMESTAMP unless the statement sets it.
+        var sql = "update %s set %s = ?, %s = %s where %s = ?".formatted(
+            escapeReservedWord(this.tableName),
+            escapeReservedWord("name"),
+            escapeReservedWord("created_at"),
+            escapeReservedWord("created_at"),
+            escapeReservedWord("id")
+        );
+        try {
+            jdbcTemplate.update(sql, name, id);
+        } catch (Exception ex) {
+            throw new TechnicalException("Failed to update the name of live session " + id, ex);
+        }
+        return findById(id).orElseThrow(() -> noSessionWithId(id));
+    }
+
+    private static IllegalStateException noSessionWithId(String id) {
+        return new IllegalStateException("No live session found with id [" + id + "]");
     }
 
     @Override
