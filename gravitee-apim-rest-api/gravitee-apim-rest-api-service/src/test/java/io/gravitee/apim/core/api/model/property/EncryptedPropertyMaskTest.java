@@ -139,4 +139,25 @@ class EncryptedPropertyMaskTest {
             assertThat(definition.getProperties().getValues()).containsEntry("secret", ENCRYPTED_VALUE_MASK);
         }
     }
+
+    @Nested
+    class EncryptableProperties {
+
+        @Test
+        void should_replace_encrypted_values_with_the_mask_and_keep_plain_values() {
+            var plain = EncryptableProperty.builder().key("plain").value("visible").build();
+            var encrypted = EncryptableProperty.builder().key("secret").value("ciphertext").encrypted(true).dynamic(true).build();
+
+            assertThat(EncryptedPropertyMask.maskEncryptable(List.of(plain, encrypted))).containsExactly(
+                plain,
+                EncryptableProperty.builder().key("secret").value(ENCRYPTED_VALUE_MASK).encrypted(true).dynamic(true).build()
+            );
+            assertThat(encrypted.getValue()).isEqualTo("ciphertext");
+        }
+
+        @Test
+        void should_return_null_when_there_are_no_properties() {
+            assertThat(EncryptedPropertyMask.maskEncryptable(null)).isNull();
+        }
+    }
 }

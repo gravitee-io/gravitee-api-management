@@ -126,6 +126,9 @@ public class ApiExportServiceImpl extends AbstractService implements ApiExportSe
     public String exportAsCustomResourceDefinition(ExecutionContext executionContext, String apiId, ApiExportQuery exportQuery) {
         try {
             ApiEntity apiEntity = getApi(executionContext, apiId, "2.0.0", exportQuery.getExcludedFields());
+            if (!exportQuery.isIncludeEncryptedValues()) {
+                apiEntity.setProperties(EncryptedPropertyMask.mask(apiEntity.getProperties()));
+            }
 
             String json = objectMapper.writeValueAsString(apiEntity);
 
