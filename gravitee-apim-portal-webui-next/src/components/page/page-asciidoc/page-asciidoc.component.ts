@@ -16,6 +16,7 @@
 import { Component, Input, OnChanges, ViewEncapsulation } from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import Processor from 'asciidoctor';
+import purify from 'dompurify';
 
 @Component({
   selector: 'app-page-asciidoc',
@@ -33,8 +34,8 @@ export class PageAsciidocComponent implements OnChanges {
   ngOnChanges(): void {
     const processor = Processor();
     const content = processor.convert(this.content ?? '', { attributes: { showtitle: true } }) as string;
-    const parser = new DOMParser();
-    const document = parser.parseFromString(content, 'text/html');
-    this.asciidoc = this.domSanitizer.bypassSecurityTrustHtml(document.body.outerHTML);
+    // asciidoctor copies passthrough blocks and `pass:[]` macros to the output as raw HTML. DOMPurify
+    // drops scripts and event handlers; the bypass then keeps the styles Angular's sanitizer would strip.
+    this.asciidoc = this.domSanitizer.bypassSecurityTrustHtml(purify.sanitize(content));
   }
 }

@@ -31,7 +31,43 @@ describe('PageAsciidocComponent', () => {
     fixture.detectChanges();
   });
 
+  // asciidoctor copies a passthrough block to the output as is, the way a page author injects raw HTML.
+  function render(html: string): HTMLElement {
+    fixture.componentRef.setInput('content', `++++\n${html}\n++++`);
+    component.ngOnChanges();
+    fixture.detectChanges();
+    const root: ParentNode = fixture.nativeElement.shadowRoot ?? fixture.nativeElement;
+    return root.querySelector('#asciidoc') as HTMLElement;
+  }
+
   it('should create', () => {
     expect(component).toBeTruthy();
+  });
+
+  it('should keep safe HTML', () => {
+    const asciidoc = render('<h1>Title</h1><p>Some <strong>bold</strong> text and a <a href="https://gravitee.io">link</a>.</p>');
+
+    expect(asciidoc.querySelector('h1')?.textContent).toEqual('Title');
+    expect(asciidoc.querySelector('strong')?.textContent).toEqual('bold');
+    expect(asciidoc.querySelector('a')?.getAttribute('href')).toEqual('https://gravitee.io');
+  });
+
+  it('should remove event handlers', () => {
+    const asciidoc = render('<img src="x" onerror="alert(1)"><svg onload="alert(2)"></svg>');
+
+    expect(asciidoc.querySelector('img')?.hasAttribute('onerror')).toBe(false);
+    expect(asciidoc.querySelector('svg')?.hasAttribute('onload')).toBe(false);
+  });
+
+  it('should remove script tags', () => {
+    const asciidoc = render('<script>alert(1)</script>');
+
+    expect(asciidoc.querySelector('script')).toBeNull();
+  });
+
+  it('should remove javascript links', () => {
+    const asciidoc = render('<a href="javascript:alert(1)">click me</a>');
+
+    expect(asciidoc.querySelector('a')?.hasAttribute('href')).toBe(false);
   });
 });
