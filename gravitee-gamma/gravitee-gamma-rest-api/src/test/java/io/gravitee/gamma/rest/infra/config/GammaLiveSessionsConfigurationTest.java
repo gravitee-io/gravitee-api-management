@@ -50,6 +50,7 @@ import io.gravitee.apim.infra.json.jackson.JacksonJsonSerializer;
 import io.gravitee.gamma.rest.core.live_session.use_case.GetLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.ListLiveSessionsUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.StartLiveSessionUseCase;
+import io.gravitee.gamma.rest.core.live_session.use_case.StopLiveSessionUseCase;
 import io.gravitee.gamma.rest.infra.adapter.inmemory.InMemoryLiveSessionSpi;
 import io.gravitee.repository.management.api.LiveSessionRepository;
 import io.gravitee.repository.management.model.LiveSession;
@@ -183,6 +184,25 @@ class GammaLiveSessionsConfigurationTest {
 
             // Then
             assertThat(read.session().session().id()).isEqualTo(SESSION_ID);
+        }
+    }
+
+    /** The whole stop on the beans of the module: the stored row, and the event the gateways read. */
+    @Test
+    void should_stop_a_session_from_the_apim_parent_context() throws Exception {
+        try (var context = parentContext()) {
+            // Given
+            context.register(GammaLiveSessionsConfiguration.class);
+            context.refresh();
+            context.getBeanFactory().registerSingleton("liveSessionRepository", spi);
+            context.getBean(StartLiveSessionUseCase.class).execute(new StartLiveSessionUseCase.Input(anAuditInfo(), aCommand()));
+
+            // When
+            context.getBean(StopLiveSessionUseCase.class).execute(new StopLiveSessionUseCase.Input(anAuditInfo(), SESSION_ID));
+
+            // Then
+            assertThat(spi.findById(SESSION_ID)).get().extracting(LiveSession::getStoppedBy).isEqualTo(USER_ID);
+            assertThat(latestEvents.storage()).singleElement().extracting(Event::getType).isEqualTo(EventType.UNPUBLISH_GENERIC_EVENT);
         }
     }
 

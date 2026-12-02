@@ -16,6 +16,7 @@
 package io.gravitee.gamma.rest.infra.adapter;
 
 import io.gravitee.common.data.domain.Page;
+import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionNotFoundException;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.gamma.rest.core.live_session.port.repository.LiveSessionRepository;
 import io.gravitee.repository.management.api.search.builder.PageableBuilder;
@@ -40,6 +41,19 @@ public class GammaLiveSessionRepositoryAdapter implements LiveSessionRepository 
             () -> toCore(liveSessionRepository.create(toRepository(session))),
             "Failed to create live session '%s'".formatted(session.id())
         );
+    }
+
+    @Override
+    public LiveSession update(LiveSession session) {
+        try {
+            return RepositoryCalls.wrap(
+                () -> toCore(liveSessionRepository.update(toRepository(session))),
+                "Failed to update live session '%s'".formatted(session.id())
+            );
+        } catch (IllegalStateException absent) {
+            // how MongoDB and JDBC refuse to update an id they do not store
+            throw new LiveSessionNotFoundException(session.id());
+        }
     }
 
     @Override

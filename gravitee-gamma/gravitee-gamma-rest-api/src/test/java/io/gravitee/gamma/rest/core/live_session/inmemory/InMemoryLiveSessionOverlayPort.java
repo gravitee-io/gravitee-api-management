@@ -25,6 +25,8 @@ public class InMemoryLiveSessionOverlayPort implements LiveSessionOverlayPort {
 
     private final List<LiveSession> published = new ArrayList<>();
     private RuntimeException failure;
+    private final List<LiveSession> withdrawn = new ArrayList<>();
+    private RuntimeException withdrawalFailure;
 
     @Override
     public void publish(LiveSession session, AuditInfo auditInfo) {
@@ -32,6 +34,14 @@ public class InMemoryLiveSessionOverlayPort implements LiveSessionOverlayPort {
             throw failure;
         }
         published.add(session);
+    }
+
+    @Override
+    public void withdraw(LiveSession session, AuditInfo auditInfo) {
+        if (withdrawalFailure != null) {
+            throw withdrawalFailure;
+        }
+        withdrawn.add(session);
     }
 
     public List<LiveSession> published() {
@@ -42,8 +52,18 @@ public class InMemoryLiveSessionOverlayPort implements LiveSessionOverlayPort {
         this.failure = failure;
     }
 
+    public List<LiveSession> withdrawn() {
+        return List.copyOf(withdrawn);
+    }
+
+    public void failToWithdraw(RuntimeException failure) {
+        withdrawalFailure = failure;
+    }
+
     public void reset() {
         published.clear();
         failure = null;
+        withdrawn.clear();
+        withdrawalFailure = null;
     }
 }

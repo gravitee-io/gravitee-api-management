@@ -16,6 +16,7 @@
 package io.gravitee.gamma.rest.core.live_session.inmemory;
 
 import io.gravitee.common.data.domain.Page;
+import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionNotFoundException;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.gamma.rest.core.live_session.port.repository.LiveSessionRepository;
 import java.util.ArrayList;
@@ -27,6 +28,7 @@ public class InMemoryLiveSessionRepository implements LiveSessionRepository {
 
     private final List<LiveSession> sessions = new ArrayList<>();
     private RuntimeException createFailure;
+    private RuntimeException updateFailure;
     private RuntimeException deleteFailure;
 
     @Override
@@ -66,6 +68,18 @@ public class InMemoryLiveSessionRepository implements LiveSessionRepository {
     }
 
     @Override
+    public LiveSession update(LiveSession session) {
+        if (updateFailure != null) {
+            throw updateFailure;
+        }
+        if (sessions.stream().noneMatch(stored -> stored.id().equals(session.id()))) {
+            throw new LiveSessionNotFoundException(session.id());
+        }
+        sessions.replaceAll(stored -> stored.id().equals(session.id()) ? session : stored);
+        return session;
+    }
+
+    @Override
     public void delete(String sessionId) {
         if (deleteFailure != null) {
             throw deleteFailure;
@@ -81,6 +95,10 @@ public class InMemoryLiveSessionRepository implements LiveSessionRepository {
         createFailure = failure;
     }
 
+    public void failToUpdate(RuntimeException failure) {
+        updateFailure = failure;
+    }
+
     public void failToDelete(RuntimeException failure) {
         deleteFailure = failure;
     }
@@ -88,6 +106,7 @@ public class InMemoryLiveSessionRepository implements LiveSessionRepository {
     public void reset() {
         sessions.clear();
         createFailure = null;
+        updateFailure = null;
         deleteFailure = null;
     }
 }

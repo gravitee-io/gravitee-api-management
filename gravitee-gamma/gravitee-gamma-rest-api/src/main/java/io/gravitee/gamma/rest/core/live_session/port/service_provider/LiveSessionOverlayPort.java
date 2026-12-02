@@ -22,4 +22,7 @@ import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 public interface LiveSessionOverlayPort {
     /** The gateways apply the session from now on, until it expires. */
     void publish(LiveSession session, AuditInfo auditInfo);
+
+    /** The gateways stop applying the session. */
+    void withdraw(LiveSession session, AuditInfo auditInfo);
 }

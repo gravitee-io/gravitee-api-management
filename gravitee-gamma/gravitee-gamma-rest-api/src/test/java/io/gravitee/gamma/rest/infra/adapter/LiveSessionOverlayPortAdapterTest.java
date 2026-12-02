@@ -153,6 +153,58 @@ class LiveSessionOverlayPortAdapterTest {
         assertThat(latest.storage()).isEmpty();
     }
 
+    /** The row the gateways read: its new type withdraws the overlay its publication made them apply. */
+    @Test
+    void should_withdraw_the_session_on_the_row_of_its_publication() {
+        // Given
+        var session = aLiveSession().build();
+        adapter.publish(session, anAuditInfo());
+
+        // When
+        adapter.withdraw(session, anAuditInfo());
+
+        // Then
+        assertThat(latest.storage())
+            .singleElement()
+            .satisfies(event ->
+                assertSoftly(softly -> {
+                    softly.assertThat(event.getType()).isEqualTo(EventType.UNPUBLISH_GENERIC_EVENT);
+                    softly.assertThat(event.getId()).isEqualTo(GenericEvent.latestEventId(ENVIRONMENT_ID, KIND, SESSION_ID));
+                    softly.assertThat(event.getEnvironments()).containsExactly(ENVIRONMENT_ID);
+                    softly.assertThat(event.getProperties()).containsEntry(Event.EventProperties.USER, USER_ID);
+                })
+            );
+    }
+
+    @Test
+    void should_keep_the_withdrawal_out_of_the_deployment_history() {
+        // Given
+        var session = aLiveSession().build();
+        adapter.publish(session, anAuditInfo());
+
+        // When
+        adapter.withdraw(session, anAuditInfo());
+
+        // Then
+        assertThat(history.storage()).isEmpty();
+    }
+
+    @Test
+    void should_report_a_payload_it_cannot_write_for_a_withdrawal() {
+        // Given
+        var failure = new JsonProcessingException("unwritable", new IllegalStateException());
+        var failing = adapter(object -> {
+            throw failure;
+        });
+
+        // When
+        var thrown = catchThrowable(() -> failing.withdraw(aLiveSession().build(), anAuditInfo()));
+
+        // Then
+        assertThat(thrown).isInstanceOf(TechnicalDomainException.class).hasMessageContaining(SESSION_ID).hasCause(failure);
+        assertThat(latest.storage()).isEmpty();
+    }
+
     private LiveSessionOverlayPortAdapter adapter(JsonSerializer jsonSerializer) {
         var mapper = GraviteeJacksonMapper.getInstance();
         return new LiveSessionOverlayPortAdapter(
