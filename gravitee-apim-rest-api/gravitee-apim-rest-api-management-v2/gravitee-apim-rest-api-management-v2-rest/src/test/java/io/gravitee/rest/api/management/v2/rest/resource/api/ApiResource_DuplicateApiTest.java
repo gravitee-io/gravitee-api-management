@@ -21,6 +21,7 @@ import static io.gravitee.common.http.HttpStatusCode.NOT_FOUND_404;
 import static io.gravitee.common.http.HttpStatusCode.OK_200;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -278,6 +279,7 @@ class ApiResource_DuplicateApiTest extends ApiResourceTest {
         assertThat(response.getStatus()).isEqualTo(OK_200);
         assertThat(response.readEntity(ApiV4.class).getId()).isEqualTo("duplicate");
 
+        verify(exportApiUseCase).execute(argThat(ExportApiUseCase.Input::includeEncryptedValues));
         var captor = ArgumentCaptor.forClass(ImportApiDefinitionUseCase.Input.class);
         verify(importApiDefinitionUseCase).execute(captor.capture());
         var imported = captor.getValue().importDefinition().getApiExport();

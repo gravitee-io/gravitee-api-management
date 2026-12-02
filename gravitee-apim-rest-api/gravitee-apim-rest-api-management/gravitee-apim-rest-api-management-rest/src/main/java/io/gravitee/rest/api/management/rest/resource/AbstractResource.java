@@ -128,6 +128,10 @@ public abstract class AbstractResource {
         return isAuthenticated() && permissionService.hasPermission(executionContext, permission, referenceId, acls);
     }
 
+    protected boolean canUpdateApiDefinition(ExecutionContext executionContext, String apiId) {
+        return hasPermission(executionContext, RolePermission.API_DEFINITION, apiId, RolePermissionAction.UPDATE);
+    }
+
     protected boolean canReadAPIConfiguration() {
         if (!isAdmin()) {
             return retrieveApiMembership().findFirst().isPresent();

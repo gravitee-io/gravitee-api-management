@@ -22,6 +22,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.BooleanNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.gravitee.apim.core.api.model.Path;
+import io.gravitee.apim.core.api.model.property.EncryptedPropertyMask;
 import io.gravitee.common.component.Lifecycle;
 import io.gravitee.definition.model.kubernetes.v1alpha1.ApiDefinitionResource;
 import io.gravitee.kubernetes.mapper.CustomResourceDefinitionMapper;
@@ -97,7 +98,22 @@ public class ApiExportServiceImpl extends AbstractService implements ApiExportSe
         String exportVersion,
         String... filteredFields
     ) {
+        return toJson(getApi(executionContext, apiId, exportVersion, filteredFields));
+    }
+
+    @Override
+    public String exportAsMaskedJson(
+        final ExecutionContext executionContext,
+        final String apiId,
+        String exportVersion,
+        String... filteredFields
+    ) {
         ApiEntity apiEntity = getApi(executionContext, apiId, exportVersion, filteredFields);
+        apiEntity.setProperties(EncryptedPropertyMask.mask(apiEntity.getProperties()));
+        return toJson(apiEntity);
+    }
+
+    private String toJson(ApiEntity apiEntity) {
         try {
             return objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(apiEntity);
         } catch (final Exception e) {

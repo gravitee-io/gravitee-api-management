@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.management.rest.resource;
 
+import static io.gravitee.apim.core.utils.EncryptedValueMask.ENCRYPTED_VALUE_MASK;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -44,6 +45,8 @@ class PromotionsResourceTest extends AbstractResourceTest {
     private static final String ORGANIZATION_ID = "DEFAULT";
     private static final String API_ID = "api-id";
     private static final String API_ENV_ID = "api-env-id";
+    private static final String API_DEFINITION = """
+        {"id":"api-id","properties":[{"key":"secret","value":"ciphertext","encrypted":true}]}""";
 
     @Override
     protected String contextPath() {
@@ -61,6 +64,7 @@ class PromotionsResourceTest extends AbstractResourceTest {
         var promotion = new PromotionEntity();
         promotion.setId("promotion-id");
         promotion.setApiId(API_ID);
+        promotion.setApiDefinition(API_DEFINITION);
         when(promotionService.search(any(), any(), any())).thenReturn(new Page<>(List.of(promotion), 1, 1, 1));
     }
 
@@ -118,6 +122,31 @@ class PromotionsResourceTest extends AbstractResourceTest {
 
         assertThat(response.getStatus()).isEqualTo(HttpStatusCode.NOT_FOUND_404);
         verify(promotionService, never()).search(any(), any(), any());
+    }
+
+    @Test
+    void should_return_the_stored_api_definition_to_a_caller_who_can_update_the_api() {
+        Response response = search();
+
+        assertThat(response.getStatus()).isEqualTo(HttpStatusCode.OK_200);
+        assertThat(response.readEntity(String.class)).contains("ciphertext").doesNotContain(ENCRYPTED_VALUE_MASK);
+    }
+
+    @Test
+    void should_mask_encrypted_property_values_for_a_caller_who_can_only_read_the_api() {
+        when(
+            permissionService.hasPermission(
+                argThat(context -> API_ENV_ID.equals(context.getEnvironmentId())),
+                eq(RolePermission.API_DEFINITION),
+                eq(API_ID),
+                eq(RolePermissionAction.UPDATE)
+            )
+        ).thenReturn(false);
+
+        Response response = search();
+
+        assertThat(response.getStatus()).isEqualTo(HttpStatusCode.OK_200);
+        assertThat(response.readEntity(String.class)).doesNotContain("ciphertext").contains(ENCRYPTED_VALUE_MASK);
     }
 
     private Response search() {

@@ -79,7 +79,9 @@ public class ApiDefinitionResource extends AbstractResource {
     @Permissions({ @Permission(value = RolePermission.API_DEFINITION, acls = RolePermissionAction.READ) })
     public Response getApiDefinition() {
         final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
-        final String apiDefinition = apiExportService.exportAsJson(executionContext, api, EXPORT_VERSION);
+        final String apiDefinition = canUpdateApiDefinition(executionContext, api)
+            ? apiExportService.exportAsJson(executionContext, api, EXPORT_VERSION)
+            : apiExportService.exportAsMaskedJson(executionContext, api, EXPORT_VERSION);
         return Response.ok(apiDefinition).build();
     }
 
