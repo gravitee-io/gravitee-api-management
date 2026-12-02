@@ -21,6 +21,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -37,6 +38,8 @@ import io.gravitee.apim.rest.api.automation.model.PlanSecurityType;
 import io.gravitee.apim.rest.api.automation.model.PlanV4;
 import io.gravitee.apim.rest.api.automation.resource.base.AbstractResourceTest;
 import io.gravitee.definition.model.v4.plan.PlanSecurity;
+import io.gravitee.rest.api.model.permissions.RolePermission;
+import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.common.IdBuilder;
@@ -44,8 +47,12 @@ import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
 import io.gravitee.rest.api.service.v4.ApiService;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.NotFoundException;
+import jakarta.ws.rs.client.Invocation;
 import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
 import java.util.Map;
+import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Stream;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.AfterEach;
@@ -236,6 +243,94 @@ class ApiResourceTest extends AbstractResourceTest {
             }
         }
     }
+
+    @Nested
+    class OutsideTheEnvironment {
+
+        private final String apiId = UUID.randomUUID().toString();
+
+        @AfterEach
+        void tearDown() {
+            reset(apiService, apiSearchServiceV4);
+        }
+
+        @Test
+        void should_answer_get_on_an_api_outside_the_environment_as_the_resource_does_on_no_api_when_permission_is_denied() {
+            givenTheResourceFindsNoApiOnGet();
+            var answerOfTheResource = answer(Invocation.Builder::get);
+
+            denyApiDefinition();
+            givenApiOutsideTheEnvironment();
+
+            expectSameNotFound(answer(Invocation.Builder::get), answerOfTheResource);
+            verify(exportApiCRDUseCase).execute(any(ExportApiCRDUseCase.Input.class));
+        }
+
+        @Test
+        void should_answer_get_on_an_api_outside_the_environment_as_the_resource_does_on_no_api_when_permission_is_granted() {
+            givenTheResourceFindsNoApiOnGet();
+            var answerOfTheResource = answer(Invocation.Builder::get);
+
+            givenApiOutsideTheEnvironment();
+
+            expectSameNotFound(answer(Invocation.Builder::get), answerOfTheResource);
+            verify(exportApiCRDUseCase).execute(any(ExportApiCRDUseCase.Input.class));
+        }
+
+        @Test
+        void should_answer_delete_on_an_api_outside_the_environment_as_the_resource_does_on_no_api_when_permission_is_denied() {
+            givenTheResourceFindsNoApiOnDelete();
+            var answerOfTheResource = answer(Invocation.Builder::delete);
+
+            denyApiDefinition();
+            givenApiOutsideTheEnvironment();
+
+            expectSameNotFound(answer(Invocation.Builder::delete), answerOfTheResource);
+            verify(apiService).delete(any(), eq(apiId), anyBoolean());
+        }
+
+        @Test
+        void should_answer_delete_on_an_api_outside_the_environment_as_the_resource_does_on_no_api_when_permission_is_granted() {
+            givenTheResourceFindsNoApiOnDelete();
+            var answerOfTheResource = answer(Invocation.Builder::delete);
+
+            givenApiOutsideTheEnvironment();
+
+            expectSameNotFound(answer(Invocation.Builder::delete), answerOfTheResource);
+            verify(apiService).delete(any(), eq(apiId), anyBoolean());
+        }
+
+        private void givenTheResourceFindsNoApiOnGet() {
+            when(exportApiCRDUseCase.execute(any(ExportApiCRDUseCase.Input.class))).thenThrow(new ApiNotFoundException(apiId));
+        }
+
+        private void givenTheResourceFindsNoApiOnDelete() {
+            doThrow(new ApiNotFoundException(apiId)).when(apiService).delete(any(), eq(apiId), anyBoolean());
+        }
+
+        private void denyApiDefinition() {
+            doReturn(false)
+                .when(permissionService)
+                .hasPermission(any(), eq(RolePermission.API_DEFINITION), eq(apiId), any(RolePermissionAction[].class));
+        }
+
+        private void givenApiOutsideTheEnvironment() {
+            when(apiSearchServiceV4.findRepositoryApiById(any(), eq(apiId))).thenThrow(new ApiNotFoundException(apiId));
+        }
+
+        private Answer answer(Function<Invocation.Builder, Response> call) {
+            try (var response = call.apply(rootTarget().queryParam("legacy", true).path(apiId).request())) {
+                return new Answer(response.getStatus(), response.readEntity(String.class));
+            }
+        }
+    }
+
+    private static void expectSameNotFound(Answer answer, Answer answerOfTheResource) {
+        assertThat(answerOfTheResource.status()).isEqualTo(404);
+        assertThat(answer).isEqualTo(answerOfTheResource);
+    }
+
+    private record Answer(int status, String body) {}
 
     @Override
     protected String contextPath() {
