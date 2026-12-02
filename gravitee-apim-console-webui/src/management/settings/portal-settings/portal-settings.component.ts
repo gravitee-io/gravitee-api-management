@@ -25,7 +25,7 @@ import { PortalSettingsService } from '../../../services-ngx/portal-settings.ser
 import { SnackBarService } from '../../../services-ngx/snack-bar.service';
 import { PortalSettings } from '../../../entities/portal/portalSettings';
 import { GioPermissionService } from '../../../shared/components/gio-permission/gio-permission.service';
-import { CorsUtil } from '../../../shared/utils';
+import { CorsUtil, toPortalRedirectUrl } from '../../../shared/utils';
 import { Constants } from '../../../entities/Constants';
 
 interface PortalForm {
@@ -236,6 +236,7 @@ export class PortalSettingsComponent implements OnInit {
         tap(([portalSettings]) => {
           this.settings = portalSettings;
           this.initialPortalForm();
+<<<<<<< HEAD
           this.isPortalNextEnabled = !!portalSettings?.portalNext?.access?.enabled;
           this.portalUrl = isEmpty(portalSettings.portal.url)
             ? undefined
@@ -244,6 +245,10 @@ export class PortalSettingsComponent implements OnInit {
               (this.isPortalNextEnabled && (!this.constants.defaultPortal || this.constants.defaultPortal === 'classic')
                 ? '?version=next'
                 : '');
+=======
+          this.isPortalNextEnabled = portalSettings?.portalNext?.access?.enabled;
+          this.portalUrl = isEmpty(portalSettings.portal.url) ? undefined : toPortalRedirectUrl(this.constants, this.isPortalNextEnabled);
+>>>>>>> 44bc686 (fix(console): open portal root when new portal is default (PORTAL-362))
         }),
         takeUntilDestroyed(this.destroyRef),
       )
