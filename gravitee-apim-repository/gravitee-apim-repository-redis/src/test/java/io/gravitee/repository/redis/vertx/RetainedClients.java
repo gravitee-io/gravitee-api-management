@@ -37,7 +37,7 @@ final class RetainedClients {
             return map == null ? 0 : map.size();
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(
-                "CloseFuture.children is gone: Vert.x internals changed, this does not mean the leak is fixed.",
+                "CloseFuture.children is gone: Vert.x internals changed, re-check how closed clients are tracked.",
                 e
             );
         }
