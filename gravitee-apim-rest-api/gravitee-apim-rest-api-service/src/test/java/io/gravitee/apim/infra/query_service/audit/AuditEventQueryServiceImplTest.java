@@ -27,7 +27,7 @@ class AuditEventQueryServiceImplTest {
     void should_return_all_audit_events_names_sorted() {
         var result = service.listAllApiAuditEvents();
 
-        Assertions.assertThat(result).hasSize(54).isSortedAccordingTo(Comparator.naturalOrder());
+        Assertions.assertThat(result).hasSize(55).isSortedAccordingTo(Comparator.naturalOrder());
     }
 
     @Test
@@ -49,6 +49,15 @@ class AuditEventQueryServiceImplTest {
 
         // Then
         Assertions.assertThat(result).contains("LIVE_SESSION_CREATED");
+    }
+
+    @Test
+    void should_list_the_live_session_stopped_event() {
+        // When
+        var result = service.listAllApiAuditEvents();
+
+        // Then
+        Assertions.assertThat(result).contains("LIVE_SESSION_STOPPED");
     }
 
     @Test
