@@ -293,7 +293,9 @@ class RollbackApiUseCaseTest {
     @Test
     void should_not_rollback_an_api_managed_by_automation() {
         var current = apiCrudService.get(API_ID);
-        current.setOriginContext(new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED));
+        current.setOriginContext(
+            new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, OriginContext.Origin.KUBERNETES.name())
+        );
         apiCrudService.update(current);
 
         var throwable = catchThrowable(() -> useCase.execute(new RollbackApiUseCase.Input(API_ID, "event-id", AUDIT_INFO)));
