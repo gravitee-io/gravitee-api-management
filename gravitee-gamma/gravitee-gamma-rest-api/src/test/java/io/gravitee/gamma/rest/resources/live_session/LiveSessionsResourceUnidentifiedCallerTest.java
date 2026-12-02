@@ -20,6 +20,7 @@ import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.API_I
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.SESSION_ID;
 import static jakarta.ws.rs.client.Entity.json;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
 import jakarta.annotation.Priority;
 import jakarta.ws.rs.client.Entity;
@@ -164,6 +165,39 @@ class LiveSessionsResourceUnidentifiedCallerTest extends AbstractLiveSessionReso
 
         // When
         var response = rootTarget("unknown").request().get();
+
+        // Then
+        assertThat(response.getStatus()).isEqualTo(UNAUTHORIZED_401);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("unidentifiedCallers")
+    void should_answer_401_to_a_caller_who_is_not_a_user_and_stops_a_session(String caseName, Authentication unidentified) {
+        // Given
+        var running = fixture.givenASession(session -> session);
+        caller = unidentified;
+
+        // When
+        var response = rootTarget(SESSION_ID).path("_stop").request().post(null);
+
+        // Then
+        assertThat(response.getStatus()).isEqualTo(UNAUTHORIZED_401);
+        assertSoftly(softly -> {
+            softly.assertThat(fixture.userReads).as("user reads").isEmpty();
+            softly.assertThat(fixture.sessions.sessions()).as("sessions").containsExactly(running);
+            softly.assertThat(fixture.overlay.withdrawn()).as("withdrawn").isEmpty();
+            softly.assertThat(fixture.audits.storage()).as("audits").isEmpty();
+        });
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("unidentifiedCallers")
+    void should_answer_401_before_looking_for_the_session_to_stop(String caseName, Authentication unidentified) {
+        // Given
+        caller = unidentified;
+
+        // When
+        var response = rootTarget("unknown").path("_stop").request().post(null);
 
         // Then
         assertThat(response.getStatus()).isEqualTo(UNAUTHORIZED_401);
