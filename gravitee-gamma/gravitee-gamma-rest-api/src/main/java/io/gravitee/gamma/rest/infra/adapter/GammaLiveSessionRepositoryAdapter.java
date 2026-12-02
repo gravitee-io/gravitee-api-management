@@ -57,6 +57,19 @@ public class GammaLiveSessionRepositoryAdapter implements LiveSessionRepository 
     }
 
     @Override
+    public LiveSession updateName(String sessionId, String name) {
+        try {
+            return RepositoryCalls.wrap(
+                () -> toCore(liveSessionRepository.updateName(sessionId, name)),
+                "Failed to update the name of live session '%s'".formatted(sessionId)
+            );
+        } catch (IllegalStateException absent) {
+            // how MongoDB and JDBC refuse to update an id they do not store
+            throw new LiveSessionNotFoundException(sessionId);
+        }
+    }
+
+    @Override
     public Optional<LiveSession> findByIdAndEnvironmentId(String id, String environmentId) {
         var found = RepositoryCalls.wrap(
             () -> liveSessionRepository.findById(id),

@@ -47,10 +47,12 @@ import io.gravitee.apim.core.user.crud_service.UserCrudService;
 import io.gravitee.apim.infra.adapter.GraviteeJacksonMapper;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonSerializer;
+import io.gravitee.gamma.rest.core.live_session.model.UpdateLiveSessionCommand;
 import io.gravitee.gamma.rest.core.live_session.use_case.GetLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.ListLiveSessionsUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.StartLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.StopLiveSessionUseCase;
+import io.gravitee.gamma.rest.core.live_session.use_case.UpdateLiveSessionUseCase;
 import io.gravitee.gamma.rest.infra.adapter.inmemory.InMemoryLiveSessionSpi;
 import io.gravitee.repository.management.api.LiveSessionRepository;
 import io.gravitee.repository.management.model.LiveSession;
@@ -203,6 +205,29 @@ class GammaLiveSessionsConfigurationTest {
             // Then
             assertThat(spi.findById(SESSION_ID)).get().extracting(LiveSession::getStoppedBy).isEqualTo(USER_ID);
             assertThat(latestEvents.storage()).singleElement().extracting(Event::getType).isEqualTo(EventType.UNPUBLISH_GENERIC_EVENT);
+        }
+    }
+
+    /** The whole rename on the beans of the module: the stored row, and no event for the gateways, which never read the name. */
+    @Test
+    void should_rename_a_session_from_the_apim_parent_context() throws Exception {
+        try (var context = parentContext()) {
+            // Given
+            context.register(GammaLiveSessionsConfiguration.class);
+            context.refresh();
+            context.getBeanFactory().registerSingleton("liveSessionRepository", spi);
+            context.getBean(StartLiveSessionUseCase.class).execute(new StartLiveSessionUseCase.Input(anAuditInfo(), aCommand()));
+            var startEvent = latestEvents.storage().getFirst();
+
+            // When
+            var output = context
+                .getBean(UpdateLiveSessionUseCase.class)
+                .execute(new UpdateLiveSessionUseCase.Input(anAuditInfo(), SESSION_ID, new UpdateLiveSessionCommand("Bug du header")));
+
+            // Then
+            assertThat(output.session().session().name()).isEqualTo("Bug du header");
+            assertThat(spi.findById(SESSION_ID)).get().extracting(LiveSession::getName).isEqualTo("Bug du header");
+            assertThat(latestEvents.storage()).containsExactly(startEvent);
         }
     }
 

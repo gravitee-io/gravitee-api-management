@@ -330,4 +330,65 @@ public abstract class LiveSessionRepositoryContractTest {
         assertThat(failure).isInstanceOf(LiveSessionNotFoundException.class).hasMessage("Live session 'session-id' not found");
         assertThat(repository().findByIdAndEnvironmentId(SESSION_ID, ENVIRONMENT_ID)).isEmpty();
     }
+
+    @Test
+    void should_answer_the_session_with_its_new_name() {
+        // Given
+        repository().create(aLiveSession().build());
+
+        // When
+        var renamed = repository().updateName(SESSION_ID, "Bug du header");
+
+        // Then
+        assertThat(renamed).isEqualTo(aLiveSession().name("Bug du header").build());
+    }
+
+    /** Only the name is written: a stop saved after the rename read the session stays. */
+    @Test
+    void should_keep_the_stop_of_a_session_when_writing_its_name() {
+        // Given
+        repository().create(aLiveSession().build());
+        repository().stop(SESSION_ID, NOW.plusMillis(1), USER_ID);
+
+        // When
+        repository().updateName(SESSION_ID, "Bug du header");
+
+        // Then
+        assertThat(repository().findByIdAndEnvironmentId(SESSION_ID, ENVIRONMENT_ID)).contains(
+            aLiveSession().name("Bug du header").stoppedAt(NOW.plusMillis(1)).stoppedBy(USER_ID).build()
+        );
+    }
+
+    @Test
+    void should_write_the_name_of_that_session_and_no_other() {
+        // Given
+        var other = repository().create(aLiveSession().id("other-session").build());
+        repository().create(aLiveSession().build());
+
+        // When
+        repository().updateName(SESSION_ID, "Bug du header");
+
+        // Then
+        assertSoftly(softly -> {
+            softly
+                .assertThat(repository().findByIdAndEnvironmentId(SESSION_ID, ENVIRONMENT_ID))
+                .as("renamed")
+                .contains(aLiveSession().name("Bug du header").build());
+            softly.assertThat(repository().findByIdAndEnvironmentId("other-session", ENVIRONMENT_ID)).as("other").contains(other);
+        });
+    }
+
+    /** Deleted between its read and its rename, by the deletion of its environment for one. */
+    @Test
+    void should_not_find_a_session_to_rename_that_does_not_exist() {
+        // Given
+        repository().create(aLiveSession().id("other-session").build());
+
+        // When
+        var failure = catchThrowable(() -> repository().updateName(SESSION_ID, "Bug du header"));
+
+        // Then
+        assertThat(failure).isInstanceOf(LiveSessionNotFoundException.class).hasMessage("Live session 'session-id' not found");
+        assertThat(repository().findByIdAndEnvironmentId(SESSION_ID, ENVIRONMENT_ID)).isEmpty();
+    }
 }

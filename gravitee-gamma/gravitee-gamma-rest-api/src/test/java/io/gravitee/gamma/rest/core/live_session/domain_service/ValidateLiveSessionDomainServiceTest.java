@@ -39,7 +39,9 @@ import io.gravitee.gamma.rest.core.live_session.exception.ApiCannotRunLiveSessio
 import io.gravitee.gamma.rest.core.live_session.exception.InvalidLiveSessionDurationException;
 import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionAlreadyRunningException;
 import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionNameTooLongException;
+import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionNameWithControlCharactersException;
 import io.gravitee.gamma.rest.core.live_session.exception.MissingLiveSessionFieldException;
+import io.gravitee.gamma.rest.core.live_session.exception.MissingLiveSessionNameException;
 import io.gravitee.gamma.rest.core.live_session.model.NewLiveSessionCommand;
 import io.gravitee.rest.api.model.EventType;
 import java.time.Instant;
@@ -452,6 +454,63 @@ class ValidateLiveSessionDomainServiceTest {
 
             // Then
             assertThat(refusal).isInstanceOf(ApiNotFoundException.class);
+        }
+    }
+
+    /** The name a session is renamed to: the rule of the start, except that it may not be left out. */
+    @Nested
+    class NewName {
+
+        @ParameterizedTest
+        @ValueSource(strings = { "  Bug   du header ", "Bug\tdu\nheader", "\r\nBug du\u00A0header\t" })
+        void should_keep_the_name_with_its_whitespace_collapsed_and_trimmed(String name) {
+            // When
+            var kept = fixture.validateLiveSession.validateNewName(name);
+
+            // Then
+            assertThat(kept).isEqualTo("Bug du header");
+        }
+
+        @ParameterizedTest
+        @NullSource
+        @ValueSource(strings = { "", "   ", "\n\t\r", "\u200B\uFEFF", " \u200B " })
+        void should_refuse_a_missing_or_blank_name(String name) {
+            // When
+            var refusal = catchThrowable(() -> fixture.validateLiveSession.validateNewName(name));
+
+            // Then
+            assertThat(refusal).isInstanceOf(MissingLiveSessionNameException.class).hasMessage("The name of a live session is required.");
+        }
+
+        @Test
+        void should_accept_a_name_of_256_characters_once_collapsed() {
+            // When
+            var kept = fixture.validateLiveSession.validateNewName("  " + "a".repeat(256) + "  ");
+
+            // Then
+            assertThat(kept).isEqualTo("a".repeat(256));
+        }
+
+        @Test
+        void should_refuse_a_name_of_257_characters() {
+            // When
+            var refusal = catchThrowable(() -> fixture.validateLiveSession.validateNewName("a".repeat(257)));
+
+            // Then
+            assertThat(refusal)
+                .isInstanceOf(LiveSessionNameTooLongException.class)
+                .hasMessage("The name of a live session must not exceed 256 characters.");
+        }
+
+        @Test
+        void should_refuse_a_name_with_a_control_character() {
+            // When
+            var refusal = catchThrowable(() -> fixture.validateLiveSession.validateNewName("Bug\u0000du header"));
+
+            // Then
+            assertThat(refusal)
+                .isInstanceOf(LiveSessionNameWithControlCharactersException.class)
+                .hasMessage("The name of a live session must not contain control characters.");
         }
     }
 }

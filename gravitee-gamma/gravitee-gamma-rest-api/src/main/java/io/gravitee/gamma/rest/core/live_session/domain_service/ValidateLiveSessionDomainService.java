@@ -27,6 +27,7 @@ import io.gravitee.gamma.rest.core.live_session.exception.ApiCannotRunLiveSessio
 import io.gravitee.gamma.rest.core.live_session.exception.InvalidLiveSessionDurationException;
 import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionAlreadyRunningException;
 import io.gravitee.gamma.rest.core.live_session.exception.MissingLiveSessionFieldException;
+import io.gravitee.gamma.rest.core.live_session.exception.MissingLiveSessionNameException;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.gamma.rest.core.live_session.model.NewLiveSessionCommand;
 import io.gravitee.gamma.rest.core.live_session.port.repository.LiveSessionRepository;
@@ -39,7 +40,10 @@ import java.util.Set;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 
-/** Decides whether a live session can start: the request first, then the API, then the session it may already run. */
+/**
+ * Decides whether a live session can start (the request first, then the API, then the session it may already run) and
+ * whether a name can replace the name of a session.
+ */
 @DomainService
 @RequiredArgsConstructor
 public class ValidateLiveSessionDomainService {
@@ -58,6 +62,19 @@ public class ValidateLiveSessionDomainService {
         var deploymentId = validateApi(command.apiId(), environmentId);
         validateNoRunningSession(command.apiId(), now);
         return deploymentId;
+    }
+
+    /**
+     * The name rule of the start, except that the name may not be left out.
+     *
+     * @return the name as it is kept
+     */
+    public String validateNewName(String name) {
+        var normalized = LiveSession.normalizeName(name);
+        if (normalized.isEmpty()) {
+            throw new MissingLiveSessionNameException();
+        }
+        return normalized;
     }
 
     private void validateDuration(Long duration) {

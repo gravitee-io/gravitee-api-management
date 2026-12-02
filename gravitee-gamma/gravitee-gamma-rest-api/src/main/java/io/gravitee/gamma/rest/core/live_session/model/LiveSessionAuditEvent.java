@@ -21,4 +21,5 @@ import io.gravitee.apim.core.audit.model.event.AuditEvent;
 public enum LiveSessionAuditEvent implements AuditEvent {
     LIVE_SESSION_CREATED,
     LIVE_SESSION_STOPPED,
+    LIVE_SESSION_UPDATED,
 }
