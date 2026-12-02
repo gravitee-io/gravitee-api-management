@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.reset;
@@ -29,15 +30,24 @@ import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.rest.api.automation.model.ApplicationState;
 import io.gravitee.apim.rest.api.automation.resource.base.AbstractResourceTest;
 import io.gravitee.rest.api.model.ApplicationEntity;
+import io.gravitee.rest.api.model.BaseApplicationEntity;
+import io.gravitee.rest.api.model.permissions.RolePermission;
+import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.service.ApplicationService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.common.IdBuilder;
 import io.gravitee.rest.api.service.exceptions.ApplicationNotFoundException;
 import jakarta.inject.Inject;
+import jakarta.ws.rs.client.Invocation;
 import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Stream;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
@@ -50,9 +60,24 @@ class ApplicationResourceTest extends AbstractResourceTest {
     static final String HRID = "application-hrid";
     static final AuditInfo auditInfo = AuditInfo.builder().organizationId(ORGANIZATION).environmentId(ENVIRONMENT).build();
 
+    @BeforeEach
+    void seedApplicationsOfTheEnvironment() {
+        givenApplicationsOfTheEnvironment();
+    }
+
+    // The known applications, plus the given ids
+    private void givenApplicationsOfTheEnvironment(String... ids) {
+        applicationCrudService.initWith(
+            Stream.concat(Stream.of(IdBuilder.builder(auditInfo, HRID).buildId(), APPLICATION_ID), Stream.of(ids))
+                .<BaseApplicationEntity>map(id -> BaseApplicationEntity.builder().id(id).environmentId(ENVIRONMENT).build())
+                .toList()
+        );
+    }
+
     @AfterEach
     void tearDown() {
         reset(applicationService);
+        applicationCrudService.reset();
     }
 
     @Nested
@@ -94,6 +119,7 @@ class ApplicationResourceTest extends AbstractResourceTest {
 
         @Test
         void should_return_a_404_status_code_with_unknown_hrid() {
+            givenApplicationsOfTheEnvironment(IdBuilder.builder(auditInfo, "unknown").buildId());
             when(applicationService.findById(any(), any())).thenThrow(
                 new ApplicationNotFoundException("No Application found with hrid: unknown")
             );
@@ -139,6 +165,7 @@ class ApplicationResourceTest extends AbstractResourceTest {
 
         @Test
         void should_return_a_404_status_code_with_unknown_hrid() {
+            givenApplicationsOfTheEnvironment(IdBuilder.builder(auditInfo, "unknown").buildId());
             doThrow(new ApplicationNotFoundException("unknown"))
                 .when(applicationService)
                 .archive(any(), eq(IdBuilder.builder(auditInfo, "unknown").buildId()));
@@ -167,4 +194,83 @@ class ApplicationResourceTest extends AbstractResourceTest {
     protected String contextPath() {
         return "/organizations/" + ORGANIZATION + "/environments/" + ENVIRONMENT + "/applications";
     }
+
+    @Nested
+    class OutsideTheEnvironment {
+
+        private final String applicationId = UUID.randomUUID().toString();
+
+        @Test
+        void should_answer_get_on_an_application_outside_the_environment_as_the_resource_does_on_no_application_when_permission_is_denied() {
+            var answerOfTheResource = answerOfTheResourceFindingNoApplicationOnGet();
+
+            denyApplicationDefinition();
+
+            expectSameNotFound(answer(Invocation.Builder::get), answerOfTheResource);
+            verify(applicationService).findById(any(), eq(applicationId));
+        }
+
+        @Test
+        void should_answer_get_on_an_application_outside_the_environment_as_the_resource_does_on_no_application_when_permission_is_granted() {
+            var answerOfTheResource = answerOfTheResourceFindingNoApplicationOnGet();
+
+            expectSameNotFound(answer(Invocation.Builder::get), answerOfTheResource);
+            verify(applicationService).findById(any(), eq(applicationId));
+        }
+
+        @Test
+        void should_answer_delete_on_an_application_outside_the_environment_as_the_resource_does_on_no_application_when_permission_is_denied() {
+            var answerOfTheResource = answerOfTheResourceFindingNoApplicationOnDelete();
+
+            denyApplicationDefinition();
+
+            expectSameNotFound(answer(Invocation.Builder::delete), answerOfTheResource);
+            verify(applicationService).archive(any(), eq(applicationId));
+        }
+
+        @Test
+        void should_answer_delete_on_an_application_outside_the_environment_as_the_resource_does_on_no_application_when_permission_is_granted() {
+            var answerOfTheResource = answerOfTheResourceFindingNoApplicationOnDelete();
+
+            expectSameNotFound(answer(Invocation.Builder::delete), answerOfTheResource);
+            verify(applicationService).archive(any(), eq(applicationId));
+        }
+
+        // Seeded in the environment, the application passes the filter: the resource then answers its own not found.
+        // Without the seed, the filter finds no application in the environment.
+        private Answer answerOfTheResourceFindingNoApplicationOnGet() {
+            givenApplicationsOfTheEnvironment(applicationId);
+            when(applicationService.findById(any(), eq(applicationId))).thenThrow(new ApplicationNotFoundException(applicationId));
+            var answer = answer(Invocation.Builder::get);
+            givenApplicationsOfTheEnvironment();
+            return answer;
+        }
+
+        private Answer answerOfTheResourceFindingNoApplicationOnDelete() {
+            givenApplicationsOfTheEnvironment(applicationId);
+            doThrow(new ApplicationNotFoundException(applicationId)).when(applicationService).archive(any(), eq(applicationId));
+            var answer = answer(Invocation.Builder::delete);
+            givenApplicationsOfTheEnvironment();
+            return answer;
+        }
+
+        private void denyApplicationDefinition() {
+            doReturn(false)
+                .when(permissionService)
+                .hasPermission(any(), eq(RolePermission.APPLICATION_DEFINITION), eq(applicationId), any(RolePermissionAction[].class));
+        }
+
+        private Answer answer(Function<Invocation.Builder, Response> call) {
+            try (var response = call.apply(rootTarget().queryParam("legacy", true).path(applicationId).request())) {
+                return new Answer(response.getStatus(), response.readEntity(String.class));
+            }
+        }
+    }
+
+    private static void expectSameNotFound(Answer answer, Answer answerOfTheResource) {
+        assertThat(answerOfTheResource.status()).isEqualTo(404);
+        assertThat(answer).isEqualTo(answerOfTheResource);
+    }
+
+    private record Answer(int status, String body) {}
 }
