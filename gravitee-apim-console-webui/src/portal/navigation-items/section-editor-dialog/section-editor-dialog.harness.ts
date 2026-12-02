@@ -37,8 +37,6 @@ export class SectionEditorDialogHarness extends ComponentHarness {
     const titleInput = await this.locateTitleInput();
     return titleInput.setValue(value);
   }
-<<<<<<< HEAD
-=======
 
   async getTitleErrorMessages(): Promise<string[]> {
     const titleInput = await this.locateTitleInput();
@@ -47,7 +45,6 @@ export class SectionEditorDialogHarness extends ComponentHarness {
     return Promise.all(errors.map(error => error.getText()));
   }
 
->>>>>>> b90c4ed (fix(console): keep Add disabled for a blank navigation title (PORTAL-299))
   async getTitleInputValue(): Promise<string> {
     const titleInput = await this.locateTitleInput();
     return titleInput.getValue();

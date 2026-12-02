@@ -95,21 +95,13 @@ describe('SectionEditorDialogComponent', () => {
         expect(await titleInput.getValue()).toBe('');
         expect(await dialog.isSubmitButtonDisabled()).toEqual(true);
       });
-<<<<<<< HEAD
-      it('should save the title', async () => {
-=======
       it('should not allow a whitespace-only title', async () => {
         const dialog = await rootLoader.getHarness(SectionEditorDialogHarness);
         await dialog.setTitleInputValue('   ');
         expect(await dialog.isSubmitButtonDisabled()).toEqual(true);
         expect(await dialog.getTitleErrorMessages()).toContain('Title is required');
       });
-      it('should show Page Type selection when adding a page', async () => {
-        const dialog = await rootLoader.getHarness(SectionEditorDialogHarness);
-        expect(await dialog.isPageTypeSelectionVisible()).toBe(true);
-      });
-      it('should save the title with default contentType GRAVITEE_MARKDOWN', async () => {
->>>>>>> b90c4ed (fix(console): keep Add disabled for a blank navigation title (PORTAL-299))
+      it('should save the title', async () => {
         const dialog = await rootLoader.getHarness(SectionEditorDialogHarness);
         const titleInput = await dialog.getTitleInput();
 
@@ -163,8 +155,6 @@ describe('SectionEditorDialogComponent', () => {
         await dialog.setUrlInputValue('https://gravitee.io');
         expect(await dialog.isSubmitButtonDisabled()).toEqual(true);
       });
-<<<<<<< HEAD
-=======
       it('should not allow a whitespace-only title', async () => {
         const dialog = await rootLoader.getHarness(SectionEditorDialogHarness);
         await dialog.setTitleInputValue('   ');
@@ -172,11 +162,6 @@ describe('SectionEditorDialogComponent', () => {
         expect(await dialog.isSubmitButtonDisabled()).toEqual(true);
         expect(await dialog.getTitleErrorMessages()).toContain('Title is required');
       });
-      it('should not show Page Type selection when adding a link', async () => {
-        const dialog = await rootLoader.getHarness(SectionEditorDialogHarness);
-        expect(await dialog.isPageTypeSelectionVisible()).toBe(false);
-      });
->>>>>>> b90c4ed (fix(console): keep Add disabled for a blank navigation title (PORTAL-299))
       it('should not allow empty url', async () => {
         const dialog = await rootLoader.getHarness(SectionEditorDialogHarness);
         const titleInput = await dialog.getTitleInput();
@@ -223,19 +208,12 @@ describe('SectionEditorDialogComponent', () => {
         expect(await titleInput.getValue()).toBe('');
         expect(await dialog.isSubmitButtonDisabled()).toEqual(true);
       });
-<<<<<<< HEAD
-=======
       it('should not allow a whitespace-only title', async () => {
         const dialog = await rootLoader.getHarness(SectionEditorDialogHarness);
         await dialog.setTitleInputValue('   ');
         expect(await dialog.isSubmitButtonDisabled()).toEqual(true);
         expect(await dialog.getTitleErrorMessages()).toContain('Title is required');
       });
-      it('should not show Page Type selection when adding a folder', async () => {
-        const dialog = await rootLoader.getHarness(SectionEditorDialogHarness);
-        expect(await dialog.isPageTypeSelectionVisible()).toBe(false);
-      });
->>>>>>> b90c4ed (fix(console): keep Add disabled for a blank navigation title (PORTAL-299))
       it('should save the title', async () => {
         const dialog = await rootLoader.getHarness(SectionEditorDialogHarness);
         const titleInput = await dialog.getTitleInput();
