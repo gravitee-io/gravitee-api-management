@@ -224,7 +224,6 @@ export const useBootstrapStore = create<BootstrapState>()(
                     return;
                 }
 
-                const managementTitle = consoleSettings?.managementTitle ?? current.managementTitle;
                 set({
                     config: {
                         ...current,
@@ -233,7 +232,7 @@ export const useBootstrapStore = create<BootstrapState>()(
                         registrationEnabled: consoleSettings?.registrationEnabled ?? current.registrationEnabled,
                         automaticValidationEnabled: consoleSettings?.automaticValidationEnabled ?? current.automaticValidationEnabled,
                         idTokenExposed: consoleSettings?.idTokenExposed ?? current.idTokenExposed,
-                        ...(managementTitle !== undefined ? { managementTitle } : {}),
+                        managementTitle: consoleSettings ? consoleSettings.managementTitle : current.managementTitle,
                     },
                     loginMethodsFetchedAt:
                         identityProviders !== undefined && consoleSettings !== undefined ? Date.now() : get().loginMethodsFetchedAt,
