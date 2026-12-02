@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.service.impl;
 
+import static io.gravitee.apim.core.utils.EncryptedValueMask.ENCRYPTED_VALUE_MASK;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
@@ -87,6 +88,32 @@ public class ApiExportService_ExportAsJsonTest extends ApiExportService_ExportAs
     @Test
     public void shouldConvertAsJsonForExportWithExecutionMode_v4_emulation_engine() throws IOException {
         shouldConvertAsJsonForExportWithExecutionMode(ApiSerializer.Version.DEFAULT, ExecutionMode.V4_EMULATION_ENGINE);
+    }
+
+    @Test
+    void should_mask_encrypted_property_values_in_masked_export() throws IOException {
+        apiEntity.setProperties(
+            new Properties(Arrays.asList(new Property("plain", "visible"), new Property("secret", "ciphertext", true)))
+        );
+
+        var json = objectMapper.readTree(
+            apiExportService.exportAsMaskedJson(GraviteeContext.getExecutionContext(), API_ID, ApiSerializer.Version.DEFAULT.getVersion())
+        );
+
+        assertThat(json.at("/properties/0/value").asText()).isEqualTo("visible");
+        assertThat(json.at("/properties/1/value").asText()).isEqualTo(ENCRYPTED_VALUE_MASK);
+        assertThat(json.at("/properties/1/encrypted").asBoolean()).isTrue();
+    }
+
+    @Test
+    void should_keep_encrypted_property_values_in_export() throws IOException {
+        apiEntity.setProperties(new Properties(Arrays.asList(new Property("secret", "ciphertext", true))));
+
+        var json = objectMapper.readTree(
+            apiExportService.exportAsJson(GraviteeContext.getExecutionContext(), API_ID, ApiSerializer.Version.DEFAULT.getVersion())
+        );
+
+        assertThat(json.at("/properties/0/value").asText()).isEqualTo("ciphertext");
     }
 
     @Test
