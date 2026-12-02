@@ -176,15 +176,8 @@ public class PortalApplicationClientCertificatesResource extends AbstractResourc
     @ApiResponse(responseCode = "404", description = "The application has no certificate that is not revoked")
     @Permissions({ @Permission(value = RolePermission.APPLICATION_DEFINITION, acls = RolePermissionAction.READ) })
     public Response getLatestCertificate() {
-        var executionContext = GraviteeContext.getExecutionContext();
         var latest = getLatestClientCertificateUseCase
-            .execute(
-                new GetLatestClientCertificateUseCase.Input(
-                    applicationId,
-                    executionContext.getEnvironmentId(),
-                    executionContext.getOrganizationId()
-                )
-            )
+            .execute(new GetLatestClientCertificateUseCase.Input(applicationId, getAuditInfo()))
             .clientCertificate();
         return Response.ok(mapper.toDownloadDto(latest)).build();
     }

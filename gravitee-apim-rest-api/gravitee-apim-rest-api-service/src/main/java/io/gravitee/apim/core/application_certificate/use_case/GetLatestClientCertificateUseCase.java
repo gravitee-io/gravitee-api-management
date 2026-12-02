@@ -21,11 +21,9 @@ import io.gravitee.apim.core.application_certificate.exception.ClientCertificate
 import io.gravitee.apim.core.application_certificate.exception.LatestClientCertificateNotFoundException;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus;
-import io.gravitee.apim.core.parameters.model.ParameterContext;
-import io.gravitee.apim.core.parameters.query_service.ParametersQueryService;
+import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.parameters.domain_service.ParameterGuards;
 import io.gravitee.common.utils.TimeProvider;
-import io.gravitee.rest.api.model.parameters.Key;
-import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import java.util.Comparator;
 import lombok.RequiredArgsConstructor;
 
@@ -37,13 +35,11 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class GetLatestClientCertificateUseCase {
 
-    private final ParametersQueryService parametersQueryService;
+    private final ParameterGuards parameterGuards;
     private final ClientCertificateCrudService clientCertificateCrudService;
 
     public Output execute(Input input) {
-        if (!isCertificateDownloadEnabled(input)) {
-            throw new ClientCertificateDownloadNotAllowedException();
-        }
+        parameterGuards.ensureCertificateDownloadEnabled(input.auditInfo(), ClientCertificateDownloadNotAllowedException::new);
 
         var now = TimeProvider.instantNow();
         return clientCertificateCrudService
@@ -65,14 +61,7 @@ public class GetLatestClientCertificateUseCase {
             .orElseThrow(() -> new LatestClientCertificateNotFoundException(input.applicationId()));
     }
 
-    private boolean isCertificateDownloadEnabled(Input input) {
-        return parametersQueryService.findAsBoolean(
-            Key.PORTAL_NEXT_CERTIFICATE_DOWNLOAD_ENABLED,
-            new ParameterContext(input.environmentId(), input.organizationId(), ParameterReferenceType.ENVIRONMENT)
-        );
-    }
-
-    public record Input(String applicationId, String environmentId, String organizationId) {}
+    public record Input(String applicationId, AuditInfo auditInfo) {}
 
     public record Output(ClientCertificate clientCertificate) {}
 }
