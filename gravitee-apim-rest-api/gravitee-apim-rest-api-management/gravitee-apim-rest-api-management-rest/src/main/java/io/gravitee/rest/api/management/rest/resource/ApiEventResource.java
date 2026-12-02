@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.management.rest.resource;
 
+import io.gravitee.apim.infra.json.jackson.EncryptedPropertyPayloadMask;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.repository.management.model.Event;
 import io.gravitee.rest.api.model.EventEntity;
@@ -23,6 +24,7 @@ import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.rest.annotation.Permission;
 import io.gravitee.rest.api.rest.annotation.Permissions;
 import io.gravitee.rest.api.service.EventService;
+import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.EventNotFoundException;
 import io.swagger.v3.oas.annotations.Operation;
@@ -60,11 +62,15 @@ public class ApiEventResource extends AbstractResource {
     @ApiResponse(responseCode = "500", description = "Internal server error")
     @Permissions({ @Permission(value = RolePermission.API_EVENT, acls = RolePermissionAction.READ) })
     public Response getEvent() {
-        EventEntity eventById = eventService.findById(GraviteeContext.getExecutionContext(), eventId);
+        ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+        EventEntity eventById = eventService.findById(executionContext, eventId);
         if (
             eventById.getEnvironments().contains(GraviteeContext.getCurrentEnvironment()) &&
             api.equalsIgnoreCase(eventById.getProperties().get("api_id"))
         ) {
+            if (!canUpdateApiDefinition(executionContext, api)) {
+                eventById.setPayload(EncryptedPropertyPayloadMask.mask(eventById.getPayload()));
+            }
             return Response.ok(eventById).build();
         }
         throw new EventNotFoundException(eventId);

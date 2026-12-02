@@ -784,11 +784,11 @@ public class ApiResource extends AbstractResource {
         @PathParam("apiId") String apiId,
         @QueryParam("excludeAdditionalData") Set<String> excludeAdditionalData
     ) {
-        var input = ExportApiUseCase.Input.of(
-            apiId,
-            getAuditInfo(),
-            stream(excludeAdditionalData).flatMap(ApiResource::mapExcludedExportParams).toList()
-        );
+        var auditInfo = getAuditInfo();
+        var excluded = stream(excludeAdditionalData).flatMap(ApiResource::mapExcludedExportParams).toList();
+        var input = canUpdateApiDefinition(apiId)
+            ? ExportApiUseCase.Input.withEncryptedValues(apiId, auditInfo, excluded)
+            : ExportApiUseCase.Input.of(apiId, auditInfo, excluded);
         var export = exportApiUseCase.execute(input);
 
         return Response.ok(ImportExportApiMapper.INSTANCE.map(export.definition()))
@@ -1154,7 +1154,7 @@ public class ApiResource extends AbstractResource {
             .filter(Objects::nonNull)
             .toList();
 
-        var exported = exportApiUseCase.execute(ExportApiUseCase.Input.of(sourceApi.getId(), auditInfo, excluded));
+        var exported = exportApiUseCase.execute(ExportApiUseCase.Input.withEncryptedValues(sourceApi.getId(), auditInfo, excluded));
         var toImport = exportedForImport(exported.definition());
 
         var api = toImport.getApi();
@@ -1350,6 +1350,10 @@ public class ApiResource extends AbstractResource {
 
     private GenericApiEntity getGenericApiEntityById(String apiId, boolean prepareData) {
         return getGenericApiEntityById(apiId, prepareData, true, true, true);
+    }
+
+    private boolean canUpdateApiDefinition(String apiId) {
+        return hasPermission(GraviteeContext.getExecutionContext(), RolePermission.API_DEFINITION, apiId, RolePermissionAction.UPDATE);
     }
 
     private void prepareDataForResponse(String apiId, ExecutionContext executionContext, GenericApiEntity apiEntity) {

@@ -22,6 +22,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.gravitee.apim.core.api.model.property.EncryptedPropertyMask;
 import io.gravitee.apim.core.debug.use_case.DebugApiUseCase;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.definition.model.DefinitionVersion;
@@ -183,6 +184,9 @@ public class ApiResource extends AbstractResource {
 
         if (hasPermission(executionContext, RolePermission.API_DEFINITION, api, RolePermissionAction.READ)) {
             setPictures(apiEntity);
+            if (!canUpdateApiDefinition(executionContext, api)) {
+                apiEntity.setProperties(EncryptedPropertyMask.mask(apiEntity.getProperties()));
+            }
         } else {
             filterSensitiveData(apiEntity);
         }
@@ -642,7 +646,10 @@ public class ApiResource extends AbstractResource {
     ) {
         final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
         final ApiEntity apiEntity = apiService.findById(executionContext, api);
-        final String apiDefinition = apiExportService.exportAsJson(executionContext, api, version, exclude.split(","));
+        final String[] excluded = exclude.split(",");
+        final String apiDefinition = canUpdateApiDefinition(executionContext, api)
+            ? apiExportService.exportAsJson(executionContext, api, version, excluded)
+            : apiExportService.exportAsMaskedJson(executionContext, api, version, excluded);
         return Response.ok(apiDefinition)
             .header(HttpHeaders.CONTENT_DISPOSITION, format("attachment;filename=%s", getExportFilename(apiEntity, "json")))
             .build();
