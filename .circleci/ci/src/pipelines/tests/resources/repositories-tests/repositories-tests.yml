@@ -179,7 +179,7 @@ jobs:
         description: "Type and version of the database to test. Example: mariadb:10.5"
     machine:
       image: ubuntu-2204:2024.08.1
-      docker_layer_caching: true
+      docker_layer_caching: false
     resource_class: medium
     steps:
       - checkout
