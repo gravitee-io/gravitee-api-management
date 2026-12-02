@@ -368,52 +368,6 @@ describe('DocumentationFolderComponent', () => {
     });
   });
 
-  describe('search', () => {
-    it('should show a search field for the folder', async () => {
-      await init({ items: MOCK_CHILDREN, queryParams: { selectedId: 'p2' }, content: MOCK_CONTENT });
-
-      expect(fixture.nativeElement.querySelector('input[aria-label="Search pages"]')).not.toBeNull();
-    });
-
-    it('should filter the tree by page name', async () => {
-      await init({ items: MOCK_CHILDREN, queryParams: { selectedId: 'p2' }, content: MOCK_CONTENT });
-
-      fixture.componentInstance.onFolderSearch('Page 2');
-      fixture.detectChanges();
-
-      const tree = await harness.getTreeHarness();
-      expect(await tree?.getAllItemTitles()).toEqual(['Folder 1', 'Page 2']);
-    });
-
-    it('should filter the tree by page contents and open the folders that contain the match', async () => {
-      await init({ items: MOCK_CHILDREN, queryParams: { selectedId: 'p2' }, content: MOCK_CONTENT });
-      navigationServiceSpy.getNavigationItemContent = jest.fn().mockImplementation((id: string) =>
-        of({
-          content: id === 'p1' ? 'quarterly ledger totals' : 'unrelated',
-          type: 'GRAVITEE_MARKDOWN',
-        }),
-      );
-
-      fixture.componentInstance.onFolderSearch('ledger');
-      fixture.detectChanges();
-
-      const tree = await harness.getTreeHarness();
-      expect(await tree?.getAllItemTitles()).toEqual(['Folder 1', 'Folder 2', 'Page 1']);
-      expect(await tree?.getFolderByTitle('Folder 2')).toEqual({ label: 'Folder 2', expanded: true });
-    });
-
-    it('should show an empty state when nothing matches', async () => {
-      await init({ items: MOCK_CHILDREN, queryParams: { selectedId: 'p2' }, content: MOCK_CONTENT });
-      navigationServiceSpy.getNavigationItemContent = jest.fn().mockReturnValue(of({ content: 'unrelated', type: 'GRAVITEE_MARKDOWN' }));
-
-      fixture.componentInstance.onFolderSearch('missing-phrase');
-      fixture.detectChanges();
-
-      expect(await harness.getTreeHarness()).toBeNull();
-      expect(await (await harness.getSidenavEmptyState())?.getText()).toContain('No matching items');
-    });
-  });
-
   describe('item selection', () => {
     it('should navigate on page click', async () => {
       await init();

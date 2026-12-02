@@ -30,7 +30,6 @@ import { TreeComponent } from './tree/tree.component';
 import { Breadcrumb } from '../../../../components/breadcrumbs/breadcrumbs.component';
 import { DocumentationSkeletonComponent } from '../../../../components/documentation-skeleton/documentation-skeleton.component';
 import { NavigationItemContentViewerComponent } from '../../../../components/navigation-item-content-viewer/navigation-item-content-viewer.component';
-import { SearchBarComponent } from '../../../../components/search-bar/search-bar.component';
 import { SidenavLayoutComponent } from '../../../../components/sidenav-layout/sidenav-layout.component';
 import { SidenavSkeletonComponent } from '../../../../components/sidenav-skeleton/sidenav-skeleton.component';
 import { MobileClassDirective } from '../../../../directives/mobile-class.directive';
@@ -45,7 +44,7 @@ import {
   buildOpenApiOperationNodeId,
   parseOpenApiOperationNodeId,
 } from '../../services/openapi-endpoint-nav.util';
-import { DocumentationActionContext, expandedContainerIds, filterTreeByQuery, TreeNode, TreeService } from '../../services/tree.service';
+import { DocumentationActionContext, TreeNode, TreeService } from '../../services/tree.service';
 
 interface FolderData {
   children: PortalNavigationItem[];
@@ -66,7 +65,6 @@ enum NavParamsChange {
     SidenavSkeletonComponent,
     DocumentationSkeletonComponent,
     TreeComponent,
-    SearchBarComponent,
     GraviteeMarkdownViewerModule,
     NavigationItemContentViewerComponent,
     AsyncPipe,
@@ -93,17 +91,6 @@ export class DocumentationFolderComponent {
   tree = signal<TreeNode[]>([]);
   /** Open only these containers. Empty when the navbar folder is opened, so every folder starts minimized. */
   expandedNodeIds = signal<ReadonlySet<string>>(new Set());
-  searchQuery = signal('');
-  /** Page body text, loaded once per folder the first time the user searches. */
-  private pageContents = signal<ReadonlyMap<string, string>>(new Map());
-  contentSearchPending = signal(false);
-  private contentSearchState: 'idle' | 'loading' | 'ready' = 'idle';
-  private contentSearchGeneration = 0;
-
-  displayedTree = computed(() => filterTreeByQuery(this.tree(), this.searchQuery(), this.pageContents()));
-  visibleExpandedIds = computed(() =>
-    this.searchQuery().trim() ? expandedContainerIds(this.displayedTree()) : this.expandedNodeIds(),
-  );
   breadcrumbs = signal<Breadcrumb[]>([]);
   selectedOperationId = toSignal(this.selectedOperationId$, { initialValue: undefined });
   /** Tree selection can be a page id or a virtual operation node id. */
@@ -162,14 +149,6 @@ export class DocumentationFolderComponent {
     });
   }
 
-  onFolderSearch(term: string) {
-    this.searchQuery.set(term);
-    if (!term.trim() || this.contentSearchState !== 'idle') {
-      return;
-    }
-    this.loadPageContents();
-  }
-
   onSubscribe() {
     const target = this.subscriptionTarget();
     if (!target) {
@@ -191,7 +170,6 @@ export class DocumentationFolderComponent {
         switch (changedData) {
           case NavParamsChange.NAV_ID:
             this.expandedNodeIds.set(new Set());
-            this.resetFolderSearch();
             this.folderLoading.set(true);
             this.contentLoading.set(true);
             return this.loadChildrenAndContent(navId, selectedId).pipe(
@@ -314,42 +292,6 @@ export class DocumentationFolderComponent {
     };
     visit(this.tree(), []);
     return ancestors;
-  }
-
-  private resetFolderSearch() {
-    this.contentSearchGeneration++;
-    this.contentSearchState = 'idle';
-    this.contentSearchPending.set(false);
-    this.searchQuery.set('');
-    this.pageContents.set(new Map());
-  }
-
-  private loadPageContents() {
-    const pages = (this.folderData()?.children ?? []).filter(item => item.type === 'PAGE');
-    const generation = ++this.contentSearchGeneration;
-    if (!pages.length) {
-      this.contentSearchState = 'ready';
-      this.contentSearchPending.set(false);
-      return;
-    }
-
-    this.contentSearchState = 'loading';
-    this.contentSearchPending.set(true);
-    forkJoin(
-      pages.map(page =>
-        this.itemsService.getNavigationItemContent(page.id).pipe(
-          map(content => [page.id, content.content ?? ''] as const),
-          catchError(() => of([page.id, ''] as const)),
-        ),
-      ),
-    ).subscribe(entries => {
-      if (generation !== this.contentSearchGeneration) {
-        return;
-      }
-      this.pageContents.set(new Map(entries));
-      this.contentSearchPending.set(false);
-      this.contentSearchState = 'ready';
-    });
   }
 
   private navigateToFirstPage() {
