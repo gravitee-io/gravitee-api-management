@@ -28,7 +28,6 @@ import io.gravitee.apim.core.audit.model.AuditProperties;
 import io.gravitee.apim.core.audit.model.event.SubscriptionAuditEvent;
 import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
 import io.gravitee.apim.core.integration.exception.IntegrationNotFoundException;
-import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationSubscription;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
@@ -151,11 +150,12 @@ public class AcceptSubscriptionDomainService {
                 throw new IllegalArgumentException("Only OAuth and API KEY plans are supported");
             }
 
-            var provider = integrationCrudService
+            var integration = integrationCrudService
                 .findApiIntegrationById(integrationId)
-                .map(Integration.ApiIntegration::provider)
                 .orElseThrow(() -> new IntegrationNotFoundException(integrationId));
-            var providerMetadata = getProviderRelatedMetadata(metadata, provider);
+            // Refused before the subscribe chain below, which would reject the subscription instead of leaving it pending.
+            integration.checkCommandsAllowed();
+            var providerMetadata = getProviderRelatedMetadata(metadata, integration.provider());
             return integrationAgent
                 .subscribe(integrationId, apiDefinition, subscriptionParams, subscription.getId(), application, providerMetadata)
                 .map(integrationSubscription -> acceptByIntegration(subscription.getId(), integrationSubscription, auditInfo))

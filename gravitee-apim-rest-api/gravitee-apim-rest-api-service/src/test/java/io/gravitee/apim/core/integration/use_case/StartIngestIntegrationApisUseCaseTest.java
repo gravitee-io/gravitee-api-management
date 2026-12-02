@@ -68,8 +68,10 @@ import io.gravitee.apim.core.event.crud_service.EventLatestCrudService;
 import io.gravitee.apim.core.exception.NotAllowedDomainException;
 import io.gravitee.apim.core.flow.domain_service.FlowValidationDomainService;
 import io.gravitee.apim.core.integration.exception.FederatedAgentIngestionException;
+import io.gravitee.apim.core.integration.exception.IntegrationAgentRefusedException;
 import io.gravitee.apim.core.integration.exception.IntegrationNotFoundException;
 import io.gravitee.apim.core.integration.model.Integration;
+import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.license.domain_service.LicenseDomainService;
 import io.gravitee.apim.core.membership.domain_service.ApiPrimaryOwnerDomainService;
 import io.gravitee.apim.core.membership.domain_service.ApiPrimaryOwnerFactory;
@@ -396,6 +398,23 @@ class StartIngestIntegrationApisUseCaseTest {
             // Then
             assertThat(asyncJobCrudService.storage()).isEmpty();
             assertThat(result).containsExactly(AsyncJob.Status.SUCCESS);
+        }
+
+        @Test
+        void should_refuse_to_start_ingest_while_the_integration_is_held() {
+            givenAnIntegration(
+                IntegrationFixture.anApiIntegration(ENVIRONMENT_ID)
+                    .withId(INTEGRATION_ID)
+                    .withAgentState(IntegrationAgentState.initial().connected(Set.of(IntegrationAgentState.IDENTITY), null))
+            );
+            integrationAgent.configureApisNumberToIngest(INTEGRATION_ID, 10L);
+
+            useCase
+                .execute(new StartIngestIntegrationApisUseCase.Input(INTEGRATION_ID, List.of(), AUDIT_INFO))
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertError(IntegrationAgentRefusedException.class);
+            assertThat(asyncJobCrudService.storage()).isEmpty();
         }
 
         @Test

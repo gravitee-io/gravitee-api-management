@@ -16,6 +16,7 @@
 package io.gravitee.repository.management.model;
 
 import io.gravitee.repository.management.model.integration.A2aWellKnownUrl;
+import io.gravitee.repository.management.model.integration.IntegrationAgentState;
 import jakarta.annotation.Nullable;
 import java.util.Collection;
 import java.util.Date;
@@ -62,6 +63,11 @@ public class Integration {
      * A2A field
      */
     private Collection<A2aWellKnownUrl> wellKnownUrls;
+
+    /**
+     * API integration field: what APIM knows about the connected agent
+     */
+    private IntegrationAgentState agentState;
 
     public boolean addGroup(String groupId) {
         return groups.add(groupId);

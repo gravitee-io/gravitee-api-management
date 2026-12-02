@@ -20,6 +20,7 @@ import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.IntegrationRepository;
 import io.gravitee.repository.management.api.search.Pageable;
 import io.gravitee.repository.management.model.Integration;
+import io.gravitee.repository.management.model.integration.IntegrationAgentState;
 import io.gravitee.repository.mongodb.management.internal.integration.IntegrationMongoRepository;
 import io.gravitee.repository.mongodb.management.internal.model.IntegrationMongo;
 import io.gravitee.repository.mongodb.management.mapper.GraviteeMapper;
@@ -67,15 +68,21 @@ public class MongoIntegrationRepository implements IntegrationRepository {
             throw new IllegalStateException("Integration must not be null");
         }
 
-        return internalRepository
-            .findById(integration.getId())
-            .map(found -> {
-                log.debug("Update integration [{}]", integration.getId());
-                Integration updatedIntegration = map(internalRepository.save(map(integration)));
-                log.debug("Update integration [{}] - Done", updatedIntegration.getId());
-                return updatedIntegration;
-            })
+        log.debug("Update integration [{}]", integration.getId());
+        Integration updatedIntegration = internalRepository
+            .updateAllButAgentState(map(integration))
+            .map(this::map)
             .orElseThrow(() -> new IllegalStateException(String.format("No integration found with id [%s]", integration.getId())));
+        log.debug("Update integration [{}] - Done", updatedIntegration.getId());
+        return updatedIntegration;
+    }
+
+    @Override
+    public void updateAgentState(String integrationId, IntegrationAgentState agentState) throws TechnicalException {
+        log.debug("Update agent state of integration [{}]", integrationId);
+        if (!internalRepository.updateAgentState(integrationId, mapper.map(agentState))) {
+            throw new IllegalStateException(String.format("No integration found with id [%s]", integrationId));
+        }
     }
 
     @Override

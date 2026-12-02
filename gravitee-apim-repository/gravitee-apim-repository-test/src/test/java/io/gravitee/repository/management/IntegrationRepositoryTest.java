@@ -21,6 +21,7 @@ import io.gravitee.common.utils.UUID;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.search.builder.PageableBuilder;
 import io.gravitee.repository.management.model.Integration;
+import io.gravitee.repository.management.model.integration.IntegrationAgentState;
 import java.util.Date;
 import java.util.List;
 import java.util.Optional;
@@ -142,6 +143,58 @@ public class IntegrationRepositoryTest extends AbstractManagementRepositoryTest 
         final Optional<Integration> integration = integrationRepository.findByIntegrationId(id);
 
         assertThat(integration).hasValue(expectedIntegration);
+    }
+
+    @Test
+    public void should_store_and_update_the_agent_state() throws TechnicalException {
+        var integration = creatIntegration(UUID.random().toString(), new Date(1_470_157_767_000L))
+            .toBuilder()
+            .provider("solace")
+            .agentState(
+                IntegrationAgentState.builder()
+                    .capabilities(Set.of("mtls", "identity"))
+                    .identityReported(true)
+                    .recordedOrganizationId("org-1")
+                    .lastOrganizationId("org-2")
+                    .build()
+            )
+            .build();
+        integrationRepository.create(integration);
+
+        assertThat(integrationRepository.findByIntegrationId(integration.getId())).hasValue(integration);
+
+        var newState = integration.getAgentState().toBuilder().lastOrganizationId("org-1").build();
+        integrationRepository.updateAgentState(integration.getId(), newState);
+
+        assertThat(integrationRepository.findByIntegrationId(integration.getId())).hasValue(
+            integration.toBuilder().agentState(newState).build()
+        );
+    }
+
+    @Test
+    public void should_keep_the_agent_state_on_an_update_and_the_other_fields_on_an_agent_state_update() throws TechnicalException {
+        var state = IntegrationAgentState.builder()
+            .capabilities(Set.of("identity"))
+            .identityReported(true)
+            .recordedOrganizationId("org-1")
+            .build();
+        var integration = creatIntegration(UUID.random().toString(), new Date(1_470_157_767_000L))
+            .toBuilder()
+            .provider("solace")
+            .agentState(state)
+            .build();
+        integrationRepository.create(integration);
+
+        // A rename built from a copy read before the agent connected carries no agent state
+        integrationRepository.update(integration.toBuilder().name("renamed").agentState(null).build());
+        assertThat(integrationRepository.findByIntegrationId(integration.getId()).orElseThrow().getAgentState()).isEqualTo(state);
+
+        var newState = state.toBuilder().lastOrganizationId("org-2").build();
+        integrationRepository.updateAgentState(integration.getId(), newState);
+
+        assertThat(integrationRepository.findByIntegrationId(integration.getId())).hasValue(
+            integration.toBuilder().name("renamed").agentState(newState).build()
+        );
     }
 
     @Test
