@@ -46,6 +46,7 @@ class LiveSessionsOpenApiSpecTest {
     private static final JsonNode SPEC = readSpec();
     private static final String LIST = "/paths/~1organizations~1{orgId}~1environments~1{envId}~1live-sessions/get";
     private static final String ONE_SESSION = "/paths/~1organizations~1{orgId}~1environments~1{envId}~1live-sessions~1{sessionId}";
+    private static final String STOP = "/paths/~1organizations~1{orgId}~1environments~1{envId}~1live-sessions~1{sessionId}~1_stop";
 
     static Stream<Arguments> documentedRecords() {
         return Stream.of(
@@ -223,6 +224,67 @@ class LiveSessionsOpenApiSpecTest {
     void should_document_the_parameters_of_the_read() {
         // When
         var parameters = SPEC.at(ONE_SESSION + "/parameters")
+            .valueStream()
+            .map(parameter -> SPEC.at(parameter.path("$ref").asText().substring(1)))
+            .toList();
+
+        // Then
+        assertSoftly(softly -> {
+            softly
+                .assertThat(parameters)
+                .extracting(parameter -> parameter.path("name").asText())
+                .containsExactly("orgId", "envId", "sessionId");
+            softly
+                .assertThat(parameters)
+                .extracting(parameter -> parameter.path("in").asText())
+                .containsOnly("path");
+            softly
+                .assertThat(parameters)
+                .extracting(parameter -> parameter.path("required").asBoolean())
+                .containsOnly(true);
+        });
+    }
+
+    @Test
+    void should_document_every_answer_of_the_stop() {
+        // When
+        var responses = SPEC.at(STOP + "/post/responses");
+
+        // Then
+        assertThat(names(responses)).containsExactly("204", "401", "403", "404");
+    }
+
+    @Test
+    void should_document_the_stop_without_a_body() {
+        // When
+        var operation = SPEC.at(STOP + "/post");
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(operation.path("operationId").asText()).isEqualTo("stopLiveSession");
+            softly.assertThat(operation.has("requestBody")).as("request body").isFalse();
+            softly.assertThat(operation.at("/responses/204").has("content")).as("answer body").isFalse();
+            softly.assertThat(operation.at("/responses/401/$ref").asText()).isEqualTo("#/components/responses/Unauthorized");
+        });
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "403", "404" })
+    void should_describe_the_refusals_of_the_stop_in_the_operation(String status) {
+        // When
+        var response = SPEC.at(STOP + "/post/responses/" + status);
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(response.path("description").asText()).contains("session");
+            softly.assertThat(response.at("/content/application~1json/schema/$ref").asText()).isEqualTo("#/components/schemas/Error");
+        });
+    }
+
+    @Test
+    void should_document_the_parameters_of_the_stop() {
+        // When
+        var parameters = SPEC.at(STOP + "/parameters")
             .valueStream()
             .map(parameter -> SPEC.at(parameter.path("$ref").asText().substring(1)))
             .toList();
