@@ -6002,6 +6002,45 @@ components:
                     description: A2A well-known URLs (only for A2A provider)
                     items:
                         $ref: "#/components/schemas/IntegrationWellKnownUrl"
+                agentState:
+                    $ref: "#/components/schemas/IntegrationAgentState"
+
+        IntegrationAgentState:
+            type: object
+            description: What APIM knows about the agent of an API integration, from its last connection. Read-only.
+            properties:
+                capabilities:
+                    type: array
+                    description: Optional features the agent reported at its last connection
+                    items:
+                        type: string
+                    example:
+                        - mtls
+                        - identity
+                mtlsSupported:
+                    type: boolean
+                    description: Whether the agent reported the mtls capability
+                recordedOrganizationId:
+                    type: string
+                    description: The first provider organization the agent read for this integration
+                held:
+                    type: boolean
+                    description: Whether the integration is held because its agent reads no organization or another one
+                holdReason:
+                    type: string
+                    description: Why the integration is held
+                    enum:
+                        - ORGANIZATION_UNREADABLE
+                        - ORGANIZATION_MISMATCH
+                holdMessage:
+                    type: string
+                    description: What to do to resume the integration
+                agentUpgradeRequired:
+                    type: boolean
+                    description: Whether the agent predates recorded identities and needs an upgrade
+                agentDowngraded:
+                    type: boolean
+                    description: Whether an agent that once reported recorded identities connected without them
 
         IntegrationWellKnownUrl:
             type: object
