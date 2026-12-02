@@ -17,6 +17,7 @@ package io.gravitee.rest.api.management.rest.resource;
 
 import static java.util.stream.Collectors.toList;
 
+import io.gravitee.apim.infra.json.jackson.EncryptedPropertyPayloadMask;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.model.common.SortableImpl;
 import io.gravitee.rest.api.model.permissions.RolePermission;
@@ -90,7 +91,7 @@ public class PromotionsResource extends AbstractResource {
         @Parameter(name = "statuses", required = true) @NotNull @QueryParam("statuses") List<String> statuses,
         @Parameter(name = "apiId", required = true) @NotNull @QueryParam("apiId") String apiId
     ) {
-        checkCanReadApi(GraviteeContext.getExecutionContext(), apiId);
+        ExecutionContext apiExecutionContext = checkCanReadApi(GraviteeContext.getExecutionContext(), apiId);
 
         PromotionQuery promotionQuery = new PromotionQuery();
         promotionQuery.setStatuses(statuses.stream().map(PromotionEntityStatus::valueOf).collect(toList()));
@@ -99,6 +100,9 @@ public class PromotionsResource extends AbstractResource {
         List<PromotionEntity> promotions = promotionService
             .search(promotionQuery, new SortableImpl("created_at", false), null)
             .getContent();
+        if (!canUpdateApiDefinition(apiExecutionContext, apiId)) {
+            promotions.forEach(promotion -> promotion.setApiDefinition(EncryptedPropertyPayloadMask.mask(promotion.getApiDefinition())));
+        }
 
         return Response.ok().entity(promotions).build();
     }
@@ -107,14 +111,16 @@ public class PromotionsResource extends AbstractResource {
      * Promotions carry the full definition of the API, so reading them needs the same right as reading the API. The
      * organization check comes first because an organization admin passes every permission check.
      */
-    private void checkCanReadApi(ExecutionContext executionContext, String apiId) {
+    private ExecutionContext checkCanReadApi(ExecutionContext executionContext, String apiId) {
         var api = apiSearchService.findRepositoryApiById(executionContext, apiId);
         var environment = environmentService.findById(api.getEnvironmentId());
         if (!executionContext.getOrganizationId().equals(environment.getOrganizationId())) {
             throw new ApiNotFoundException(apiId);
         }
-        if (!hasPermission(new ExecutionContext(environment), RolePermission.API_DEFINITION, apiId, RolePermissionAction.READ)) {
+        var apiExecutionContext = new ExecutionContext(environment);
+        if (!hasPermission(apiExecutionContext, RolePermission.API_DEFINITION, apiId, RolePermissionAction.READ)) {
             throw new ForbiddenAccessException();
         }
+        return apiExecutionContext;
     }
 }

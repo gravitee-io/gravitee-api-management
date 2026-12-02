@@ -21,6 +21,8 @@ import static io.gravitee.common.http.HttpStatusCode.OK_200;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.gravitee.apim.core.api.model.NewApiMetadata;
@@ -119,6 +121,34 @@ class ApiResource_ExportApiDefinitionTest extends ApiResourceTest {
         ).thenReturn(false);
         Response response = rootTarget().request().get();
         assertThat(response.getStatus()).isEqualTo(FORBIDDEN_403);
+    }
+
+    @Test
+    void should_export_encrypted_property_values_when_caller_can_update_the_api() {
+        when(exportApiUseCase.execute(any())).thenReturn(new ExportApiUseCase.Output(fakeExportApiEntity(fakeApiEntityV4())));
+
+        Response response = rootTarget().request().get();
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        verify(exportApiUseCase).execute(argThat(ExportApiUseCase.Input::includeEncryptedValues));
+    }
+
+    @Test
+    void should_mask_encrypted_property_values_when_caller_can_only_read_the_api() {
+        when(
+            permissionService.hasPermission(
+                GraviteeContext.getExecutionContext(),
+                RolePermission.API_DEFINITION,
+                API,
+                RolePermissionAction.UPDATE
+            )
+        ).thenReturn(false);
+        when(exportApiUseCase.execute(any())).thenReturn(new ExportApiUseCase.Output(fakeExportApiEntity(fakeApiEntityV4())));
+
+        Response response = rootTarget().request().get();
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        verify(exportApiUseCase).execute(argThat(input -> !input.includeEncryptedValues()));
     }
 
     @Test
