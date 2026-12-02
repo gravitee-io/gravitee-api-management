@@ -16,6 +16,7 @@
 package io.gravitee.rest.api.management.v2.rest.resource.api.event;
 
 import static assertions.MAPIAssertions.assertThat;
+import static io.gravitee.apim.core.utils.EncryptedValueMask.ENCRYPTED_VALUE_MASK;
 import static io.gravitee.common.http.HttpStatusCode.BAD_REQUEST_400;
 import static io.gravitee.common.http.HttpStatusCode.FORBIDDEN_403;
 import static io.gravitee.common.http.HttpStatusCode.OK_200;
@@ -64,6 +65,9 @@ class ApiEventsResourceTest extends ApiResourceTest {
         .lastname("Doe")
         .email("john.doe@gravitee.io")
         .build();
+
+    private static final String DEPLOYMENT_PAYLOAD = """
+        {"id":"my-api","definition":"{\\"properties\\":[{\\"key\\":\\"secret\\",\\"value\\":\\"ciphertext\\",\\"encrypted\\":true}]}"}""";
 
     @Inject
     EventQueryServiceInMemory eventQueryService;
@@ -140,6 +144,23 @@ class ApiEventsResourceTest extends ApiResourceTest {
                             .properties(Map.of("API_ID", API, "USER", "user-id"))
                     )
                 );
+        }
+
+        @Test
+        public void should_mask_encrypted_property_values_in_the_payload() {
+            eventQueryService.initWith(
+                List.of(EventFixtures.anApiEvent(API).toBuilder().environments(Set.of(ENVIRONMENT)).payload(DEPLOYMENT_PAYLOAD).build())
+            );
+
+            final Response response = target.request().get();
+
+            assertThat(response)
+                .hasStatus(OK_200)
+                .asEntity(EventsResponse.class)
+                .satisfies(events -> {
+                    var payload = events.getData().getFirst().getPayload();
+                    assertThat(payload).doesNotContain("ciphertext").contains(ENCRYPTED_VALUE_MASK);
+                });
         }
 
         @Test
@@ -280,6 +301,24 @@ class ApiEventsResourceTest extends ApiResourceTest {
 
                 assertThat(response).hasStatus(BAD_REQUEST_400).asError().hasHttpStatus(BAD_REQUEST_400).hasMessage("Validation error");
             }
+        }
+    }
+
+    @Nested
+    class GetApiEvent {
+
+        @Test
+        public void should_mask_encrypted_property_values_in_the_payload() {
+            eventQueryService.initWith(
+                List.of(EventFixtures.anApiEvent(API).toBuilder().environments(Set.of(ENVIRONMENT)).payload(DEPLOYMENT_PAYLOAD).build())
+            );
+
+            final Response response = rootTarget().path("event-id").request().get();
+
+            assertThat(response)
+                .hasStatus(OK_200)
+                .asEntity(Event.class)
+                .satisfies(event -> assertThat(event.getPayload()).doesNotContain("ciphertext").contains(ENCRYPTED_VALUE_MASK));
         }
     }
 }
