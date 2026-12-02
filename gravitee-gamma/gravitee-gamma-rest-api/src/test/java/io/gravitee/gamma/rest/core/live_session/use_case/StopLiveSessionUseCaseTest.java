@@ -293,7 +293,7 @@ class StopLiveSessionUseCaseTest {
             // Given
             var failure = new TechnicalDomainException("session store unavailable");
             var running = givenARunningSession();
-            fixture.sessions.failToUpdate(failure);
+            fixture.sessions.failToStop(failure);
 
             // When
             var thrown = catchThrowable(() -> stop(SESSION_ID));
@@ -312,7 +312,7 @@ class StopLiveSessionUseCaseTest {
             // Given
             var deleted = new LiveSessionNotFoundException(SESSION_ID);
             givenARunningSession();
-            fixture.sessions.failToUpdate(deleted);
+            fixture.sessions.failToStop(deleted);
 
             // When
             var thrown = catchThrowable(() -> stop(SESSION_ID));
@@ -341,9 +341,9 @@ class StopLiveSessionUseCaseTest {
         void should_stop_the_session_on_a_retry_after_a_failed_save() {
             // Given
             givenARunningSession();
-            fixture.sessions.failToUpdate(new TechnicalDomainException("session store unavailable"));
+            fixture.sessions.failToStop(new TechnicalDomainException("session store unavailable"));
             catchThrowable(() -> stop(SESSION_ID));
-            fixture.sessions.failToUpdate(null);
+            fixture.sessions.failToStop(null);
 
             // When
             stop(SESSION_ID);

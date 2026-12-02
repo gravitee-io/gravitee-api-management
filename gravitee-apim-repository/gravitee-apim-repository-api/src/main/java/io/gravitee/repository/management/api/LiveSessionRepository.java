@@ -19,6 +19,7 @@ import io.gravitee.common.data.domain.Page;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.search.Pageable;
 import io.gravitee.repository.management.model.LiveSession;
+import java.util.Date;
 import java.util.Optional;
 
 /**
@@ -33,6 +34,14 @@ public interface LiveSessionRepository extends CrudRepository<LiveSession, Strin
      * instant keep their order from one page to the next.
      */
     Page<LiveSession> findByApiId(String apiId, Pageable pageable) throws TechnicalException;
+
+    /**
+     * Sets {@code stoppedAt} and {@code stoppedBy} of the session and nothing else: a change of another field stored
+     * since the session was read is kept.
+     *
+     * @throws IllegalStateException when no session of that id is stored; nothing is created
+     */
+    void stop(String id, Date stoppedAt, String stoppedBy) throws TechnicalException;
 
     void deleteByEnvironmentId(String environmentId) throws TechnicalException;
 }

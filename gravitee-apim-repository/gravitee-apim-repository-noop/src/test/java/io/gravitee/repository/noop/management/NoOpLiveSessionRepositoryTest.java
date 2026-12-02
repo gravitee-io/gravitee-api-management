@@ -22,6 +22,7 @@ import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.LiveSessionRepository;
 import io.gravitee.repository.management.api.search.builder.PageableBuilder;
 import io.gravitee.repository.noop.AbstractNoOpRepositoryTest;
+import java.util.Date;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
@@ -68,6 +69,16 @@ class NoOpLiveSessionRepositoryTest extends AbstractNoOpRepositoryTest {
         // Then
         assertThat(page.getContent()).isEmpty();
         assertThat(page.getTotalElements()).isZero();
+    }
+
+    @Test
+    void should_stop_without_error_and_find_nothing_after() throws TechnicalException {
+        // When
+        var failure = catchThrowable(() -> cut.stop("session-1", new Date(1700000100456L), "user-2"));
+
+        // Then
+        assertThat(failure).isNull();
+        assertThat(cut.findById("session-1")).isEmpty();
     }
 
     @Test

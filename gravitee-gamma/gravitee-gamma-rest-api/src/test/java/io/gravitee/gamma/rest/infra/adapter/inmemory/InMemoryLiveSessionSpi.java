@@ -21,6 +21,7 @@ import io.gravitee.repository.management.api.LiveSessionRepository;
 import io.gravitee.repository.management.api.search.Pageable;
 import io.gravitee.repository.management.model.LiveSession;
 import java.util.Comparator;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -76,14 +77,20 @@ public class InMemoryLiveSessionSpi implements LiveSessionRepository {
         return item;
     }
 
-    /** Refuses an id it does not store the way MongoDB and JDBC do. */
     @Override
     public LiveSession update(LiveSession item) throws TechnicalException {
-        if (!rows().containsKey(item.getId())) {
-            throw new IllegalStateException("No live session found with id [" + item.getId() + "]");
-        }
         rows().put(item.getId(), item);
         return item;
+    }
+
+    /** Refuses an id it does not store the way MongoDB and JDBC do. */
+    @Override
+    public void stop(String id, Date stoppedAt, String stoppedBy) throws TechnicalException {
+        var row = rows().get(id);
+        if (row == null) {
+            throw new IllegalStateException("No live session found with id [" + id + "]");
+        }
+        rows().put(id, row.toBuilder().stoppedAt(stoppedAt).stoppedBy(stoppedBy).build());
     }
 
     @Override
