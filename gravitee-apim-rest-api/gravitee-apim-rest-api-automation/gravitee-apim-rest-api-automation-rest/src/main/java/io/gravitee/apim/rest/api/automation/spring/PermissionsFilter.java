@@ -15,7 +15,9 @@
  */
 package io.gravitee.apim.rest.api.automation.spring;
 
+import io.gravitee.apim.core.application.crud_service.ApplicationCrudService;
 import io.gravitee.apim.core.utils.CollectionUtils;
+import io.gravitee.apim.rest.api.automation.exception.HRIDNotFoundException;
 import io.gravitee.apim.rest.api.automation.helpers.HRIDHelper;
 import io.gravitee.apim.rest.api.automation.resource.ApiResource;
 import io.gravitee.rest.api.rest.annotation.Permission;
@@ -24,8 +26,11 @@ import io.gravitee.rest.api.service.PermissionService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.common.IdBuilder;
+import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
+import io.gravitee.rest.api.service.exceptions.ApplicationNotFoundException;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
 import io.gravitee.rest.api.service.exceptions.UnauthorizedAccessException;
+import io.gravitee.rest.api.service.v4.ApiSearchService;
 import jakarta.annotation.Priority;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.HttpMethod;
@@ -64,6 +69,12 @@ public class PermissionsFilter implements ContainerRequestFilter {
     @Inject
     private PermissionService permissionService;
 
+    @Inject
+    private ApiSearchService apiSearchService;
+
+    @Inject
+    private ApplicationCrudService applicationCrudService;
+
     @Override
     public void filter(ContainerRequestContext requestContext) {
         findRequiredPermissions().ifPresent(requiredPermissions -> {
@@ -73,19 +84,51 @@ public class PermissionsFilter implements ContainerRequestFilter {
     }
 
     protected void filter(Permissions permissions, ContainerRequestContext requestContext, ExecutionContext executionContext) {
-        Stream.of(permissions.value())
-            .filter(permission -> hasPermission(permission, requestContext, executionContext))
+        List<Reference> references = Stream.of(permissions.value())
+            .map(permission -> reference(permission, requestContext, executionContext))
+            .toList();
+        references.forEach(reference -> mustBeInEnvironment(reference, executionContext));
+        references
+            .stream()
+            .filter(reference -> hasPermission(executionContext, reference.permission(), reference.id()))
             .findAny()
             .orElseThrow(ForbiddenAccessException::new);
     }
 
-    private boolean hasPermission(Permission permission, ContainerRequestContext requestContext, ExecutionContext executionContext) {
+    /**
+     * @param id the id the permission is checked on
+     * @param hrid the path segment the caller sent, named in a not found answer
+     */
+    private record Reference(Permission permission, String id, String hrid) {}
+
+    private Reference reference(Permission permission, ContainerRequestContext requestContext, ExecutionContext executionContext) {
         return switch (permission.value().getScope()) {
-            case ENVIRONMENT -> hasPermission(executionContext, permission, executionContext.getEnvironmentId());
-            case API -> hasPermission(executionContext, permission, getApiHrid(requestContext));
-            case APPLICATION -> hasPermission(executionContext, permission, getPathParameter(requestContext, HRID_PARAM));
-            default -> false;
+            case ENVIRONMENT -> new Reference(permission, executionContext.getEnvironmentId(), null);
+            case API -> new Reference(permission, getApiHrid(requestContext), getApiPathSegment(requestContext));
+            case APPLICATION -> new Reference(
+                permission,
+                getPathParameter(requestContext, HRID_PARAM),
+                getFirstPathParameter(requestContext, HRID_PARAM)
+            );
+            default -> new Reference(permission, null, null);
         };
+    }
+
+    // The permission check does not scope an API or application to the caller's environment. Outside it, answer as
+    // the resources do for an HRID that names nothing.
+    private void mustBeInEnvironment(Reference reference, ExecutionContext executionContext) {
+        if (reference.id() == null) {
+            return;
+        }
+        try {
+            switch (reference.permission().value().getScope()) {
+                case API -> apiSearchService.findRepositoryApiById(executionContext, reference.id());
+                case APPLICATION -> applicationCrudService.findById(reference.id(), executionContext.getEnvironmentId());
+                default -> {}
+            }
+        } catch (ApiNotFoundException | ApplicationNotFoundException e) {
+            throw new HRIDNotFoundException(reference.hrid());
+        }
     }
 
     private boolean hasPermission(final ExecutionContext executionContext, Permission permission, String referenceId) {
@@ -114,6 +157,17 @@ public class PermissionsFilter implements ContainerRequestFilter {
         boolean legacy = isLegacy(requestContext) || isSetHridHeaderSentToApiGet(requestContext);
         String apiHrid = getPathParameter(requestContext, API_HRID, legacy);
         return apiHrid != null ? apiHrid : getPathParameter(requestContext, HRID_PARAM, legacy);
+    }
+
+    // Read from the same path parameter as getApiHrid
+    private static String getApiPathSegment(ContainerRequestContext requestContext) {
+        String apiHrid = getFirstPathParameter(requestContext, API_HRID);
+        return apiHrid != null ? apiHrid : getFirstPathParameter(requestContext, HRID_PARAM);
+    }
+
+    private static String getFirstPathParameter(ContainerRequestContext requestContext, String key) {
+        List<String> pathParams = requestContext.getUriInfo().getPathParameters().get(key);
+        return CollectionUtils.isEmpty(pathParams) ? null : pathParams.getFirst();
     }
 
     // ApiResource GET reads the API id as is when the header is set: the filter must authorize that same API.
