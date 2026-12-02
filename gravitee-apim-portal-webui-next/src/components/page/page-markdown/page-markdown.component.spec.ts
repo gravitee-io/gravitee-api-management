@@ -32,7 +32,43 @@ describe('PageMarkdownComponent', () => {
     fixture.detectChanges();
   });
 
+  function render(content: string): HTMLElement {
+    fixture.componentRef.setInput('content', content);
+    fixture.componentRef.setInput('apiId', 'api-id');
+    component.ngOnChanges();
+    fixture.detectChanges();
+    const root: ParentNode = fixture.nativeElement.shadowRoot ?? fixture.nativeElement;
+    return root.querySelector('div') as HTMLElement;
+  }
+
   it('should create', () => {
     expect(component).toBeTruthy();
+  });
+
+  it('should render the Markdown content', () => {
+    const markdown = render('# Title\n\nSome **bold** text and a [link](https://gravitee.io).');
+
+    expect(markdown.querySelector('h1')?.textContent).toEqual('Title');
+    expect(markdown.querySelector('strong')?.textContent).toEqual('bold');
+    expect(markdown.querySelector('a[href="https://gravitee.io"]')?.textContent).toEqual('link');
+  });
+
+  it('should remove event handlers from inline HTML', () => {
+    const markdown = render('<img src="x" onerror="alert(1)">\n\n<svg onload="alert(2)"></svg>');
+
+    expect(markdown.querySelector('img')?.hasAttribute('onerror')).toBe(false);
+    expect(markdown.querySelector('svg')?.hasAttribute('onload')).toBe(false);
+  });
+
+  it('should remove script tags from inline HTML', () => {
+    const markdown = render('<script>alert(1)</script>');
+
+    expect(markdown.querySelector('script')).toBeNull();
+  });
+
+  it('should remove javascript links', () => {
+    const markdown = render('[click me](javascript:alert(1))');
+
+    expect(markdown.querySelector('a')?.getAttribute('href') ?? '').not.toContain('javascript:');
   });
 });
