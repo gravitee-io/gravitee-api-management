@@ -345,6 +345,24 @@ class PortalAddressDomainServiceTest {
         }
 
         @Test
+        void should_keep_the_portals_at_the_access_point_with_the_scheme_of_an_unchanged_portal_url() {
+            portals.initWith(List.of(aPortal(PORTAL_ID, ENV_ID, "previous-shared"), aPortal(OTHER_PORTAL_ID, ENV_ID, "shared-https")));
+            cut
+                .accessPoints()
+                .initWith(
+                    List.of(
+                        aPortalAccessPoint("previous-shared", ENV_ID, "localhost:4100", false),
+                        aPortalAccessPoint("shared-https", ENV_ID, "localhost:4100", true)
+                    )
+                );
+            installation.withPortalUrl(ENV_ID, "https://localhost:4100");
+
+            assertThat(cut.followPortalUrl(ENV_ID, Optional.of(url("https://localhost:4100/next")))).isZero();
+            assertThat(cut.accessPoints().storage()).extracting(AccessPoint::getId).containsOnly("previous-shared", "shared-https");
+            assertThat(portals.storage()).extracting(Portal::getAccessPointId).containsOnly("previous-shared", "shared-https");
+        }
+
+        @Test
         void should_keep_the_portals_when_only_the_path_of_the_portal_url_changes() {
             installation.withPortalUrl(ENV_ID, "http://localhost:4100/developers");
 

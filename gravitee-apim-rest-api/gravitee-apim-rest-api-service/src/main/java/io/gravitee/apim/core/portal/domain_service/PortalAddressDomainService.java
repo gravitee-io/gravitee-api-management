@@ -248,7 +248,7 @@ public class PortalAddressDomainService {
             .getPortalInstanceAccessPoints(portal.getEnvironmentId())
             .stream()
             .filter(accessPoint -> accessPoint.getId().equals(portal.getAccessPointId()))
-            .filter(accessPoint -> !isAt(accessPoint, environmentUrl.get()))
+            .filter(accessPoint -> !isOnHostOf(accessPoint, environmentUrl.get()))
             .map(AccessPoint::buildInstallationAccess)
             .findFirst();
     }
@@ -264,7 +264,7 @@ public class PortalAddressDomainService {
     private boolean isShared(AccessPoint accessPoint) {
         return portalUrlDomainService
             .resolveDefaultPortalUrlOfAnyEnvironment(accessPoint.getReferenceId())
-            .map(url -> isAt(accessPoint, url))
+            .map(url -> isOnHostOf(accessPoint, url))
             .orElse(false);
     }
 
@@ -284,13 +284,16 @@ public class PortalAddressDomainService {
     }
 
     private Optional<AccessPoint> findSharedAccessPoint(String environmentId, URL environmentUrl) {
-        return findAccessPointExactlyAt(environmentId, environmentUrl).or(() ->
-            accessPointQueryService
-                .getPortalInstanceAccessPoints(environmentId)
-                .stream()
-                .filter(accessPoint -> isAt(accessPoint, environmentUrl))
-                .findFirst()
-        );
+        var onHost = accessPointQueryService
+            .getPortalInstanceAccessPoints(environmentId)
+            .stream()
+            .filter(accessPoint -> isOnHostOf(accessPoint, environmentUrl))
+            .toList();
+        return onHost
+            .stream()
+            .filter(accessPoint -> isExactlyAt(accessPoint, environmentUrl))
+            .findFirst()
+            .or(() -> onHost.stream().findFirst());
     }
 
     private Optional<AccessPoint> findAccessPointExactlyAt(String environmentId, URL url) {
@@ -302,12 +305,12 @@ public class PortalAddressDomainService {
     }
 
     // Whatever the scheme: a portal URL changed in the configuration file leaves its access point on the previous one.
-    private static boolean isAt(AccessPoint accessPoint, URL url) {
+    private static boolean isOnHostOf(AccessPoint accessPoint, URL url) {
         return PortalHost.of(url).value().equals(accessPoint.getHost());
     }
 
     private static boolean isExactlyAt(AccessPoint accessPoint, URL url) {
-        return isAt(accessPoint, url) && accessPoint.isSecured() == isSecured(url.getProtocol());
+        return isOnHostOf(accessPoint, url) && accessPoint.isSecured() == isSecured(url.getProtocol());
     }
 
     private AccessPoint createAccessPoint(String environmentId, String scheme, String host) {
@@ -355,7 +358,7 @@ public class PortalAddressDomainService {
     }
 
     private static URL toUrl(AccessPoint accessPoint, Optional<URL> portalUrl) {
-        var sharedUrl = portalUrl.filter(url -> isAt(accessPoint, url));
+        var sharedUrl = portalUrl.filter(url -> isOnHostOf(accessPoint, url));
         var origin = sharedUrl
             .map(url -> url.getProtocol() + "://" + accessPoint.getHost())
             .orElseGet(accessPoint::buildInstallationAccess);
