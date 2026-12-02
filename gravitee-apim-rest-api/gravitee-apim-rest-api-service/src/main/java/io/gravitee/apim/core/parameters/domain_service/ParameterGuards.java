@@ -39,6 +39,15 @@ public class ParameterGuards {
         }
     }
 
+    /**
+     * @param refusal creates the exception thrown when the environment of {@code auditInfo} has certificate download turned off
+     */
+    public void ensureCertificateDownloadEnabled(AuditInfo auditInfo, Supplier<? extends RuntimeException> refusal) {
+        if (!isEnabled(Key.PORTAL_NEXT_CERTIFICATE_DOWNLOAD_ENABLED, auditInfo)) {
+            throw refusal.get();
+        }
+    }
+
     private boolean isEnabled(Key key, AuditInfo auditInfo) {
         return parametersQueryService.findAsBoolean(
             key,

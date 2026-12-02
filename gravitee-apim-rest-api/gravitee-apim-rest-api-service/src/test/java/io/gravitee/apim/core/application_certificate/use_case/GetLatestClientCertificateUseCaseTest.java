@@ -24,6 +24,9 @@ import io.gravitee.apim.core.application_certificate.exception.ClientCertificate
 import io.gravitee.apim.core.application_certificate.exception.LatestClientCertificateNotFoundException;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus;
+import io.gravitee.apim.core.audit.model.AuditActor;
+import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.parameters.domain_service.ParameterGuards;
 import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.repository.management.model.Parameter;
 import io.gravitee.repository.management.model.ParameterReferenceType;
@@ -56,7 +59,7 @@ class GetLatestClientCertificateUseCaseTest {
         TimeProvider.overrideClock(Clock.fixed(NOW, ZoneId.systemDefault()));
         clientCertificateCrudService.reset();
         parametersQueryService.reset();
-        useCase = new GetLatestClientCertificateUseCase(parametersQueryService, clientCertificateCrudService);
+        useCase = new GetLatestClientCertificateUseCase(new ParameterGuards(parametersQueryService), clientCertificateCrudService);
     }
 
     @AfterEach
@@ -210,7 +213,14 @@ class GetLatestClientCertificateUseCaseTest {
     }
 
     private static GetLatestClientCertificateUseCase.Input input() {
-        return new GetLatestClientCertificateUseCase.Input(APPLICATION_ID, ENVIRONMENT_ID, ORGANIZATION_ID);
+        return new GetLatestClientCertificateUseCase.Input(
+            APPLICATION_ID,
+            AuditInfo.builder()
+                .organizationId(ORGANIZATION_ID)
+                .environmentId(ENVIRONMENT_ID)
+                .actor(AuditActor.builder().userId("user-id").build())
+                .build()
+        );
     }
 
     private static Date daysFromNow(int days) {

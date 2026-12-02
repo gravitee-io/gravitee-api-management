@@ -72,8 +72,8 @@ public class PortalApplicationLatestClientCertificateResourceTest extends Abstra
         var input = ArgumentCaptor.forClass(GetLatestClientCertificateUseCase.Input.class);
         verify(getLatestClientCertificateUseCase).execute(input.capture());
         assertThat(input.getValue().applicationId()).isEqualTo(APPLICATION_ID);
-        assertThat(input.getValue().environmentId()).isEqualTo("DEFAULT");
-        assertThat(input.getValue().organizationId()).isEqualTo("DEFAULT");
+        assertThat(input.getValue().auditInfo().environmentId()).isEqualTo("DEFAULT");
+        assertThat(input.getValue().auditInfo().organizationId()).isEqualTo("DEFAULT");
         verify(getClientCertificateUseCase, never()).execute(any(GetClientCertificateUseCase.Input.class));
     }
 

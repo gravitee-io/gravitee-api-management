@@ -46,14 +46,14 @@ class ParameterGuardsTest {
 
         @Test
         void should_let_the_operation_through_when_csr_upload_is_enabled() {
-            var cut = new ParameterGuards(new CsrUploadSetting(true));
+            var cut = new ParameterGuards(new Setting(Key.PORTAL_NEXT_CSR_UPLOAD_ENABLED, true));
 
             assertThatCode(() -> cut.ensureCsrUploadEnabled(AUDIT_INFO, REFUSAL_NOT_EXPECTED)).doesNotThrowAnyException();
         }
 
         @Test
         void should_throw_the_given_refusal_when_csr_upload_is_disabled() {
-            var cut = new ParameterGuards(new CsrUploadSetting(false));
+            var cut = new ParameterGuards(new Setting(Key.PORTAL_NEXT_CSR_UPLOAD_ENABLED, false));
             var refusal = new IllegalStateException("refused");
 
             assertThatThrownBy(() -> cut.ensureCsrUploadEnabled(AUDIT_INFO, () -> refusal)).isSameAs(refusal);
@@ -61,7 +61,7 @@ class ParameterGuardsTest {
 
         @Test
         void should_read_the_setting_of_the_environment_of_the_caller() {
-            var setting = new CsrUploadSetting(true);
+            var setting = new Setting(Key.PORTAL_NEXT_CSR_UPLOAD_ENABLED, true);
 
             new ParameterGuards(setting).ensureCsrUploadEnabled(AUDIT_INFO, REFUSAL_NOT_EXPECTED);
 
@@ -69,20 +69,58 @@ class ParameterGuardsTest {
         }
     }
 
-    /** Answers the CSR upload setting only, and records where it was looked up. */
-    private static class CsrUploadSetting implements ParametersQueryService {
+    @Nested
+    class EnsureCertificateDownloadEnabled {
 
+        @Test
+        void should_let_the_operation_through_when_certificate_download_is_enabled() {
+            var cut = new ParameterGuards(new Setting(Key.PORTAL_NEXT_CERTIFICATE_DOWNLOAD_ENABLED, true));
+
+            assertThatCode(() -> cut.ensureCertificateDownloadEnabled(AUDIT_INFO, REFUSAL_NOT_EXPECTED)).doesNotThrowAnyException();
+        }
+
+        @Test
+        void should_throw_the_given_refusal_when_certificate_download_is_disabled() {
+            var cut = new ParameterGuards(new Setting(Key.PORTAL_NEXT_CERTIFICATE_DOWNLOAD_ENABLED, false));
+            var refusal = new IllegalStateException("refused");
+
+            assertThatThrownBy(() -> cut.ensureCertificateDownloadEnabled(AUDIT_INFO, () -> refusal)).isSameAs(refusal);
+        }
+
+        @Test
+        void should_not_read_the_csr_upload_setting() {
+            var cut = new ParameterGuards(new Setting(Key.PORTAL_NEXT_CSR_UPLOAD_ENABLED, true));
+            var refusal = new IllegalStateException("refused");
+
+            assertThatThrownBy(() -> cut.ensureCertificateDownloadEnabled(AUDIT_INFO, () -> refusal)).isSameAs(refusal);
+        }
+
+        @Test
+        void should_read_the_setting_of_the_environment_of_the_caller() {
+            var setting = new Setting(Key.PORTAL_NEXT_CERTIFICATE_DOWNLOAD_ENABLED, true);
+
+            new ParameterGuards(setting).ensureCertificateDownloadEnabled(AUDIT_INFO, REFUSAL_NOT_EXPECTED);
+
+            assertThat(setting.contexts).containsExactly(new ParameterContext("ENV", "ORG", ParameterReferenceType.ENVIRONMENT));
+        }
+    }
+
+    /** Answers one setting only, and records where it was looked up. */
+    private static class Setting implements ParametersQueryService {
+
+        private final Key key;
         private final boolean enabled;
         private final List<ParameterContext> contexts = new ArrayList<>();
 
-        CsrUploadSetting(boolean enabled) {
+        Setting(Key key, boolean enabled) {
+            this.key = key;
             this.enabled = enabled;
         }
 
         @Override
         public boolean findAsBoolean(Key key, ParameterContext context) {
             contexts.add(context);
-            return key == Key.PORTAL_NEXT_CSR_UPLOAD_ENABLED && enabled;
+            return key == this.key && enabled;
         }
 
         @Override
