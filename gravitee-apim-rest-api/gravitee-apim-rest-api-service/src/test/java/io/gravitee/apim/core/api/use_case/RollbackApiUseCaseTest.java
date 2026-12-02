@@ -25,6 +25,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -81,6 +82,7 @@ import io.gravitee.repository.management.model.ApiLifecycleState;
 import io.gravitee.repository.management.model.LifecycleState;
 import io.gravitee.repository.management.model.Visibility;
 import io.gravitee.rest.api.model.EventType;
+import io.gravitee.rest.api.model.context.OriginContext;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.UuidString;
 import io.gravitee.rest.api.service.v4.ApiService;
@@ -221,6 +223,29 @@ class RollbackApiUseCaseTest {
             flowCrudService
         ).forEach(InMemoryAlternative::reset);
         reset(delegateApiService);
+    }
+
+    @Test
+    void should_not_rollback_an_api_managed_by_automation() {
+        var current = apiCrudService.get(API_ID);
+        current.setOriginContext(
+            new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, OriginContext.Origin.KUBERNETES.name())
+        );
+        apiCrudService.update(current);
+
+        var throwable = catchThrowable(() -> useCase.execute(new RollbackApiUseCase.Input(API_ID, "event-id", AUDIT_INFO)));
+
+        assertSoftly(softly -> {
+            softly
+                .assertThat(throwable)
+                .isInstanceOf(ValidationDomainException.class)
+                .hasMessageContaining("Terraform")
+                .hasMessageContaining("detach");
+            softly.assertThat(apiCrudService.get(API_ID).getName()).isEqualTo("api-name");
+            softly.assertThat(apiCrudService.get(API_ID).getOriginContext()).isInstanceOf(OriginContext.Kubernetes.class);
+            softly.assertThat(eventCrudService.storage()).isEmpty();
+        });
+        verifyNoInteractions(delegateApiService);
     }
 
     @Test
