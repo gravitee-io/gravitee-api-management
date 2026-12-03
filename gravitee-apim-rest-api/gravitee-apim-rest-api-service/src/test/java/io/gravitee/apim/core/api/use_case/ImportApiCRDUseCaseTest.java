@@ -2575,7 +2575,7 @@ class ImportApiCRDUseCaseTest {
         @Test
         void should_refuse_to_reopen_a_closed_plan() {
             givenExistingApi();
-            givenExistingPlans(List.of(Update.KEYLESS.toBuilder().id(KEYLESS_PLAN_ID).build().setPlanStatus(PlanStatus.CLOSED)));
+            givenExistingPlans(List.of(Update.KEYLESS.copy().toBuilder().id(KEYLESS_PLAN_ID).build().setPlanStatus(PlanStatus.CLOSED)));
 
             assertRefusedAsByTheImport(aCRD().build(), new ValidationDomainException("Invalid status for plan 'Keyless'"));
         }
