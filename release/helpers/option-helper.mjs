@@ -34,6 +34,7 @@ export function announceMode(dryRun) {
 
 const DRY_RUN = 'dry-run';
 const WITH_DISTRIBUTION = 'with-distribution';
+const PRE_RELEASE = 'pre-release';
 
 /** Same flag to a hurried hand, a different key to minimist. */
 const looksLikeDryRun = (flag) => ['dryrun', 'dry'].includes(flag.toLowerCase().replace(/[-_]/g, ''));
@@ -77,6 +78,28 @@ export function isHotfixVersion(version) {
   return HOTFIX_QUALIFIER.test(version);
 }
 
+/**
+ * Stops the release when a pre-release is not what was asked for, and the other way round.
+ *
+ * The version comes from the poms, so a qualifier left there after the last alpha would publish an
+ * alpha where a final release was meant, and only the printed version would say so. A hotfix carries
+ * a qualifier too, but it is released from its own branch, which already says what it is.
+ * @param {string} version the version about to be released
+ */
+export function assertPreReleaseIsIntended(version) {
+  const preRelease = version.includes('-') && !isHotfixVersion(version);
+  if (preRelease && !argv[PRE_RELEASE]) {
+    console.log(chalk.red(`${version} is a pre-release. Pass --${PRE_RELEASE} to release it.`));
+    console.log(`For a final release, clear <sha1> in the pom first.`);
+    process.exit(1);
+  }
+  if (!preRelease && argv[PRE_RELEASE]) {
+    console.log(chalk.red(`--${PRE_RELEASE} was given, but ${version} is not a pre-release.`));
+    console.log(`Set the qualifier in <sha1> first, or release it without the flag.`);
+    process.exit(1);
+  }
+}
+
 const LINE = /^\d+\.\d+$/;
 const VERSION = /^\d+\.\d+\.\d+(-.+)?$/;
 
@@ -90,7 +113,7 @@ const VERSION = /^\d+\.\d+\.\d+(-.+)?$/;
  */
 export function parseArguments() {
   const script = process.argv.findIndex((arg) => arg.endsWith('.mjs'));
-  globalThis.argv = parseArgv(process.argv.slice(script + 1), { string: ['_'], boolean: [DRY_RUN, WITH_DISTRIBUTION] });
+  globalThis.argv = parseArgv(process.argv.slice(script + 1), { string: ['_'], boolean: [DRY_RUN, WITH_DISTRIBUTION, PRE_RELEASE] });
   return globalThis.argv;
 }
 
