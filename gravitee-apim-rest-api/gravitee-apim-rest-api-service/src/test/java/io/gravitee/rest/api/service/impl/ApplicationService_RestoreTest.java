@@ -43,6 +43,7 @@ import io.gravitee.rest.api.service.exceptions.ApplicationActiveException;
 import io.gravitee.rest.api.service.exceptions.ApplicationNotFoundException;
 import io.gravitee.rest.api.service.exceptions.ClientIdAlreadyExistsException;
 import io.gravitee.rest.api.service.exceptions.PlanAlreadySubscribedException;
+import io.gravitee.rest.api.service.exceptions.SubscriptionNotRestorableException;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
@@ -252,6 +253,29 @@ public class ApplicationService_RestoreTest {
         restores.verify(subscriptionService).restore(GraviteeContext.getExecutionContext(), "sub-closed-first");
         restores.verify(subscriptionService).restore(GraviteeContext.getExecutionContext(), "sub-other-plan");
         verify(auditService).createApplicationAuditLog(eq(GraviteeContext.getExecutionContext()), any(), any());
+    }
+
+    @Test
+    public void should_restore_the_application_and_its_other_subscriptions_when_a_federated_mtls_subscription_stays_closed()
+        throws TechnicalException {
+        Application app = fakeApp(false);
+        app.setStatus(ApplicationStatus.ARCHIVED);
+        when(applicationRepository.findById(APP)).thenReturn(Optional.of(app));
+        when(applicationRepository.update(app)).thenReturn(fakeApp(true));
+        when(subscriptionService.findByApplicationAndPlan(eq(GraviteeContext.getExecutionContext()), any(), any())).thenReturn(
+            List.of(closedSubscription("sub-other-plan", "plan-2", 500L), closedSubscription("sub-federated-mtls", "plan-1", 1_000L))
+        );
+        when(subscriptionService.restore(GraviteeContext.getExecutionContext(), "sub-federated-mtls")).thenThrow(
+            new SubscriptionNotRestorableException("sub-federated-mtls")
+        );
+        when(userService.findById(eq(GraviteeContext.getExecutionContext()), any())).thenReturn(new UserEntity());
+
+        ApplicationEntity result = applicationService.restore(GraviteeContext.getExecutionContext(), APP);
+
+        var restores = inOrder(subscriptionService);
+        restores.verify(subscriptionService).restore(GraviteeContext.getExecutionContext(), "sub-federated-mtls");
+        restores.verify(subscriptionService).restore(GraviteeContext.getExecutionContext(), "sub-other-plan");
+        Assertions.assertThat(result.getStatus()).isEqualTo(ApplicationStatus.ACTIVE.name());
     }
 
     private static SubscriptionEntity closedSubscription(String id, long closedAt) {

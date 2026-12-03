@@ -53,6 +53,8 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
+import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
 import io.gravitee.apim.core.notification.model.UserNotificationTemplateData;
 import io.gravitee.apim.core.subscription.domain_service.AcceptSubscriptionDomainService;
@@ -141,9 +143,11 @@ import io.gravitee.rest.api.service.exceptions.SubscriptionConsumerStatusNotUpda
 import io.gravitee.rest.api.service.exceptions.SubscriptionFailureCustomerStatusRequiredException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionFailureException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionMetadataNotUpdatableException;
+import io.gravitee.rest.api.service.exceptions.SubscriptionNotClosedException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotFoundException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotPausableException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotPausedException;
+import io.gravitee.rest.api.service.exceptions.SubscriptionNotRestorableException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotUpdatableException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.exceptions.TransferNotAllowedException;
@@ -282,6 +286,9 @@ public class SubscriptionServiceTest {
 
     @Mock
     private AcceptSubscriptionDomainService acceptSubscriptionDomainService;
+
+    @Mock
+    private FederatedMtlsCertificateRulesDomainService federatedMtlsCertificateRulesDomainService;
 
     @Mock
     private RejectSubscriptionDomainService rejectSubscriptionDomainService;
@@ -1196,6 +1203,43 @@ public class SubscriptionServiceTest {
         assertThat(subscriptionArgumentCaptor.getValue().getClientCertificate()).isEqualTo(
             Base64.getEncoder().encodeToString("certificate".getBytes())
         );
+    }
+
+    @Test
+    public void shouldRecordTheApplicationCommonNameOnAFederatedMtlsSubscription() throws Exception {
+        planEntity.setSecurity(PlanSecurityType.MTLS);
+        application.setSettings(ApplicationSettings.builder().tls(TlsSettings.builder().clientCertificate("certificate").build()).build());
+        when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN_ID)).thenReturn(planEntity);
+        when(applicationService.findById(GraviteeContext.getExecutionContext(), APPLICATION_ID)).thenReturn(application);
+        when(apiTemplateService.findByIdForTemplates(GraviteeContext.getExecutionContext(), API_ID)).thenReturn(apiModelEntity);
+        when(subscriptionRepository.create(any())).thenAnswer(returnsFirstArg());
+        when(federatedMtlsCertificateRulesDomainService.checkSubscribe(PLAN_ID, APPLICATION_ID)).thenReturn(Optional.of("consumer_alpha"));
+        SecurityContextHolder.setContext(generateSecurityContext());
+
+        subscriptionService.create(GraviteeContext.getExecutionContext(), new NewSubscriptionEntity(PLAN_ID, APPLICATION_ID));
+
+        ArgumentCaptor<Subscription> created = ArgumentCaptor.forClass(Subscription.class);
+        verify(subscriptionRepository).create(created.capture());
+        assertThat(created.getValue().getFederatedMtlsCommonName()).isEqualTo("consumer_alpha");
+    }
+
+    @Test
+    public void shouldNotCreateMtlsSubscriptionWhenFederatedMtlsCertificateRulesAreBroken() throws Exception {
+        planEntity.setSecurity(PlanSecurityType.MTLS);
+        application.setSettings(ApplicationSettings.builder().tls(TlsSettings.builder().clientCertificate("certificate").build()).build());
+        when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN_ID)).thenReturn(planEntity);
+        when(applicationService.findById(GraviteeContext.getExecutionContext(), APPLICATION_ID)).thenReturn(application);
+        doThrow(new ValidationDomainException("the active certificates must share one CN"))
+            .when(federatedMtlsCertificateRulesDomainService)
+            .checkSubscribe(PLAN_ID, APPLICATION_ID);
+        SecurityContextHolder.setContext(generateSecurityContext());
+
+        assertThatThrownBy(() ->
+            subscriptionService.create(GraviteeContext.getExecutionContext(), new NewSubscriptionEntity(PLAN_ID, APPLICATION_ID))
+        )
+            .isInstanceOf(ValidationDomainException.class)
+            .hasMessageContaining("one CN");
+        verify(subscriptionRepository, never()).create(any());
     }
 
     @Test
@@ -4490,6 +4534,39 @@ public class SubscriptionServiceTest {
 
         assertThatThrownBy(() -> subscriptionService.restore(GraviteeContext.getExecutionContext(), SUBSCRIPTION_ID)).isInstanceOf(
             PlanAlreadySubscribedException.class
+        );
+    }
+
+    @Test
+    public void should_refuse_to_restore_a_closed_or_rejected_federated_mtls_subscription() throws Exception {
+        for (var status : List.of(Subscription.Status.CLOSED, Subscription.Status.REJECTED)) {
+            Subscription federatedMtls = buildTestSubscription(SUBSCRIPTION_ID, API_ID, status, PLAN_ID, APPLICATION_ID, SUBSCRIBER_ID);
+            federatedMtls.setFederatedMtlsCommonName("consumer-alpha");
+            when(subscriptionRepository.findById(SUBSCRIPTION_ID)).thenReturn(Optional.of(federatedMtls));
+
+            assertThatThrownBy(() -> subscriptionService.restore(GraviteeContext.getExecutionContext(), SUBSCRIPTION_ID)).isInstanceOf(
+                SubscriptionNotRestorableException.class
+            );
+        }
+        verify(subscriptionRepository, never()).update(any());
+        verifyNoInteractions(auditService);
+    }
+
+    @Test
+    public void should_refuse_to_restore_a_federated_mtls_subscription_that_is_not_closed() throws Exception {
+        Subscription federatedMtls = buildTestSubscription(
+            SUBSCRIPTION_ID,
+            API_ID,
+            Subscription.Status.ACCEPTED,
+            PLAN_ID,
+            APPLICATION_ID,
+            SUBSCRIBER_ID
+        );
+        federatedMtls.setFederatedMtlsCommonName("consumer-alpha");
+        when(subscriptionRepository.findById(SUBSCRIPTION_ID)).thenReturn(Optional.of(federatedMtls));
+
+        assertThatThrownBy(() -> subscriptionService.restore(GraviteeContext.getExecutionContext(), SUBSCRIPTION_ID)).isInstanceOf(
+            SubscriptionNotClosedException.class
         );
     }
 
