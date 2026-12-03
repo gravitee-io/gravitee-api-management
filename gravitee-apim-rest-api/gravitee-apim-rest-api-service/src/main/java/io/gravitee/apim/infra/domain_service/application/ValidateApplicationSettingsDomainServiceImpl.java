@@ -26,6 +26,7 @@ import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.TechnicalDomainException;
+import io.gravitee.apim.core.integration.model.MtlsRegistrationPrefix;
 import io.gravitee.apim.core.utils.CollectionUtils;
 import io.gravitee.apim.core.utils.StringUtils;
 import io.gravitee.common.util.KeyStoreUtils;
@@ -502,9 +503,26 @@ public class ValidateApplicationSettingsDomainServiceImpl implements ValidateApp
     private List<Error> validateClientId(String environmentId, String applicationId, SimpleApplicationSettings settings) {
         try {
             var clientId = settings.getClientId();
+            var allActiveApps = applicationRepository.findAllByEnvironment(environmentId, ACTIVE);
 
-            var activeApps = applicationRepository
-                .findAllByEnvironment(environmentId, ACTIVE)
+            if (MtlsRegistrationPrefix.isReserved(clientId)) {
+                var storedClientId = allActiveApps
+                    .stream()
+                    .filter(app -> app.getId().equals(applicationId) && app.getMetadata() != null)
+                    .map(app -> app.getMetadata().get(METADATA_CLIENT_ID))
+                    .findFirst();
+                if (!storedClientId.map(clientId::equals).orElse(false)) {
+                    return List.of(
+                        Error.severe(
+                            "client id [%s] starts with [%s], which is reserved for federated mTLS registrations",
+                            clientId,
+                            MtlsRegistrationPrefix.RESERVED_PREFIX
+                        )
+                    );
+                }
+            }
+
+            var activeApps = allActiveApps
                 .stream()
                 .filter(app -> !app.getId().equals(applicationId))
                 .toList();

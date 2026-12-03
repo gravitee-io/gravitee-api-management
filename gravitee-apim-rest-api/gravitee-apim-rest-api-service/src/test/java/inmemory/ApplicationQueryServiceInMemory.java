@@ -15,13 +15,16 @@
  */
 package inmemory;
 
+import io.gravitee.apim.core.application.model.ApplicationClientId;
 import io.gravitee.apim.core.application.query_service.ApplicationQueryService;
 import io.gravitee.common.data.domain.Page;
+import io.gravitee.rest.api.model.ApplicationEntity;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.gravitee.rest.api.model.common.Pageable;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -66,6 +69,28 @@ public class ApplicationQueryServiceInMemory implements ApplicationQueryService,
         int endIndex = Math.min(startIndex + pageSize, allMatches.size());
         var pageContent = (startIndex >= allMatches.size()) ? List.<BaseApplicationEntity>of() : allMatches.subList(startIndex, endIndex);
         return new Page<>(pageContent, pageNumber, pageSize, allMatches.size());
+    }
+
+    @Override
+    public List<ApplicationClientId> findByClientIdPrefix(String environmentId, String prefix) {
+        return storage
+            .stream()
+            .filter(application -> environmentId.equals(application.getEnvironmentId()))
+            .filter(ApplicationEntity.class::isInstance)
+            .map(ApplicationEntity.class::cast)
+            .filter(application -> application.getSettings() != null)
+            .map(application -> {
+                var settings = application.getSettings();
+                var clientId = settings.getApp() != null
+                    ? settings.getApp().getClientId()
+                    : settings.getAgent() != null
+                        ? settings.getAgent().getClientId()
+                        : null;
+                return new ApplicationClientId(application.getId(), application.getName(), clientId);
+            })
+            .filter(application -> Objects.nonNull(application.clientId()))
+            .filter(application -> application.clientId().regionMatches(true, 0, prefix, 0, prefix.length()))
+            .toList();
     }
 
     @Override

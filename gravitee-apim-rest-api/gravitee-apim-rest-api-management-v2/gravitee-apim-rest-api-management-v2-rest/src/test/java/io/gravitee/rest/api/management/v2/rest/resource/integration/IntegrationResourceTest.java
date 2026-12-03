@@ -31,6 +31,7 @@ import fixtures.core.model.IntegrationApiFixtures;
 import fixtures.core.model.IntegrationFixture;
 import fixtures.core.model.LicenseFixtures;
 import inmemory.ApiCrudServiceInMemory;
+import inmemory.ApplicationQueryServiceInMemory;
 import inmemory.AsyncJobCrudServiceInMemory;
 import inmemory.InMemoryAlternative;
 import inmemory.IntegrationAgentInMemory;
@@ -53,11 +54,15 @@ import io.gravitee.rest.api.management.v2.rest.model.IngestionPreviewResponseApi
 import io.gravitee.rest.api.management.v2.rest.model.Integration;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationAgentState;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationIngestionResponse;
+import io.gravitee.rest.api.management.v2.rest.model.IntegrationReservedPrefixClientId;
 import io.gravitee.rest.api.management.v2.rest.model.Links;
 import io.gravitee.rest.api.management.v2.rest.model.Pagination;
 import io.gravitee.rest.api.management.v2.rest.model.PrimaryOwner;
 import io.gravitee.rest.api.management.v2.rest.resource.AbstractResourceTest;
+import io.gravitee.rest.api.model.ApplicationEntity;
 import io.gravitee.rest.api.model.EnvironmentEntity;
+import io.gravitee.rest.api.model.application.ApplicationSettings;
+import io.gravitee.rest.api.model.application.SimpleApplicationSettings;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.model.settings.ApiPrimaryOwnerMode;
@@ -99,6 +104,9 @@ public class IntegrationResourceTest extends AbstractResourceTest {
     @Autowired
     LicenseManager licenseManager;
 
+    @Autowired
+    ApplicationQueryServiceInMemory applicationQueryServiceInMemory;
+
     static final String ENVIRONMENT = "my-env";
     static final String INTEGRATION_ID = "integration-id";
 
@@ -139,7 +147,8 @@ public class IntegrationResourceTest extends AbstractResourceTest {
             integrationCrudServiceInMemory,
             asyncJobCrudServiceInMemory,
             membershipQueryServiceInMemory,
-            integrationAgentInMemory
+            integrationAgentInMemory,
+            applicationQueryServiceInMemory
         ).forEach(InMemoryAlternative::reset);
         GraviteeContext.cleanContext();
         reset(licenseManager);
@@ -254,6 +263,75 @@ public class IntegrationResourceTest extends AbstractResourceTest {
                 .asEntity(Integration.class)
                 .extracting(Integration::getAgentState)
                 .isEqualTo(new IntegrationAgentState().mtlsSupported(false).held(false).agentUpgradeRequired(true).agentDowngraded(false));
+        }
+
+        @Test
+        void should_list_the_client_ids_starting_with_the_reserved_mtls_registration_prefix_on_a_solace_integration() {
+            givenASolaceIntegrationAndAnApplicationWithAReservedClientId();
+            when(
+                permissionService.hasPermission(
+                    GraviteeContext.getExecutionContext(),
+                    RolePermission.ENVIRONMENT_APPLICATION,
+                    ENVIRONMENT,
+                    RolePermissionAction.READ
+                )
+            ).thenReturn(true);
+
+            Response response = target.request().get();
+
+            var integration = response.readEntity(Integration.class);
+            assertThat(integration.getReservedPrefixClientIds()).isEqualTo(
+                List.of(
+                    new IntegrationReservedPrefixClientId()
+                        .applicationId("app-1")
+                        .applicationName("Legacy app")
+                        .clientId("gravitee-mtls-legacy")
+                )
+            );
+            assertThat(integration.getReservedPrefixClientIdCount()).isEqualTo(1);
+        }
+
+        @Test
+        void should_only_count_the_reserved_client_ids_for_a_caller_who_cannot_read_the_environment_applications() {
+            givenASolaceIntegrationAndAnApplicationWithAReservedClientId();
+            when(
+                permissionService.hasPermission(
+                    GraviteeContext.getExecutionContext(),
+                    RolePermission.ENVIRONMENT_APPLICATION,
+                    ENVIRONMENT,
+                    RolePermissionAction.READ
+                )
+            ).thenReturn(false);
+
+            Response response = target.request().get();
+
+            var integration = response.readEntity(Integration.class);
+            assertThat(integration.getReservedPrefixClientIds()).isEmpty();
+            assertThat(integration.getReservedPrefixClientIdCount()).isEqualTo(1);
+        }
+
+        private void givenASolaceIntegrationAndAnApplicationWithAReservedClientId() {
+            var base = IntegrationFixture.anApiIntegration();
+            givenAnIntegration(
+                new io.gravitee.apim.core.integration.model.Integration.ApiIntegration(
+                    INTEGRATION_ID,
+                    base.name(),
+                    base.description(),
+                    "solace",
+                    ENVIRONMENT,
+                    base.createdAt(),
+                    base.updatedAt(),
+                    base.groups()
+                )
+            );
+            var application = new ApplicationEntity();
+            application.setId("app-1");
+            application.setName("Legacy app");
+            application.setEnvironmentId(ENVIRONMENT);
+            application.setSettings(
+                ApplicationSettings.builder().app(SimpleApplicationSettings.builder().clientId("gravitee-mtls-legacy").build()).build()
+            );
+            applicationQueryServiceInMemory.initWith(List.of(application));
         }
 
         @Test
