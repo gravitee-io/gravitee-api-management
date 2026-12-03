@@ -15,13 +15,17 @@
  */
 package inmemory;
 
+import io.gravitee.apim.core.application.model.ApplicationClientId;
 import io.gravitee.apim.core.application.query_service.ApplicationQueryService;
 import io.gravitee.common.data.domain.Page;
+import io.gravitee.rest.api.model.ApplicationEntity;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
+import io.gravitee.rest.api.model.application.ApplicationSettings;
 import io.gravitee.rest.api.model.common.Pageable;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -69,10 +73,34 @@ public class ApplicationQueryServiceInMemory implements ApplicationQueryService,
     }
 
     @Override
+    public List<ApplicationClientId> findByClientIdPrefix(String environmentId, String prefix) {
+        return storage
+            .stream()
+            .filter(application -> environmentId.equals(application.getEnvironmentId()))
+            .filter(ApplicationEntity.class::isInstance)
+            .map(ApplicationEntity.class::cast)
+            .filter(application -> application.getSettings() != null)
+            .map(application -> new ApplicationClientId(application.getId(), application.getName(), clientIdOf(application.getSettings())))
+            .filter(application -> Objects.nonNull(application.clientId()))
+            .filter(application -> application.clientId().regionMatches(true, 0, prefix, 0, prefix.length()))
+            .toList();
+    }
+
+    @Override
     public Set<BaseApplicationEntity> findByEnvironment(String environmentId) {
         return storage
             .stream()
             .filter(application -> application.getEnvironmentId().equals(environmentId))
             .collect(Collectors.toSet());
+    }
+
+    private static String clientIdOf(ApplicationSettings settings) {
+        if (settings.getApp() != null) {
+            return settings.getApp().getClientId();
+        }
+        if (settings.getAgent() != null) {
+            return settings.getAgent().getClientId();
+        }
+        return null;
     }
 }

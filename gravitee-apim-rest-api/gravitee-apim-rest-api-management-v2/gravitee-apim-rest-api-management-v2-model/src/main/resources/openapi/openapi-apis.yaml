@@ -6004,6 +6004,26 @@ components:
                         $ref: "#/components/schemas/IntegrationWellKnownUrl"
                 agentState:
                     $ref: "#/components/schemas/IntegrationAgentState"
+                reservedPrefixClientIds:
+                    type: array
+                    description: Applications whose OAuth2 client id starts with the prefix reserved for the mTLS app registrations (Solace only). Such a client id is refused on creation and edit.
+                    items:
+                        $ref: "#/components/schemas/IntegrationReservedPrefixClientId"
+                reservedPrefixClientIdCount:
+                    type: integer
+                    format: int32
+                    description: How many applications have an OAuth2 client id starting with the prefix reserved for the mTLS app registrations (Solace only). The list itself needs the environment application read permission.
+
+        IntegrationReservedPrefixClientId:
+            type: object
+            description: An application whose OAuth2 client id starts with the prefix reserved for the mTLS app registrations. Read-only.
+            properties:
+                applicationId:
+                    type: string
+                applicationName:
+                    type: string
+                clientId:
+                    type: string
 
         IntegrationAgentState:
             type: object
@@ -6909,6 +6929,21 @@ components:
             allOf:
                 - $ref: "#/components/schemas/UpdateGenericPlan"
 
+        SubscriptionCertificateFlag:
+            type: object
+            description: Why the application's certificates no longer work on a federated mTLS subscription, which stays accepted. Read-only.
+            properties:
+                type:
+                    type: string
+                    description: NO_VALID_CERTIFICATE when no certificate of the application is within its X.509 validity; NO_ACTIVE_CERTIFICATE_IN_GRAVITEE when none is active in Gravitee but one is still X.509-valid, so the broker still accepts it until brokerAcceptsUntil.
+                    enum:
+                        - NO_VALID_CERTIFICATE
+                        - NO_ACTIVE_CERTIFICATE_IN_GRAVITEE
+                brokerAcceptsUntil:
+                    type: string
+                    format: date-time
+                    description: The latest X.509 expiry of the application's certificates, for NO_ACTIVE_CERTIFICATE_IN_GRAVITEE.
+
         BaseSubscription:
             type: object
             properties:
@@ -6949,6 +6984,8 @@ components:
                       failureCause:
                           type: string
                           description: Details about the last failure encountered on this subscription.
+                      certificateFlag:
+                          $ref: "#/components/schemas/SubscriptionCertificateFlag"
                       status:
                           $ref: "#/components/schemas/SubscriptionStatus"
                       consumerStatus:

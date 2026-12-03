@@ -91,6 +91,7 @@ import io.gravitee.rest.api.service.exceptions.ApplicationNotFoundException;
 import io.gravitee.rest.api.service.exceptions.ClientIdAlreadyExistsException;
 import io.gravitee.rest.api.service.exceptions.InvalidApplicationApiKeyModeException;
 import io.gravitee.rest.api.service.exceptions.InvalidApplicationTypeException;
+import io.gravitee.rest.api.service.exceptions.ReservedClientIdPrefixException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.impl.configuration.application.registration.client.register.ClientRegistrationResponse;
 import io.gravitee.rest.api.service.v4.PlanSearchService;
@@ -578,6 +579,18 @@ public class ApplicationService_UpdateTest {
     }
 
     @Test
+    public void shouldNotUpdateAnAgentApplicationToAClientIdStartingWithTheReservedMtlsRegistrationPrefix() throws TechnicalException {
+        ApplicationSettings settings = new ApplicationSettings();
+        settings.setAgent(new AgentSettings("agent.support", "gravitee-mtls-agent-client", null));
+        stubAnAgentApplicationCarryingAnIdentity(settings);
+
+        assertThrows(ReservedClientIdPrefixException.class, () ->
+            applicationService.update(GraviteeContext.getExecutionContext(), APPLICATION_ID, updateApplication)
+        );
+        verify(applicationRepository, never()).update(any());
+    }
+
+    @Test
     public void shouldRefuseAgentSettingsOnAnApplicationThatIsNotAnAgentApplication() throws TechnicalException {
         // Agent settings satisfy the "exactly one kind" check on any application, so without this the update falls
         // through to the client-registration branch and dies there on the missing oauth settings: a 500 where the
@@ -849,6 +862,56 @@ public class ApplicationService_UpdateTest {
 
         assertNotNull(applicationEntity);
         assertEquals(APPLICATION_NAME, applicationEntity.getName());
+    }
+
+    @Test
+    public void shouldNotUpdateToAClientIdStartingWithTheReservedMtlsRegistrationPrefix() throws TechnicalException {
+        when(applicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.of(existingApplication));
+        when(existingApplication.getStatus()).thenReturn(ApplicationStatus.ACTIVE);
+        when(existingApplication.getType()).thenReturn(ApplicationType.SIMPLE);
+        when(existingApplication.getMetadata()).thenReturn(new HashMap<>(Map.of(METADATA_CLIENT_ID, CLIENT_ID)));
+        when(configService.getConsoleConfig(GraviteeContext.getExecutionContext())).thenReturn(getConsoleConfigEntity(false));
+
+        ApplicationSettings settings = new ApplicationSettings();
+        SimpleApplicationSettings clientSettings = new SimpleApplicationSettings();
+        clientSettings.setClientId("gravitee-mtls-my-client");
+        settings.setApp(clientSettings);
+        when(updateApplication.getSettings()).thenReturn(settings);
+
+        assertThrows(ReservedClientIdPrefixException.class, () ->
+            applicationService.update(GraviteeContext.getExecutionContext(), APPLICATION_ID, updateApplication)
+        );
+        verify(applicationRepository, never()).update(any());
+    }
+
+    @Test
+    public void shouldKeepAClientIdThatAlreadyStartedWithTheReservedMtlsRegistrationPrefix() throws TechnicalException {
+        var reservedClientId = "gravitee-mtls-legacy-client";
+        when(applicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.of(existingApplication));
+        when(existingApplication.getId()).thenReturn(APPLICATION_ID);
+        when(existingApplication.getMetadata()).thenReturn(new HashMap<>(Map.of(METADATA_CLIENT_ID, reservedClientId)));
+
+        ApplicationSettings settings = new ApplicationSettings();
+        SimpleApplicationSettings clientSettings = new SimpleApplicationSettings();
+        clientSettings.setClientId(reservedClientId);
+        settings.setApp(clientSettings);
+        when(updateApplication.getSettings()).thenReturn(settings);
+
+        when(updateApplication.getName()).thenReturn(APPLICATION_NAME);
+        when(existingApplication.getName()).thenReturn(APPLICATION_NAME);
+        when(existingApplication.getStatus()).thenReturn(ApplicationStatus.ACTIVE);
+        when(existingApplication.getType()).thenReturn(ApplicationType.SIMPLE);
+        when(existingApplication.getApiKeyMode()).thenReturn(ApiKeyMode.UNSPECIFIED);
+        when(updateApplication.getDescription()).thenReturn("My description");
+        when(applicationRepository.update(any())).thenReturn(existingApplication);
+        when(applicationConverter.toApplication(any(UpdateApplicationEntity.class))).thenCallRealMethod();
+        when(roleService.findPrimaryOwnerRoleByOrganization(any(), any())).thenReturn(mock(RoleEntity.class));
+        when(configService.getConsoleConfig(GraviteeContext.getExecutionContext())).thenReturn(getConsoleConfigEntity(false));
+        when(membershipService.getMembershipsByReferencesAndRole(any(), any(), any())).thenReturn(Collections.singleton(getPrimaryOwner()));
+
+        applicationService.update(GraviteeContext.getExecutionContext(), APPLICATION_ID, updateApplication);
+
+        verify(applicationRepository).update(any());
     }
 
     @Test
