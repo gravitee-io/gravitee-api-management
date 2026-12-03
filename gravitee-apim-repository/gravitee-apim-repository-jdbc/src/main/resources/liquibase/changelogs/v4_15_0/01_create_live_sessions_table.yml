@@ -35,3 +35,15 @@ databaseChangeLog:
               - column:
                   name: environment_id
                   type: nvarchar(64)
+
+  # On MySQL and MariaDB, nvarchar is utf8mb3, which cannot hold the 4-byte characters (emoji) a live session name may
+  # contain. MODIFY redefines the whole column, hence the NOT NULL stated again.
+  - changeSet:
+      id: 4.15.0_01_live_sessions_name_utf8mb4
+      author: GraviteeSource Team
+      dbms: mysql, mariadb
+      changes:
+        - sql:
+            sql: >-
+              ALTER TABLE `${gravitee_prefix}live_sessions`
+              MODIFY `name` varchar(256) CHARACTER SET utf8mb4 NOT NULL
