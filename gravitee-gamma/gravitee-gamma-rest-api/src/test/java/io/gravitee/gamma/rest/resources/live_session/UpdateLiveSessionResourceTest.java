@@ -192,6 +192,19 @@ class UpdateLiveSessionResourceTest extends AbstractLiveSessionResourceTest {
         }
 
         @Test
+        void should_accept_a_name_of_300_characters_that_the_rule_brings_to_256() {
+            // Given
+            givenARunningSession();
+
+            // When
+            var response = rename(SESSION_ID, "a".repeat(128) + " ".repeat(45) + "b".repeat(127));
+
+            // Then
+            assertThat(response.getStatus()).isEqualTo(OK_200);
+            assertThat(fixture.sessions.sessions()).extracting(LiveSession::name).containsExactly("a".repeat(128) + " " + "b".repeat(127));
+        }
+
+        @Test
         void should_audit_the_rename_on_the_api_in_the_name_of_the_caller() throws Exception {
             // Given
             givenARunningSession();
@@ -374,6 +387,31 @@ class UpdateLiveSessionResourceTest extends AbstractLiveSessionResourceTest {
 
             // Then
             shouldRefuse(response, "The name of a live session must not exceed 256 characters.", running);
+        }
+
+        /** Refused before it is cleaned, though it would be three characters once cleaned. */
+        @Test
+        void should_answer_400_for_a_name_of_1025_characters() {
+            // Given
+            var running = givenARunningSession();
+
+            // When
+            var response = rename(SESSION_ID, "a" + " ".repeat(1023) + "b");
+
+            // Then
+            shouldRefuse(response, "The name of a live session must not exceed 256 characters.", running);
+        }
+
+        @Test
+        void should_answer_400_for_a_name_with_half_a_surrogate_pair() {
+            // Given
+            var running = givenARunningSession();
+
+            // When
+            var response = rename(SESSION_ID, "a\ud800b");
+
+            // Then
+            shouldRefuse(response, "The name of a live session must not contain control characters.", running);
         }
 
         @Test

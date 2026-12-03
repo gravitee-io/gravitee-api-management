@@ -278,6 +278,18 @@ class LiveSessionsResourceTest extends AbstractLiveSessionResourceTest {
             shouldRefuse(response, "The name of a live session must not contain control characters.");
         }
 
+        @Test
+        void should_answer_400_for_a_name_with_half_a_surrogate_pair() {
+            // Given
+            fixture.givenADeployedApi();
+
+            // When
+            var response = start(aRequestWith("name", "a\ud800b"));
+
+            // Then
+            shouldRefuse(response, "The name of a live session must not contain control characters.");
+        }
+
         static Stream<Arguments> apisThatCannotRunASession() {
             return Stream.of(
                 Arguments.of("a V2 API", ApiFixtures.aProxyApiV2(), "it is not a V4 API."),

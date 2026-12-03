@@ -179,8 +179,8 @@ paths:
                 "400":
                     description: |
                         - The name is missing, empty or blank.
-                        - The name exceeds 256 characters.
-                        - The name holds a control character.
+                        - The name exceeds 256 characters once cleaned, or 1024 before.
+                        - The name holds a control character or half of a surrogate pair.
                         - A key is unknown. The message names it.
                     content:
                         application/json:
@@ -298,7 +298,8 @@ components:
             description: |
                 - A required field is missing, or a key is unknown. The message names it.
                 - The duration is missing, zero, negative or above the maximum of the installation, which the message gives.
-                - The name exceeds 256 characters.
+                - The name exceeds 256 characters once cleaned, or 1024 before.
+                - The name holds a control character or half of a surrogate pair.
                 - The API cannot run a session: it is not a V4 API, not an HTTP proxy, not started or not deployed.
             content:
                 application/json:
@@ -339,9 +340,10 @@ components:
                     type: string
                     description: |
                         Any whitespace, line breaks included, becomes one space, and none is kept around the name. Its length is
-                        checked after that. A control character left in the name is refused, and a name made only of invisible
-                        characters, such as a zero-width space, counts as blank. Absent or blank, the session is named from its
-                        start, `Session yyyy-MM-dd HH:mm UTC`.
+                        checked after that, and a name of more than 1024 characters is refused before. A control character or
+                        half of a surrogate pair left in the name is refused, and a name made only of invisible characters, such
+                        as a zero-width space, counts as blank. Absent or blank, the session is named from its start,
+                        `Session yyyy-MM-dd HH:mm UTC`.
                     maxLength: 256
                     example: Slow checkout
                 duration:
@@ -366,8 +368,9 @@ components:
                     type: string
                     description: |
                         Any whitespace, line breaks included, becomes one space, and none is kept around the name. Its length is
-                        checked after that. A control character left in the name is refused, and so is a name that is empty,
-                        blank or made only of invisible characters, such as a zero-width space.
+                        checked after that, and a name of more than 1024 characters is refused before. A control character or
+                        half of a surrogate pair left in the name is refused, and so is a name that is empty, blank or made only
+                        of invisible characters, such as a zero-width space.
                     maxLength: 256
                     example: Bug du header
 
