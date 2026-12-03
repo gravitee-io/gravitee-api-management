@@ -42,7 +42,7 @@ export class SectionEditorDialogHarness extends ComponentHarness {
     const titleInput = await this.locateTitleInput();
     await titleInput.blur();
     const errors = await this.locateErrors();
-    return Promise.all(errors.map(error => error.getText()));
+    return Promise.all(errors.map((error) => error.getText()));
   }
 
   async getTitleInputValue(): Promise<string> {
