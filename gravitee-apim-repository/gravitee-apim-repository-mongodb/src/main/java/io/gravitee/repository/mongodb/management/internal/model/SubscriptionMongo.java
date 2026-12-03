@@ -77,6 +77,12 @@ public class SubscriptionMongo extends DeprecatedAuditable {
     private String clientCertificate;
 
     /**
+     * The CN of the application's certificates when the subscription to a federated mTLS plan was created. Set by the
+     * server only, never changed afterwards.
+     */
+    private String federatedMtlsCommonName;
+
+    /**
      * PENDING, ACCEPTED, REJECTED
      */
     private String status;

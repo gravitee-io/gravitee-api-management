@@ -121,6 +121,15 @@ class SubscriptionAdapterTest {
             SubscriptionEntity subscriptionEntity = subscriptionAdapter.toEntity(subscription);
             assertThat(subscriptionEntity.getConfiguration()).isNull();
         }
+
+        @Test
+        void should_keep_the_federated_mtls_common_name_both_ways() {
+            Subscription subscription = Subscription.builder().federatedMtlsCommonName("consumer_alpha").build();
+
+            Subscription roundTrip = subscriptionAdapter.fromEntity(subscriptionAdapter.toEntity(subscription));
+
+            assertThat(roundTrip.getFederatedMtlsCommonName()).isEqualTo("consumer_alpha");
+        }
     }
 
     @Nested
