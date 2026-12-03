@@ -20,14 +20,14 @@ echo "CIRCLECI_TOKEN=<your token>" > .env   # https://app.circleci.com/settings/
 | the core only | `yarn prepare_core_release 4.13` |
 | the distribution only | `yarn prepare_distribution_release 4.13` |
 | an alpha, beta or RC | the same commands with `--pre-release`, on a line whose poms carry the qualifier (see **Pre-release** below) |
-| a hotfix | `yarn prepare_hotfix --version=4.13.0`, add the fix, then `yarn prepare_distribution_release hotfix/4.13.0` |
+| an urgent fix | a patch, as above: hotfixes are suspended (see below) |
 
-You name the **line** (`4.13`, `4.13.x`) or a hotfix branch, never a version: the version is read from the poms of that branch and printed before the confirmation.
+You name the **line** (`4.13` or `4.13.x`), never a version: the version is read from the poms of that branch and printed before the confirmation.
 
 | Flag | Effect |
 | --- | --- |
 | `--dry-run` | Pushes disarmed: rehearses the commit, the tag and the bump. Spell it exactly, a near miss is refused. |
-| `--pre-release` | Required for `-alpha.N`, `-beta.N`, `-rc.N`… Refused on a final version. Not needed for a hotfix. |
+| `--pre-release` | Required for `-alpha.N`, `-beta.N`, `-rc.N`… Refused on a final version. |
 | `--with-distribution` | `prepare_core_release` only; the combined command passes it. |
 
 ## What happens
@@ -67,12 +67,7 @@ command ─ checks ─ POST ─▶ prepare pipeline: commit X · tag · bump to 
 
 **Back to a final release**: `<sha1>-alpha.N</sha1>` → `<sha1/>` in `pom.xml` **and** `gravitee-apim-distribution/pom.xml`; drop the qualifier from `version` and `appVersion` in `helm/Chart.yaml`.
 
-**Hotfix**: `prepare_hotfix` cuts `hotfix/4.13.0` from the tag and sets it to `4.13.0-hotfix.1`. The next release on that branch bumps it to `-hotfix.2`; running `prepare_hotfix` again only checks it out. Afterwards, cherry-pick the fix onto the support branch.
-
-> [!WARNING]
-> A hotfix releases the **distribution only**, which assembles the core it pins — the one already released. A fix in the core code (gateway, rest-api, definition…) on a hotfix branch is **not** shipped, and no check catches it. `prepare_core_release` refuses hotfix versions until [BX-394](https://gravitee.atlassian.net/browse/BX-394).
-
-**Hotfix Helm chart**: `4.13.0-hotfix.1` sorts *below* `4.13.0` in semver, so `helm upgrade` without `--version`, ranges and ArgoCD ranges ignore it. Pin it explicitly (`--version 4.13.0-hotfix.1`), and unpin at the next patch.
+**Hotfixes are suspended** until [BX-394](https://gravitee.atlassian.net/browse/BX-394): NextGen only takes final versions, and a hotfix ships the distribution alone, so a fix in the core would not reach anyone. `prepare_hotfix`, and any release of a `-hotfix.N` version, are refused. Release a patch from the support line instead.
 
 **A release that stopped halfway**: *Rerun from failed* also replays everything downstream, and no step is idempotent (Docker retag, uploads, chart). To replay one job only:
 

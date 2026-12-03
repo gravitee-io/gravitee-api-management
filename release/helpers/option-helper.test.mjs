@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 import {
+  assertHotfixesAllowed,
   assertPreReleaseIsIntended,
   branchOfLine,
   confirm,
@@ -344,4 +345,50 @@ describe('assertPreReleaseIsIntended', () => {
 
     assertPreReleaseIsIntended('4.13.0-hotfix.1');
   });
+});
+
+describe('assertHotfixesAllowed', () => {
+  const realChalk = globalThis.chalk;
+  const realLog = console.log;
+  const realExit = process.exit;
+
+  function stub() {
+    const printed = [];
+    globalThis.chalk = { red: (s) => s };
+    console.log = (line) => printed.push(line);
+    process.exit = (code) => {
+      throw new Error(`exit ${code}`);
+    };
+    return printed;
+  }
+
+  afterEach(() => {
+    globalThis.chalk = realChalk;
+    console.log = realLog;
+    process.exit = realExit;
+  });
+
+  it('refuses a hotfix while they are suspended, and says what to release instead', () => {
+    const printed = stub();
+
+    assert.throws(() => assertHotfixesAllowed('4.13.7-hotfix.1'), { message: 'exit 1' });
+    assert.ok(
+      printed.some((line) => line.includes('prepare_core_and_distribution_release 4.13')),
+      printed.join('\n'),
+    );
+  });
+
+  it('refuses the preparation of a hotfix branch, which names a released version', () => {
+    stub();
+
+    assert.throws(() => assertHotfixesAllowed('4.13.7', { preparing: true }), { message: 'exit 1' });
+  });
+
+  for (const version of ['4.13.8', '4.15.0-alpha.1']) {
+    it(`lets ${version} through`, () => {
+      stub();
+
+      assertHotfixesAllowed(version);
+    });
+  }
 });

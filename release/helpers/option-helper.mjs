@@ -100,6 +100,26 @@ export function assertPreReleaseIsIntended(version) {
   }
 }
 
+/**
+ * Stops a hotfix while hotfixes are suspended.
+ *
+ * NextGen only takes final versions, and a hotfix ships the distribution alone, so a fix in the
+ * core would not reach anyone (BX-394). A patch released from the support line does both. Lifting
+ * the suspension is removing this check from its three callers.
+ * @param {string} version the version being released — or, when preparing, the released version the
+ * hotfix branch would be cut from
+ * @param {{preparing?: boolean}} [options]
+ */
+export function assertHotfixesAllowed(version, { preparing = false } = {}) {
+  if (!preparing && !isHotfixVersion(version)) {
+    return;
+  }
+  const [major, minor] = version.split('.');
+  console.log(chalk.red(`Hotfixes are suspended until https://gravitee.atlassian.net/browse/BX-394.`));
+  console.log(`Release a patch from the support line instead: yarn prepare_core_and_distribution_release ${major}.${minor}`);
+  process.exit(1);
+}
+
 const LINE = /^\d+\.\d+$/;
 const VERSION = /^\d+\.\d+\.\d+(-.+)?$/;
 
