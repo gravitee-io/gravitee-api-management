@@ -42,8 +42,7 @@ public abstract class AbstractTracingHook implements HttpHook {
 
     @Override
     public Completable pre(final String id, final HttpExecutionContext ctx, final ExecutionPhase executionPhase) {
-        // Absent means traced: reactors that never set the attribute (V2) keep tracing as before.
-        if (Boolean.FALSE.equals(ctx.getInternalAttribute(ATTR_INTERNAL_TRACING_ENABLED))) {
+        if (isNotTraced(ctx)) {
             return Completable.complete();
         }
         return Completable.fromRunnable(() -> createSpan(id, ctx, executionPhase));
@@ -51,6 +50,9 @@ public abstract class AbstractTracingHook implements HttpHook {
 
     @Override
     public Completable post(final String id, final HttpExecutionContext ctx, final ExecutionPhase executionPhase) {
+        if (isNotTraced(ctx)) {
+            return Completable.complete();
+        }
         return Completable.fromRunnable(() -> endSpan(id, ctx));
     }
 
@@ -61,11 +63,17 @@ public abstract class AbstractTracingHook implements HttpHook {
         final ExecutionPhase executionPhase,
         final Throwable throwable
     ) {
+        if (isNotTraced(ctx)) {
+            return Completable.complete();
+        }
         return Completable.fromRunnable(() -> endSpanOnError(id, ctx, throwable));
     }
 
     @Override
     public Completable interrupt(final String id, final HttpExecutionContext ctx, final ExecutionPhase executionPhase) {
+        if (isNotTraced(ctx)) {
+            return Completable.complete();
+        }
         return Completable.fromRunnable(() -> endSpan(id, ctx));
     }
 
@@ -76,12 +84,25 @@ public abstract class AbstractTracingHook implements HttpHook {
         final ExecutionPhase executionPhase,
         final ExecutionFailure failure
     ) {
+        if (isNotTraced(ctx)) {
+            return Completable.complete();
+        }
         return Completable.fromRunnable(() -> endSpanWithFailure(id, ctx, failure));
     }
 
     @Override
     public void cancel(final String id, final HttpExecutionContext ctx, final @Nullable ExecutionPhase executionPhase) {
+        if (isNotTraced(ctx)) {
+            return;
+        }
         endSpan(id, ctx);
+    }
+
+    /**
+     * Absent means traced: reactors that never set the attribute (V2) keep tracing as before.
+     */
+    protected static boolean isNotTraced(final HttpExecutionContext ctx) {
+        return Boolean.FALSE.equals(ctx.getInternalAttribute(ATTR_INTERNAL_TRACING_ENABLED));
     }
 
     protected void createSpan(final String id, final HttpExecutionContext ctx, final ExecutionPhase executionPhase) {

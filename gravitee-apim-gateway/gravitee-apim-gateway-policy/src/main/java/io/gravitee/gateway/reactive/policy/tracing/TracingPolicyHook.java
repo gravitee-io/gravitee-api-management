@@ -64,6 +64,9 @@ public class TracingPolicyHook extends AbstractTracingHook implements PolicyHook
 
     @Override
     public Completable post(final String id, final HttpExecutionContext ctx, final ExecutionPhase executionPhase) {
+        if (isNotTraced(ctx)) {
+            return Completable.complete();
+        }
         return Completable.fromRunnable(() -> {
             addTriggerAttributes(id, ctx);
 

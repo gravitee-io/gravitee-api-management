@@ -86,6 +86,21 @@ class TracingHookTest {
     }
 
     @Test
+    public void should_not_end_span_on_end_steps_when_request_is_not_traced() {
+        ctx.setInternalAttribute(ATTR_INTERNAL_TRACING_ENABLED, false);
+        ctx.putInternalAttribute("tracing-span-any", NoOpSpan.asDefault());
+
+        tracingHook.post("any", ctx, ExecutionPhase.REQUEST).test().assertComplete();
+        tracingHook.error("any", ctx, ExecutionPhase.REQUEST, new RuntimeException()).test().assertComplete();
+        tracingHook.interrupt("any", ctx, ExecutionPhase.REQUEST).test().assertComplete();
+        tracingHook.interruptWith("any", ctx, ExecutionPhase.REQUEST, new ExecutionFailure()).test().assertComplete();
+        tracingHook.cancel("any", ctx, ExecutionPhase.REQUEST);
+
+        verifyNoInteractions(spyNoopTracer);
+        assertThat(ctx.<Span>getInternalAttribute("tracing-span-any")).isNotNull();
+    }
+
+    @Test
     public void should_start_and_end_span_when_request_is_traced() {
         ctx.setInternalAttribute(ATTR_INTERNAL_TRACING_ENABLED, true);
 
