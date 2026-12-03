@@ -22,14 +22,7 @@ import { ValidateJob } from '../jobs/backend';
 import { bridgeClientShipsGamma, bridgeClientTags, computeApimVersion } from '../utils';
 
 export class BridgeCompatibilityTestsWorkflow {
-  /** The name another job requires to wait for the whole matrix. */
-  static readonly matrixAlias = 'bridge-e2e';
-
   static create(dynamicConfig: Config, environment: CircleCIEnvironment) {
-    return new Workflow('bridge_compatibility_tests', BridgeCompatibilityTestsWorkflow.jobs(dynamicConfig, environment));
-  }
-
-  static jobs(dynamicConfig: Config, environment: CircleCIEnvironment): workflow.WorkflowJob[] {
     const setupJob = SetupJob.create(dynamicConfig);
     dynamicConfig.addJob(setupJob);
 
@@ -82,10 +75,9 @@ export class BridgeCompatibilityTestsWorkflow {
           apim_client_tag: clientTags,
         },
         matrixExclude: gammaExclusions,
-        matrixAlias: BridgeCompatibilityTestsWorkflow.matrixAlias,
       }),
     ];
 
-    return jobs;
+    return new Workflow('bridge_compatibility_tests', jobs);
   }
 }

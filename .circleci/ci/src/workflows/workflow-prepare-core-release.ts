@@ -17,7 +17,6 @@ import { Config, Workflow, workflow } from '../circleci-config';
 import { PrepareCoreReleaseJob } from '../jobs';
 import { CircleCIEnvironment } from '../pipelines';
 import { config } from '../config';
-import { BridgeCompatibilityTestsWorkflow } from './workflow-bridge-compatibility-tests';
 
 export class WorkflowPrepareCoreRelease {
   private static workflowName = 'prepare_core_release';
@@ -26,15 +25,10 @@ export class WorkflowPrepareCoreRelease {
     const prepareCoreReleaseJob = PrepareCoreReleaseJob.create(dynamicConfig, environment);
     dynamicConfig.addJob(prepareCoreReleaseJob);
 
-    // A dry run tags nothing, so there is no release to hold back.
-    const gateJobs = environment.isDryRun ? [] : BridgeCompatibilityTestsWorkflow.jobs(dynamicConfig, environment);
-
     return new Workflow(WorkflowPrepareCoreRelease.workflowName, [
-      ...gateJobs,
       new workflow.WorkflowJob(prepareCoreReleaseJob, {
         context: config.jobContext,
         name: 'Tag the core release',
-        requires: environment.isDryRun ? undefined : [BridgeCompatibilityTestsWorkflow.matrixAlias],
       }),
     ]);
   }

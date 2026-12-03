@@ -85,7 +85,7 @@ const dockerTagAsLatest =
 
 /**
  * Which versions have been released, and which support branches exist, for the bridge compatibility
- * matrix, which a bridge run and a core release preparation both execute: it tests the server against the minors before it, and a line that has a branch but no
+ * matrix: it tests the server against the minors before it, and a line that has a branch but no
  * release yet contributes its branch tip alone. Left undefined everywhere else, so a workflow that
  * starts needing them says so instead of quietly reading an empty list.
  *
@@ -97,10 +97,8 @@ const dockerTagAsLatest =
 const isBridgeRun = action === 'bridge_compatibility_tests';
 const isSupportBranchPush = action === 'pull_requests' && isSupportBranch(CIRCLE_BRANCH);
 const isDistributionRelease = action === 'distribution_release';
-// Preparing a core release runs the bridge compatibility matrix before it tags.
-const runsBridgeMatrix = isBridgeRun || action === 'prepare_core_release';
-const releasedTags = runsBridgeMatrix || isSupportBranchPush || isDistributionRelease ? remoteTags() : Promise.resolve(undefined);
-const supportBranches = runsBridgeMatrix || isSupportBranchPush ? remoteSupportBranches() : Promise.resolve(undefined);
+const releasedTags = isBridgeRun || isSupportBranchPush || isDistributionRelease ? remoteTags() : Promise.resolve(undefined);
+const supportBranches = isBridgeRun || isSupportBranchPush ? remoteSupportBranches() : Promise.resolve(undefined);
 
 /**
  * The pipeline generation is available according to different conditions:

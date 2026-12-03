@@ -409,7 +409,6 @@ workflows:
           requires:
             - Lint & Build APIM e2e
           matrix:
-            alias: bridge-e2e
             parameters:
               execution_mode:
                 - v3
