@@ -339,11 +339,11 @@ components:
                 name:
                     type: string
                     description: |
-                        Any whitespace, line breaks included, becomes one space, and none is kept around the name. Its length is
-                        checked after that, and a name of more than 1024 characters is refused before. A control character or
-                        half of a surrogate pair left in the name is refused, and a name made only of invisible characters, such
-                        as a zero-width space, counts as blank. Absent or blank, the session is named from its start,
-                        `Session yyyy-MM-dd HH:mm UTC`.
+                        A name of more than 1024 UTF-16 units as sent is refused before anything else. Any whitespace, line breaks
+                        included, then becomes one space, and none is kept around the name. The limit of 256 counts UTF-16 units
+                        after that, so an emoji counts as two. A control character, or half of a UTF-16 surrogate pair on its own,
+                        is refused. A name made only of format characters (`\p{Cf}`), such as a zero-width space, counts as empty.
+                        Absent or empty, the session is named from its start, `Session yyyy-MM-dd HH:mm UTC`.
                     maxLength: 256
                     example: Slow checkout
                 duration:
@@ -367,10 +367,11 @@ components:
                 name:
                     type: string
                     description: |
-                        Any whitespace, line breaks included, becomes one space, and none is kept around the name. Its length is
-                        checked after that, and a name of more than 1024 characters is refused before. A control character or
-                        half of a surrogate pair left in the name is refused, and so is a name that is empty, blank or made only
-                        of invisible characters, such as a zero-width space.
+                        A name of more than 1024 UTF-16 units as sent is refused before anything else. Any whitespace, line breaks
+                        included, then becomes one space, and none is kept around the name. The limit of 256 counts UTF-16 units
+                        after that, so an emoji counts as two. A control character, or half of a UTF-16 surrogate pair on its own,
+                        is refused, and so is a name that is empty, blank or made only of format characters (`\p{Cf}`), such as a
+                        zero-width space.
                     maxLength: 256
                     example: Bug du header
 
