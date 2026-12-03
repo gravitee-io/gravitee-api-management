@@ -98,7 +98,19 @@ public interface ApiMapper {
             status.getCrossId()
         );
         mapApiSpecToState(spec, state);
+        fillPlanIds(state, status.getPlans());
         return state;
+    }
+
+    private static void fillPlanIds(ApiV4State state, Map<String, String> planIds) {
+        if (planIds == null || state.getPlans() == null) {
+            return;
+        }
+        state
+            .getPlans()
+            .stream()
+            .filter(plan -> plan.getId() == null)
+            .forEach(plan -> plan.setId(planIds.get(plan.getHrid())));
     }
 
     @Mapping(target = "id", ignore = true)
