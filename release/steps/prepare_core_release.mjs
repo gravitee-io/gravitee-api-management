@@ -11,6 +11,7 @@ import {
 } from '../helpers/version-helper.mjs';
 import {
   announceMode,
+  assertPreReleaseIsIntended,
   confirm,
   getReleaseBranch,
   isDryRun,
@@ -27,6 +28,7 @@ const withDistribution = isWithDistribution();
 await checkToken();
 
 const releasingVersion = await readReleaseVersion(targetBranch, ROOT_POM);
+assertPreReleaseIsIntended(releasingVersion);
 
 // A hotfix version is released from a branch cut off a tag, and the pinning job derives its target
 // from the version — so it would open the pull request on the support line, the one branch that must
@@ -46,6 +48,7 @@ await assertCoreTagIsFree(releasingVersion);
 // last moment anyone is watching. Its pin is not: CI advances it onto this core first.
 const distributionVersion = withDistribution ? await readReleaseVersion(targetBranch, DISTRIBUTION_POM) : undefined;
 if (distributionVersion) {
+  assertPreReleaseIsIntended(distributionVersion);
   await assertChartMatchesVersion(distributionVersion, targetBranch);
   await assertTagIsFree(distributionVersion);
 }

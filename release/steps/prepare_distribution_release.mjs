@@ -8,7 +8,14 @@ import {
   DISTRIBUTION_POM,
   readReleaseVersion,
 } from '../helpers/version-helper.mjs';
-import { announceMode, confirm, getReleaseBranch, isDryRun, parseArguments } from '../helpers/option-helper.mjs';
+import {
+  announceMode,
+  assertPreReleaseIsIntended,
+  confirm,
+  getReleaseBranch,
+  isDryRun,
+  parseArguments,
+} from '../helpers/option-helper.mjs';
 
 parseArguments();
 const targetBranch = getReleaseBranch();
@@ -19,6 +26,7 @@ await checkToken();
 // The distribution's own pom, not the root's: the core lane releases that one under its own tag, and
 // the two versions do not have to agree.
 const releasingVersion = await readReleaseVersion(targetBranch, DISTRIBUTION_POM);
+assertPreReleaseIsIntended(releasingVersion);
 
 // Read-only, and run here rather than in CI: they refuse in a second instead of after a pipeline
 // has spun up, and they refuse before anything has been written.
