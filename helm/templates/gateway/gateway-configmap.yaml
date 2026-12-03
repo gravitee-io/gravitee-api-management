@@ -934,6 +934,11 @@ data:
       {{- end}}
     {{- end}}
 
+    {{- if .Values.gateway.entrypoints }}
+    entrypoints:
+      {{- toYaml .Values.gateway.entrypoints | nindent 6 }}
+    {{- end }}
+
   {{- end }}
 {{- if eq .Values.ratelimit.type "hazelcast" }}
 {{- $hzCfg := dict }}
