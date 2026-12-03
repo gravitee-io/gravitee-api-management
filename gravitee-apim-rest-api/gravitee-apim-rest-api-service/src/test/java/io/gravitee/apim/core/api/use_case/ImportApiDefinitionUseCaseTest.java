@@ -42,6 +42,7 @@ import io.gravitee.apim.core.api.model.import_definition.ApiMember;
 import io.gravitee.apim.core.api.model.import_definition.ApiMemberRole;
 import io.gravitee.apim.core.api.model.import_definition.ImportDefinition;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.documentation.exception.InvalidPageSourceException;
 import io.gravitee.apim.core.documentation.model.Page;
 import io.gravitee.apim.core.documentation.model.PageSource;
 import io.gravitee.apim.core.exception.ValidationDomainException;
@@ -775,14 +776,13 @@ class ImportApiDefinitionUseCaseTest {
             var importDefinition = anApiProxyImportDefinition().toBuilder().pages(List.of(page)).build();
 
             assertThatThrownBy(() -> useCase.execute(new ImportApiDefinitionUseCase.Input(importDefinition, AUDIT_INFO)))
-                .isInstanceOf(ApiImportedWithErrorException.class)
+                .isInstanceOf(InvalidPageSourceException.class)
                 .hasMessage(
-                    "API imported with error:\n" +
-                        "- (Pages) The source configuration field token of page \"parent\" still holds the masked placeholder: provide its actual value."
+                    "The source configuration field token of page \"parent\" still holds the masked placeholder: provide its actual value."
                 );
-            assertThat(importDefinitionCreateDomainServiceTestInitializer.pageCrudService.storage()).noneMatch(p ->
-                API_ID.equals(p.getReferenceId())
-            );
+            assertThat(apiCrudService.storage()).isEmpty();
+            assertThat(importDefinitionCreateDomainServiceTestInitializer.planCrudService.storage()).isEmpty();
+            assertThat(importDefinitionCreateDomainServiceTestInitializer.pageCrudService.storage()).isEmpty();
         }
 
         @Test

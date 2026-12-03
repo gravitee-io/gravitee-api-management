@@ -16,6 +16,7 @@
 package io.gravitee.apim.core.api.domain_service.import_definition;
 
 import static io.gravitee.apim.core.api.domain_service.ApiIndexerDomainService.oneShotIndexation;
+import static io.gravitee.apim.core.utils.CollectionUtils.stream;
 
 import io.gravitee.apim.core.DomainService;
 import io.gravitee.apim.core.api.domain_service.ApiIdsCalculatorDomainService;
@@ -114,6 +115,8 @@ public class ImportDefinitionCreateDomainService {
     }
 
     public ApiWithFlows create(AuditInfo auditInfo, ImportDefinition importDefinition) {
+        // A new API has no stored secret to restore over the placeholder of an exported definition: fail before anything is written
+        stream(importDefinition.getPages()).forEach(pageSourceDomainService::rejectSensitivePlaceholders);
         var environmentId = auditInfo.environmentId();
         var organizationId = auditInfo.organizationId();
         var primaryOwnerId = Optional.ofNullable(importDefinition)
@@ -250,8 +253,6 @@ public class ImportDefinitionCreateDomainService {
                 )
                 .toList();
             pageParentValidationDomainService.validate(preparedPages);
-            // A new API has no stored secret to restore over the placeholder of an exported definition
-            preparedPages.forEach(pageSourceDomainService::rejectSensitivePlaceholders);
             preparedPages
                 .stream()
                 .map(page -> {
