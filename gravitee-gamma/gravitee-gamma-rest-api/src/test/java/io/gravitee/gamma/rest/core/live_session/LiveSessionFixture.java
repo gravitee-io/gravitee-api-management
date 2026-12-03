@@ -40,6 +40,7 @@ import io.gravitee.gamma.rest.core.live_session.inmemory.InMemoryLiveSessionOver
 import io.gravitee.gamma.rest.core.live_session.inmemory.InMemoryLiveSessionRepository;
 import io.gravitee.gamma.rest.core.live_session.inmemory.InMemoryLiveSessionSettingsPort;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
+import io.gravitee.gamma.rest.core.live_session.use_case.DeleteLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.FindLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.GetLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.ListLiveSessionsUseCase;
@@ -113,6 +114,11 @@ public class LiveSessionFixture {
         sessions,
         validateLiveSession,
         liveSessionUsers,
+        new AuditDomainService(audits, users, new JacksonJsonDiffProcessor())
+    );
+
+    public final DeleteLiveSessionUseCase deleteLiveSession = new DeleteLiveSessionUseCase(
+        sessions,
         new AuditDomainService(audits, users, new JacksonJsonDiffProcessor())
     );
 
