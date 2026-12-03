@@ -56,6 +56,11 @@ class JwtSecretValidatorTest {
     }
 
     @Test
+    void should_name_the_former_default_secret_as_the_reason() {
+        assertThatThrownBy(() -> JwtSecretValidator.validate(FORMER_DEFAULT_SECRET)).hasMessageContaining("default value");
+    }
+
+    @Test
     void should_accept_a_32_byte_secret() {
         assertThatCode(() -> JwtSecretValidator.validate("b".repeat(32))).doesNotThrowAnyException();
     }
