@@ -34,6 +34,7 @@ import io.gravitee.apim.infra.adapter.ApiAdapter;
 import io.gravitee.apim.infra.json.jackson.EncryptedPropertyAccessPatch;
 import io.gravitee.common.event.EventManager;
 import io.gravitee.definition.model.DefinitionVersion;
+import io.gravitee.definition.model.Origin;
 import io.gravitee.definition.model.v4.plan.PlanStatus;
 import io.gravitee.definition.model.v4.property.Property;
 import io.gravitee.repository.exceptions.TechnicalException;
@@ -507,9 +508,11 @@ public class ApiStateServiceImpl implements ApiStateService {
                     break;
             }
 
-            final GenericApiEntity deployedApi = deployLastPublishedAPI(executionContext, apiId, username, eventType, api);
-            if (deployedApi != null) {
-                return deployedApi;
+            if (reachesGatewaysThroughRepository(api)) {
+                final GenericApiEntity deployedApi = deployLastPublishedAPI(executionContext, apiId, username, eventType, api);
+                if (deployedApi != null) {
+                    return deployedApi;
+                }
             }
 
             return genericApiMapper.toGenericApi(
@@ -519,6 +522,12 @@ public class ApiStateServiceImpl implements ApiStateService {
         } else {
             throw new ApiNotFoundException(apiId);
         }
+    }
+
+    // A ConfigMap feeds the gateways of an API synced from Kubernetes (GKO-195), unless its latest event published it through
+    // the repository. A lifecycle event would publish it there, and its delete would then leave an UNPUBLISH_API behind.
+    private boolean reachesGatewaysThroughRepository(Api api) {
+        return !Origin.KUBERNETES.name().equalsIgnoreCase(api.getSyncFrom()) || eventService.isApiPublishedToGateways(api.getId());
     }
 
     /**
