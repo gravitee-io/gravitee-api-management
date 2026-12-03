@@ -483,6 +483,13 @@ public class PlanServiceImpl extends AbstractService implements PlanService {
             log.debug("Close plan {}", planId);
 
             Plan plan = planRepository.findById(planId).orElseThrow(() -> new PlanNotFoundException(planId));
+            final Optional<Api> api = plan.getReferenceType() == Plan.PlanReferenceType.API
+                ? apiRepository.findById(plan.getReferenceId())
+                : Optional.empty();
+            // The carrier plan of an Edge API keeps the API deployed on the gateway: the generic management API must not close it.
+            if (api.filter(a -> a.getType() == ApiType.EDGE).isPresent()) {
+                throw new PlanNotFoundException(planId);
+            }
 
             Plan previousPlan = new Plan(plan);
 
@@ -540,10 +547,7 @@ public class PlanServiceImpl extends AbstractService implements PlanService {
 
             // Fetch API/API Product and return appropriate plan entity
             return switch (referenceType) {
-                case API -> {
-                    Api api = apiRepository.findById(referenceId).orElseThrow(() -> new ApiNotFoundException(referenceId));
-                    yield genericPlanMapper.toGenericPlanWithFlow(api, plan);
-                }
+                case API -> genericPlanMapper.toGenericPlanWithFlow(api.orElseThrow(() -> new ApiNotFoundException(referenceId)), plan);
                 case API_PRODUCT -> {
                     apiProductsRepository.findById(referenceId).orElseThrow(() -> new ApiProductNotFoundException(referenceId));
                     yield genericPlanMapper.toGenericApiProductPlan(plan);
