@@ -47,6 +47,10 @@ public enum ClientCertificateStatus {
         return ACTIVE;
     }
 
+    public boolean isActive() {
+        return this == ACTIVE || this == ACTIVE_WITH_END;
+    }
+
     /**
      * Determines the appropriate audit event for a transition to this status.
      *

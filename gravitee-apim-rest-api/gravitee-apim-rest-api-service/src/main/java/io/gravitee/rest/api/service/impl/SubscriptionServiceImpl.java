@@ -38,6 +38,7 @@ import static java.util.stream.Collectors.toSet;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.apim.core.api_product.crud_service.ApiProductCrudService;
+import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
 import io.gravitee.apim.core.plan.domain_service.PlanExcludedGroupsDomainService;
@@ -132,6 +133,7 @@ import io.gravitee.rest.api.service.exceptions.SubscriptionNotClosedException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotFoundException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotPausableException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotPausedException;
+import io.gravitee.rest.api.service.exceptions.SubscriptionNotRestorableException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotUpdatableException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.exceptions.TransferNotAllowedException;
@@ -239,6 +241,9 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
 
     @Autowired
     private AcceptSubscriptionDomainService acceptSubscriptionDomainService;
+
+    @Autowired
+    private FederatedMtlsCertificateRulesDomainService federatedMtlsCertificateRulesDomainService;
 
     @Autowired
     private RejectSubscriptionDomainService rejectSubscriptionDomainService;
@@ -710,7 +715,9 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
             }
 
             String clientCertificate = null;
+            String federatedMtlsCommonName = null;
             if (planSecurityType == PlanSecurityType.MTLS) {
+                federatedMtlsCommonName = federatedMtlsCertificateRulesDomainService.checkSubscribe(plan, application).orElse(null);
                 clientCertificate = extractAndEncodeClientCertificate(applicationEntity).orElseThrow(
                     PlanNotSubscribableWithoutClientCertificateException::new
                 );
@@ -731,6 +738,7 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
             subscription.setSubscribedBy(getAuthenticatedUser().getUsername());
             subscription.setClientId(clientId);
             subscription.setClientCertificate(clientCertificate);
+            subscription.setFederatedMtlsCommonName(federatedMtlsCommonName);
             subscription.setMetadata(newSubscriptionEntity.getMetadata());
             subscription.setOrigin(newSubscriptionEntity.getOrigin().name());
 
@@ -1847,7 +1855,8 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
     }
 
     /**
-     * Restore a closed subscription in PENDING status
+     * Restore a closed subscription in PENDING status. A closed or rejected federated mTLS subscription is refused with
+     * {@link SubscriptionNotRestorableException}: subscribing again checks the application certificates.
      */
     @Override
     public SubscriptionEntity restore(final ExecutionContext executionContext, String subscriptionId) {
@@ -1858,7 +1867,16 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
                 .findById(subscriptionId)
                 .orElseThrow(() -> new SubscriptionNotFoundException(subscriptionId));
 
-            if (subscription.getStatus() == Subscription.Status.CLOSED || subscription.getStatus() == Subscription.Status.REJECTED) {
+            final boolean closedOrRejected =
+                subscription.getStatus() == Subscription.Status.CLOSED || subscription.getStatus() == Subscription.Status.REJECTED;
+
+            // A federated mTLS subscription stays closed or rejected: a restore would skip the certificate rules checked on
+            // subscribe.
+            if (closedOrRejected && subscription.getFederatedMtlsCommonName() != null) {
+                throw new SubscriptionNotRestorableException(subscriptionId);
+            }
+
+            if (closedOrRejected) {
                 Subscription previousSubscription = new Subscription(subscription);
                 final Date now = new Date();
                 subscription.setUpdatedAt(now);

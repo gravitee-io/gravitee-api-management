@@ -139,6 +139,7 @@ import io.gravitee.rest.api.service.exceptions.PlanAlreadySubscribedException;
 import io.gravitee.rest.api.service.exceptions.RoleNotFoundException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotClosableException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotPausedException;
+import io.gravitee.rest.api.service.exceptions.SubscriptionNotRestorableException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.impl.configuration.application.registration.client.register.ClientRegistrationResponse;
 import io.gravitee.rest.api.service.notification.ApplicationHook;
@@ -1413,6 +1414,12 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
                             subscription.getId(),
                             applicationId,
                             subscription.getPlan()
+                        );
+                    } catch (SubscriptionNotRestorableException e) {
+                        log.info(
+                            "Subscription [{}] of application [{}] not restored: a federated mTLS subscription stays closed",
+                            subscription.getId(),
+                            applicationId
                         );
                     }
                 });
