@@ -1,6 +1,8 @@
 suite: Test Management API default configmap - Services
 templates:
   - "api/api-configmap.yaml"
+set:
+  jwtSecret: unit-test-jwt-secret-of-at-least-32-bytes
 tests:
   - it: Enable subscription service and set `pre-expiration-notification-schedule`
     template: api/api-configmap.yaml

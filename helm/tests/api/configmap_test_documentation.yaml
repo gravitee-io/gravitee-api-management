@@ -1,6 +1,8 @@
 suite: Test Management API default configmap - Installation
 templates:
   - "api/api-configmap.yaml"
+set:
+  jwtSecret: unit-test-jwt-secret-of-at-least-32-bytes
 tests:
   - it: should not set documentation.audit.maxContentSize with no size defined
     template: api/api-configmap.yaml

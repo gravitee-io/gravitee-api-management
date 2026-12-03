@@ -1,6 +1,8 @@
 suite: Test Management API configmap for HTTP client proxy
 templates:
   - "api/api-configmap.yaml"
+set:
+  jwtSecret: unit-test-jwt-secret-of-at-least-32-bytes
 tests:
   - it: Sets http client proxy excludes
     template: api/api-configmap.yaml

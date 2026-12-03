@@ -522,6 +522,34 @@ Usage:
 {{- end }}
 
 {{/*
+Fails unless the Management API JWT secret is given by exactly one of jwtSecret and jwtSecretFrom.
+Usage:
+{{ include "api.jwtSecret.validate" . }}
+*/}}
+{{- define "api.jwtSecret.validate" -}}
+{{- if and .Values.jwtSecret .Values.jwtSecretFrom -}}
+{{- fail "jwtSecret and jwtSecretFrom are mutually exclusive: set only one of them" -}}
+{{- else if not (or .Values.jwtSecret .Values.jwtSecretFrom) -}}
+{{- fail "jwtSecret is required: set a unique value of at least 32 bytes (for example `openssl rand -base64 48`), or read it from an existing Secret with jwtSecretFrom.secretKeyRef.name and jwtSecretFrom.secretKeyRef.key" -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Returns the env var reading the Management API JWT secret from the Secret referenced by jwtSecretFrom, nothing when it is unset
+Usage:
+{{ include "api.jwtSecret.env" . }}
+*/}}
+{{- define "api.jwtSecret.env" -}}
+{{- with .Values.jwtSecretFrom -}}
+- name: GRAVITEE_JWT_SECRET
+  valueFrom:
+    secretKeyRef:
+      name: {{ required "jwtSecretFrom.secretKeyRef.name is required when jwtSecretFrom is set" (dig "secretKeyRef" "name" "" .) | quote }}
+      key: {{ required "jwtSecretFrom.secretKeyRef.key is required when jwtSecretFrom is set" (dig "secretKeyRef" "key" "" .) | quote }}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Returns true if an extraVolumes named config is defined
 Usage:
 {{ include "portal.externalConfig" . }}

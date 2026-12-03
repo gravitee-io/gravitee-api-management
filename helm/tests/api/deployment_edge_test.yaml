@@ -3,6 +3,8 @@ templates:
   - "api/api-deployment.yaml"
   - "api/api-configmap.yaml"
   - "gateway/gateway-edge-ingress.yaml"
+set:
+  jwtSecret: unit-test-jwt-secret-of-at-least-32-bytes
 tests:
   - it: Inject the edge reactor URL with HTTPS by default
     set:

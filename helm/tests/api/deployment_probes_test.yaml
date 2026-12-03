@@ -2,6 +2,8 @@ suite: Test API management default deployment
 templates:
   - "api/api-deployment.yaml"
   - "api/api-configmap.yaml"
+set:
+  jwtSecret: unit-test-jwt-secret-of-at-least-32-bytes
 tests:
   - it: Check default readinessProbe
     template: api/api-deployment.yaml

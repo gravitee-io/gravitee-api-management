@@ -1,6 +1,8 @@
 suite: Test Management API ConfigMap with Node Logging
 templates:
   - "api/api-configmap.yaml"
+set:
+  jwtSecret: unit-test-jwt-secret-of-at-least-32-bytes
 tests:
   - it: should configure node logging with default values
     template: api/api-configmap.yaml

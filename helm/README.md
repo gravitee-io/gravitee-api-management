@@ -35,9 +35,9 @@ This chart will deploy the following:
   ```
   $ helm repo add graviteeio https://helm.gravitee.io
   ```
-* Install it
+* Install it, with the secret the Management API signs its JWTs with (see [Management API JWT secret](#management-api-jwt-secret))
   ```
-  $ helm install --name graviteeio-apimx graviteeio/apim
+  $ helm install --name graviteeio-apimx graviteeio/apim --set jwtSecret="$(openssl rand -base64 48)"
   ```
   
 ## Upgrading
@@ -45,6 +45,8 @@ This chart will deploy the following:
 Please, before upgrading to a new chart version, always check [CHANGELOG.md](https://github.com/gravitee-io/gravitee-api-management/blob/master/helm/CHANGELOG.md). This one is about latest version (master), but you can switch to another maintained branch version in github to view the one dedicated to your version.
 
 Also, product or helm change with potential breaking changes are listed in the [releases-and-changelog](https://documentation.gravitee.io/apim/v/4.1/releases-and-changelog/changelogs) documentation page.
+
+From chart 4.15.0, `jwtSecret` (or `jwtSecretFrom`) is required, and the `user`, `api1` and `application1` in-memory users are no longer declared by default: see [Management API JWT secret](#management-api-jwt-secret) and [In-memory users](#in-memory-users).
 
 ## Create a chart archive
 
@@ -59,7 +61,7 @@ $ helm package .
 To install the chart from the Helm repository with the release name `graviteeio-apimx`:
 
 ```bash
-$ helm install --name graviteeio-apimx graviteeio/apim
+$ helm install --name graviteeio-apimx graviteeio/apim --set jwtSecret="$(openssl rand -base64 48)"
 ```
 
 **Note:** If you're using Helm 3, the name parameter is no more valid. Please check https://helm.sh/docs/faq/#release-names-are-now-scoped-to-the-namespace
@@ -112,6 +114,50 @@ To configure common features such as:
 | `chaos.enabled`        | Enable Chaos test  | false   |
 | `inMemoryAuth.enabled` | Enable oauth login | true    |
 | `ldap.enabled`         | Enable LDAP login  | false   |
+
+### Management API JWT secret
+
+The Management API signs its JWTs with `jwt.secret`. The chart has no default for it: from chart 4.15.0, `helm install` and `helm upgrade` fail unless one of these is set.
+
+| Parameter                             | Description                                                                                                                         | Default |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `jwtSecret`                           | Secret rendered as `jwt.secret` in `gravitee.yml`: unique to the installation, at least 32 bytes long, e.g. `openssl rand -base64 48` | `""`    |
+| `jwtSecretFrom.secretKeyRef.name`     | Existing Secret holding the JWT secret, injected as `GRAVITEE_JWT_SECRET` instead of `jwtSecret`                                    | unset   |
+| `jwtSecretFrom.secretKeyRef.key`      | Key of that Secret                                                                                                                  | unset   |
+
+Set either `jwtSecret` or `jwtSecretFrom`, not both. To keep the secret out of the values, create the Secret first:
+
+```bash
+$ kubectl create secret generic apim-jwt-secret --from-literal=secret="$(openssl rand -base64 48)"
+```
+
+```yaml
+jwtSecretFrom:
+  secretKeyRef:
+    name: apim-jwt-secret
+    key: secret
+```
+
+Keep the same secret across upgrades: changing it signs users out and invalidates the registration and password reset links already sent. With an external `gravitee.yml` (an `api.extraVolumes` entry named `config`), the chart does not render `jwt.secret` and does not require `jwtSecret`: set `jwt.secret` in that file, or use `jwtSecretFrom`.
+
+### In-memory users
+
+| Parameter             | Description                                                                 | Default |
+| --------------------- | --------------------------------------------------------------------------- | ------- |
+| `adminAccountEnable`  | Declare the `admin` in-memory user                                          | true    |
+| `adminPasswordBcrypt` | bcrypt hash (`$2a$` version) of the `admin` password                        | hash of `admin` |
+| `extraInMemoryUsers`  | Extra in-memory users, as a YAML list rendered after the `admin` user       | `""`    |
+
+Only the `admin` user is declared by default. From chart 4.15.0, the `user`, `api1` and `application1` users are no longer declared: declare the users you need in `extraInMemoryUsers`, each with a bcrypt hash (`$2a$` version) of its password:
+
+```yaml
+extraInMemoryUsers: |
+  - user:
+    username: publisher
+    password: <bcrypt hash>
+    # You can declare multiple roles using comma separator
+    roles: ORGANIZATION:USER, ENVIRONMENT:API_PUBLISHER
+```
 
 ### Mongo
 

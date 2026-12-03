@@ -2,6 +2,8 @@ suite: Test Management API with Gravitee Cloud
 templates:
   - "api/api-deployment.yaml"
   - "api/api-configmap.yaml"
+set:
+  jwtSecret: unit-test-jwt-secret-of-at-least-32-bytes
 tests:
   - it: Should mount gravitee-cloud-certificates volume
     template: api/api-deployment.yaml

@@ -1,6 +1,8 @@
 suite: Test Management API default configmap - LDAP identity provider
 templates:
   - "api/api-configmap.yaml"
+set:
+  jwtSecret: unit-test-jwt-secret-of-at-least-32-bytes
 tests:
   - it: Doesn't restrict the LDAP user search by default
     template: api/api-configmap.yaml

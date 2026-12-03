@@ -1,6 +1,8 @@
 suite: Test Management API configmap for the OTel logs repository scope
 templates:
   - "api/api-configmap.yaml"
+set:
+  jwtSecret: unit-test-jwt-secret-of-at-least-32-bytes
 tests:
   - it: Default values render otel-logs with type "none" and no elasticsearch block
     template: api/api-configmap.yaml

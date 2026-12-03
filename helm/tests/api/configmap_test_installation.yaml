@@ -1,6 +1,8 @@
 suite: Test Management API default configmap - Installation
 templates:
   - "api/api-configmap.yaml"
+set:
+  jwtSecret: unit-test-jwt-secret-of-at-least-32-bytes
 tests:
   - it: Do NOT set installation.multi-tenant with no installation type defined
     template: api/api-configmap.yaml

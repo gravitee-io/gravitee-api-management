@@ -1,6 +1,8 @@
 suite: Test Management API alert configmap
 templates:
   - "api/api-configmap.yaml"
+set:
+  jwtSecret: unit-test-jwt-secret-of-at-least-32-bytes
 tests:
   - it: should set default alert engine values disabled
     asserts:

@@ -30,6 +30,10 @@ annotations:
   # "changes" must be the last section in this file, because a CI job clean it after each release
   ###########
   artifacthub.io/changes: |
+    - kind: changed
+      description: "Breaking change: `jwtSecret` has no default value and is now required, as a unique value of at least 32 bytes, unless `jwtSecretFrom.secretKeyRef` reads it from an existing Secret; `helm install` and `helm upgrade` fail without one of them (configuration hardening)"
+    - kind: removed
+      description: "Breaking change: the `user`, `api1` and `application1` in-memory users are no longer declared by default; `extraInMemoryUsers` is empty and only the admin account remains (configuration hardening)"
     - kind: added
       description: "Add `dnsPolicy` and `dnsConfig` under each component's `deployment`, the upgrader job included, to set pod DNS options such as `ndots`; not rendered unless set (APIM-15674)"
       links:

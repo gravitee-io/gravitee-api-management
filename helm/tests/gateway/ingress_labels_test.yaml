@@ -1,4 +1,6 @@
 suite: Test API Gateway Ingress - labels
+set:
+  jwtSecret: unit-test-jwt-secret-of-at-least-32-bytes
 
 tests:
   - it: Sets common ingress labels

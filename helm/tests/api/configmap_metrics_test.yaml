@@ -1,6 +1,8 @@
 suite: Test Management API default configmap - Metrics
 templates:
   - "api/api-configmap.yaml"
+set:
+  jwtSecret: unit-test-jwt-secret-of-at-least-32-bytes
 tests:
   - it: Disable metrics service by default
     template: api/api-configmap.yaml

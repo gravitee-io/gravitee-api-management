@@ -2,6 +2,8 @@ suite: Test Management API default Service
 templates:
   - "api/api-service.yaml"
   - "api/api-configmap.yaml"
+set:
+  jwtSecret: unit-test-jwt-secret-of-at-least-32-bytes
 tests:
   - it: Check default service
     template: api/api-service.yaml

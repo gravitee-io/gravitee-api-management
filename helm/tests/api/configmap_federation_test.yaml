@@ -1,6 +1,8 @@
 suite: Test Management API configmap for Federation
 templates:
     - "api/api-configmap.yaml"
+set:
+  jwtSecret: unit-test-jwt-secret-of-at-least-32-bytes
 tests:
     - it: Check cluster mode is enabled
       template: api/api-configmap.yaml

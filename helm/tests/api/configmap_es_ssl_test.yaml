@@ -1,6 +1,8 @@
 suite: Test the certificate verification of the Management API ES clients
 templates:
   - "api/api-configmap.yaml"
+set:
+  jwtSecret: unit-test-jwt-secret-of-at-least-32-bytes
 
 tests:
 

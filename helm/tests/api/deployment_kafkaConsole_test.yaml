@@ -4,6 +4,7 @@ templates:
   - "api/api-deployment.yaml"
 
 set:
+  jwtSecret: unit-test-jwt-secret-of-at-least-32-bytes
   kafkaConsole:
     enabled: true
 

@@ -1,6 +1,8 @@
 suite: Test Management API default configmap
 templates:
   - "api/api-configmap.yaml"
+set:
+  jwtSecret: unit-test-jwt-secret-of-at-least-32-bytes
 tests:
   - it: Set jwt attributes with default values if not set
     template: api/api-configmap.yaml
@@ -107,6 +109,29 @@ tests:
     asserts:
       - hasDocuments:
           count: 0
+
+  - it: Declare only the admin in-memory user by default
+    template: api/api-configmap.yaml
+    asserts:
+      - matchRegex:
+          path: data["gravitee.yml"]
+          pattern: "(?m)^      users:\n        - user:\n          username: admin$"
+      - notMatchRegex:
+          path: data["gravitee.yml"]
+          pattern: "(?s)- user:.*- user:"
+
+  - it: Declare extraInMemoryUsers after the admin in-memory user
+    template: api/api-configmap.yaml
+    set:
+      extraInMemoryUsers: |
+        - user:
+          username: publisher
+          password: $2a$10$unitTestBcryptHashPlaceholderValueNotARealHash000000
+          roles: ORGANIZATION:USER, ENVIRONMENT:API_PUBLISHER
+    asserts:
+      - matchRegex:
+          path: data["gravitee.yml"]
+          pattern: "(?m)^          username: admin\n(          .*\n)*        - user:\n          username: publisher\n          password: \\$2a\\$10\\$unitTestBcryptHashPlaceholderValueNotARealHash000000\n          roles: ORGANIZATION:USER, ENVIRONMENT:API_PUBLISHER$"
 
   - it: Set adminAccountEnable to false
     template: api/api-configmap.yaml
