@@ -1979,6 +1979,24 @@ gateway:
     legacy:
       enabled: false
 
+  # Entrypoint plugin configuration, passed through as given to the `entrypoints` section of gravitee.yml.
+  # Unset by default, so every entrypoint keeps its own defaults.
+  # entrypoints:
+  #   webhook:
+  #     # Where a webhook subscription may make the gateway call: its callback URL, and the token endpoint of the
+  #     # OAuth2 flow it uses. Loopback, any-local, link-local (the cloud metadata endpoint among them), multicast and
+  #     # reserved addresses are always refused, and the host is resolved before the decision is taken.
+  #     destination:
+  #       # Accept the site-local ranges: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fec0::/10 and fc00::/7.
+  #       allowSiteLocal: true
+  #       # true accepts any destination, loopback and the cloud metadata endpoint included. Not recommended.
+  #       allowPrivate: false
+  #       # Hosts accepted even when they resolve to a private address, for the internal receivers you vouch for.
+  #       # Exact match, case-insensitive. An IPv6 literal is written without its brackets.
+  #       allowedHosts:
+  #         - receiver.internal
+  #         - webhooks.corp.example
+
   # DEPRECATED: This part will be removed shortly in favor of gateway.policy (see below)
   apiKey:
     header: X-Gravitee-Api-Key
