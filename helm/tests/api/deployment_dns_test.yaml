@@ -3,6 +3,8 @@ templates:
   - "api/api-deployment.yaml"
   - "api/api-configmap.yaml"
   - "api/api-upgrader-job.yaml"
+set:
+  jwtSecret: unit-test-jwt-secret-of-at-least-32-bytes
 tests:
   - it: Renders neither dnsPolicy nor dnsConfig by default
     template: api/api-deployment.yaml
