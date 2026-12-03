@@ -5,24 +5,23 @@ import {
   assertChartMatchesVersion,
   assertPinIsReleasable,
   assertTagIsFree,
-  assertVersionMatchesPoms,
-  computeVersion,
   DISTRIBUTION_POM,
-  extractVersion,
+  readReleaseVersion,
 } from '../helpers/version-helper.mjs';
-import { announceMode, confirm, getTargetBranch, isDryRun } from '../helpers/option-helper.mjs';
+import { announceMode, confirm, getReleaseBranch, isDryRun, parseArguments } from '../helpers/option-helper.mjs';
+
+parseArguments();
+const targetBranch = getReleaseBranch();
+const dryRun = isDryRun();
 
 await checkToken();
 
-const releasingVersion = await extractVersion();
-const versions = computeVersion(releasingVersion);
-const targetBranch = getTargetBranch(versions);
-const dryRun = isDryRun();
+// The distribution's own pom, not the root's: the core lane releases that one under its own tag, and
+// the two versions do not have to agree.
+const releasingVersion = await readReleaseVersion(targetBranch, DISTRIBUTION_POM);
 
 // Read-only, and run here rather than in CI: they refuse in a second instead of after a pipeline
-// has spun up, and they refuse before anything has been written. The root pom is not among them —
-// the core lane releases it under its own tag, and the two versions no longer have to agree.
-await assertVersionMatchesPoms(releasingVersion, targetBranch, [DISTRIBUTION_POM]);
+// has spun up, and they refuse before anything has been written.
 await assertChartMatchesVersion(releasingVersion, targetBranch);
 await assertPinIsReleasable(releasingVersion, targetBranch);
 await assertTagIsFree(releasingVersion);
