@@ -26,6 +26,7 @@ import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -63,6 +64,8 @@ import io.gravitee.gateway.reactive.handlers.api.el.ApiTemplateVariableProvider;
 import io.gravitee.gateway.reactive.platform.organization.policy.OrganizationPolicyChainFactoryManager;
 import io.gravitee.gateway.reactive.policy.PolicyFactory;
 import io.gravitee.gateway.reactive.policy.PolicyFactoryManager;
+import io.gravitee.gateway.reactive.policy.PolicyManager;
+import io.gravitee.gateway.reactive.policy.tracing.TracingPolicyHook;
 import io.gravitee.gateway.reactor.ReactableApi;
 import io.gravitee.gateway.reactor.handler.HttpAcceptorFactory;
 import io.gravitee.gateway.reactor.handler.ReactorHandler;
@@ -100,6 +103,7 @@ import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.ResolvableType;
 import org.springframework.core.env.StandardEnvironment;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /**
  * @author David BRASSELY (david.brassely at graviteesource.com)
@@ -387,6 +391,98 @@ class DefaultApiReactorFactoryTest {
                 });
         }
 
+        @Test
+        void should_create_api_reactor_with_an_instrumented_tracing_context_when_an_untraced_http_proxy_api_can_be_traced() {
+            // Given
+            givenDefinition(ApiType.PROXY, false);
+            when(openTelemetryConfiguration.isTracesEnabled()).thenReturn(true);
+
+            // When
+            var reactor = cut.create(anApi());
+
+            // Then
+            assertThat(reactor)
+                .extracting("tracingContext")
+                .extracting("instrumented", "enabled", "verbose")
+                .containsExactly(true, false, false);
+            verify(openTelemetryFactory, never()).createTracer(any(), any(), any(), any(), any(), anyMap(), any(RedactionConfig.class));
+        }
+
+        @Test
+        void should_create_api_reactor_with_an_enabled_tracing_context_when_the_api_is_traced() {
+            // Given
+            givenDefinition(ApiType.PROXY, true);
+            when(openTelemetryConfiguration.isTracesEnabled()).thenReturn(true);
+            when(openTelemetryFactory.createTracer(any(), any(), any(), any(), any(), anyMap(), any(RedactionConfig.class))).thenReturn(
+                mock(Tracer.class)
+            );
+
+            // When
+            var reactor = cut.create(anApi());
+
+            // Then
+            assertThat(reactor).extracting("tracingContext").extracting("instrumented", "enabled").containsExactly(true, true);
+        }
+
+        @Test
+        void should_create_api_reactor_with_an_enabled_tracing_context_when_a_subclass_traces_the_api() {
+            // Given
+            givenDefinition(ApiType.PROXY, false);
+            when(openTelemetryConfiguration.isTracesEnabled()).thenReturn(true);
+            when(openTelemetryFactory.createTracer(any(), any(), any(), any(), any(), anyMap(), any(RedactionConfig.class))).thenReturn(
+                mock(Tracer.class)
+            );
+            var factory = new DefaultApiReactorFactory(
+                applicationContext,
+                configuration,
+                node,
+                policyFactoryManager,
+                entrypointConnectorPluginManager,
+                endpointConnectorPluginManager,
+                apiServicePluginManager,
+                organizationPolicyChainFactoryManager,
+                organizationManager,
+                flowResolverFactory,
+                requestTimeoutConfiguration,
+                reporterService,
+                accessPointManager,
+                eventManager,
+                new HttpAcceptorFactory(false),
+                openTelemetryConfiguration,
+                openTelemetryFactory,
+                List.of(),
+                gatewayConfiguration,
+                dictionaryManager,
+                logGuardService,
+                connectionDrainManager
+            ) {
+                @Override
+                protected boolean isApiTracingEnabled(final Api api) {
+                    return true;
+                }
+            };
+
+            // When
+            var reactor = factory.create(anApi());
+
+            // Then
+            assertThat(reactor).extracting("tracingContext").extracting("instrumented", "enabled").containsExactly(true, true);
+        }
+
+        @Test
+        void should_create_api_reactor_with_a_noop_tracing_context_when_gateway_traces_are_off() {
+            // Given
+            givenDefinition(ApiType.PROXY, false);
+            when(openTelemetryConfiguration.isTracesEnabled()).thenReturn(false);
+
+            // When
+            var reactor = cut.create(anApi());
+
+            // Then
+            assertThat(reactor).extracting("tracingContext").extracting("instrumented", "enabled").containsExactly(false, false);
+            verify(openTelemetryFactory, never()).createTracer(any(), any(), any(), any(), any(), anyMap(), any(RedactionConfig.class));
+        }
+
         private List<TemplateVariableProvider> registerApiTemplateVariableProvider(List<TemplateVariableProvider> providers) {
             TemplateVariableProviderFactory apiTemplateVariableProviderFactory = mock(ApiTemplateVariableProviderFactory.class);
             when(apiTemplateVariableProviderFactory.getTemplateVariableProviders()).thenReturn(providers);
@@ -516,6 +612,68 @@ class DefaultApiReactorFactoryTest {
                 .containsEntry("gravitee.org.id", "org-id")
                 .containsEntry("gravitee.env.id", "env-id");
         }
+    }
+
+    @Nested
+    class PolicyChainFactory {
+
+        @Test
+        void should_add_the_tracing_policy_hook_when_an_untraced_http_proxy_api_can_be_traced() {
+            // Given
+            givenDefinition(ApiType.PROXY, false);
+            when(openTelemetryConfiguration.isTracesEnabled()).thenReturn(true);
+
+            // When / Then
+            assertThat(policyHooks()).hasExactlyElementsOfTypes(TracingPolicyHook.class);
+        }
+
+        @Test
+        void should_add_the_tracing_policy_hook_when_the_api_is_traced() {
+            // Given
+            givenDefinition(ApiType.PROXY, true);
+            when(openTelemetryConfiguration.isTracesEnabled()).thenReturn(true);
+
+            // When / Then
+            assertThat(policyHooks()).hasExactlyElementsOfTypes(TracingPolicyHook.class);
+        }
+
+        @Test
+        void should_not_add_the_tracing_policy_hook_when_gateway_traces_are_off() {
+            // Given
+            givenDefinition(ApiType.PROXY, false);
+            when(openTelemetryConfiguration.isTracesEnabled()).thenReturn(false);
+
+            // When / Then
+            assertThat(policyHooks()).isEmpty();
+        }
+
+        @Test
+        void should_not_add_the_tracing_policy_hook_when_an_untraced_api_is_not_an_http_proxy() {
+            // Given
+            givenDefinition(ApiType.LLM_PROXY, false);
+            when(openTelemetryConfiguration.isTracesEnabled()).thenReturn(true);
+
+            // When / Then
+            assertThat(policyHooks()).isEmpty();
+        }
+
+        private List<?> policyHooks() {
+            var policyChainFactory = cut.policyChainFactory(anApi(), mock(PolicyManager.class));
+            return (List<?>) ReflectionTestUtils.getField(policyChainFactory, "policyHooks");
+        }
+    }
+
+    private void givenDefinition(final ApiType type, final boolean traced) {
+        var tracing = new Tracing();
+        tracing.setEnabled(traced);
+        var analytics = new Analytics();
+        analytics.setEnabled(true);
+        analytics.setTracing(tracing);
+        lenient().when(definition.getType()).thenReturn(type);
+        var listener = new HttpListener();
+        listener.setEntrypoints(List.of());
+        lenient().when(definition.getListeners()).thenReturn(List.of(listener));
+        lenient().when(definition.getAnalytics()).thenReturn(analytics);
     }
 
     private Api anApi() {

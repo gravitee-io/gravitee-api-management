@@ -220,12 +220,16 @@ public class DefaultApiReactorFactory extends AbstractApiReactorFactory<Api> {
 
     @Override
     public boolean canCreate(Api api) {
-        // Check that the API contains at least one subscription listener.
+        return api.getDefinitionVersion() == DefinitionVersion.V4 && isHttpProxy(api);
+    }
+
+    static boolean isHttpProxy(final Api api) {
+        var definition = api.getDefinition();
         return (
-            api.getDefinitionVersion() == DefinitionVersion.V4 &&
-            api.getDefinition().getType() == ApiType.PROXY &&
-            api
-                .getDefinition()
+            definition != null &&
+            definition.getType() == ApiType.PROXY &&
+            definition.getListeners() != null &&
+            definition
                 .getListeners()
                 .stream()
                 .anyMatch(listener -> listener.getType() == ListenerType.HTTP)
@@ -380,7 +384,7 @@ public class DefaultApiReactorFactory extends AbstractApiReactorFactory<Api> {
             accessPointManager,
             eventManager,
             httpAcceptorFactory,
-            createTracingContext(api, ApiTracerCreator.V4_API_TYPE),
+            isInstrumentedWithoutTracing(api) ? TracingContext.instrumented() : createTracingContext(api, ApiTracerCreator.V4_API_TYPE),
             logGuardService,
             apiProductRuntimeRegistry
         );
@@ -424,6 +428,13 @@ public class DefaultApiReactorFactory extends AbstractApiReactorFactory<Api> {
         );
     }
 
+    /**
+     * An API deployed without tracing gets its tracing hooks wired anyway when a live session can trace it.
+     */
+    private boolean isInstrumentedWithoutTracing(final Api api) {
+        return ApiTracerCreator.supportsLiveSessions(api, openTelemetryConfiguration) && !isApiTracingEnabled(api);
+    }
+
     protected boolean isApiTracingVerboseEnabled(final Api api) {
         return AnalyticsUtils.isTracingVerbose(
             openTelemetryConfiguration,
@@ -432,7 +443,11 @@ public class DefaultApiReactorFactory extends AbstractApiReactorFactory<Api> {
     }
 
     protected io.gravitee.gateway.reactive.v4.policy.HttpPolicyChainFactory policyChainFactory(Api api, PolicyManager policyManager) {
-        return new io.gravitee.gateway.reactive.v4.policy.HttpPolicyChainFactory(api.getId(), policyManager, isApiTracingEnabled(api));
+        return new io.gravitee.gateway.reactive.v4.policy.HttpPolicyChainFactory(
+            api.getId(),
+            policyManager,
+            isApiTracingEnabled(api) || ApiTracerCreator.supportsLiveSessions(api, openTelemetryConfiguration)
+        );
     }
 
     private List<TemplateVariableProvider> ctxTemplateVariableProviders(Api api) {
