@@ -26,6 +26,10 @@ import { GmdCardComponent } from './card/gmd-card.component';
 import { GmdCheckboxComponent } from './checkbox/gmd-checkbox.component';
 import { GmdCheckboxGroupComponent } from './checkbox-group/gmd-checkbox-group.component';
 import { GmdInputComponent } from './input/gmd-input.component';
+import { GmdApiCardComponent } from './api-card/gmd-api-card.component';
+import { GmdApiCatalogComponent } from './api-catalog/gmd-api-catalog.component';
+import { GmdApiTypeFilterComponent } from './api-type-filter/gmd-api-type-filter.component';
+import { GmdCategoryListComponent } from './category-list/gmd-category-list.component';
 import { GmdInstallMcpComponent } from './install-mcp/gmd-install-mcp.component';
 import { GmdRadioComponent } from './radio/gmd-radio.component';
 import { GmdSelectComponent } from './select/gmd-select.component';
@@ -63,6 +67,22 @@ export const prefixStripperParser: HookParserEntry[] = [
   {
     component: GmdInstallMcpComponent,
     selector: ComponentSelector.INSTALL_MCP,
+  },
+  {
+    component: GmdApiCardComponent,
+    selector: ComponentSelector.API_CARD,
+  },
+  {
+    component: GmdApiCatalogComponent,
+    selector: ComponentSelector.API_CATALOG,
+  },
+  {
+    component: GmdApiTypeFilterComponent,
+    selector: ComponentSelector.API_TYPE_FILTER,
+  },
+  {
+    component: GmdCategoryListComponent,
+    selector: ComponentSelector.CATEGORY_LIST,
   },
   {
     component: GmdInputComponent,

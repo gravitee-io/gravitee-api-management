@@ -1,0 +1,296 @@
+/*
+ * Copyright (C) 2026 The Gravitee team (http://gravitee.io)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+@use '../../scss/token-utils' as token-utils;
+@use './overrides' as overrides;
+
+$tokens: overrides.tokens();
+
+/* Keep in sync with gmd-grid `.grid-container--custom-template` padding-top. */
+$view-toggle-offset: 48px;
+
+:host {
+  display: block;
+  position: relative;
+}
+
+/*
+ * Standalone catalog: reserve space inside the host so the toggle is never
+ * clipped by an ancestor overflow container.
+ */
+:host(.gmd-api-catalog-host--with-view-toggle) {
+  padding-top: $view-toggle-offset;
+
+  .gmd-api-catalog__view-toggle {
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 2;
+  }
+}
+
+/*
+ * Sidebar grid layouts already reserve the same top padding on the grid.
+ * Drop the host padding and park the toggle in that shared band so the
+ * sidebar and tile/table tops stay aligned.
+ */
+:host-context(.grid-container--custom-template).gmd-api-catalog-host--with-view-toggle {
+  padding-top: 0;
+
+  .gmd-api-catalog__view-toggle {
+    top: calc(-1 * #{$view-toggle-offset});
+  }
+}
+
+.gmd-api-catalog {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+
+  &__view-toggle {
+    display: inline-flex;
+    align-self: flex-end;
+    gap: 4px;
+    padding: 4px;
+    border: 1px solid token-utils.slot(outline-color, $tokens);
+    border-radius: 999px;
+    background-color: token-utils.slot(button-color, $tokens);
+  }
+
+  &__view-btn {
+    padding: 6px 12px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: token-utils.slot(subdued-text-color, $tokens);
+    cursor: pointer;
+    font: inherit;
+
+    &--active {
+      background-color: color-mix(in srgb, token-utils.slot(outline-color, $tokens) 24%, transparent);
+      color: token-utils.slot(button-text-color, $tokens);
+      font-weight: 600;
+    }
+  }
+
+  &__grid {
+    display: grid;
+    grid-template-columns: repeat(var(--gmd-api-catalog-columns, 3), minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  &__table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    border: 1px solid token-utils.slot(outline-color, $tokens);
+    border-radius: 12px;
+    background-color: token-utils.slot(button-color, $tokens);
+  }
+
+  &__table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: auto;
+
+    th,
+    td {
+      padding: 12px 16px;
+      text-align: left;
+      vertical-align: middle;
+      border-bottom: 1px solid token-utils.slot(outline-color, $tokens);
+    }
+
+    th {
+      font-size: 0.75rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      text-transform: uppercase;
+      color: token-utils.slot(subdued-text-color, $tokens);
+      background-color: color-mix(in srgb, token-utils.slot(outline-color, $tokens) 8%, transparent);
+      white-space: nowrap;
+    }
+
+    td {
+      color: token-utils.slot(button-text-color, $tokens);
+      font-size: 0.875rem;
+    }
+
+    tbody tr:last-child td {
+      border-bottom: 0;
+    }
+  }
+
+  &__th--picture,
+  &__td--picture {
+    width: 56px;
+    padding-right: 8px;
+  }
+
+  &__row {
+    cursor: pointer;
+
+    &:hover {
+      background-color: color-mix(in srgb, token-utils.slot(outline-color, $tokens) 10%, transparent);
+    }
+
+    &:focus-visible {
+      outline: 2px solid token-utils.slot(button-text-color, $tokens);
+      outline-offset: -2px;
+    }
+  }
+
+  &__table-name {
+    font-weight: 600;
+  }
+
+  &__card {
+    display: flex;
+    gap: 16px;
+    padding: 16px;
+    border: 1px solid token-utils.slot(outline-color, $tokens);
+    border-radius: 12px;
+    background-color: token-utils.slot(button-color, $tokens);
+    cursor: pointer;
+    text-align: left;
+
+    &:focus-visible {
+      outline: 2px solid token-utils.slot(button-text-color, $tokens);
+      outline-offset: 2px;
+    }
+
+    &--custom {
+      display: block;
+      padding: 12px;
+    }
+  }
+
+  &__picture {
+    flex: 0 0 48px;
+    width: 48px;
+    height: 48px;
+    border-radius: 8px;
+    object-fit: cover;
+
+    &--table {
+      flex: none;
+      width: 36px;
+      height: 36px;
+      border-radius: 6px;
+    }
+
+    &--placeholder {
+      display: grid;
+      place-items: center;
+      background-color: color-mix(in srgb, token-utils.slot(outline-color, $tokens) 20%, transparent);
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+  }
+
+  &__body {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  &__title-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: baseline;
+  }
+
+  &__title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 600;
+  }
+
+  &__version,
+  &__description {
+    color: token-utils.slot(subdued-text-color, $tokens);
+  }
+
+  &__description {
+    margin: 0;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+
+  &__table td[data-column='description'] {
+    max-width: 28rem;
+    color: token-utils.slot(subdued-text-color, $tokens);
+  }
+
+  &__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  &__chip {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background-color: color-mix(in srgb, token-utils.slot(outline-color, $tokens) 16%, transparent);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
+  &__status {
+    padding: 16px;
+    border: 1px dashed token-utils.slot(outline-color, $tokens);
+    border-radius: 12px;
+    color: token-utils.slot(subdued-text-color, $tokens);
+  }
+
+  &__pager {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    justify-content: center;
+    color: token-utils.slot(subdued-text-color, $tokens);
+
+    button {
+      padding: 8px 12px;
+      border: 1px solid token-utils.slot(outline-color, $tokens);
+      border-radius: 999px;
+      background-color: token-utils.slot(button-color, $tokens);
+      color: token-utils.slot(button-text-color, $tokens);
+      cursor: pointer;
+
+      &:disabled {
+        cursor: not-allowed;
+        opacity: 0.5;
+      }
+    }
+  }
+}
+
+@media (max-width: 900px) {
+  .gmd-api-catalog__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .gmd-api-catalog__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

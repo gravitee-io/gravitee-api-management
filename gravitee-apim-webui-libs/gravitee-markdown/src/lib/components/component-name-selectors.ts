@@ -15,6 +15,10 @@
  */
 import { reflectComponentType, Type } from '@angular/core';
 
+import { GmdApiCardComponent } from './api-card/gmd-api-card.component';
+import { GmdApiCatalogComponent } from './api-catalog/gmd-api-catalog.component';
+import { GmdApiTypeFilterComponent } from './api-type-filter/gmd-api-type-filter.component';
+import { GmdCategoryListComponent } from './category-list/gmd-category-list.component';
 import { GmdCheckboxComponent } from './checkbox/gmd-checkbox.component';
 import { GmdCheckboxGroupComponent } from './checkbox-group/gmd-checkbox-group.component';
 import { GmdInputComponent } from './input/gmd-input.component';
@@ -56,4 +60,8 @@ export const selfClosingComponentNames = [
   getComponentName(GmdRadioComponent),
   getComponentName(GmdCheckboxGroupComponent),
   getComponentName(GmdInstallMcpComponent),
+  getComponentName(GmdApiCardComponent),
+  getComponentName(GmdApiCatalogComponent),
+  getComponentName(GmdApiTypeFilterComponent),
+  getComponentName(GmdCategoryListComponent),
 ];

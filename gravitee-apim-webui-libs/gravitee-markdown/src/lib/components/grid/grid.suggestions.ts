@@ -154,7 +154,12 @@ export const gridConfiguration: ComponentSuggestionConfiguration = {
     {
       label: 'columns="1"',
       insertText: 'columns="1"',
-      detail: 'Number of columns to display (1-6)',
+      detail: 'Number of equal columns to display (1-6)',
+    },
+    {
+      label: 'columnTemplate="220px 1fr"',
+      insertText: 'columnTemplate="220px 1fr"',
+      detail: 'Asymmetric columns for sidebar + content layouts',
     },
   ],
   hoverDocumentation: {
@@ -162,6 +167,7 @@ export const gridConfiguration: ComponentSuggestionConfiguration = {
     description: 'Layout component for organizing content in columns and rows',
   },
   attributeHoverDocumentation: {
-    columns: 'Number of columns to display (1-6)',
+    columns: 'Number of equal columns to display (1-6)',
+    columnTemplate: 'CSS grid-template-columns value (overrides columns), e.g. 220px 1fr',
   },
 };

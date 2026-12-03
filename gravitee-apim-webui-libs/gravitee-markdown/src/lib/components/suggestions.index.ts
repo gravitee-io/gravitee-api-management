@@ -17,10 +17,14 @@ import { ComponentSuggestionConfiguration } from '../models/componentSuggestionC
 import { cardSubtitleConfiguration } from './card/components/card-subtitle/gmd-card-subtitle.suggestions';
 import { gridConfiguration } from './grid/grid.suggestions';
 import { ComponentSelector } from '../models/componentSelector';
+import { apiCardConfiguration } from './api-card/gmd-api-card.suggestions';
+import { apiCatalogConfiguration } from './api-catalog/gmd-api-catalog.suggestions';
+import { apiTypeFilterConfiguration } from './api-type-filter/gmd-api-type-filter.suggestions';
 import { mdBlockConfiguration } from './block/gmd-md.suggestions';
 import { buttonConfiguration } from './button/gmd-button.suggestions';
 import { cardTitleConfiguration } from './card/components/card-title/gmd-card-title.suggestions';
 import { cardConfiguration } from './card/gmd-card.suggestions';
+import { categoryListConfiguration } from './category-list/gmd-category-list.suggestions';
 import { checkboxConfiguration } from './checkbox/gmd-checkbox.suggestions';
 import { checkboxGroupConfiguration } from './checkbox-group/gmd-checkbox-group.suggestions';
 import { cellConfiguration } from './grid/cell/cell.suggestions';
@@ -39,6 +43,10 @@ export const componentSuggestionMap: ComponentSuggestionMap = {
   [ComponentSelector.CARD_SUBTITLE]: cardSubtitleConfiguration,
   [ComponentSelector.MD_BLOCK]: mdBlockConfiguration,
   [ComponentSelector.BUTTON]: buttonConfiguration,
+  [ComponentSelector.API_CARD]: apiCardConfiguration,
+  [ComponentSelector.API_CATALOG]: apiCatalogConfiguration,
+  [ComponentSelector.API_TYPE_FILTER]: apiTypeFilterConfiguration,
+  [ComponentSelector.CATEGORY_LIST]: categoryListConfiguration,
   [ComponentSelector.INPUT]: inputConfiguration,
   [ComponentSelector.TEXTAREA]: textareaConfiguration,
   [ComponentSelector.SELECT]: selectConfiguration,

@@ -26,14 +26,23 @@ import { DataResponse } from '../entities/common/data-response';
 import { Configuration } from '../entities/configuration/configuration';
 import { IdentityProvider } from '../entities/configuration/identity-provider';
 import { ConfigService } from '../services/config.service';
+import { providePortalGmdCatalog } from '../services/gmd-portal-catalog.provider';
 import { IdentityProviderService } from '../services/identity-provider.service';
 
 export const TESTING_BASE_URL = 'http://localhost:8083/portal/environments/DEFAULT';
 export const TESTING_ACTIVATED_ROUTE = {
   data: { breadcrumb: { alias: 'apiName' } },
-  snapshot: { data: { breadcrumb: { alias: 'apiName' } } },
+  snapshot: {
+    data: { breadcrumb: { alias: 'apiName' } },
+    queryParamMap: {
+      get: (_key: string) => null,
+    },
+  },
   params: of({ apiId: 'apiId' }),
   queryParams: of({}),
+  queryParamMap: of({
+    get: (_key: string) => null,
+  }),
 };
 
 @Injectable()
@@ -66,6 +75,10 @@ export class ConfigServiceStub {
 
   set configuration(configuration: Configuration) {
     this._configuration = configuration;
+  }
+
+  loadConfiguration(): Observable<Configuration> {
+    return of(this._configuration ?? {});
   }
 }
 
@@ -129,6 +142,7 @@ export class TestRouterModule {
         dateFormat: 'yyyy-MM-dd HH:mm:ss.SSS',
       },
     },
+    providePortalGmdCatalog(),
   ],
 })
 export class AppTestingModule {}

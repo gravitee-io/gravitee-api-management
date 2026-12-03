@@ -59,13 +59,23 @@
   flex-direction: column;
   gap: 12px;
   min-height: 0;
-  padding: 16px 0;
+  /* Match .editor-panel__header horizontal inset so title + hint align with "Catalog". */
+  padding: 16px;
+}
+
+.catalog-page-config__heading {
+  margin: 0;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .catalog-page-config__hint {
   margin: 0;
+  padding: 0;
   color: rgba(0, 0, 0, 0.6);
   font-size: 13px;
+  line-height: 1.45;
 
   code {
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -78,12 +88,6 @@
   flex-direction: column;
   gap: 12px;
   padding-bottom: 8px;
-}
-
-.catalog-page-config__heading {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
 }
 
 .catalog-page-config__field {

@@ -15,6 +15,11 @@
     limitations under the License.
 
 -->
-<div class="grid-container" [ngClass]="'grid-cols-' + columns">
+<div
+  class="grid-container"
+  [class.grid-container--custom-template]="!!columnTemplate"
+  [ngClass]="columnTemplate ? null : 'grid-cols-' + columns"
+  [style.grid-template-columns]="columnTemplate"
+>
   <ng-content />
 </div>

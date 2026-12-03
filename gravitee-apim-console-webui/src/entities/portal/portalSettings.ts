@@ -297,6 +297,8 @@ export interface PortalSettingsPortalNext {
   catalog?: {
     viewMode?: string;
     fuzzySearch?: { enabled?: boolean };
+    /** Full catalog page GMD using gmd-category-list / gmd-api-catalog / gmd-api-card. */
+    pageContent?: string;
     cardTemplate?: string;
     published?: { enabled?: boolean };
     topContent?: string;

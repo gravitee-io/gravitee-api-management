@@ -154,6 +154,7 @@ public class ConfigurationMapper {
         if (!Objects.isNull(catalog)) {
             configuration.setViewMode(catalog.getViewMode());
             configuration.setCardTemplate(catalog.getCardTemplate());
+            configuration.setPageContent(catalog.getPageContent());
             configuration.setTopContent(catalog.getTopContent());
             configuration.setBottomContent(catalog.getBottomContent());
             configuration.setDefaultDisplayMode(catalog.getDefaultDisplayMode());

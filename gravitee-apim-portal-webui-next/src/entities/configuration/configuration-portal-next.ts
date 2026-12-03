@@ -30,6 +30,8 @@ export class ConfigurationPortalNext {
   };
   catalog?: {
     viewMode?: 'TABS' | 'CATEGORIES';
+    /** Full catalog page GMD (gmd-category-list, gmd-api-catalog, …). */
+    pageContent?: string;
     cardTemplate?: string;
     published?: { enabled?: boolean };
     topContent?: string;

@@ -1,0 +1,67 @@
+<!--
+
+    Copyright (C) 2026 The Gravitee team (http://gravitee.io)
+
+    Licensed under the Apache License, Version 2.0 (the "License");
+    you may not use this file except in compliance with the License.
+    You may obtain a copy of the License at
+
+            http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    See the License for the specific language governing permissions and
+    limitations under the License.
+
+-->
+@if (isLoading()) {
+  <div class="gmd-api-card gmd-api-card--loading" data-testid="gmd-api-card-loading">Loading…</div>
+} @else if (item(); as catalogItem) {
+  <article
+    class="gmd-api-card"
+    data-testid="gmd-api-card"
+    role="button"
+    tabindex="0"
+    (click)="onSelect()"
+    (keydown.enter)="onSelect()"
+    (keydown.space)="onSelect(); $event.preventDefault()"
+  >
+    @if (catalogItem.pictureUrl) {
+      <img class="gmd-api-card__picture" [src]="catalogItem.pictureUrl" [alt]="catalogItem.name" />
+    } @else {
+      <div class="gmd-api-card__picture gmd-api-card__picture--placeholder" aria-hidden="true">
+        {{ catalogItem.name.charAt(0) }}
+      </div>
+    }
+
+    <div class="gmd-api-card__body">
+      <div class="gmd-api-card__title-row">
+        <h3 class="gmd-api-card__title" data-testid="gmd-api-card-title">{{ catalogItem.name }}</h3>
+        @if (catalogItem.version) {
+          <span class="gmd-api-card__version">v{{ catalogItem.version }}</span>
+        }
+      </div>
+
+      @if (catalogItem.description) {
+        <p class="gmd-api-card__description">{{ catalogItem.description }}</p>
+      }
+
+      <div class="gmd-api-card__meta">
+        @if (catalogItem.typeLabel) {
+          <span class="gmd-api-card__chip">{{ catalogItem.typeLabel }}</span>
+        }
+        @if (catalogItem.isMcp) {
+          <span class="gmd-api-card__chip gmd-api-card__chip--mcp">MCP</span>
+        }
+        @if (catalogItem.ownerName) {
+          <span class="gmd-api-card__owner">{{ catalogItem.ownerName }}</span>
+        }
+      </div>
+    </div>
+  </article>
+} @else {
+  <div class="gmd-api-card gmd-api-card--placeholder" data-testid="gmd-api-card-placeholder">
+    {{ placeholderMessage() }}
+  </div>
+}

@@ -20,6 +20,24 @@
   display: grid;
   width: 100%;
   gap: token-utils.slot(spacing, overrides.tokens());
+  align-items: start;
+
+  &--custom-template {
+    /* Keep sidebar/catalog layouts tight; equal-column presets keep the default gap. */
+    gap: 16px;
+    /*
+     * Reserve space for gmd-api-catalog's Tiles/List toggle when it sits beside
+     * a sidebar so the toggle stays visible and filters align with the tiles.
+     */
+    padding-top: 48px;
+    overflow: visible;
+  }
+}
+
+@media (width <= 768px) {
+  .grid-container--custom-template {
+    grid-template-columns: 1fr !important;
+  }
 }
 
 .grid-cols-1 {

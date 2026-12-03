@@ -18,6 +18,7 @@ export const CATALOG_LIST_COLUMN_OPTIONS = ['name', 'labels', 'category', 'versi
 export type CatalogListColumnId = (typeof CATALOG_LIST_COLUMN_OPTIONS)[number];
 
 export interface CatalogPageConfig {
+  pageContent: string;
   topContent: string;
   bottomContent: string;
   categoryFilterEnabled: boolean;
@@ -32,6 +33,7 @@ export interface CatalogPageConfig {
 }
 
 export const DEFAULT_CATALOG_PAGE_CONFIG: CatalogPageConfig = {
+  pageContent: '',
   topContent: '',
   bottomContent: '',
   categoryFilterEnabled: true,
@@ -112,6 +114,7 @@ export function orderListColumns(
 }
 
 export function catalogConfigFromSettings(catalog: {
+  pageContent?: string;
   topContent?: string;
   bottomContent?: string;
   categoryFilter?: { enabled?: boolean; label?: string };
@@ -123,6 +126,7 @@ export function catalogConfigFromSettings(catalog: {
 } | null | undefined): CatalogPageConfig {
   const defaultMode = catalog?.defaultDisplayMode === 'list' ? 'list' : 'grid';
   return {
+    pageContent: catalog?.pageContent ?? '',
     topContent: catalog?.topContent ?? '',
     bottomContent: catalog?.bottomContent ?? '',
     categoryFilterEnabled: catalog?.categoryFilter?.enabled !== false,

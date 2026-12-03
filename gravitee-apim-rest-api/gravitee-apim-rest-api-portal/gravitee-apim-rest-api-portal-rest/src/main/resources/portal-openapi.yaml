@@ -7469,6 +7469,9 @@ components:
                 published:
                     description: Whether the Catalog entry is published in the Developer Portal navigation.
                     $ref: "#/components/schemas/Enabled"
+                pageContent:
+                    description: Full Catalog page Gravitee Markdown composed of data widgets such as gmd-category-list, gmd-api-catalog, and gmd-api-card.
+                    type: string
                 topContent:
                     description: Gravitee Markdown content rendered above the Catalog listing.
                     type: string

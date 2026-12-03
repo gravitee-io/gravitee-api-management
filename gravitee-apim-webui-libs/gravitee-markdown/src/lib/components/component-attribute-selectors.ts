@@ -15,8 +15,12 @@
  */
 import { reflectComponentType, Type } from '@angular/core';
 
+import { GmdApiCardComponent } from './api-card/gmd-api-card.component';
+import { GmdApiCatalogComponent } from './api-catalog/gmd-api-catalog.component';
+import { GmdApiTypeFilterComponent } from './api-type-filter/gmd-api-type-filter.component';
 import { GmdButtonComponent } from './button/gmd-button.component';
 import { GmdCardComponent } from './card/gmd-card.component';
+import { GmdCategoryListComponent } from './category-list/gmd-category-list.component';
 import { GmdCheckboxComponent } from './checkbox/gmd-checkbox.component';
 import { GmdCheckboxGroupComponent } from './checkbox-group/gmd-checkbox-group.component';
 import { GridComponent } from './grid/grid.component';
@@ -49,6 +53,10 @@ export const componentAttributeNames = [
   ...getComponentInputNames(GridComponent),
   ...getComponentInputNames(GmdButtonComponent),
   ...getComponentInputNames(GmdInstallMcpComponent),
+  ...getComponentInputNames(GmdApiCardComponent),
+  ...getComponentInputNames(GmdApiCatalogComponent),
+  ...getComponentInputNames(GmdApiTypeFilterComponent),
+  ...getComponentInputNames(GmdCategoryListComponent),
   ...getComponentInputNames(GmdInputComponent),
   ...getComponentInputNames(GmdTextareaComponent),
   ...getComponentInputNames(GmdSelectComponent),

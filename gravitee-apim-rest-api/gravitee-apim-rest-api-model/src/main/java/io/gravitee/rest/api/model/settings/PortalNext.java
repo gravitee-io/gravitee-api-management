@@ -166,6 +166,9 @@ public class PortalNext {
         @ParameterKey(Key.PORTAL_NEXT_CATALOG_PUBLISHED)
         private Enabled published;
 
+        @ParameterKey(Key.PORTAL_NEXT_CATALOG_PAGE_CONTENT)
+        private String pageContent;
+
         @ParameterKey(Key.PORTAL_NEXT_CATALOG_TOP_CONTENT)
         private String topContent;
 

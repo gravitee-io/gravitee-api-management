@@ -1,0 +1,171 @@
+/*
+ * Copyright (C) 2026 The Gravitee team (http://gravitee.io)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+@use '../../scss/token-utils' as token-utils;
+@use './overrides' as overrides;
+
+$tokens: overrides.tokens();
+
+:host {
+  display: block;
+}
+
+:host(.gmd-category-list-host--list),
+:host(.gmd-category-list-host--sidebar) {
+  display: block;
+  width: 100%;
+  max-width: none;
+}
+
+:host(.gmd-category-list-host--list.gmd-category-list-host--vertical) {
+  height: 100%;
+}
+
+.gmd-category-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  &--status {
+    padding: 16px;
+    border: 1px dashed token-utils.slot(outline-color, $tokens);
+    border-radius: 12px;
+    color: token-utils.slot(subdued-text-color, $tokens);
+  }
+
+  &--dropdown {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 6px;
+    max-width: 320px;
+  }
+
+  &--list,
+  &--sidebar {
+    padding: 8px;
+    border: 1px solid token-utils.slot(outline-color, $tokens);
+    border-radius: 12px;
+    background-color: token-utils.slot(chip-color, $tokens);
+  }
+
+  &--list.gmd-category-list--vertical,
+  &--sidebar.gmd-category-list--vertical {
+    min-height: 100%;
+  }
+
+  &__items {
+    display: flex;
+    gap: 8px;
+  }
+
+  &--horizontal &__items {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  &--vertical &__items {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 4px;
+  }
+
+  &__collapse-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: token-utils.slot(chip-text-color, $tokens);
+    cursor: pointer;
+    font: inherit;
+    text-align: left;
+  }
+
+  &__collapse-summary {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: token-utils.slot(subdued-text-color, $tokens);
+    font-weight: 400;
+  }
+
+  &__chevron {
+    margin-left: auto;
+    color: token-utils.slot(subdued-text-color, $tokens);
+  }
+
+  &__label {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: token-utils.slot(chip-text-color, $tokens);
+  }
+
+  &__select {
+    width: 100%;
+    min-height: 40px;
+    padding: 8px 12px;
+    border: 1px solid token-utils.slot(outline-color, $tokens);
+    border-radius: 8px;
+    background-color: token-utils.slot(chip-color, $tokens);
+    color: token-utils.slot(chip-text-color, $tokens);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  &__chip {
+    padding: 8px 12px;
+    border: 1px solid token-utils.slot(outline-color, $tokens);
+    border-radius: 999px;
+    background-color: token-utils.slot(chip-color, $tokens);
+    color: token-utils.slot(chip-text-color, $tokens);
+    cursor: pointer;
+    text-align: left;
+
+    &--active {
+      border-color: token-utils.slot(chip-active-color, $tokens);
+      background-color: token-utils.slot(chip-active-color, $tokens);
+      color: token-utils.slot(chip-active-text-color, $tokens);
+    }
+  }
+
+  &--list.gmd-category-list--vertical &__chip,
+  &--sidebar.gmd-category-list--vertical &__chip {
+    width: 100%;
+    border-radius: 8px;
+    border-color: transparent;
+    background-color: transparent;
+  }
+
+  &--list.gmd-category-list--vertical &__chip--active,
+  &--sidebar.gmd-category-list--vertical &__chip--active {
+    border-color: token-utils.slot(chip-active-color, $tokens);
+    background-color: token-utils.slot(chip-active-color, $tokens);
+    color: token-utils.slot(chip-active-text-color, $tokens);
+  }
+
+  &--list.gmd-category-list--horizontal &__chip,
+  &--sidebar.gmd-category-list--horizontal &__chip {
+    width: auto;
+    border-radius: 8px;
+  }
+}

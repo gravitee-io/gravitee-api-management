@@ -1,0 +1,104 @@
+<!--
+
+    Copyright (C) 2026 The Gravitee team (http://gravitee.io)
+
+    Licensed under the Apache License, Version 2.0 (the "License");
+    you may not use this file except in compliance with the License.
+    You may obtain a copy of the License at
+
+            http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    See the License for the specific language governing permissions and
+    limitations under the License.
+
+-->
+@if (availableOptions().length > 0) {
+  @if (layoutMode() === 'dropdown') {
+    <label class="gmd-api-type-filter gmd-api-type-filter--dropdown" data-testid="gmd-api-type-filter">
+      <span class="gmd-api-type-filter__label">{{ dropdownLabel() }}</span>
+      <select
+        class="gmd-api-type-filter__select"
+        data-testid="gmd-api-type-filter-select"
+        [attr.aria-label]="dropdownLabel()"
+        [value]="selectedId() ?? ''"
+        (change)="onDropdownChange($event)"
+      >
+        @if (shouldShowAll()) {
+          <option value="" data-testid="gmd-api-type-filter-all">All</option>
+        }
+        @for (option of availableOptions(); track option.id) {
+          <option [value]="option.id" [attr.data-testid]="'gmd-api-type-filter-item-' + option.id">
+            {{ option.label }}
+          </option>
+        }
+      </select>
+    </label>
+  } @else {
+    <div
+      class="gmd-api-type-filter"
+      [class.gmd-api-type-filter--list]="isListLayout()"
+      [class.gmd-api-type-filter--sidebar]="isListLayout()"
+      [class.gmd-api-type-filter--horizontal]="orientationMode() === 'horizontal'"
+      [class.gmd-api-type-filter--vertical]="orientationMode() === 'vertical'"
+      [class.gmd-api-type-filter--collapsible]="isCollapsible()"
+      [class.gmd-api-type-filter--collapsed]="isCollapsed()"
+      data-testid="gmd-api-type-filter"
+    >
+      @if (isCollapsible()) {
+        <button
+          type="button"
+          class="gmd-api-type-filter__collapse-toggle"
+          data-testid="gmd-api-type-filter-collapse"
+          [attr.aria-expanded]="!isCollapsed()"
+          (click)="toggleCollapsed()"
+        >
+          <span class="gmd-api-type-filter__label">{{ dropdownLabel() }}</span>
+          @if (isCollapsed()) {
+            <span class="gmd-api-type-filter__collapse-summary">{{ selectedLabel() }}</span>
+          }
+          <span class="gmd-api-type-filter__chevron" aria-hidden="true">{{ isCollapsed() ? '▸' : '▾' }}</span>
+        </button>
+      }
+
+      @if (!isCollapsed()) {
+        <div
+          class="gmd-api-type-filter__items"
+          role="list"
+          [attr.aria-orientation]="orientationMode()"
+        >
+          @if (shouldShowAll()) {
+            <button
+              type="button"
+              class="gmd-api-type-filter__chip"
+              [class.gmd-api-type-filter__chip--active]="!selectedId()"
+              role="listitem"
+              data-testid="gmd-api-type-filter-all"
+              (click)="onSelect(null)"
+            >
+              All
+            </button>
+          }
+          @for (option of availableOptions(); track option.id) {
+            <button
+              type="button"
+              class="gmd-api-type-filter__chip"
+              [class.gmd-api-type-filter__chip--active]="selectedId() === option.id"
+              role="listitem"
+              [attr.data-testid]="'gmd-api-type-filter-item-' + option.id"
+              (click)="onSelect(option.id)"
+            >
+              {{ option.label }}
+            </button>
+          }
+        </div>
+      }
+    </div>
+  }
+} @else {
+  <div class="gmd-api-type-filter gmd-api-type-filter--status" data-testid="gmd-api-type-filter-placeholder">
+    {{ placeholderMessage() }}
+  </div>
+}

@@ -18,6 +18,7 @@ import { marked, Renderer, RendererObject } from 'marked';
 import { gfmHeadingId } from 'marked-gfm-heading-id';
 
 import { normalizeIndentation } from './utils/indentation-normalizer';
+import { findHtmlTagEnd, isInsideHtmlAttribute, matchOpeningGmdTag } from './utils/html-tag-utils';
 import { selfClosingComponentNames } from '../components/component-name-selectors';
 
 const ANCHOR_CLASSNAME = 'anchor';
@@ -46,7 +47,7 @@ export class GraviteeMarkdownRendererService {
             return src.match(/<gmd-[a-z0-9-]*\b/i)?.index;
           },
           tokenizer: src => {
-            const openingGmdTagMatch = src.match(/^<gmd-([a-z0-9-]*)\b[^>]*>/i);
+            const openingGmdTagMatch = matchOpeningGmdTag(src);
             if (!openingGmdTagMatch) {
               return;
             }
@@ -120,7 +121,11 @@ export class GraviteeMarkdownRendererService {
    * @returns The HTML content with gmd-blocks transformed
    */
   public preprocessGmdBlocks(html: string): string {
-    return html.replace(/<gmd-md(?:\s+[^>]+)?>([\s\S]*?)<\/gmd-md>/gi, (match, rawContent) => {
+    return html.replace(/<gmd-md(?:\s+[^>]+)?>([\s\S]*?)<\/gmd-md>/gi, (match, rawContent, offset: number) => {
+      // Preserve <gmd-md> snippets embedded in attribute values (e.g. cardTemplate="...").
+      if (isInsideHtmlAttribute(html, offset)) {
+        return match;
+      }
       const attributes = this.extractAttributesFromGmdMdTag(match);
       const normalized = normalizeIndentation(rawContent);
       const rendered = marked(normalized) as string;
@@ -135,14 +140,50 @@ export class GraviteeMarkdownRendererService {
    * Examples:
    *  - <gmd-input ... />
    *  - <gmd-textarea .../>
+   *  - <gmd-api-catalog cardTemplate="<gmd-md>...</gmd-md>" />
    */
   private normalizeSelfClosingFormComponents(content: string): string {
     let result = content;
 
     for (const componentName of selfClosingComponentNames) {
-      // NOTE: use [^>]* so we never "jump" across multiple tags until a later "/>"
-      const re = new RegExp(`<gmd-${componentName}\\b([^>]*)\\/\\s*>`, 'gi');
-      result = result.replace(re, `<gmd-${componentName}$1></gmd-${componentName}>`);
+      const tag = `gmd-${componentName}`;
+      let searchFrom = 0;
+      let output = '';
+      let lastIndex = 0;
+
+      while (searchFrom < result.length) {
+        const openIdx = result.toLowerCase().indexOf(`<${tag}`, searchFrom);
+        if (openIdx === -1) {
+          break;
+        }
+
+        const afterNameIdx = openIdx + tag.length + 1;
+        const nextChar = result[afterNameIdx];
+        if (nextChar && /[a-z0-9-]/i.test(nextChar)) {
+          searchFrom = afterNameIdx;
+          continue;
+        }
+
+        const tagEnd = findHtmlTagEnd(result, openIdx);
+        if (tagEnd === -1) {
+          break;
+        }
+
+        const fullTag = result.slice(openIdx, tagEnd + 1);
+        if (/\/\s*>$/.test(fullTag)) {
+          const attrsWithSlash = fullTag.slice(`<${tag}`.length, fullTag.length - '>'.length);
+          const attrs = attrsWithSlash.replace(/\/\s*$/, '');
+          output += result.slice(lastIndex, openIdx);
+          output += `<${tag}${attrs}></${tag}>`;
+          lastIndex = tagEnd + 1;
+        }
+
+        searchFrom = tagEnd + 1;
+      }
+
+      if (lastIndex > 0) {
+        result = output + result.slice(lastIndex);
+      }
     }
 
     return result;
@@ -154,8 +195,16 @@ export class GraviteeMarkdownRendererService {
    * @returns The attributes string with leading space, or empty string if no attributes
    */
   private extractAttributesFromGmdMdTag(tag: string): string {
-    const attributesMatch = tag.match(/<gmd-md\s+(.+?)>/);
-    return attributesMatch ? ` ${attributesMatch[1]}` : '';
+    const end = findHtmlTagEnd(tag, 0);
+    if (end === -1) {
+      return '';
+    }
+    const opening = tag.slice(0, end + 1);
+    const attributesMatch = opening.match(/^<gmd-md(\s+[^/]*?)\s*\/?>$/i);
+    if (!attributesMatch?.[1]?.trim()) {
+      return '';
+    }
+    return ` ${attributesMatch[1].trim()}`;
   }
 
   /**
@@ -165,12 +214,11 @@ export class GraviteeMarkdownRendererService {
    * @private
    */
   private extractGmdComponentNameFromTag(openingTag: string): string | null {
-    const componentNameMatch = openingTag.match(/<gmd-([a-z0-9-]*)\b[^>]*>/i);
+    const componentNameMatch = openingTag.match(/^<gmd-([a-z0-9-]*)\b/i);
     if (!componentNameMatch) {
       return null;
     }
-    const componentName = componentNameMatch[1]; // Group found in the regex
-    return `gmd-${componentName}`;
+    return `gmd-${componentNameMatch[1]}`;
   }
 
   /**

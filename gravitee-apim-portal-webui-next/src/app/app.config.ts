@@ -32,6 +32,7 @@ import { httpRequestInterceptor } from '../interceptors/http-request.interceptor
 import { AuthService } from '../services/auth.service';
 import { ConfigService } from '../services/config.service';
 import { CurrentUserService } from '../services/current-user.service';
+import { providePortalGmdCatalog } from '../services/gmd-portal-catalog.provider';
 import { PortalNavigationItemsService } from '../services/portal-navigation-items.service';
 import { ThemeService } from '../services/theme.service';
 
@@ -66,6 +67,7 @@ export const appConfig: ApplicationConfig = {
     provideHttpClient(withInterceptors([httpRequestInterceptor, csrfInterceptor])),
     provideAnimations(),
     provideOAuthClient(),
+    providePortalGmdCatalog(),
     importProvidersFrom(GioIconsModule),
     provideAppInitializer(() => {
       const initializerFn = initApp(

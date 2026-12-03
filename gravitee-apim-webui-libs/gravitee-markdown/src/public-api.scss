@@ -21,6 +21,10 @@
 @forward './lib/components/card/public-api';
 @forward './lib/components/button/public-api';
 @forward './lib/components/install-mcp/public-api';
+@forward './lib/components/api-card/public-api';
+@forward './lib/components/api-catalog/public-api';
+@forward './lib/components/api-type-filter/public-api';
+@forward './lib/components/category-list/public-api';
 @forward './lib/components/input/public-api';
 @forward './lib/components/textarea/public-api';
 @forward './lib/components/select/public-api';

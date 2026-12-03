@@ -463,6 +463,26 @@ console.log(special);
       expect(result).toContain('<gmd-input name="test3"></gmd-input>');
       expect(result).toContain('<gmd-input name="test4"></gmd-input>');
     });
+
+    it('should preserve cardTemplate attributes that contain nested gmd-md and markdown images', () => {
+      const input = `<gmd-api-catalog pageSize="8" columns="2" cardTemplate="<gmd-md>![{#api.name}]({#api.picture}) **{#api.name}** {#api.description}</gmd-md>"/>`;
+
+      const result = service.render(input);
+
+      expect(result).toContain('cardtemplate=');
+      expect(result).toContain('{#api.name}');
+      expect(result).toContain('{#api.picture}');
+      expect(result).toContain('{#api.description}');
+      // Must not truncate at the markdown image's generated src="..."
+      expect(result).not.toMatch(/cardtemplate="\s*<img/i);
+    });
+
+    it('should leave gmd-md inside attribute values unprocessed', () => {
+      const input = `<gmd-api-catalog cardTemplate="<gmd-md>**bold**</gmd-md>" />`;
+      const result = service.preprocessGmdBlocks(input);
+      expect(result).toContain('cardTemplate="<gmd-md>**bold**</gmd-md>"');
+      expect(result).not.toContain('<strong>bold</strong>');
+    });
   });
 
   describe('Edge Cases', () => {

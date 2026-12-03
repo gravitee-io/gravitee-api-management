@@ -532,6 +532,7 @@ public enum Key {
     PORTAL_NEXT_CATALOG_TILE_OWNER_ENABLED("portal.next.catalog.tile.owner.enabled", "true", new HashSet<>(singletonList(ENVIRONMENT))),
     PORTAL_NEXT_CATALOG_CARD_TEMPLATE("portal.next.catalog.cardTemplate", new HashSet<>(singletonList(ENVIRONMENT))),
     PORTAL_NEXT_CATALOG_PUBLISHED("portal.next.catalog.published", "true", new HashSet<>(singletonList(ENVIRONMENT))),
+    PORTAL_NEXT_CATALOG_PAGE_CONTENT("portal.next.catalog.pageContent", new HashSet<>(singletonList(ENVIRONMENT))),
     PORTAL_NEXT_CATALOG_TOP_CONTENT("portal.next.catalog.topContent", new HashSet<>(singletonList(ENVIRONMENT))),
     PORTAL_NEXT_CATALOG_BOTTOM_CONTENT("portal.next.catalog.bottomContent", new HashSet<>(singletonList(ENVIRONMENT))),
     PORTAL_NEXT_CATALOG_CATEGORY_FILTER_ENABLED(

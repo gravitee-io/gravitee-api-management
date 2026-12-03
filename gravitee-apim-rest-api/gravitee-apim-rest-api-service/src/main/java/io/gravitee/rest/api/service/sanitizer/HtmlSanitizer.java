@@ -166,6 +166,45 @@ public final class HtmlSanitizer {
             .allowAttributes("name", "transport", "url", "headers", "command", "args", "env", "clients")
             .onElements("gmd-install-mcp")
             .toFactory();
+        PolicyFactory graviteeMarkdownCatalogSanitizer = new HtmlPolicyBuilder()
+            .allowElements(
+                "gmd-api-card",
+                "gmd-api-catalog",
+                "gmd-api-type-filter",
+                "gmd-category-list",
+                "gmd-grid",
+                "gmd-cell",
+                "gmd-md",
+                "gmd-card",
+                "gmd-card-title",
+                "gmd-card-subtitle",
+                "gmd-button"
+            )
+            .allowAttributes("apiId")
+            .onElements("gmd-api-card")
+            .allowAttributes(
+                "query",
+                "categoryId",
+                "pageSize",
+                "columns",
+                "apiTypes",
+                "cardTemplate",
+                "view",
+                "listColumns",
+                "showViewToggle"
+            )
+            .onElements("gmd-api-catalog")
+            .allowAttributes("selected", "types", "showAll", "layout", "orientation", "collapsible", "collapsed", "label")
+            .onElements("gmd-api-type-filter")
+            .allowAttributes("selected", "showAll", "layout", "orientation", "collapsible", "collapsed", "label")
+            .onElements("gmd-category-list")
+            .allowAttributes("columns", "columnTemplate")
+            .onElements("gmd-grid")
+            .allowAttributes("backgroundColor", "textColor")
+            .onElements("gmd-card")
+            .allowAttributes("appearance", "link", "target")
+            .onElements("gmd-button")
+            .toFactory();
 
         PolicyFactory policyFactory = Sanitizers.BLOCKS.and(Sanitizers.FORMATTING)
             .and(
@@ -183,7 +222,8 @@ public final class HtmlSanitizer {
             .and(htmlImagesSanitizer)
             .and(new HtmlPolicyBuilder().allowElements("code").allowAttributes("class").globally().toFactory())
             .and(githubFlavouredMarkdownSanitizer)
-            .and(graviteeMarkdownInstallMcpSanitizer);
+            .and(graviteeMarkdownInstallMcpSanitizer)
+            .and(graviteeMarkdownCatalogSanitizer);
 
         PolicyFactory additionalElementsSanitizer = configureAdditionalElements(policyFactory, environment);
         if (additionalElementsSanitizer != null) {

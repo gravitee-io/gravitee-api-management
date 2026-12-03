@@ -1,0 +1,163 @@
+<!--
+
+    Copyright (C) 2026 The Gravitee team (http://gravitee.io)
+
+    Licensed under the Apache License, Version 2.0 (the "License");
+    you may not use this file except in compliance with the License.
+    You may obtain a copy of the License at
+
+            http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    See the License for the specific language governing permissions and
+    limitations under the License.
+
+-->
+<section class="gmd-api-catalog" data-testid="gmd-api-catalog">
+  @if (viewToggleVisible()) {
+    <div class="gmd-api-catalog__view-toggle" data-testid="gmd-api-catalog-view-toggle" role="group" aria-label="Catalog view">
+      <button
+        type="button"
+        class="gmd-api-catalog__view-btn"
+        [class.gmd-api-catalog__view-btn--active]="viewMode() === 'tiles'"
+        data-testid="gmd-api-catalog-view-tiles"
+        (click)="setView('tiles')"
+      >
+        Tiles
+      </button>
+      <button
+        type="button"
+        class="gmd-api-catalog__view-btn"
+        [class.gmd-api-catalog__view-btn--active]="viewMode() === 'list'"
+        data-testid="gmd-api-catalog-view-list"
+        (click)="setView('list')"
+      >
+        List
+      </button>
+    </div>
+  }
+
+  @if (isLoading()) {
+    <div class="gmd-api-catalog__status" data-testid="gmd-api-catalog-loading">Loading catalog…</div>
+  } @else if (items().length > 0) {
+    @if (isListView()) {
+      <div class="gmd-api-catalog__table-wrap" data-testid="gmd-api-catalog-table">
+        <table class="gmd-api-catalog__table">
+          <thead>
+            <tr>
+              @for (column of tableColumns(); track column.id) {
+                <th
+                  scope="col"
+                  [attr.data-column]="column.id"
+                  [class.gmd-api-catalog__th--picture]="column.id === 'picture'"
+                >
+                  {{ column.label }}
+                </th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (item of items(); track item.id) {
+              <tr
+                class="gmd-api-catalog__row"
+                data-testid="gmd-api-catalog-card"
+                tabindex="0"
+                (click)="onSelect(item)"
+                (keydown)="onRowKeydown($event, item)"
+              >
+                @for (column of tableColumns(); track column.id) {
+                  <td [attr.data-column]="column.id" [class.gmd-api-catalog__td--picture]="column.id === 'picture'">
+                    @if (column.id === 'picture') {
+                      @if (item.pictureUrl) {
+                        <img class="gmd-api-catalog__picture gmd-api-catalog__picture--table" [src]="item.pictureUrl" [alt]="item.name" />
+                      } @else {
+                        <div
+                          class="gmd-api-catalog__picture gmd-api-catalog__picture--placeholder gmd-api-catalog__picture--table"
+                          aria-hidden="true"
+                        >
+                          {{ item.name.charAt(0) }}
+                        </div>
+                      }
+                    } @else if (column.id === 'type' || column.id === 'mcp' || column.id === 'status') {
+                      @if (cellValue(item, column.id); as value) {
+                        <span class="gmd-api-catalog__chip">{{ value }}</span>
+                      }
+                    } @else if (column.id === 'name') {
+                      <span class="gmd-api-catalog__table-name">{{ item.name }}</span>
+                    } @else {
+                      {{ cellValue(item, column.id) }}
+                    }
+                  </td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <div
+        class="gmd-api-catalog__grid"
+        [style.--gmd-api-catalog-columns]="gridColumns()"
+        data-testid="gmd-api-catalog-grid"
+      >
+        @for (item of items(); track item.id) {
+          <article
+            class="gmd-api-catalog__card"
+            [class.gmd-api-catalog__card--custom]="useCustomCardTemplate()"
+            data-testid="gmd-api-catalog-card"
+            role="button"
+            tabindex="0"
+            (click)="onSelect(item)"
+            (keydown.enter)="onSelect(item)"
+            (keydown.space)="onSelect(item); $event.preventDefault()"
+          >
+            @if (useCustomCardTemplate()) {
+              <gmd-catalog-tile-content [template]="customCardTemplate()" [item]="item" />
+            } @else {
+              @if (item.pictureUrl) {
+                <img class="gmd-api-catalog__picture" [src]="item.pictureUrl" [alt]="item.name" />
+              } @else {
+                <div class="gmd-api-catalog__picture gmd-api-catalog__picture--placeholder" aria-hidden="true">
+                  {{ item.name.charAt(0) }}
+                </div>
+              }
+              <div class="gmd-api-catalog__body">
+                <div class="gmd-api-catalog__title-row">
+                  <h3 class="gmd-api-catalog__title">{{ item.name }}</h3>
+                  @if (item.version) {
+                    <span class="gmd-api-catalog__version">v{{ item.version }}</span>
+                  }
+                </div>
+                @if (item.description) {
+                  <p class="gmd-api-catalog__description">{{ item.description }}</p>
+                }
+                <div class="gmd-api-catalog__meta">
+                  @if (item.typeLabel) {
+                    <span class="gmd-api-catalog__chip">{{ item.typeLabel }}</span>
+                  }
+                  @if (item.isMcp) {
+                    <span class="gmd-api-catalog__chip">MCP</span>
+                  }
+                </div>
+              </div>
+            }
+          </article>
+        }
+      </div>
+    }
+
+    @if (totalPages() > 1) {
+      <div class="gmd-api-catalog__pager" data-testid="gmd-api-catalog-pager">
+        <button type="button" [disabled]="!canGoPrevious()" data-testid="gmd-api-catalog-prev" (click)="previousPage()">Previous</button>
+        <span data-testid="gmd-api-catalog-page">Page {{ page() }} / {{ totalPages() }}</span>
+        <button type="button" [disabled]="!canGoNext()" data-testid="gmd-api-catalog-next" (click)="nextPage()">Next</button>
+      </div>
+    }
+  } @else {
+    <div class="gmd-api-catalog__status" data-testid="gmd-api-catalog-placeholder">
+      {{ placeholderMessage() }}
+    </div>
+  }
+</section>
