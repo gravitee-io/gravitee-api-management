@@ -23,8 +23,10 @@ public class InvalidCertificateSigningRequestException extends ValidationDomainE
         super(message, "clientCertificateRequest.invalid");
     }
 
-    public static InvalidCertificateSigningRequestException notAPemRequest() {
-        return new InvalidCertificateSigningRequestException("The content is not a PEM-encoded certificate signing request (PKCS#10).");
+    public static InvalidCertificateSigningRequestException notAValidRequest() {
+        return new InvalidCertificateSigningRequestException(
+            "The content is not a valid certificate signing request (PKCS#10, PEM or base64-encoded DER)."
+        );
     }
 
     public static InvalidCertificateSigningRequestException tooLong(int maxLength) {

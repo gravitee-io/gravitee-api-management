@@ -48,7 +48,7 @@ public class SubmitClientCertificateRequestUseCase {
         if (ARCHIVED.equals(application.getStatus())) {
             throw ClientCertificateRequestNotAllowedException.archived(input.applicationId());
         }
-        var csr = new CertificateSigningRequest(input.csr());
+        var csr = CertificateSigningRequest.fromSubmitted(input.csr());
         certificateSigningRequestValidationDomainService.validate(csr);
 
         clientCertificateRequestCrudService.deleteByApplicationId(input.applicationId());

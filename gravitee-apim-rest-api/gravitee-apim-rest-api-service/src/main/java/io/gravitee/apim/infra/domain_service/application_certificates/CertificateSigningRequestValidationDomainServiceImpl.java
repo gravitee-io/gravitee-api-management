@@ -41,7 +41,7 @@ public class CertificateSigningRequestValidationDomainServiceImpl implements Cer
             throw InvalidCertificateSigningRequestException.tooLong(MAX_LENGTH);
         }
         if (!isOnlyOneRequest(pem.strip())) {
-            throw InvalidCertificateSigningRequestException.notAPemRequest();
+            throw InvalidCertificateSigningRequestException.notAValidRequest();
         }
     }
 

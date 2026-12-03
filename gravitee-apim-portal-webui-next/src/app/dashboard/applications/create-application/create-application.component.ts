@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, DestroyRef, effect, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { AbstractControl, FormControl, FormGroup, FormRecord, ReactiveFormsModule, ValidatorFn, Validators } from '@angular/forms';
@@ -37,16 +38,32 @@ import { ApplicationInput, ApplicationSettings, ApplicationType } from '../../..
 import { ApplicationTypeTranslatePipe } from '../../../../pipe/application-type-translate.pipe';
 import { ApplicationService } from '../../../../services/application.service';
 import { BreadcrumbService } from '../../../../services/breadcrumb.service';
+import { ConfigService } from '../../../../services/config.service';
 import { applicationListBreadcrumb } from '../application-breadcrumbs';
 
 type BaseControls = {
   name: FormControl<string>;
   description: FormControl<string>;
   clientCertificate: FormControl<string>;
+  csr: FormControl<string>;
   appType: FormControl<string>;
   appClientId: FormControl<string>;
   metadata: FormControl<Record<string, string> | null>;
   dynamic: FormRecord<FormControl<unknown>>;
+};
+
+/** A CSR read from a binary (DER) file: it is sent as base64. */
+interface DerCsrFile {
+  fileName: string;
+  base64: string;
+}
+
+const PEM_BEGIN = '-----BEGIN ';
+
+/** A pasted CSR must be PEM: binary requests can only be uploaded. */
+const pemOnlyValidator: ValidatorFn = (control: AbstractControl) => {
+  const value = ((control.value as string) ?? '').trim();
+  return value && !value.startsWith(PEM_BEGIN) ? { notPem: true } : null;
 };
 
 interface GrantTypeVM {
@@ -86,6 +103,9 @@ export class CreateApplicationComponent {
   readonly router = inject(Router);
   readonly destroyRef = inject(DestroyRef);
   readonly breadcrumbService = inject(BreadcrumbService);
+  private readonly configService = inject(ConfigService);
+
+  readonly csrUploadEnabled = this.configService.configuration.portalNext?.csrUpload?.enabled === true;
 
   readonly typeIdControl = new FormControl<string | null>(null, { nonNullable: false });
 
@@ -93,6 +113,7 @@ export class CreateApplicationComponent {
     name: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
     description: new FormControl('', { nonNullable: true }),
     clientCertificate: new FormControl('', { nonNullable: true }),
+    csr: new FormControl('', { nonNullable: true, validators: [pemOnlyValidator] }),
     appType: new FormControl('', { nonNullable: true }),
     appClientId: new FormControl('', { nonNullable: true }),
     metadata: new FormControl<Record<string, string> | null>(null, { nonNullable: false }),
@@ -131,6 +152,8 @@ export class CreateApplicationComponent {
   });
 
   hasApplicationError = signal(false);
+  hasCsrError = signal(false);
+  readonly derCsrFile = signal<DerCsrFile | null>(null);
 
   constructor() {
     this.breadcrumbService.set([
@@ -165,6 +188,8 @@ export class CreateApplicationComponent {
     }
 
     const applicationInput = this.buildApplicationInput(formValue, selectedType);
+    this.hasApplicationError.set(false);
+    this.hasCsrError.set(false);
 
     this.applicationService
       .create(applicationInput)
@@ -174,10 +199,41 @@ export class CreateApplicationComponent {
           this.router.navigate(['/dashboard/applications', application.id]);
         },
         error: err => {
+          if (applicationInput.settings.tls?.csr && this.isInvalidCsrError(err)) {
+            this.hasCsrError.set(true);
+            return;
+          }
           this.hasApplicationError.set(true);
           console.error('Error creating application:', err);
         },
       });
+  }
+
+  /**
+   * PEM files go into the text field, where they can be checked; any other file is taken as a DER request and sent as
+   * base64, for the server to convert or refuse.
+   */
+  async onCsrFileSelected(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    const bytes = await readFileBytes(file);
+    input.value = '';
+    this.hasCsrError.set(false);
+
+    const text = toBinaryString(bytes);
+    if (text.trim().startsWith(PEM_BEGIN)) {
+      this.derCsrFile.set(null);
+      this.form.controls.csr.setValue(text);
+    } else {
+      this.form.controls.csr.setValue('');
+      this.derCsrFile.set({ fileName: file.name, base64: btoa(text) });
+    }
+  }
+
+  removeDerCsrFile(): void {
+    this.derCsrFile.set(null);
+    this.hasCsrError.set(false);
   }
 
   onCancel(): void {
@@ -336,10 +392,37 @@ export class CreateApplicationComponent {
       };
     }
 
+    const csr = this.csrUploadEnabled ? (this.derCsrFile()?.base64 ?? formValue.csr?.trim()) : undefined;
+    if (csr) {
+      settings.tls = { ...settings.tls, csr };
+    }
+
     return {
       name: formValue.name.trim(),
       description: formValue.description?.trim() || undefined,
       settings,
     };
   }
+
+  private isInvalidCsrError(err: unknown): boolean {
+    if (!(err instanceof HttpErrorResponse) || err.status !== 400) return false;
+    const errors = (err.error?.errors ?? []) as Array<{ message?: string }>;
+    return errors.some(e => e.message?.includes('certificate signing request'));
+  }
+}
+
+function readFileBytes(file: File): Promise<Uint8Array> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
+    reader.onerror = reject;
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+/** One character per byte, as btoa expects. */
+function toBinaryString(bytes: Uint8Array): string {
+  let binary = '';
+  bytes.forEach(byte => (binary += String.fromCharCode(byte)));
+  return binary;
 }
