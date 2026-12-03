@@ -34,6 +34,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.Sets;
 import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateCrudService;
+import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateRequestCrudService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.MtlsSubscriptionSyncDomainService;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
@@ -238,6 +239,9 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
 
     @Autowired
     private ClientCertificateCrudService clientCertificateCrudService;
+
+    @Autowired
+    private ClientCertificateRequestCrudService clientCertificateRequestCrudService;
 
     @Autowired
     private ClientCertificateValidationDomainService clientCertificateValidationDomainService;
@@ -1444,8 +1448,9 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
             membershipService.deleteReference(executionContext, MembershipReferenceType.APPLICATION, applicationId);
             // delete alerts
             applicationAlertService.deleteAll(applicationId);
-            // delete client certificates
+            // delete client certificates and the pending certificate signing request
             clientCertificateCrudService.deleteByApplicationId(applicationId);
+            clientCertificateRequestCrudService.deleteByApplicationId(applicationId);
             // Audit
             createAuditLog(executionContext, APPLICATION_ARCHIVED, application.getUpdatedAt(), previousApplication, application);
         } catch (TechnicalException ex) {

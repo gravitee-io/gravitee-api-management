@@ -23,6 +23,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateRequestCrudService;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomainService;
 import io.gravitee.repository.exceptions.TechnicalException;
@@ -102,6 +103,9 @@ public class ApplicationService_ArchiveTest {
     @Mock
     private io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateCrudService clientCertificateCrudService;
 
+    @Mock
+    private ClientCertificateRequestCrudService clientCertificateRequestCrudService;
+
     @Test
     public void shouldArchive() throws TechnicalException {
         when(applicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.of(application));
@@ -121,6 +125,8 @@ public class ApplicationService_ArchiveTest {
         verify(application, times(1)).setStatus(ApplicationStatus.ARCHIVED);
         verify(applicationRepository, times(1)).update(application);
         verify(applicationAlertService, times(1)).deleteAll(APPLICATION_ID);
+        verify(clientCertificateCrudService).deleteByApplicationId(APPLICATION_ID);
+        verify(clientCertificateRequestCrudService).deleteByApplicationId(APPLICATION_ID);
     }
 
     @Test

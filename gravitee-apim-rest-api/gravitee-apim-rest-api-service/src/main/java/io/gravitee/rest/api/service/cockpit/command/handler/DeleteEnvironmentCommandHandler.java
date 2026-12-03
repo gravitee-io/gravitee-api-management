@@ -38,6 +38,7 @@ import io.gravitee.repository.management.api.AsyncJobRepository;
 import io.gravitee.repository.management.api.AuditRepository;
 import io.gravitee.repository.management.api.CategoryRepository;
 import io.gravitee.repository.management.api.ClientCertificateRepository;
+import io.gravitee.repository.management.api.ClientCertificateRequestRepository;
 import io.gravitee.repository.management.api.ClientRegistrationProviderRepository;
 import io.gravitee.repository.management.api.ClusterRepository;
 import io.gravitee.repository.management.api.CommandRepository;
@@ -152,6 +153,7 @@ public class DeleteEnvironmentCommandHandler implements CommandHandler<DeleteEnv
     private final CommandRepository commandRepository;
     private final CustomDashboardRepository customDashboardRepository;
     private final ClientCertificateRepository clientCertificateRepository;
+    private final ClientCertificateRequestRepository clientCertificateRequestRepository;
     private final ClientRegistrationProviderRepository clientRegistrationProviderRepository;
     private final CustomUserFieldsRepository customUserFieldsRepository;
     private final DashboardRepository dashboardRepository;
@@ -222,6 +224,7 @@ public class DeleteEnvironmentCommandHandler implements CommandHandler<DeleteEnv
         @Lazy AuditRepository auditRepository,
         @Lazy CategoryRepository categoryRepository,
         @Lazy ClientCertificateRepository clientCertificateRepository,
+        @Lazy ClientCertificateRequestRepository clientCertificateRequestRepository,
         @Lazy ClientRegistrationProviderRepository clientRegistrationProviderRepository,
         @Lazy CommandRepository commandRepository,
         @Lazy CustomDashboardRepository customDashboardRepository,
@@ -299,6 +302,7 @@ public class DeleteEnvironmentCommandHandler implements CommandHandler<DeleteEnv
         this.auditRepository = auditRepository;
         this.categoryRepository = categoryRepository;
         this.clientCertificateRepository = clientCertificateRepository;
+        this.clientCertificateRequestRepository = clientCertificateRequestRepository;
         this.clientRegistrationProviderRepository = clientRegistrationProviderRepository;
         this.commandRepository = commandRepository;
         this.customDashboardRepository = customDashboardRepository;
@@ -623,6 +627,7 @@ public class DeleteEnvironmentCommandHandler implements CommandHandler<DeleteEnv
                     auditRepository.deleteByReferenceIdAndReferenceType(applicationId, Audit.AuditReferenceType.APPLICATION);
                     ticketRepository.deleteByApplicationId(applicationId);
                     clientCertificateRepository.deleteByApplicationId(applicationId);
+                    clientCertificateRequestRepository.deleteByApplicationId(applicationId);
                 } catch (TechnicalException e) {
                     throw new TechnicalManagementException(e);
                 }
