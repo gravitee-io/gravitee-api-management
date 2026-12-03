@@ -53,6 +53,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -147,6 +148,7 @@ import io.gravitee.rest.api.service.converter.CategoryMapper;
 import io.gravitee.rest.api.service.exceptions.ApiNotDeletableException;
 import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
 import io.gravitee.rest.api.service.exceptions.ApiRunningStateException;
+import io.gravitee.rest.api.service.exceptions.EdgeApiNotDeletableException;
 import io.gravitee.rest.api.service.exceptions.EndpointNameInvalidException;
 import io.gravitee.rest.api.service.exceptions.InvalidDataException;
 import io.gravitee.rest.api.service.exceptions.TagNotAllowedException;
@@ -453,6 +455,24 @@ public class ApiServiceImplTest {
         assertThrows(ApiRunningStateException.class, () -> {
             apiService.delete(context, API_ID, false);
         });
+    }
+
+    @Test
+    public void should_not_delete_an_edge_api() throws TechnicalException {
+        // Given
+        Api api = new Api();
+        api.setId(API_ID);
+        api.setLifecycleState(LifecycleState.STOPPED);
+        api.setDefinitionVersion(DefinitionVersion.V4);
+        api.setType(ApiType.EDGE);
+        when(apiRepository.findById(API_ID)).thenReturn(Optional.of(api));
+
+        // When / Then
+        assertThatThrownBy(() -> apiService.delete(GraviteeContext.getExecutionContext(), API_ID, true)).isInstanceOf(
+            EdgeApiNotDeletableException.class
+        );
+        verify(apiRepository, never()).delete(anyString());
+        verifyNoInteractions(planService);
     }
 
     @Test
