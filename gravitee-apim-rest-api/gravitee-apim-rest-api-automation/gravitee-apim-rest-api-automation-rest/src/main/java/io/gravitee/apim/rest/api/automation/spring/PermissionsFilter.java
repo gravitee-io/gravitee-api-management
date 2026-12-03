@@ -15,6 +15,7 @@
  */
 package io.gravitee.apim.rest.api.automation.spring;
 
+import io.gravitee.apim.core.api.crud_service.ApiCrudService;
 import io.gravitee.apim.core.application.crud_service.ApplicationCrudService;
 import io.gravitee.apim.core.utils.CollectionUtils;
 import io.gravitee.apim.rest.api.automation.exception.HRIDNotFoundException;
@@ -79,6 +80,9 @@ public class PermissionsFilter implements ContainerRequestFilter {
     @Inject
     private ApplicationCrudService applicationCrudService;
 
+    @Inject
+    private ApiCrudService apiCrudService;
+
     @Override
     public void filter(ContainerRequestContext requestContext) {
         findRequiredPermissions().ifPresent(requiredPermissions -> {
@@ -91,60 +95,103 @@ public class PermissionsFilter implements ContainerRequestFilter {
         List<Reference> references = Stream.of(permissions.value())
             .map(permission -> reference(permission, requestContext, executionContext))
             .toList();
-        references.forEach(reference -> mustBeInEnvironment(reference, executionContext));
+        List<Reference> missing = references
+            .stream()
+            .filter(reference -> isMissing(reference, executionContext))
+            .toList();
         references
             .stream()
             .filter(reference -> hasPermission(executionContext, reference.permission(), reference.id()))
             .findAny()
-            .orElseThrow(ForbiddenAccessException::new);
+            .orElseThrow(() -> missing.isEmpty() ? new ForbiddenAccessException() : new HRIDNotFoundException(missing.getFirst().hrid()));
     }
 
     /**
      * @param id the id the permission is checked on
      * @param hrid the path segment the caller sent, named in a not found answer
+     * @param rawId whether the caller sent the id itself instead of an HRID the id is derived from
      */
-    private record Reference(Permission permission, String id, String hrid) {}
+    private record Reference(Permission permission, String id, String hrid, boolean rawId) {}
 
     private Reference reference(Permission permission, ContainerRequestContext requestContext, ExecutionContext executionContext) {
         return switch (permission.value().getScope()) {
-            case ENVIRONMENT -> new Reference(permission, executionContext.getEnvironmentId(), null);
+            case ENVIRONMENT -> new Reference(permission, executionContext.getEnvironmentId(), null, false);
             case API -> new Reference(
                 permission,
                 authorizeApiId(requestContext, executionContext),
-                getFirstPathParameter(requestContext, API_HRID_PATH_PARAM)
+                getFirstPathParameter(requestContext, API_HRID_PATH_PARAM),
+                apiHridContainsUUID(requestContext)
             );
             case APPLICATION -> new Reference(
                 permission,
                 getApplicationPathParameter(requestContext, HRID_PATH_PARAM),
-                getFirstPathParameter(requestContext, HRID_PATH_PARAM)
+                getFirstPathParameter(requestContext, HRID_PATH_PARAM),
+                hridContainsUUID(requestContext, HRID_CONTAINS_UUID_QUERY_PARAM)
             );
-            default -> new Reference(permission, null, null);
+            default -> new Reference(permission, null, null, false);
         };
     }
 
-    // The permission check does not scope an API or application to the caller's environment. Outside it, answer as
-    // the resources do for an HRID that names nothing.
-    private void mustBeInEnvironment(Reference reference, ExecutionContext executionContext) {
-        if (reference.id() == null) {
-            return;
+    /**
+     * The permission check does not scope an API or application to the caller's environment. Outside it, answer as the
+     * resources do for an HRID that names nothing, whatever the permission.
+     * <p>
+     * An id derived from an HRID of the caller's environment that names nothing yet goes on to the permission check, and
+     * is not found only if that check fails: GKO validates the pages of an API with a dry run before it creates the API.
+     * A raw id that names nothing is not found whatever the permission: the caller chose it, and a different answer would
+     * tell them whether it names an object of another environment.
+     *
+     * @return whether the reference names nothing
+     */
+    private boolean isMissing(Reference reference, ExecutionContext executionContext) {
+        if (reference.id() == null || isInEnvironment(reference, executionContext)) {
+            return false;
         }
+        if (reference.rawId() || existsOutsideTheEnvironment(reference)) {
+            throw new HRIDNotFoundException(reference.hrid());
+        }
+        return true;
+    }
+
+    private boolean isInEnvironment(Reference reference, ExecutionContext executionContext) {
         try {
             switch (reference.permission().value().getScope()) {
                 case API -> apiSearchService.findRepositoryApiById(executionContext, reference.id());
                 case APPLICATION -> applicationCrudService.findById(reference.id(), executionContext.getEnvironmentId());
                 default -> {}
             }
+            return true;
         } catch (ApiNotFoundException | ApplicationNotFoundException e) {
-            throw new HRIDNotFoundException(reference.hrid());
+            return false;
         }
     }
 
+    private boolean existsOutsideTheEnvironment(Reference reference) {
+        return switch (reference.permission().value().getScope()) {
+            case API -> apiCrudService.existsById(reference.id());
+            case APPLICATION -> {
+                try {
+                    applicationCrudService.findById(reference.id(), null);
+                    yield true;
+                } catch (ApplicationNotFoundException e) {
+                    yield false;
+                }
+            }
+            default -> false;
+        };
+    }
+
+    // The membership lookup behind the permission check throws for an API or application that names nothing
     private boolean hasPermission(final ExecutionContext executionContext, Permission permission, String referenceId) {
         if (referenceId == null) {
             return false;
         }
 
-        return permissionService.hasPermission(executionContext, permission.value(), referenceId, permission.acls());
+        try {
+            return permissionService.hasPermission(executionContext, permission.value(), referenceId, permission.acls());
+        } catch (ApiNotFoundException | ApplicationNotFoundException e) {
+            return false;
+        }
     }
 
     private String authorizeApiId(ContainerRequestContext requestContext, ExecutionContext executionContext) {
