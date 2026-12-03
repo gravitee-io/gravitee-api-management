@@ -68,6 +68,17 @@ export const remoteTags = async (): Promise<string[]> =>
 export const remoteSupportBranches = async (): Promise<string[]> =>
   refsUnder(await run('git', ['ls-remote', '--heads', 'origin', '*.x']), 'refs/heads/').filter((branch) => SUPPORT_BRANCH.test(branch));
 
+/**
+ * The message of a tag: its own when it is annotated, the one of the commit it points to otherwise.
+ *
+ * Fetched before it is read: the checkout of a tag build is not guaranteed to keep the tag object,
+ * and without it git answers with the commit's message, which reads as a tag that asks for nothing.
+ */
+export const tagMessage = async (tag: string): Promise<string> => {
+  await run('git', ['fetch', '--force', 'origin', `refs/tags/${tag}:refs/tags/${tag}`]);
+  return run('git', ['for-each-ref', '--format=%(contents)', `refs/tags/${tag}`]);
+};
+
 /** `<major>.<minor>.x`, the shape of a support branch. */
 const SUPPORT_BRANCH = /^\d+\.\d+\.x$/;
 
