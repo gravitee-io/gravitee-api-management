@@ -43,6 +43,7 @@ class LiveSessionRepositoryTest extends AbstractManagementRepositoryTest {
     private static final long CREATED_AT = 1700000000123L;
     private static final Date STOPPED_AT = new Date(1700000100456L);
     private static final String STOPPED_BY = "user-2";
+    private static final String NAME_WITH_AN_EMOJI = "Bug \uD83D\uDC1E header";
 
     private static final LiveSession.Filters THREE_FILTERS = LiveSession.Filters.builder()
         .methods(Set.of("GET", "POST"))
@@ -83,6 +84,19 @@ class LiveSessionRepositoryTest extends AbstractManagementRepositoryTest {
             assertThat(found.getStoppedAt()).isNull();
             assertThat(found.getStoppedBy()).isNull();
         });
+    }
+
+    @Test
+    void should_create_a_session_whose_name_has_an_emoji() throws Exception {
+        // Given
+        var session = aSession().toBuilder().name(NAME_WITH_AN_EMOJI).build();
+
+        // When
+        var created = liveSessionRepository.create(session);
+
+        // Then
+        assertThat(created).isEqualTo(session);
+        assertThat(liveSessionRepository.findById("session-new")).hasValue(session);
     }
 
     @ParameterizedTest(name = "{0}")
@@ -481,6 +495,20 @@ class LiveSessionRepositoryTest extends AbstractManagementRepositoryTest {
             assertThat(found.getStoppedBy()).isEqualTo("user-2");
             assertThat(found.getFilters()).isEqualTo(THREE_FILTERS);
         });
+    }
+
+    @Test
+    void should_update_the_name_of_a_session_to_a_name_with_an_emoji() throws Exception {
+        // Given
+        var running = liveSessionRepository.findById("session-newest").orElseThrow();
+
+        // When
+        var updated = liveSessionRepository.updateName("session-newest", NAME_WITH_AN_EMOJI);
+
+        // Then
+        var expected = running.toBuilder().name(NAME_WITH_AN_EMOJI).build();
+        assertThat(updated).isEqualTo(expected);
+        assertThat(liveSessionRepository.findById("session-newest")).hasValue(expected);
     }
 
     @Test
