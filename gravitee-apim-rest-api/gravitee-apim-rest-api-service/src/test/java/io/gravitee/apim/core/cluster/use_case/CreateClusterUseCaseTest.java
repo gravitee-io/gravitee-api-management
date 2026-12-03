@@ -25,6 +25,8 @@ import static net.javacrumbs.jsonunit.assertj.JsonAssertions.json;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import inmemory.AbstractUseCaseTest;
@@ -35,8 +37,10 @@ import inmemory.RoleQueryServiceInMemory;
 import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
 import io.gravitee.apim.core.audit.model.AuditEntity;
 import io.gravitee.apim.core.audit.model.AuditProperties;
+import io.gravitee.apim.core.cluster.domain_service.ClusterBindingPermissionDomainService;
 import io.gravitee.apim.core.cluster.domain_service.ClusterConfigurationSchemaService;
 import io.gravitee.apim.core.cluster.domain_service.ValidateClusterService;
+import io.gravitee.apim.core.cluster.exception.ClusterBindingNotAllowedException;
 import io.gravitee.apim.core.cluster.model.Cluster;
 import io.gravitee.apim.core.cluster.model.ClusterAuditEvent;
 import io.gravitee.apim.core.cluster.model.ClusterLifecycleState;
@@ -45,11 +49,14 @@ import io.gravitee.apim.core.json.JsonSchemaChecker;
 import io.gravitee.apim.core.membership.crud_service.MembershipCrudService;
 import io.gravitee.apim.core.membership.model.Membership;
 import io.gravitee.apim.core.membership.model.Role;
+import io.gravitee.apim.core.permission.domain_service.PermissionDomainService;
 import io.gravitee.apim.infra.json.JsonSchemaCheckerImpl;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
 import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.definition.model.cluster.ClusterType;
 import io.gravitee.json.validation.JsonSchemaValidatorImpl;
+import io.gravitee.rest.api.model.permissions.RolePermission;
+import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.InvalidDataException;
 import io.gravitee.rest.api.service.impl.JsonSchemaServiceImpl;
@@ -72,6 +79,7 @@ class CreateClusterUseCaseTest extends AbstractUseCaseTest {
     private final MembershipCrudService membershipCrudService = new MembershipCrudServiceInMemory();
     private final RoleQueryServiceInMemory roleQueryService = new RoleQueryServiceInMemory();
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private final PermissionDomainService permissionDomainService = mock(PermissionDomainService.class);
 
     private CreateClusterUseCase createClusterUseCase;
 
@@ -92,7 +100,8 @@ class CreateClusterUseCaseTest extends AbstractUseCaseTest {
             auditService,
             membershipCrudService,
             roleQueryService,
-            objectMapper
+            objectMapper,
+            new ClusterBindingPermissionDomainService(clusterQueryService, permissionDomainService, objectMapper)
         );
         clusterQueryService.reset();
         initRoles();
@@ -418,6 +427,7 @@ class CreateClusterUseCaseTest extends AbstractUseCaseTest {
 
     @Test
     void should_create_kafka_virtual_cluster() {
+        givenAMemberOfTheRegisteredCluster();
         String name = "Virtual Cluster";
         Object configuration = Map.of("backends", List.of(Map.of("clusterCrossId", "kafka-cluster-1", "connectionCrossId", "conn-1")));
         var toCreate = CreateCluster.builder().type(ClusterType.KAFKA_VIRTUAL_CLUSTER).name(name).configuration(configuration).build();
@@ -432,6 +442,56 @@ class CreateClusterUseCaseTest extends AbstractUseCaseTest {
         assertThat(backends).hasSize(1);
         assertThat(backends.get(0).get("clusterCrossId")).isEqualTo("kafka-cluster-1");
         assertThat(backends.get(0).get("connectionCrossId")).isEqualTo("conn-1");
+    }
+
+    @Test
+    void should_refuse_a_non_member_creating_a_virtual_cluster_on_a_registered_cluster_and_create_nothing() {
+        clusterQueryService.initWith(List.of(registeredCluster()));
+        var toCreate = aVirtualCluster("kafka-cluster-1");
+
+        assertThatThrownBy(() -> createClusterUseCase.execute(new CreateClusterUseCase.Input(toCreate, AUDIT_INFO)))
+            .isInstanceOf(ClusterBindingNotAllowedException.class)
+            .hasMessageContaining("[Kafka Cluster 1]");
+        assertThat(clusterCrudService.storage()).isEmpty();
+    }
+
+    @Test
+    void should_refuse_a_virtual_cluster_backend_on_a_cluster_that_does_not_exist_and_create_nothing() {
+        givenAMemberOfTheRegisteredCluster();
+        var toCreate = aVirtualCluster("unknown");
+
+        assertThatThrownBy(() -> createClusterUseCase.execute(new CreateClusterUseCase.Input(toCreate, AUDIT_INFO)))
+            .isInstanceOf(InvalidDataException.class)
+            .hasMessageContaining("[unknown]");
+        assertThat(clusterCrudService.storage()).isEmpty();
+    }
+
+    private static CreateCluster aVirtualCluster(String backendClusterCrossId) {
+        Object configuration = Map.of("backends", List.of(Map.of("clusterCrossId", backendClusterCrossId, "connectionCrossId", "conn-1")));
+        return CreateCluster.builder().type(ClusterType.KAFKA_VIRTUAL_CLUSTER).name("Virtual Cluster").configuration(configuration).build();
+    }
+
+    private void givenAMemberOfTheRegisteredCluster() {
+        clusterQueryService.initWith(List.of(registeredCluster()));
+        when(
+            permissionDomainService.hasPermission(
+                ORG_ID,
+                USER_ID,
+                RolePermission.CLUSTER_DEFINITION,
+                "kafka-cluster-1-id",
+                RolePermissionAction.READ
+            )
+        ).thenReturn(true);
+    }
+
+    private Cluster registeredCluster() {
+        return Cluster.builder()
+            .id("kafka-cluster-1-id")
+            .crossId("kafka-cluster-1")
+            .name("Kafka Cluster 1")
+            .type(ClusterType.KAFKA_CLUSTER)
+            .environmentId(ENV_ID)
+            .build();
     }
 
     private void initRoles() {

@@ -56,12 +56,16 @@ import io.gravitee.apim.core.audit.model.AuditEntity;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.audit.model.event.ApiAuditEvent;
 import io.gravitee.apim.core.audit.model.event.PlanAuditEvent;
+import io.gravitee.apim.core.cluster.domain_service.ClusterBindingPermissionDomainService;
+import io.gravitee.apim.core.cluster.exception.ClusterBindingNotAllowedException;
+import io.gravitee.apim.core.cluster.model.Cluster;
 import io.gravitee.apim.core.event.model.Event;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.membership.domain_service.ApiPrimaryOwnerDomainService;
 import io.gravitee.apim.core.membership.model.Membership;
 import io.gravitee.apim.core.membership.model.Role;
 import io.gravitee.apim.core.notification.domain_service.TriggerNotificationDomainService;
+import io.gravitee.apim.core.permission.domain_service.PermissionDomainService;
 import io.gravitee.apim.core.plan.domain_service.ClosePlanDomainService;
 import io.gravitee.apim.core.plan.domain_service.CreatePlanDomainService;
 import io.gravitee.apim.core.plan.domain_service.DeprecatePlanDomainService;
@@ -80,6 +84,8 @@ import io.gravitee.apim.infra.template.FreemarkerTemplateProcessor;
 import io.gravitee.common.util.DataEncryptor;
 import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.definition.model.*;
+import io.gravitee.definition.model.DefinitionVersion;
+import io.gravitee.definition.model.cluster.ClusterType;
 import io.gravitee.definition.model.flow.Flow;
 import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.definition.model.v4.flow.AbstractFlow;
@@ -94,6 +100,8 @@ import io.gravitee.repository.management.model.LifecycleState;
 import io.gravitee.repository.management.model.Visibility;
 import io.gravitee.rest.api.model.EventType;
 import io.gravitee.rest.api.model.context.OriginContext;
+import io.gravitee.rest.api.model.permissions.RolePermission;
+import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.model.v4.api.UpdateApiEntity;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.UuidString;
@@ -138,6 +146,8 @@ class RollbackApiUseCaseTest {
     private final SubscriptionQueryServiceInMemory subscriptionCrudService = new SubscriptionQueryServiceInMemory();
     private final ApiCrudServiceInMemory apiCrudService = new ApiCrudServiceInMemory();
     private final SubscriptionQueryServiceInMemory subscriptionQueryService = new SubscriptionQueryServiceInMemory();
+    private final ClusterQueryServiceInMemory clusterQueryService = new ClusterQueryServiceInMemory();
+    private final PermissionDomainService permissionDomainService = mock(PermissionDomainService.class);
     private final FlowCrudServiceInMemory flowCrudService = new FlowCrudServiceInMemory();
     private final ApiStateDomainService apiStateDomainService = mock(ApiStateDomainServiceLegacyWrapper.class);
     private final ApiMetadataQueryServiceInMemory metadataQueryService = new ApiMetadataQueryServiceInMemory();
@@ -226,7 +236,8 @@ class RollbackApiUseCaseTest {
             this.apiPrimaryOwnerDomainService,
             apiStateDomainService,
             updateNativeApiDomainService,
-            new PropertyDomainService(dataEncryptor)
+            new PropertyDomainService(dataEncryptor),
+            new ClusterBindingPermissionDomainService(clusterQueryService, permissionDomainService, GraviteeJacksonMapper.getInstance())
         );
 
         this.initializePrimaryOwnerData();
@@ -248,7 +259,8 @@ class RollbackApiUseCaseTest {
             subscriptionCrudService,
             apiCrudService,
             subscriptionQueryService,
-            flowCrudService
+            flowCrudService,
+            clusterQueryService
         ).forEach(InMemoryAlternative::reset);
         reset(delegateApiService);
     }
@@ -485,6 +497,248 @@ class RollbackApiUseCaseTest {
         });
 
         assertRollbackAuditHasBeenCreated();
+    }
+
+    @Test
+    void should_refuse_a_native_rollback_moving_to_a_virtual_cluster_the_user_is_not_a_member_of() throws Exception {
+        clusterQueryService.initWith(
+            List.of(
+                Cluster.builder()
+                    .id("mesh-id")
+                    .crossId("mesh")
+                    .name("Mesh")
+                    .type(ClusterType.KAFKA_VIRTUAL_CLUSTER)
+                    .environmentId(ENVIRONMENT_ID)
+                    .build()
+            )
+        );
+        apiCrudService.initWith(
+            List.of(
+                ApiFixtures.aNativeApiBoundToVirtualCluster(
+                    API_ID,
+                    ENVIRONMENT_ID,
+                    io.gravitee.apim.core.api.model.Api.LifecycleState.STARTED,
+                    "team-mesh"
+                )
+            )
+        );
+        var deployedDefinition = ApiFixtures.aNativeApiBoundToVirtualCluster(
+            API_ID,
+            ENVIRONMENT_ID,
+            io.gravitee.apim.core.api.model.Api.LifecycleState.STARTED,
+            "mesh"
+        ).getApiDefinitionNativeV4();
+        var apiRepositoryModel = io.gravitee.repository.management.model.Api.builder()
+            .id(API_ID)
+            .name(deployedDefinition.getName())
+            .definitionVersion(DefinitionVersion.V4)
+            .type(ApiType.NATIVE)
+            .definition(GraviteeJacksonMapper.getInstance().writeValueAsString(deployedDefinition))
+            .build();
+        var event = Event.builder()
+            .id("event-id")
+            .type(EventType.PUBLISH_API)
+            .environments(Set.of(ENVIRONMENT_ID))
+            .payload(GraviteeJacksonMapper.getInstance().writeValueAsString(apiRepositoryModel))
+            .build();
+        eventQueryService.initWith(List.of(event));
+
+        var throwable = catchThrowable(() -> useCase.execute(new RollbackApiUseCase.Input(API_ID, event.getId(), AUDIT_INFO)));
+
+        assertThat(throwable).isInstanceOf(ClusterBindingNotAllowedException.class).hasMessageContaining("[Mesh]");
+        assertThat(
+            apiCrudService.get(API_ID).getApiDefinitionNativeV4().getEndpointGroups().get(0).getEndpoints().get(0).getConfiguration()
+        ).contains("\"team-mesh\"");
+    }
+
+    @Test
+    void should_let_a_native_rollback_keep_the_virtual_cluster_binding_of_a_cluster_the_user_is_not_a_member_of() throws Exception {
+        clusterQueryService.initWith(
+            List.of(
+                Cluster.builder()
+                    .id("mesh-id")
+                    .crossId("mesh")
+                    .name("Mesh")
+                    .type(ClusterType.KAFKA_VIRTUAL_CLUSTER)
+                    .environmentId(ENVIRONMENT_ID)
+                    .build()
+            )
+        );
+        var stored = ApiFixtures.aNativeApiBoundToVirtualCluster(
+            API_ID,
+            ENVIRONMENT_ID,
+            io.gravitee.apim.core.api.model.Api.LifecycleState.STARTED,
+            "mesh"
+        );
+        apiCrudService.initWith(List.of(stored.toBuilder().name("drifted-name").build()));
+        var deployedDefinition = stored.getApiDefinitionNativeV4();
+        var apiRepositoryModel = io.gravitee.repository.management.model.Api.builder()
+            .id(API_ID)
+            .name("deployed-name")
+            .definitionVersion(DefinitionVersion.V4)
+            .type(ApiType.NATIVE)
+            .definition(GraviteeJacksonMapper.getInstance().writeValueAsString(deployedDefinition))
+            .build();
+        var event = Event.builder()
+            .id("event-id")
+            .type(EventType.PUBLISH_API)
+            .environments(Set.of(ENVIRONMENT_ID))
+            .payload(GraviteeJacksonMapper.getInstance().writeValueAsString(apiRepositoryModel))
+            .build();
+        eventQueryService.initWith(List.of(event));
+
+        useCase.execute(new RollbackApiUseCase.Input(API_ID, event.getId(), AUDIT_INFO));
+
+        assertThat(apiCrudService.get(API_ID).getName()).isNotEqualTo("drifted-name");
+    }
+
+    @Test
+    void should_refuse_a_native_rollback_moving_to_a_registered_cluster_the_user_is_not_a_member_of() throws Exception {
+        clusterQueryService.initWith(List.of(registeredCluster()));
+        apiCrudService.initWith(
+            List.of(
+                ApiFixtures.aNativeApiBoundToCluster(
+                    API_ID,
+                    ENVIRONMENT_ID,
+                    io.gravitee.apim.core.api.model.Api.LifecycleState.STARTED,
+                    "prod",
+                    "plain"
+                )
+            )
+        );
+        var event = publishEventOf(
+            ApiFixtures.aNativeApiBoundToCluster(
+                API_ID,
+                ENVIRONMENT_ID,
+                io.gravitee.apim.core.api.model.Api.LifecycleState.STARTED,
+                "prod",
+                "sasl"
+            ).getApiDefinitionNativeV4(),
+            "deployed-name"
+        );
+
+        var throwable = catchThrowable(() -> useCase.execute(new RollbackApiUseCase.Input(API_ID, event.getId(), AUDIT_INFO)));
+
+        assertThat(throwable).isInstanceOf(ClusterBindingNotAllowedException.class).hasMessageContaining("[Production]");
+        assertThat(
+            apiCrudService.get(API_ID).getApiDefinitionNativeV4().getEndpointGroups().get(0).getEndpoints().get(0).getConfiguration()
+        ).contains("\"plain\"");
+    }
+
+    @Test
+    void should_let_a_native_rollback_keep_the_cluster_binding_of_a_cluster_the_user_is_not_a_member_of() throws Exception {
+        clusterQueryService.initWith(List.of(registeredCluster()));
+        var stored = ApiFixtures.aNativeApiBoundToCluster(
+            API_ID,
+            ENVIRONMENT_ID,
+            io.gravitee.apim.core.api.model.Api.LifecycleState.STARTED,
+            "prod",
+            "plain"
+        );
+        apiCrudService.initWith(List.of(stored.toBuilder().name("drifted-name").build()));
+        var event = publishEventOf(stored.getApiDefinitionNativeV4(), "deployed-name");
+
+        useCase.execute(new RollbackApiUseCase.Input(API_ID, event.getId(), AUDIT_INFO));
+
+        assertThat(apiCrudService.get(API_ID).getName()).isNotEqualTo("drifted-name");
+    }
+
+    @Test
+    void should_refuse_a_native_rollback_adding_a_registered_cluster_binding_the_user_is_not_a_member_of() throws Exception {
+        clusterQueryService.initWith(List.of(registeredCluster()));
+        apiCrudService.initWith(
+            List.of(
+                ApiFixtures.aNativeApi()
+                    .toBuilder()
+                    .id(API_ID)
+                    .environmentId(ENVIRONMENT_ID)
+                    .lifecycleState(io.gravitee.apim.core.api.model.Api.LifecycleState.STARTED)
+                    .build()
+            )
+        );
+        var event = publishEventOf(
+            ApiFixtures.aNativeApiBoundToCluster(
+                API_ID,
+                ENVIRONMENT_ID,
+                io.gravitee.apim.core.api.model.Api.LifecycleState.STARTED,
+                "prod",
+                "plain"
+            ).getApiDefinitionNativeV4(),
+            "deployed-name"
+        );
+
+        var throwable = catchThrowable(() -> useCase.execute(new RollbackApiUseCase.Input(API_ID, event.getId(), AUDIT_INFO)));
+
+        assertThat(throwable).isInstanceOf(ClusterBindingNotAllowedException.class).hasMessageContaining("[Production]");
+    }
+
+    @Test
+    void should_let_a_member_rollback_a_native_api_to_another_connection_of_a_registered_cluster() throws Exception {
+        clusterQueryService.initWith(List.of(registeredCluster()));
+        when(
+            permissionDomainService.hasPermission(
+                ORGANIZATION_ID,
+                USER_ID,
+                RolePermission.CLUSTER_DEFINITION,
+                "prod-id",
+                RolePermissionAction.READ
+            )
+        ).thenReturn(true);
+        apiCrudService.initWith(
+            List.of(
+                ApiFixtures.aNativeApiBoundToCluster(
+                    API_ID,
+                    ENVIRONMENT_ID,
+                    io.gravitee.apim.core.api.model.Api.LifecycleState.STARTED,
+                    "prod",
+                    "plain"
+                )
+            )
+        );
+        var event = publishEventOf(
+            ApiFixtures.aNativeApiBoundToCluster(
+                API_ID,
+                ENVIRONMENT_ID,
+                io.gravitee.apim.core.api.model.Api.LifecycleState.STARTED,
+                "prod",
+                "sasl"
+            ).getApiDefinitionNativeV4(),
+            "deployed-name"
+        );
+
+        useCase.execute(new RollbackApiUseCase.Input(API_ID, event.getId(), AUDIT_INFO));
+
+        assertThat(
+            apiCrudService.get(API_ID).getApiDefinitionNativeV4().getEndpointGroups().get(0).getEndpoints().get(0).getConfiguration()
+        ).contains("\"sasl\"");
+    }
+
+    private static Cluster registeredCluster() {
+        return Cluster.builder()
+            .id("prod-id")
+            .crossId("prod")
+            .name("Production")
+            .type(ClusterType.KAFKA_CLUSTER)
+            .environmentId(ENVIRONMENT_ID)
+            .build();
+    }
+
+    private Event publishEventOf(io.gravitee.definition.model.v4.nativeapi.NativeApi definition, String name) throws Exception {
+        var apiRepositoryModel = io.gravitee.repository.management.model.Api.builder()
+            .id(API_ID)
+            .name(name)
+            .definitionVersion(DefinitionVersion.V4)
+            .type(ApiType.NATIVE)
+            .definition(GraviteeJacksonMapper.getInstance().writeValueAsString(definition))
+            .build();
+        var event = Event.builder()
+            .id("event-id")
+            .type(EventType.PUBLISH_API)
+            .environments(Set.of(ENVIRONMENT_ID))
+            .payload(GraviteeJacksonMapper.getInstance().writeValueAsString(apiRepositoryModel))
+            .build();
+        eventQueryService.initWith(List.of(event));
+        return event;
     }
 
     @Test
