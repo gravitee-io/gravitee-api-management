@@ -1,3 +1,5 @@
+import { parseArgv } from 'zx';
+
 /**
  * Asks a yes/no question, and stops the command on anything but yes.
  *
@@ -66,22 +68,58 @@ export function isHotfixVersion(version) {
   return HOTFIX_QUALIFIER.test(version);
 }
 
+const LINE = /^\d+\.\d+$/;
+const VERSION = /^\d+\.\d+\.\d+(-.+)?$/;
+
 /**
- * Branch the release runs on: the one --branch names, otherwise the one the version implies.
+ * Reads the command line again, as strings, and makes the result the `argv` every helper reads.
  *
- * That is not always versions.branch. A hotfix runs on the branch cut from the tag it fixes, while
- * versions.branch stays the support line the version belongs to — which is what the documentation
- * changelog is filed under, hotfix or not.
- * @param {{version: string, branch: string}} versions result of computeVersion()
+ * zx hands scripts what minimist made of it, which turns anything that looks like a number into one
+ * — the line 4.10 arrives as 4.1 — and lets a flag swallow the word after it, so `--dry-run 4.14`
+ * would lose the line. Only the arguments after the script are read: the ones before it are zx's.
+ * @returns {object} the arguments, as `argv` now holds them
+ */
+export function parseArguments() {
+  const script = process.argv.findIndex((arg) => arg.endsWith('.mjs'));
+  globalThis.argv = parseArgv(process.argv.slice(script + 1), { string: ['_'], boolean: [DRY_RUN] });
+  return globalThis.argv;
+}
+
+/**
+ * The branch a line is released from: `4.14` and `4.14.x` both name `4.14.x`, and any other branch
+ * — `hotfix/4.13.0` — is taken as it is.
+ *
+ * A version is refused rather than read as a branch: the poms of the branch decide which version is
+ * released, and a version typed here would only be refused later as a branch that does not exist.
+ * @param {string} line what was typed on the command line
  * @returns {string}
  */
-export function getTargetBranch(versions) {
-  const hotfixBranch = HOTFIX_QUALIFIER.test(versions.version) ? `hotfix/${versions.version.replace(HOTFIX_QUALIFIER, '')}` : undefined;
-
-  if (hotfixBranch && argv.branch && argv.branch !== hotfixBranch) {
-    console.log(chalk.red(`${versions.version} is released from ${hotfixBranch}, not from ${argv.branch}.`));
+export function branchOfLine(line) {
+  if (VERSION.test(line)) {
+    const [major, minor] = line.split('.');
+    console.log(chalk.red(`${line} is a version. The poms of the branch decide which one is released: name the line, ${major}.${minor}.`));
     process.exit(1);
   }
+  return LINE.test(line) ? `${line}.x` : line;
+}
 
-  return argv.branch ?? hotfixBranch ?? versions.branch;
+/**
+ * The branch to release, named as the only argument of the command.
+ *
+ * `--version` and `--branch` are refused rather than ignored: they are what the command used to
+ * take, and ignoring them would release something other than what the hand that typed them meant.
+ * @returns {string}
+ */
+export function getReleaseBranch() {
+  const legacy = ['version', 'branch'].filter((flag) => flag in argv);
+  if (legacy.length > 0) {
+    console.log(chalk.red(`--${legacy[0]} is no longer an option.`));
+    console.log(`Name the line to release, or the branch for a hotfix: 4.14, or hotfix/4.13.0. The version is read from its poms.`);
+    process.exit(1);
+  }
+  if (argv._.length !== 1) {
+    console.log(chalk.red(`Name the line to release, and only one: 4.14, or hotfix/4.13.0 for a hotfix.`));
+    process.exit(1);
+  }
+  return branchOfLine(String(argv._[0]));
 }

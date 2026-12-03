@@ -69,7 +69,10 @@ function printNextSteps() {
   const version = versionFromPom();
   console.log(chalk.green(`\n${branch} is ready, at ${version}.\n`));
   console.log(`  1. Add the fix, as one commit.`);
-  console.log(`  2. yarn ${releaseCommand()} --version=${version}`);
+  // A line cut before the reactors were split releases with the commands of its own tree, which
+  // still take the version.
+  const command = releaseCommand();
+  console.log(`  2. yarn ${command} ${command === 'full_release' ? `--version=${version}` : branch}`);
   console.log(`  3. Cherry-pick the fix into ${supportBranch}, so the next patch carries it too.`);
 }
 

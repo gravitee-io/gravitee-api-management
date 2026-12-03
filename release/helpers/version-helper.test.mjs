@@ -7,7 +7,7 @@ import {
   assertPinIsReleasable,
   assertCoreTagIsFree,
   assertTagIsFree,
-  assertVersionMatchesPoms,
+  readReleaseVersion,
   versionFromPom,
 } from './version-helper.mjs';
 
@@ -98,13 +98,13 @@ describe('assertCoreTagIsFree', () => {
   });
 });
 
-describe('assertVersionMatchesPoms', () => {
+describe('readReleaseVersion', () => {
   const realFetch = globalThis.fetch;
   const realChalk = globalThis.chalk;
   const realExit = process.exit;
 
-  const pom = (version) => `<project><properties>
-  <revision>${version}</revision><sha1 /><changelist>-SNAPSHOT</changelist>
+  const pom = (revision, sha1 = '<sha1 />') => `<project><properties>
+  <revision>${revision}</revision>${sha1}<changelist>-SNAPSHOT</changelist>
 </properties></project>`;
 
   /** Serves a pom per path; anything absent from the map answers 404, as GitHub would. */
@@ -112,10 +112,11 @@ describe('assertVersionMatchesPoms', () => {
     const asked = [];
     globalThis.fetch = async (url) => {
       if (url.includes('/branches/')) {
+        asked.push(url);
         return branchExists ? { ok: true, status: 200 } : { ok: false, status: 404, statusText: 'Not Found' };
       }
+      asked.push(url);
       const path = decodeURIComponent(url.split('/contents/')[1].split('?')[0]);
-      asked.push(path);
       const body = poms[path];
       return body === undefined ? { ok: false, status: 404, statusText: 'Not Found' } : { ok: true, status: 200, text: async () => body };
     };
@@ -132,62 +133,44 @@ describe('assertVersionMatchesPoms', () => {
     process.exit = realExit;
   });
 
-  it('passes when every pom asked for carries the version', async () => {
-    const asked = stub({ 'pom.xml': pom('4.12.16'), 'gravitee-apim-distribution/pom.xml': pom('4.12.16') });
+  it('reads the version the root pom of the branch will publish', async () => {
+    const asked = stub({ 'pom.xml': pom('4.14.6') });
 
-    await assertVersionMatchesPoms('4.12.16', '4.12.x', [ROOT_POM, DISTRIBUTION_POM]);
-
-    assert.deepEqual(asked, ['pom.xml', 'gravitee-apim-distribution/pom.xml']);
+    assert.equal(await readReleaseVersion('4.14.x', ROOT_POM), '4.14.6');
+    assert.ok(asked.at(-1).endsWith('/contents/pom.xml?ref=4.14.x'), asked.at(-1));
   });
 
-  // A branch that does not exist answers 404 on every path, exactly as a missing file does. Read as
-  // "this pom inherits the root version", that silence used to let a mistyped or not-yet-cut branch
-  // through — and print something untrue on its way.
-  // Every pom skipped means nothing was compared, and the command would have announced a check it
-  // never made. That is the shape the distribution lane takes on a branch where it inherits.
-  it('refuses when every pom asked for was skipped', async () => {
-    stub({ 'gravitee-apim-distribution/pom.xml': '<project/>' });
+  it('reads the distribution pom on its own, the two reactors moving apart', async () => {
+    stub({ 'pom.xml': pom('4.14.9'), 'gravitee-apim-distribution/pom.xml': pom('4.14.3') });
 
-    await assert.rejects(() => assertVersionMatchesPoms('4.12.20', '4.12.x', [DISTRIBUTION_POM]), { message: 'exit 1' });
+    assert.equal(await readReleaseVersion('4.14.x', DISTRIBUTION_POM), '4.14.3');
+  });
+
+  it('keeps the qualifier, which is part of what gets published', async () => {
+    stub({ 'pom.xml': pom('4.15.0', '<sha1>-alpha.2</sha1>') });
+
+    assert.equal(await readReleaseVersion('4.15.x', ROOT_POM), '4.15.0-alpha.2');
   });
 
   it('refuses a branch the repository does not have', async () => {
-    stub({}, { branchExists: false });
+    stub({ 'pom.xml': pom('4.14.6') }, { branchExists: false });
 
-    await assert.rejects(() => assertVersionMatchesPoms('4.13.0', '4.13.x', [ROOT_POM]), { message: 'exit 1' });
+    await assert.rejects(() => readReleaseVersion('4.99.x', ROOT_POM), { message: 'exit 1' });
   });
 
-  it('refuses a pom the branch does not carry, rather than calling it inherited', async () => {
-    stub({ 'pom.xml': pom('4.12.16') });
+  it('refuses a pom the branch does not carry', async () => {
+    stub({ 'pom.xml': pom('4.14.6') });
 
-    await assert.rejects(() => assertVersionMatchesPoms('4.12.16', '4.12.x', [ROOT_POM, DISTRIBUTION_POM]), { message: 'exit 1' });
+    await assert.rejects(() => readReleaseVersion('4.14.x', DISTRIBUTION_POM), { message: 'exit 1' });
   });
 
-  it('refuses when the distribution lags behind the root, which a core release makes it do', async () => {
-    stub({ 'pom.xml': pom('4.12.16'), 'gravitee-apim-distribution/pom.xml': pom('4.12.15') });
+  it('refuses a distribution that inherits the root version, on a line cut before the reactor split', async () => {
+    stub({
+      'pom.xml': pom('4.12.20'),
+      'gravitee-apim-distribution/pom.xml': '<project><parent><version>${revision}</version></parent></project>',
+    });
 
-    await assert.rejects(() => assertVersionMatchesPoms('4.12.16', '4.12.x', [ROOT_POM, DISTRIBUTION_POM]), { message: 'exit 1' });
-  });
-
-  it('refuses the root version too, which is what the old check already caught', async () => {
-    stub({ 'pom.xml': pom('4.12.16'), 'gravitee-apim-distribution/pom.xml': pom('4.12.16') });
-
-    await assert.rejects(() => assertVersionMatchesPoms('4.12.15', '4.12.x', [ROOT_POM, DISTRIBUTION_POM]), { message: 'exit 1' });
-  });
-
-  it('ignores the distribution on a branch where it inherits the root version', async () => {
-    // Only master carries a triplet there; a support branch has the file without a <revision>.
-    stub({ 'pom.xml': pom('4.11.9'), 'gravitee-apim-distribution/pom.xml': '<project/>' });
-
-    await assertVersionMatchesPoms('4.11.9', '4.11.x', [ROOT_POM, DISTRIBUTION_POM]);
-  });
-
-  it('reads the root alone for a core release, the distribution staying behind on purpose', async () => {
-    const asked = stub({ 'pom.xml': pom('4.13.0'), 'gravitee-apim-distribution/pom.xml': pom('4.12.14') });
-
-    await assertVersionMatchesPoms('4.13.0', '4.13.x', [ROOT_POM]);
-
-    assert.deepEqual(asked, ['pom.xml']);
+    await assert.rejects(() => readReleaseVersion('4.12.x', DISTRIBUTION_POM), { message: 'exit 1' });
   });
 });
 
