@@ -27,9 +27,12 @@ public class InvalidPageSourceException extends ValidationDomainException {
         super(message, cause);
     }
 
-    public static InvalidPageSourceException unresolvedSensitivePlaceholder(String field) {
+    public static InvalidPageSourceException unresolvedSensitivePlaceholder(String pageName, String field) {
         return new InvalidPageSourceException(
-            "The source configuration field %s still holds the masked placeholder: provide its actual value.".formatted(field)
+            "The source configuration field %s of page \"%s\" still holds the masked placeholder: provide its actual value.".formatted(
+                field,
+                pageName
+            )
         );
     }
 }

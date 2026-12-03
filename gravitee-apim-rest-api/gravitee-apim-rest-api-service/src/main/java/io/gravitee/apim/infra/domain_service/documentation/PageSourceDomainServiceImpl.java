@@ -88,7 +88,7 @@ public class PageSourceDomainServiceImpl implements PageSourceDomainService {
             FetcherConfiguration fetcherConfiguration = fetcher.getConfiguration();
             for (Field field : fetcherConfiguration.getClass().getDeclaredFields()) {
                 if (field.isAnnotationPresent(Sensitive.class) && SENSITIVE_DATA_REPLACEMENT.equals(read(field, fetcherConfiguration))) {
-                    throw InvalidPageSourceException.unresolvedSensitivePlaceholder(field.getName());
+                    throw InvalidPageSourceException.unresolvedSensitivePlaceholder(page.getName(), field.getName());
                 }
             }
         });
@@ -179,7 +179,7 @@ public class PageSourceDomainServiceImpl implements PageSourceDomainService {
                             var storedValue = field.get(originalFetcherConfiguration);
                             // A stored secret is only handed back to the address it was configured for
                             if (!sameAddress && storedValue != null) {
-                                throw InvalidPageSourceException.unresolvedSensitivePlaceholder(field.getName());
+                                throw InvalidPageSourceException.unresolvedSensitivePlaceholder(newPage.getName(), field.getName());
                             }
                             updated = true;
                             field.set(updatedFetcherConfiguration, storedValue);

@@ -778,7 +778,7 @@ class ImportApiDefinitionUseCaseTest {
                 .isInstanceOf(ApiImportedWithErrorException.class)
                 .hasMessage(
                     "API imported with error:\n" +
-                        "- (Pages) The source configuration field token still holds the masked placeholder: provide its actual value."
+                        "- (Pages) The source configuration field token of page \"parent\" still holds the masked placeholder: provide its actual value."
                 );
             assertThat(importDefinitionCreateDomainServiceTestInitializer.pageCrudService.storage()).noneMatch(p ->
                 API_ID.equals(p.getReferenceId())

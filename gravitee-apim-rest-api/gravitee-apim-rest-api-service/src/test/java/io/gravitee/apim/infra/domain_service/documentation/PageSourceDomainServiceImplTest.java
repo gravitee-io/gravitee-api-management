@@ -184,11 +184,12 @@ class PageSourceDomainServiceImplTest {
         when(fetcherConfigurationFactory.create(any(), any())).thenReturn(
             new DummyFetcherConfiguration("I'm not a sensitive data", PageSourceDomainServiceImpl.SENSITIVE_DATA_REPLACEMENT)
         );
-        Page page = Page.builder().source(dummySource()).build();
+        Page page = Page.builder().name("Getting started").source(dummySource()).build();
 
         assertThatThrownBy(() -> cut.rejectSensitivePlaceholders(page))
             .isInstanceOf(InvalidPageSourceException.class)
             .hasMessageContaining("sensitiveData")
+            .hasMessageContaining("page \"Getting started\"")
             .hasMessageContaining("actual value");
     }
 
@@ -335,7 +336,10 @@ class PageSourceDomainServiceImplTest {
         var oldPage = pageWithSource("{\"url\":\"https://a.example/doc.md\",\"sensitiveData\":\"original-secret-token\"}");
         var newPage = pageWithSource(
             "{\"url\":\"https://b.example/doc.md\",\"sensitiveData\":\"" + PageSourceDomainServiceImpl.SENSITIVE_DATA_REPLACEMENT + "\"}"
-        );
+        )
+            .toBuilder()
+            .name("Getting started")
+            .build();
         mockDummyFetcherPlugin(
             new DummyFetcherConfiguration(null, "original-secret-token"),
             new DummyFetcherConfiguration(null, PageSourceDomainServiceImpl.SENSITIVE_DATA_REPLACEMENT)
@@ -344,6 +348,7 @@ class PageSourceDomainServiceImplTest {
         assertThatThrownBy(() -> cut.mergeSensitiveData(oldPage, newPage))
             .isInstanceOf(InvalidPageSourceException.class)
             .hasMessageContaining("sensitiveData")
+            .hasMessageContaining("page \"Getting started\"")
             .hasMessageContaining("actual value")
             .hasMessageNotContaining("b.example")
             .hasMessageNotContaining("original-secret-token");

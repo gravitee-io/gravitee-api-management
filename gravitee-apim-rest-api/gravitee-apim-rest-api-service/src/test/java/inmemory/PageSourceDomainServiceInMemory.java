@@ -78,7 +78,7 @@ public class PageSourceDomainServiceInMemory implements PageSourceDomainService 
                 .filter(field -> PageSourceDomainServiceImpl.SENSITIVE_DATA_REPLACEMENT.equals(field.getValue().asText()))
                 .findFirst()
                 .ifPresent(field -> {
-                    throw InvalidPageSourceException.unresolvedSensitivePlaceholder(field.getKey());
+                    throw InvalidPageSourceException.unresolvedSensitivePlaceholder(page.getName(), field.getKey());
                 });
         } catch (JsonProcessingException e) {
             throw new IllegalArgumentException(e);
