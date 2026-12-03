@@ -15,13 +15,20 @@
  */
 package io.gravitee.apim.core.application.query_service;
 
+import io.gravitee.apim.core.application.model.ApplicationClientId;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.gravitee.rest.api.model.common.Pageable;
+import java.util.List;
 import java.util.Set;
 
 public interface ApplicationQueryService {
     Set<BaseApplicationEntity> findByEnvironment(String environmentId);
 
     Page<BaseApplicationEntity> searchByIds(Set<String> ids, String environmentId, Pageable pageable);
+
+    /**
+     * The active applications of the environment whose client id starts with the prefix, ignoring case.
+     */
+    List<ApplicationClientId> findByClientIdPrefix(String environmentId, String prefix);
 }

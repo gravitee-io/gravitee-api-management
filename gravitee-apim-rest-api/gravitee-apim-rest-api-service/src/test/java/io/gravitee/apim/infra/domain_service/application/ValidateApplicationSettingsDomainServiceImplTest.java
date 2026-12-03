@@ -36,6 +36,7 @@ import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.apim.infra.domain_service.application_certificates.ClientCertificateValidationDomainServiceImpl;
 import io.gravitee.repository.management.api.ApplicationRepository;
+import io.gravitee.repository.management.model.Application;
 import io.gravitee.rest.api.model.application.ApplicationSettings;
 import io.gravitee.rest.api.model.application.OAuthClientSettings;
 import io.gravitee.rest.api.model.application.SimpleApplicationSettings;
@@ -49,6 +50,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.Collection;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -117,6 +120,42 @@ class ValidateApplicationSettingsDomainServiceImplTest {
         var result = cut.validateAndSanitize(input);
 
         assertThat(result.value()).isNotEmpty().hasValue(input.sanitized(expectedSettings));
+    }
+
+    @Test
+    void should_refuse_a_client_id_starting_with_the_reserved_mtls_registration_prefix() throws Exception {
+        when(applicationRepository.findAllByEnvironment(eq("test"), any())).thenReturn(Set.of(application("app-id", "my-client")));
+
+        var result = cut.validateAndSanitize(simpleInput("gravitee-mtls-my-client"));
+
+        assertThat(result.severe()).isPresent();
+        assertThat(result.severe().get()).anyMatch(e -> e.getMessage().contains("reserved for federated mTLS registrations"));
+    }
+
+    @Test
+    void should_keep_a_client_id_that_already_started_with_the_reserved_mtls_registration_prefix() throws Exception {
+        when(applicationRepository.findAllByEnvironment(eq("test"), any())).thenReturn(
+            Set.of(application("app-id", "gravitee-mtls-my-client"))
+        );
+
+        var result = cut.validateAndSanitize(simpleInput("gravitee-mtls-my-client"));
+
+        assertThat(result.severe()).isEmpty();
+    }
+
+    private static ValidateApplicationSettingsDomainService.Input simpleInput(String clientId) {
+        return new ValidateApplicationSettingsDomainService.Input(
+            AuditInfo.builder().organizationId("test").environmentId("test").build(),
+            "app-id",
+            ApplicationSettings.builder().app(SimpleApplicationSettings.builder().clientId(clientId).build()).build()
+        );
+    }
+
+    private static Application application(String id, String clientId) {
+        var application = new Application();
+        application.setId(id);
+        application.setMetadata(Map.of(Application.METADATA_CLIENT_ID, clientId));
+        return application;
     }
 
     @Test

@@ -20,6 +20,7 @@ import io.gravitee.apim.core.application_certificate.domain_service.CnReservatio
 import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus;
+import io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificateFlag;
 import io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificateRules;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
@@ -64,6 +65,26 @@ public class FederatedMtlsCertificateRulesDomainServiceImpl implements Federated
             var message = "Subscribing to a federated mTLS plan is refused: " + String.join("; ", violations);
             throw new ValidationDomainException(message, Map.of("applicationId", applicationId, "planId", planId));
         }
+    }
+
+    @Override
+    public Optional<FederatedMtlsCertificateFlag> certificateFlag(String planId, String applicationId) {
+        // A read: a subscription whose plan is gone shows no flag rather than failing
+        if (!planCrudService.findById(planId).map(this::isFederatedMtls).orElse(false)) {
+            return Optional.empty();
+        }
+        return FederatedMtlsCertificateRules.certificateFlag(allCertificates(applicationId), TimeProvider.instantNow());
+    }
+
+    @Override
+    public boolean hasValidCertificate(String applicationId) {
+        return FederatedMtlsCertificateRules.certificateFlag(allCertificates(applicationId), TimeProvider.instantNow())
+            .map(flag -> flag.type() != FederatedMtlsCertificateFlag.Type.NO_VALID_CERTIFICATE)
+            .orElse(true);
+    }
+
+    private List<ClientCertificate> allCertificates(String applicationId) {
+        return clientCertificateCrudService.findByApplicationIdAndStatuses(applicationId, ClientCertificateStatus.values());
     }
 
     @Override

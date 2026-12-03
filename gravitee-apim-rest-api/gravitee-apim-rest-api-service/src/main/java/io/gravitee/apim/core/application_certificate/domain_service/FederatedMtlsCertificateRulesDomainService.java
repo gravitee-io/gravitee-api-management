@@ -16,8 +16,10 @@
 package io.gravitee.apim.core.application_certificate.domain_service;
 
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
+import io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificateFlag;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Applies {@link io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificateRules} to an application,
@@ -31,6 +33,18 @@ public interface FederatedMtlsCertificateRulesDomainService {
      * @throws io.gravitee.apim.core.exception.ValidationDomainException naming the broken rules and the CNs found
      */
     void checkSubscribe(String planId, String applicationId);
+
+    /**
+     * The certificate flag of a subscription of the application to the plan, empty for any plan but a federated mTLS
+     * one.
+     */
+    Optional<FederatedMtlsCertificateFlag> certificateFlag(String planId, String applicationId);
+
+    /**
+     * Whether one of the application's certificates is within its X.509 validity. When it is not, the broker refuses
+     * every certificate of the application itself, so nothing is sent to Solace for it (approval, CN change).
+     */
+    boolean hasValidCertificate(String applicationId);
 
     /**
      * Rules broken by a certificate write, empty when the application has no pending, accepted or paused

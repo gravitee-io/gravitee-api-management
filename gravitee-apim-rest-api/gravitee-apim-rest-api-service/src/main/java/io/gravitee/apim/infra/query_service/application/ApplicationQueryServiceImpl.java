@@ -17,17 +17,21 @@ package io.gravitee.apim.infra.query_service.application;
 
 import static io.gravitee.apim.core.utils.CollectionUtils.stream;
 
+import io.gravitee.apim.core.application.model.ApplicationClientId;
 import io.gravitee.apim.core.application.query_service.ApplicationQueryService;
 import io.gravitee.apim.infra.adapter.ApplicationAdapter;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.ApplicationRepository;
 import io.gravitee.repository.management.api.search.ApplicationCriteria;
+import io.gravitee.repository.management.model.Application;
 import io.gravitee.repository.management.model.ApplicationStatus;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.gravitee.rest.api.model.common.Pageable;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.impl.AbstractService;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.CustomLog;
@@ -58,6 +62,30 @@ public class ApplicationQueryServiceImpl extends AbstractService implements Appl
         } catch (TechnicalException e) {
             throw new TechnicalManagementException("An error occurred while searching applications by ids", e);
         }
+    }
+
+    @Override
+    public List<ApplicationClientId> findByClientIdPrefix(String environmentId, String prefix) {
+        try {
+            return stream(applicationRepository.findAllByEnvironment(environmentId, ApplicationStatus.ACTIVE))
+                .filter(application -> application.getMetadata() != null)
+                .map(application ->
+                    new ApplicationClientId(
+                        application.getId(),
+                        application.getName(),
+                        application.getMetadata().get(Application.METADATA_CLIENT_ID)
+                    )
+                )
+                .filter(application -> startsWithIgnoringCase(application.clientId(), prefix))
+                .sorted(Comparator.comparing(ApplicationClientId::applicationName, Comparator.nullsLast(Comparator.naturalOrder())))
+                .toList();
+        } catch (TechnicalException e) {
+            throw new TechnicalManagementException("An error occurred while finding applications by client id prefix: " + environmentId, e);
+        }
+    }
+
+    private static boolean startsWithIgnoringCase(String value, String prefix) {
+        return value != null && value.regionMatches(true, 0, prefix, 0, prefix.length());
     }
 
     @Override

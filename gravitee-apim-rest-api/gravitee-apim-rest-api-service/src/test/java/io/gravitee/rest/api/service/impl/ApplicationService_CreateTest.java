@@ -71,6 +71,7 @@ import io.gravitee.rest.api.service.exceptions.ClientCertificateInvalidException
 import io.gravitee.rest.api.service.exceptions.ClientIdAlreadyExistsException;
 import io.gravitee.rest.api.service.exceptions.InvalidAgentSettingsException;
 import io.gravitee.rest.api.service.exceptions.InvalidApplicationApiKeyModeException;
+import io.gravitee.rest.api.service.exceptions.ReservedClientIdPrefixException;
 import io.gravitee.rest.api.service.impl.configuration.application.registration.client.register.ClientRegistrationResponse;
 import java.util.Arrays;
 import java.util.Collections;
@@ -327,6 +328,18 @@ public class ApplicationService_CreateTest {
     }
 
     @Test
+    public void shouldNotCreateAnAgentApplicationWithAClientIdStartingWithTheReservedMtlsRegistrationPrefix() throws TechnicalException {
+        ApplicationSettings settings = new ApplicationSettings();
+        settings.setAgent(new AgentSettings("agent.support", "gravitee-mtls-agent-client"));
+        when(newApplication.getSettings()).thenReturn(settings);
+
+        assertThrows(ReservedClientIdPrefixException.class, () ->
+            applicationService.create(GraviteeContext.getExecutionContext(), newApplication, USER_NAME)
+        );
+        verify(applicationRepository, never()).create(any());
+    }
+
+    @Test
     public void shouldNotCreateAgentApplicationWithoutTheAgentLink() {
         assertThrows(InvalidAgentSettingsException.class, () -> {
             ApplicationSettings settings = new ApplicationSettings();
@@ -501,6 +514,20 @@ public class ApplicationService_CreateTest {
 
             applicationService.create(GraviteeContext.getExecutionContext(), newApplication, USER_NAME);
         });
+    }
+
+    @Test
+    public void shouldNotCreateWithAClientIdStartingWithTheReservedMtlsRegistrationPrefix() throws TechnicalException {
+        ApplicationSettings settings = new ApplicationSettings();
+        SimpleApplicationSettings clientSettings = new SimpleApplicationSettings();
+        clientSettings.setClientId("Gravitee-MTLS-my-client");
+        settings.setApp(clientSettings);
+        when(newApplication.getSettings()).thenReturn(settings);
+
+        assertThrows(ReservedClientIdPrefixException.class, () ->
+            applicationService.create(GraviteeContext.getExecutionContext(), newApplication, USER_NAME)
+        );
+        verify(applicationRepository, never()).create(any());
     }
 
     @Test
