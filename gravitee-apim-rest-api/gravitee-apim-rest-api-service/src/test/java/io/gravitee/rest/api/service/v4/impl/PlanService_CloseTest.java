@@ -16,16 +16,20 @@
 package io.gravitee.rest.api.service.v4.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.AdditionalAnswers.returnsFirstArg;
 import static org.mockito.ArgumentMatchers.notNull;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomainService;
+import io.gravitee.definition.model.DefinitionVersion;
+import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.ApiRepository;
 import io.gravitee.repository.management.api.PlanRepository;
@@ -46,6 +50,8 @@ import io.gravitee.rest.api.service.v4.mapper.GenericPlanMapper;
 import io.gravitee.rest.api.service.v4.mapper.PlanMapper;
 import java.util.Collections;
 import java.util.Optional;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -61,6 +67,7 @@ import org.mockito.quality.Strictness;
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.WARN)
+@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 public class PlanService_CloseTest {
 
     private static final String PLAN_ID = "my-plan";
@@ -242,5 +249,30 @@ public class PlanService_CloseTest {
         planService.close(GraviteeContext.getExecutionContext(), PLAN_ID);
 
         verify(planRepository, times(1)).update(plan.toBuilder().status(Plan.Status.CLOSED).build());
+    }
+
+    @Test
+    void should_not_find_a_plan_of_an_edge_api_to_close() throws TechnicalException {
+        // Given
+        var plan = Plan.builder()
+            .id(PLAN_ID)
+            .status(Plan.Status.PUBLISHED)
+            .security(Plan.PlanSecurityType.KEY_LESS)
+            .apiType(ApiType.EDGE)
+            .referenceId(API_ID)
+            .referenceType(Plan.PlanReferenceType.API)
+            .build();
+        when(planRepository.findById(PLAN_ID)).thenReturn(Optional.of(plan));
+        var api = new Api();
+        api.setId(API_ID);
+        api.setDefinitionVersion(DefinitionVersion.V4);
+        api.setType(ApiType.EDGE);
+        when(apiRepository.findById(API_ID)).thenReturn(Optional.of(api));
+
+        // When / Then
+        assertThatThrownBy(() -> planService.close(GraviteeContext.getExecutionContext(), PLAN_ID)).isInstanceOf(
+            PlanNotFoundException.class
+        );
+        verify(planRepository, never()).update(any());
     }
 }
