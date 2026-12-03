@@ -26,12 +26,13 @@ public interface LiveSessionRepository {
     LiveSession create(LiveSession session);
 
     /**
-     * Stores the stop of the session and nothing else: a change of another field stored since the session was read is
-     * kept.
+     * Stores the stop of the session and nothing else, unless a stop is already stored: a change of another field stored
+     * since the session was read is kept, and so is a stop stored since.
      *
+     * @return false when a stop was already stored; nothing is written
      * @throws LiveSessionNotFoundException when no session of that id is stored, as after the deletion of its environment
      */
-    void stop(String sessionId, Instant stoppedAt, String stoppedBy);
+    boolean stop(String sessionId, Instant stoppedAt, String stoppedBy);
 
     /** The session of that id, only when it belongs to the environment. */
     Optional<LiveSession> findByIdAndEnvironmentId(String id, String environmentId);

@@ -288,6 +288,35 @@ public abstract class LiveSessionRepositoryContractTest {
         );
     }
 
+    @Test
+    void should_say_it_stored_the_stop_of_a_running_session() {
+        // Given
+        repository().create(aLiveSession().build());
+
+        // When
+        var stopped = repository().stop(SESSION_ID, NOW.plusMillis(1), USER_ID);
+
+        // Then
+        assertThat(stopped).isTrue();
+    }
+
+    /** Stopped by another request between the read of this stop and its write. */
+    @Test
+    void should_keep_a_stop_already_stored_and_say_it_stored_nothing() {
+        // Given
+        var running = repository().create(aLiveSession().build());
+        repository().stop(SESSION_ID, NOW.plusMillis(1), "first-user");
+
+        // When
+        var stopped = repository().stop(SESSION_ID, NOW.plusMillis(2), USER_ID);
+
+        // Then
+        assertThat(stopped).isFalse();
+        assertThat(repository().findByIdAndEnvironmentId(SESSION_ID, ENVIRONMENT_ID)).contains(
+            running.toBuilder().stoppedAt(NOW.plusMillis(1)).stoppedBy("first-user").build()
+        );
+    }
+
     /** Deleted between its read and its stop, by the deletion of its environment for one. */
     @Test
     void should_not_find_a_session_to_stop_that_does_not_exist() {

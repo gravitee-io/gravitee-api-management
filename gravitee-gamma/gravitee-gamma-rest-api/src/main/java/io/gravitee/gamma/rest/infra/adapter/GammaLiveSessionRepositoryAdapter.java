@@ -44,13 +44,10 @@ public class GammaLiveSessionRepositoryAdapter implements LiveSessionRepository 
     }
 
     @Override
-    public void stop(String sessionId, Instant stoppedAt, String stoppedBy) {
+    public boolean stop(String sessionId, Instant stoppedAt, String stoppedBy) {
         try {
-            RepositoryCalls.wrap(
-                () -> {
-                    liveSessionRepository.stop(sessionId, toDate(stoppedAt), stoppedBy);
-                    return null;
-                },
+            return RepositoryCalls.wrap(
+                () -> liveSessionRepository.stop(sessionId, toDate(stoppedAt), stoppedBy),
                 "Failed to stop live session '%s'".formatted(sessionId)
             );
         } catch (IllegalStateException absent) {
