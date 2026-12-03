@@ -21,6 +21,7 @@ import static io.gravitee.common.http.HttpStatusCode.OK_200;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
@@ -32,6 +33,7 @@ import io.gravitee.definition.model.Properties;
 import io.gravitee.definition.model.Property;
 import io.gravitee.rest.api.model.api.ApiEntity;
 import io.gravitee.rest.api.model.api.DuplicateApiEntity;
+import io.gravitee.rest.api.model.kubernetes.v1alpha1.ApiExportQuery;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.service.common.GraviteeContext;
@@ -184,6 +186,39 @@ class ApiResourceEncryptedPropertiesTest extends AbstractResourceTest {
             duplicate.setContextPath("/copy");
             duplicate.setVersion("1");
             return duplicate;
+        }
+    }
+
+    @Nested
+    class CustomResourceDefinition {
+
+        @BeforeEach
+        void stubByFlag() {
+            // route by the flag so the test reads this request's own response, not a shared-mock invocation count
+            when(
+                apiExportService.exportAsCustomResourceDefinition(any(), eq(API), argThat(ApiExportQuery::isIncludeEncryptedValues))
+            ).thenReturn("value: ciphertext");
+            when(
+                apiExportService.exportAsCustomResourceDefinition(any(), eq(API), argThat(query -> !query.isIncludeEncryptedValues()))
+            ).thenReturn("value: mask");
+        }
+
+        @Test
+        void should_export_ciphertext_to_a_caller_who_can_update_the_api() {
+            Response response = envTarget(API).path("crd").request().get();
+
+            assertThat(response.getStatus()).isEqualTo(OK_200);
+            assertThat(response.readEntity(String.class)).contains("ciphertext");
+        }
+
+        @Test
+        void should_export_the_mask_to_a_caller_who_can_only_read_the_api() {
+            denyUpdate();
+
+            Response response = envTarget(API).path("crd").request().get();
+
+            assertThat(response.getStatus()).isEqualTo(OK_200);
+            assertThat(response.readEntity(String.class)).contains("mask");
         }
     }
 
