@@ -22,6 +22,7 @@ import io.gravitee.node.api.opentelemetry.InstrumenterTracerFactory;
 import io.gravitee.node.api.opentelemetry.Tracer;
 import io.gravitee.node.api.opentelemetry.redaction.RedactionConfig;
 import io.gravitee.node.opentelemetry.OpenTelemetryFactory;
+import io.gravitee.node.opentelemetry.configuration.OpenTelemetryConfiguration;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 
@@ -39,6 +40,14 @@ final class ApiTracerCreator {
     private final Node node;
     private final OpenTelemetryFactory openTelemetryFactory;
     private final List<InstrumenterTracerFactory> instrumenterTracerFactories;
+
+    /**
+     * Live sessions are scoped to the V4 HTTP proxy APIs, the only ones whose reactor reads the runtime overlay
+     * contributions, and need the gateway traces on.
+     */
+    static boolean supportsLiveSessions(final Api api, final OpenTelemetryConfiguration openTelemetryConfiguration) {
+        return openTelemetryConfiguration.isTracesEnabled() && DefaultApiReactorFactory.isHttpProxy(api);
+    }
 
     Tracer create(final Api api, final String apiType, final String module, final RedactionConfig redactionConfig) {
         return openTelemetryFactory.createTracer(
