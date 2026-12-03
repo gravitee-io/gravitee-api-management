@@ -25,12 +25,14 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.definition.model.v4.analytics.Analytics;
 import io.gravitee.definition.model.v4.analytics.tracing.MaskingType;
 import io.gravitee.definition.model.v4.analytics.tracing.Tracing;
 import io.gravitee.definition.model.v4.analytics.tracing.TracingMaskingStrategy;
 import io.gravitee.definition.model.v4.analytics.tracing.TracingRedactionConfig;
 import io.gravitee.definition.model.v4.analytics.tracing.TracingRedactionRule;
+import io.gravitee.definition.model.v4.listener.http.HttpListener;
 import io.gravitee.gateway.api.runtimeoverlay.RuntimeOverlay;
 import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
 import io.gravitee.node.api.Node;
@@ -190,7 +192,9 @@ class TracingRuntimeOverlayContributorTest {
         assertThat(contribution.tracingContext().isVerbose()).isTrue();
         assertThat(contribution.tracingContext().opentelemetryTracer()).isSameAs(tracer);
         assertThat(contribution.tracingContext().lifecycleState().name()).isEqualTo("STARTED");
-        assertThat(contribution.internalAttributes()).containsEntry(InternalContextAttributes.ATTR_INTERNAL_TRACING_VERBOSE_ENABLED, true);
+        assertThat(contribution.internalAttributes())
+            .containsEntry(InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED, true)
+            .containsEntry(InternalContextAttributes.ATTR_INTERNAL_TRACING_VERBOSE_ENABLED, true);
         verify(tracer).start();
     }
 
@@ -207,9 +211,39 @@ class TracingRuntimeOverlayContributorTest {
     }
 
     @Test
-    void should_contribute_nothing_for_an_api_deployed_without_tracing() {
+    void should_contribute_a_verbose_tracing_context_and_the_tracing_attributes_for_an_api_deployed_without_tracing() {
+        // When
+        var contribution = cut.contribute(SESSION, api(false)).orElseThrow();
+
+        // Then
+        assertThat(contribution.tracingContext().isEnabled()).isTrue();
+        assertThat(contribution.tracingContext().isVerbose()).isTrue();
+        assertThat(contribution.internalAttributes())
+            .containsEntry(InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED, true)
+            .containsEntry(InternalContextAttributes.ATTR_INTERNAL_TRACING_VERBOSE_ENABLED, true);
+    }
+
+    @Test
+    void should_contribute_nothing_when_gateway_traces_are_off() {
+        // Given
+        when(openTelemetryConfiguration.isTracesEnabled()).thenReturn(false);
+
         // When
         var contribution = cut.contribute(SESSION, api(false));
+
+        // Then
+        assertThat(contribution).isEmpty();
+        verify(openTelemetryFactory, never()).createTracer(any(), any(), any(), any(), any(), anyMap(), any(RedactionConfig.class));
+    }
+
+    @Test
+    void should_contribute_nothing_for_an_api_other_than_an_http_proxy() {
+        // Given
+        var api = api(true);
+        api.getDefinition().setType(ApiType.LLM_PROXY);
+
+        // When
+        var contribution = cut.contribute(SESSION, api);
 
         // Then
         assertThat(contribution).isEmpty();
@@ -277,6 +311,10 @@ class TracingRuntimeOverlayContributorTest {
         definition.setId("api-1");
         definition.setName("API 1");
         definition.setAnalytics(analytics);
+        definition.setType(ApiType.PROXY);
+        var listener = new HttpListener();
+        listener.setEntrypoints(List.of());
+        definition.setListeners(List.of(listener));
         return new Api(definition);
     }
 }
