@@ -49,6 +49,7 @@ it left you on.
 |===
 | `<line>` | Required, the only argument: `4.13`, `4.13.x`, or the branch of a hotfix. A version such as `4.13.1` is refused, and so are the `--version` and `--branch` the commands used to take.
 | `--dry-run` | Runs the pipeline with its pushes disarmed. Spell it exactly: a near miss is refused rather than read as a real release.
+| `--with-distribution` | `prepare_core_release` only: the distribution release follows the core one. `prepare_core_and_distribution_release` passes it for you.
 |===
 
 == Opening a minor
@@ -104,6 +105,27 @@ Only the root pom is advanced. The distribution carries its own triplet and rele
 What a core release never touches in the commit it pushes is `apim.core.version` — the version of the core the distribution assembles. That pin moves in a commit of its own, which the release lane pushes onto the support branch once the core is published: publishing a core is what decides it ships, so there is nothing left to approve afterwards.
 
 That commit carries `[skip ci]`. It moves one property, and what builds against the new pin is the branch's own work — its nightly, its pull requests, and the distribution release that ships it.
+
+== Releasing the core and the distribution together
+
+The usual case for a maintenance release, in one command and one confirmation:
+
+[source,shell]
+----
+yarn prepare_core_and_distribution_release 4.13
+----
+
+It is `prepare_core_release --with-distribution`. It reads both versions — the root pom for the core, the distribution pom for the product — and prints them before asking. It runs the checks of both lanes, except the pin: that one cannot hold yet, since the core it will pin is not published.
+
+The rest happens in CI, in this order, each step waiting for the one before:
+
+. The core is committed, tagged `core_4.13.19` and published, as above.
+. The pin moves onto it.
+. The distribution is committed on the head of `4.13.x`, tagged `4.13.14`, and that tag publishes it, as below.
+
+The request travels in the core tag itself: an annotated tag whose message carries `Then-Release: distribution`. A pipeline started by a tag receives no parameter, so nothing else could carry it. Should the distribution pom have moved since the core was tagged — a distribution released by hand in between — the third step refuses rather than tag a version that already exists.
+
+A dry run stops at the core: it pushes no tag, and the distribution only follows a pushed one.
 
 == Releasing the distribution
 
