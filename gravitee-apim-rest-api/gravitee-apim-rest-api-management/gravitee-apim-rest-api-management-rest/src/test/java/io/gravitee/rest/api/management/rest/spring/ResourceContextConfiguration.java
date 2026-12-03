@@ -547,6 +547,11 @@ public class ResourceContextConfiguration {
     }
 
     @Bean
+    public EventService eventService() {
+        return mock(EventService.class);
+    }
+
+    @Bean
     public CustomUserFieldService customUserFieldService() {
         return mock(CustomUserFieldService.class);
     }
