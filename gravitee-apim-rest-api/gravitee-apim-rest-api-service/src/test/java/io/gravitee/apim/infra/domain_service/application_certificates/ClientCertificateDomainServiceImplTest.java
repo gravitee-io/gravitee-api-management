@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -27,12 +28,15 @@ import static org.mockito.Mockito.when;
 
 import inmemory.ClientCertificateCrudServiceInMemory;
 import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateCrudService;
+import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.MtlsSubscriptionSyncDomainService;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus;
+import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.rest.api.service.exceptions.ClientCertificateLastRemovalException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Collection;
 import java.util.Date;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
@@ -41,6 +45,7 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -59,11 +64,18 @@ class ClientCertificateDomainServiceImplTest {
     @Mock
     private MtlsSubscriptionSyncDomainService mtlsSubscriptionSyncDomainService;
 
+    @Mock
+    private FederatedMtlsCertificateRulesDomainService federatedMtlsCertificateRulesDomainService;
+
     private ClientCertificateDomainServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        service = new ClientCertificateDomainServiceImpl(clientCertificateCrudService, mtlsSubscriptionSyncDomainService);
+        service = new ClientCertificateDomainServiceImpl(
+            clientCertificateCrudService,
+            mtlsSubscriptionSyncDomainService,
+            federatedMtlsCertificateRulesDomainService
+        );
     }
 
     @AfterEach
@@ -147,10 +159,53 @@ class ClientCertificateDomainServiceImplTest {
     }
 
     @Test
+    void should_refuse_a_create_breaking_the_federated_mtls_rules() {
+        when(federatedMtlsCertificateRulesDomainService.writeViolations(eq(APPLICATION_ID), any(), any(), any())).thenReturn(
+            List.of("certificate 'next' (CN consumer-beta) would be active at the same time as certificate 'current' (CN consumer_alpha)")
+        );
+        var toCreate = buildClientCertificate(null, "next", null);
+
+        assertThatThrownBy(() -> service.create(APPLICATION_ID, toCreate))
+            .isInstanceOf(ValidationDomainException.class)
+            .hasMessageContaining("consumer-beta")
+            .hasMessageContaining("consumer_alpha");
+        assertThat(clientCertificateCrudService.storage()).isEmpty();
+        verify(mtlsSubscriptionSyncDomainService, never()).updateActiveMTLSSubscriptions(anyString());
+    }
+
+    @Test
+    void should_judge_a_date_edit_on_the_stored_certificate_with_its_new_dates() {
+        var stored = buildClientCertificate("cert-id", "current", ClientCertificateStatus.ACTIVE_WITH_END);
+        clientCertificateCrudService.initWith(List.of(stored));
+        when(federatedMtlsCertificateRulesDomainService.writeViolations(eq(APPLICATION_ID), any(), any(), any())).thenReturn(
+            List.of("the end date that separates two CNs cannot be removed")
+        );
+
+        assertThatThrownBy(() -> service.update("cert-id", new ClientCertificate("current", null, null))).isInstanceOf(
+            ValidationDomainException.class
+        );
+
+        ArgumentCaptor<Collection<ClientCertificate>> written = ArgumentCaptor.forClass(Collection.class);
+        verify(federatedMtlsCertificateRulesDomainService).writeViolations(eq(APPLICATION_ID), any(), any(), written.capture());
+        assertThat(written.getValue())
+            .singleElement()
+            .satisfies(certificate -> {
+                assertThat(certificate.subject()).isEqualTo(stored.subject());
+                assertThat(certificate.endsAt()).isNull();
+            });
+        assertThat(clientCertificateCrudService.storage().getFirst().endsAt()).isEqualTo(stored.endsAt());
+        verify(mtlsSubscriptionSyncDomainService, never()).updateActiveMTLSSubscriptions(anyString());
+    }
+
+    @Test
     void should_not_sync_subscriptions_when_create_fails() {
         var crudService = mock(ClientCertificateCrudService.class);
         when(crudService.create(anyString(), any())).thenThrow(new RuntimeException("DB error"));
-        var failingService = new ClientCertificateDomainServiceImpl(crudService, mtlsSubscriptionSyncDomainService);
+        var failingService = new ClientCertificateDomainServiceImpl(
+            crudService,
+            mtlsSubscriptionSyncDomainService,
+            federatedMtlsCertificateRulesDomainService
+        );
 
         var toCreate = buildClientCertificate(null, "Test Certificate", null);
         assertThatThrownBy(() -> failingService.create(APPLICATION_ID, toCreate)).isInstanceOf(RuntimeException.class);
@@ -162,7 +217,14 @@ class ClientCertificateDomainServiceImplTest {
     void should_not_sync_subscriptions_when_update_fails() {
         var crudService = mock(ClientCertificateCrudService.class);
         when(crudService.update(anyString(), any())).thenThrow(new RuntimeException("DB error"));
-        var failingService = new ClientCertificateDomainServiceImpl(crudService, mtlsSubscriptionSyncDomainService);
+        when(crudService.findById("cert-id")).thenReturn(
+            buildClientCertificate("cert-id", "Old Name", ClientCertificateStatus.ACTIVE_WITH_END)
+        );
+        var failingService = new ClientCertificateDomainServiceImpl(
+            crudService,
+            mtlsSubscriptionSyncDomainService,
+            federatedMtlsCertificateRulesDomainService
+        );
 
         var updateRequest = new ClientCertificate("Updated Name", new Date(), Date.from(Instant.now().plus(365, ChronoUnit.DAYS)));
         assertThatThrownBy(() -> failingService.update("cert-id", updateRequest)).isInstanceOf(RuntimeException.class);
@@ -174,7 +236,11 @@ class ClientCertificateDomainServiceImplTest {
     void should_not_sync_subscriptions_when_crud_delete_fails() {
         var crudService = mock(ClientCertificateCrudService.class);
         doThrow(new RuntimeException("DB error")).when(crudService).delete(anyString());
-        var failingService = new ClientCertificateDomainServiceImpl(crudService, mtlsSubscriptionSyncDomainService);
+        var failingService = new ClientCertificateDomainServiceImpl(
+            crudService,
+            mtlsSubscriptionSyncDomainService,
+            federatedMtlsCertificateRulesDomainService
+        );
 
         assertThatThrownBy(() -> failingService.delete(APPLICATION_ID, "cert-id")).isInstanceOf(RuntimeException.class);
 
