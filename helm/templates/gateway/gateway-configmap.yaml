@@ -342,6 +342,9 @@ data:
       {{- if hasKey .Values.gateway.kafka "credentialRevalidationInterval" }}
       credentialRevalidationInterval: {{ toJson .Values.gateway.kafka.credentialRevalidationInterval }}
       {{- end}}
+      {{- if hasKey .Values.gateway.kafka "delegateHandshakeTimeout" }}
+      delegateHandshakeTimeout: {{ .Values.gateway.kafka.delegateHandshakeTimeout }}
+      {{- end}}
       {{- $kafkaOauthbearer := .Values.gateway.kafka.oauthbearer | default dict }}
       {{- if hasKey $kafkaOauthbearer "maxTokenLifetime" }}
       oauthbearer:
