@@ -1,0 +1,33 @@
+suite: Test config maps properly sets entrypoints configuration
+templates:
+  - "gateway/gateway-configmap.yaml"
+
+tests:
+  - it: Check that no entrypoints section by default
+    asserts:
+      - notMatchRegex:
+          path: data["gravitee.yml"]
+          pattern: |-
+            entrypoints:
+
+  - it: Check that the webhook destination policy is set
+    set:
+      gateway:
+        entrypoints:
+          webhook:
+            destination:
+              allowPrivate: false
+              allowedHosts:
+                - receiver.internal
+                - webhooks.corp.example
+    asserts:
+      - matchRegex:
+          path: data["gravitee.yml"]
+          pattern: |-
+            entrypoints:
+              webhook:
+                destination:
+                  allowPrivate: false
+                  allowedHosts:
+                  - receiver.internal
+                  - webhooks.corp.example
