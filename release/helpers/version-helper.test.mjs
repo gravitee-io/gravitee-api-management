@@ -7,6 +7,7 @@ import {
   assertPinIsReleasable,
   assertCoreTagIsFree,
   assertTagIsFree,
+  hasOwnDistributionVersion,
   readReleaseVersion,
   versionFromPom,
 } from './version-helper.mjs';
@@ -171,6 +172,49 @@ describe('readReleaseVersion', () => {
     });
 
     await assert.rejects(() => readReleaseVersion('4.12.x', DISTRIBUTION_POM), { message: 'exit 1' });
+  });
+});
+
+describe('hasOwnDistributionVersion', () => {
+  const realFetch = globalThis.fetch;
+  const realChalk = globalThis.chalk;
+  const realExit = process.exit;
+
+  function stub(distributionPom, { branchExists = true } = {}) {
+    globalThis.fetch = async (url) => {
+      if (url.includes('/branches/')) {
+        return branchExists ? { ok: true, status: 200 } : { ok: false, status: 404, statusText: 'Not Found' };
+      }
+      return { ok: true, status: 200, text: async () => distributionPom };
+    };
+    globalThis.chalk = { red: (s) => s, yellow: (s) => s };
+    process.exit = (code) => {
+      throw new Error(`exit ${code}`);
+    };
+  }
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    globalThis.chalk = realChalk;
+    process.exit = realExit;
+  });
+
+  it('is true on a line cut after the reactor split', async () => {
+    stub('<project><properties><revision>4.14.4</revision><sha1 /></properties></project>');
+
+    assert.equal(await hasOwnDistributionVersion('4.14.x'), true);
+  });
+
+  it('is false on a line cut before it, where the distribution inherits the root version', async () => {
+    stub('<project><parent><version>${revision}${sha1}${changelist}</version></parent></project>');
+
+    assert.equal(await hasOwnDistributionVersion('4.12.x'), false);
+  });
+
+  it('refuses a branch the repository does not have, rather than calling it an old line', async () => {
+    stub('', { branchExists: false });
+
+    await assert.rejects(() => hasOwnDistributionVersion('4.99.x'), { message: 'exit 1' });
   });
 });
 
