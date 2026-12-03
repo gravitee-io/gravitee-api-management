@@ -35,6 +35,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.anyMap;
 import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.argThat;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -50,6 +51,8 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
+import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
 import io.gravitee.apim.core.notification.model.UserNotificationTemplateData;
 import io.gravitee.apim.core.subscription.domain_service.AcceptSubscriptionDomainService;
@@ -272,6 +275,9 @@ public class SubscriptionServiceTest {
 
     @Mock
     private AcceptSubscriptionDomainService acceptSubscriptionDomainService;
+
+    @Mock
+    private FederatedMtlsCertificateRulesDomainService federatedMtlsCertificateRulesDomainService;
 
     @Mock
     private RejectSubscriptionDomainService rejectSubscriptionDomainService;
@@ -1186,6 +1192,43 @@ public class SubscriptionServiceTest {
         assertThat(subscriptionArgumentCaptor.getValue().getClientCertificate()).isEqualTo(
             Base64.getEncoder().encodeToString("certificate".getBytes())
         );
+    }
+
+    @Test
+    public void shouldRecordTheApplicationCommonNameOnAFederatedMtlsSubscription() throws Exception {
+        planEntity.setSecurity(PlanSecurityType.MTLS);
+        application.setSettings(ApplicationSettings.builder().tls(TlsSettings.builder().clientCertificate("certificate").build()).build());
+        when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN_ID)).thenReturn(planEntity);
+        when(applicationService.findById(GraviteeContext.getExecutionContext(), APPLICATION_ID)).thenReturn(application);
+        when(apiTemplateService.findByIdForTemplates(GraviteeContext.getExecutionContext(), API_ID)).thenReturn(apiModelEntity);
+        when(subscriptionRepository.create(any())).thenAnswer(returnsFirstArg());
+        when(federatedMtlsCertificateRulesDomainService.checkSubscribe(PLAN_ID, APPLICATION_ID)).thenReturn(Optional.of("consumer_alpha"));
+        SecurityContextHolder.setContext(generateSecurityContext());
+
+        subscriptionService.create(GraviteeContext.getExecutionContext(), new NewSubscriptionEntity(PLAN_ID, APPLICATION_ID));
+
+        ArgumentCaptor<Subscription> created = ArgumentCaptor.forClass(Subscription.class);
+        verify(subscriptionRepository).create(created.capture());
+        assertThat(created.getValue().getFederatedMtlsCommonName()).isEqualTo("consumer_alpha");
+    }
+
+    @Test
+    public void shouldNotCreateMtlsSubscriptionWhenFederatedMtlsCertificateRulesAreBroken() throws Exception {
+        planEntity.setSecurity(PlanSecurityType.MTLS);
+        application.setSettings(ApplicationSettings.builder().tls(TlsSettings.builder().clientCertificate("certificate").build()).build());
+        when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN_ID)).thenReturn(planEntity);
+        when(applicationService.findById(GraviteeContext.getExecutionContext(), APPLICATION_ID)).thenReturn(application);
+        doThrow(new ValidationDomainException("the active certificates must share one CN"))
+            .when(federatedMtlsCertificateRulesDomainService)
+            .checkSubscribe(PLAN_ID, APPLICATION_ID);
+        SecurityContextHolder.setContext(generateSecurityContext());
+
+        assertThatThrownBy(() ->
+            subscriptionService.create(GraviteeContext.getExecutionContext(), new NewSubscriptionEntity(PLAN_ID, APPLICATION_ID))
+        )
+            .isInstanceOf(ValidationDomainException.class)
+            .hasMessageContaining("one CN");
+        verify(subscriptionRepository, never()).create(any());
     }
 
     @Test
