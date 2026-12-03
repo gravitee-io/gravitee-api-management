@@ -32,12 +32,8 @@ import { ThemeService } from '../services/theme.service';
 import { IdentityProviderServiceStub, OAuthServiceStub } from '../testing/app-testing.module';
 
 describe('initApp', () => {
-<<<<<<< HEAD
   const bootstrapUrl = 'https://apim.example.com/portal/ui/bootstrap';
-=======
-  const bootstrapUrl = 'https://apim.example.com/portal/ui/bootstrap?host=localhost';
   const environmentUrl = 'https://apim.example.com/portal/environments/DEFAULT';
->>>>>>> b065d70 (fix(portal): load the top navbar after the SSO code exchange (PORTAL-247))
   let httpTestingController: HttpTestingController;
   let navigate: jest.SpyInstance;
 
@@ -108,8 +104,8 @@ describe('initApp', () => {
         .spyOn(TestBed.inject(IdentityProviderService), 'getPortalIdentityProvider')
         .mockReturnValue(of({ id: 'keycloak', client_id: 'portal' } as IdentityProvider));
       jest.spyOn(TestBed.inject(OAuthService), 'tryLoginCodeFlow').mockReturnValue(
-        new Promise<boolean>(resolve => {
-          finishCodeExchange = () => resolve(true);
+        new Promise<void>(resolve => {
+          finishCodeExchange = () => resolve();
         }),
       );
     });
@@ -120,13 +116,11 @@ describe('initApp', () => {
 
     it('should load the top navbar items only once the code exchange has created the session', async () => {
       const initialized = runInitializer();
-      httpTestingController
-        .expectOne(bootstrapUrl)
-        .flush({ baseURL: 'https://apim.example.com/portal', environmentId: 'DEFAULT', portalId: 'default-portal' });
+      httpTestingController.expectOne(bootstrapUrl).flush({ baseURL: 'https://apim.example.com/portal', environmentId: 'DEFAULT' });
       httpTestingController.expectOne(`${environmentUrl}/theme?type=PORTAL_NEXT`).flush({});
       httpTestingController.expectOne(`${environmentUrl}/configuration`).flush({});
 
-      const navigationItemsUrl = `${environmentUrl}/portal/default-portal/portal-navigation-items`;
+      const navigationItemsUrl = `${environmentUrl}/portal-navigation-items`;
       httpTestingController.expectNone(req => req.url === navigationItemsUrl);
 
       finishCodeExchange();
