@@ -78,7 +78,7 @@ public class FlowChainFactory {
     }
 
     private List<ChainHook> flowHooks(final TracingContext tracingContext) {
-        if (tracingContext.isEnabled()) {
+        if (tracingContext.isInstrumented()) {
             return List.of(tracingHook);
         }
         return List.of();

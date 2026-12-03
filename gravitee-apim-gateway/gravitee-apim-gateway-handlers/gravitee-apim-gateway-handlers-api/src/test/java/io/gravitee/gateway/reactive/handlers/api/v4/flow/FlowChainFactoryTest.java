@@ -16,6 +16,8 @@
 package io.gravitee.gateway.reactive.handlers.api.v4.flow;
 
 import static io.gravitee.gateway.reactive.api.ExecutionPhase.REQUEST;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.InstanceOfAssertFactories.LIST;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -27,6 +29,7 @@ import io.gravitee.gateway.reactive.core.context.DefaultExecutionContext;
 import io.gravitee.gateway.reactive.core.context.MutableRequest;
 import io.gravitee.gateway.reactive.core.context.MutableResponse;
 import io.gravitee.gateway.reactive.core.context.interruption.InterruptionFailureException;
+import io.gravitee.gateway.reactive.core.tracing.TracingHook;
 import io.gravitee.gateway.reactive.handlers.api.v4.Api;
 import io.gravitee.gateway.reactive.handlers.api.v4.flow.resolver.FlowResolverFactory;
 import io.gravitee.gateway.reactive.policy.HttpPolicyChain;
@@ -82,6 +85,40 @@ class FlowChainFactoryTest {
         final FlowChain apiChain = cut.createApiFlow(api, TracingContext.noop());
 
         internalChain.execute(ctx, REQUEST).andThen(apiChain.execute(ctx, REQUEST)).test().assertError(InterruptionFailureException.class);
+    }
+
+    @Test
+    void should_add_the_flow_tracing_hook_to_every_chain_when_the_tracing_context_is_instrumented() {
+        // Given
+        givenAnApiRequiringAFlowMatch();
+
+        // When
+        var chains = List.of(
+            cut.createPlanFlow(api, TracingContext.instrumented()),
+            cut.createApiFlow(api, TracingContext.instrumented()),
+            cut.createInternalFlow(api, TracingContext.instrumented())
+        );
+
+        // Then
+        assertThat(chains).allSatisfy(chain ->
+            assertThat(chain).extracting("hooks").asInstanceOf(LIST).hasExactlyElementsOfTypes(TracingHook.class)
+        );
+    }
+
+    @Test
+    void should_not_add_the_flow_tracing_hook_when_the_tracing_context_is_noop() {
+        // Given
+        givenAnApiRequiringAFlowMatch();
+
+        // When
+        var chains = List.of(
+            cut.createPlanFlow(api, TracingContext.noop()),
+            cut.createApiFlow(api, TracingContext.noop()),
+            cut.createInternalFlow(api, TracingContext.noop())
+        );
+
+        // Then
+        assertThat(chains).allSatisfy(chain -> assertThat(chain).extracting("hooks").asInstanceOf(LIST).isEmpty());
     }
 
     private void givenAnApiRequiringAFlowMatch() {
