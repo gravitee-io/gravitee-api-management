@@ -22,6 +22,7 @@ import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.audit.model.AuditProperties;
 import io.gravitee.apim.core.audit.model.EnvironmentAuditLogEntity;
 import io.gravitee.apim.core.cluster.crud_service.ClusterCrudService;
+import io.gravitee.apim.core.cluster.domain_service.ClusterBindingPermissionDomainService;
 import io.gravitee.apim.core.cluster.domain_service.ClusterConfigurationAccessDomainService;
 import io.gravitee.apim.core.cluster.domain_service.ClusterInUseDomainService;
 import io.gravitee.apim.core.cluster.domain_service.ValidateClusterService;
@@ -51,6 +52,7 @@ public class UpdateClusterUseCase {
     private final ClusterConfigurationAccessDomainService clusterConfigurationAccessDomainService;
     private final ClusterInUseDomainService clusterInUseDomainService;
     private final SecretReferencePermissionDomainService secretReferencePermissionDomainService;
+    private final ClusterBindingPermissionDomainService clusterBindingPermissionDomainService;
 
     public record Input(String clusterId, UpdateCluster updateCluster, AuditInfo auditInfo) {}
 
@@ -113,6 +115,13 @@ public class UpdateClusterUseCase {
         );
 
         validateClusterService.validateForUpdate(existingClusterSnapshot, clusterToUpdate);
+        clusterBindingPermissionDomainService.validateBackends(
+            input.auditInfo().organizationId(),
+            input.auditInfo().environmentId(),
+            input.auditInfo().actor().userId(),
+            storedConfiguration,
+            clusterToUpdate
+        );
 
         Cluster updatedCluster = clusterCrudService.update(clusterToUpdate);
 

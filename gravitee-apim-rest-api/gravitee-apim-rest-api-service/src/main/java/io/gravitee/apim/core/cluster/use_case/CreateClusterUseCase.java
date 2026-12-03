@@ -22,6 +22,7 @@ import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.audit.model.AuditProperties;
 import io.gravitee.apim.core.audit.model.EnvironmentAuditLogEntity;
 import io.gravitee.apim.core.cluster.crud_service.ClusterCrudService;
+import io.gravitee.apim.core.cluster.domain_service.ClusterBindingPermissionDomainService;
 import io.gravitee.apim.core.cluster.domain_service.ValidateClusterService;
 import io.gravitee.apim.core.cluster.model.Cluster;
 import io.gravitee.apim.core.cluster.model.ClusterAuditEvent;
@@ -54,6 +55,7 @@ public class CreateClusterUseCase {
     private final RoleQueryService roleQueryService;
     private final ObjectMapper objectMapper;
     private final SecretReferencePermissionDomainService secretReferencePermissionDomainService;
+    private final ClusterBindingPermissionDomainService clusterBindingPermissionDomainService;
 
     public record Input(CreateCluster createCluster, AuditInfo auditInfo) {}
 
@@ -92,6 +94,13 @@ public class CreateClusterUseCase {
             configuration
         );
         validateClusterService.validateForCreate(clusterToCreate);
+        clusterBindingPermissionDomainService.validateBackends(
+            input.auditInfo().organizationId(),
+            input.auditInfo().environmentId(),
+            input.auditInfo().actor().userId(),
+            null,
+            clusterToCreate
+        );
 
         Cluster createdCluster = clusterCrudService.create(clusterToCreate);
 
