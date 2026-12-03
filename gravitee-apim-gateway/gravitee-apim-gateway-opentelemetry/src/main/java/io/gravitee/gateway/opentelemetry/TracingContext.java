@@ -19,18 +19,28 @@ import io.gravitee.common.service.AbstractService;
 import io.gravitee.common.service.Service;
 import io.gravitee.node.api.opentelemetry.Tracer;
 import io.gravitee.node.opentelemetry.tracer.noop.NoOpTracer;
-import lombok.RequiredArgsConstructor;
 
 /**
  * @author Guillaume LAMIRAND (guillaume.lamirand at graviteesource.com)
  * @author GraviteeSource Team
  */
-@RequiredArgsConstructor
 public class TracingContext extends AbstractService<TracingContext> {
 
     private final Tracer tracer;
     private final boolean enabled;
     private final boolean verbose;
+    private final boolean instrumented;
+
+    public TracingContext(Tracer tracer, boolean enabled, boolean verbose) {
+        this(tracer, enabled, verbose, enabled);
+    }
+
+    private TracingContext(Tracer tracer, boolean enabled, boolean verbose, boolean instrumented) {
+        this.tracer = tracer;
+        this.enabled = enabled;
+        this.verbose = verbose;
+        this.instrumented = instrumented;
+    }
 
     @Override
     protected void doStart() throws Exception {
@@ -56,11 +66,22 @@ public class TracingContext extends AbstractService<TracingContext> {
         return enabled;
     }
 
+    public boolean isInstrumented() {
+        return instrumented;
+    }
+
     public boolean isVerbose() {
         return enabled && verbose;
     }
 
     public static TracingContext noop() {
         return new TracingContext(new NoOpTracer(), false, false);
+    }
+
+    /**
+     * Tracing hooks are wired, but nothing is exported unless a runtime overlay provides another tracing context.
+     */
+    public static TracingContext instrumented() {
+        return new TracingContext(new NoOpTracer(), false, false, true);
     }
 }
