@@ -18,6 +18,7 @@ package io.gravitee.gamma.rest.resources.live_session;
 import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionNotFoundException;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.gamma.rest.core.live_session.model.UpdateLiveSessionCommand;
+import io.gravitee.gamma.rest.core.live_session.use_case.DeleteLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.FindLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.GetLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.StopLiveSessionUseCase;
@@ -32,6 +33,7 @@ import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.PUT;
@@ -59,6 +61,9 @@ public class LiveSessionResource {
 
     @Inject
     private UpdateLiveSessionUseCase updateLiveSessionUseCase;
+
+    @Inject
+    private DeleteLiveSessionUseCase deleteLiveSessionUseCase;
 
     @GET
     public LiveSessionDto getLiveSession(@PathParam("sessionId") String sessionId) {
@@ -90,6 +95,15 @@ public class LiveSessionResource {
         var command = request == null ? new UpdateLiveSessionCommand(null) : request.toCommand();
         var updated = updateLiveSessionUseCase.execute(new UpdateLiveSessionUseCase.Input(auditInfo, sessionId, command)).session();
         return Response.ok(LiveSessionDto.from(updated)).build();
+    }
+
+    /** A running session is refused: it has to be stopped first. */
+    @DELETE
+    public Response deleteLiveSession(@PathParam("sessionId") String sessionId) {
+        var auditInfo = LiveSessionsResource.identifiedCaller();
+        checkPermission(auditInfo.environmentId(), sessionId, RolePermissionAction.DELETE);
+        deleteLiveSessionUseCase.execute(new DeleteLiveSessionUseCase.Input(auditInfo, sessionId));
+        return Response.noContent().build();
     }
 
     /** The check needs only the API of the session: its users are not looked up. */

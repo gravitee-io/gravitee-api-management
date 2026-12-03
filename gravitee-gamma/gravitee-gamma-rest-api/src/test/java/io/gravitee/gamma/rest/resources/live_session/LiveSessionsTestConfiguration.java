@@ -16,6 +16,7 @@
 package io.gravitee.gamma.rest.resources.live_session;
 
 import io.gravitee.gamma.rest.core.live_session.LiveSessionFixture;
+import io.gravitee.gamma.rest.core.live_session.use_case.DeleteLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.FindLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.GetLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.ListLiveSessionsUseCase;
@@ -62,5 +63,10 @@ class LiveSessionsTestConfiguration {
     @Bean
     UpdateLiveSessionUseCase updateLiveSessionUseCase(LiveSessionFixture liveSessionFixture) {
         return liveSessionFixture.updateLiveSession;
+    }
+
+    @Bean
+    DeleteLiveSessionUseCase deleteLiveSessionUseCase(LiveSessionFixture liveSessionFixture) {
+        return liveSessionFixture.deleteLiveSession;
     }
 }
