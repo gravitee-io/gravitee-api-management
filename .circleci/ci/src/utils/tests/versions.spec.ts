@@ -17,6 +17,7 @@ import {
   bridgeClientTags,
   computeApimVersion,
   corePin,
+  distributionReleaseVersion,
   distributionVersion,
   isLatestRelease,
   nextDevelopmentVersion,
@@ -126,6 +127,35 @@ describe('version', function () {
     it('should refuse a missing distribution pom', () => {
       expect(() => corePin(releaseOf('./src/utils/tests/resources/pom.xml'))).toThrow(
         'corePin - No file at specified path: ./src/utils/tests/resources/gravitee-apim-distribution/pom.xml',
+      );
+    });
+  });
+
+  describe('distributionReleaseVersion', () => {
+    const releaseOf = (apimVersionPath: string): CircleCIEnvironment => ({
+      action: 'core_release',
+      baseBranch: 'master',
+      branch: '',
+      sha1: '784ff35ca',
+      changedFiles: [],
+      buildNum: '1234',
+      buildId: '1234',
+      graviteeioVersion: '4.1.7',
+      isDryRun: false,
+      apimVersionPath,
+    });
+
+    it('should read the version the distribution pom will publish, without the changelist the release clears', () => {
+      expect(distributionReleaseVersion(releaseOf('./src/utils/tests/resources/pinned/pom.xml'))).toStrictEqual('4.1.2');
+    });
+
+    it('should keep the qualifier, which is part of what gets published', () => {
+      expect(distributionReleaseVersion(releaseOf('./src/utils/tests/resources/qualified/pom.xml'))).toStrictEqual('4.2.0-alpha.2');
+    });
+
+    it('should refuse a distribution pom that carries no version of its own', () => {
+      expect(() => distributionReleaseVersion(releaseOf('./src/utils/tests/resources/unpinned/pom.xml'))).toThrow(
+        'distributionReleaseVersion - No <revision> in ./src/utils/tests/resources/unpinned/gravitee-apim-distribution/pom.xml',
       );
     });
   });

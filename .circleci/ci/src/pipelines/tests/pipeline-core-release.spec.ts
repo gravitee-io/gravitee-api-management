@@ -79,6 +79,51 @@ describe('Core release workflow tests', () => {
     );
   });
 
+  describe('when the tag asks for the distribution release to follow', () => {
+    const chained: CircleCIEnvironment = { ...environment, releaseDistributionAfter: true };
+
+    it('should prepare the distribution release', function () {
+      const result = generateCoreReleaseConfig(chained);
+
+      const expected = fs.readFileSync('./src/pipelines/tests/resources/core-release/core-release-with-distribution.yml', 'utf-8');
+      expect(result.stringify()).toStrictEqual(expected);
+    });
+
+    it('should prepare it only once the core is pinned', function () {
+      const generated = generateCoreReleaseConfig(chained).stringify();
+
+      expect(generated).toMatch(/name: Tag the distribution release\n\s+requires:\n\s+- Pin the core/);
+    });
+
+    it('should release the version of the distribution pom, not the core version', function () {
+      const generated = generateCoreReleaseConfig(chained).stringify();
+
+      expect(generated).toContain('git tag 4.2.3');
+      expect(generated).toContain('git push  origin 4.2.3');
+    });
+
+    // The pipeline checked out the core tag, behind the commits that reopened the branch and pinned
+    // the core. Committing on top of it would push a branch that lost them.
+    it('should commit on the head of the branch, where the pin has just landed', function () {
+      const job = generateCoreReleaseConfig(chained).stringify().split('job-prepare-distribution-release:')[1];
+
+      expect(job.indexOf('git checkout -B 4.13.x --no-track origin/4.13.x')).toBeGreaterThan(-1);
+      expect(job.indexOf('git checkout -B 4.13.x --no-track origin/4.13.x')).toBeLessThan(job.indexOf('git commit -m "4.2.3"'));
+    });
+
+    // The version was read from the tagged tree when the pipeline started. A distribution released by
+    // hand since then has moved the pom, and this would tag an existing version halfway through.
+    it('should refuse a branch whose distribution pom no longer carries that version', function () {
+      const generated = generateCoreReleaseConfig(chained).stringify();
+
+      expect(generated).toContain('grep -q "<revision>4.2.3</revision>" gravitee-apim-distribution/pom.xml');
+    });
+  });
+
+  it('should leave the distribution alone when the tag does not ask for it', function () {
+    expect(generateCoreReleaseConfig(environment).stringify()).not.toContain('Tag the distribution release');
+  });
+
   it('should throw when no tag started the pipeline', function () {
     expect(() => generateCoreReleaseConfig({ ...environment, tag: undefined })).toThrow(
       new Error('Core release is triggered by a tag, and no tag started this pipeline'),

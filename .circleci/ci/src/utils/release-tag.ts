@@ -40,6 +40,23 @@ export function coreVersionFromTag(tag: string): string | undefined {
 }
 
 /**
+ * The trailer a core release tag carries when the distribution release has to follow it.
+ *
+ * A pipeline started by a tag receives no parameter, so the tag itself is the only thing that can
+ * carry the request from the command that prepared it to the lane that publishes it.
+ */
+export const DISTRIBUTION_RELEASE_TRAILER = 'Then-Release: distribution';
+
+/**
+ * Whether a core release tag asks for the distribution release to follow it.
+ *
+ * @param {string} tagMessage the message of the tag, or of the commit it points to when it has none
+ */
+export function chainsDistributionRelease(tagMessage: string): boolean {
+  return tagMessage.split('\n').some((line) => line.trim() === DISTRIBUTION_RELEASE_TRAILER);
+}
+
+/**
  * The distribution releases under the bare version — `4.13.0`, the string users already know. A tag
  * carrying anything else belongs to another lane.
  */

@@ -125,6 +125,22 @@ export function distributionVersion(environment: CircleCIEnvironment): string {
   return `${revision}${sha1}${changelist}`;
 }
 
+/**
+ * The version a distribution release of the tree would publish: the distribution pom, without the
+ * changelist the release clears.
+ *
+ * Read on a core release tag, where the distribution pom is the one of the branch: the core release
+ * commit leaves it alone.
+ */
+export function distributionReleaseVersion(environment: CircleCIEnvironment): string {
+  const distributionPom = distributionPomOf(environment, 'distributionReleaseVersion');
+  const { revision, sha1 } = parsePomXml(fs.readFileSync(distributionPom, 'utf8'));
+  if (isBlank(revision)) {
+    throw new Error('distributionReleaseVersion - No <revision> in ' + distributionPom);
+  }
+  return `${revision}${sha1}`;
+}
+
 /** A server keeps talking to four client lines: its own and the three before it. */
 const BRIDGE_CLIENT_LINES = 4;
 
