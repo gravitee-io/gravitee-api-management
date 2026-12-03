@@ -40,6 +40,7 @@ public class UpdateApiDocumentationDomainService {
     private final PageRevisionCrudService pageRevisionCrudService;
     private final AuditDomainService auditDomainService;
     private final Indexer indexer;
+    private final PageSourceDomainService pageSourceDomainService;
 
     public Page updatePage(Page page, Page oldPage, AuditInfo auditInfo) {
         var updatedPage = pageCrudService.updateDocumentationPage(page);
@@ -67,8 +68,8 @@ public class UpdateApiDocumentationDomainService {
                 .environmentId(auditInfo.environmentId())
                 .actor(auditInfo.actor())
                 .properties(Map.of(AuditProperties.PAGE, page.getId()))
-                .oldValue(oldPage)
-                .newValue(updatedPage)
+                .oldValue(pageSourceDomainService.withoutSensitiveData(oldPage))
+                .newValue(pageSourceDomainService.withoutSensitiveData(updatedPage))
                 .build()
         );
 

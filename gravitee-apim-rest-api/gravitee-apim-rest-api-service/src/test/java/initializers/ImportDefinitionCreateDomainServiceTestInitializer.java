@@ -173,7 +173,8 @@ public class ImportDefinitionCreateDomainServiceTestInitializer {
             pageCrudService,
             pageRevisionCrudService,
             auditDomainService,
-            indexer
+            indexer,
+            pageSourceDomainService
         );
         apiIdsCalculatorDomainService = new ApiIdsCalculatorDomainService(apiQueryService, pageQueryService, planQueryService);
 
@@ -225,7 +226,8 @@ public class ImportDefinitionCreateDomainServiceTestInitializer {
             documentationValidationDomainService,
             categoryDomainService,
             new ImportApiGroupsDomainService(groupQueryService, new CreateGroupDomainServiceInMemory(groupQueryService)),
-            new ImportDefinitionPageParentValidationDomainService(pageCrudService)
+            new ImportDefinitionPageParentValidationDomainService(pageCrudService),
+            pageSourceDomainService
         );
     }
 }
