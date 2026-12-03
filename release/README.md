@@ -9,9 +9,6 @@ nvm use && npm i -g zx && yarn install
 echo "CIRCLECI_TOKEN=<your token>" > .env   # https://app.circleci.com/settings/user/tokens
 ```
 
-> [!NOTE]
-> Lines cut before the reactor split (`4.12.x` and older) release with the `full_release` of their own `release/` folder.
-
 ## Commands
 
 | I want to release | Command |
@@ -20,6 +17,7 @@ echo "CIRCLECI_TOKEN=<your token>" > .env   # https://app.circleci.com/settings/
 | the core only | `yarn prepare_core_release 4.13` |
 | the distribution only | `yarn prepare_distribution_release 4.13` |
 | an alpha, beta or RC | the same commands with `--pre-release`, on a line whose poms carry the qualifier (see **Pre-release** below) |
+| a line cut before the reactor split (`4.12` and older) | `yarn prepare_core_and_distribution_release 4.12`, or `prepare_distribution_release`: both trigger the line's own `full_release`, core and distribution together. `prepare_core_release` alone is refused. |
 | an urgent fix | a patch, as above: hotfixes are suspended (see below) |
 
 You name the **line** (`4.13` or `4.13.x`), never a version: the version is read from the poms of that branch and printed before the confirmation.
