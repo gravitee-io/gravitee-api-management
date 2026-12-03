@@ -1,0 +1,24 @@
+{
+  "id": "spg-untraced-api",
+  "name": "spg-untraced-api",
+  "environmentId": "DEFAULT",
+  "version": "1",
+  "phase": "REQUEST",
+  "policies": [
+    {
+      "name": "Transform headers",
+      "description": "",
+      "enabled": true,
+      "policy": "transform-headers",
+      "configuration": {
+        "scope": "REQUEST",
+        "addHeaders": [
+          {
+            "name": "X-Shared-Policy-Group",
+            "value": "applied"
+          }
+        ]
+      }
+    }
+  ]
+}
