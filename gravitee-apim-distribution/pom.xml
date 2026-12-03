@@ -228,7 +228,7 @@
     <gravitee-reactor-message.version>11.1.2</gravitee-reactor-message.version>
     <gravitee-reactor-native-kafka.version>9.1.0-alpha.2</gravitee-reactor-native-kafka.version>
     <gravitee-reactor-mcp-proxy.version>7.0.3</gravitee-reactor-mcp-proxy.version>
-    <gravitee-reactor-llm-proxy.version>6.0.1</gravitee-reactor-llm-proxy.version>
+    <gravitee-reactor-llm-proxy.version>6.0.3</gravitee-reactor-llm-proxy.version>
     <gravitee-reactor-a2a-proxy.version>2.1.5</gravitee-reactor-a2a-proxy.version>
     <gravitee-reactor-authz.version>3.1.0</gravitee-reactor-authz.version>
     <gravitee-reactor-edge.version>2.0.0</gravitee-reactor-edge.version>
@@ -256,8 +256,8 @@
     <gravitee-policy-kafka-rules.version>2.0.0</gravitee-policy-kafka-rules.version>
     <gravitee-policy-kafka-namespace.version>2.0.0</gravitee-policy-kafka-namespace.version>
     <gravitee-policy-kafka-offloading.version>1.2.0</gravitee-policy-kafka-offloading.version>
-    <gravitee-policy-token-ratelimit.version>3.0.0</gravitee-policy-token-ratelimit.version>
-    <gravitee-policy-cost-ratelimit.version>3.0.0</gravitee-policy-cost-ratelimit.version>
+    <gravitee-policy-token-ratelimit.version>3.0.1</gravitee-policy-token-ratelimit.version>
+    <gravitee-policy-cost-ratelimit.version>3.0.1</gravitee-policy-cost-ratelimit.version>
     <gravitee-policy-mcp-acl.version>2.1.2</gravitee-policy-mcp-acl.version>
     <gravitee-policy-oauth2-token-exchange.version>1.1.0</gravitee-policy-oauth2-token-exchange.version>
     <gravitee-policy-pii-filtering.version>3.2.0</gravitee-policy-pii-filtering.version>
