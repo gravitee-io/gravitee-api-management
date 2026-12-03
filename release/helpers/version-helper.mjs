@@ -125,14 +125,26 @@ export async function readReleaseVersion(branch, pom) {
   await assertBranchExists(branch);
 
   const content = await readFromBranch(pom, branch);
-  // The distribution only carries a version of its own since the reactors were split. Before that,
-  // it inherits the root's, and its line releases with the full_release of its own release/ folder.
+  // Callers ask hasOwnDistributionVersion first; reading the distribution of an older line here
+  // would otherwise fail on a pom that has no version to read.
   if (!/<revision>/.test(content)) {
     console.log(chalk.red(`${pom} carries no version of its own on '${branch}'.`));
-    console.log(`That line predates the reactor split: release it with the commands of its own release/ folder.`);
     process.exit(1);
   }
   return versionFromPom(content);
+}
+
+/**
+ * Whether `branch` was cut after the reactor split, its distribution carrying a version of its own.
+ *
+ * Before the split — 4.12.x and older — the distribution is a module of the root reactor, and the
+ * line releases both at once, through the full_release its own CI configuration still carries.
+ * @param {string} branch the branch the release will run on
+ * @returns {Promise<boolean>}
+ */
+export async function hasOwnDistributionVersion(branch) {
+  await assertBranchExists(branch);
+  return /<revision>/.test(await readFromBranch(DISTRIBUTION_POM, branch));
 }
 
 /**
