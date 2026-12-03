@@ -52,11 +52,15 @@ public record LiveSession(
 ) {
     public static final int MAX_NAME_LENGTH = 256;
 
+    /** A longer name is refused before it is cleaned: the patterns below take a time that grows with its length. */
+    private static final int MAX_NAME_LENGTH_BEFORE_CLEANING = 1024;
+
     // the Unicode class, so that the non-breaking spaces a name is pasted with count too
     private static final Pattern WHITESPACE = Pattern.compile("\\s+", Pattern.UNICODE_CHARACTER_CLASS);
 
-    // PostgreSQL refuses a NUL character, and the other control characters would be stored invisible
-    private static final Pattern CONTROL = Pattern.compile("\\p{Cc}");
+    // PostgreSQL refuses a NUL character, the other control characters would be stored invisible, and half of a
+    // surrogate pair would be stored as another character
+    private static final Pattern REFUSED = Pattern.compile("[\\p{Cc}\\p{Cs}]");
 
     // not refused, as an emoji is joined by U+200D and a right-to-left text may carry U+200F
     private static final Pattern FORMAT = Pattern.compile("\\p{Cf}");
@@ -101,11 +105,14 @@ public record LiveSession(
      * @return an empty name when there is nothing to keep
      */
     public static String normalizeName(String name) {
+        if (name != null && name.length() > MAX_NAME_LENGTH_BEFORE_CLEANING) {
+            throw new LiveSessionNameTooLongException(MAX_NAME_LENGTH);
+        }
         var normalized = name == null ? "" : WHITESPACE.matcher(name).replaceAll(" ").strip();
         if (FORMAT.matcher(normalized).replaceAll("").isBlank()) {
             return "";
         }
-        if (CONTROL.matcher(normalized).find()) {
+        if (REFUSED.matcher(normalized).find()) {
             throw new LiveSessionNameWithControlCharactersException();
         }
         if (normalized.length() > MAX_NAME_LENGTH) {

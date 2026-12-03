@@ -191,6 +191,30 @@ class LiveSessionTest {
             assertThat(normalized).hasSize(256);
         }
 
+        @Test
+        void should_refuse_more_than_1024_characters_before_cleaning_them() {
+            // Given
+            var blank = " ".repeat(1025);
+
+            // When
+            var refusal = catchThrowable(() -> LiveSession.normalizeName(blank));
+
+            // Then
+            assertThat(refusal).isInstanceOf(LiveSessionNameTooLongException.class).hasMessageContaining("256");
+        }
+
+        @Test
+        void should_accept_1024_characters_that_the_rule_brings_to_256() {
+            // Given
+            var name = " " + "a".repeat(128) + " ".repeat(768) + "b".repeat(127);
+
+            // When
+            var normalized = LiveSession.normalizeName(name);
+
+            // Then
+            assertThat(normalized).isEqualTo("a".repeat(128) + " " + "b".repeat(127));
+        }
+
         static Stream<Arguments> namesWithAControlCharacter() {
             return Stream.of(
                 Arguments.of("a null character", "Slow\u0000checkout"),
@@ -202,6 +226,27 @@ class LiveSessionTest {
         @ParameterizedTest(name = "{0}")
         @MethodSource("namesWithAControlCharacter")
         void should_refuse_a_control_character(String caseName, String name) {
+            // When
+            var refusal = catchThrowable(() -> LiveSession.normalizeName(name));
+
+            // Then
+            assertThat(refusal)
+                .isInstanceOf(LiveSessionNameWithControlCharactersException.class)
+                .hasMessage("The name of a live session must not contain control characters.");
+        }
+
+        static Stream<Arguments> namesWithHalfASurrogatePair() {
+            return Stream.of(
+                Arguments.of("a high surrogate alone", "a\ud800b"),
+                Arguments.of("a low surrogate alone", "a\udc00b"),
+                Arguments.of("a pair in the wrong order", "a\uDC1E\uD83Db")
+            );
+        }
+
+        /** The stores would keep another character in its place: the SQL ones a question mark, MongoDB U+FFFD. */
+        @ParameterizedTest(name = "{0}")
+        @MethodSource("namesWithHalfASurrogatePair")
+        void should_refuse_half_a_surrogate_pair_as_a_control_character(String caseName, String name) {
             // When
             var refusal = catchThrowable(() -> LiveSession.normalizeName(name));
 
