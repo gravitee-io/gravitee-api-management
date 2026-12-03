@@ -49,6 +49,7 @@ it left you on.
 |===
 | `<line>` | Required, the only argument: `4.13`, `4.13.x`, or the branch of a hotfix. A version such as `4.13.1` is refused, and so are the `--version` and `--branch` the commands used to take.
 | `--dry-run` | Runs the pipeline with its pushes disarmed. Spell it exactly: a near miss is refused rather than read as a real release.
+| `--pre-release` | Required to release a qualified version — alpha, beta, RC, milestone — and refused on a final one. A hotfix needs none.
 | `--with-distribution` | `prepare_core_release` only: the distribution release follows the core one. `prepare_core_and_distribution_release` passes it for you.
 |===
 
@@ -60,7 +61,7 @@ What matters here is where it leaves you. The new line sits at `-alpha.1-SNAPSHO
 
 == Pre-release versions
 
-Alpha, beta, RC and milestone versions come from the poms, not from a flag. Set `<sha1>` on the branch, in the form `-NAME.NUMBER`:
+Alpha, beta, RC and milestone versions come from the poms; `--pre-release` only confirms that one is meant. Set `<sha1>` on the branch, in the form `-NAME.NUMBER`:
 
 [source,xml]
 ----
@@ -69,14 +70,14 @@ Alpha, beta, RC and milestone versions come from the poms, not from a flag. Set 
 <changelist>-SNAPSHOT</changelist>
 ----
 
-Then release the line, through either lane below: it publishes `4.13.0-alpha.1`. The bump that follows moves to `-alpha.2`, so the next one needs no manual edit.
+Then release the line with `--pre-release`, through either lane below: it publishes `4.13.0-alpha.1`. Without the flag, a qualified version is refused, and so is the flag on a final one. The bump that follows moves to `-alpha.2`, so the next one needs no manual edit.
 
 Going back to a final release means undoing that by hand, before releasing:
 
 * `pom.xml` — `<sha1>-alpha.4</sha1>` back to `<sha1/>`. Since the reactor cut, on `master`, `gravitee-apim-distribution/pom.xml` carries its own triplet and needs the same treatment.
 * `helm/Chart.yaml` — drop the qualifier from `version` and `appVersion`.
 
-Forgetting the pom publishes the alpha the pom still names — the command prints it before asking to continue, so read it. Forgetting the chart is refused rather than asked about: the distribution lane compares it with the version of its pom. It used to be a prompt asking whether you had remembered, which is not a question anyone can answer from memory.
+Forgetting the pom is refused: the command finds a pre-release where none was asked for. Forgetting the chart is refused as well: the distribution lane compares it with the version of its pom. It used to be a prompt asking whether you had remembered, which is not a question anyone can answer from memory.
 
 == Releasing the core on its own
 
@@ -183,7 +184,7 @@ Then add the fix as one commit, and release from there:
 yarn prepare_distribution_release hotfix/4.13.0
 ----
 
-The branch is what you name, and its poms carry `4.13.0-hotfix.1`, which is what gets published.
+The branch is what you name, and its poms carry `4.13.0-hotfix.1`, which is what gets published. A hotfix needs no `--pre-release`: its branch already says what it is.
 
 The support branch is untouched throughout, and the Docker `4.13` and `latest` tags are left where they were — a qualified version never claims them.
 
