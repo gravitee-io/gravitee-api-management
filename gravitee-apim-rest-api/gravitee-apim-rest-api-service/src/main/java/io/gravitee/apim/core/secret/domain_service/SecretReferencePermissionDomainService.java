@@ -98,6 +98,7 @@ public class SecretReferencePermissionDomainService {
         for (String expression : added) {
             var path = pathUnlessDynamic(expression);
             if (path.isEmpty()) {
+                needsSecretRead |= isDynamicStoreReference(expression);
                 continue;
             }
             var storeReference = asStoreReference(path.get());

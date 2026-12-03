@@ -501,6 +501,13 @@ class SecretReferencePermissionDomainServiceTest {
         }
 
         @Test
+        void should_refuse_a_new_disabled_step_with_an_expression_reference_without_the_secret_read_permission() {
+            var disabled = stepWith(false, "{\"addHeaders\":[{\"name\":\"X\",\"value\":\"" + EXPRESSION_REFERENCE + "\"}]}");
+
+            assertThatThrownBy(() -> validate(null, disabled)).isInstanceOf(NotAllowedDomainException.class);
+        }
+
+        @Test
         void should_keep_an_unchanged_expression_reference_to_another_provider_whoever_saves_it() {
             var reference = "{#secrets.get('/vault/secret/' + #context.attributes['tenant'] + ':token')}";
 
