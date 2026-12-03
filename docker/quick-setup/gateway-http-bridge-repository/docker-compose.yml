@@ -70,7 +70,7 @@ services:
             - storage
 
     gateway_server:
-        image: ${APIM_REGISTRY:-graviteeio}/apim-gateway:${APIM_VERSION:-latest}
+        image: ${APIM_REGISTRY:-graviteeio}/apim-gateway:${APIM_VERSION:-nightly}
         container_name: gio_apim_gateway_server
         restart: always
         ports:
@@ -82,8 +82,8 @@ services:
             - ./.logs/apim-gateway-server:/opt/graviteeio-gateway/logs
             - ./.license:/opt/graviteeio-gateway/license
         environment:
-            - gravitee_management_mongodb_uri=${MONGODB_URL}
-            - gravitee_ratelimit_mongodb_uri=${MONGODB_URL}
+            - gravitee_management_mongodb_uri=${MONGODB_URL:-mongodb://mongodb:27017/gravitee?serverSelectionTimeoutMS=5000&connectTimeoutMS=5000&socketTimeoutMS=5000}
+            - gravitee_ratelimit_mongodb_uri=${MONGODB_URL:-mongodb://mongodb:27017/gravitee?serverSelectionTimeoutMS=5000&connectTimeoutMS=5000&socketTimeoutMS=5000}
             - gravitee_reporters_elasticsearch_enabled=false
             - gravitee_services_bridge_http_enabled=true
             - gravitee_services_bridge_http_port=18092
@@ -99,7 +99,7 @@ services:
             - frontend
 
     gateway_client:
-        image: ${APIM_REGISTRY:-graviteeio}/apim-gateway:${APIM_VERSION:-latest}
+        image: ${APIM_REGISTRY:-graviteeio}/apim-gateway:${APIM_VERSION:-nightly}
         container_name: gio_apim_gateway_client
         restart: always
         ports:
@@ -128,7 +128,7 @@ services:
             - frontend
 
     management_api:
-        image: ${APIM_REGISTRY:-graviteeio}/apim-management-api:${APIM_VERSION:-latest}
+        image: ${APIM_REGISTRY:-graviteeio}/apim-management-api:${APIM_VERSION:-nightly}
         container_name: gio_apim_management_api
         restart: always
         ports:
@@ -146,14 +146,14 @@ services:
             - ./.license:/opt/graviteeio-management-api/license
         environment:
             - gravitee_jwt_secret=${GRAVITEE_JWT_SECRET:-}
-            - gravitee_management_mongodb_uri=${MONGODB_URL}
+            - gravitee_management_mongodb_uri=${MONGODB_URL:-mongodb://mongodb:27017/gravitee?serverSelectionTimeoutMS=5000&connectTimeoutMS=5000&socketTimeoutMS=5000}
             - gravitee_analytics_elasticsearch_endpoints_0=http://elasticsearch:9200
         networks:
             - storage
             - frontend
 
     management_ui:
-        image: ${APIM_REGISTRY:-graviteeio}/apim-management-ui:${APIM_VERSION:-latest}
+        image: ${APIM_REGISTRY:-graviteeio}/apim-management-ui:${APIM_VERSION:-nightly}
         container_name: gio_apim_management_ui
         restart: always
         ports:
@@ -168,7 +168,7 @@ services:
             - frontend
 
     portal_ui:
-        image: ${APIM_REGISTRY:-graviteeio}/apim-portal-ui:${APIM_VERSION:-latest}
+        image: ${APIM_REGISTRY:-graviteeio}/apim-portal-ui:${APIM_VERSION:-nightly}
         container_name: gio_apim_portal_ui
         restart: always
         ports:
