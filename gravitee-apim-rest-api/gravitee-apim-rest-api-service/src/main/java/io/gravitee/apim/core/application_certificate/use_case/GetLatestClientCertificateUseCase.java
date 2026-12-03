@@ -16,6 +16,7 @@
 package io.gravitee.apim.core.application_certificate.use_case;
 
 import io.gravitee.apim.core.UseCase;
+import io.gravitee.apim.core.application.crud_service.ApplicationCrudService;
 import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateCrudService;
 import io.gravitee.apim.core.application_certificate.exception.ClientCertificateDownloadNotAllowedException;
 import io.gravitee.apim.core.application_certificate.exception.LatestClientCertificateNotFoundException;
@@ -30,16 +31,20 @@ import lombok.RequiredArgsConstructor;
 /**
  * Returns the application's latest certificate, PEM included, for download from the portal.
  * Latest = the most recently added certificate that is not revoked (scheduled certificates count).
+ * The application must belong to the caller's environment, whose setting allows the download.
  */
 @UseCase
 @RequiredArgsConstructor
 public class GetLatestClientCertificateUseCase {
 
     private final ParameterGuards parameterGuards;
+    private final ApplicationCrudService applicationCrudService;
     private final ClientCertificateCrudService clientCertificateCrudService;
 
     public Output execute(Input input) {
         parameterGuards.ensureCertificateDownloadEnabled(input.auditInfo(), ClientCertificateDownloadNotAllowedException::new);
+        // Throws ApplicationNotFoundException (404) when the application belongs to another environment.
+        applicationCrudService.findById(input.applicationId(), input.auditInfo().environmentId());
 
         var now = TimeProvider.instantNow();
         return clientCertificateCrudService

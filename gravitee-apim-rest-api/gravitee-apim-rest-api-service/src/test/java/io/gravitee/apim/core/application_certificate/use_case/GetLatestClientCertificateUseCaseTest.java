@@ -18,6 +18,7 @@ package io.gravitee.apim.core.application_certificate.use_case;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import inmemory.ApplicationCrudServiceInMemory;
 import inmemory.ClientCertificateCrudServiceInMemory;
 import inmemory.ParametersQueryServiceInMemory;
 import io.gravitee.apim.core.application_certificate.exception.ClientCertificateDownloadNotAllowedException;
@@ -30,7 +31,9 @@ import io.gravitee.apim.core.parameters.domain_service.ParameterGuards;
 import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.repository.management.model.Parameter;
 import io.gravitee.repository.management.model.ParameterReferenceType;
+import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.gravitee.rest.api.model.parameters.Key;
+import io.gravitee.rest.api.service.exceptions.ApplicationNotFoundException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -52,6 +55,7 @@ class GetLatestClientCertificateUseCaseTest {
 
     private final ClientCertificateCrudServiceInMemory clientCertificateCrudService = new ClientCertificateCrudServiceInMemory();
     private final ParametersQueryServiceInMemory parametersQueryService = new ParametersQueryServiceInMemory();
+    private final EnvironmentScopedApplications applicationCrudService = new EnvironmentScopedApplications();
     private GetLatestClientCertificateUseCase useCase;
 
     @BeforeEach
@@ -59,7 +63,12 @@ class GetLatestClientCertificateUseCaseTest {
         TimeProvider.overrideClock(Clock.fixed(NOW, ZoneId.systemDefault()));
         clientCertificateCrudService.reset();
         parametersQueryService.reset();
-        useCase = new GetLatestClientCertificateUseCase(new ParameterGuards(parametersQueryService), clientCertificateCrudService);
+        applicationCrudService.initWith(List.of(anApplication(ENVIRONMENT_ID)));
+        useCase = new GetLatestClientCertificateUseCase(
+            new ParameterGuards(parametersQueryService),
+            applicationCrudService,
+            clientCertificateCrudService
+        );
     }
 
     @AfterEach
@@ -171,6 +180,16 @@ class GetLatestClientCertificateUseCaseTest {
         }
 
         @Test
+        void should_throw_not_found_when_the_application_belongs_to_another_environment() {
+            applicationCrudService.initWith(List.of(anApplication("other-environment-id")));
+            clientCertificateCrudService.initWith(
+                List.of(certificate("active", "PEM-ACTIVE", daysFromNow(-1), null, null, ClientCertificateStatus.ACTIVE))
+            );
+
+            assertThatThrownBy(() -> useCase.execute(input())).isInstanceOf(ApplicationNotFoundException.class);
+        }
+
+        @Test
         void should_throw_not_found_when_the_application_has_no_certificate() {
             assertThatThrownBy(() -> useCase.execute(input())).isInstanceOf(LatestClientCertificateNotFoundException.class);
         }
@@ -221,6 +240,23 @@ class GetLatestClientCertificateUseCaseTest {
                 .actor(AuditActor.builder().userId("user-id").build())
                 .build()
         );
+    }
+
+    private static BaseApplicationEntity anApplication(String environmentId) {
+        return BaseApplicationEntity.builder().id(APPLICATION_ID).environmentId(environmentId).name("Payments").build();
+    }
+
+    /** Filters on the environment, as ApplicationCrudServiceImpl does. */
+    private static class EnvironmentScopedApplications extends ApplicationCrudServiceInMemory {
+
+        @Override
+        public BaseApplicationEntity findById(String applicationId, String environmentId) {
+            var application = super.findById(applicationId, environmentId);
+            if (!environmentId.equals(application.getEnvironmentId())) {
+                throw new ApplicationNotFoundException(applicationId);
+            }
+            return application;
+        }
     }
 
     private static Date daysFromNow(int days) {
