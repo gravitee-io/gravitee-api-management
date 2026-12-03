@@ -1,6 +1,8 @@
 suite: Test Management API configmap for the Elasticsearch analytics credentials
 templates:
   - "api/api-configmap.yaml"
+set:
+  jwtSecret: unit-test-jwt-secret-of-at-least-32-bytes
 tests:
   - it: Render only the Elasticsearch API key when one is set
     template: api/api-configmap.yaml

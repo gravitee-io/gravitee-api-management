@@ -1,6 +1,8 @@
 suite: APIM - API - ConfigMap logback.xml override
 templates:
   - "api/api-configmap.yaml"
+set:
+  jwtSecret: unit-test-jwt-secret-of-at-least-32-bytes
 tests:
   - it: should use logback content when override is true
     template: api/api-configmap.yaml

@@ -109,10 +109,18 @@ inMemoryAuth:
   allowEmailInSearchResults: false
   passwordEncodingAlgo: bcrypt
 
-jwtSecret: myJWT4Gr4v1t33_S3cr3t
+# Secret the Management API signs its JWTs with, rendered as jwt.secret. Required, unless jwtSecretFrom is set:
+# set a value unique to the installation, at least 32 bytes long, for example the output of `openssl rand -base64 48`.
+# Changing it signs users out and invalidates the registration and password reset links already sent.
+jwtSecret: ""
+# Reads the JWT secret from a key of an existing Secret instead, injected as GRAVITEE_JWT_SECRET into the Management API
+# container; jwt.secret is then not rendered. Set either jwtSecret or jwtSecretFrom, not both.
+jwtSecretFrom: {}
+#  secretKeyRef:
+#    name: apim-jwt-secret
+#    key: secret
 
-# Define extra inMemory users here or disable the default ones here
-# By default, admin user will be added. If you want to remove the default admin turn the followong boolean to false.
+# The admin user is declared by default. If you want to remove it, turn the following boolean to false.
 adminAccountEnable: true
 # Default password "admin", use bcrypt ($2a$ version) to generate a new one
 adminPasswordBcrypt: $2a$10$Ihk05VSds5rUSgMdsMVi9OKMIx2yUvMz7y9VP3rJmQeizZLrhLMyq
@@ -120,33 +128,19 @@ adminEmail:
 adminFirstName:
 adminLastName:
 
-extraInMemoryUsers: |
-  - user:
-    username: user
-    # Password value: password
-    password: $2a$10$9kjw/SH9gucCId3Lnt6EmuFreUAcXSZgpvAYuW2ISv7hSOhHRH1AO
-    roles: ORGANIZATION:USER, ENVIRONMENT:USER
-    # Useful to receive notifications
-    #email:
-    #firstName:
-    #lastName:
-  - user:
-    username: api1
-    # Password value: api1
-    password: $2a$10$iXdXO4wAYdhx2LOwijsp7.PsoAZQ05zEdHxbriIYCbtyo.y32LTji
-    # You can declare multiple roles using comma separator
-    roles: ORGANIZATION:USER, ENVIRONMENT:API_PUBLISHER
-    #email:
-    #firstName:
-    #lastName:
-  - user:
-    username: application1
-    # Password value: application1
-    password: $2a$10$2gtKPYRB9zaVaPcn5RBx/.3T.7SeZoDGs9GKqbo9G64fKyXFR1He.
-    roles: ORGANIZATION:USER, ENVIRONMENT:USER
-    #email:
-    #firstName:
-    #lastName:
+# Extra in-memory users, declared after the admin user. None by default.
+extraInMemoryUsers: ""
+#extraInMemoryUsers: |
+#  - user:
+#    username: publisher
+#    # bcrypt ($2a$ version) of the password
+#    password: <bcrypt hash>
+#    # You can declare multiple roles using comma separator
+#    roles: ORGANIZATION:USER, ENVIRONMENT:API_PUBLISHER
+#    # Useful to receive notifications
+#    #email:
+#    #firstName:
+#    #lastName:
 
 ldap:
   enabled: false

@@ -1,6 +1,8 @@
 suite: Test Management API default configmap - API properties
 templates:
   - "api/api-configmap.yaml"
+set:
+  jwtSecret: unit-test-jwt-secret-of-at-least-32-bytes
 tests:
   - it: Doesn't set API properties by default
     template: api/api-configmap.yaml

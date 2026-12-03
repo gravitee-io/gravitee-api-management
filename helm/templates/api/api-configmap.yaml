@@ -617,8 +617,13 @@ data:
     templates:
       path: ${gravitee.home}/templates
 
+    {{- include "api.jwtSecret.validate" . }}
+    {{- if or .Values.jwtSecret .Values.jwt }}
+
     jwt:
+      {{- if .Values.jwtSecret }}
       secret: {{ .Values.jwtSecret }}
+      {{- end }}
       {{- if .Values.jwt }}
       # Allows to define the end of validity of the token in seconds (default 604800 = a week)
       expire-after: {{ .Values.jwt.expireAfter | default 604800 }}
@@ -637,6 +642,7 @@ data:
       # Allows to define if cookie secure only (default false)
       cookie-secure: {{ ((.Values.jwt.cookie).secure) | default false }}
       {{- end }}
+    {{- end }}
 
     swagger:
       # Default scheme used when creating an API from a Swagger descriptor if there is no scheme specified.

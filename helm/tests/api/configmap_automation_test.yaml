@@ -1,6 +1,8 @@
 suite: Test Management API configmap for Automation API capability gates
 templates:
     - "api/api-configmap.yaml"
+set:
+  jwtSecret: unit-test-jwt-secret-of-at-least-32-bytes
 tests:
     - it: Renders allowMultiplePortalPerEnv when explicitly set to true
       template: api/api-configmap.yaml

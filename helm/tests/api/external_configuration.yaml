@@ -2,6 +2,8 @@ suite: Test deployment and configmap with a volumeMount named config defined
 templates:
   - "api/api-deployment.yaml"
   - "api/api-configmap.yaml"
+set:
+  jwtSecret: unit-test-jwt-secret-of-at-least-32-bytes
 tests:
   - it: Should NOT generate api-configmap.yaml
     template: api/api-configmap.yaml

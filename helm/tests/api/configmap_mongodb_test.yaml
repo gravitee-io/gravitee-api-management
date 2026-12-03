@@ -1,6 +1,8 @@
 suite: Test Management API default configmap with MongoDB
 templates:
   - "api/api-configmap.yaml"
+set:
+  jwtSecret: unit-test-jwt-secret-of-at-least-32-bytes
 tests:
   - it: Set common value and uri
     template: api/api-configmap.yaml

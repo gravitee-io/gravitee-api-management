@@ -1,4 +1,6 @@
 suite: Test gamma.enabled master switch for gammaUi
+set:
+  jwtSecret: unit-test-jwt-secret-of-at-least-32-bytes
 tests:
   - it: should generate nothing for deployment when gamma.enabled is false (default)
     template: gammaUi/gammaUi-deployment.yaml

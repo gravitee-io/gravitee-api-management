@@ -2,6 +2,8 @@ suite: Test Management API configmap for the Elasticsearch analytics index mode
 templates:
   - "api/api-configmap.yaml"
   - "gateway/gateway-configmap.yaml"
+set:
+  jwtSecret: unit-test-jwt-secret-of-at-least-32-bytes
 tests:
   - it: Render the shared es.index_mode by default
     template: api/api-configmap.yaml

@@ -2,6 +2,8 @@ suite: Test Management API Upgrader Job
 templates:
   - "api/api-upgrader-job.yaml"
   - "api/api-configmap.yaml"
+set:
+  jwtSecret: unit-test-jwt-secret-of-at-least-32-bytes
 tests:
   - it: Check upgrade mode is enabled
     set:

@@ -230,6 +230,9 @@ spec:
               valueFrom: {{- toYaml .valueFrom | nindent 16 }}
               {{- end }}
             {{- end }}
+            {{- with include "api.jwtSecret.env" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
 {{- if .Values.api.env | default .Values.api.deployment.extraEnvs }}
 {{ toYaml ( .Values.api.env | default .Values.api.deployment.extraEnvs ) | indent 12 }}
 {{- end }}
