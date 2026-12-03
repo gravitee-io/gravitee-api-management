@@ -42,6 +42,7 @@ public class CreateApiDocumentationDomainService {
     private final AuditDomainService auditDomainService;
 
     private final Indexer indexer;
+    private final PageSourceDomainService pageSourceDomainService;
 
     public Page createPage(Page page, AuditInfo auditInfo) {
         var createdPage = pageCrudService.createDocumentationPage(page);
@@ -61,7 +62,7 @@ public class CreateApiDocumentationDomainService {
                 .actor(auditInfo.actor())
                 .properties(Map.of(AuditProperties.PAGE, page.getId()))
                 .oldValue(null)
-                .newValue(page)
+                .newValue(pageSourceDomainService.withoutSensitiveData(page))
                 .build()
         );
 

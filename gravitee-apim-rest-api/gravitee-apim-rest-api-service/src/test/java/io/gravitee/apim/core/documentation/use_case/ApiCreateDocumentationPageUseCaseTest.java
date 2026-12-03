@@ -21,6 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import fixtures.core.model.AuditInfoFixtures;
 import inmemory.*;
+import inmemory.PageSourceDomainServiceInMemory;
 import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
 import io.gravitee.apim.core.audit.model.AuditInfo;
@@ -126,7 +127,8 @@ class ApiCreateDocumentationPageUseCaseTest {
             pageCrudService,
             pageRevisionCrudService,
             new AuditDomainService(auditCrudService, userCrudService, new JacksonJsonDiffProcessor()),
-            indexer
+            indexer,
+            pageSourceDomainService
         );
         apiCreateDocumentationPageUsecase = new ApiCreateDocumentationPageUseCase(
             createApiDocumentationDomainService,
