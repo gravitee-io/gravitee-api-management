@@ -15,6 +15,10 @@
  */
 package io.gravitee.rest.api.service.common;
 
+import io.gravitee.rest.api.service.exceptions.UserStateConflictException;
+import java.util.EnumSet;
+import java.util.Set;
+
 /**
  * @author Azize Elamrani (azize.elamrani at graviteesource.com)
  * @author GraviteeSource Team
@@ -28,6 +32,13 @@ public interface JWTHelper {
         USER_CREATION,
     }
 
+    Set<ACTION> REGISTRATION_ACTIONS = EnumSet.of(
+        ACTION.USER_REGISTRATION,
+        ACTION.GROUP_INVITATION,
+        ACTION.APPLICATION_INVITATION,
+        ACTION.USER_CREATION
+    );
+
     interface Claims {
         String ISSUER = "iss";
         String SUBJECT = "sub";
@@ -38,6 +49,32 @@ public interface JWTHelper {
         String ACTION = "action";
         String ORG = "org";
         String GCAT = "gcat";
+        String TOKEN_TYPE = "token_type";
+    }
+
+    /**
+     * Values of the {@link Claims#TOKEN_TYPE} claim.
+     */
+    interface TokenType {
+        /** A Console or Portal session: the only type the session filter authenticates. */
+        String SESSION = "session";
+        /** A registration, invitation or password-reset link token. */
+        String USER_ACTION = "user_action";
+    }
+
+    /**
+     * Ensures the action claim of a token used to finalize a registration is one of {@link #REGISTRATION_ACTIONS}.
+     *
+     * @param action the value of the {@link Claims#ACTION} claim, possibly {@code null}
+     * @throws UserStateConflictException when the action is missing, unknown or not a registration action
+     */
+    static void checkRegistrationAction(String action) {
+        if (ACTION.RESET_PASSWORD.name().equals(action)) {
+            throw new UserStateConflictException("Reset password forbidden on this resource");
+        }
+        if (REGISTRATION_ACTIONS.stream().noneMatch(allowed -> allowed.name().equals(action))) {
+            throw new UserStateConflictException("Invalid action on registration resource");
+        }
     }
 
     interface DefaultValues {

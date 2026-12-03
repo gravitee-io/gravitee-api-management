@@ -65,6 +65,11 @@ class BasicSecurityConfigurerAdapterTest extends AbstractSecurityConfigurerAdapt
         return "/openapi";
     }
 
+    @Test
+    void should_refuse_to_start_with_a_weak_jwt_secret() {
+        assertStartupRefusedWithJwtSecret(BasicSecurityConfigurerAdapter.class, "too-short-jwt-secret");
+    }
+
     @ParameterizedTest
     @ValueSource(strings = { "/subscribers", "/subscribers/", "/subscribers/?page=1&size=500" })
     void should_apply_the_same_rules_with_and_without_a_trailing_slash(String subscribersPath) throws Exception {

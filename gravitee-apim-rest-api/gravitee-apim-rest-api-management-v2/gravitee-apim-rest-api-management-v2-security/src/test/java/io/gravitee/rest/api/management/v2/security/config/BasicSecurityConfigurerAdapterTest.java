@@ -16,6 +16,7 @@
 package io.gravitee.rest.api.management.v2.security.config;
 
 import io.gravitee.rest.api.security.config.AbstractSecurityConfigurerAdapterTest;
+import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -34,6 +35,11 @@ class BasicSecurityConfigurerAdapterTest extends AbstractSecurityConfigurerAdapt
     @Override
     protected String getPath() {
         return "/openapi-v2.yaml";
+    }
+
+    @Test
+    void should_refuse_to_start_with_a_weak_jwt_secret() {
+        assertStartupRefusedWithJwtSecret(BasicSecurityConfigurerAdapter.class, "too-short-jwt-secret");
     }
 
     @Configuration

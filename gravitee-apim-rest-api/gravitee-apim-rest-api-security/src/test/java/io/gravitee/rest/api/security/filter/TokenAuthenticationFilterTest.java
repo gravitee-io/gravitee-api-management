@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.*;
 
 import com.auth0.jwt.JWT;
+import com.auth0.jwt.JWTCreator;
 import com.auth0.jwt.algorithms.Algorithm;
 import io.gravitee.common.http.HttpHeaders;
 import io.gravitee.common.http.HttpStatusCode;
@@ -36,7 +37,11 @@ import io.gravitee.rest.api.service.exceptions.UserNotFoundException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.time.Instant;
 import java.util.Set;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -52,6 +57,10 @@ import org.springframework.security.core.context.SecurityContextHolder;
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.WARN)
 public class TokenAuthenticationFilterTest {
+
+    private static final String SECRET = "JWT_SECRET_TOEKN_TEST";
+    private static final String ISSUER = "custom-management-issuer";
+    private static final String SUBJECT = "session-user-id";
 
     @Mock
     private CookieGenerator cookieGenerator;
@@ -83,6 +92,7 @@ public class TokenAuthenticationFilterTest {
 
         TokenAuthenticationFilter filter = new TokenAuthenticationFilter(
             "JWT_SECRET_TOEKN_TEST",
+            ISSUER,
             cookieGenerator,
             userService,
             tokenService,
@@ -113,15 +123,13 @@ public class TokenAuthenticationFilterTest {
         final String GCAT = "Bearer cockpit-session-token";
         TokenAuthenticationFilter filter = new TokenAuthenticationFilter(
             "JWT_SECRET_TOEKN_TEST",
+            ISSUER,
             cookieGenerator,
             userService,
             tokenService,
             authoritiesProvider
         );
-        String jwt = JWT.create()
-            .withSubject(USER_ID)
-            .withClaim(JWTHelper.Claims.GCAT, GCAT)
-            .sign(Algorithm.HMAC256("JWT_SECRET_TOEKN_TEST"));
+        String jwt = sessionToken(USER_ID).withClaim(JWTHelper.Claims.GCAT, GCAT).sign(Algorithm.HMAC256("JWT_SECRET_TOEKN_TEST"));
         when(request.getHeader(HttpHeaders.AUTHORIZATION)).thenReturn("Bearer " + jwt);
         when(authoritiesProvider.retrieveAuthorities(USER_ID)).thenReturn(Set.of());
 
@@ -136,12 +144,13 @@ public class TokenAuthenticationFilterTest {
         final String USER_ID = "userid1";
         TokenAuthenticationFilter filter = new TokenAuthenticationFilter(
             "JWT_SECRET_TOEKN_TEST",
+            ISSUER,
             cookieGenerator,
             userService,
             tokenService,
             authoritiesProvider
         );
-        String jwt = JWT.create().withSubject(USER_ID).sign(Algorithm.HMAC256("JWT_SECRET_TOEKN_TEST"));
+        String jwt = sessionToken(USER_ID).sign(Algorithm.HMAC256("JWT_SECRET_TOEKN_TEST"));
         when(request.getHeader(HttpHeaders.AUTHORIZATION)).thenReturn("Bearer " + jwt);
         when(authoritiesProvider.retrieveAuthorities(USER_ID)).thenReturn(Set.of());
 
@@ -159,6 +168,7 @@ public class TokenAuthenticationFilterTest {
 
         TokenAuthenticationFilter filter = new TokenAuthenticationFilter(
             "JWT_SECRET_TOEKN_TEST",
+            ISSUER,
             cookieGenerator,
             userService,
             tokenService,
@@ -183,6 +193,7 @@ public class TokenAuthenticationFilterTest {
 
         TokenAuthenticationFilter filter = new TokenAuthenticationFilter(
             "JWT_SECRET_TOEKN_TEST",
+            ISSUER,
             cookieGenerator,
             userService,
             tokenService,
@@ -201,5 +212,127 @@ public class TokenAuthenticationFilterTest {
 
         verify(response).sendError(HttpStatusCode.UNAUTHORIZED_401);
         verify(authoritiesProvider, never()).retrieveAuthorities(USER_ID);
+    }
+
+    @Nested
+    class SessionTokens {
+
+        private TokenAuthenticationFilter filter;
+
+        @BeforeEach
+        void setUp() {
+            SecurityContextHolder.clearContext();
+            filter = new TokenAuthenticationFilter(SECRET, ISSUER, cookieGenerator, userService, tokenService, authoritiesProvider);
+        }
+
+        @AfterEach
+        void tearDown() {
+            SecurityContextHolder.clearContext();
+        }
+
+        @Test
+        void should_authenticate_session_token() throws Exception {
+            when(authoritiesProvider.retrieveAuthorities(SUBJECT)).thenReturn(Set.of());
+
+            filterWithBearer(sessionToken(SUBJECT).sign(Algorithm.HMAC256(SECRET)));
+
+            UserDetails principal = (UserDetails) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+            assertEquals(SUBJECT, principal.getUsername());
+            verify(filterChain).doFilter(request, response);
+            verify(response, never()).sendError(anyInt());
+        }
+
+        @Test
+        void should_reject_token_without_expected_issuer() throws Exception {
+            String wrongIssuer = JWT.create()
+                .withSubject(SUBJECT)
+                .withIssuer(JWTHelper.DefaultValues.DEFAULT_JWT_ISSUER)
+                .withClaim(JWTHelper.Claims.TOKEN_TYPE, JWTHelper.TokenType.SESSION)
+                .withExpiresAt(Instant.now().plusSeconds(600))
+                .sign(Algorithm.HMAC256(SECRET));
+
+            assertRejected(wrongIssuer);
+        }
+
+        @Test
+        void should_reject_token_without_issuer() throws Exception {
+            String noIssuer = JWT.create()
+                .withSubject(SUBJECT)
+                .withClaim(JWTHelper.Claims.TOKEN_TYPE, JWTHelper.TokenType.SESSION)
+                .withExpiresAt(Instant.now().plusSeconds(600))
+                .sign(Algorithm.HMAC256(SECRET));
+
+            assertRejected(noIssuer);
+        }
+
+        @Test
+        void should_reject_token_without_session_type() throws Exception {
+            String noType = JWT.create()
+                .withSubject(SUBJECT)
+                .withIssuer(ISSUER)
+                .withExpiresAt(Instant.now().plusSeconds(600))
+                .sign(Algorithm.HMAC256(SECRET));
+
+            assertRejected(noType);
+        }
+
+        @Test
+        void should_reject_registration_token() throws Exception {
+            assertRejected(userActionToken(JWTHelper.ACTION.USER_REGISTRATION));
+        }
+
+        @Test
+        void should_reject_reset_password_token() throws Exception {
+            assertRejected(userActionToken(JWTHelper.ACTION.RESET_PASSWORD));
+        }
+
+        @Test
+        void should_reject_token_with_action_claim() throws Exception {
+            String sessionWithAction = sessionToken(SUBJECT)
+                .withClaim(JWTHelper.Claims.ACTION, JWTHelper.ACTION.USER_REGISTRATION.name())
+                .sign(Algorithm.HMAC256(SECRET));
+
+            assertRejected(sessionWithAction);
+        }
+
+        @Test
+        void should_reject_csrf_token() throws Exception {
+            String csrfShaped = JWT.create().withIssuer(ISSUER).withClaim("token", "csrf-token-value").sign(Algorithm.HMAC256(SECRET));
+
+            assertRejected(csrfShaped);
+        }
+
+        private void filterWithBearer(String jwt) throws Exception {
+            when(request.getHeader(HttpHeaders.AUTHORIZATION)).thenReturn("Bearer " + jwt);
+            filter.doFilter(request, response, filterChain);
+        }
+
+        private void assertRejected(String jwt) throws Exception {
+            filterWithBearer(jwt);
+
+            verify(response).sendError(HttpStatusCode.UNAUTHORIZED_401);
+            verify(filterChain, never()).doFilter(any(), any());
+            verify(authoritiesProvider, never()).retrieveAuthorities(anyString());
+            assertNull(SecurityContextHolder.getContext().getAuthentication());
+        }
+
+        private String userActionToken(JWTHelper.ACTION action) {
+            return JWT.create()
+                .withIssuer(ISSUER)
+                .withSubject(SUBJECT)
+                .withClaim(JWTHelper.Claims.EMAIL, "user@example.com")
+                .withClaim(JWTHelper.Claims.ACTION, action.name())
+                .withClaim(JWTHelper.Claims.TOKEN_TYPE, JWTHelper.TokenType.USER_ACTION)
+                .withExpiresAt(Instant.now().plusSeconds(600))
+                .sign(Algorithm.HMAC256(SECRET));
+        }
+    }
+
+    private static JWTCreator.Builder sessionToken(String subject) {
+        return JWT.create()
+            .withIssuer(ISSUER)
+            .withSubject(subject)
+            .withClaim(JWTHelper.Claims.TOKEN_TYPE, JWTHelper.TokenType.SESSION)
+            .withExpiresAt(Instant.now().plusSeconds(600));
     }
 }

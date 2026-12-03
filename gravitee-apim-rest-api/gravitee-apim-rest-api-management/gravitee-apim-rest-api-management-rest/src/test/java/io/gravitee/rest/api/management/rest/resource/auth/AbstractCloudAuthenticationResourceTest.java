@@ -402,6 +402,13 @@ public abstract class AbstractCloudAuthenticationResourceTest extends AbstractRe
         verify(cookieGenerator, never()).generate(any(), any());
     }
 
+    private JWTVerifier sessionVerifier() {
+        return JWT.require(Algorithm.HMAC256(environment.getProperty("jwt.secret")))
+            .withIssuer(JWTHelper.DefaultValues.DEFAULT_JWT_ISSUER)
+            .withClaim(JWTHelper.Claims.TOKEN_TYPE, JWTHelper.TokenType.SESSION)
+            .build();
+    }
+
     private Response postToken(String token) {
         return rootTarget(PATH).request().post(Entity.form(new Form("token", token)));
     }
@@ -411,8 +418,7 @@ public abstract class AbstractCloudAuthenticationResourceTest extends AbstractRe
         ArgumentCaptor<String> cookieValue = ArgumentCaptor.forClass(String.class);
         verify(cookieGenerator).generate(eq(TokenAuthenticationFilter.AUTH_COOKIE_NAME), cookieValue.capture());
         String token = cookieValue.getValue().substring("Bearer%20".length());
-        Algorithm algorithm = Algorithm.HMAC256(environment.getProperty("jwt.secret"));
-        return JWT.require(algorithm).build().verify(token);
+        return sessionVerifier().verify(token);
     }
 
     private void assertToken(Response response, UserEntity userEntity) {
@@ -422,9 +428,7 @@ public abstract class AbstractCloudAuthenticationResourceTest extends AbstractRe
             .findFirst()
             .get()
             .getValue();
-        Algorithm algorithm = Algorithm.HMAC256(environment.getProperty("jwt.secret"));
-        JWTVerifier jwtVerifier = JWT.require(algorithm).build();
-        final DecodedJWT decodedJwt = jwtVerifier.verify(token);
+        final DecodedJWT decodedJwt = sessionVerifier().verify(token);
         assertNotNull(decodedJwt);
         assertNotNull(decodedJwt.getId());
         assertNotNull(decodedJwt.getExpiresAt());

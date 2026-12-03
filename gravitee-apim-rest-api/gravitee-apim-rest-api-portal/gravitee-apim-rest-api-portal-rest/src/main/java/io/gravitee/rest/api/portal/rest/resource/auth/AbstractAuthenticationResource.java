@@ -164,6 +164,7 @@ abstract class AbstractAuthenticationResource {
             .withClaim(JWTHelper.Claims.FIRSTNAME, user.getFirstname())
             .withClaim(JWTHelper.Claims.LASTNAME, user.getLastname())
             .withClaim(JWTHelper.Claims.ORG, user.getOrganizationId())
+            .withClaim(JWTHelper.Claims.TOKEN_TYPE, JWTHelper.TokenType.SESSION)
             .withJWTId(UUID.randomUUID().toString())
             .sign(algorithm);
 

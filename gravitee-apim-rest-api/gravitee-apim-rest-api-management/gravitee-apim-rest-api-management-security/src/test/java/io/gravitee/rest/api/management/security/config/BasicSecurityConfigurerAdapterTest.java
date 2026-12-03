@@ -45,6 +45,11 @@ class BasicSecurityConfigurerAdapterTest extends AbstractSecurityConfigurerAdapt
     }
 
     @Test
+    void should_refuse_to_start_with_a_weak_jwt_secret() {
+        assertStartupRefusedWithJwtSecret(BasicSecurityConfigurerAdapter.class, "too-short-jwt-secret");
+    }
+
+    @Test
     void should_let_the_cockpit_login_form_through() throws Exception {
         postLoginFormFromCockpit("/auth/cockpit").andExpect(status().isOk());
     }

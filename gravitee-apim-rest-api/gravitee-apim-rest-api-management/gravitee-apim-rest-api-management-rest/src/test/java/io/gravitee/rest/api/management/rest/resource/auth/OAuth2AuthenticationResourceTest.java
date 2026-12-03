@@ -49,6 +49,7 @@ import io.gravitee.rest.api.model.configuration.identity.SocialIdentityProviderE
 import io.gravitee.rest.api.model.permissions.RoleScope;
 import io.gravitee.rest.api.service.MembershipService;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import io.gravitee.rest.api.service.common.JWTHelper;
 import io.gravitee.rest.api.service.exceptions.EmailRequiredException;
 import io.gravitee.rest.api.service.exceptions.UserNotFoundException;
 import io.vertx.core.json.JsonObject;
@@ -556,8 +557,11 @@ public class OAuth2AuthenticationResourceTest extends AbstractResourceTest {
 
         String token = responseToken.getToken();
 
-        Algorithm algorithm = Algorithm.HMAC256("myJWT4Gr4v1t33_S3cr3t");
-        JWTVerifier jwtVerifier = JWT.require(algorithm).build();
+        Algorithm algorithm = Algorithm.HMAC256("test-only-jwt-secret-for-rest-resource-tests");
+        JWTVerifier jwtVerifier = JWT.require(algorithm)
+            .withIssuer("gravitee-management-auth")
+            .withClaim(JWTHelper.Claims.TOKEN_TYPE, JWTHelper.TokenType.SESSION)
+            .build();
 
         DecodedJWT jwt = jwtVerifier.verify(token);
 

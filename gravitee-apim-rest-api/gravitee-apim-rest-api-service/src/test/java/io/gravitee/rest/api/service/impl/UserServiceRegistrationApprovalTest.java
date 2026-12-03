@@ -565,6 +565,7 @@ class UserServiceRegistrationApprovalTest {
             .withSubject(USER_ID)
             .withClaim(JWTHelper.Claims.EMAIL, EMAIL)
             .withClaim(JWTHelper.Claims.ACTION, USER_REGISTRATION.name())
+            .withClaim(JWTHelper.Claims.TOKEN_TYPE, JWTHelper.TokenType.USER_ACTION)
             .withExpiresAt(new Date(System.currentTimeMillis() + 3600_000))
             .sign(Algorithm.HMAC256(JWT_SECRET));
     }

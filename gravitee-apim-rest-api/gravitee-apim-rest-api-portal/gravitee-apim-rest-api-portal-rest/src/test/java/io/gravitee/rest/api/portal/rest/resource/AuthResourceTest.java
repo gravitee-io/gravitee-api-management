@@ -28,6 +28,7 @@ import com.auth0.jwt.interfaces.DecodedJWT;
 import io.gravitee.common.http.HttpStatusCode;
 import io.gravitee.rest.api.idp.api.authentication.UserDetails;
 import io.gravitee.rest.api.portal.rest.model.Token;
+import io.gravitee.rest.api.service.common.JWTHelper;
 import jakarta.servlet.http.Cookie;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response;
@@ -106,8 +107,11 @@ public class AuthResourceTest extends AbstractResourceTest {
 
         String token = responseToken.getToken();
 
-        Algorithm algorithm = Algorithm.HMAC256("myJWT4Gr4v1t33_S3cr3t");
-        JWTVerifier jwtVerifier = JWT.require(algorithm).build();
+        Algorithm algorithm = Algorithm.HMAC256("test-only-jwt-secret-for-rest-resource-tests");
+        JWTVerifier jwtVerifier = JWT.require(algorithm)
+            .withIssuer("gravitee-management-auth")
+            .withClaim(JWTHelper.Claims.TOKEN_TYPE, JWTHelper.TokenType.SESSION)
+            .build();
 
         DecodedJWT jwt = jwtVerifier.verify(token);
 
