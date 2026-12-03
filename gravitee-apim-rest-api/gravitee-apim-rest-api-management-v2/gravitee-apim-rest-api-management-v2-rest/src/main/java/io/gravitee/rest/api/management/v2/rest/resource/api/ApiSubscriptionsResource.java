@@ -584,7 +584,7 @@ public class ApiSubscriptionsResource extends AbstractResource {
                 .stream()
                 .map(subscription -> (subscription.getApplication()).getId())
                 .collect(Collectors.toSet());
-            final Collection<BaseApplication> applications = applicationMapper.mapToBaseApplicationList(
+            final Collection<BaseApplication> applications = applicationMapper.mapToSubscriptionApplicationList(
                 applicationService.findByIds(executionContext, applicationIds)
             );
             applications.forEach(application ->

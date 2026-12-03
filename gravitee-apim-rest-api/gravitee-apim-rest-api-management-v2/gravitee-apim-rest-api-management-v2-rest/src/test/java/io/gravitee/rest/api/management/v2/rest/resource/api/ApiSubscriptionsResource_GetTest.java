@@ -20,6 +20,7 @@ import static io.gravitee.common.http.HttpStatusCode.NOT_FOUND_404;
 import static io.gravitee.common.http.HttpStatusCode.OK_200;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.any;
@@ -31,9 +32,14 @@ import fixtures.ApplicationFixtures;
 import fixtures.PlanFixtures;
 import fixtures.SubscriptionFixtures;
 import fixtures.UserFixtures;
+import io.gravitee.repository.management.model.ApplicationType;
 import io.gravitee.rest.api.management.v2.rest.model.Error;
+import io.gravitee.rest.api.management.v2.rest.model.PlanSecurityType;
 import io.gravitee.rest.api.management.v2.rest.model.Subscription;
 import io.gravitee.rest.api.model.SubscriptionEntity;
+import io.gravitee.rest.api.model.application.ApplicationSettings;
+import io.gravitee.rest.api.model.application.OAuthClientSettings;
+import io.gravitee.rest.api.model.application.SimpleApplicationSettings;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.service.common.GraviteeContext;
@@ -167,7 +173,56 @@ public class ApiSubscriptionsResource_GetTest extends AbstractApiSubscriptionsRe
         assertEquals(subscriptionEntity.getApplication(), subscription.getApplication().getId());
         assertNotNull(subscription.getApplication().getName());
         assertNotNull(subscription.getApplication().getDescription());
+        assertEquals("clientId", subscription.getApplication().getClientId());
+        assertEquals("primary-owner-email", subscription.getApplication().getPrimaryOwner().getEmail());
 
         verify(userService, times(1)).findByIds(any(), any());
+    }
+
+    @Test
+    public void should_return_the_simple_application_client_id_for_an_api_key_plan() {
+        final SubscriptionEntity subscriptionEntity = SubscriptionFixtures.aSubscriptionEntity()
+            .toBuilder()
+            .id(SUBSCRIPTION)
+            .api(API)
+            .plan(PLAN)
+            .application(APPLICATION)
+            .clientId(null)
+            .build();
+
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(subscriptionEntity);
+
+        var planEntity = PlanFixtures.aPlanEntityV4().toBuilder().id(PLAN).build();
+        when(planSearchService.findByIdIn(GraviteeContext.getExecutionContext(), Set.of(PLAN))).thenReturn(Set.of(planEntity));
+
+        when(
+            applicationService.findByIds(
+                eq(GraviteeContext.getExecutionContext()),
+                argThat(argument -> List.of(APPLICATION).containsAll(argument))
+            )
+        ).thenReturn(
+            Set.of(
+                ApplicationFixtures.anApplicationListItem()
+                    .toBuilder()
+                    .id(APPLICATION)
+                    .type(ApplicationType.SIMPLE.name())
+                    .settings(
+                        ApplicationSettings.builder()
+                            .app(SimpleApplicationSettings.builder().clientId("simple-client").build())
+                            .oauth(OAuthClientSettings.builder().clientId("oauth-client").clientSecret("secret").build())
+                            .build()
+                    )
+                    .build()
+            )
+        );
+
+        final Response response = rootTarget().queryParam("expands", "plan,application").request().get();
+
+        assertEquals(OK_200, response.getStatus());
+
+        var subscription = response.readEntity(Subscription.class);
+        assertNull(subscriptionEntity.getClientId());
+        assertEquals(PlanSecurityType.API_KEY, subscription.getPlan().getSecurity().getType());
+        assertEquals("simple-client", subscription.getApplication().getClientId());
     }
 }
