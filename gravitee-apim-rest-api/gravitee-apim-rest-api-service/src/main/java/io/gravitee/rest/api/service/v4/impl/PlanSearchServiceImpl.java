@@ -18,6 +18,7 @@ package io.gravitee.rest.api.service.v4.impl;
 import static java.util.Collections.emptyList;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.definition.model.v4.plan.PlanStatus;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.ApiProductsRepository;
@@ -26,6 +27,7 @@ import io.gravitee.repository.management.api.PlanRepository;
 import io.gravitee.repository.management.model.Api;
 import io.gravitee.repository.management.model.ApiProduct;
 import io.gravitee.repository.management.model.Plan;
+import io.gravitee.rest.api.model.v4.api.ApiEntity;
 import io.gravitee.rest.api.model.v4.api.GenericApiEntity;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import io.gravitee.rest.api.model.v4.plan.PlanQuery;
@@ -98,7 +100,7 @@ public class PlanSearchServiceImpl extends TransactionalService implements PlanS
             if (!belongsToEnvironment(executionContext, found)) {
                 throw new PlanNotFoundException(plan);
             }
-            return mapToGeneric(found);
+            return mapToGeneric(found).orElseThrow(() -> new PlanNotFoundException(plan));
         } catch (TechnicalException ex) {
             throw new TechnicalManagementException(String.format("An error occurs while trying to find a plan by id: %s", plan), ex);
         }
@@ -107,7 +109,7 @@ public class PlanSearchServiceImpl extends TransactionalService implements PlanS
     @Override
     public Set<GenericPlanEntity> findByIdIn(final ExecutionContext executionContext, final Set<String> ids) {
         try {
-            return planRepository.findByIdIn(ids).stream().map(this::mapToGeneric).collect(Collectors.toSet());
+            return planRepository.findByIdIn(ids).stream().map(this::mapToGeneric).flatMap(Optional::stream).collect(Collectors.toSet());
         } catch (TechnicalException e) {
             throw new TechnicalManagementException("An error has occurred retrieving plans by ids", e);
         }
@@ -120,6 +122,9 @@ public class PlanSearchServiceImpl extends TransactionalService implements PlanS
             Optional<Api> apiOptional = apiRepository.findById(apiId);
             if (apiOptional.isPresent()) {
                 final Api api = apiOptional.get();
+                if (isEdge(api)) {
+                    return Set.of();
+                }
                 final var plans = planRepository.findByReferenceIdAndReferenceType(apiId, Plan.PlanReferenceType.API);
                 if (plans == null || plans.isEmpty()) {
                     return Set.of();
@@ -140,6 +145,9 @@ public class PlanSearchServiceImpl extends TransactionalService implements PlanS
     public Set<GenericPlanEntity> findByApi(final ExecutionContext executionContext, final GenericApiEntity genericApi, boolean withFlow) {
         try {
             log.debug("Find plan by api : {}", genericApi.getId());
+            if (genericApi instanceof ApiEntity apiEntity && apiEntity.getType() == ApiType.EDGE) {
+                return Set.of();
+            }
             return planRepository
                 .findByReferenceIdAndReferenceType(genericApi.getId(), Plan.PlanReferenceType.API)
                 .stream()
@@ -176,6 +184,9 @@ public class PlanSearchServiceImpl extends TransactionalService implements PlanS
         try {
             Optional<Api> apiOptional = apiRepository.findById(actualApiId);
             final Api api = apiOptional.orElseThrow(() -> new ApiNotFoundException(actualApiId));
+            if (isEdge(api)) {
+                return emptyList();
+            }
             final GenericApiEntity genericApiEntity = genericApiMapper.toGenericApi(executionContext, api, null, false, false, false);
 
             return planRepository
@@ -275,9 +286,9 @@ public class PlanSearchServiceImpl extends TransactionalService implements PlanS
         return executionContext.getEnvironmentId() == null || executionContext.getEnvironmentId().equals(plan.getEnvironmentId());
     }
 
-    private GenericPlanEntity mapToGeneric(final Plan plan) {
+    private Optional<GenericPlanEntity> mapToGeneric(final Plan plan) {
         if (plan.getReferenceType() == Plan.PlanReferenceType.API_PRODUCT) {
-            return mapToGenericForApiProduct(plan);
+            return Optional.of(mapToGenericForApiProduct(plan));
         }
         String apiId = plan.getReferenceType() == Plan.PlanReferenceType.API && plan.getReferenceId() != null
             ? plan.getReferenceId()
@@ -290,7 +301,10 @@ public class PlanSearchServiceImpl extends TransactionalService implements PlanS
         try {
             Optional<Api> apiOptional = apiRepository.findById(apiId);
             final Api api = apiOptional.orElseThrow(() -> new ApiNotFoundException(apiId));
-            return genericPlanMapper.toGenericPlanWithFlow(api, plan);
+            if (isEdge(api)) {
+                return Optional.empty();
+            }
+            return Optional.of(genericPlanMapper.toGenericPlanWithFlow(api, plan));
         } catch (TechnicalException e) {
             throw new TechnicalManagementException("An error occurs while trying to find an API using its ID: " + apiId, e);
         }
@@ -366,6 +380,14 @@ public class PlanSearchServiceImpl extends TransactionalService implements PlanS
                 return filtered;
             })
             .collect(Collectors.toList());
+    }
+
+    /**
+     * The plans of an Edge API (the keyless plan the Edge module deploys so that the gateway syncs the API) are not
+     * exposed by the generic management API, which does not check Edge permissions.
+     */
+    private static boolean isEdge(final Api api) {
+        return api.getType() == ApiType.EDGE;
     }
 
     private GenericPlanEntity mapToGenericForApiProduct(final Plan plan) {

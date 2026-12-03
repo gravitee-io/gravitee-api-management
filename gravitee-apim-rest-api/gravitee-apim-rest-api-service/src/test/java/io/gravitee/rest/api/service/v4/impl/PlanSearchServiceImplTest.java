@@ -15,6 +15,8 @@
  */
 package io.gravitee.rest.api.service.v4.impl;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -27,6 +29,7 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.definition.model.DefinitionVersion;
+import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.ApiProductsRepository;
 import io.gravitee.repository.management.api.ApiRepository;
@@ -34,6 +37,7 @@ import io.gravitee.repository.management.api.PlanRepository;
 import io.gravitee.repository.management.model.Api;
 import io.gravitee.repository.management.model.ApiProduct;
 import io.gravitee.repository.management.model.Plan;
+import io.gravitee.rest.api.model.v4.api.ApiEntity;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import io.gravitee.rest.api.model.v4.plan.PlanEntity;
 import io.gravitee.rest.api.model.v4.plan.PlanQuery;
@@ -46,8 +50,12 @@ import io.gravitee.rest.api.service.v4.ApiSearchService;
 import io.gravitee.rest.api.service.v4.PlanSearchService;
 import io.gravitee.rest.api.service.v4.mapper.GenericApiMapper;
 import io.gravitee.rest.api.service.v4.mapper.GenericPlanMapper;
+import io.gravitee.rest.api.service.v4.mapper.PlanMapper;
 import java.util.*;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -521,5 +529,129 @@ public class PlanSearchServiceImplTest {
         assertNotNull(plans);
         assertEquals(1, plans.size());
         assertSame(p1, plans.get(0));
+    }
+
+    @Nested
+    @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+    class EdgeApi {
+
+        private static final String EDGE_API_ID = "my-edge-api";
+        private static final String CARRIER_PLAN_ID = "my-edge-api-keyless";
+
+        private Plan carrierPlan;
+
+        @BeforeEach
+        void setUp() throws TechnicalException {
+            planSearchService = new PlanSearchServiceImpl(
+                planRepository,
+                apiRepository,
+                apiProductRepository,
+                groupService,
+                apiSearchService,
+                objectMapper,
+                new GenericPlanMapper(new PlanMapper(), null, null, null, null),
+                genericApiMapper
+            );
+
+            Api edgeApi = new Api();
+            edgeApi.setId(EDGE_API_ID);
+            edgeApi.setEnvironmentId(GraviteeContext.getDefaultEnvironment());
+            edgeApi.setDefinitionVersion(DefinitionVersion.V4);
+            edgeApi.setType(ApiType.EDGE);
+            when(apiRepository.findById(EDGE_API_ID)).thenReturn(Optional.of(edgeApi));
+
+            api.setType(ApiType.PROXY);
+
+            carrierPlan = Plan.builder()
+                .id(CARRIER_PLAN_ID)
+                .referenceId(EDGE_API_ID)
+                .referenceType(Plan.PlanReferenceType.API)
+                .environmentId(GraviteeContext.getDefaultEnvironment())
+                .apiType(ApiType.EDGE)
+                .security(Plan.PlanSecurityType.KEY_LESS)
+                .status(Plan.Status.PUBLISHED)
+                .build();
+        }
+
+        @Test
+        void find_by_api_id_returns_no_plan_for_an_edge_api() throws TechnicalException {
+            // Given
+            when(planRepository.findByReferenceIdAndReferenceType(EDGE_API_ID, Plan.PlanReferenceType.API)).thenReturn(Set.of(carrierPlan));
+
+            // When
+            Set<GenericPlanEntity> plans = planSearchService.findByApi(GraviteeContext.getExecutionContext(), EDGE_API_ID, true);
+
+            // Then
+            assertThat(plans).isEmpty();
+        }
+
+        @Test
+        void find_by_api_id_without_flow_returns_no_plan_for_an_edge_api() throws TechnicalException {
+            // Given
+            when(planRepository.findByReferenceIdAndReferenceType(EDGE_API_ID, Plan.PlanReferenceType.API)).thenReturn(Set.of(carrierPlan));
+
+            // When
+            Set<GenericPlanEntity> plans = planSearchService.findByApi(GraviteeContext.getExecutionContext(), EDGE_API_ID, false);
+
+            // Then
+            assertThat(plans).isEmpty();
+        }
+
+        @Test
+        void find_by_api_entity_returns_no_plan_for_an_edge_api() throws TechnicalException {
+            // Given
+            ApiEntity edgeApiEntity = ApiEntity.builder()
+                .id(EDGE_API_ID)
+                .definitionVersion(DefinitionVersion.V4)
+                .type(ApiType.EDGE)
+                .build();
+            when(planRepository.findByReferenceIdAndReferenceType(EDGE_API_ID, Plan.PlanReferenceType.API)).thenReturn(Set.of(carrierPlan));
+
+            // When
+            Set<GenericPlanEntity> plans = planSearchService.findByApi(GraviteeContext.getExecutionContext(), edgeApiEntity, true);
+
+            // Then
+            assertThat(plans).isEmpty();
+        }
+
+        @Test
+        void search_returns_no_plan_for_an_edge_api() throws TechnicalException {
+            // Given
+            when(planRepository.findByReferenceIdAndReferenceType(EDGE_API_ID, Plan.PlanReferenceType.API)).thenReturn(Set.of(carrierPlan));
+            PlanQuery query = PlanQuery.builder().referenceId(EDGE_API_ID).referenceType(GenericPlanEntity.ReferenceType.API).build();
+
+            // When
+            List<GenericPlanEntity> plans = planSearchService.search(GraviteeContext.getExecutionContext(), query, "user", true, true);
+
+            // Then
+            assertThat(plans).isEmpty();
+        }
+
+        @Test
+        void find_by_id_does_not_find_a_plan_of_an_edge_api() throws TechnicalException {
+            // Given
+            when(planRepository.findById(CARRIER_PLAN_ID)).thenReturn(Optional.of(carrierPlan));
+
+            // When / Then
+            assertThatThrownBy(() -> planSearchService.findById(GraviteeContext.getExecutionContext(), CARRIER_PLAN_ID)).isInstanceOf(
+                PlanNotFoundException.class
+            );
+        }
+
+        @Test
+        void find_by_id_in_leaves_out_plans_of_an_edge_api() throws TechnicalException {
+            // Given
+            Plan proxyPlan = createPlan("proxy-plan");
+            proxyPlan.setSecurity(Plan.PlanSecurityType.KEY_LESS);
+            proxyPlan.setStatus(Plan.Status.PUBLISHED);
+            Set<String> ids = Set.of(CARRIER_PLAN_ID, proxyPlan.getId());
+            when(planRepository.findByIdIn(ids)).thenReturn(Set.of(carrierPlan, proxyPlan));
+
+            // When
+            Set<GenericPlanEntity> plans = planSearchService.findByIdIn(GraviteeContext.getExecutionContext(), ids);
+
+            // Then
+            assertThat(plans).extracting(GenericPlanEntity::getId).containsExactly(proxyPlan.getId());
+        }
     }
 }
