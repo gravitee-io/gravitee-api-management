@@ -18,6 +18,7 @@ package io.gravitee.apim.core.api.use_case;
 import io.gravitee.apim.core.UseCase;
 import io.gravitee.apim.core.api.crud_service.ApiCrudService;
 import io.gravitee.apim.core.api.model.Api;
+import io.gravitee.apim.core.api.model.property.EncryptedPropertyMask;
 import io.gravitee.apim.core.flow.crud_service.FlowCrudService;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.plan.query_service.PlanQueryService;
@@ -47,6 +48,7 @@ public class GetApiDefinitionUseCase {
             case io.gravitee.definition.model.Api v2Api -> enrichApiDefinitionV2(api, v2Api);
             default -> null;
         };
+        EncryptedPropertyMask.maskInPlace(apiDefinition);
 
         return new Output(apiDefinition);
     }
