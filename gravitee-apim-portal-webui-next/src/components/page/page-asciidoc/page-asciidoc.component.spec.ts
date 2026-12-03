@@ -77,6 +77,16 @@ describe('PageAsciidocComponent', () => {
     ]);
   });
 
+  it('should keep link targets and open them without access to the portal', async () => {
+    const asciidoc = await render(
+      '<a href="https://gravitee.io" target="_blank" rel="noopener">window</a><a href="https://example.com" target="_blank" rel="nofollow">raw</a>',
+    );
+
+    const links = Array.from(asciidoc.querySelectorAll('a'));
+    expect(links.map(link => link.getAttribute('target'))).toEqual(['_blank', '_blank']);
+    expect(links.map(link => link.getAttribute('rel'))).toEqual(['noopener noreferrer', 'nofollow noopener noreferrer']);
+  });
+
   it('should remove iframes from other hosts', async () => {
     const asciidoc = await render('<iframe src="https://example.com/embed"></iframe><iframe srcdoc="<p>x</p>"></iframe>');
 

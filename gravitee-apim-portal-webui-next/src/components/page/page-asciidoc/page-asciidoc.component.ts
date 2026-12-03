@@ -28,6 +28,14 @@ sanitizer.addHook('uponSanitizeElement', (node, data) => {
     node.parentNode?.removeChild(node);
   }
 });
+sanitizer.addHook('afterSanitizeAttributes', node => {
+  // A page opened in a new tab must not reach the portal through `window.opener`.
+  if (node.hasAttribute('target')) {
+    const rel = new Set((node.getAttribute('rel') ?? '').split(/\s+/).filter(Boolean));
+    rel.add('noopener').add('noreferrer');
+    node.setAttribute('rel', Array.from(rel).join(' '));
+  }
+});
 
 @Component({
   selector: 'app-page-asciidoc',
@@ -53,7 +61,7 @@ export class PageAsciidocComponent implements OnChanges {
     this.asciidoc = this.domSanitizer.bypassSecurityTrustHtml(
       sanitizer.sanitize(content, {
         ADD_TAGS: ['iframe'],
-        ADD_ATTR: ['allowfullscreen', 'frameborder'],
+        ADD_ATTR: ['allowfullscreen', 'frameborder', 'target'],
         SANITIZE_DOM: false,
       }),
     );
