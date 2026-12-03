@@ -1,0 +1,49 @@
+/*
+ * Copyright © 2015 The Gravitee team (http://gravitee.io)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.gravitee.apim.core.application_certificate.domain_service;
+
+import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
+import java.util.Collection;
+import java.util.List;
+
+/**
+ * Applies {@link io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificateRules} to an application,
+ * with the CN reservations of its Solace organizations.
+ */
+public interface FederatedMtlsCertificateRulesDomainService {
+    /**
+     * Refuses a subscription to a federated mTLS plan when the application's certificates break a rule.
+     * Does nothing for any other plan.
+     *
+     * @throws io.gravitee.apim.core.exception.ValidationDomainException naming the broken rules and the CNs found
+     */
+    void checkSubscribe(String planId, String applicationId);
+
+    /**
+     * Rules broken by a certificate write, empty when the application has no pending, accepted or paused
+     * federated mTLS subscription.
+     *
+     * @param before the application's certificates before the write
+     * @param after the application's certificates after the write, written ones included
+     * @param written the certificates created or re-dated by the write
+     */
+    List<String> writeViolations(
+        String applicationId,
+        Collection<ClientCertificate> before,
+        Collection<ClientCertificate> after,
+        Collection<ClientCertificate> written
+    );
+}
