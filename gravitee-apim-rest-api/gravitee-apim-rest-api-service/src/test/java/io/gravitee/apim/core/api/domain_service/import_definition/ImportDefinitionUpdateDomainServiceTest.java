@@ -16,6 +16,7 @@
 package io.gravitee.apim.core.api.domain_service.import_definition;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -28,6 +29,7 @@ import static org.mockito.Mockito.when;
 import fakes.FakeApiImagesService;
 import fixtures.core.model.ApiFixtures;
 import fixtures.core.model.GroupFixtures;
+import fixtures.core.model.PageFixtures;
 import inmemory.ApiCrudServiceInMemory;
 import inmemory.ApiQueryServiceInMemory;
 import io.gravitee.apim.core.api.model.Api;
@@ -36,6 +38,8 @@ import io.gravitee.apim.core.api.model.import_definition.ApiExport;
 import io.gravitee.apim.core.api.model.import_definition.ImportDefinition;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.documentation.exception.InvalidPageSourceException;
+import io.gravitee.apim.core.documentation.model.PageSource;
 import io.gravitee.apim.core.membership.model.Membership;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.definition.model.v4.ApiType;
@@ -211,6 +215,34 @@ class ImportDefinitionUpdateDomainServiceTest {
         var throwable = catchThrowable(() -> service.update(importDefinition, null, AUDIT_INFO));
 
         assertThat(throwable).isInstanceOf(NullPointerException.class);
+        verify(apiService, never()).update(any(), any(), any(), anyBoolean(), any());
+    }
+
+    @Test
+    void should_reject_a_new_page_whose_secret_the_export_masked_before_updating_the_api() {
+        var existingApi = ApiFixtures.aProxyApiV4()
+            .toBuilder()
+            .id(PROMOTED_API_ID)
+            .crossId(PROMOTED_API_CROSS_ID)
+            .environmentId(TARGET_ENVIRONMENT_ID)
+            .build();
+        apiCrudServiceInMemory.initWith(List.of(existingApi));
+        apiQueryServiceInMemory.initWith(List.of(existingApi));
+        var page = PageFixtures.aPage()
+            .toBuilder()
+            .referenceId(null)
+            .source(PageSource.builder().type("github-fetcher").configuration("{\"token\":\"********\"}").build())
+            .build();
+        var importDefinition = ImportDefinition.builder()
+            .apiExport(ApiExport.builder().id(PROMOTED_API_ID).crossId(PROMOTED_API_CROSS_ID).name("updated name").build())
+            .pages(List.of(page))
+            .build();
+
+        assertThatThrownBy(() -> service.update(importDefinition, existingApi, AUDIT_INFO))
+            .isInstanceOf(InvalidPageSourceException.class)
+            .hasMessage(
+                "The source configuration field token of page \"parent\" still holds the masked placeholder: provide its actual value."
+            );
         verify(apiService, never()).update(any(), any(), any(), anyBoolean(), any());
     }
 
