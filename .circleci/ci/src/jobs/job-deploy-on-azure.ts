@@ -73,6 +73,7 @@ kubectl rollout restart deployment -n ${k8sNamespace}-oem`,
       }),
       new reusable.ReusedCommand(notifyOnFailureCmd),
     ];
-    return new Job(DeployOnAzureJob.jobName, AzureCliExecutor.create('large'), steps);
+    // Fixed egress IPs: the devs-preprod Kubernetes API only admits WARP and CircleCI IP ranges (TT-14270).
+    return new Job(DeployOnAzureJob.jobName, AzureCliExecutor.create('large'), steps, { circleci_ip_ranges: true });
   }
 }
