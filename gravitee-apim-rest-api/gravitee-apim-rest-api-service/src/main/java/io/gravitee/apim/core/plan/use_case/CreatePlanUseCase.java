@@ -26,6 +26,7 @@ import io.gravitee.apim.core.plan.exception.PlanInvalidException;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.plan.model.PlanWithFlows;
 import io.gravitee.definition.model.DefinitionVersion;
+import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.definition.model.v4.flow.AbstractFlow;
 import io.gravitee.definition.model.v4.plan.PlanStatus;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
@@ -48,6 +49,10 @@ public class CreatePlanUseCase {
         var api = apiCrudService.get(input.apiId());
         if (EnumSet.of(DefinitionVersion.FEDERATED, DefinitionVersion.FEDERATED_AGENT).contains(api.getDefinitionVersion())) {
             throw new PlanInvalidException("Can't manually create Federated Plan");
+        }
+        // An Edge API carries only the plan the Edge module provisions; the generic management API must not add any.
+        if (api.getType() == ApiType.EDGE) {
+            throw new PlanInvalidException("Can't create a plan on an Edge API");
         }
 
         var plan = input.toPlan.apply(api);
