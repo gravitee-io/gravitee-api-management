@@ -61,7 +61,7 @@ public class PortalApplicationClientCertificateRequestResource extends AbstractR
         description = "The stored certificate signing request",
         content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = PortalClientCertificateRequest.class))
     )
-    @ApiResponse(responseCode = "400", description = "Not a PEM-encoded certificate signing request")
+    @ApiResponse(responseCode = "400", description = "Not a certificate signing request, in PEM or base64-encoded DER")
     @ApiResponse(responseCode = "403", description = "Forbidden, CSR upload disabled, or application managed by Kubernetes")
     @ApiResponse(responseCode = "500", description = "Internal server error")
     @Permissions({ @Permission(value = RolePermission.APPLICATION_DEFINITION, acls = RolePermissionAction.UPDATE) })
