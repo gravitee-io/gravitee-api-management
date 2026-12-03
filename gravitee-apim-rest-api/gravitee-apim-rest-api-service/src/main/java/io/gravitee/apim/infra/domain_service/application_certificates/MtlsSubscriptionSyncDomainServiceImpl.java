@@ -66,12 +66,8 @@ public class MtlsSubscriptionSyncDomainServiceImpl implements MtlsSubscriptionSy
             ClientCertificateStatus.ACTIVE_WITH_END
         );
 
-        long remainingAfterRemoval = activeCertificates
-            .stream()
-            .filter(c -> !c.id().equals(certificateId))
-            .count();
-
-        if (remainingAfterRemoval == 0) {
+        boolean removesAnActiveCertificate = activeCertificates.stream().anyMatch(c -> c.id().equals(certificateId));
+        if (removesAnActiveCertificate && activeCertificates.size() == 1) {
             throw new ClientCertificateLastRemovalException(applicationId);
         }
     }

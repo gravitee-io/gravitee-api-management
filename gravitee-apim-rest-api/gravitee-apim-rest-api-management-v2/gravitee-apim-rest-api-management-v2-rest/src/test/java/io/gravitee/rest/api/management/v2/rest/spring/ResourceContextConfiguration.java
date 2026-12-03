@@ -132,6 +132,7 @@ import io.gravitee.apim.core.application_certificate.crud_service.ClientCertific
 import io.gravitee.apim.core.application_certificate.domain_service.CertificateSigningRequestValidationDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService;
+import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.MtlsSubscriptionSyncDomainService;
 import io.gravitee.apim.core.audit.domain_service.SearchAuditDomainService;
 import io.gravitee.apim.core.audit.query_service.AuditMetadataQueryService;
@@ -1030,15 +1031,22 @@ public class ResourceContextConfiguration {
         ApplicationTypeService applicationTypeService,
         ParameterService parameterService,
         ClientCertificateValidationDomainService clientCertificateValidationDomainService,
-        ClientCertificateCrudService clientCertificateCrudService
+        ClientCertificateCrudService clientCertificateCrudService,
+        FederatedMtlsCertificateRulesDomainService federatedMtlsCertificateRulesDomainService
     ) {
         return new ValidateApplicationSettingsDomainServiceImpl(
             applicationRepository,
             applicationTypeService,
             parameterService,
             clientCertificateValidationDomainService,
-            clientCertificateCrudService
+            clientCertificateCrudService,
+            federatedMtlsCertificateRulesDomainService
         );
+    }
+
+    @Bean
+    public FederatedMtlsCertificateRulesDomainService federatedMtlsCertificateRulesDomainService() {
+        return mock(FederatedMtlsCertificateRulesDomainService.class);
     }
 
     @Bean
