@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
-import { branchOfLine, confirm, getReleaseBranch, isDryRun, isWithDistribution, parseArguments } from './option-helper.mjs';
+import {
+  assertPreReleaseIsIntended,
+  branchOfLine,
+  confirm,
+  getReleaseBranch,
+  isDryRun,
+  isWithDistribution,
+  parseArguments,
+} from './option-helper.mjs';
 
 describe('confirm', () => {
   const realQuestion = globalThis.question;
@@ -238,6 +246,12 @@ describe('parseArguments', () => {
     assert.equal(parsed['dry-run'], true);
   });
 
+  it('does not let --pre-release swallow the line that follows it', () => {
+    process.argv = ['node', 'cli.js', 'steps/prepare_core_release.mjs', '--pre-release', '4.15'];
+
+    assert.deepEqual(parseArguments()._, ['4.15']);
+  });
+
   it('does not let --with-distribution swallow the line that follows it', () => {
     process.argv = ['node', 'cli.js', 'steps/prepare_core_release.mjs', '--with-distribution', '4.14'];
 
@@ -271,5 +285,63 @@ describe('isWithDistribution', () => {
     globalThis.argv = { _: ['4.14'] };
 
     assert.equal(isWithDistribution(), false);
+  });
+});
+
+describe('assertPreReleaseIsIntended', () => {
+  const realArgv = globalThis.argv;
+  const realChalk = globalThis.chalk;
+  const realLog = console.log;
+  const realExit = process.exit;
+
+  function stub(args) {
+    globalThis.argv = { _: ['4.14'], ...args };
+    globalThis.chalk = { red: (s) => s };
+    console.log = () => {};
+    process.exit = (code) => {
+      throw new Error(`exit ${code}`);
+    };
+  }
+
+  afterEach(() => {
+    globalThis.argv = realArgv;
+    globalThis.chalk = realChalk;
+    console.log = realLog;
+    process.exit = realExit;
+  });
+
+  it('lets a final release through', () => {
+    stub({});
+
+    assertPreReleaseIsIntended('4.14.6');
+  });
+
+  // The qualifier left in the pom after the last alpha: the release it would publish is not the
+  // final one the hand that typed the command expects.
+  for (const version of ['4.15.0-alpha.3', '4.15.0-beta.1', '4.15.0-rc.2', '4.15.0-m.1']) {
+    it(`refuses ${version} unless --pre-release says it is meant`, () => {
+      stub({});
+
+      assert.throws(() => assertPreReleaseIsIntended(version), { message: 'exit 1' });
+    });
+
+    it(`releases ${version} with --pre-release`, () => {
+      stub({ 'pre-release': true });
+
+      assertPreReleaseIsIntended(version);
+    });
+  }
+
+  it('refuses --pre-release on a final version, which would not be what was asked either', () => {
+    stub({ 'pre-release': true });
+
+    assert.throws(() => assertPreReleaseIsIntended('4.14.6'), { message: 'exit 1' });
+  });
+
+  // A hotfix carries a qualifier too, but its branch already says what it is.
+  it('lets a hotfix through without the flag', () => {
+    stub({});
+
+    assertPreReleaseIsIntended('4.13.0-hotfix.1');
   });
 });
