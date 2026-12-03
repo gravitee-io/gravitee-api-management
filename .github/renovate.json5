@@ -1,5 +1,7 @@
 {
-    "extends": ["github>gravitee-io/renovate-config","config:js-app"],
+    "extends": ["github>gravitee-io/renovate-config","github>gravitee-io/renovate-config:automerge-patch","config:js-app"],
+    // Supported lines. Add a branch when it is cut, remove it when it reaches end of support.
+    "baseBranchPatterns": ["$default", "4.14.x", "4.13.x", "4.12.x", "4.11.x", "4.10.x"],
     "circleci": {
       "fileMatch": [
         "(^|/).circleci/src/config.ts$",
@@ -120,6 +122,8 @@
         {
             "description": "The gbuddy pin pull request opens at once, so the update workflow can report on it, and does not wait behind the shared limit on Renovate branches.",
             "matchDepNames": ["@gravitee-io/gbuddy"],
+            // The pin pull request waits for the workflow that regenerates the AI context files, then for a review
+            "automerge": false,
             "prConcurrentLimit": 0,
             "prHourlyLimit": 0,
             "fetchChangeLogs": "off",
@@ -128,6 +132,12 @@
             "prBodyNotes": [
                 "This pull request raises the gbuddy pin. A workflow adds the regenerated AI context files and removes the ones this release no longer generates. Review the rule and skill text that changed. Questions: the Builder Experience team."
             ]
+        },
+        {
+            "description": "Support branches only take patch updates, security fixes included; minor and major updates stay on master.",
+            "matchBaseBranches": ["/^\\d+\\.\\d+\\.x$/"],
+            "matchUpdateTypes": ["minor", "major"],
+            "enabled": false
         }
     ]
 }
