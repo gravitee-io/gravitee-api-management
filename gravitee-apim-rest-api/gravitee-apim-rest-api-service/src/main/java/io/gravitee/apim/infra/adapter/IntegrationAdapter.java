@@ -15,13 +15,16 @@
  */
 package io.gravitee.apim.infra.adapter;
 
+import static io.gravitee.apim.core.utils.CollectionUtils.stream;
+
 import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.model.IntegrationApi;
+import io.gravitee.apim.core.integration.model.ProductPlanSetting;
 import io.gravitee.integration.api.model.PlanSecurityType;
+import java.util.Arrays;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
-import org.mapstruct.MappingConstants;
 import org.mapstruct.ValueMapping;
 import org.mapstruct.factory.Mappers;
 
@@ -58,8 +61,7 @@ public interface IntegrationAdapter {
     @ValueMapping(source = "API_KEY", target = "API_KEY")
     @ValueMapping(source = "JWT", target = "JWT")
     @ValueMapping(source = "OAUTH2", target = "OAUTH2")
-    // Plan types APIM does not ingest yet (mTLS) stay unmapped rather than turning into another plan type.
-    @ValueMapping(source = MappingConstants.ANY_REMAINING, target = MappingConstants.NULL)
+    @ValueMapping(source = "MTLS", target = "MTLS")
     IntegrationApi.PlanType map(PlanSecurityType source);
 
     IntegrationApi.Page map(io.gravitee.integration.api.model.Page source);
@@ -82,6 +84,26 @@ public interface IntegrationAdapter {
         Integration.ApiIntegration toEntity(io.gravitee.repository.management.model.Integration integration);
 
         io.gravitee.repository.management.model.Integration toRepository(Integration.ApiIntegration integration);
+
+        /**
+         * A value written by another APIM version must not make the integration unreadable: an unknown source reads as
+         * UNKNOWN and an unknown plan type is dropped.
+         */
+        default ProductPlanSetting toEntity(
+            io.gravitee.repository.management.model.integration.IntegrationAgentState.ProductPlanSetting stored
+        ) {
+            if (stored == null) {
+                return null;
+            }
+            var planTypes = stream(stored.getPlanTypes())
+                .flatMap(type -> Arrays.stream(IntegrationApi.PlanType.values()).filter(known -> known.name().equals(type)))
+                .toList();
+            var source = Arrays.stream(ProductPlanSetting.Source.values())
+                .filter(known -> known.name().equals(stored.getSource()))
+                .findFirst()
+                .orElse(ProductPlanSetting.Source.UNKNOWN);
+            return new ProductPlanSetting(planTypes, source);
+        }
     }
 
     @Mapper

@@ -17,6 +17,7 @@ package io.gravitee.repository.mongodb.management.internal.model;
 
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -69,5 +70,17 @@ public class IntegrationMongo extends DeprecatedAuditable {
         private boolean identityReported;
         private String recordedOrganizationId;
         private String lastOrganizationId;
+        // A list, not a map keyed by product id: a document key cannot contain "." nor start with "$".
+        private List<ProductPlanSetting> productPlanSettings;
+    }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    public static class ProductPlanSetting {
+
+        private String productId;
+        private List<String> planTypes;
+        private String source;
     }
 }

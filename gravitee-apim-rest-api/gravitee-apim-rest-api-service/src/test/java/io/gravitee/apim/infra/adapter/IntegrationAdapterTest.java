@@ -16,11 +16,18 @@
 package io.gravitee.apim.infra.adapter;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.entry;
 
+import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationApi;
+import io.gravitee.apim.core.integration.model.ProductPlanSetting;
 import io.gravitee.integration.api.model.Api;
 import io.gravitee.integration.api.model.Metadata;
+import io.gravitee.integration.api.model.PlanSecurityType;
+import io.gravitee.repository.management.model.integration.IntegrationAgentState;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class IntegrationAdapterTest {
@@ -39,6 +46,34 @@ class IntegrationAdapterTest {
         // Then
         assertThat(integrationApi.metadata()).containsExactly(
             new IntegrationApi.Metadata("name1", "value1", io.gravitee.apim.core.metadata.model.Metadata.MetadataFormat.STRING)
+        );
+    }
+
+    @Test
+    void should_map_every_plan_type_of_the_contract() {
+        assertThat(IntegrationAdapter.INSTANCE.map(PlanSecurityType.MTLS)).isEqualTo(IntegrationApi.PlanType.MTLS);
+        assertThat(IntegrationAdapter.INSTANCE.map(PlanSecurityType.OAUTH2)).isEqualTo(IntegrationApi.PlanType.OAUTH2);
+        assertThat(IntegrationAdapter.INSTANCE.map(PlanSecurityType.API_KEY)).isEqualTo(IntegrationApi.PlanType.API_KEY);
+        assertThat(IntegrationAdapter.INSTANCE.map(PlanSecurityType.JWT)).isEqualTo(IntegrationApi.PlanType.JWT);
+    }
+
+    @Test
+    void should_read_a_stored_plan_setting_leniently() {
+        var stored = io.gravitee.repository.management.model.Integration.builder()
+            .id("integration-id")
+            .provider("solace")
+            .groups(Set.of())
+            .agentState(
+                IntegrationAgentState.builder()
+                    .productPlanSettings(Map.of("product-1", new IntegrationAgentState.ProductPlanSetting(List.of("OAUTH2", "FOO"), "FOO")))
+                    .build()
+            )
+            .build();
+
+        var integration = (Integration.ApiIntegration) IntegrationAdapter.INSTANCE.toEntity(stored);
+
+        assertThat(integration.agentState().productPlanSettings()).containsExactly(
+            entry("product-1", new ProductPlanSetting(List.of(IntegrationApi.PlanType.OAUTH2), ProductPlanSetting.Source.UNKNOWN))
         );
     }
 }

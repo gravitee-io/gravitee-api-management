@@ -16,8 +16,11 @@
 package io.gravitee.apim.core.integration.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.entry;
 
 import fixtures.core.model.IntegrationFixture;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -170,5 +173,69 @@ class IntegrationAgentStateTest {
             base.groups(),
             state
         );
+    }
+
+    @Nested
+    class ProductPlanSettings {
+
+        private static final ProductPlanSetting OAUTH2_AND_MTLS = new ProductPlanSetting(
+            List.of(IntegrationApi.PlanType.OAUTH2, IntegrationApi.PlanType.MTLS),
+            ProductPlanSetting.Source.ATTRIBUTE
+        );
+
+        @Test
+        void should_keep_the_state_when_no_setting_is_reported() {
+            var state = IntegrationAgentState.initial().withProductPlanSettings(Map.of("product-1", OAUTH2_AND_MTLS));
+
+            assertThat(state.withProductPlanSettings(null)).isEqualTo(state);
+        }
+
+        @Test
+        void should_store_the_reported_setting_per_product() {
+            var state = IntegrationAgentState.initial().withProductPlanSettings(Map.of("product-1", OAUTH2_AND_MTLS));
+
+            assertThat(state.productPlanSettings()).containsExactly(entry("product-1", OAUTH2_AND_MTLS));
+        }
+
+        @Test
+        void should_keep_the_last_plan_types_when_the_setting_becomes_unreadable() {
+            var state = IntegrationAgentState.initial()
+                .withProductPlanSettings(Map.of("product-1", OAUTH2_AND_MTLS))
+                .withProductPlanSettings(Map.of("product-1", new ProductPlanSetting(List.of(), ProductPlanSetting.Source.UNREADABLE)));
+
+            assertThat(state.productPlanSettings()).containsExactly(
+                entry("product-1", new ProductPlanSetting(OAUTH2_AND_MTLS.planTypes(), ProductPlanSetting.Source.UNREADABLE))
+            );
+        }
+
+        @Test
+        void should_replace_the_plan_types_when_a_readable_setting_follows() {
+            var oauth2Only = new ProductPlanSetting(List.of(IntegrationApi.PlanType.OAUTH2), ProductPlanSetting.Source.BUILT_IN);
+            var state = IntegrationAgentState.initial()
+                .withProductPlanSettings(Map.of("product-1", OAUTH2_AND_MTLS))
+                .withProductPlanSettings(Map.of("product-1", oauth2Only));
+
+            assertThat(state.productPlanSettings()).containsExactly(entry("product-1", oauth2Only));
+        }
+
+        @Test
+        void should_keep_the_products_a_report_does_not_name() {
+            var oauth2Only = new ProductPlanSetting(List.of(IntegrationApi.PlanType.OAUTH2), ProductPlanSetting.Source.BUILT_IN);
+            var state = IntegrationAgentState.initial()
+                .withProductPlanSettings(Map.of("product-1", OAUTH2_AND_MTLS))
+                .withProductPlanSettings(Map.of("product-2", oauth2Only));
+
+            assertThat(state.productPlanSettings()).containsOnly(entry("product-1", OAUTH2_AND_MTLS), entry("product-2", oauth2Only));
+        }
+
+        @Test
+        void should_keep_the_settings_across_connections() {
+            var state = IntegrationAgentState.initial()
+                .withProductPlanSettings(Map.of("product-1", OAUTH2_AND_MTLS))
+                .connected(UPGRADED, "org-1")
+                .connected(Set.of(), null);
+
+            assertThat(state.productPlanSettings()).containsExactly(entry("product-1", OAUTH2_AND_MTLS));
+        }
     }
 }
