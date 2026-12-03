@@ -1,11 +1,13 @@
 #!/usr/bin/env zx
 
 import { checkToken, triggerPipeline } from '../helpers/circleci-helper.mjs';
+import { releaseBothReactorsAtOnce } from '../helpers/full-release-helper.mjs';
 import {
   assertChartMatchesVersion,
   assertCoreTagIsFree,
   assertTagIsFree,
   DISTRIBUTION_POM,
+  hasOwnDistributionVersion,
   readReleaseVersion,
   ROOT_POM,
 } from '../helpers/version-helper.mjs';
@@ -26,6 +28,17 @@ const dryRun = isDryRun();
 const withDistribution = isWithDistribution();
 
 await checkToken();
+
+if (!(await hasOwnDistributionVersion(targetBranch))) {
+  if (!withDistribution) {
+    const line = targetBranch.replace(/\.x$/, '');
+    console.log(chalk.red(`${targetBranch} predates the reactor split: its core only releases with its distribution.`));
+    console.log(`yarn prepare_core_and_distribution_release ${line}`);
+    process.exit(1);
+  }
+  await releaseBothReactorsAtOnce(targetBranch, dryRun);
+  process.exit(0);
+}
 
 const releasingVersion = await readReleaseVersion(targetBranch, ROOT_POM);
 assertHotfixesAllowed(releasingVersion);
