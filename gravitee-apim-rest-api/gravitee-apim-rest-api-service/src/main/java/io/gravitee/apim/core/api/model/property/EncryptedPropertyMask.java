@@ -40,6 +40,18 @@ public final class EncryptedPropertyMask {
         return v4Properties.stream().map(EncryptedPropertyMask::maskV4Property).toList();
     }
 
+    public static List<EncryptableProperty> maskEncryptable(List<EncryptableProperty> properties) {
+        if (properties == null) {
+            return null;
+        }
+        return properties
+            .stream()
+            .map(property ->
+                property == null || !property.isEncrypted() ? property : property.toBuilder().value(ENCRYPTED_VALUE_MASK).build()
+            )
+            .toList();
+    }
+
     public static Properties mask(Properties v2Properties) {
         if (v2Properties == null) {
             return null;
