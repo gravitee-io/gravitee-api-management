@@ -14,10 +14,10 @@
  * limitations under the License.
  */
 import { Config, Workflow, workflow } from '../circleci-config';
-import { PublishReleaseJob, PinCoreJob, SetupJob } from '../jobs';
+import { PinCoreJob, PrepareDistributionReleaseJob, PublishReleaseJob, SetupJob } from '../jobs';
 import { CircleCIEnvironment } from '../pipelines';
 import { config } from '../config';
-import { CORE_TAG_FILTER } from '../utils';
+import { CORE_TAG_FILTER, distributionReleaseVersion, parse } from '../utils';
 
 /**
  * Publishes the core reactor from the tag that started the pipeline.
@@ -49,7 +49,7 @@ export class WorkflowCoreRelease {
     const pinCoreJob = PinCoreJob.create(dynamicConfig, environment);
     dynamicConfig.addJob(pinCoreJob);
 
-    return new Workflow(WorkflowCoreRelease.workflowName, [
+    const jobs = [
       new workflow.WorkflowJob(setupJob, { context: config.jobContext, name: 'Setup', filters: WorkflowCoreRelease.tagOnly }),
 
       new workflow.WorkflowJob(publishReleaseJob, {
@@ -67,6 +67,28 @@ export class WorkflowCoreRelease {
         requires: ['Publish release'],
         filters: WorkflowCoreRelease.tagOnly,
       }),
-    ]);
+    ];
+
+    if (environment.releaseDistributionAfter) {
+      const { major, minor } = parse(environment.graviteeioVersion).version;
+      const prepareDistributionReleaseJob = PrepareDistributionReleaseJob.create(
+        dynamicConfig,
+        { ...environment, graviteeioVersion: distributionReleaseVersion(environment), branch: `${major}.${minor}.x` },
+        { afterCorePin: true },
+      );
+      dynamicConfig.addJob(prepareDistributionReleaseJob);
+
+      // After the pin, never before: the distribution assembles the core it pins.
+      jobs.push(
+        new workflow.WorkflowJob(prepareDistributionReleaseJob, {
+          context: config.jobContext,
+          name: 'Tag the distribution release',
+          requires: ['Pin the core'],
+          filters: WorkflowCoreRelease.tagOnly,
+        }),
+      );
+    }
+
+    return new Workflow(WorkflowCoreRelease.workflowName, jobs);
   }
 }

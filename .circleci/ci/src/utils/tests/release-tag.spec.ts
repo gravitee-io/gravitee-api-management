@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { coreVersionFromTag, distributionVersionFromTag } from '../release-tag';
+import { DISTRIBUTION_RELEASE_TRAILER, chainsDistributionRelease, coreVersionFromTag, distributionVersionFromTag } from '../release-tag';
 
 describe('coreVersionFromTag', () => {
   it.each(['core_4.13.0', 'core_4.13.12', 'core_10.0.0'])('reads the version of a final release tag: %s', (tag) => {
@@ -59,5 +59,21 @@ describe('distributionVersionFromTag', () => {
     ${'nightly'}
   `('ignores $tag', ({ tag }) => {
     expect(distributionVersionFromTag(tag)).toBeUndefined();
+  });
+});
+
+describe('chainsDistributionRelease', () => {
+  it('chains the distribution when the tag message carries the trailer', () => {
+    expect(chainsDistributionRelease(`core_4.13.0\n\n${DISTRIBUTION_RELEASE_TRAILER}\n`)).toBe(true);
+  });
+
+  // A lightweight tag has no message of its own: git answers with the message of the commit it points
+  // to, which is the release commit, `core_4.13.0`.
+  it('leaves the distribution alone on a tag without the trailer', () => {
+    expect(chainsDistributionRelease('core_4.13.0\n')).toBe(false);
+  });
+
+  it('leaves the distribution alone when the trailer is only quoted inside another line', () => {
+    expect(chainsDistributionRelease(`core_4.13.0\n\nNot this time: ${DISTRIBUTION_RELEASE_TRAILER}\n`)).toBe(false);
   });
 });
