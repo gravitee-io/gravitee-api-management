@@ -21,5 +21,10 @@ import io.gravitee.rest.api.service.common.ExecutionContext;
 public interface ApiExportService {
     String exportAsJson(ExecutionContext executionContext, String apiId, String exportVersion, String... filteredFields);
 
+    /**
+     * Exports the API like {@link #exportAsJson} with the value of every encrypted property masked, for a caller who cannot update the API.
+     */
+    String exportAsMaskedJson(ExecutionContext executionContext, String apiId, String exportVersion, String... filteredFields);
+
     String exportAsCustomResourceDefinition(ExecutionContext executionContext, String apiId, ApiExportQuery exportQuery);
 }

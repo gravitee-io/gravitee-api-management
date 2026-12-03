@@ -203,6 +203,14 @@ public abstract class AbstractResource {
             .forEach(ApiDefinitionFilter::filterSensitiveData);
     }
 
+    protected void maskEncryptedPropertiesOfApisWithoutDefinitionUpdate(final Collection<? extends GenericApiEntity> apis) {
+        final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+        apis
+            .stream()
+            .filter(api -> !hasPermission(executionContext, RolePermission.API_DEFINITION, api.getId(), RolePermissionAction.UPDATE))
+            .forEach(ApiDefinitionFilter::maskEncryptedPropertyValues);
+    }
+
     protected boolean canManageApi(final GenericApiEntity api) {
         return isAdmin() || isDirectMember(api.getId()) || isMemberThroughGroup(api.getGroups());
     }

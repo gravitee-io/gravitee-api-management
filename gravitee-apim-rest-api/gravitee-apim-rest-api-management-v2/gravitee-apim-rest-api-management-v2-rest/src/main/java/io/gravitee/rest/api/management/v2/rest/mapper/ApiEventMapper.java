@@ -16,10 +16,17 @@
 package io.gravitee.rest.api.management.v2.rest.mapper;
 
 import io.gravitee.apim.core.event.model.EventWithInitiator;
+<<<<<<< HEAD
+=======
+import io.gravitee.apim.infra.json.jackson.EncryptedPropertyPayloadMask;
+import io.gravitee.node.logging.NodeLoggerFactory;
+>>>>>>> cb265e4 (fix(rest-api): mask encrypted API property values on read endpoints (APIM-15760))
 import io.gravitee.rest.api.management.v2.rest.model.Event;
 import java.util.List;
+import org.mapstruct.AfterMapping;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
+import org.mapstruct.MappingTarget;
 import org.mapstruct.factory.Mappers;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,4 +40,9 @@ public interface ApiEventMapper {
     Event map(EventWithInitiator source);
 
     List<Event> map(List<EventWithInitiator> source);
+
+    @AfterMapping
+    default void maskEncryptedPropertyValues(@MappingTarget Event target) {
+        target.setPayload(EncryptedPropertyPayloadMask.mask(target.getPayload()));
+    }
 }

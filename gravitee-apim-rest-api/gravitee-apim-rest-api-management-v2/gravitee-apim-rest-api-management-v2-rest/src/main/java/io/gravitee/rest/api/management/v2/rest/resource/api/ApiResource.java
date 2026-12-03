@@ -525,11 +525,11 @@ public class ApiResource extends AbstractResource {
         @PathParam("apiId") String apiId,
         @QueryParam("excludeAdditionalData") Set<String> excludeAdditionalData
     ) {
-        var input = ExportApiUseCase.Input.of(
-            apiId,
-            getAuditInfo(),
-            stream(excludeAdditionalData).flatMap(ApiResource::mapExcludedExportParams).toList()
-        );
+        var auditInfo = getAuditInfo();
+        var excluded = stream(excludeAdditionalData).flatMap(ApiResource::mapExcludedExportParams).toList();
+        var input = canUpdateApiDefinition(apiId)
+            ? ExportApiUseCase.Input.withEncryptedValues(apiId, auditInfo, excluded)
+            : ExportApiUseCase.Input.of(apiId, auditInfo, excluded);
         var export = exportApiUseCase.execute(input);
         maskPageSources(export.definition());
 
@@ -991,9 +991,16 @@ public class ApiResource extends AbstractResource {
         return getGenericApiEntityById(apiId, prepareData, true, true, true);
     }
 
+    private boolean canUpdateApiDefinition(String apiId) {
+        return hasPermission(GraviteeContext.getExecutionContext(), RolePermission.API_DEFINITION, apiId, RolePermissionAction.UPDATE);
+    }
+
     private void prepareDataForResponse(String apiId, ExecutionContext executionContext, GenericApiEntity apiEntity) {
         if (hasPermission(executionContext, RolePermission.API_DEFINITION, apiId, RolePermissionAction.READ)) {
             setPicturesUrl(apiEntity);
+            if (!canUpdateApiDefinition(apiId)) {
+                ApiDefinitionFilter.maskEncryptedPropertyValues(apiEntity);
+            }
         } else {
             ApiDefinitionFilter.filterSensitiveData(apiEntity);
         }
