@@ -29,6 +29,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import inmemory.PortalPageContentQueryServiceInMemory;
+import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
 import io.gravitee.apim.core.portal_page.use_case.CreateOrUpdateApiDocumentationUseCase;
@@ -39,9 +40,11 @@ import io.gravitee.apim.rest.api.automation.resource.base.AbstractResourceTest;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.HRIDToUUID;
+import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
 import java.util.List;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.AfterEach;
@@ -136,6 +139,71 @@ class ApiDocumentationsResourceTest extends AbstractResourceTest {
                 assertThat(state.getErrors()).isNotNull();
                 assertThat(state.getErrors().getSevere()).hasSize(1);
                 assertThat(state.getErrors().getSevere().get(0)).contains("location");
+            }
+        }
+
+        // GKO validates the pages of an API with a dry run before it creates the API
+        @Nested
+        class OnAnApiThatDoesNotExistYet {
+
+            private final String apiId = HRIDToUUID.api().context(new ExecutionContext(ORGANIZATION, ENVIRONMENT)).hrid(API_HRID).id();
+
+            @BeforeEach
+            void setUp() {
+                when(apiSearchServiceV4.findRepositoryApiById(any(), eq(apiId))).thenThrow(new ApiNotFoundException(apiId));
+                when(validateApiDocumentationUseCase.execute(any())).thenReturn(
+                    new CreateOrUpdateApiDocumentationUseCase.Output(
+                        PortalPageContentId.of("00000000-0000-0000-0000-0000000000c1"),
+                        List.of()
+                    )
+                );
+            }
+
+            @AfterEach
+            void tearDown() {
+                reset(apiSearchServiceV4, permissionService);
+            }
+
+            @Test
+            void should_validate_the_documentation_when_the_caller_holds_the_permission() {
+                try (var response = dryRun()) {
+                    assertThat(response.getStatus()).isEqualTo(200);
+                    verify(validateApiDocumentationUseCase).execute(any(CreateOrUpdateApiDocumentationUseCase.Input.class));
+                }
+            }
+
+            @Test
+            void should_return_404_when_the_caller_does_not_hold_the_permission() {
+                when(permissionService.hasPermission(any(), eq(API_DOCUMENTATION), eq(apiId), any(RolePermissionAction[].class))).thenThrow(
+                    new ApiNotFoundException(apiId)
+                );
+
+                try (var response = dryRun()) {
+                    assertThat(response.getStatus()).isEqualTo(404);
+                    assertThat(response.readEntity(String.class)).contains("hrid.notFound");
+                    verifyNoInteractions(validateApiDocumentationUseCase);
+                }
+            }
+
+            @Test
+            void should_return_404_when_the_api_belongs_to_another_environment() {
+                apiCrudService.initWith(List.of(Api.builder().id(apiId).environmentId("another-environment").build()));
+
+                try (var response = dryRun()) {
+                    assertThat(response.getStatus()).isEqualTo(404);
+                    assertThat(response.readEntity(String.class)).contains("hrid.notFound");
+                    verifyNoInteractions(validateApiDocumentationUseCase);
+                } finally {
+                    apiCrudService.reset();
+                }
+            }
+
+            private Response dryRun() {
+                return rootTarget()
+                    .queryParam("dryRun", true)
+                    .request()
+                    .accept(MediaType.APPLICATION_JSON_TYPE)
+                    .put(Entity.json(readJSON("api-documentation.json")));
             }
         }
 
