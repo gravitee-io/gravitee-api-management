@@ -17,6 +17,7 @@ package io.gravitee.apim.core.cluster.use_case;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.apim.core.UseCase;
+import io.gravitee.apim.core.cluster.domain_service.ClusterBindingPermissionDomainService;
 import io.gravitee.apim.core.cluster.model.Cluster;
 import io.gravitee.apim.core.cluster.model.DeployedCluster;
 import io.gravitee.apim.core.cluster.model.KafkaClusterConfiguration;
@@ -36,8 +37,10 @@ public class GetDeployedClustersUseCase {
 
     private final EventLatestQueryService eventLatestQueryService;
     private final ObjectMapper objectMapper;
+    private final ClusterBindingPermissionDomainService clusterBindingPermissionDomainService;
 
-    public record Input(String environmentId, ClusterType type) {}
+    /** @param userId the caller, to tell which clusters it may bind */
+    public record Input(String organizationId, String environmentId, String userId, ClusterType type) {}
 
     public record Output(List<DeployedCluster> deployedClusters) {}
 
@@ -48,7 +51,7 @@ public class GetDeployedClustersUseCase {
             Event.EventProperties.CLUSTER_ID
         );
 
-        var stream = events.stream().map(this::toDeployedCluster);
+        var stream = events.stream().map(event -> toDeployedCluster(event, input));
         if (input.type() != null) {
             stream = stream.filter(dc -> dc.getType() == input.type());
         }
@@ -57,7 +60,7 @@ public class GetDeployedClustersUseCase {
         return new Output(deployedClusters);
     }
 
-    private DeployedCluster toDeployedCluster(Event event) {
+    private DeployedCluster toDeployedCluster(Event event, Input input) {
         try {
             Cluster cluster = objectMapper.readValue(event.getPayload(), Cluster.class);
 
@@ -81,6 +84,7 @@ public class GetDeployedClustersUseCase {
                 .deployedAt(cluster.getDeployedAt())
                 .version(cluster.getVersion())
                 .connections(connections)
+                .bindable(clusterBindingPermissionDomainService.canBind(input.organizationId(), input.userId(), cluster))
                 .build();
         } catch (Exception e) {
             throw new RuntimeException("Failed to deserialize deployed cluster from event payload", e);
