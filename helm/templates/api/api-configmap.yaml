@@ -622,7 +622,7 @@ data:
 
     jwt:
       {{- if .Values.jwtSecret }}
-      secret: {{ .Values.jwtSecret }}
+      secret: {{ .Values.jwtSecret | quote }}
       {{- end }}
       {{- if .Values.jwt }}
       # Allows to define the end of validity of the token in seconds (default 604800 = a week)
