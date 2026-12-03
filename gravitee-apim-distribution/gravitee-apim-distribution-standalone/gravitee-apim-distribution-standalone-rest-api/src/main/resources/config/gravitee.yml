@@ -558,39 +558,12 @@ security:
       password-encoding-algo: bcrypt
       users:
         - user:
-          username: user
-          #firstname:
-          #lastname:
-          # Passwords are encoded using BCrypt
-          # Password value: password
-          password: $2a$10$9kjw/SH9gucCId3Lnt6EmuFreUAcXSZgpvAYuW2ISv7hSOhHRH1AO
-          roles: ORGANIZATION:USER,ENVIRONMENT:USER
-          # Useful to receive notifications
-          #email:
-        - user:
           username: admin
           #firstname:
           #lastname:
           # Password value: admin
           password: $2a$10$Ihk05VSds5rUSgMdsMVi9OKMIx2yUvMz7y9VP3rJmQeizZLrhLMyq
           roles: ORGANIZATION:ADMIN,ENVIRONMENT:ADMIN
-          #email:
-        - user:
-          username: api1
-          #firstname:
-          #lastname:
-          # Password value: api1
-          password: $2a$10$iXdXO4wAYdhx2LOwijsp7.PsoAZQ05zEdHxbriIYCbtyo.y32LTji
-          # You can declare multiple roles using comma separator
-          roles: ORGANIZATION:USER,ENVIRONMENT:API_PUBLISHER
-          #email:
-        - user:
-          username: application1
-          #firstname:
-          #lastname:
-          # Password value: application1
-          password: $2a$10$2gtKPYRB9zaVaPcn5RBx/.3T.7SeZoDGs9GKqbo9G64fKyXFR1He.
-          roles: ORGANIZATION:USER,ENVIRONMENT:USER
           #email:
     # Enable authentication using internal repository
     - type: gravitee
@@ -709,7 +682,10 @@ ds:
     port: 9200
 
 jwt:
-  secret: myJWT4Gr4v1t33_S3cr3t
+  # Required: the secret used to sign the session tokens. It must be unique to your installation and at least 32 bytes (256 bits) long.
+  # The Management API does not start without it. Set it here or with the GRAVITEE_JWT_SECRET environment variable.
+  # Generate one with: openssl rand -base64 48
+  #secret:
   # Allows to define the end of validity of the token in seconds (default 604800 = a week)
   #expire-after: 604800
   # Allows to define the end of validity of the token in seconds for email registration (default 86400 = a day)

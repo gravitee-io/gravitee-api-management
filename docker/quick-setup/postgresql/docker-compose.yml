@@ -130,6 +130,7 @@ services:
             - ./.driver:/opt/graviteeio-management-api/plugins/ext/repository-jdbc
             - ./.license:/opt/graviteeio-management-api/license
         environment:
+            - gravitee_jwt_secret=${GRAVITEE_JWT_SECRET:?Set GRAVITEE_JWT_SECRET to a unique secret of at least 32 bytes (openssl rand -base64 48)}
             - gravitee_management_type=jdbc
             - gravitee_management_jdbc_url=jdbc:postgresql://pg_database:5432/gravitee
             - gravitee_management_jdbc_username=postgres

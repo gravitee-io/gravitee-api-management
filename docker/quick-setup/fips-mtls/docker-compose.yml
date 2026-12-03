@@ -69,6 +69,7 @@ services:
         volumes:
             - ./.license:/opt/graviteeio-management-api/license
         environment:
+            - gravitee_jwt_secret=${GRAVITEE_JWT_SECRET:?Set GRAVITEE_JWT_SECRET to a unique secret of at least 32 bytes (openssl rand -base64 48)}
             - gravitee_management_mongodb_uri=mongodb://mongodb:27017/gravitee
             - gravitee_analytics_type=elasticsearch
             - gravitee_analytics_elasticsearch_endpoints_0=http://elasticsearch:9200

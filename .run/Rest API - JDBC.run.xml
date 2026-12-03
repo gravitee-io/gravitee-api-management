@@ -1,6 +1,7 @@
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="Rest API - JDBC" type="Application" factoryName="Application" folderName="Rest API">
     <envs>
+      <env name="GRAVITEE_JWT_SECRET" value="local-dev-only-jwt-secret-never-use-in-production" />
       <env name="GRAVITEE_MANAGEMENT_JDBC_DATABASE" value="gravitee" />
       <env name="GRAVITEE_MANAGEMENT_JDBC_DRIVER" value="postgresql" />
       <env name="GRAVITEE_MANAGEMENT_JDBC_HOST" value="localhost" />

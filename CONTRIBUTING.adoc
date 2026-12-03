@@ -101,6 +101,7 @@ Full stack quickstart (MongoDB compose):
    - `docker build -t graviteeio/apim-portal-ui:latest -f gravitee-apim-portal-webui/docker/Dockerfile gravitee-apim-portal-webui`
 5) Start full stack with MongoDB compose
    - `cd docker/quick-setup/mongodb`
+   - `export GRAVITEE_JWT_SECRET=$(openssl rand -base64 48)` (required by the Management API: a unique secret of at least 32 bytes)
    - `LICENSE_KEY=... docker compose up -d`
 
 Runtime endpoints (default compose):
@@ -125,6 +126,7 @@ To refresh the local Management API image used by `docker/quick-setup/mongodb`:
 Notes:
 
 * If `LICENSE_KEY` is not set, compose will warn and proceed without enterprise features.
+* If `GRAVITEE_JWT_SECRET` is not set, compose refuses to start the stack.
 * Docker Desktop on Apple Silicon may warn on amd64 images (e.g., Mailhog); it usually still runs.
 * Odd-numbered Node releases (23.x, 25.x) are not supported; use Node 24.x.
 * **Yarn setup**: The `package.json` declares `packageManager: yarn@4.1.1`. Use Corepack (`corepack enable`) for automatic version management, or install Yarn globally. If neither is available, use the fallback: `npx -y @yarnpkg/cli-dist@4.1.1 <command>`.

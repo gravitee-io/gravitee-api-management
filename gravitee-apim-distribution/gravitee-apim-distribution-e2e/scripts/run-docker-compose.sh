@@ -13,6 +13,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# The Management API refuses to start without a JWT secret: use a throwaway one unless the caller provides it.
+export GRAVITEE_JWT_SECRET="${GRAVITEE_JWT_SECRET:-$(openssl rand -base64 48)}"
 
 computeCypressEnvVariables() {
   export COMMIT_INFO_BRANCH=$(git rev-parse --abbrev-ref HEAD)

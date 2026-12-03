@@ -120,6 +120,23 @@ services:
             - ./.logs/apim-management-api:/opt/graviteeio-management-api/logs
             - ./.license:/opt/graviteeio-management-api/license
         environment:
+            - gravitee_jwt_secret=${GRAVITEE_JWT_SECRET:?Set GRAVITEE_JWT_SECRET to a unique secret of at least 32 bytes (openssl rand -base64 48)}
+            # In-memory users of this example, declared in full so they do not depend on the users of the image's gravitee.yml.
+            # Passwords: admin / api1 / application1
+            - gravitee_security_providers_0_users_0_user=
+            - gravitee_security_providers_0_users_0_username=admin
+            - gravitee_security_providers_0_users_0_password=$$2a$$10$$Ihk05VSds5rUSgMdsMVi9OKMIx2yUvMz7y9VP3rJmQeizZLrhLMyq
+            - gravitee_security_providers_0_users_0_roles=ORGANIZATION:ADMIN,ENVIRONMENT:ADMIN
+            - gravitee_security_providers_0_users_1_user=
+            - gravitee_security_providers_0_users_1_username=api1
+            - gravitee_security_providers_0_users_1_password=$$2a$$10$$iXdXO4wAYdhx2LOwijsp7.PsoAZQ05zEdHxbriIYCbtyo.y32LTji
+            - gravitee_security_providers_0_users_1_roles=ORGANIZATION:USER,ENVIRONMENT:API_PUBLISHER
+            - gravitee_security_providers_0_users_2_user=
+            - gravitee_security_providers_0_users_2_username=application1
+            - gravitee_security_providers_0_users_2_password=$$2a$$10$$2gtKPYRB9zaVaPcn5RBx/.3T.7SeZoDGs9GKqbo9G64fKyXFR1He.
+            - gravitee_security_providers_0_users_2_roles=ORGANIZATION:USER,ENVIRONMENT:USER
+            # A non-empty marker ends the list, so the fourth user that older images declare (a duplicate of application1 here) is not loaded
+            - gravitee_security_providers_0_users_3_user=end
             - gravitee_management_mongodb_uri=mongodb://mongodb:27017/gravitee?serverSelectionTimeoutMS=5000&connectTimeoutMS=5000&socketTimeoutMS=5000
             - gravitee_analytics_elasticsearch_endpoints_0=http://elasticsearch:9200
             - gravitee_email_enabled=true

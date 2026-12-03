@@ -83,6 +83,7 @@ build: # Build docker images (require install to be run before)
 env: # Set up .env file for gravitee docker-compose
 	@mkdir -p .working/compose
 	@echo "GIO_APIM_VERSION=$(GIO_APIM_VERSION)" > .working/compose/.env
+	@echo "GRAVITEE_JWT_SECRET=$${GRAVITEE_JWT_SECRET:-$$(openssl rand -base64 48)}" >> .working/compose/.env
 
 network: # Create and add an external network to gravitee access management docker-compose
 	@cp docker/compose/docker-compose-dev.yml .working/compose/docker-compose.yml
