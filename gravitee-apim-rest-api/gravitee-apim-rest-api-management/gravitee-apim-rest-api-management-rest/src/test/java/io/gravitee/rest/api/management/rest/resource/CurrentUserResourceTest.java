@@ -46,12 +46,8 @@ import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-<<<<<<< HEAD
-import org.junit.AfterClass;
-=======
 import java.util.UUID;
-import org.junit.jupiter.api.AfterAll;
->>>>>>> 92d612f (fix: change for a private ticket (PORTAL-241))
+import org.junit.AfterClass;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
