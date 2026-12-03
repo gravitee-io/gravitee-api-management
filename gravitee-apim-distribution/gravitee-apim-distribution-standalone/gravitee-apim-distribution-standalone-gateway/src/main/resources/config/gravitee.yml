@@ -364,6 +364,12 @@ secrets:
 #  # connection outlives its credential. 0 or less turns the check off.
 #  credentialRevalidationInterval: 10_000 # default is 10_000 ms
 
+#  # DELEGATE_TO_BROKER security: how long, in milliseconds, the SASL handshake the gateway relays to the broker may take.
+#  # Past it, the gateway closes the client and the broker connections. It must stay above the broker's
+#  # `connection.failed.authentication.delay.ms` (100 by default): the gateway uses its default instead of a value of
+#  # 100 or less, or that is not a number.
+#  delegateHandshakeTimeout: 30_000 # default is 30_000 ms
+
 #  # OAuth2 and JWT plans: the longest time, in milliseconds, a client connection stays authenticated with one token.
 #  # The client must re-authenticate before the token expires or this lifetime ends, whichever comes first, or the
 #  # gateway closes the connection.

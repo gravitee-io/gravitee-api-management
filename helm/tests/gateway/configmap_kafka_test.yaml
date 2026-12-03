@@ -670,6 +670,36 @@ tests:
       - notMatchRegex:
           path: data["gravitee.yml"]
           pattern: "credentialRevalidationInterval|oauthbearer|maxTokenLifetime"
+  - it: Enable Kafka with a delegate handshake timeout
+    template: gateway/gateway-configmap.yaml
+    set:
+      gateway:
+        kafka:
+          enabled: true
+          requestTimeout: 42
+          delegateHandshakeTimeout: 5000
+          oauthbearer:
+            maxTokenLifetime: 600000
+    asserts:
+      - matchRegex:
+          path: data["gravitee.yml"]
+          pattern: |
+            kafka:
+              enabled: true
+              requestTimeout: 42
+              delegateHandshakeTimeout: 5000
+              oauthbearer:
+                maxTokenLifetime: 600000
+  - it: Enable Kafka and keep the delegate handshake timeout unset by default
+    template: gateway/gateway-configmap.yaml
+    set:
+      gateway:
+        kafka:
+          enabled: true
+    asserts:
+      - notMatchRegex:
+          path: data["gravitee.yml"]
+          pattern: "delegateHandshakeTimeout"
   - it: Render no OAUTHBEARER block when it is empty
     template: gateway/gateway-configmap.yaml
     set:
