@@ -104,12 +104,11 @@ public class PlatformEventsResource extends AbstractResource {
         events
             .getContent()
             .forEach(event -> {
+                event.setPayload(null);
+
                 Map<String, String> properties1 = event.getProperties();
                 // Event relative to API
                 if (properties1 != null && properties1.containsKey(Event.EventProperties.API_ID.getValue())) {
-                    // Remove payload content from response since it's not required anymore
-                    event.setPayload(null);
-
                     // Retrieve additional data
                     String apiId = properties1.get(Event.EventProperties.API_ID.getValue());
                     try {
