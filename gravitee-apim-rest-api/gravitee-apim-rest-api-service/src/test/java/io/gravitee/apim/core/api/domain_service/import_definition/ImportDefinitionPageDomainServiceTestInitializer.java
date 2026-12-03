@@ -21,6 +21,7 @@ import inmemory.IndexerInMemory;
 import inmemory.PageCrudServiceInMemory;
 import inmemory.PageQueryServiceInMemory;
 import inmemory.PageRevisionCrudServiceInMemory;
+import inmemory.PageSourceDomainServiceInMemory;
 import inmemory.PlanQueryServiceInMemory;
 import inmemory.UserCrudServiceInMemory;
 import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
@@ -52,13 +53,15 @@ public class ImportDefinitionPageDomainServiceTestInitializer {
             pageCrudServiceInMemory,
             pageRevisionCrudServiceInMemory,
             auditDomainService,
-            new IndexerInMemory()
+            new IndexerInMemory(),
+            new PageSourceDomainServiceInMemory()
         );
         updateApiDocumentationDomainService = new UpdateApiDocumentationDomainService(
             pageCrudServiceInMemory,
             pageRevisionCrudServiceInMemory,
             auditDomainService,
-            new IndexerInMemory()
+            new IndexerInMemory(),
+            new PageSourceDomainServiceInMemory()
         );
     }
 
@@ -67,7 +70,8 @@ public class ImportDefinitionPageDomainServiceTestInitializer {
             apiDocumentationDomainService,
             createApiDocumentationDomainService,
             updateApiDocumentationDomainService,
-            new ImportDefinitionPageParentValidationDomainService(pageCrudServiceInMemory)
+            new ImportDefinitionPageParentValidationDomainService(pageCrudServiceInMemory),
+            new PageSourceDomainServiceInMemory()
         );
     }
 
