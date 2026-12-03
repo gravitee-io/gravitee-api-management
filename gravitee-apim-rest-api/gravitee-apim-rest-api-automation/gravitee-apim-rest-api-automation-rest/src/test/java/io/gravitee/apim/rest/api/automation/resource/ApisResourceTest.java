@@ -48,6 +48,7 @@ import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
@@ -244,6 +245,25 @@ class ApisResourceTest extends AbstractResourceTest {
                 soft.assertThat(state.getEnvironmentId()).isEqualTo(ENVIRONMENT);
                 soft.assertThat(state.getHrid()).isEqualTo("api-hrid");
             });
+        }
+
+        @Test
+        void should_return_generated_plan_ids() {
+            when(importApiCRDUseCase.execute(any(ImportApiCRDUseCase.Input.class))).thenReturn(
+                new ImportApiCRDUseCase.Output(
+                    ApiCRDStatus.builder()
+                        .id("api-id")
+                        .crossId("api-cross-id")
+                        .organizationId(ORGANIZATION)
+                        .environmentId(ENVIRONMENT)
+                        .plans(Map.of("KEY_LESS", "plan-id"))
+                        .build()
+                )
+            );
+
+            var state = expectEntity("api-with-hrid.json");
+
+            assertThat(state.getPlans().getFirst().getId()).isEqualTo("plan-id");
         }
 
         @Test

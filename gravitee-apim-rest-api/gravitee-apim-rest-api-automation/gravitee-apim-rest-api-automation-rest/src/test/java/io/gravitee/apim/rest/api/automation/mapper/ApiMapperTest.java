@@ -17,6 +17,7 @@ package io.gravitee.apim.rest.api.automation.mapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.gravitee.apim.core.api.model.crd.ApiCRDStatus;
 import io.gravitee.apim.rest.api.automation.model.ApiV4Spec;
 import io.gravitee.apim.rest.api.automation.model.BaseSelector;
 import io.gravitee.apim.rest.api.automation.model.FlowV4;
@@ -27,6 +28,7 @@ import io.gravitee.apim.rest.api.automation.model.PortalVisibility;
 import io.gravitee.apim.rest.api.automation.model.Selector;
 import io.gravitee.rest.api.management.v2.rest.model.PlanCRD;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -151,5 +153,35 @@ class ApiMapperTest {
 
         assertThat(plans).containsOnlyKeys("x", "y");
         assertThat(plans.values()).extracting(PlanCRD::getOrder).containsExactly(1, 2);
+    }
+
+    @Test
+    void should_fill_missing_plan_id_from_status() {
+        var spec = new ApiV4Spec().plans(List.of(new PlanV4().hrid("a").name("A"), new PlanV4().hrid("b").name("B")));
+        var status = ApiCRDStatus.builder().plans(Map.of("a", "id-a", "b", "id-b")).build();
+
+        var state = ApiMapper.INSTANCE.apiV4SpecAndStatusToApiV4State(spec, status);
+
+        assertThat(state.getPlans()).extracting(PlanV4::getId).containsExactly("id-a", "id-b");
+    }
+
+    @Test
+    void should_keep_plan_id_sent_in_spec() {
+        var spec = new ApiV4Spec().plans(List.of(new PlanV4().hrid("a").name("A").id("sent-id")));
+        var status = ApiCRDStatus.builder().plans(Map.of("a", "other-id")).build();
+
+        var state = ApiMapper.INSTANCE.apiV4SpecAndStatusToApiV4State(spec, status);
+
+        assertThat(state.getPlans()).extracting(PlanV4::getId).containsExactly("sent-id");
+    }
+
+    @Test
+    void should_leave_plan_id_null_when_status_has_no_plans() {
+        var spec = new ApiV4Spec().plans(List.of(new PlanV4().hrid("a").name("A")));
+        var status = ApiCRDStatus.builder().build();
+
+        var state = ApiMapper.INSTANCE.apiV4SpecAndStatusToApiV4State(spec, status);
+
+        assertThat(state.getPlans()).extracting(PlanV4::getId).containsOnlyNulls();
     }
 }
