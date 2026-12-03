@@ -83,6 +83,7 @@ public class ApiProductApisResource extends AbstractResource {
         long totalCount = apisPage.getTotalElements();
         int pageItemsCount = Math.toIntExact(apisPage.getPageElements());
         filterSensitiveDataOfApisWithoutDefinitionRead(apisPage.getContent());
+        maskEncryptedPropertiesOfApisWithoutDefinitionUpdate(apisPage.getContent());
         List<Api> data = apisPage
             .getContent()
             .stream()

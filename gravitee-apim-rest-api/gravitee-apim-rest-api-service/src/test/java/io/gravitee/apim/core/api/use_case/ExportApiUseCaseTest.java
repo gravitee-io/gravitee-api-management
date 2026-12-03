@@ -15,8 +15,10 @@
  */
 package io.gravitee.apim.core.api.use_case;
 
+import static io.gravitee.apim.core.utils.EncryptedValueMask.ENCRYPTED_VALUE_MASK;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -39,6 +41,7 @@ import inmemory.UserCrudServiceInMemory;
 import inmemory.WorkflowCrudServiceInMemory;
 import io.gravitee.apim.core.api.domain_service.ApiExportDomainService;
 import io.gravitee.apim.core.api.model.Api;
+import io.gravitee.apim.core.api.model.import_definition.GraviteeDefinition;
 import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
@@ -52,6 +55,7 @@ import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.federation.FederatedApi;
 import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.definition.model.v4.nativeapi.NativeApi;
+import io.gravitee.definition.model.v4.property.Property;
 import io.gravitee.rest.api.service.PermissionService;
 import io.gravitee.rest.api.service.exceptions.ApiDefinitionVersionNotSupportedException;
 import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
@@ -225,6 +229,53 @@ class ExportApiUseCaseTest {
     }
 
     @Test
+    void should_mask_encrypted_property_values_by_default() {
+        // Given
+        apiCrudService.initWith(List.of(v4ApiWithProperties()));
+        var input = ExportApiUseCase.Input.of(API_ID, auditInfo, Set.of());
+
+        // When
+        var output = sut.execute(input);
+
+        // Then
+        assertThat(((GraviteeDefinition.V4) output.definition()).api().properties())
+            .extracting(Property::getKey, Property::getValue)
+            .containsExactly(tuple("plain", "visible"), tuple("secret", ENCRYPTED_VALUE_MASK));
+    }
+
+    @Test
+    void should_mask_encrypted_property_values_of_a_native_api_by_default() {
+        // Given
+        var api = nativeApi();
+        api.getApiDefinitionNativeV4().setProperties(List.of(new Property("secret", "ciphertext", true, false)));
+        apiCrudService.initWith(List.of(api));
+        var input = ExportApiUseCase.Input.of(API_ID, auditInfo, Set.of());
+
+        // When
+        var output = sut.execute(input);
+
+        // Then
+        assertThat(((GraviteeDefinition.Native) output.definition()).api().properties())
+            .extracting(Property::getValue)
+            .containsExactly(ENCRYPTED_VALUE_MASK);
+    }
+
+    @Test
+    void should_export_encrypted_property_values_when_requested() {
+        // Given
+        apiCrudService.initWith(List.of(v4ApiWithProperties()));
+        var input = ExportApiUseCase.Input.withEncryptedValues(API_ID, auditInfo, Set.of());
+
+        // When
+        var output = sut.execute(input);
+
+        // Then
+        assertThat(((GraviteeDefinition.V4) output.definition()).api().properties())
+            .extracting(Property::getKey, Property::getValue)
+            .containsExactly(tuple("plain", "visible"), tuple("secret", "ciphertext"));
+    }
+
+    @Test
     void should_not_export_federated_API() {
         // Given
         apiCrudService.initWith(List.of(federatedApi()));
@@ -273,6 +324,22 @@ class ExportApiUseCaseTest {
             .type(ApiType.PROXY)
             .definitionVersion(DefinitionVersion.V4)
             .apiDefinitionHttpV4(io.gravitee.definition.model.v4.Api.builder().apiVersion(version).build())
+            .build();
+    }
+
+    private static Api v4ApiWithProperties() {
+        return Api.builder()
+            .id(API_ID)
+            .version(API_VERSION)
+            .name(API_NAME)
+            .type(ApiType.PROXY)
+            .definitionVersion(DefinitionVersion.V4)
+            .apiDefinitionHttpV4(
+                io.gravitee.definition.model.v4.Api.builder()
+                    .apiVersion(API_VERSION)
+                    .properties(List.of(new Property("plain", "visible", false, false), new Property("secret", "ciphertext", true, false)))
+                    .build()
+            )
             .build();
     }
 

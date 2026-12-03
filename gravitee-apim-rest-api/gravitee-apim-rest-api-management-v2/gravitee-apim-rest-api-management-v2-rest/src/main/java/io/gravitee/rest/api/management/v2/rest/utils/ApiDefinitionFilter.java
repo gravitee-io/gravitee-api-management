@@ -19,6 +19,7 @@ import static io.gravitee.apim.core.utils.CollectionUtils.isNotEmpty;
 import static io.gravitee.apim.core.utils.CollectionUtils.stream;
 import static java.util.Collections.singletonList;
 
+import io.gravitee.apim.core.api.model.property.EncryptedPropertyMask;
 import io.gravitee.definition.model.Proxy;
 import io.gravitee.definition.model.v4.listener.Listener;
 import io.gravitee.definition.model.v4.listener.ListenerType;
@@ -45,6 +46,20 @@ public final class ApiDefinitionFilter {
             filterSensitiveData(asNativeApiEntity);
         } else if (apiEntity instanceof io.gravitee.rest.api.model.api.ApiEntity asApiEntityV2) {
             filterSensitiveData(asApiEntityV2);
+        }
+    }
+
+    /**
+     * Replaces the value of every encrypted property with the mask, for a caller who can read the API definition but
+     * cannot update it.
+     */
+    public static void maskEncryptedPropertyValues(GenericApiEntity apiEntity) {
+        if (apiEntity instanceof ApiEntity asApiEntity) {
+            asApiEntity.setProperties(EncryptedPropertyMask.mask(asApiEntity.getProperties()));
+        } else if (apiEntity instanceof NativeApiEntity asNativeApiEntity) {
+            asNativeApiEntity.setProperties(EncryptedPropertyMask.mask(asNativeApiEntity.getProperties()));
+        } else if (apiEntity instanceof io.gravitee.rest.api.model.api.ApiEntity asApiEntityV2) {
+            asApiEntityV2.setProperties(EncryptedPropertyMask.mask(asApiEntityV2.getProperties()));
         }
     }
 

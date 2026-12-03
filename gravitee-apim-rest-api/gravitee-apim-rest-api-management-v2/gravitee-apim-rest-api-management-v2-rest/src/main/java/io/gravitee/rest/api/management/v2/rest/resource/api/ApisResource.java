@@ -449,6 +449,7 @@ public class ApisResource extends AbstractResource {
             );
         }
         filterSensitiveDataOfApisWithoutDefinitionRead(apis);
+        maskEncryptedPropertiesOfApisWithoutDefinitionUpdate(apis);
         return ApiMapper.INSTANCE.map(apis, uriInfo, api -> synchronizedByApiId.get(api.getId()), expands);
     }
 
