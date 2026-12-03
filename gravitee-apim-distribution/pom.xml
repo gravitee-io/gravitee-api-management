@@ -120,7 +120,7 @@
     <gravitee-policy-json-to-json.version>3.1.0</gravitee-policy-json-to-json.version>
     <gravitee-policy-json-to-toon.version>1.2.0</gravitee-policy-json-to-toon.version>
     <gravitee-policy-json-validation.version>4.0.0</gravitee-policy-json-validation.version>
-    <gravitee-policy-json-xml.version>4.0.0</gravitee-policy-json-xml.version>
+    <gravitee-policy-json-xml.version>4.0.1</gravitee-policy-json-xml.version>
     <gravitee-policy-jws.version>3.0.0</gravitee-policy-jws.version>
     <gravitee-policy-jwt.version>8.1.7</gravitee-policy-jwt.version>
     <gravitee-policy-keyless.version>5.0.0</gravitee-policy-keyless.version>
