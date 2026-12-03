@@ -78,6 +78,7 @@ import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.AbstractManagementException;
 import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
+import io.gravitee.rest.api.service.exceptions.MissingPermissionException;
 import io.gravitee.rest.api.service.promotion.PromotionService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -870,7 +871,17 @@ public class ApiResource extends AbstractResource {
     )
     public Response duplicateAPI(@Parameter(name = "api", required = true) @Valid @NotNull final DuplicateApiEntity duplicateApiEntity) {
         final ApiEntity apiEntity = (ApiEntity) getApi().getEntity(); // call this method to check READ permission on source API.
-        return Response.ok(apiDuplicatorService.duplicate(GraviteeContext.getExecutionContext(), apiEntity, duplicateApiEntity)).build();
+        final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+        if (
+            apiEntity
+                .getPropertyList()
+                .stream()
+                .anyMatch(property -> property != null && property.isEncrypted()) &&
+            !canUpdateApiDefinition(executionContext, api)
+        ) {
+            throw new MissingPermissionException(RolePermission.API_DEFINITION, RolePermissionAction.UPDATE, api);
+        }
+        return Response.ok(apiDuplicatorService.duplicate(executionContext, apiEntity, duplicateApiEntity)).build();
     }
 
     @POST

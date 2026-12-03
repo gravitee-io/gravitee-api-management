@@ -24,6 +24,7 @@ import io.gravitee.apim.core.api.domain_service.ApiPolicyValidatorDomainService;
 import io.gravitee.apim.core.api.exception.ApiNotFoundException;
 import io.gravitee.apim.core.api.exception.InvalidPathsException;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.debug.exceptions.DebugApiEncryptedPropertyNotStoredException;
 import io.gravitee.apim.core.debug.exceptions.DebugApiInvalidDefinitionVersionException;
 import io.gravitee.apim.core.debug.exceptions.DebugApiNoCompatibleInstanceException;
 import io.gravitee.apim.core.debug.exceptions.DebugApiNoValidPlanException;
@@ -35,11 +36,14 @@ import io.gravitee.apim.core.gateway.model.Instance;
 import io.gravitee.apim.core.gateway.query_service.InstanceQueryService;
 import io.gravitee.apim.core.plan.query_service.PlanQueryService;
 import io.gravitee.common.util.EnvironmentUtils;
+import io.gravitee.definition.model.Api;
 import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.HttpRequest;
 import io.gravitee.definition.model.LoggingContent;
 import io.gravitee.definition.model.LoggingMode;
 import io.gravitee.definition.model.LoggingScope;
+import io.gravitee.definition.model.Properties;
+import io.gravitee.definition.model.Property;
 import io.gravitee.definition.model.debug.DebugApiProxy;
 import io.gravitee.definition.model.debug.DebugApiV2;
 import io.gravitee.definition.model.debug.DebugApiV4;
@@ -49,11 +53,19 @@ import io.gravitee.definition.model.v4.endpointgroup.EndpointGroup;
 import io.gravitee.definition.model.v4.plan.Plan;
 import io.gravitee.rest.api.model.EventType;
 import io.gravitee.rest.api.model.PlanStatus;
+import jakarta.annotation.Nullable;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+<<<<<<< HEAD
+=======
+import java.util.stream.Collectors;
+import lombok.CustomLog;
+>>>>>>> 065831f (fix(rest-api): restrict copies of encrypted API property values (APIM-15760))
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -88,9 +100,8 @@ public class DebugApiUseCase {
             throw new DebugApiInvalidDefinitionVersionException(debugApiV2.getId());
         }
 
-        if (!apiCrudService.existsById(debugApiV2.getId())) {
-            throw new ApiNotFoundException(debugApiV2.getId());
-        }
+        var storedApi = apiCrudService.findById(debugApiV2.getId()).orElseThrow(() -> new ApiNotFoundException(debugApiV2.getId()));
+        useStoredEncryptedValues(debugApiV2, storedApi.getApiDefinition());
 
         // Check policy configuration
         apiPolicyValidatorDomainService.checkPolicyConfigurations(debugApiV2);
@@ -103,6 +114,45 @@ public class DebugApiUseCase {
         disableHealthCheckForDebug(debugApiV2);
 
         return createDebugApiEvent(auditInfo, debugApiV2, selectedGateway);
+    }
+
+    /**
+     * A debug session runs with the value this API stores for each encrypted property, never with a value the request carries.
+     */
+    private static void useStoredEncryptedValues(DebugApiV2 debugApi, @Nullable Api storedDefinition) {
+        if (debugApi.getProperties() == null) {
+            return;
+        }
+        Map<String, String> storedCiphertextByKey = storedDefinition == null || storedDefinition.getProperties() == null
+            ? Map.of()
+            : storedDefinition
+                .getProperties()
+                .getProperties()
+                .stream()
+                .filter(Objects::nonNull)
+                .filter(Property::isEncrypted)
+                .collect(Collectors.toMap(Property::getKey, Property::getValue, (first, second) -> first));
+        var properties = debugApi
+            .getProperties()
+            .getProperties()
+            .stream()
+            .map(property -> {
+                if (property == null || !property.isEncrypted()) {
+                    return property;
+                }
+                var storedCiphertext = storedCiphertextByKey.get(property.getKey());
+                if (storedCiphertext == null) {
+                    throw new DebugApiEncryptedPropertyNotStoredException(debugApi.getId(), property.getKey());
+                }
+                return Property.builder()
+                    .key(property.getKey())
+                    .value(storedCiphertext)
+                    .encrypted(true)
+                    .dynamic(property.isDynamic())
+                    .build();
+            })
+            .toList();
+        debugApi.setProperties(new Properties(properties));
     }
 
     private Event handleDebugApi(String apiId, HttpRequest debugRequest, AuditInfo auditInfo) {

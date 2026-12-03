@@ -42,6 +42,12 @@ import io.gravitee.apim.infra.adapter.ApiAdapter;
 import io.gravitee.common.component.Lifecycle;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.common.http.MediaType;
+<<<<<<< HEAD
+=======
+import io.gravitee.definition.model.DefinitionVersion;
+import io.gravitee.definition.model.v4.ApiType;
+import io.gravitee.definition.model.v4.property.Property;
+>>>>>>> 065831f (fix(rest-api): restrict copies of encrypted API property values (APIM-15760))
 import io.gravitee.rest.api.exception.InvalidImageException;
 import io.gravitee.rest.api.management.v2.rest.mapper.ApiCRDMapper;
 import io.gravitee.rest.api.management.v2.rest.mapper.ApiMapper;
@@ -116,6 +122,7 @@ import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
 import io.gravitee.rest.api.service.exceptions.ForbiddenFeatureException;
 import io.gravitee.rest.api.service.exceptions.InvalidLicenseException;
+import io.gravitee.rest.api.service.exceptions.MissingPermissionException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.exceptions.TransferOwnershipNotAllowedException;
 import io.gravitee.rest.api.service.v4.ApiDuplicateService;
@@ -590,6 +597,9 @@ public class ApiResource extends AbstractResource {
         }
 
         final GenericApiEntity currentEntity = getGenericApiEntityById(apiId, false);
+        if (holdsEncryptedProperty(currentEntity) && !canUpdateApiDefinition(GraviteeContext.getExecutionContext(), apiId)) {
+            throw new MissingPermissionException(RolePermission.API_DEFINITION, RolePermissionAction.UPDATE, apiId);
+        }
 
         GenericApiEntity duplicate;
 
@@ -989,6 +999,22 @@ public class ApiResource extends AbstractResource {
 
     private GenericApiEntity getGenericApiEntityById(String apiId, boolean prepareData) {
         return getGenericApiEntityById(apiId, prepareData, true, true, true);
+    }
+
+    private static boolean holdsEncryptedProperty(GenericApiEntity api) {
+        return switch (api) {
+            case ApiEntity v4Api -> holdsEncryptedProperty(v4Api.getProperties());
+            case NativeApiEntity nativeApi -> holdsEncryptedProperty(nativeApi.getProperties());
+            case io.gravitee.rest.api.model.api.ApiEntity v2Api -> v2Api
+                .getPropertyList()
+                .stream()
+                .anyMatch(property -> property != null && property.isEncrypted());
+            default -> false;
+        };
+    }
+
+    private static boolean holdsEncryptedProperty(List<Property> properties) {
+        return properties != null && properties.stream().anyMatch(property -> property != null && property.isEncrypted());
     }
 
     private void prepareDataForResponse(String apiId, ExecutionContext executionContext, GenericApiEntity apiEntity) {
