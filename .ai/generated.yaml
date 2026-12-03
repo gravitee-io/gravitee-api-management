@@ -8,6 +8,7 @@ inputs:
   - { dir: ".", buildFiles: ["package.json","pom.xml"] }
   - { path: ".ai/manifest.yaml", hash: "sha256:a3fc626307814c38ea8bcf0ab11572a44fadb105da322881a3af46b0f5d842c2" }
   - { path: ".ai/rules/ai-context-authoring.md", hash: "sha256:53f31c71d869cfa939b7344834333c0f352aa795f81c147a19ce0e80d5bb5476" }
+  - { path: ".ai/rules/apim-analytics-engine-elasticsearch.md", hash: "sha256:3a1f746d3062e9894b083814f865c5d901edaf8d2778284a67f00fe34e79698c" }
   - { path: ".ai/rules/apim-angular.md", hash: "sha256:9e7472cc16201f62230b0de128c0c47c370fffe517cf1b0482dd43a584f17850" }
   - { path: ".ai/rules/apim-automation-api.md", hash: "sha256:93e81b91fb9c3feb25422c90cbe05ba98860b1f5f1ae7f91e79eee7fa4da1124" }
   - { path: ".ai/rules/apim-automation-module-ownership.md", hash: "sha256:817b9be54a62e3cdf2cd17cf16432f05aaddcf888971c7772f877b0560d7a229" }
@@ -22,6 +23,8 @@ inputs:
   - { path: ".ai/rules/console-webui.md", hash: "sha256:f5df442c57cde991ba1da02536893fd59659522f2af65a145c1c91bc13aad13c" }
   - { path: ".ai/rules/gamma-clean-architecture.md", hash: "sha256:44b5a27cd1ff3f11333e94ca9ddf6ed3a040c3f291fd6403ff138092d9a22db0" }
   - { path: ".ai/rules/gamma-host.md", hash: "sha256:5179639bea40e70ed1d9c082736ca1a65d261d909af49eda94fe0aab979c31da" }
+  - { path: ".ai/rules/gamma-leave-it-cleaner.md", hash: "sha256:d98072a1d0a16caac1b08d2e303ce7dac1541ca5e6bfd768e4a73cf4256c46de" }
+  - { path: ".ai/rules/gamma-observability.md", hash: "sha256:f75892822fc4ce44052d53aa89413c85f39c41d79be3917891c4295c5991f1eb" }
   - { path: ".ai/rules/gravitee-dashboard.md", hash: "sha256:3d416de9c07b05e834fd79402679d27cdf0892f015a79936205c980af47320ff" }
   - { path: ".ai/rules/gravitee-kafka-explorer.md", hash: "sha256:d170ed705912f5ea0989dc4a0abb78b1816eb78f729afb92091bba14aae1e397" }
   - { path: ".ai/rules/gravitee-markdown.md", hash: "sha256:e951338ee4033d3ddff3e95b3f658edb2a4cf3dafecbea43bdcb938d4b966906" }
@@ -36,7 +39,7 @@ inputs:
   - { dir: "gravitee-apim-plugin", buildFiles: ["pom.xml"] }
   - { dir: "gravitee-apim-portal-webui", buildFiles: ["angular.json","package.json"] }
   - { dir: "gravitee-apim-portal-webui-next", buildFiles: ["project.json"] }
-  - { path: "gravitee-apim-portal-webui-next/project.json", hash: "sha256:92f0877317722bbe19d6340fabad0cfa4751bee4f5d81754d44a377bfc55b5fe" }
+  - { path: "gravitee-apim-portal-webui-next/project.json", hash: "sha256:6b59f27259cf01a23cc22073d3728d3e96a7bc5f3eee9eb0c6b0aafd08c0b445" }
   - { dir: "gravitee-apim-reporter", buildFiles: ["pom.xml"] }
   - { dir: "gravitee-apim-repository", buildFiles: ["pom.xml"] }
   - { dir: "gravitee-apim-rest-api", buildFiles: ["pom.xml"] }
@@ -54,7 +57,7 @@ inputs:
   - { dir: "gravitee-gamma/gravitee-gamma-module-platform", buildFiles: ["package.json","pom.xml","project.json","rspack.config.ts"] }
   - { path: "gravitee-gamma/gravitee-gamma-module-platform/project.json", hash: "sha256:90be49af03bd78c037c81ae4a73faed6c32949b9a4ca1b4dced015b001a4f10a" }
   - { dir: "gravitee-gamma/gravitee-gamma-module-portals", buildFiles: ["package.json","pom.xml","project.json","rspack.config.ts"] }
-  - { path: "gravitee-gamma/gravitee-gamma-module-portals/project.json", hash: "sha256:2c15ad09d5007c0e912a69d12aa551675dbe7d305db1b33b913fe7bdefe68f68" }
+  - { path: "gravitee-gamma/gravitee-gamma-module-portals/project.json", hash: "sha256:7fd7b816a171f8cd69668cbff8b98d71e27c36458e6144bc2352b5cd7f825354" }
   - { dir: "gravitee-gamma/gravitee-gamma-plugin", buildFiles: ["pom.xml"] }
   - { dir: "gravitee-gamma/gravitee-gamma-rest-api", buildFiles: ["pom.xml"] }
 entries:
@@ -83,7 +86,7 @@ entries:
     status: generated
     scope: committed
   - path: "AGENTS.md"
-    hash: sha256:eaa165bf5c1dee762470627eb4e85adf647e9a94a4e526b63a4bb60f17baabc7
+    hash: sha256:b12f60a3aa56d5420a68764a281e6a8f6225158904630b9fe7724f5e5b321081
     status: generated
     scope: committed
   - path: "CLAUDE.md"
@@ -178,6 +181,14 @@ entries:
     hash: sha256:336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49
     status: generated
     scope: committed
+  - path: "gravitee-apim-repository/gravitee-apim-repository-elasticsearch/AGENTS.md"
+    hash: sha256:44e42ccb29a3261ce9386414be4d59ec1faaf5cb3f751b778eeba382a8e2e35c
+    status: generated
+    scope: committed
+  - path: "gravitee-apim-repository/gravitee-apim-repository-elasticsearch/CLAUDE.md"
+    hash: sha256:336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49
+    status: generated
+    scope: committed
   - path: "gravitee-apim-rest-api/AGENTS.md"
     hash: sha256:50604d481de243fdd20db280c08d47c275a2e6f6d8a91846c0c8ef01676ff91c
     status: generated
@@ -267,11 +278,11 @@ entries:
     status: generated
     scope: committed
   - path: "gravitee-gamma/gravitee-gamma-rest-api/AGENTS.md"
-    hash: sha256:fa63afae1a21fb2ea0a74a0e5ef65e25e5a82988791089d8de1459e7bec9f550
+    hash: sha256:cdfd6f01f53f337b661f3eab57570cd8ebf8d0812fcd13dfa53a2cde9f630037
     status: generated
     scope: committed
   - path: "gravitee-gamma/gravitee-gamma-rest-api/CLAUDE.md"
     hash: sha256:336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49
     status: generated
     scope: committed
-record: sha256:8d593ffe772e8cfb7a87c2d0fc86feff97b5ebefb7d04a0d2f93be050db473bf
+record: sha256:8e75a28d19652ae5401c339b20a8ec25a6ac77a3076e3999df2ec239137408b4
