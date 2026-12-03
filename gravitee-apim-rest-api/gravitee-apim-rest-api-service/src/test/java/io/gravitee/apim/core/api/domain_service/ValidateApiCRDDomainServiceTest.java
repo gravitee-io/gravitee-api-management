@@ -84,6 +84,8 @@ import io.gravitee.definition.model.v4.service.Service;
 import io.gravitee.rest.api.model.EventType;
 import io.gravitee.rest.api.model.notification.NotificationConfigType;
 import io.gravitee.rest.api.model.notification.PortalNotificationConfigEntity;
+import io.gravitee.rest.api.model.permissions.RolePermission;
+import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
 import java.security.GeneralSecurityException;
 import java.time.ZonedDateTime;
@@ -330,18 +332,25 @@ class ValidateApiCRDDomainServiceTest {
         givenAClusterTheUserIsNotAMemberOf();
         givenTheClusterIsDeployed();
         givenEveryValidatorAccepts();
-        var systemCall = AuditInfo.builder().organizationId(ORG_ID).environmentId(ENV_ID).build();
+        var member = aClusterMember();
+        var spec = aMessageSpecBoundTo("plain")
+            .toBuilder()
+            .lifecycleState("CREATED")
+            .visibility("PRIVATE")
+            .definitionContext(DefinitionContext.builder().origin("KUBERNETES").syncFrom("KUBERNETES").build())
+            .properties(List.of())
+            .build();
 
-        assertThat(severeErrorsOf(systemCall, aMessageSpecBoundTo("plain"))).isEmpty();
+        assertThat(severeErrorsOf(member, spec)).isEmpty();
     }
 
     @Test
     void should_report_a_message_api_bound_to_a_cluster_that_is_not_deployed() {
         givenAClusterTheUserIsNotAMemberOf();
         givenEveryValidatorAccepts();
-        var systemCall = AuditInfo.builder().organizationId(ORG_ID).environmentId(ENV_ID).build();
+        var member = aClusterMember();
 
-        assertThat(severeErrorsOf(systemCall, aMessageSpecBoundTo("plain")))
+        assertThat(severeErrorsOf(member, aMessageSpecBoundTo("plain")))
             .singleElement(STRING)
             .contains("Kafka cluster [prod] is not deployed in this environment");
     }
@@ -351,9 +360,9 @@ class ValidateApiCRDDomainServiceTest {
         givenAClusterTheUserIsNotAMemberOf();
         givenTheClusterIsDeployed();
         givenEveryValidatorAccepts();
-        var systemCall = AuditInfo.builder().organizationId(ORG_ID).environmentId(ENV_ID).build();
+        var member = aClusterMember();
 
-        assertThat(severeErrorsOf(systemCall, aMessageSpecBoundTo("unknown")))
+        assertThat(severeErrorsOf(member, aMessageSpecBoundTo("unknown")))
             .singleElement(STRING)
             .contains("connection [unknown] does not exist in the deployed Kafka cluster [prod]");
     }
@@ -383,9 +392,9 @@ class ValidateApiCRDDomainServiceTest {
     void should_report_a_started_native_api_bound_to_a_cluster_that_is_not_deployed() {
         givenTheClusterIsUndeployed();
         givenEveryValidatorAccepts();
-        var systemCall = AuditInfo.builder().organizationId(ORG_ID).environmentId(ENV_ID).build();
+        var member = aClusterMember();
 
-        assertThat(severeErrorsOf(systemCall, aNativeSpecBoundTo("plain")))
+        assertThat(severeErrorsOf(member, aNativeSpecBoundTo("plain")))
             .singleElement(STRING)
             .contains("its cluster {prod} is not deployed");
     }
@@ -394,10 +403,10 @@ class ValidateApiCRDDomainServiceTest {
     void should_report_a_stopped_native_api_bound_to_a_cluster_that_is_not_deployed() {
         givenTheClusterIsUndeployed();
         givenEveryValidatorAccepts();
-        var systemCall = AuditInfo.builder().organizationId(ORG_ID).environmentId(ENV_ID).build();
+        var member = aClusterMember();
         var spec = aNativeSpecBoundTo("plain").toBuilder().state("STOPPED").build();
 
-        assertThat(severeErrorsOf(systemCall, spec))
+        assertThat(severeErrorsOf(member, spec))
             .singleElement(STRING)
             .isEqualTo("The API cannot be saved because its cluster {prod} is not deployed.");
     }
@@ -414,11 +423,11 @@ class ValidateApiCRDDomainServiceTest {
                     .build()
             )
         );
-        var systemCall = AuditInfo.builder().organizationId(ORG_ID).environmentId(ENV_ID).build();
+        var member = aClusterMember();
         var stopped = aNativeSpecBoundTo("plain").toBuilder().state("STOPPED").build();
 
-        assertThat(severeErrorsOf(systemCall, stopped)).isEmpty();
-        assertThat(severeErrorsOf(systemCall, aNativeSpecBoundTo("plain")))
+        assertThat(severeErrorsOf(member, stopped)).isEmpty();
+        assertThat(severeErrorsOf(member, aNativeSpecBoundTo("plain")))
             .singleElement(STRING)
             .contains("its cluster {prod} is not deployed");
     }
@@ -435,11 +444,11 @@ class ValidateApiCRDDomainServiceTest {
                     .build()
             )
         );
-        var systemCall = AuditInfo.builder().organizationId(ORG_ID).environmentId(ENV_ID).build();
+        var member = aClusterMember();
         var started = aMessageSpecBoundTo("plain").toBuilder().id("api-id").build();
 
-        assertThat(severeErrorsOf(systemCall, started.toBuilder().state("STOPPED").build())).isEmpty();
-        assertThat(severeErrorsOf(systemCall, started)).singleElement(STRING).contains("its cluster {prod} is not deployed");
+        assertThat(severeErrorsOf(member, started.toBuilder().state("STOPPED").build())).isEmpty();
+        assertThat(severeErrorsOf(member, started)).singleElement(STRING).contains("its cluster {prod} is not deployed");
     }
 
     @Test
@@ -447,9 +456,9 @@ class ValidateApiCRDDomainServiceTest {
         givenAClusterTheUserIsNotAMemberOf();
         givenTheClusterIsDeployed();
         givenEveryValidatorAccepts();
-        var systemCall = AuditInfo.builder().organizationId(ORG_ID).environmentId(ENV_ID).build();
+        var member = aClusterMember();
 
-        assertThat(severeErrorsOf(systemCall, aNativeSpecBoundTo("unknown")))
+        assertThat(severeErrorsOf(member, aNativeSpecBoundTo("unknown")))
             .singleElement(STRING)
             .isEqualTo("The API cannot be saved because its connection {unknown} does not exist in the deployed cluster {prod}.");
     }
@@ -459,9 +468,10 @@ class ValidateApiCRDDomainServiceTest {
         givenAClusterTheUserIsNotAMemberOf();
         givenTheClusterIsDeployed();
         givenEveryValidatorAccepts();
-        var systemCall = AuditInfo.builder().organizationId(ORG_ID).environmentId(ENV_ID).build();
+        givenAStoredNativeApi(Api.LifecycleState.STARTED);
+        var member = aClusterMember();
 
-        assertThat(severeErrorsOf(systemCall, aNativeSpecBoundTo("plain"))).isEmpty();
+        assertThat(severeErrorsOf(member, aNativeSpecBoundTo("plain"))).isEmpty();
     }
 
     @Test
@@ -469,9 +479,9 @@ class ValidateApiCRDDomainServiceTest {
         givenTheClusterIsUndeployed();
         givenTheClusterIsDeployed();
         givenEveryValidatorAccepts();
-        var systemCall = AuditInfo.builder().organizationId(ORG_ID).environmentId(ENV_ID).build();
+        var member = aClusterMember();
 
-        assertThat(severeErrorsOf(systemCall, aMessageSpecBoundTo("plain")))
+        assertThat(severeErrorsOf(member, aMessageSpecBoundTo("plain")))
             .singleElement(STRING)
             .contains("its cluster {prod} is not deployed");
     }
@@ -481,19 +491,19 @@ class ValidateApiCRDDomainServiceTest {
         givenAClusterTheUserIsNotAMemberOf();
         givenTheClusterIsDeployed();
         givenEveryValidatorAccepts();
-        var systemCall = AuditInfo.builder().organizationId(ORG_ID).environmentId(ENV_ID).build();
+        var member = aClusterMember();
         var spec = aNativeSpecBoundTo("plain").toBuilder().state("PAUSED").build();
 
-        assertThat(severeErrorsOf(systemCall, spec)).singleElement(STRING).contains("State [PAUSED] is invalid");
+        assertThat(severeErrorsOf(member, spec)).singleElement(STRING).contains("State [PAUSED] is invalid");
     }
 
     @Test
     void should_report_a_state_in_lower_case() {
         givenEveryValidatorAccepts();
-        var systemCall = AuditInfo.builder().organizationId(ORG_ID).environmentId(ENV_ID).build();
+        var member = aClusterMember();
         var spec = aNativeSpecBoundTo("plain").toBuilder().state("started").build();
 
-        assertThat(severeErrorsOf(systemCall, spec)).anySatisfy(error -> assertThat(error).contains("State [started] is invalid"));
+        assertThat(severeErrorsOf(member, spec)).anySatisfy(error -> assertThat(error).contains("State [started] is invalid"));
     }
 
     @Test
@@ -501,10 +511,10 @@ class ValidateApiCRDDomainServiceTest {
         givenTheClusterIsUndeployed();
         givenEveryValidatorAccepts();
         givenAStoredNativeApi(Api.LifecycleState.STARTED);
-        var systemCall = AuditInfo.builder().organizationId(ORG_ID).environmentId(ENV_ID).build();
+        var member = aClusterMember();
         var spec = aNativeSpecBoundTo("plain").toBuilder().state(null).build();
 
-        assertThat(severeErrorsOf(systemCall, spec)).singleElement(STRING).contains("its cluster {prod} is not deployed");
+        assertThat(severeErrorsOf(member, spec)).singleElement(STRING).contains("its cluster {prod} is not deployed");
     }
 
     @Test
@@ -512,10 +522,10 @@ class ValidateApiCRDDomainServiceTest {
         givenTheClusterIsUndeployed();
         givenEveryValidatorAccepts();
         givenAStoredNativeApi(Api.LifecycleState.STOPPED);
-        var systemCall = AuditInfo.builder().organizationId(ORG_ID).environmentId(ENV_ID).build();
+        var member = aClusterMember();
         var spec = aNativeSpecBoundTo("plain").toBuilder().state(null).build();
 
-        assertThat(severeErrorsOf(systemCall, spec)).isEmpty();
+        assertThat(severeErrorsOf(member, spec)).isEmpty();
     }
 
     @Test
@@ -523,10 +533,10 @@ class ValidateApiCRDDomainServiceTest {
         givenTheClusterIsUndeployed();
         givenEveryValidatorAccepts();
         givenAStoredNativeApi(Api.LifecycleState.STARTED);
-        var systemCall = AuditInfo.builder().organizationId(ORG_ID).environmentId(ENV_ID).build();
+        var member = aClusterMember();
         var spec = aNativeSpecBoundTo("plain").toBuilder().state("STOPPED").build();
 
-        assertThat(severeErrorsOf(systemCall, spec)).isEmpty();
+        assertThat(severeErrorsOf(member, spec)).isEmpty();
     }
 
     @Test
@@ -534,21 +544,37 @@ class ValidateApiCRDDomainServiceTest {
         givenAClusterTheUserIsNotAMemberOf();
         givenTheClusterIsDeployed();
         givenEveryValidatorAccepts();
-        var systemCall = AuditInfo.builder().organizationId(ORG_ID).environmentId(ENV_ID).build();
+        givenAStoredNativeApi(Api.LifecycleState.STARTED);
+        var member = aClusterMember();
         var spec = aNativeSpecBoundTo("plain").toBuilder().state(null).build();
 
-        assertThat(severeErrorsOf(systemCall, spec)).isEmpty();
+        assertThat(severeErrorsOf(member, spec)).isEmpty();
     }
 
     @Test
-    void should_not_check_the_bindings_without_an_actor() {
+    void should_refuse_a_binding_without_an_actor() {
         givenAClusterTheUserIsNotAMemberOf();
         givenEveryValidatorAccepts();
-        var systemCall = AuditInfo.builder().organizationId(ORG_ID).environmentId(ENV_ID).build();
+        var withoutActor = AuditInfo.builder().organizationId(ORG_ID).environmentId(ENV_ID).build();
 
-        assertThatNoException().isThrownBy(() ->
-            cut.validateAndSanitize(new ValidateApiCRDDomainService.Input(systemCall, aNativeSpecBoundTo("plain")))
+        assertThatExceptionOfType(ClusterBindingNotAllowedException.class).isThrownBy(() ->
+            cut.validateAndSanitize(new ValidateApiCRDDomainService.Input(withoutActor, aNativeSpecBoundTo("plain")))
         );
+    }
+
+    private AuditInfo aClusterMember() {
+        lenient()
+            .when(
+                permissionDomainService.hasPermission(
+                    ORG_ID,
+                    USER_ID,
+                    RolePermission.CLUSTER_DEFINITION,
+                    "prod-id",
+                    RolePermissionAction.READ
+                )
+            )
+            .thenReturn(true);
+        return AUDIT_INFO;
     }
 
     private void givenAClusterTheUserIsNotAMemberOf() {
