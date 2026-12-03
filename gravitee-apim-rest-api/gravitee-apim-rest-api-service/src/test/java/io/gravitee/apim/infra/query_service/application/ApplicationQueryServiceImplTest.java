@@ -21,6 +21,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 import fixtures.core.model.ApplicationFixture;
+import io.gravitee.apim.core.application.model.ApplicationClientId;
 import io.gravitee.apim.infra.adapter.ApplicationAdapter;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.repository.exceptions.TechnicalException;
@@ -30,7 +31,9 @@ import io.gravitee.repository.management.model.ApplicationStatus;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.gravitee.rest.api.model.common.PageableImpl;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import lombok.SneakyThrows;
 import org.assertj.core.api.SoftAssertions;
@@ -126,6 +129,45 @@ class ApplicationQueryServiceImplTest {
             assertThat(throwable)
                 .isInstanceOf(TechnicalManagementException.class)
                 .hasMessage("An error occurred while finding applications by environment id: different-env");
+        }
+    }
+
+    @Nested
+    class FindByClientIdPrefix {
+
+        @Test
+        @SneakyThrows
+        void should_list_the_active_applications_whose_client_id_starts_with_the_prefix_ignoring_case_sorted_by_name() {
+            when(applicationRepository.findAllByEnvironment("env-id", ApplicationStatus.ACTIVE)).thenReturn(
+                new LinkedHashSet<>(
+                    List.of(
+                        application("app-b", "Beta", "GRAVITEE-MTLS-beta"),
+                        application("app-c", "Gamma", "regular-client"),
+                        application("app-a", "Alpha", "gravitee-mtls-alpha"),
+                        application("app-d", "Delta", null)
+                    )
+                )
+            );
+
+            var result = service.findByClientIdPrefix("env-id", "gravitee-mtls-");
+
+            assertThat(result).isEqualTo(
+                List.of(
+                    new ApplicationClientId("app-a", "Alpha", "gravitee-mtls-alpha"),
+                    new ApplicationClientId("app-b", "Beta", "GRAVITEE-MTLS-beta")
+                )
+            );
+        }
+
+        private static Application application(String id, String name, String clientId) {
+            var application = new Application();
+            application.setId(id);
+            application.setName(name);
+            application.setStatus(ApplicationStatus.ACTIVE);
+            if (clientId != null) {
+                application.setMetadata(Map.of(Application.METADATA_CLIENT_ID, clientId));
+            }
+            return application;
         }
     }
 }
