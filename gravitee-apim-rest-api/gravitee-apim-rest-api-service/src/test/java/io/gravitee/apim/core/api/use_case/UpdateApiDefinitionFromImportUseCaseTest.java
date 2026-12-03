@@ -21,12 +21,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
-<<<<<<< HEAD
 import static org.mockito.ArgumentMatchers.eq;
-=======
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
->>>>>>> 5242ac3 (fix: change for a private ticket (PORTAL-406) (#23604))
 import static org.mockito.Mockito.when;
 
 import fixtures.core.model.AuditInfoFixtures;

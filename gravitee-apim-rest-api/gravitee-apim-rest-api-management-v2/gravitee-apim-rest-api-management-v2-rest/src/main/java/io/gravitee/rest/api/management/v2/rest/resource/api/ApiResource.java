@@ -23,6 +23,7 @@ import io.gravitee.apim.core.api.exception.ApiInvalidDefinitionVersionException;
 import io.gravitee.apim.core.api.exception.ApiInvalidTypeException;
 import io.gravitee.apim.core.api.model.UpdateNativeApi;
 import io.gravitee.apim.core.api.model.crd.IDExportStrategy;
+import io.gravitee.apim.core.api.model.import_definition.GraviteeDefinition;
 import io.gravitee.apim.core.api.model.import_definition.ImportDefinition;
 import io.gravitee.apim.core.api.model.utils.MigrationResult;
 import io.gravitee.apim.core.api.use_case.DetachAutomatedApiUseCase;
@@ -43,11 +44,7 @@ import io.gravitee.apim.core.api.use_case.WsdlToUpdateApiUseCase;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.audit.model.Excludable;
-<<<<<<< HEAD
-=======
 import io.gravitee.apim.core.documentation.domain_service.PageSourceDomainService;
-import io.gravitee.apim.core.exception.ValidationDomainException;
->>>>>>> 5242ac3 (fix: change for a private ticket (PORTAL-406) (#23604))
 import io.gravitee.apim.core.promotion.use_case.CreatePromotionUseCase;
 import io.gravitee.apim.infra.adapter.ApiAdapter;
 import io.gravitee.common.component.Lifecycle;
@@ -227,15 +224,9 @@ public class ApiResource extends AbstractResource {
     private ExportApiUseCase exportApiUseCase;
 
     @Inject
-<<<<<<< HEAD
-=======
     private PageSourceDomainService pageSourceDomainService;
 
     @Inject
-    private ImportApiDefinitionUseCase importApiDefinitionUseCase;
-
-    @Inject
->>>>>>> 5242ac3 (fix: change for a private ticket (PORTAL-406) (#23604))
     private SubscriptionService subscriptionService;
 
     @Inject
