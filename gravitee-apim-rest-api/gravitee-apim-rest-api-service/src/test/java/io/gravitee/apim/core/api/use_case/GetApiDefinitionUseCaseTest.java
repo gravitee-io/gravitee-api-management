@@ -21,6 +21,7 @@ import static fixtures.core.model.ApiFixtures.aProxyApiV2;
 import static fixtures.core.model.PlanFixtures.aPlanHttpV4;
 import static fixtures.core.model.PlanFixtures.aPlanNativeV4;
 import static fixtures.core.model.PlanFixtures.aPlanV2;
+import static io.gravitee.apim.core.utils.EncryptedValueMask.ENCRYPTED_VALUE_MASK;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -28,11 +29,13 @@ import inmemory.ApiCrudServiceInMemory;
 import inmemory.FlowCrudServiceInMemory;
 import inmemory.PlanQueryServiceInMemory;
 import io.gravitee.apim.core.api.model.Api;
+import io.gravitee.definition.model.Properties;
 import io.gravitee.definition.model.v4.flow.Flow;
 import io.gravitee.definition.model.v4.flow.selector.HttpSelector;
 import io.gravitee.definition.model.v4.nativeapi.NativeApi;
 import io.gravitee.definition.model.v4.nativeapi.NativeFlow;
 import io.gravitee.definition.model.v4.plan.PlanStatus;
+import io.gravitee.definition.model.v4.property.Property;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -232,6 +235,47 @@ class GetApiDefinitionUseCaseTest {
             } else {
                 fail("Unexpected type of api definition");
             }
+        }
+    }
+
+    @Nested
+    class WithEncryptedProperties {
+
+        @Test
+        void should_mask_encrypted_property_values_of_a_v4_api() {
+            // Given
+            var api = aMessageApiV4().toBuilder().id(API_ID).environmentId(ENV_ID).build();
+            api
+                .getApiDefinitionHttpV4()
+                .setProperties(List.of(new Property("plain", "visible", false, false), new Property("secret", "ciphertext", true, false)));
+            apiCrudServiceInMemory.create(api);
+
+            // When
+            var output = getApiDefinitionUseCase.execute(new GetApiDefinitionUseCase.Input(API_ID));
+
+            // Then
+            assertThat(((io.gravitee.definition.model.v4.Api) output.apiDefinition()).getProperties())
+                .extracting(Property::getValue)
+                .containsExactly("visible", ENCRYPTED_VALUE_MASK);
+        }
+
+        @Test
+        void should_mask_encrypted_property_values_of_a_v2_api() {
+            // Given
+            var api = aProxyApiV2().toBuilder().id(API_ID).environmentId(ENV_ID).build();
+            api
+                .getApiDefinition()
+                .setProperties(new Properties(List.of(new io.gravitee.definition.model.Property("secret", "ciphertext", true))));
+            apiCrudServiceInMemory.create(api);
+
+            // When
+            var output = getApiDefinitionUseCase.execute(new GetApiDefinitionUseCase.Input(API_ID));
+
+            // Then
+            assertThat(((io.gravitee.definition.model.Api) output.apiDefinition()).getProperties().getValues()).containsEntry(
+                "secret",
+                ENCRYPTED_VALUE_MASK
+            );
         }
     }
 }
