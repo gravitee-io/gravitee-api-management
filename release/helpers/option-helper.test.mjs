@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
-import { confirm, isDryRun } from './option-helper.mjs';
+import { branchOfLine, confirm, getReleaseBranch, isDryRun, parseArguments } from './option-helper.mjs';
 
 describe('confirm', () => {
   const realQuestion = globalThis.question;
@@ -115,5 +115,132 @@ describe('isDryRun', () => {
     stub({ version: '4.13.0', branch: 'master', latest: true });
 
     assert.equal(isDryRun(), false);
+  });
+});
+
+describe('branchOfLine', () => {
+  const realChalk = globalThis.chalk;
+  const realLog = console.log;
+  const realExit = process.exit;
+
+  function stub() {
+    const printed = [];
+    globalThis.chalk = { red: (s) => s };
+    console.log = (line) => printed.push(line);
+    process.exit = (code) => {
+      throw new Error(`exit ${code}`);
+    };
+    return printed;
+  }
+
+  afterEach(() => {
+    globalThis.chalk = realChalk;
+    console.log = realLog;
+    process.exit = realExit;
+  });
+
+  it('reads a line as its support branch', () => {
+    assert.equal(branchOfLine('4.14'), '4.14.x');
+  });
+
+  it('takes the support branch itself as it is', () => {
+    assert.equal(branchOfLine('4.14.x'), '4.14.x');
+  });
+
+  it('takes a hotfix branch as it is', () => {
+    assert.equal(branchOfLine('hotfix/4.13.0'), 'hotfix/4.13.0');
+  });
+
+  // The habit the command used to require. Read as a branch, it would be refused later as a branch
+  // that does not exist, which says nothing about what to type instead.
+  for (const version of ['4.14.6', '4.15.0-alpha.1', '4.13.0-hotfix.1']) {
+    it(`refuses the version ${version}, which the poms decide`, () => {
+      const printed = stub();
+
+      assert.throws(() => branchOfLine(version), { message: 'exit 1' });
+      assert.ok(
+        printed.some((line) => line.includes('4.1')),
+        printed.join('\n'),
+      );
+    });
+  }
+});
+
+describe('getReleaseBranch', () => {
+  const realArgv = globalThis.argv;
+  const realChalk = globalThis.chalk;
+  const realLog = console.log;
+  const realExit = process.exit;
+
+  function stub(args) {
+    globalThis.argv = { _: [], ...args };
+    globalThis.chalk = { red: (s) => s };
+    console.log = () => {};
+    process.exit = (code) => {
+      throw new Error(`exit ${code}`);
+    };
+  }
+
+  afterEach(() => {
+    globalThis.argv = realArgv;
+    globalThis.chalk = realChalk;
+    console.log = realLog;
+    process.exit = realExit;
+  });
+
+  it('releases the branch of the line named on the command line', () => {
+    stub({ _: ['4.14'] });
+
+    assert.equal(getReleaseBranch(), '4.14.x');
+  });
+
+  it('refuses to guess when no line is named', () => {
+    stub({});
+
+    assert.throws(() => getReleaseBranch(), { message: 'exit 1' });
+  });
+
+  it('refuses two lines at once', () => {
+    stub({ _: ['4.13', '4.14'] });
+
+    assert.throws(() => getReleaseBranch(), { message: 'exit 1' });
+  });
+
+  for (const flag of ['version', 'branch']) {
+    it(`refuses --${flag}, which no longer exists, rather than ignoring it`, () => {
+      stub({ _: ['4.14'], [flag]: '4.14.6' });
+
+      assert.throws(() => getReleaseBranch(), { message: 'exit 1' });
+    });
+  }
+});
+
+describe('parseArguments', () => {
+  const realArgv = process.argv;
+
+  afterEach(() => {
+    process.argv = realArgv;
+  });
+
+  // minimist turns anything that looks like a number into one, and 4.10 is the number 4.1.
+  it('keeps a line as it was typed', () => {
+    process.argv = ['node', 'cli.js', '--quiet', 'steps/prepare_core_release.mjs', '4.10'];
+
+    assert.deepEqual(parseArguments()._, ['4.10']);
+  });
+
+  it('does not let --dry-run swallow the line that follows it', () => {
+    process.argv = ['node', 'cli.js', 'steps/prepare_core_release.mjs', '--dry-run', '4.14'];
+
+    const parsed = parseArguments();
+
+    assert.deepEqual(parsed._, ['4.14']);
+    assert.equal(parsed['dry-run'], true);
+  });
+
+  it('leaves out the arguments meant for zx itself', () => {
+    process.argv = ['node', 'cli.js', '--quiet', 'steps/prepare_core_release.mjs', '4.14'];
+
+    assert.equal(parseArguments().quiet, undefined);
   });
 });

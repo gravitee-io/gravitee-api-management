@@ -1,15 +1,16 @@
 #!/usr/bin/env zx
 
 import { checkToken, triggerPipeline } from '../helpers/circleci-helper.mjs';
-import { assertCoreTagIsFree, assertVersionMatchesPoms, computeVersion, extractVersion, ROOT_POM } from '../helpers/version-helper.mjs';
-import { announceMode, confirm, getTargetBranch, isDryRun, isHotfixVersion } from '../helpers/option-helper.mjs';
+import { assertCoreTagIsFree, readReleaseVersion, ROOT_POM } from '../helpers/version-helper.mjs';
+import { announceMode, confirm, getReleaseBranch, isDryRun, isHotfixVersion, parseArguments } from '../helpers/option-helper.mjs';
+
+parseArguments();
+const targetBranch = getReleaseBranch();
+const dryRun = isDryRun();
 
 await checkToken();
 
-const releasingVersion = await extractVersion();
-const versions = computeVersion(releasingVersion);
-const targetBranch = getTargetBranch(versions);
-const dryRun = isDryRun();
+const releasingVersion = await readReleaseVersion(targetBranch, ROOT_POM);
 
 // A hotfix version is released from a branch cut off a tag, and the pinning job derives its target
 // from the version — so it would open the pull request on the support line, the one branch that must
@@ -21,9 +22,8 @@ if (isHotfixVersion(releasingVersion)) {
   process.exit(1);
 }
 
-// Read-only, and run here rather than in CI: they refuse in a second instead of after a pipeline
-// has spun up, and they refuse before anything has been written.
-await assertVersionMatchesPoms(releasingVersion, targetBranch, [ROOT_POM]);
+// Read-only, and run here rather than in CI: it refuses in a second instead of after a pipeline has
+// spun up, and before anything has been written.
 await assertCoreTagIsFree(releasingVersion);
 
 console.log(chalk.green(`💪 Preparing the core release of ${releasingVersion}\n`));

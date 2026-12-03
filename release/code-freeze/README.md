@@ -169,5 +169,5 @@ the scripts *meant* to do, computed from the same variables they used, not from 
 - [ ] The `cloud-apim` pull request is open, and merged once reviewed.
 - [ ] The Google OAuth client carries the four redirect URIs and two origins of the new environment.
 - [ ] The new branch's four schedules exist, at the hours step 08 declares, and none is duplicated.
-- [ ] A release from the new branch is possible — `yarn prepare_distribution_release --version=… --dry-run`
+- [ ] A release from the new branch is possible — `yarn prepare_distribution_release <major>.<minor> --dry-run`
       passes its preconditions.

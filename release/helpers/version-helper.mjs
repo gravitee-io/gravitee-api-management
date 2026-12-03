@@ -28,7 +28,7 @@ export function computeVersion(releasingVersion) {
 /**
  * Returns the support line a version belongs to — always, X.Y.0 included: the release tags and
  * bumps the branch it runs on, and the version after 4.13.0 is 4.13.1, not what master should
- * become. Which branch a release runs on is getTargetBranch's answer, and for a hotfix the two
+ * become. Which branch a release runs on is named on the command line, and for a hotfix the two
  * differ.
  * @param releasingVersion
  * @returns {string}
@@ -64,15 +64,6 @@ export function versionFromPom(pomXml) {
   return `${revision}${qualifier}`;
 }
 
-/**
- * Stops the release when --version and the branch's poms disagree.
- *
- * They are two independent inputs and nothing downstream reconciles them: the artefacts carry what
- * the poms say, the git tag carries what --version says. A mismatch therefore ships one version
- * under the name of another, without failing anywhere. This is the only place they are compared.
- * @param {string} version the version passed to the command
- * @param {string} branch the branch the release will run on
- */
 export const ROOT_POM = 'pom.xml';
 export const DISTRIBUTION_POM = 'gravitee-apim-distribution/pom.xml';
 
@@ -90,7 +81,7 @@ async function assertBranchExists(branch) {
 
   if (response.status === 404) {
     console.log(chalk.red(`'${branch}' does not exist.`));
-    console.log(`A release runs on the branch its version implies; --branch releases from another one.`);
+    console.log(`Name a line the repository has, or the branch of a hotfix.`);
     process.exit(1);
   }
   if (!response.ok) {
@@ -122,59 +113,26 @@ async function readFromBranch(path, branch) {
 }
 
 /**
- * Refuses a version that the poms of `branch` do not publish.
+ * The version the poms of `branch` will publish, which is the version being released.
  *
- * They are two independent inputs and nothing downstream reconciles them: the artefacts carry what
- * the poms say, the git tag carries what --version says. A mismatch therefore ships one version
- * under the name of another, without failing anywhere.
- *
- * Which poms to check is the caller's decision, because it depends on what is being released. A
- * release of both reactors has to find the version in both — the product's published name comes
- * from the distribution's triplet, not the root's — while a core release moves the root alone and
- * leaves the distribution where it is on purpose.
- * @param {string} version the version passed to the command
+ * Read rather than asked: the artefacts carry what the poms say whatever the command is told, so a
+ * version typed by hand could only agree with them or ship one version under the name of another.
  * @param {string} branch the branch the release will run on
- * @param {string[]} poms the poms that have to carry it
+ * @param {string} pom the pom of the reactor being released
+ * @returns {Promise<string>}
  */
-export async function assertVersionMatchesPoms(version, branch, poms) {
+export async function readReleaseVersion(branch, pom) {
   await assertBranchExists(branch);
 
-  const published = {};
-  for (const pom of poms) {
-    const content = await readFromBranch(pom, branch);
-    // The distribution only carries a triplet of its own where the reactor was cut; elsewhere it
-    // inherits the root's, and there is nothing separate to check.
-    if (!/<revision>/.test(content)) {
-      console.log(chalk.yellow(`Skipped ${pom}: it inherits the root version on '${branch}'.`));
-      continue;
-    }
-    published[pom] = versionFromPom(content);
-  }
-
-  // Every pom skipped means nothing was compared, and the command would go on having announced a
-  // check it never made.
-  if (Object.keys(published).length === 0) {
-    console.log(chalk.red(`None of ${poms.join(', ')} carries a version on '${branch}'.`));
-    console.log(`Nothing could be compared, so nothing is confirmed. Release from a branch that carries one.`);
+  const content = await readFromBranch(pom, branch);
+  // The distribution only carries a version of its own since the reactors were split. Before that,
+  // it inherits the root's, and its line releases with the full_release of its own release/ folder.
+  if (!/<revision>/.test(content)) {
+    console.log(chalk.red(`${pom} carries no version of its own on '${branch}'.`));
+    console.log(`That line predates the reactor split: release it with the commands of its own release/ folder.`);
     process.exit(1);
   }
-
-  const wrong = Object.entries(published).filter(([, v]) => v !== version);
-  if (wrong.length === 0) {
-    return;
-  }
-
-  for (const [pom, v] of wrong) {
-    console.log(chalk.red(`'${branch}' publishes ${v} from ${pom}, not ${version}.`));
-  }
-  const distinct = new Set(Object.values(published));
-  if (distinct.size > 1) {
-    console.log(`The two reactors have drifted apart. Both have to carry the version being released, so set them together.`);
-  } else {
-    console.log(`The published version comes from the poms; --version only names the tag. Fix the poms, or release ${[...distinct][0]}.`);
-  }
-  console.log(chalk.yellow(`If you have just pushed a version bump, wait a minute: this reads GitHub through a one-minute cache.`));
-  process.exit(1);
+  return versionFromPom(content);
 }
 
 /**
