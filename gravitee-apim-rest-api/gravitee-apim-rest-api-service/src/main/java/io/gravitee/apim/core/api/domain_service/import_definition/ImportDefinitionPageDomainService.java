@@ -19,6 +19,7 @@ import io.gravitee.apim.core.DomainService;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.documentation.domain_service.ApiDocumentationDomainService;
 import io.gravitee.apim.core.documentation.domain_service.CreateApiDocumentationDomainService;
+import io.gravitee.apim.core.documentation.domain_service.PageSourceDomainService;
 import io.gravitee.apim.core.documentation.domain_service.UpdateApiDocumentationDomainService;
 import io.gravitee.apim.core.documentation.model.Page;
 import io.gravitee.common.utils.TimeProvider;
@@ -37,22 +38,29 @@ class ImportDefinitionPageDomainService {
     private final CreateApiDocumentationDomainService createApiDocumentationDomainService;
     private final UpdateApiDocumentationDomainService updateApiDocumentationDomainService;
     private final ImportDefinitionPageParentValidationDomainService pageParentValidationDomainService;
+    private final PageSourceDomainService pageSourceDomainService;
 
     ImportDefinitionPageDomainService(
         ApiDocumentationDomainService apiDocumentationDomainService,
         CreateApiDocumentationDomainService createApiDocumentationDomainService,
         UpdateApiDocumentationDomainService updateApiDocumentationDomainService,
-        ImportDefinitionPageParentValidationDomainService pageParentValidationDomainService
+        ImportDefinitionPageParentValidationDomainService pageParentValidationDomainService,
+        PageSourceDomainService pageSourceDomainService
     ) {
         this.apiDocumentationDomainService = apiDocumentationDomainService;
         this.createApiDocumentationDomainService = createApiDocumentationDomainService;
         this.updateApiDocumentationDomainService = updateApiDocumentationDomainService;
         this.pageParentValidationDomainService = pageParentValidationDomainService;
+        this.pageSourceDomainService = pageSourceDomainService;
     }
 
-    void upsertPages(String apiId, List<Page> pagesToImport, AuditInfo auditInfo) {
+    /**
+     * Matches the imported pages with the stored ones and restores or rejects their masked secrets, writing nothing: the caller
+     * prepares the pages before it updates the API, so a page that cannot be imported leaves the API untouched.
+     */
+    PagesImport preparePages(String apiId, List<Page> pagesToImport) {
         if (pagesToImport == null || pagesToImport.isEmpty()) {
-            return;
+            return new PagesImport(List.of());
         }
 
         var savedPages = apiDocumentationDomainService.getApiPages(apiId, null);
@@ -88,15 +96,47 @@ class ImportDefinitionPageDomainService {
                 page.setParentId(destinationIds.getOrDefault(page.getParentId(), page.getParentId()));
             }
         });
-        pageParentValidationDomainService.validate(preparedPages.stream().map(PreparedPage::page).toList());
+        preparedPages.forEach(this::resolveSensitivePlaceholders);
+        return new PagesImport(preparedPages);
+    }
 
-        for (var prepared : preparedPages) {
-            if (prepared.existingPage().isEmpty()) {
-                createApiDocumentationDomainService.createPage(prepared.page(), auditInfo);
-            } else {
-                updateApiDocumentationDomainService.updatePage(prepared.page(), prepared.existingPage().get(), auditInfo);
+    class PagesImport {
+
+        private final List<PreparedPage> preparedPages;
+
+        private PagesImport(List<PreparedPage> preparedPages) {
+            this.preparedPages = preparedPages;
+        }
+
+        void save(AuditInfo auditInfo) {
+            if (preparedPages.isEmpty()) {
+                return;
+            }
+            pageParentValidationDomainService.validate(preparedPages.stream().map(PreparedPage::page).toList());
+            for (var prepared : preparedPages) {
+                if (prepared.existingPage().isEmpty()) {
+                    createApiDocumentationDomainService.createPage(prepared.page(), auditInfo);
+                } else {
+                    updateApiDocumentationDomainService.updatePage(prepared.page(), prepared.existingPage().get(), auditInfo);
+                }
             }
         }
+    }
+
+    /**
+     * An exported definition masks the secrets of its page sources: a page already stored gets its secrets back, and a
+     * placeholder that no stored secret can replace is rejected.
+     */
+    private void resolveSensitivePlaceholders(PreparedPage prepared) {
+        var page = prepared.page();
+        if (page.getSource() == null) {
+            return;
+        }
+        prepared
+            .existingPage()
+            .filter(existing -> existing.getSource() != null)
+            .ifPresent(existing -> pageSourceDomainService.mergeSensitiveData(existing, page));
+        pageSourceDomainService.rejectSensitivePlaceholders(page);
     }
 
     private record PreparedPage(Page page, Optional<Page> existingPage) {}

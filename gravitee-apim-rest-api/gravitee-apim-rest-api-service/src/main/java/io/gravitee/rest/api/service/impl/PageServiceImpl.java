@@ -2737,8 +2737,8 @@ public class PageServiceImpl extends AbstractService implements PageService, App
                     .properties(Collections.singletonMap(PAGE, pageId))
                     .event(event)
                     .createdAt(createdAt)
-                    .oldValue(oldValue)
-                    .newValue(newValue)
+                    .oldValue(withoutSensitiveData(oldValue))
+                    .newValue(withoutSensitiveData(newValue))
                     .build()
             );
         } else {
@@ -2748,11 +2748,37 @@ public class PageServiceImpl extends AbstractService implements PageService, App
                     .properties(Collections.singletonMap(PAGE, pageId))
                     .event(event)
                     .createdAt(createdAt)
-                    .oldValue(oldValue)
-                    .newValue(newValue)
+                    .oldValue(withoutSensitiveData(oldValue))
+                    .newValue(withoutSensitiveData(newValue))
                     .build(),
                 apiId
             );
+        }
+    }
+
+    private Page withoutSensitiveData(Page page) {
+        if (page == null || page.getSource() == null) {
+            return page;
+        }
+        var source = new PageSource();
+        source.setType(page.getSource().getType());
+        source.setConfiguration(maskedConfiguration(page.getId(), page.getSource()));
+        return page.toBuilder().source(source).build();
+    }
+
+    private String maskedConfiguration(String pageId, PageSource source) {
+        if (source.getConfiguration() == null || source.getConfiguration().isEmpty()) {
+            return source.getConfiguration();
+        }
+        try {
+            FetcherConfiguration fetcherConfiguration = getFetcher(source).getConfiguration();
+            removeSensitiveData(pageId, fetcherConfiguration);
+            return objectMapper.writeValueAsString(fetcherConfiguration);
+        } catch (FetcherException | JsonProcessingException e) {
+            // Without its fetcher, which fields are secret is unknown: record no configuration rather than the raw one. The cause is
+            // not logged, as a parse failure can echo the configuration it read.
+            log.warn("Unable to mask the source of page '{}' for its audit, so the audit leaves the source configuration out", pageId);
+            return null;
         }
     }
 

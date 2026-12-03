@@ -27,6 +27,7 @@ import inmemory.IndexerInMemory;
 import inmemory.PageCrudServiceInMemory;
 import inmemory.PageQueryServiceInMemory;
 import inmemory.PageRevisionCrudServiceInMemory;
+import inmemory.PageSourceDomainServiceInMemory;
 import inmemory.PlanQueryServiceInMemory;
 import inmemory.UserCrudServiceInMemory;
 import io.gravitee.apim.core.api.model.Api;
@@ -83,7 +84,8 @@ class DeleteApiDocumentationDomainServiceTest {
             pageCrudService,
             pageRevisionCrudService,
             new AuditDomainService(auditCrudService, userCrudService, new JacksonJsonDiffProcessor()),
-            indexer
+            indexer,
+            new PageSourceDomainServiceInMemory()
         );
         cut = new DeleteApiDocumentationDomainService(
             pageCrudService,

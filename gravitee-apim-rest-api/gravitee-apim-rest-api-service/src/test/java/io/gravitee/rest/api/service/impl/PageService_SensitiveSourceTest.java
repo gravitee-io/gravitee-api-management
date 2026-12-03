@@ -19,11 +19,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.plugin.core.api.PluginManager;
 import io.gravitee.plugin.fetcher.FetcherPlugin;
@@ -165,6 +168,29 @@ class PageService_SensitiveSourceTest {
     }
 
     @Test
+    void should_mask_the_source_secret_in_the_page_updated_audit() throws Exception {
+        givenStoredPage("{\"url\":\"https://a.example/doc.md\",\"branch\":\"main\",\"token\":\"stored-secret\"}");
+        when(pageRepository.update(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        // As the production factory does: the merged configuration is stored with fields the configuration class does not declare
+        var lenientReader = new ObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+        doAnswer(invocation -> lenientReader.readValue(invocation.<String>getArgument(1), invocation.<Class<?>>getArgument(0)))
+            .when(fetcherConfigurationFactory)
+            .create(any(), anyString());
+
+        pageService.update(
+            EXECUTION_CONTEXT,
+            PAGE_ID,
+            updateWithSource("{\"url\":\"https://a.example/doc.md\",\"branch\":\"dev\",\"token\":\"" + MASKED + "\"}")
+        );
+
+        var audit = ArgumentCaptor.forClass(AuditService.AuditLogData.class);
+        verify(auditService).createApiAuditLog(any(), audit.capture(), eq(API_ID));
+        assertThat(auditedToken(audit.getValue().getOldValue())).isEqualTo(MASKED);
+        assertThat(auditedToken(audit.getValue().getNewValue())).isEqualTo(MASKED);
+        assertThat(persistedToken()).isEqualTo("stored-secret");
+    }
+
+    @Test
     void should_restore_the_stored_secret_on_a_root_page_import_for_the_same_address() throws Exception {
         givenStoredRootPage("{\"url\":\"https://a.example/docs\",\"token\":\"stored-secret\"}");
         when(pageRepository.update(any())).thenAnswer(invocation -> invocation.getArgument(0));
@@ -227,6 +253,10 @@ class PageService_SensitiveSourceTest {
         verify(pageRepository).update(captor.capture());
         var token = JSON_MAPPER.readTree(captor.getValue().getSource().getConfiguration()).get("token");
         return token == null || token.isNull() ? null : token.textValue();
+    }
+
+    private static String auditedToken(Object auditedPage) throws Exception {
+        return JSON_MAPPER.readTree(((Page) auditedPage).getSource().getConfiguration()).get("token").textValue();
     }
 
     private static PageSource pageSource(String configuration) {
