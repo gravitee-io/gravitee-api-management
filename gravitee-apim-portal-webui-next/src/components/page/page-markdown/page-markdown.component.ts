@@ -22,6 +22,17 @@ import { Page } from '../../../entities/page/page';
 import { ConfigService } from '../../../services/config.service';
 import { MarkdownService } from '../../../services/markdown.service';
 
+// A dedicated instance, so that the link hook does not apply to other DOMPurify users.
+const sanitizer = purify(window);
+sanitizer.addHook('afterSanitizeAttributes', node => {
+  // A page opened in a new tab must not reach the portal through `window.opener`.
+  if (node.hasAttribute('target')) {
+    const rel = new Set((node.getAttribute('rel') ?? '').split(/\s+/).filter(Boolean));
+    rel.add('noopener').add('noreferrer');
+    node.setAttribute('rel', Array.from(rel).join(' '));
+  }
+});
+
 @Component({
   selector: 'app-page-markdown',
   imports: [InnerLinkDirective],
@@ -46,7 +57,9 @@ export class PageMarkdownComponent implements OnChanges {
     // Angular's own sanitizer would strip from the rendered page. The page renders in a shadow root,
     // where ids cannot clobber `document` properties, so heading ids such as `title` or `images` are
     // kept for the anchors.
-    this.markdownHtml = this.domSanitizer.bypassSecurityTrustHtml(purify.sanitize(this.getRenderedContent(), { SANITIZE_DOM: false }));
+    this.markdownHtml = this.domSanitizer.bypassSecurityTrustHtml(
+      sanitizer.sanitize(this.getRenderedContent(), { ADD_ATTR: ['target'], SANITIZE_DOM: false }),
+    );
   }
 
   private getRenderedContent(): string {

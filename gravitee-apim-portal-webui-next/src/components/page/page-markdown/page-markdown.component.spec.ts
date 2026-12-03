@@ -61,6 +61,14 @@ describe('PageMarkdownComponent', () => {
     expect(paragraph?.getAttribute('style')).toEqual('color: red');
   });
 
+  it('should keep link targets of inline HTML and open them without access to the portal', () => {
+    const markdown = render('<a href="https://gravitee.io" target="_blank">link</a>');
+
+    const link = markdown.querySelector('a');
+    expect(link?.getAttribute('target')).toEqual('_blank');
+    expect(link?.getAttribute('rel')).toEqual('noopener noreferrer');
+  });
+
   it('should remove event handlers from inline HTML', () => {
     const markdown = render('<img src="x" onerror="alert(1)">\n\n<svg onload="alert(2)"></svg>');
 
