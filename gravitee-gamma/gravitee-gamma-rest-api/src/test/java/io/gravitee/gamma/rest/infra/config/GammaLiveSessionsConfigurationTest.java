@@ -48,6 +48,7 @@ import io.gravitee.apim.infra.adapter.GraviteeJacksonMapper;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonSerializer;
 import io.gravitee.gamma.rest.core.live_session.model.UpdateLiveSessionCommand;
+import io.gravitee.gamma.rest.core.live_session.use_case.DeleteLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.FindLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.GetLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.ListLiveSessionsUseCase;
@@ -254,6 +255,27 @@ class GammaLiveSessionsConfigurationTest {
 
             // Then
             assertThat(found.session().apiId()).isEqualTo(API_ID);
+        }
+    }
+
+    /** The whole delete on the beans of the module: the stored row is gone, and the event the gateways read is left as it is. */
+    @Test
+    void should_delete_a_session_from_the_apim_parent_context() throws Exception {
+        try (var context = parentContext()) {
+            // Given
+            context.register(GammaLiveSessionsConfiguration.class);
+            context.refresh();
+            context.getBeanFactory().registerSingleton("liveSessionRepository", spi);
+            context.getBean(StartLiveSessionUseCase.class).execute(new StartLiveSessionUseCase.Input(anAuditInfo(), aCommand()));
+            context.getBean(StopLiveSessionUseCase.class).execute(new StopLiveSessionUseCase.Input(anAuditInfo(), SESSION_ID));
+            var stopEvent = latestEvents.storage().getFirst();
+
+            // When
+            context.getBean(DeleteLiveSessionUseCase.class).execute(new DeleteLiveSessionUseCase.Input(anAuditInfo(), SESSION_ID));
+
+            // Then
+            assertThat(spi.findById(SESSION_ID)).isEmpty();
+            assertThat(latestEvents.storage()).containsExactly(stopEvent);
         }
     }
 
