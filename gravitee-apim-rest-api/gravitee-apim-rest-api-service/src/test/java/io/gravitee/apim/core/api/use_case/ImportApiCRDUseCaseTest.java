@@ -57,6 +57,7 @@ import inmemory.CRDMembersDomainServiceInMemory;
 import inmemory.CategoryQueryServiceInMemory;
 import inmemory.CreateCategoryApiDomainServiceInMemory;
 import inmemory.EntrypointPluginQueryServiceInMemory;
+import inmemory.EventLatestCrudInMemory;
 import inmemory.FlowCrudServiceInMemory;
 import inmemory.GroupQueryServiceInMemory;
 import inmemory.InMemoryAlternative;
@@ -114,6 +115,7 @@ import io.gravitee.apim.core.documentation.domain_service.UpdateApiDocumentation
 import io.gravitee.apim.core.documentation.domain_service.ValidatePageAccessControlsDomainService;
 import io.gravitee.apim.core.documentation.domain_service.ValidatePagesDomainService;
 import io.gravitee.apim.core.documentation.model.Page;
+import io.gravitee.apim.core.event.model.Event;
 import io.gravitee.apim.core.exception.AbstractDomainException;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.flow.domain_service.FlowValidationDomainService;
@@ -177,6 +179,7 @@ import io.gravitee.definition.model.v4.resource.Resource;
 import io.gravitee.repository.management.model.Parameter;
 import io.gravitee.repository.management.model.ParameterReferenceType;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
+import io.gravitee.rest.api.model.EventType;
 import io.gravitee.rest.api.model.context.OriginContext;
 import io.gravitee.rest.api.model.notification.NotificationConfigType;
 import io.gravitee.rest.api.model.notification.PortalNotificationConfigEntity;
@@ -271,6 +274,7 @@ class ImportApiCRDUseCaseTest {
     CategoryDomainService categoryDomainService = mock(CategoryDomainService.class);
     DataEncryptor dataEncryptor = mock(DataEncryptor.class);
     CreateCategoryApiDomainServiceInMemory createCategoryApiDomainService = new CreateCategoryApiDomainServiceInMemory();
+    EventLatestCrudInMemory eventLatestCrudService = new EventLatestCrudInMemory();
     PropertyDomainService propertyDomainService;
     UpdateNativeApiDomainService updateNativeApiDomainService;
     UpdateNativeApiUseCase updateNativeApiUseCase = null;
@@ -503,7 +507,8 @@ class ImportApiCRDUseCaseTest {
             createApiDocumentationDomainService,
             updateApiDocumentationDomainService,
             crdValidator,
-            notificationCRDService
+            notificationCRDService,
+            eventLatestCrudService
         );
 
         enableApiPrimaryOwnerMode();
@@ -609,6 +614,7 @@ class ImportApiCRDUseCaseTest {
             apiDefaultAlertsDomainService,
             applicationCrudService,
             auditCrudService,
+            eventLatestCrudService,
             flowCrudService,
             groupQueryService,
             membershipCrudService,
@@ -685,6 +691,30 @@ class ImportApiCRDUseCaseTest {
             assertThat(throwable).isInstanceOf(ValidationDomainException.class).hasMessageContaining(otherApiPlan.getId());
             assertThat(planCrudService.storage()).containsExactly(otherApiPlan);
             assertThat(apiCrudService.storage()).containsExactly(otherApi);
+        }
+
+        @Test
+        void should_drop_the_unpublish_event_left_under_its_id_when_synced_from_kubernetes() {
+            eventLatestCrudService.initWith(List.of(Event.builder().id(API_ID).type(EventType.UNPUBLISH_API).build()));
+            var spec = aCRD().definitionContext(DefinitionContext.builder().origin("KUBERNETES").syncFrom("KUBERNETES").build()).build();
+
+            useCase.execute(new ImportApiCRDUseCase.Input(AUDIT_INFO, spec));
+
+            assertThat(eventLatestCrudService.storage()).isEmpty();
+        }
+
+        @Test
+        void should_keep_the_unpublish_event_left_under_its_id_when_synced_from_management() {
+            var unpublishLeftByTheDelete = Event.builder().id(API_ID).type(EventType.UNPUBLISH_API).build();
+            eventLatestCrudService.initWith(List.of(unpublishLeftByTheDelete));
+            var spec = aCRD()
+                .state("STOPPED")
+                .definitionContext(DefinitionContext.builder().origin("KUBERNETES").syncFrom("MANAGEMENT").build())
+                .build();
+
+            useCase.execute(new ImportApiCRDUseCase.Input(AUDIT_INFO, spec));
+
+            assertThat(eventLatestCrudService.storage()).containsExactly(unpublishLeftByTheDelete);
         }
 
         @Test
