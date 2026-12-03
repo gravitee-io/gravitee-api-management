@@ -77,7 +77,7 @@ public sealed interface ApiDescriptor {
     String picture();
     String background();
 
-    @Builder
+    @Builder(toBuilder = true)
     record ApiDescriptorV4(
         String id,
         String crossId,
@@ -121,7 +121,7 @@ public sealed interface ApiDescriptor {
         }
     }
 
-    @Builder
+    @Builder(toBuilder = true)
     record Native(
         String id,
         String crossId,

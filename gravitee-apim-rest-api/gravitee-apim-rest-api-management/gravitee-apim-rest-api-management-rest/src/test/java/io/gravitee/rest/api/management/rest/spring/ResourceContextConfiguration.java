@@ -625,6 +625,11 @@ public class ResourceContextConfiguration {
     }
 
     @Bean
+    public EventService eventService() {
+        return mock(EventService.class);
+    }
+
+    @Bean
     public ApiConverter apiConverter() {
         return mock(ApiConverter.class);
     }
