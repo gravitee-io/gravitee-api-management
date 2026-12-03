@@ -24,6 +24,7 @@ import inmemory.IndexerInMemory;
 import inmemory.PageCrudServiceInMemory;
 import inmemory.PageQueryServiceInMemory;
 import inmemory.PageRevisionCrudServiceInMemory;
+import inmemory.PageSourceDomainServiceInMemory;
 import inmemory.PlanQueryServiceInMemory;
 import inmemory.UserCrudServiceInMemory;
 import io.gravitee.apim.core.api.exception.ApiNotFoundException;
@@ -70,7 +71,8 @@ class ApiPublishDocumentationPageUseCaseTest {
             pageCrudService,
             pageRevisionCrudService,
             new AuditDomainService(auditCrudService, userCrudService, new JacksonJsonDiffProcessor()),
-            indexer
+            indexer,
+            new PageSourceDomainServiceInMemory()
         );
         useCase = new ApiPublishDocumentationPageUseCase(
             apiDocumentationDomainService,

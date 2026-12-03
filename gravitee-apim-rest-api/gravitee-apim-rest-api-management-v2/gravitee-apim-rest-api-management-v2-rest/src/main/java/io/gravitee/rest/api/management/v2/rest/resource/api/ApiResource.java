@@ -23,6 +23,7 @@ import io.gravitee.apim.core.api.exception.ApiInvalidDefinitionVersionException;
 import io.gravitee.apim.core.api.exception.ApiInvalidTypeException;
 import io.gravitee.apim.core.api.model.UpdateNativeApi;
 import io.gravitee.apim.core.api.model.crd.IDExportStrategy;
+import io.gravitee.apim.core.api.model.import_definition.GraviteeDefinition;
 import io.gravitee.apim.core.api.model.import_definition.ImportDefinition;
 import io.gravitee.apim.core.api.model.utils.MigrationResult;
 import io.gravitee.apim.core.api.use_case.DetachAutomatedApiUseCase;
@@ -43,6 +44,7 @@ import io.gravitee.apim.core.api.use_case.WsdlToUpdateApiUseCase;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.audit.model.Excludable;
+import io.gravitee.apim.core.documentation.domain_service.PageSourceDomainService;
 import io.gravitee.apim.core.promotion.use_case.CreatePromotionUseCase;
 import io.gravitee.apim.infra.adapter.ApiAdapter;
 import io.gravitee.common.component.Lifecycle;
@@ -220,6 +222,9 @@ public class ApiResource extends AbstractResource {
 
     @Inject
     private ExportApiUseCase exportApiUseCase;
+
+    @Inject
+    private PageSourceDomainService pageSourceDomainService;
 
     @Inject
     private SubscriptionService subscriptionService;
@@ -725,10 +730,19 @@ public class ApiResource extends AbstractResource {
             stream(excludeAdditionalData).flatMap(ApiResource::mapExcludedExportParams).toList()
         );
         var export = exportApiUseCase.execute(input);
+        maskPageSources(export.definition());
 
         return Response.ok(ImportExportApiMapper.INSTANCE.map(export.definition()))
             .header(HttpHeaders.CONTENT_DISPOSITION, "attachment;filename=%s".formatted(export.filename()))
             .build();
+    }
+
+    /**
+     * The downloaded definition leaves the server, so its page sources lose their secrets. The duplication reuses the same export
+     * and keeps them, as the copy needs them to fetch.
+     */
+    private void maskPageSources(GraviteeDefinition definition) {
+        stream(definition.pages()).forEach(page -> page.setSource(pageSourceDomainService.withoutSensitiveData(page.getSource())));
     }
 
     @GET

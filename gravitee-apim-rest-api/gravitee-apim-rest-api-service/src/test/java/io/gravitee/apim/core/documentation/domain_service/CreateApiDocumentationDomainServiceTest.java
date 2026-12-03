@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import fixtures.core.model.AuditInfoFixtures;
 import inmemory.*;
+import inmemory.PageSourceDomainServiceInMemory;
 import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.documentation.model.Page;
@@ -53,7 +54,8 @@ public class CreateApiDocumentationDomainServiceTest {
             pageCrudService,
             pageRevisionCrudService,
             new AuditDomainService(auditCrudService, userCrudService, new JacksonJsonDiffProcessor()),
-            indexer
+            indexer,
+            new PageSourceDomainServiceInMemory()
         );
     }
 
