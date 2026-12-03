@@ -91,6 +91,7 @@ public class ImportDefinitionUpdateDomainService {
             existingPromotedApi
         );
         var apiExport = apiWithIds.getApiExport();
+        var pagesImport = importDefinitionPageDomainService.preparePages(apiId, apiWithIds.getPages());
 
         // Defer group resolution for NATIVE APIs: groups are resolved/created only after validation passes.
         // For PROXY/MESSAGE, validation is coupled in ApiService.update, so groups are resolved before update
@@ -127,7 +128,7 @@ public class ImportDefinitionUpdateDomainService {
             .addSubEntity("Metadata", () ->
                 importDefinitionMetadataDomainService.upsertMetadata(apiId, importDefinition.getMetadata(), auditInfo)
             )
-            .addSubEntity("Pages", () -> importDefinitionPageDomainService.upsertPages(apiId, apiWithIds.getPages(), auditInfo))
+            .addSubEntity("Pages", () -> pagesImport.save(auditInfo))
             .addSubEntity("Plans", () ->
                 importDefinitionPlanDomainService.upsertPlanWithFlows(existingPromotedApi, importDefinition.getPlans(), auditInfo)
             )
