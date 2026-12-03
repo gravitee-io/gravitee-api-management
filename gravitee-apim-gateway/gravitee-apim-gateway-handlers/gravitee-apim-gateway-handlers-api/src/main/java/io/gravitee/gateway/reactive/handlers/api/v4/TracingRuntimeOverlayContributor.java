@@ -23,7 +23,6 @@ import io.gravitee.gateway.handlers.api.runtimeoverlay.RuntimeOverlayContributor
 import io.gravitee.gateway.handlers.api.runtimeoverlay.RuntimeOverlayKinds;
 import io.gravitee.gateway.opentelemetry.TracingContext;
 import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
-import io.gravitee.gateway.reactive.core.v4.analytics.AnalyticsUtils;
 import io.gravitee.node.api.Node;
 import io.gravitee.node.api.opentelemetry.InstrumenterTracerFactory;
 import io.gravitee.node.api.opentelemetry.redaction.MaskingStrategy;
@@ -105,9 +104,8 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
 
     @Override
     public Optional<RuntimeOverlayContribution> contribute(final RuntimeOverlay<TracingPayload> overlay, final Api api) {
-        var analytics = api.getDefinition() != null ? api.getDefinition().getAnalytics() : null;
-        // An API deployed without tracing has no tracing hooks, so a session would only export a root span (FOUND-441)
-        if (!AnalyticsUtils.isTracingEnabled(openTelemetryConfiguration, analytics)) {
+        // The registry asks every v4 API, but only the HTTP proxy reactor reads a contribution: no session tracer for others
+        if (!ApiTracerCreator.supportsLiveSessions(api, openTelemetryConfiguration)) {
             return Optional.empty();
         }
         var tracer = apiTracerCreator.create(
@@ -129,7 +127,15 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
             throw failure;
         }
         return Optional.of(
-            new RuntimeOverlayContribution(tracingContext, Map.of(InternalContextAttributes.ATTR_INTERNAL_TRACING_VERBOSE_ENABLED, true))
+            new RuntimeOverlayContribution(
+                tracingContext,
+                Map.of(
+                    InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED,
+                    true,
+                    InternalContextAttributes.ATTR_INTERNAL_TRACING_VERBOSE_ENABLED,
+                    true
+                )
+            )
         );
     }
 
