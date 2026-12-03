@@ -95,6 +95,12 @@ describe('SectionEditorDialogComponent', () => {
         expect(await titleInput.getValue()).toBe('');
         expect(await dialog.isSubmitButtonDisabled()).toEqual(true);
       });
+      it('should not allow a whitespace-only title', async () => {
+        const dialog = await rootLoader.getHarness(SectionEditorDialogHarness);
+        await dialog.setTitleInputValue('   ');
+        expect(await dialog.isSubmitButtonDisabled()).toEqual(true);
+        expect(await dialog.getTitleErrorMessages()).toContain('Title is required');
+      });
       it('should save the title', async () => {
         const dialog = await rootLoader.getHarness(SectionEditorDialogHarness);
         const titleInput = await dialog.getTitleInput();
@@ -149,6 +155,13 @@ describe('SectionEditorDialogComponent', () => {
         await dialog.setUrlInputValue('https://gravitee.io');
         expect(await dialog.isSubmitButtonDisabled()).toEqual(true);
       });
+      it('should not allow a whitespace-only title', async () => {
+        const dialog = await rootLoader.getHarness(SectionEditorDialogHarness);
+        await dialog.setTitleInputValue('   ');
+        await dialog.setUrlInputValue('https://gravitee.io');
+        expect(await dialog.isSubmitButtonDisabled()).toEqual(true);
+        expect(await dialog.getTitleErrorMessages()).toContain('Title is required');
+      });
       it('should not allow empty url', async () => {
         const dialog = await rootLoader.getHarness(SectionEditorDialogHarness);
         const titleInput = await dialog.getTitleInput();
@@ -194,6 +207,12 @@ describe('SectionEditorDialogComponent', () => {
         const titleInput = await dialog.getTitleInput();
         expect(await titleInput.getValue()).toBe('');
         expect(await dialog.isSubmitButtonDisabled()).toEqual(true);
+      });
+      it('should not allow a whitespace-only title', async () => {
+        const dialog = await rootLoader.getHarness(SectionEditorDialogHarness);
+        await dialog.setTitleInputValue('   ');
+        expect(await dialog.isSubmitButtonDisabled()).toEqual(true);
+        expect(await dialog.getTitleErrorMessages()).toContain('Title is required');
       });
       it('should save the title', async () => {
         const dialog = await rootLoader.getHarness(SectionEditorDialogHarness);
@@ -274,6 +293,13 @@ describe('SectionEditorDialogComponent', () => {
 
         await titleInput.setValue('Existing Page');
         expect(await dialog.isSubmitButtonDisabled()).toEqual(true);
+      });
+
+      it('should not allow saving a whitespace-only title', async () => {
+        const dialog = await rootLoader.getHarness(SectionEditorDialogHarness);
+        await dialog.setTitleInputValue('   ');
+        expect(await dialog.isSubmitButtonDisabled()).toEqual(true);
+        expect(await dialog.getTitleErrorMessages()).toContain('Title is required');
       });
     });
     describe('when editing a private page', () => {
