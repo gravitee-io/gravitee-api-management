@@ -113,7 +113,7 @@ services:
             - ./.logs/apim-management-api:/opt/graviteeio-management-api/logs
             - ./.license:/opt/graviteeio-management-api/license
         environment:
-            - gravitee_jwt_secret=${GRAVITEE_JWT_SECRET:?Set GRAVITEE_JWT_SECRET to a unique secret of at least 32 bytes (openssl rand -base64 48)}
+            - gravitee_jwt_secret=${GRAVITEE_JWT_SECRET:-}
             - gravitee_management_mongodb_uri=mongodb://mongodb:27017/gravitee?serverSelectionTimeoutMS=5000&connectTimeoutMS=5000&socketTimeoutMS=5000
             - gravitee_analytics_elasticsearch_endpoints_0=http://elasticsearch:9200
             - gravitee_license=/opt/graviteeio-management-api/license/license.key

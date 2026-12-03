@@ -16,7 +16,7 @@ The gateway uses a self-signed wildcard certificate for `*.kafka.local` (in `./.
 
 ## Run docker-compose
 
-⚠️ The Management API needs a unique JWT secret of at least 32 bytes. Export one before starting: `export GRAVITEE_JWT_SECRET=$(openssl rand -base64 48)`
+⚠️ The Management API needs a unique JWT secret of at least 32 bytes. Create it once in this folder's `.env` file, which docker compose reads automatically: `echo "GRAVITEE_JWT_SECRET=$(openssl rand -base64 48)" >> .env`
 
 ```bash
 APIM_VERSION={APIM_VERSION} docker-compose up -d

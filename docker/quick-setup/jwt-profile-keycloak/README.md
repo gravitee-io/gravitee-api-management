@@ -34,7 +34,7 @@ The private key from `private_key.pem` is what you configure in the APIM subscri
 
 ```bash
 cd docker/quick-setup/jwt-profile-keycloak
-export GRAVITEE_JWT_SECRET=$(openssl rand -base64 48)   # the management API needs a unique secret of at least 32 bytes
+echo "GRAVITEE_JWT_SECRET=$(openssl rand -base64 48)" >> .env   # once: the management API needs a unique secret of at least 32 bytes
 mkdir -p .license && docker compose up -d
 ```
 

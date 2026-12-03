@@ -60,10 +60,10 @@ If you prefer to use <span style="color:#ea3527"><strong>Gravitee APIM</strong><
 
 2) Start the <a href="https://www.gravitee.io/platform/api-management" style="color:#ea3527; font-weight:bold;">Gravitee Console</a>, <a href="https://www.gravitee.io/platform/api-developer-portal" style="color:#ea3527; font-weight:bold;">Portal</a> and <a href="https://www.gravitee.io/platform/api-gateway" style="color:#ea3527; font-weight:bold;">Gateway</a> with a MongoDB database
 
- - Export a unique JWT secret of at least 32 bytes, required by the Management API
+ - Create, once, the unique JWT secret of at least 32 bytes that the Management API requires (docker compose reads it from `.env`)
 
 ```sh
-  export GRAVITEE_JWT_SECRET=$(openssl rand -base64 48)
+  echo "GRAVITEE_JWT_SECRET=$(openssl rand -base64 48)" >> quick-setup/mongodb/.env
 ```
 
  - Run the `Make` command

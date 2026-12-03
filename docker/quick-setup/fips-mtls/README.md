@@ -20,7 +20,7 @@ The FIPS images are published to the private registry only, so log in first.
 docker login graviteeio.azurecr.io                       # or: az acr login -n graviteeio
 mkdir -p .license && cp /path/to/license.key .license/   # an EE licence is required for mTLS plans
 ./generate-certificates.sh
-export GRAVITEE_JWT_SECRET=$(openssl rand -base64 48)       # the management API needs a unique secret of at least 32 bytes
+echo "GRAVITEE_JWT_SECRET=$(openssl rand -base64 48)" >> .env   # once: the management API needs a unique secret of at least 32 bytes
 docker compose up -d
 ./setup-mtls-api.sh                                      # waits for the management API on its own
 ```

@@ -1,0 +1,2 @@
+# Holds the GRAVITEE_JWT_SECRET each user generates for the quick-setups.
+.env

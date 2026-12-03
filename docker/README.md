@@ -2,7 +2,7 @@
 
 You will find here a collection of docker-compose to easily test _complex_ installations of APIM.
 
-⚠️ The Management API needs a unique JWT secret of at least 32 bytes. Export one before running any of them: `export GRAVITEE_JWT_SECRET=$(openssl rand -base64 48)`
+⚠️ The Management API needs a unique JWT secret of at least 32 bytes. Create it once in the `.env` file of the quick-setup folder you run, which docker compose reads automatically: `echo "GRAVITEE_JWT_SECRET=$(openssl rand -base64 48)" >> quick-setup/<name>/.env`. Exporting `GRAVITEE_JWT_SECRET` in your shell works for every folder.
 
 ## Using the Makefile
 
