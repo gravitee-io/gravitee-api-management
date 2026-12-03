@@ -35,17 +35,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.gravitee.apim.core.api.crud_service.ApiCrudService;
 import io.gravitee.apim.core.application.crud_service.ApplicationCrudService;
 import io.gravitee.apim.rest.api.automation.exception.HRIDNotFoundException;
 import io.gravitee.apim.rest.api.automation.resource.ApiDocumentationResource;
 import io.gravitee.apim.rest.api.automation.resource.ApiResource;
 import io.gravitee.apim.rest.api.automation.resource.ApiSubscriptionResource;
+import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.rest.annotation.Permission;
 import io.gravitee.rest.api.rest.annotation.Permissions;
@@ -90,6 +94,9 @@ class PermissionsFilterTest {
 
     @Mock
     protected ApplicationCrudService applicationCrudService;
+
+    @Mock
+    protected ApiCrudService apiCrudService;
 
     @Mock
     protected Permissions permissions;
@@ -277,6 +284,46 @@ class PermissionsFilterTest {
             expectHridNotFound(API_HRID, () -> permissionFilter.filter(permissions, containerRequestContext, executionContext));
         }
 
+        @Test
+        void should_hand_an_hrid_derived_id_that_names_no_api_to_the_permission_check() {
+            ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+            givenNoApi(executionContext, hridDerivedId(API_HRID));
+
+            permissionFilter.filter(permissions, containerRequestContext, executionContext);
+
+            verify(permissionService).hasPermission(any(), eq(API_DEFINITION), eq(hridDerivedId(API_HRID)), eq(READ));
+        }
+
+        @Test
+        void should_throw_not_found_for_an_hrid_derived_id_that_names_no_api_when_permission_is_denied() {
+            when(permissionService.hasPermission(any(), eq(API_DEFINITION), any(), eq(READ))).thenReturn(false);
+            ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+            givenNoApi(executionContext, hridDerivedId(API_HRID));
+
+            expectHridNotFound(API_HRID, () -> permissionFilter.filter(permissions, containerRequestContext, executionContext));
+        }
+
+        @Test
+        void should_throw_not_found_for_an_hrid_derived_id_that_names_no_api_when_the_permission_check_finds_no_api() {
+            when(permissionService.hasPermission(any(), eq(API_DEFINITION), any(), eq(READ))).thenThrow(
+                new ApiNotFoundException(hridDerivedId(API_HRID))
+            );
+            ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+            givenNoApi(executionContext, hridDerivedId(API_HRID));
+
+            expectHridNotFound(API_HRID, () -> permissionFilter.filter(permissions, containerRequestContext, executionContext));
+        }
+
+        @Test
+        void should_throw_not_found_for_a_raw_id_that_names_no_api_when_permission_is_granted() {
+            queryParams.put(HRID_CONTAINS_UUID_QUERY_PARAM, List.of("true"));
+            ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+            givenNoApi(executionContext, API_HRID);
+
+            expectHridNotFound(API_HRID, () -> permissionFilter.filter(permissions, containerRequestContext, executionContext));
+            verify(permissionService, never()).hasPermission(any(), eq(API_DEFINITION), any(), eq(READ));
+        }
+
         // Mirrors a real request context: getHeaderString joins repeated headers with ','
         private void givenSetHridHeader(String... values) {
             headers.put(HEADER_X_GRAVITEE_SET_HRID, List.of(values));
@@ -313,6 +360,26 @@ class PermissionsFilterTest {
 
             verify(permissionService).hasPermission(any(), eq(API_DOCUMENTATION), eq(hridDerivedId(API_HRID)), eq(READ));
         }
+
+        // GKO validates the pages of an API with a dry run before it creates the API
+        @Test
+        void should_hand_an_api_that_does_not_exist_yet_to_the_permission_check_whatever_the_flags() {
+            ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+            givenNoApi(executionContext, hridDerivedId(API_HRID));
+
+            permissionFilter.filter(permissions, containerRequestContext, executionContext);
+
+            verify(permissionService).hasPermission(any(), eq(API_DOCUMENTATION), eq(hridDerivedId(API_HRID)), eq(READ));
+        }
+
+        @Test
+        void should_throw_not_found_for_an_api_that_does_not_exist_yet_when_permission_is_denied() {
+            when(permissionService.hasPermission(any(), eq(API_DOCUMENTATION), any(), eq(READ))).thenReturn(false);
+            ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+            givenNoApi(executionContext, hridDerivedId(API_HRID));
+
+            expectHridNotFound(API_HRID, () -> permissionFilter.filter(permissions, containerRequestContext, executionContext));
+        }
     }
 
     private static void expectHridNotFound(String hrid, Executable filter) {
@@ -320,15 +387,30 @@ class PermissionsFilterTest {
         assertThat(notFound.getParameters()).containsExactly(Map.entry("hrid", hrid));
     }
 
-    // The environment-scoped lookups throw for an id outside the caller's environment and return the object otherwise
+    // The environment-scoped lookups throw for an id outside the caller's environment and return the object otherwise;
+    // the unscoped lookups tell an id of another environment from one that names nothing
     private void givenApiOutsideTheEnvironment(ExecutionContext executionContext, String apiId) {
+        givenNoApi(executionContext, apiId);
+        when(apiCrudService.existsById(apiId)).thenReturn(true);
+    }
+
+    private void givenNoApi(ExecutionContext executionContext, String apiId) {
         when(apiSearchService.findRepositoryApiById(eq(executionContext), eq(apiId))).thenThrow(new ApiNotFoundException(apiId));
+        when(apiCrudService.existsById(apiId)).thenReturn(false);
     }
 
     private void givenApplicationOutsideTheEnvironment(ExecutionContext executionContext, String applicationId) {
         when(applicationCrudService.findById(eq(applicationId), eq(executionContext.getEnvironmentId()))).thenThrow(
             new ApplicationNotFoundException(applicationId)
         );
+        when(applicationCrudService.findById(eq(applicationId), isNull())).thenReturn(mock(BaseApplicationEntity.class));
+    }
+
+    private void givenNoApplication(ExecutionContext executionContext, String applicationId) {
+        when(applicationCrudService.findById(eq(applicationId), eq(executionContext.getEnvironmentId()))).thenThrow(
+            new ApplicationNotFoundException(applicationId)
+        );
+        when(applicationCrudService.findById(eq(applicationId), isNull())).thenThrow(new ApplicationNotFoundException(applicationId));
     }
 
     private static String hridDerivedId(String apiHrid) {
@@ -474,6 +556,28 @@ class PermissionsFilterTest {
             when(containerRequestContext.getUriInfo().getQueryParameters()).thenReturn(new MultivaluedHashMap<>());
             ExecutionContext executionContext = GraviteeContext.getExecutionContext();
             givenApplicationOutsideTheEnvironment(executionContext, HRIDToUUID.application().context(executionContext).hrid(HRID).id());
+
+            expectHridNotFound(HRID, () -> permissionFilter.filter(permissions, containerRequestContext, executionContext));
+        }
+
+        @Test
+        void should_hand_an_hrid_derived_id_that_names_no_application_to_the_permission_check() {
+            when(containerRequestContext.getUriInfo().getQueryParameters()).thenReturn(new MultivaluedHashMap<>());
+            ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+            String applicationId = HRIDToUUID.application().context(executionContext).hrid(HRID).id();
+            when(permissionService.hasPermission(any(), eq(APPLICATION_DEFINITION), eq(applicationId), eq(READ))).thenReturn(true);
+            givenNoApplication(executionContext, applicationId);
+
+            permissionFilter.filter(permissions, containerRequestContext, executionContext);
+
+            verify(permissionService).hasPermission(any(), eq(APPLICATION_DEFINITION), eq(applicationId), eq(READ));
+        }
+
+        @Test
+        void should_throw_not_found_for_a_raw_id_that_names_no_application_when_permission_is_granted() {
+            when(permissionService.hasPermission(any(), eq(APPLICATION_DEFINITION), eq(HRID), eq(READ))).thenReturn(true);
+            ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+            givenNoApplication(executionContext, HRID);
 
             expectHridNotFound(HRID, () -> permissionFilter.filter(permissions, containerRequestContext, executionContext));
         }
