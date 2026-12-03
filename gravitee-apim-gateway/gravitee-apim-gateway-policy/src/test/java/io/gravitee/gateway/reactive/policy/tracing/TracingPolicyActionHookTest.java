@@ -18,6 +18,7 @@ package io.gravitee.gateway.reactive.policy.tracing;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -58,6 +59,7 @@ class TracingPolicyActionHookTest {
     void setUp() {
         hook = new TracingPolicyActionHook(PolicyActionType.ENDPOINT_REQUEST);
         lenient().when(ctx.getTracer()).thenReturn(tracer);
+        lenient().when(ctx.getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED)).thenReturn(null);
     }
 
     @Test
@@ -81,6 +83,18 @@ class TracingPolicyActionHookTest {
             .containsEntry(TracingPolicyActionHook.SPAN_POLICY_ACTION_ATTR, "endpoint-request")
             .doesNotContainKey(TracingPolicyHook.SPAN_POLICY_DESCRIPTION_ATTR);
         verify(ctx).putInternalAttribute(SPAN_KEY, span);
+    }
+
+    @Test
+    void should_not_start_a_span_when_the_request_is_not_traced() {
+        when(ctx.getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED)).thenReturn(false);
+
+        hook.pre("guardrail", ctx, ExecutionPhase.REQUEST).test().assertResult();
+        hook.post("guardrail", ctx, ExecutionPhase.REQUEST).test().assertResult();
+
+        verify(tracer, never()).startSpanFrom(any(InternalRequest.class));
+        verify(tracer, never()).end(any(Span.class));
+        verify(ctx, never()).putInternalAttribute(eq(SPAN_KEY), any());
     }
 
     @Test
