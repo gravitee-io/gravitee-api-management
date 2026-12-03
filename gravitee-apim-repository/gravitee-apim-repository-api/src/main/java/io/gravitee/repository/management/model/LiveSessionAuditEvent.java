@@ -24,4 +24,5 @@ public enum LiveSessionAuditEvent implements Audit.ApiAuditEvent {
     LIVE_SESSION_CREATED,
     LIVE_SESSION_STOPPED,
     LIVE_SESSION_UPDATED,
+    LIVE_SESSION_DELETED,
 }

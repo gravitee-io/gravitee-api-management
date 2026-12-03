@@ -229,6 +229,16 @@ public class AuditResourceTest extends AbstractResourceTest {
     }
 
     @Test
+    public void should_list_the_live_session_deleted_event() {
+        // When
+        final Response response = envTarget().path("events").request().get();
+
+        // Then
+        assertEquals(HttpStatusCode.OK_200, response.getStatus());
+        assertThat(response.readEntity(String.class)).as("listed audit events").contains("\"LIVE_SESSION_DELETED\"");
+    }
+
+    @Test
     public void should_not_list_org_audit_without_license() {
         when(license.isFeatureEnabled("apim-audit-trail")).thenReturn(false);
         final Response response = orgTarget().request().get();
