@@ -54,9 +54,13 @@ class ImportDefinitionPageDomainService {
         this.pageSourceDomainService = pageSourceDomainService;
     }
 
-    void upsertPages(String apiId, List<Page> pagesToImport, AuditInfo auditInfo) {
+    /**
+     * Matches the imported pages with the stored ones and restores or rejects their masked secrets, writing nothing: the caller
+     * prepares the pages before it updates the API, so a page that cannot be imported leaves the API untouched.
+     */
+    PagesImport preparePages(String apiId, List<Page> pagesToImport) {
         if (pagesToImport == null || pagesToImport.isEmpty()) {
-            return;
+            return new PagesImport(List.of());
         }
 
         var savedPages = apiDocumentationDomainService.getApiPages(apiId, null);
@@ -92,21 +96,36 @@ class ImportDefinitionPageDomainService {
                 page.setParentId(destinationIds.getOrDefault(page.getParentId(), page.getParentId()));
             }
         });
-        pageParentValidationDomainService.validate(preparedPages.stream().map(PreparedPage::page).toList());
         preparedPages.forEach(this::resolveSensitivePlaceholders);
+        return new PagesImport(preparedPages);
+    }
 
-        for (var prepared : preparedPages) {
-            if (prepared.existingPage().isEmpty()) {
-                createApiDocumentationDomainService.createPage(prepared.page(), auditInfo);
-            } else {
-                updateApiDocumentationDomainService.updatePage(prepared.page(), prepared.existingPage().get(), auditInfo);
+    class PagesImport {
+
+        private final List<PreparedPage> preparedPages;
+
+        private PagesImport(List<PreparedPage> preparedPages) {
+            this.preparedPages = preparedPages;
+        }
+
+        void save(AuditInfo auditInfo) {
+            if (preparedPages.isEmpty()) {
+                return;
+            }
+            pageParentValidationDomainService.validate(preparedPages.stream().map(PreparedPage::page).toList());
+            for (var prepared : preparedPages) {
+                if (prepared.existingPage().isEmpty()) {
+                    createApiDocumentationDomainService.createPage(prepared.page(), auditInfo);
+                } else {
+                    updateApiDocumentationDomainService.updatePage(prepared.page(), prepared.existingPage().get(), auditInfo);
+                }
             }
         }
     }
 
     /**
      * An exported definition masks the secrets of its page sources: a page already stored gets its secrets back, and a
-     * placeholder that no stored secret can replace is rejected before any page is saved.
+     * placeholder that no stored secret can replace is rejected.
      */
     private void resolveSensitivePlaceholders(PreparedPage prepared) {
         var page = prepared.page();

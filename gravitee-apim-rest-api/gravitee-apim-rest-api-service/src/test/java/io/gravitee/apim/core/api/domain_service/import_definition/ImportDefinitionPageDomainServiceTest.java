@@ -80,7 +80,7 @@ class ImportDefinitionPageDomainServiceTest {
 
         assertThat(initializer.pageCrudServiceInMemory.storage()).isEmpty();
 
-        service.upsertPages(API_ID, List.of(pageToCreate), AUDIT_INFO);
+        service.preparePages(API_ID, List.of(pageToCreate)).save(AUDIT_INFO);
 
         assertThat(initializer.pageCrudServiceInMemory.storage())
             .hasSize(1)
@@ -108,7 +108,7 @@ class ImportDefinitionPageDomainServiceTest {
             .toBuilder()
             .source(PageSource.builder().type("github-fetcher").configuration("{\"token\":\"" + MASK + "\"}").build())
             .build();
-        service.upsertPages(API_ID, List.of(imported), AUDIT_INFO);
+        service.preparePages(API_ID, List.of(imported)).save(AUDIT_INFO);
 
         assertThat(initializer.pageCrudServiceInMemory.storage())
             .singleElement()
@@ -122,7 +122,7 @@ class ImportDefinitionPageDomainServiceTest {
             .source(PageSource.builder().type("github-fetcher").configuration("{\"token\":\"" + MASK + "\"}").build())
             .build();
 
-        assertThatThrownBy(() -> service.upsertPages(API_ID, List.of(imported), AUDIT_INFO))
+        assertThatThrownBy(() -> service.preparePages(API_ID, List.of(imported)).save(AUDIT_INFO))
             .isInstanceOf(InvalidPageSourceException.class)
             .hasMessageContaining("token")
             .hasMessageContaining("actual value");
@@ -147,7 +147,7 @@ class ImportDefinitionPageDomainServiceTest {
         initializer.pageQueryServiceInMemory.initWith(List.of(existingInDb));
 
         var importedWithWrongId = existingInDb.toBuilder().id(wrongImportedId).content("new body").build();
-        service.upsertPages(API_ID, List.of(importedWithWrongId), AUDIT_INFO);
+        service.preparePages(API_ID, List.of(importedWithWrongId)).save(AUDIT_INFO);
 
         assertThat(initializer.pageCrudServiceInMemory.storage())
             .hasSize(1)
@@ -169,7 +169,7 @@ class ImportDefinitionPageDomainServiceTest {
 
         assertThat(initializer.pageCrudServiceInMemory.storage()).hasSize(1);
         var update = "update";
-        service.upsertPages(API_ID, List.of(pageToUpdate.toBuilder().content("update").build()), AUDIT_INFO);
+        service.preparePages(API_ID, List.of(pageToUpdate.toBuilder().content("update").build())).save(AUDIT_INFO);
 
         assertThat(initializer.pageCrudServiceInMemory.storage())
             .hasSize(1)
@@ -190,7 +190,7 @@ class ImportDefinitionPageDomainServiceTest {
         var parent = importedPage("parent", parentType).toBuilder().referenceId("source-api").build();
         var child = importedPage("child", Page.Type.MARKDOWN).toBuilder().parentId(parent.getId()).build();
 
-        service.upsertPages(API_ID, List.of(child, parent), AUDIT_INFO);
+        service.preparePages(API_ID, List.of(child, parent)).save(AUDIT_INFO);
 
         assertThat(initializer.pageCrudServiceInMemory.storage())
             .hasSize(2)
@@ -208,7 +208,7 @@ class ImportDefinitionPageDomainServiceTest {
         initializer.pageQueryServiceInMemory.initWith(List.of(parent));
         var child = importedPage("child", Page.Type.MARKDOWN).toBuilder().parentId(parent.getId()).build();
 
-        service.upsertPages(API_ID, List.of(child), AUDIT_INFO);
+        service.preparePages(API_ID, List.of(child)).save(AUDIT_INFO);
 
         assertThat(initializer.pageCrudServiceInMemory.get(child.getId()).getParentId()).isEqualTo(parent.getId());
     }
@@ -226,7 +226,7 @@ class ImportDefinitionPageDomainServiceTest {
         var validPage = importedPage("valid-page", Page.Type.MARKDOWN);
         var child = importedPage("child", Page.Type.MARKDOWN).toBuilder().parentId(parent.getId()).build();
 
-        assertThatThrownBy(() -> service.upsertPages(API_ID, List.of(validPage, child), AUDIT_INFO)).isInstanceOf(
+        assertThatThrownBy(() -> service.preparePages(API_ID, List.of(validPage, child)).save(AUDIT_INFO)).isInstanceOf(
             NotFoundDomainException.class
         );
 
@@ -239,7 +239,7 @@ class ImportDefinitionPageDomainServiceTest {
         var validPage = importedPage("valid-page", Page.Type.MARKDOWN);
         var child = importedPage("child", Page.Type.MARKDOWN).toBuilder().parentId("missing-parent").build();
 
-        assertThatThrownBy(() -> service.upsertPages(API_ID, List.of(validPage, child), AUDIT_INFO)).isInstanceOf(
+        assertThatThrownBy(() -> service.preparePages(API_ID, List.of(validPage, child)).save(AUDIT_INFO)).isInstanceOf(
             NotFoundDomainException.class
         );
 
@@ -255,7 +255,7 @@ class ImportDefinitionPageDomainServiceTest {
         var parent = foreignParent.toBuilder().referenceId(API_ID).build();
         var child = importedPage("child", Page.Type.MARKDOWN).toBuilder().parentId(parent.getId()).build();
 
-        assertThatThrownBy(() -> service.upsertPages(API_ID, List.of(child, parent), AUDIT_INFO)).isInstanceOf(
+        assertThatThrownBy(() -> service.preparePages(API_ID, List.of(child, parent)).save(AUDIT_INFO)).isInstanceOf(
             NotFoundDomainException.class
         );
 
@@ -271,7 +271,7 @@ class ImportDefinitionPageDomainServiceTest {
         var parent = storedParent.toBuilder().id("imported-parent").build();
         var child = importedPage("child", Page.Type.MARKDOWN).toBuilder().parentId(parent.getId()).build();
 
-        service.upsertPages(API_ID, List.of(child, parent), AUDIT_INFO);
+        service.preparePages(API_ID, List.of(child, parent)).save(AUDIT_INFO);
 
         assertThat(initializer.pageCrudServiceInMemory.storage()).hasSize(2);
         assertThat(initializer.pageCrudServiceInMemory.get(child.getId()).getParentId()).isEqualTo(storedParent.getId());
@@ -286,7 +286,7 @@ class ImportDefinitionPageDomainServiceTest {
         var parent = storedParent.toBuilder().id("imported-parent").build();
         var child = importedPage("child", Page.Type.MARKDOWN).toBuilder().parentId(parent.getId()).build();
 
-        service.upsertPages(API_ID, List.of(child, parent), AUDIT_INFO);
+        service.preparePages(API_ID, List.of(child, parent)).save(AUDIT_INFO);
 
         assertThat(initializer.pageCrudServiceInMemory.storage()).hasSize(2);
         assertThat(initializer.pageCrudServiceInMemory.get(child.getId()).getParentId()).isEqualTo(storedParent.getId());
@@ -299,7 +299,7 @@ class ImportDefinitionPageDomainServiceTest {
         initializer.pageQueryServiceInMemory.initWith(List.of(parent));
         var translation = importedPage("translation", Page.Type.TRANSLATION).toBuilder().parentId(parent.getId()).build();
 
-        service.upsertPages(API_ID, List.of(translation), AUDIT_INFO);
+        service.preparePages(API_ID, List.of(translation)).save(AUDIT_INFO);
 
         assertThat(initializer.pageCrudServiceInMemory.get(translation.getId()).getParentId()).isEqualTo(parent.getId());
     }
@@ -312,7 +312,7 @@ class ImportDefinitionPageDomainServiceTest {
         var first = stored.toBuilder().id("first-import-id").content("first content").build();
         var last = stored.toBuilder().id("last-import-id").content("last content").build();
 
-        service.upsertPages(API_ID, List.of(first, last), AUDIT_INFO);
+        service.preparePages(API_ID, List.of(first, last)).save(AUDIT_INFO);
 
         assertThat(initializer.pageCrudServiceInMemory.storage()).hasSize(1);
         assertThat(initializer.pageCrudServiceInMemory.get(stored.getId()).getContent()).isEqualTo(last.getContent());
@@ -325,7 +325,7 @@ class ImportDefinitionPageDomainServiceTest {
         initializer.pageQueryServiceInMemory.initWith(List.of(stored));
         var rootPage = importedPage("root-page", Page.Type.MARKDOWN);
 
-        service.upsertPages(API_ID, List.of(stored.toBuilder().id(null).build(), rootPage), AUDIT_INFO);
+        service.preparePages(API_ID, List.of(stored.toBuilder().id(null).build(), rootPage)).save(AUDIT_INFO);
 
         assertThat(initializer.pageCrudServiceInMemory.get(rootPage.getId()).getParentId()).isNull();
         assertThat(initializer.pageCrudServiceInMemory.get(stored.getId()).getParentId()).isNull();
