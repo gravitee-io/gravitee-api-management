@@ -1,11 +1,13 @@
 #!/usr/bin/env zx
 
 import { checkToken, triggerPipeline } from '../helpers/circleci-helper.mjs';
+import { releaseBothReactorsAtOnce } from '../helpers/full-release-helper.mjs';
 import {
   assertChartMatchesVersion,
   assertPinIsReleasable,
   assertTagIsFree,
   DISTRIBUTION_POM,
+  hasOwnDistributionVersion,
   readReleaseVersion,
 } from '../helpers/version-helper.mjs';
 import {
@@ -23,6 +25,11 @@ const targetBranch = getReleaseBranch();
 const dryRun = isDryRun();
 
 await checkToken();
+
+if (!(await hasOwnDistributionVersion(targetBranch))) {
+  await releaseBothReactorsAtOnce(targetBranch, dryRun);
+  process.exit(0);
+}
 
 // The distribution's own pom, not the root's: the core lane releases that one under its own tag, and
 // the two versions do not have to agree.
