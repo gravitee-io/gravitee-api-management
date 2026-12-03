@@ -160,6 +160,7 @@ import io.gravitee.rest.api.service.converter.CategoryMapper;
 import io.gravitee.rest.api.service.exceptions.ApiNotDeletableException;
 import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
 import io.gravitee.rest.api.service.exceptions.ApiRunningStateException;
+import io.gravitee.rest.api.service.exceptions.EdgeApiNotDeletableException;
 import io.gravitee.rest.api.service.exceptions.EndpointNameInvalidException;
 import io.gravitee.rest.api.service.exceptions.InvalidDataException;
 import io.gravitee.rest.api.service.exceptions.TagNotAllowedException;
@@ -191,6 +192,8 @@ import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -213,6 +216,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.WARN)
+@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 public class ApiServiceImplTest {
 
     private static final DataEncryptor REAL_DATA_ENCRYPTOR = new DataEncryptor(
@@ -562,6 +566,22 @@ public class ApiServiceImplTest {
 
             apiService.delete(GraviteeContext.getExecutionContext(), API_ID, false);
         });
+    }
+
+    @Test
+    void should_not_delete_an_edge_api() throws TechnicalException {
+        // Given
+        Api api = new Api();
+        api.setId(API_ID);
+        api.setLifecycleState(LifecycleState.STOPPED);
+        api.setDefinitionVersion(DefinitionVersion.V4);
+        api.setType(ApiType.EDGE);
+        when(apiRepository.findById(API_ID)).thenReturn(Optional.of(api));
+
+        // When / Then
+        assertThrows(EdgeApiNotDeletableException.class, () -> apiService.delete(GraviteeContext.getExecutionContext(), API_ID, true));
+        verify(apiRepository, never()).delete(anyString());
+        verifyNoInteractions(planService);
     }
 
     @Test
