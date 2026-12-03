@@ -471,6 +471,56 @@ public class ApiStateServiceImplTest {
     }
 
     @Test
+    public void should_start_an_api_synced_from_kubernetes_without_publishing_it_through_the_repository() throws TechnicalException {
+        when(apiValidationService.canDeploy(executionContext, API_ID)).thenReturn(true);
+        api.setApiLifecycleState(ApiLifecycleState.CREATED);
+        api.setSyncFrom(Api.ORIGIN_KUBERNETES);
+        when(apiRepository.findById(API_ID)).thenReturn(Optional.of(api));
+        when(eventService.isApiPublishedToGateways(API_ID)).thenReturn(false);
+        updatedApi.setLifecycleState(LifecycleState.STARTED);
+        when(apiRepository.update(any())).thenReturn(updatedApi);
+
+        apiStateService.start(executionContext, API_ID, USER_NAME);
+
+        verify(apiRepository).update(argThat(api -> api.getLifecycleState().equals(LifecycleState.STARTED)));
+        verify(eventService, never()).createApiEvent(any(), any(), any(), any(), any(Api.class), any());
+        verify(apiNotificationService).triggerStartNotification(eq(executionContext), argThat(argApi -> argApi.getId().equals(API_ID)));
+    }
+
+    @Test
+    public void should_stop_an_api_synced_from_kubernetes_without_publishing_it_through_the_repository() throws TechnicalException {
+        api.setApiLifecycleState(ApiLifecycleState.CREATED);
+        api.setLifecycleState(LifecycleState.STARTED);
+        api.setSyncFrom(Api.ORIGIN_KUBERNETES);
+        when(apiRepository.findById(API_ID)).thenReturn(Optional.of(api));
+        when(eventService.isApiPublishedToGateways(API_ID)).thenReturn(false);
+        updatedApi.setLifecycleState(LifecycleState.STOPPED);
+        when(apiRepository.update(any())).thenReturn(updatedApi);
+
+        apiStateService.stop(executionContext, API_ID, USER_NAME);
+
+        verify(apiRepository).update(argThat(api -> api.getLifecycleState().equals(LifecycleState.STOPPED)));
+        verify(eventService, never()).createApiEvent(any(), any(), any(), any(), any(Api.class), any());
+        verify(apiNotificationService).triggerStopNotification(eq(executionContext), argThat(argApi -> argApi.getId().equals(API_ID)));
+    }
+
+    @Test
+    public void should_stop_an_api_synced_from_kubernetes_its_latest_event_published_through_the_repository() throws TechnicalException {
+        api.setApiLifecycleState(ApiLifecycleState.CREATED);
+        api.setLifecycleState(LifecycleState.STARTED);
+        api.setSyncFrom(Api.ORIGIN_KUBERNETES);
+        when(apiRepository.findById(API_ID)).thenReturn(Optional.of(api));
+        when(eventService.isApiPublishedToGateways(API_ID)).thenReturn(true);
+        when(eventService.search(eq(executionContext), any(EventQuery.class))).thenReturn(singleton(aPublishApiEvent()));
+        updatedApi.setLifecycleState(LifecycleState.STOPPED);
+        when(apiRepository.update(any())).thenReturn(updatedApi);
+
+        apiStateService.stop(executionContext, API_ID, USER_NAME);
+
+        verify(eventService).createApiEvent(eq(executionContext), any(), any(), eq(EventType.STOP_API), any(Api.class), any());
+    }
+
+    @Test
     public void shouldStartV4DynamicProperties() throws TechnicalException {
         when(apiRepository.findById(API_ID)).thenReturn(Optional.of(api));
         updatedApi.setLifecycleState(LifecycleState.STARTED);
@@ -575,5 +625,12 @@ public class ApiStateServiceImplTest {
 
         // Act & Assert
         assertThatExceptionOfType(TechnicalManagementException.class).isThrownBy(() -> apiStateService.stopV2DynamicProperties(API_ID));
+    }
+
+    private static EventEntity aPublishApiEvent() {
+        final EventEntity event = new EventEntity();
+        event.setType(PUBLISH_API);
+        event.setPayload("{ \"id\": \"" + API_ID + "\"}");
+        return event;
     }
 }
