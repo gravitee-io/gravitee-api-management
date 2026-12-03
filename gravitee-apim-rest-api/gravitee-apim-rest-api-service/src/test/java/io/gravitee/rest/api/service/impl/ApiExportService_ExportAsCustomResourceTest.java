@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.service.impl;
 
+import static io.gravitee.apim.core.utils.EncryptedValueMask.ENCRYPTED_VALUE_MASK;
 import static org.junit.Assert.assertNotNull;
 import static org.mockito.Mockito.*;
 
@@ -25,6 +26,7 @@ import com.fasterxml.jackson.databind.ser.impl.SimpleFilterProvider;
 import io.gravitee.common.component.Lifecycle;
 import io.gravitee.definition.jackson.datatype.GraviteeMapper;
 import io.gravitee.definition.model.*;
+import io.gravitee.definition.model.Properties;
 import io.gravitee.kubernetes.mapper.CustomResourceDefinitionMapper;
 import io.gravitee.rest.api.model.*;
 import io.gravitee.rest.api.model.api.ApiEntity;
@@ -284,6 +286,32 @@ public class ApiExportService_ExportAsCustomResourceTest extends ApiExportServic
         String actualExport = apiExportService.exportAsCustomResourceDefinition(GraviteeContext.getExecutionContext(), API_ID, exportQuery);
         String expectedExport = getExpected("io/gravitee/rest/api/management/service/export-convertAsCustomResource.yml");
         Assertions.assertThat(actualExport).isEqualTo(expectedExport);
+    }
+
+    @Test
+    public void should_mask_encrypted_property_values_by_default() {
+        apiEntity.setProperties(new Properties(List.of(new Property("secret", "ciphertext", true))));
+
+        String actualExport = apiExportService.exportAsCustomResourceDefinition(
+            GraviteeContext.getExecutionContext(),
+            API_ID,
+            ApiExportQuery.builder().build()
+        );
+
+        Assertions.assertThat(actualExport).doesNotContain("ciphertext").contains(ENCRYPTED_VALUE_MASK);
+    }
+
+    @Test
+    public void should_export_encrypted_property_values_when_requested() {
+        apiEntity.setProperties(new Properties(List.of(new Property("secret", "ciphertext", true))));
+
+        String actualExport = apiExportService.exportAsCustomResourceDefinition(
+            GraviteeContext.getExecutionContext(),
+            API_ID,
+            ApiExportQuery.builder().includeEncryptedValues(true).build()
+        );
+
+        Assertions.assertThat(actualExport).contains("ciphertext");
     }
 
     @Test
