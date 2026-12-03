@@ -567,7 +567,13 @@ public class ApiResource extends AbstractResource {
                         .userSourceId(userDetails.getSourceId())
                         .build()
                 )
+<<<<<<< HEAD
                 .build()
+=======
+                .build(),
+            false,
+            canUpdateApiDefinition(GraviteeContext.getExecutionContext(), apiId)
+>>>>>>> 32f3e86 (fix(rest-api): mask encrypted API property values in CRD exports and Automation reads (APIM-15760))
         );
         var output = exportApiCRDUseCase.execute(input);
         var spec = ApiCRDMapper.INSTANCE.map(output.spec());

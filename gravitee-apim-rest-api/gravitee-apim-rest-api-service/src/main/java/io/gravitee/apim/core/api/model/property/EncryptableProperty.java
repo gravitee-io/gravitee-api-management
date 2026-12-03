@@ -19,7 +19,7 @@ import io.gravitee.definition.model.v4.property.Property;
 import lombok.Builder;
 import lombok.Data;
 
-@Builder
+@Builder(toBuilder = true)
 @Data
 public class EncryptableProperty {
 
