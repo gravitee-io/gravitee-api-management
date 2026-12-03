@@ -74,10 +74,10 @@ describe('LoginComponent', () => {
 
 describe('LoginComponent identity provider code exchange failure', () => {
   const provider = {
-    id: 'pulsar-repro-idp',
+    id: 'am-idp',
     name: 'Gravitee AM',
     type: 'GRAVITEEIO_AM',
-    client_id: 'pulsar-repro-client',
+    client_id: 'portal-client',
     authorizationEndpoint: 'http://localhost/authorize',
     tokenIntrospectionEndpoint: 'http://localhost/introspect',
     userLogoutEndpoint: 'http://localhost/logout',
@@ -151,6 +151,20 @@ describe('LoginComponent identity provider code exchange failure', () => {
     expect(spectator.inject(NotificationService).error).toHaveBeenCalledWith('login.notification.identityProviderError', {
       provider: 'Gravitee AM',
       error: '502 Bad Gateway',
+    });
+  });
+
+  // The notification is rendered through [innerHtml], and APIM relays the identity provider's error code verbatim.
+  it('should escape markup in the error relayed from the identity provider', async () => {
+    tryLoginCodeFlow.mockRejectedValue(
+      new HttpErrorResponse({ status: 401, error: { error: '<a href="https://example.test">reset</a>&' } }),
+    );
+
+    await loadThenOpenSignInPage();
+
+    expect(spectator.inject(NotificationService).error).toHaveBeenCalledWith('login.notification.identityProviderError', {
+      provider: 'Gravitee AM',
+      error: '&lt;a href=&quot;https://example.test&quot;&gt;reset&lt;/a&gt;&amp;',
     });
   });
 

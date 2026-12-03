@@ -77,7 +77,6 @@ export class AuthService {
                   provider: escapeHtml(identityProvider?.name ?? this.getProviderId()),
                   error: escapeHtml(describeCodeExchangeError(error)),
                 };
-                this.notificationService.error('login.notification.identityProviderError', this.codeExchangeFailure);
               }
             })
             .finally(() => resolve(true));
@@ -88,7 +87,7 @@ export class AuthService {
     });
   }
 
-  // Read once by the sign-in page: load() runs before the first navigation, which resets any notification raised here.
+  // Read once by the sign-in page: load() runs before the first navigation, which would reset a notification raised there.
   // A failure is only recorded when the URL carries an authorization code, and only the sign-in page starts the code
   // flow (authenticate()) with its own URL as redirect URI, so the sign-in page is the first page shown after one.
   consumeCodeExchangeFailure(): CodeExchangeFailure | undefined {
