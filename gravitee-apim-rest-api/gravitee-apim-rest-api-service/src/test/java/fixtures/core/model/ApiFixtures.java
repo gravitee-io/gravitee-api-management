@@ -523,4 +523,22 @@ public class ApiFixtures {
             )
             .build();
     }
+
+    public static Api aNativeApiBoundToCluster(
+        String id,
+        String environmentId,
+        Api.LifecycleState lifecycleState,
+        String clusterCrossId,
+        String connectionCrossId
+    ) {
+        Api api = aNativeApiBoundToVirtualCluster(id, environmentId, lifecycleState, clusterCrossId);
+        NativeEndpoint endpoint = ((NativeApi) api.getApiDefinitionValue()).getEndpointGroups().get(0).getEndpoints().get(0);
+        endpoint.setType("native-kafka-cluster");
+        endpoint.setConfiguration(
+            connectionCrossId == null
+                ? "{\"clusterCrossId\":\"" + clusterCrossId + "\"}"
+                : "{\"clusterCrossId\":\"" + clusterCrossId + "\",\"connectionCrossId\":\"" + connectionCrossId + "\"}"
+        );
+        return api;
+    }
 }

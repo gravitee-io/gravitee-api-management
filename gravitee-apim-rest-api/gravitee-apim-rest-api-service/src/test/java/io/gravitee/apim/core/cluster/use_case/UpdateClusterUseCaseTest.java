@@ -41,9 +41,11 @@ import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
 import io.gravitee.apim.core.audit.model.AuditEntity;
 import io.gravitee.apim.core.audit.model.AuditProperties;
 import io.gravitee.apim.core.cluster.crud_service.ClusterCrudService;
+import io.gravitee.apim.core.cluster.domain_service.ClusterBindingPermissionDomainService;
 import io.gravitee.apim.core.cluster.domain_service.ClusterConfigurationAccessDomainService;
 import io.gravitee.apim.core.cluster.domain_service.ClusterConfigurationSchemaService;
 import io.gravitee.apim.core.cluster.domain_service.ValidateClusterService;
+import io.gravitee.apim.core.cluster.exception.ClusterBindingNotAllowedException;
 import io.gravitee.apim.core.cluster.model.Cluster;
 import io.gravitee.apim.core.cluster.model.ClusterAuditEvent;
 import io.gravitee.apim.core.cluster.model.ClusterLifecycleState;
@@ -59,6 +61,7 @@ import io.gravitee.definition.model.v4.nativeapi.NativeEndpointGroup;
 import io.gravitee.json.validation.JsonSchemaValidatorImpl;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
+import io.gravitee.rest.api.service.exceptions.InvalidDataException;
 import io.gravitee.rest.api.service.impl.JsonSchemaServiceImpl;
 import java.time.ZoneId;
 import java.util.List;
@@ -95,7 +98,8 @@ class UpdateClusterUseCaseTest extends AbstractUseCaseTest {
             auditService,
             permissionDomainService,
             objectMapper,
-            new ClusterConfigurationAccessDomainService(permissionDomainService)
+            new ClusterConfigurationAccessDomainService(permissionDomainService),
+            new ClusterBindingPermissionDomainService(clusterQueryService, permissionDomainService, objectMapper)
         );
         clusterQueryService.reset();
         apiQueryService.reset();
@@ -411,12 +415,58 @@ class UpdateClusterUseCaseTest extends AbstractUseCaseTest {
     @Test
     void should_keep_pending_flow_when_backends_are_kept() {
         seedVirtualCluster(ClusterLifecycleState.DEPLOYED, backends("kafka-1", "conn-1"));
+        givenAMemberOf(registeredCluster("kafka-2-id", "kafka-2", "Kafka 2"));
 
         var toUpdate = UpdateCluster.builder().configuration(backends("kafka-2", "conn-2")).build();
 
         var output = updateClusterUseCase.execute(new UpdateClusterUseCase.Input(GENERATED_UUID, toUpdate, AUDIT_INFO));
 
         assertThat(output.cluster().getLifecycleState()).isEqualTo(ClusterLifecycleState.PENDING);
+    }
+
+    @Test
+    void should_refuse_a_non_member_adding_a_backend_on_a_registered_cluster_to_a_virtual_cluster() {
+        seedVirtualCluster(ClusterLifecycleState.DEPLOYED, backends("kafka-1", "conn-1"));
+        clusterQueryService.initWith(List.of(registeredCluster("kafka-2-id", "kafka-2", "Kafka 2")));
+        var toUpdate = UpdateCluster.builder().configuration(backends("kafka-2", "conn-1")).build();
+
+        assertThatThrownBy(() -> updateClusterUseCase.execute(new UpdateClusterUseCase.Input(GENERATED_UUID, toUpdate, AUDIT_INFO)))
+            .isInstanceOf(ClusterBindingNotAllowedException.class)
+            .hasMessageContaining("[Kafka 2]");
+        assertThat(auditCrudService.storage()).isEmpty();
+    }
+
+    @Test
+    void should_let_a_member_add_a_backend_on_a_registered_cluster_to_a_virtual_cluster() {
+        seedVirtualCluster(ClusterLifecycleState.DEPLOYED, backends("kafka-1", "conn-1"));
+        givenAMemberOf(registeredCluster("kafka-2-id", "kafka-2", "Kafka 2"));
+        var toUpdate = UpdateCluster.builder().configuration(backends("kafka-2", "conn-1")).build();
+
+        var output = updateClusterUseCase.execute(new UpdateClusterUseCase.Input(GENERATED_UUID, toUpdate, AUDIT_INFO));
+
+        assertThat(output.cluster().getConfiguration()).isEqualTo(backends("kafka-2", "conn-1"));
+    }
+
+    @Test
+    void should_refuse_a_virtual_cluster_backend_on_a_cluster_that_does_not_exist_and_store_nothing() {
+        seedVirtualCluster(ClusterLifecycleState.DEPLOYED, backends("kafka-1", "conn-1"));
+        var toUpdate = UpdateCluster.builder().configuration(backends("unknown", "conn-1")).build();
+
+        assertThatThrownBy(() -> updateClusterUseCase.execute(new UpdateClusterUseCase.Input(GENERATED_UUID, toUpdate, AUDIT_INFO)))
+            .isInstanceOf(InvalidDataException.class)
+            .hasMessageContaining("[unknown]");
+        assertThat(auditCrudService.storage()).isEmpty();
+    }
+
+    @Test
+    void should_let_a_non_member_save_a_virtual_cluster_keeping_its_backends() {
+        seedVirtualCluster(ClusterLifecycleState.DEPLOYED, backends("kafka-1", "conn-1"));
+        clusterQueryService.initWith(List.of(registeredCluster("kafka-1-id", "kafka-1", "Kafka 1")));
+        var toUpdate = UpdateCluster.builder().name("Renamed").configuration(backends("kafka-1", "conn-1")).build();
+
+        var output = updateClusterUseCase.execute(new UpdateClusterUseCase.Input(GENERATED_UUID, toUpdate, AUDIT_INFO));
+
+        assertThat(output.cluster().getName()).isEqualTo("Renamed");
     }
 
     @Test
@@ -445,6 +495,23 @@ class UpdateClusterUseCaseTest extends AbstractUseCaseTest {
             .configuration(configuration)
             .build();
         ((ClusterCrudServiceInMemory) clusterCrudService).initWith(List.of(virtualCluster));
+    }
+
+    private void givenAMemberOf(Cluster cluster) {
+        clusterQueryService.initWith(List.of(cluster));
+        when(
+            permissionDomainService.hasPermission(
+                ORG_ID,
+                USER_ID,
+                RolePermission.CLUSTER_DEFINITION,
+                cluster.getId(),
+                RolePermissionAction.READ
+            )
+        ).thenReturn(true);
+    }
+
+    private Cluster registeredCluster(String id, String crossId, String name) {
+        return Cluster.builder().id(id).crossId(crossId).name(name).type(ClusterType.KAFKA_CLUSTER).environmentId(ENV_ID).build();
     }
 
     private static Map<String, Object> backends(String clusterCrossId, String connectionCrossId) {
