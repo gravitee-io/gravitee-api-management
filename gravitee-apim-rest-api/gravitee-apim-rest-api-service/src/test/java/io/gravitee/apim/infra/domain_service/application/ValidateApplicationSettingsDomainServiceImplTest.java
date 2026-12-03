@@ -23,11 +23,13 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import inmemory.ClientCertificateCrudServiceInMemory;
 import io.gravitee.apim.core.application.domain_service.ValidateApplicationSettingsDomainService;
 import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateCrudService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService;
+import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus;
 import io.gravitee.apim.core.audit.model.AuditInfo;
@@ -42,6 +44,9 @@ import io.gravitee.rest.api.model.clientcertificate.CreateClientCertificate;
 import io.gravitee.rest.api.service.ParameterService;
 import io.gravitee.rest.api.service.configuration.application.ApplicationTypeService;
 import io.gravitee.rest.api.service.impl.configuration.application.ApplicationTypeServiceImpl;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Collection;
 import java.util.Date;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -49,6 +54,7 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 /**
  * @author Antoine CORDIER (antoine.cordier at graviteesource.com)
@@ -68,6 +74,10 @@ class ValidateApplicationSettingsDomainServiceImplTest {
     private final ClientCertificateValidationDomainService clientCertificateValidationDomainService =
         new ClientCertificateValidationDomainServiceImpl(clientCertificateCrudService);
 
+    private final FederatedMtlsCertificateRulesDomainService noFederatedMtlsSubscription = mock(
+        FederatedMtlsCertificateRulesDomainService.class
+    );
+
     private ValidateApplicationSettingsDomainServiceImpl cut;
 
     @BeforeEach
@@ -79,7 +89,8 @@ class ValidateApplicationSettingsDomainServiceImplTest {
             applicationTypeService,
             parameterService,
             clientCertificateValidationDomainService,
-            clientCertificateCrudService
+            clientCertificateCrudService,
+            noFederatedMtlsSubscription
         );
     }
 
@@ -131,6 +142,115 @@ class ValidateApplicationSettingsDomainServiceImplTest {
         var result = cut.validateAndSanitize(input);
 
         assertThat(result.value()).isNotEmpty().hasValue(input.sanitized(expectedSettings));
+    }
+
+    @Nested
+    class FederatedMtlsRules {
+
+        private final FederatedMtlsCertificateRulesDomainService rules = mock(FederatedMtlsCertificateRulesDomainService.class);
+
+        private final ClientCertificate stored = new ClientCertificate(
+            "stored-id",
+            null,
+            "app-id",
+            "stored",
+            null,
+            null,
+            new Date(),
+            new Date(),
+            "STORED_PEM",
+            null,
+            "CN=consumer_alpha",
+            "CN=Example CA",
+            "stored-fingerprint",
+            "env",
+            ClientCertificateStatus.ACTIVE
+        );
+
+        private final ClientCertificate scheduled = new ClientCertificate(
+            "scheduled-id",
+            null,
+            "app-id",
+            "scheduled",
+            Date.from(Instant.now().plus(10, ChronoUnit.DAYS)),
+            null,
+            new Date(),
+            new Date(),
+            "SCHEDULED_PEM",
+            null,
+            "CN=consumer_alpha",
+            "CN=Example CA",
+            "scheduled-fingerprint",
+            "env",
+            ClientCertificateStatus.SCHEDULED
+        );
+
+        @BeforeEach
+        void setUp() {
+            clientCertificateCrudService.initWith(List.of(stored, scheduled));
+            cut = new ValidateApplicationSettingsDomainServiceImpl(
+                applicationRepository,
+                applicationTypeService,
+                parameterService,
+                clientCertificateValidationDomainService,
+                clientCertificateCrudService,
+                rules
+            );
+        }
+
+        @Test
+        void should_refuse_the_whole_spec_when_its_certificates_break_a_rule() {
+            when(rules.writeViolations(eq("app-id"), any(), any(), any())).thenReturn(List.of("certificate 'new' has the CN 'x'"));
+            var tls = TlsSettings.builder()
+                .clientCertificates(List.of(new CreateClientCertificate("new", null, null, TlsValidation.VALID_PEM)))
+                .build();
+
+            var result = cut.validateAndSanitize(input(tls));
+
+            assertThat(result.severe()).isPresent();
+            assertThat(result.severe().get()).anyMatch(e -> e.getMessage().equals("certificate 'new' has the CN 'x'"));
+        }
+
+        @Test
+        void should_judge_the_certificates_the_sync_will_leave() {
+            var tls = TlsSettings.builder()
+                .clientCertificates(List.of(new CreateClientCertificate("new", null, null, TlsValidation.VALID_PEM)))
+                .build();
+
+            var result = cut.validateAndSanitize(input(tls));
+
+            assertThat(result.severe()).isEmpty();
+            ArgumentCaptor<Collection<ClientCertificate>> after = ArgumentCaptor.forClass(Collection.class);
+            ArgumentCaptor<Collection<ClientCertificate>> written = ArgumentCaptor.forClass(Collection.class);
+            verify(rules).writeViolations(eq("app-id"), any(), after.capture(), written.capture());
+            assertThat(written.getValue())
+                .singleElement()
+                .satisfies(c -> assertThat(c.subject()).isNotNull().isNotEqualTo(stored.subject()));
+            assertThat(after.getValue()).extracting(ClientCertificate::id).containsExactlyInAnyOrder("scheduled-id", null);
+        }
+
+        @Test
+        void should_judge_the_removal_of_every_active_certificate_when_the_spec_has_no_tls() {
+            when(rules.writeViolations(eq("app-id"), any(), any(), any())).thenReturn(
+                List.of("the last active certificate cannot be removed while the application has federated mTLS subscriptions")
+            );
+
+            var result = cut.validateAndSanitize(input(null));
+
+            assertThat(result.severe()).isPresent();
+            ArgumentCaptor<Collection<ClientCertificate>> after = ArgumentCaptor.forClass(Collection.class);
+            verify(rules).writeViolations(eq("app-id"), any(), after.capture(), eq(List.of()));
+            assertThat(after.getValue()).extracting(ClientCertificate::id).containsExactly("scheduled-id");
+        }
+
+        private ValidateApplicationSettingsDomainService.Input input(TlsSettings tls) {
+            var settings = ApplicationSettings.builder().app(new SimpleApplicationSettings()).tls(tls).build();
+            return new ValidateApplicationSettingsDomainService.Input(
+                AuditInfo.builder().organizationId("test").environmentId("test").build(),
+                "app-id",
+                settings
+            );
+        }
     }
 
     @Nested
@@ -355,7 +475,8 @@ class ValidateApplicationSettingsDomainServiceImplTest {
                 applicationTypeService,
                 parameterService,
                 validationSpy,
-                clientCertificateCrudService
+                clientCertificateCrudService,
+                noFederatedMtlsSubscription
             );
 
             clientCertificateCrudService.initWith(

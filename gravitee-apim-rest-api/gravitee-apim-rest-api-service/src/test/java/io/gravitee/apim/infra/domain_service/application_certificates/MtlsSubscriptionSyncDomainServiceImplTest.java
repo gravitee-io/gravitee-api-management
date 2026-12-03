@@ -430,6 +430,22 @@ class MtlsSubscriptionSyncDomainServiceImplTest {
             .hasMessageContaining(APPLICATION_ID);
     }
 
+    @Test
+    void should_allow_removing_a_scheduled_or_expired_certificate_when_no_active_certificate_remains() {
+        Plan mtlsPlan = buildPlan(PlanSecurityType.MTLS.name());
+        planCrudService.initWith(List.of(mtlsPlan));
+
+        SubscriptionEntity subscription = buildSubscription(SUBSCRIPTION_ID, APPLICATION_ID, PLAN_ID, null);
+        subscriptionCrudService.initWith(List.of(subscription));
+
+        ClientCertificate scheduledCert = buildClientCertificate("cert-1", ClientCertificateStatus.SCHEDULED, PEM_CERTIFICATE_1);
+        ClientCertificate revokedCert = buildClientCertificate("cert-2", ClientCertificateStatus.REVOKED, PEM_CERTIFICATE_2);
+        clientCertificateCrudService.initWith(List.of(scheduledCert, revokedCert));
+
+        service.validateCertificateRemoval(APPLICATION_ID, "cert-1");
+        service.validateCertificateRemoval(APPLICATION_ID, "cert-2");
+    }
+
     private Plan buildPlan(String securityType) {
         io.gravitee.definition.model.v4.plan.Plan planDefinition = io.gravitee.definition.model.v4.plan.Plan.builder()
             .id(PLAN_ID)

@@ -21,6 +21,7 @@ import static io.gravitee.repository.management.model.ApplicationStatus.*;
 import io.gravitee.apim.core.application.domain_service.ValidateApplicationSettingsDomainService;
 import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateCrudService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService;
+import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus;
 import io.gravitee.apim.core.audit.model.AuditInfo;
@@ -50,10 +51,13 @@ import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import joptsimple.internal.Strings;
 import lombok.CustomLog;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
@@ -70,19 +74,47 @@ public class ValidateApplicationSettingsDomainServiceImpl implements ValidateApp
     private final ParameterService parameterService;
     private final ClientCertificateValidationDomainService clientCertificateValidationDomainService;
     private final ClientCertificateCrudService clientCertificateCrudService;
+    private final FederatedMtlsCertificateRulesDomainService federatedMtlsCertificateRulesDomainService;
 
+    @Autowired
     public ValidateApplicationSettingsDomainServiceImpl(
         @Lazy ApplicationRepository applicationRepository,
         ApplicationTypeService applicationTypeService,
         ParameterService parameterService,
         ClientCertificateValidationDomainService clientCertificateValidationDomainService,
-        ClientCertificateCrudService clientCertificateCrudService
+        ClientCertificateCrudService clientCertificateCrudService,
+        FederatedMtlsCertificateRulesDomainService federatedMtlsCertificateRulesDomainService
     ) {
         this.applicationRepository = applicationRepository;
         this.applicationTypeService = applicationTypeService;
         this.parameterService = parameterService;
         this.clientCertificateValidationDomainService = clientCertificateValidationDomainService;
         this.clientCertificateCrudService = clientCertificateCrudService;
+        this.federatedMtlsCertificateRulesDomainService = federatedMtlsCertificateRulesDomainService;
+    }
+
+    /**
+     * Rules disabled; test setups owned by another team only (the application CRD use case test and the Automation
+     * API test configuration build this validator by hand).
+     *
+     * @deprecated use the constructor taking the federated mTLS certificate rules
+     */
+    @Deprecated
+    public ValidateApplicationSettingsDomainServiceImpl(
+        ApplicationRepository applicationRepository,
+        ApplicationTypeService applicationTypeService,
+        ParameterService parameterService,
+        ClientCertificateValidationDomainService clientCertificateValidationDomainService,
+        ClientCertificateCrudService clientCertificateCrudService
+    ) {
+        this(
+            applicationRepository,
+            applicationTypeService,
+            parameterService,
+            clientCertificateValidationDomainService,
+            clientCertificateCrudService,
+            null
+        );
     }
 
     @Override
@@ -103,6 +135,10 @@ public class ValidateApplicationSettingsDomainServiceImpl implements ValidateApp
 
         if (input.settings().getTls() != null) {
             errors.addAll(validateTlsSettings(input, input.settings().getTls()));
+        }
+
+        if (errors.stream().noneMatch(Error::isSevere)) {
+            errors.addAll(validateFederatedMtlsRules(input.applicationId(), input.settings().getTls()));
         }
 
         return Result.ofBoth(input.sanitized(sanitizedBuilder.build()), errors);
@@ -180,6 +216,103 @@ public class ValidateApplicationSettingsDomainServiceImpl implements ValidateApp
         }
 
         return errors;
+    }
+
+    /**
+     * The certificates this spec leaves on the application, as the application update's certificate sync writes them:
+     * active certificates missing from the spec are deleted (all of them when the spec has no TLS settings), the
+     * others re-dated, new ones created, and scheduled ones kept.
+     */
+    private List<Error> validateFederatedMtlsRules(String applicationId, TlsSettings tls) {
+        if (federatedMtlsCertificateRulesDomainService == null || applicationId == null) {
+            return List.of();
+        }
+        var before = clientCertificateCrudService.findByApplicationIdAndStatuses(
+            applicationId,
+            ClientCertificateStatus.ACTIVE,
+            ClientCertificateStatus.ACTIVE_WITH_END,
+            ClientCertificateStatus.SCHEDULED
+        );
+        Map<String, ClientCertificate> activeByFingerprint = before
+            .stream()
+            .filter(c -> c.status() != ClientCertificateStatus.SCHEDULED)
+            .collect(Collectors.toMap(this::fingerprintOf, c -> c, (a, b) -> a));
+        var after = new ArrayList<>(
+            before
+                .stream()
+                .filter(c -> c.status() == ClientCertificateStatus.SCHEDULED)
+                .toList()
+        );
+        var written = new ArrayList<ClientCertificate>();
+
+        for (var incoming : incomingCertificates(tls)) {
+            var info = clientCertificateValidationDomainService.validate(incoming.certificate());
+            var existing = activeByFingerprint.get(info.fingerprint());
+            if (
+                existing != null &&
+                Objects.equals(existing.startsAt(), incoming.startsAt()) &&
+                Objects.equals(existing.endsAt(), incoming.endsAt())
+            ) {
+                after.add(existing);
+                continue;
+            }
+            var certificate = existing != null
+                ? new ClientCertificate(
+                    existing.id(),
+                    existing.crossId(),
+                    applicationId,
+                    incoming.name(),
+                    incoming.startsAt(),
+                    incoming.endsAt(),
+                    existing.createdAt(),
+                    existing.updatedAt(),
+                    existing.certificate(),
+                    existing.certificateExpiration(),
+                    existing.subject(),
+                    existing.issuer(),
+                    existing.fingerprint(),
+                    existing.environmentId(),
+                    existing.status()
+                )
+                : new ClientCertificate(
+                    null,
+                    null,
+                    applicationId,
+                    incoming.name(),
+                    incoming.startsAt(),
+                    incoming.endsAt(),
+                    null,
+                    null,
+                    incoming.certificate(),
+                    info.certificateExpiration(),
+                    info.subject(),
+                    info.issuer(),
+                    info.fingerprint(),
+                    null,
+                    null
+                );
+            after.add(certificate);
+            written.add(certificate);
+        }
+
+        return federatedMtlsCertificateRulesDomainService
+            .writeViolations(applicationId, before, after, written)
+            .stream()
+            .map(violation -> Error.severe("%s", violation))
+            .toList();
+    }
+
+    private static List<CreateClientCertificate> incomingCertificates(TlsSettings tls) {
+        if (tls == null) {
+            return List.of();
+        }
+        if (CollectionUtils.isNotEmpty(tls.getClientCertificates())) {
+            return tls.getClientCertificates();
+        }
+        if (StringUtils.isNotEmpty(tls.getClientCertificate())) {
+            return List.of(new CreateClientCertificate("certificate", null, null, tls.getClientCertificate()));
+        }
+        return List.of();
     }
 
     private List<ClientCertificate> loadExistingCertificates(Input input) {
