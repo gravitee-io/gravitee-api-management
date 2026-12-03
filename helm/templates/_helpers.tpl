@@ -522,7 +522,7 @@ Usage:
 {{- end }}
 
 {{/*
-Fails unless the Management API JWT secret is given by exactly one of jwtSecret and jwtSecretFrom.
+Fails unless the Management API JWT secret is given by exactly one of jwtSecret and jwtSecretFrom, and a jwtSecret is at least 32 bytes.
 Usage:
 {{ include "api.jwtSecret.validate" . }}
 */}}
@@ -531,6 +531,8 @@ Usage:
 {{- fail "jwtSecret and jwtSecretFrom are mutually exclusive: set only one of them" -}}
 {{- else if not (or .Values.jwtSecret .Values.jwtSecretFrom) -}}
 {{- fail "jwtSecret is required: set a unique value of at least 32 bytes (for example `openssl rand -base64 48`), or read it from an existing Secret with jwtSecretFrom.secretKeyRef.name and jwtSecretFrom.secretKeyRef.key" -}}
+{{- else if and .Values.jwtSecret (lt (len (toString .Values.jwtSecret)) 32) -}}
+{{- fail "jwtSecret must be at least 32 bytes long: set a unique value, for example `openssl rand -base64 48`" -}}
 {{- end -}}
 {{- end -}}
 
