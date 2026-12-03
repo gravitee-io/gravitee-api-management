@@ -57,11 +57,36 @@ class TracingPolicyHookTest {
     @BeforeEach
     void setUp() {
         hook = new TracingPolicyHook();
+        lenient().when(ctx.getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED)).thenReturn(null);
     }
 
     @Test
     void shouldHaveCorrectId() {
         assertThat(hook.id()).isEqualTo("hook-tracing-policy");
+    }
+
+    @Test
+    void should_not_start_span_nor_end_it_when_request_is_not_traced() {
+        when(ctx.getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED)).thenReturn(false);
+
+        hook.pre("test-policy", ctx, ExecutionPhase.REQUEST).test().assertResult();
+        hook.post("test-policy", ctx, ExecutionPhase.REQUEST).test().assertResult();
+
+        verify(tracer, never()).startSpanFrom(any(InternalRequest.class));
+        verify(tracer, never()).end(any(Span.class));
+        verify(ctx, never()).putInternalAttribute(eq("tracing-span-test-policy"), any());
+    }
+
+    @Test
+    void should_start_span_when_request_is_traced() {
+        when(ctx.getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED)).thenReturn(true);
+        when(ctx.getTracer()).thenReturn(tracer);
+        when(tracer.startSpanFrom(any(InternalRequest.class))).thenReturn(span);
+
+        hook.pre("test-policy", ctx, ExecutionPhase.REQUEST).test().assertResult();
+
+        verify(tracer).startSpanFrom(any(InternalRequest.class));
+        verify(ctx).putInternalAttribute("tracing-span-test-policy", span);
     }
 
     @Test

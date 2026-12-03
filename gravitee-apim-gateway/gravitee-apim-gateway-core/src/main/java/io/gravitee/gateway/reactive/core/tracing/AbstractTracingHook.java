@@ -15,6 +15,8 @@
  */
 package io.gravitee.gateway.reactive.core.tracing;
 
+import static io.gravitee.gateway.reactive.api.context.InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED;
+
 import io.gravitee.gateway.reactive.api.ExecutionFailure;
 import io.gravitee.gateway.reactive.api.ExecutionPhase;
 import io.gravitee.gateway.reactive.api.context.http.HttpExecutionContext;
@@ -40,6 +42,10 @@ public abstract class AbstractTracingHook implements HttpHook {
 
     @Override
     public Completable pre(final String id, final HttpExecutionContext ctx, final ExecutionPhase executionPhase) {
+        // Absent means traced: reactors that never set the attribute (V2) keep tracing as before.
+        if (Boolean.FALSE.equals(ctx.getInternalAttribute(ATTR_INTERNAL_TRACING_ENABLED))) {
+            return Completable.complete();
+        }
         return Completable.fromRunnable(() -> createSpan(id, ctx, executionPhase));
     }
 

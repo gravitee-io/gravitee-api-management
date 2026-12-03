@@ -15,6 +15,7 @@
  */
 package io.gravitee.gateway.reactive.core.tracing;
 
+import static io.gravitee.gateway.reactive.api.context.InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED;
 import static io.gravitee.gateway.reactive.core.tracing.AbstractTracingHook.SPAN_REQUEST_ID_ATTR;
 import static io.gravitee.gateway.reactive.core.tracing.AbstractTracingHook.SPAN_TRANSACTION_ID_ATTR;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -71,6 +72,40 @@ class TracingHookTest {
 
         verify(spyNoopTracer).startSpanFrom(any(), any());
         assertThat(ctx.<Span>getInternalAttribute("tracing-span-any")).isNotNull();
+    }
+
+    @Test
+    public void should_not_start_span_on_pre_step_when_request_is_not_traced() {
+        ctx.setInternalAttribute(ATTR_INTERNAL_TRACING_ENABLED, false);
+
+        tracingHook.pre("any", ctx, ExecutionPhase.REQUEST).test().assertComplete();
+        tracingHook.post("any", ctx, ExecutionPhase.REQUEST).test().assertComplete();
+
+        verifyNoInteractions(spyNoopTracer);
+        assertThat(ctx.<Span>getInternalAttribute("tracing-span-any")).isNull();
+    }
+
+    @Test
+    public void should_start_and_end_span_when_request_is_traced() {
+        ctx.setInternalAttribute(ATTR_INTERNAL_TRACING_ENABLED, true);
+
+        tracingHook.pre("any", ctx, ExecutionPhase.REQUEST).test().assertComplete();
+        assertThat(ctx.<Span>getInternalAttribute("tracing-span-any")).isNotNull();
+        tracingHook.post("any", ctx, ExecutionPhase.REQUEST).test().assertComplete();
+
+        verify(spyNoopTracer).startSpanFrom(any(), any());
+        verify(spyNoopTracer).end(any(), any());
+        assertThat(ctx.<Span>getInternalAttribute("tracing-span-any")).isNull();
+    }
+
+    @Test
+    public void should_start_and_end_span_when_tracing_attribute_is_absent() {
+        tracingHook.pre("any", ctx, ExecutionPhase.REQUEST).test().assertComplete();
+        tracingHook.post("any", ctx, ExecutionPhase.REQUEST).test().assertComplete();
+
+        verify(spyNoopTracer).startSpanFrom(any(), any());
+        verify(spyNoopTracer).end(any(), any());
+        assertThat(ctx.<Span>getInternalAttribute("tracing-span-any")).isNull();
     }
 
     @Test
