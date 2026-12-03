@@ -81,6 +81,19 @@ describe('Prepare core release workflow tests', () => {
     expect(tagStep(generatePrepareCoreReleaseConfig(environment))).not.toContain('gravitee-apim-distribution/pom.xml');
   });
 
+  it('should annotate the tag when the distribution release follows, the tag being all the next lane receives', function () {
+    const generated = tagStep(generatePrepareCoreReleaseConfig({ ...environment, withDistribution: true }));
+
+    expect(generated).toContain('git tag -a core_4.13.0 -m "core_4.13.0" -m "Then-Release: distribution"');
+  });
+
+  it('should keep a plain tag when the core is released on its own', function () {
+    const generated = tagStep(generatePrepareCoreReleaseConfig(environment));
+
+    expect(generated).toContain('git tag core_4.13.0');
+    expect(generated).not.toContain('Then-Release');
+  });
+
   it('should push nothing on a dry run', function () {
     expect(tagStep(generatePrepareCoreReleaseConfig({ ...environment, isDryRun: true }))).toContain('git push --dry-run origin 4.13.x');
   });

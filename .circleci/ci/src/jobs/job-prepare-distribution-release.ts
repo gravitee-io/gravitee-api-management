@@ -17,7 +17,7 @@ import { Command, Config, Job, commands, reusable } from '../circleci-config';
 import { BaseExecutor } from '../executors';
 import { config } from '../config';
 import { orbs } from '../orbs';
-import { nextDevelopmentVersion } from '../utils';
+import { nextDevelopmentVersion, parse } from '../utils';
 import { CircleCIEnvironment } from '../pipelines';
 
 /** The UIs the distribution ships, each carrying the product version in its own `build.json`. */
@@ -38,7 +38,11 @@ const WEBUI_BUILD_FILES = [
 export class PrepareDistributionReleaseJob {
   private static jobName = 'job-prepare-distribution-release';
 
-  public static create(dynamicConfig: Config, environment: CircleCIEnvironment): Job {
+  /**
+   * @param afterCorePin set when the core release lane runs this, on the tag it was started by: the
+   * release is then committed on the head of the branch, where the pin has just landed.
+   */
+  public static create(dynamicConfig: Config, environment: CircleCIEnvironment, { afterCorePin = false } = {}): Job {
     dynamicConfig.importOrb(orbs.keeper);
 
     const { version: nextVersion, qualifier: nextQualifier } = nextDevelopmentVersion(environment.graviteeioVersion);
@@ -62,7 +66,7 @@ git config --global user.email "\${GIT_USER_EMAIL}"`,
       }),
       new commands.Run({
         name: `Tag ${tag} ${environment.isDryRun ? '- Dry Run' : ''}`,
-        command: `# The distribution's own pom, never the root's: the core releases under its own tag, and what
+        command: `${afterCorePin ? PrepareDistributionReleaseJob.moveToBranchHead(environment) : ''}# The distribution's own pom, never the root's: the core releases under its own tag, and what
 # this assembles is the pin, which a reviewed pull request advances.
 sed -i "s#<changelist>.*</changelist>#<changelist></changelist>#" gravitee-apim-distribution/pom.xml
 
@@ -94,6 +98,28 @@ git push ${environment.isDryRun ? '--dry-run' : ''} origin ${tag}
       }),
     ];
     return new Job(PrepareDistributionReleaseJob.jobName, BaseExecutor.create(), steps);
+  }
+
+  /**
+   * The core release lane checked out its tag, behind the commits that reopened the branch and
+   * pinned the core: committing on top of it would push a branch that lost them.
+   *
+   * The version was read from the tagged tree when the pipeline started. A distribution released
+   * since then has moved the pom, and tagging it again would fail halfway, after the branch push.
+   */
+  private static moveToBranchHead(environment: CircleCIEnvironment): string {
+    const { version, qualifier } = parse(environment.graviteeioVersion);
+    const sha1 = qualifier.full === '' ? '<sha1( */>|></sha1>)' : `<sha1>-${qualifier.full}</sha1>`;
+    return `git fetch origin ${environment.branch}
+git checkout -B ${environment.branch} --no-track origin/${environment.branch}
+
+if ! grep -q "<revision>${version.full}</revision>" gravitee-apim-distribution/pom.xml || ! grep -Eq "${sha1}" gravitee-apim-distribution/pom.xml; then
+  echo "gravitee-apim-distribution/pom.xml on ${environment.branch} no longer carries ${environment.graviteeioVersion}."
+  echo "The distribution has been released since the core was tagged. Release it with prepare_distribution_release."
+  exit 1
+fi
+
+`;
   }
 
   /**
