@@ -10,6 +10,7 @@ import {
 } from '../helpers/version-helper.mjs';
 import {
   announceMode,
+  assertHotfixesAllowed,
   assertPreReleaseIsIntended,
   confirm,
   getReleaseBranch,
@@ -26,6 +27,7 @@ await checkToken();
 // The distribution's own pom, not the root's: the core lane releases that one under its own tag, and
 // the two versions do not have to agree.
 const releasingVersion = await readReleaseVersion(targetBranch, DISTRIBUTION_POM);
+assertHotfixesAllowed(releasingVersion);
 assertPreReleaseIsIntended(releasingVersion);
 
 // Read-only, and run here rather than in CI: they refuse in a second instead of after a pipeline
