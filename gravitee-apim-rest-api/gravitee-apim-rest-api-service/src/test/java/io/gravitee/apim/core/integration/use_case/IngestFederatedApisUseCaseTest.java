@@ -57,6 +57,7 @@ import inmemory.NotificationConfigCrudServiceInMemory;
 import inmemory.PageCrudServiceInMemory;
 import inmemory.PageQueryServiceInMemory;
 import inmemory.PageRevisionCrudServiceInMemory;
+import inmemory.PageSourceDomainServiceInMemory;
 import inmemory.ParametersQueryServiceInMemory;
 import inmemory.PlanCrudServiceInMemory;
 import inmemory.PlanQueryServiceInMemory;
@@ -291,14 +292,16 @@ class IngestFederatedApisUseCaseTest {
             pageCrudService,
             pageRevisionCrudService,
             auditDomainService,
-            indexer
+            indexer,
+            new PageSourceDomainServiceInMemory()
         );
 
         var updateApiDocumentationDomainService = new UpdateApiDocumentationDomainService(
             pageCrudService,
             pageRevisionCrudService,
             auditDomainService,
-            indexer
+            indexer,
+            new PageSourceDomainServiceInMemory()
         );
 
         var synchronizationService = new SynchronizationService(new ObjectMapper());

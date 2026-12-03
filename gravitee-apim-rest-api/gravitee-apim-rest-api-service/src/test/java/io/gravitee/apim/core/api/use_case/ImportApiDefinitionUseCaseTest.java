@@ -42,7 +42,9 @@ import io.gravitee.apim.core.api.model.import_definition.ApiMember;
 import io.gravitee.apim.core.api.model.import_definition.ApiMemberRole;
 import io.gravitee.apim.core.api.model.import_definition.ImportDefinition;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.documentation.exception.InvalidPageSourceException;
 import io.gravitee.apim.core.documentation.model.Page;
+import io.gravitee.apim.core.documentation.model.PageSource;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.membership.model.PrimaryOwnerEntity;
 import io.gravitee.apim.core.metadata.model.Metadata;
@@ -737,6 +739,25 @@ class ImportApiDefinitionUseCaseTest {
                 .hasMessage(
                     "API imported with error:\n" + "- (Pages) The page content does not follow security policy: [Tag not allowed: script]"
                 );
+        }
+
+        @Test
+        void should_reject_a_page_source_whose_secret_the_export_masked() {
+            var page = PageFixtures.aPage()
+                .toBuilder()
+                .referenceId(null)
+                .source(PageSource.builder().type("github-fetcher").configuration("{\"token\":\"********\"}").build())
+                .build();
+            var importDefinition = anApiProxyImportDefinition().toBuilder().pages(List.of(page)).build();
+
+            assertThatThrownBy(() -> useCase.execute(new ImportApiDefinitionUseCase.Input(importDefinition, AUDIT_INFO)))
+                .isInstanceOf(InvalidPageSourceException.class)
+                .hasMessage(
+                    "The source configuration field token of page \"parent\" still holds the masked placeholder: provide its actual value."
+                );
+            assertThat(apiCrudService.storage()).isEmpty();
+            assertThat(importDefinitionCreateDomainServiceTestInitializer.planCrudService.storage()).isEmpty();
+            assertThat(importDefinitionCreateDomainServiceTestInitializer.pageCrudService.storage()).isEmpty();
         }
 
         @Test

@@ -21,6 +21,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -110,6 +111,7 @@ public class PageService_AutoFetchTest {
     @BeforeEach
     public void setUp() throws Exception {
         pageService.setObjectMapper(mapper);
+        lenient().when(mockPage.toBuilder()).thenCallRealMethod();
     }
 
     @Test

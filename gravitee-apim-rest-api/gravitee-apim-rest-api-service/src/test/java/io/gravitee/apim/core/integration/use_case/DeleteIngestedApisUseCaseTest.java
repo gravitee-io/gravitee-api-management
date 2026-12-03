@@ -44,6 +44,7 @@ import inmemory.MetadataCrudServiceInMemory;
 import inmemory.PageCrudServiceInMemory;
 import inmemory.PageQueryServiceInMemory;
 import inmemory.PageRevisionCrudServiceInMemory;
+import inmemory.PageSourceDomainServiceInMemory;
 import inmemory.PlanCrudServiceInMemory;
 import inmemory.PlanQueryServiceInMemory;
 import inmemory.RoleQueryServiceInMemory;
@@ -170,7 +171,8 @@ class DeleteIngestedApisUseCaseTest {
             pageCrudService,
             pageRevisionCrudServiceInMemory,
             auditDomainService,
-            indexer
+            indexer,
+            new PageSourceDomainServiceInMemory()
         );
         var deleteApiDocumentationDomainService = new DeleteApiDocumentationDomainService(
             pageCrudService,
