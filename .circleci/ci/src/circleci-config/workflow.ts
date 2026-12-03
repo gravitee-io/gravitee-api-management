@@ -20,8 +20,9 @@ import { Command, Generable, Schema } from './types';
 
 /**
  * Options of a job entry inside a workflow. Keys are emitted in insertion
- * order; `preSteps` becomes `pre-steps` and `matrix` is wrapped under
- * `parameters`. Any other key (name, context, requires, orb params, …) is
+ * order; `preSteps` becomes `pre-steps`, `matrix` is wrapped under
+ * `parameters`, `matrixExclude` becomes `matrix.exclude` and `matrixAlias`
+ * becomes `matrix.alias`. Any other key (name, context, requires, orb params, …) is
  * passed through unchanged.
  */
 export interface WorkflowJobParameters {
@@ -30,6 +31,8 @@ export interface WorkflowJobParameters {
   requires?: string[];
   preSteps?: Command[];
   matrix?: Record<string, unknown>;
+  matrixExclude?: Record<string, string>[];
+  matrixAlias?: string;
   [key: string]: unknown;
 }
 
@@ -65,8 +68,10 @@ export class WorkflowJob implements Generable {
       if (key === 'preSteps') {
         body['pre-steps'] = (value as Command[]).map((step) => step.generate());
       } else if (key === 'matrix') {
-        body.matrix = { parameters: value };
-      } else {
+        const exclude = this.parameters.matrixExclude;
+        const alias = this.parameters.matrixAlias;
+        body.matrix = { ...(alias && { alias }), parameters: value, ...(exclude?.length && { exclude }) };
+      } else if (key !== 'matrixExclude' && key !== 'matrixAlias') {
         body[key] = value;
       }
     }

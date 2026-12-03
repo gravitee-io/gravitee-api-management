@@ -87,7 +87,7 @@ The product reactor — the engine and the libraries — releases separately fro
 yarn prepare_core_release --version=4.13.0
 ----
 
-The command publishes nothing. CI commits `4.13.0`, tags it `core_4.13.0`, reopens the branch on `4.13.1-SNAPSHOT`, then pushes the branch and, after it, the tag. *Pushing that tag is what publishes*: a second pipeline starts from it and deploys the reactor.
+The command publishes nothing. CI first runs the bridge compatibility tests against the branch's `-latest` images, and goes no further unless every one passes; a dry run skips them. CI then commits `4.13.0`, tags it `core_4.13.0`, reopens the branch on `4.13.1-SNAPSHOT`, then pushes the branch and, after it, the tag. *Pushing that tag is what publishes*: a second pipeline starts from it and deploys the reactor.
 
 Two things follow from that, and both are the point of it:
 

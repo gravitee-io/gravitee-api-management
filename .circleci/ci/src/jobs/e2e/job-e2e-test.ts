@@ -28,6 +28,7 @@ export class E2ETestJob {
     new parameters.CustomParameter('apim_client_tag', 'string', ''),
     new parameters.CustomParameter('execution_mode', 'string', ''),
     new parameters.CustomParameter('database', 'string', ''),
+    new parameters.CustomParameter('gamma', 'string', 'disabled'),
   ]);
   public static create(dynamicConfig: Config, environment: CircleCIEnvironment): Job {
     dynamicConfig.importOrb(orbs.keeper);
@@ -60,6 +61,10 @@ export class E2ETestJob {
 if [ "<< parameters.execution_mode >>" = "v3" ]; then
   echo "Disable v4 emulation engine on APIM Gateway and Rest API"
   export V4_EMULATION_ENGINE_DEFAULT=no
+fi
+if [ "<< parameters.gamma >>" = "enabled" ]; then
+  echo "Enable Gamma on Rest API, bridge server and client Gateway (bridge database only)"
+  export APIM_GAMMA_ENABLED=true
 fi
 if [ -z "<< parameters.apim_client_tag >>" ]; then
   APIM_REGISTRY=graviteeio.azurecr.io APIM_TAG=${dockerImageTag} APIM_CLIENT_REGISTRY=graviteeio.azurecr.io APIM_CLIENT_TAG=${dockerImageTag} yarn test:api:<< parameters.database >>

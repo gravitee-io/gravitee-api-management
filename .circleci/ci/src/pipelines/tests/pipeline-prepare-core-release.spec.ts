@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 import * as fs from 'fs';
+import { parse } from 'yaml';
 import { generatePrepareCoreReleaseConfig } from '../pipeline-prepare-core-release';
 import { CircleCIEnvironment } from '../circleci-environment';
 
@@ -27,7 +28,10 @@ const environment: CircleCIEnvironment = {
   buildId: '1234',
   graviteeioVersion: '4.13.0',
   isDryRun: false,
-  apimVersionPath: './src/pipelines/tests/resources/common/pom.xml',
+  // A line needs three previous minors in its own major for the bridge compatibility matrix.
+  apimVersionPath: './src/pipelines/tests/resources/common/pom-4-13.xml',
+  releasedTags: ['4.12.0', '4.11.0', '4.10.0', '4.9.0'],
+  supportBranches: ['4.12.x', '4.11.x', '4.10.x', '4.9.x'],
 };
 
 const tagStep = (config: { stringify: () => string }) => config.stringify();
@@ -38,6 +42,18 @@ describe('Prepare core release workflow tests', () => {
 
     const expected = fs.readFileSync('./src/pipelines/tests/resources/prepare-core-release/prepare-core-release.yml', 'utf-8');
     expect(result.stringify()).toStrictEqual(expected);
+  });
+
+  it('should tag only once every bridge compatibility test has passed', function () {
+    const generated = parse(generatePrepareCoreReleaseConfig(environment).stringify());
+    const jobs = generated.workflows.prepare_core_release.jobs.map((job: Record<string, unknown>) => Object.values(job)[0]);
+
+    expect(jobs.find((job: { name: string }) => job.name === 'Tag the core release').requires).toStrictEqual(['bridge-e2e']);
+    expect(jobs.find((job: { matrix?: unknown }) => job.matrix).matrix.alias).toBe('bridge-e2e');
+  });
+
+  it('should not run the bridge compatibility tests on a dry run', function () {
+    expect(generatePrepareCoreReleaseConfig({ ...environment, isDryRun: true }).stringify()).not.toContain('job-e2e-test');
   });
 
   it('should tag with the core_ prefix, leaving the bare version to the distribution', function () {
@@ -78,7 +94,11 @@ describe('Prepare core release workflow tests', () => {
   });
 
   it('should leave the distribution pom alone, it releasing under its own tag', function () {
-    expect(tagStep(generatePrepareCoreReleaseConfig(environment))).not.toContain('gravitee-apim-distribution/pom.xml');
+    // Read from the tagging job alone: the bridge compatibility jobs build the distribution.
+    const tagJob = parse(generatePrepareCoreReleaseConfig(environment).stringify()).jobs['job-prepare-core-release'];
+
+    expect(JSON.stringify(tagJob)).toContain('git tag core_4.13.0');
+    expect(JSON.stringify(tagJob)).not.toContain('gravitee-apim-distribution/pom.xml');
   });
 
   it('should push nothing on a dry run', function () {

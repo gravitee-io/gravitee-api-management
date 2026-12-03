@@ -30,6 +30,7 @@ services:
       - "8083:8083"
     environment:
       - gravitee_license_key=${GRAVITEE_LICENSE}
+      - gravitee_gamma_enabled=${APIM_GAMMA_ENABLED:-false}
       - gravitee_analytics_elasticsearch_endpoints_0=http://elasticsearch:9200
       - gravitee_newsletter_enabled=false
       - gravitee_security_providers[0].users[0].email=user@gravitee.io
@@ -62,6 +63,7 @@ services:
       - ./.license:/opt/graviteeio-gateway/license
     environment:
       - gravitee_license_key=${GRAVITEE_LICENSE}
+      - gravitee_gamma_enabled=${APIM_GAMMA_ENABLED:-false}
       - gravitee_services_sync_enabled=false
       - gravitee_reporters_elasticsearch_endpoints_0=http://elasticsearch:9200
       - gravitee_management_mongodb_uri=mongodb://database:27017/gravitee?serverSelectionTimeoutMS=5000&connectTimeoutMS=5000&socketTimeoutMS=5000
@@ -98,6 +100,7 @@ services:
       - "8082:8082"
     environment:
       - gravitee_license_key=${GRAVITEE_LICENSE}
+      - gravitee_gamma_enabled=${APIM_GAMMA_ENABLED:-false}
       - gravitee_reporters_elasticsearch_endpoints_0=http://elasticsearch:9200
       - gravitee_services_sync_delay=1000
       - "JAVA_OPTS=${JAVA_OPTS} ${JACOCO_OPTS}"
@@ -108,10 +111,11 @@ services:
       - gravitee_management_http_authentication_basic_password=adminadmin
       - gravitee_management_http_ssl_verifyHostName=false
     healthcheck:
-      test: [ "CMD", "curl", "-f", "http://admin:adminadmin@localhost:18082/_node" ]
-      interval: 2s
+      # Healthy only once a sync has succeeded, so that a stalled sync stops the run before the tests.
+      test: [ "CMD", "curl", "-f", "http://admin:adminadmin@localhost:18082/_node/health?probes=sync-process" ]
+      interval: 5s
       timeout: 10s
-      retries: 30
+      retries: 36
       start_period: 30s
     networks:
       - storage
