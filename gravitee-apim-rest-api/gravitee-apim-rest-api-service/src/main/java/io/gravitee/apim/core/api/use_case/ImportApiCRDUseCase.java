@@ -43,6 +43,7 @@ import io.gravitee.apim.core.documentation.exception.InvalidPageParentException;
 import io.gravitee.apim.core.documentation.model.Page;
 import io.gravitee.apim.core.documentation.model.factory.PageModelFactory;
 import io.gravitee.apim.core.documentation.query_service.PageQueryService;
+import io.gravitee.apim.core.event.crud_service.EventLatestCrudService;
 import io.gravitee.apim.core.exception.AbstractDomainException;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.member.domain_service.CRDMembersDomainService;
@@ -106,6 +107,7 @@ public class ImportApiCRDUseCase {
     private final ValidateApiCRDDomainService validateCRDDomainService;
     private final NotificationCRDDomainService notificationCRDService;
     private final PortalListingSyncDomainService portalListingSyncDomainService;
+    private final EventLatestCrudService eventLatestCrudService;
 
     public ImportApiCRDUseCase(
         ApiCrudService apiCrudService,
@@ -131,7 +133,8 @@ public class ImportApiCRDUseCase {
         UpdateApiDocumentationDomainService updateApiDocumentationDomainService,
         ValidateApiCRDDomainService validateCRDDomainService,
         NotificationCRDDomainService notificationCRDService,
-        PortalListingSyncDomainService portalListingSyncDomainService
+        PortalListingSyncDomainService portalListingSyncDomainService,
+        EventLatestCrudService eventLatestCrudService
     ) {
         this.apiCrudService = apiCrudService;
         this.apiCRDTargetDomainService = apiCRDTargetDomainService;
@@ -157,6 +160,7 @@ public class ImportApiCRDUseCase {
         this.validateCRDDomainService = validateCRDDomainService;
         this.notificationCRDService = notificationCRDService;
         this.portalListingSyncDomainService = portalListingSyncDomainService;
+        this.eventLatestCrudService = eventLatestCrudService;
     }
 
     public record Output(ApiCRDStatus status) {}
@@ -211,6 +215,13 @@ public class ImportApiCRDUseCase {
                 api -> validateApiDomainService.validateAndSanitizeForCreation(api, primaryOwner, environmentId, organizationId),
                 oneShotIndexation(input.auditInfo)
             );
+
+            if (input.spec().getDefinitionContext().isSyncFromKubernetes()) {
+                // A ConfigMap deploys this API and the import writes no event for it, so the UNPUBLISH_API of an API
+                // deleted under the same id would stay its latest event: the gateways read it again after the ConfigMap
+                // has deployed the API, and undeploy it.
+                eventLatestCrudService.delete(createdApi.getId());
+            }
 
             createOrUpdatePages(input.spec.getPages(), createdApi.getId(), input.auditInfo);
 
