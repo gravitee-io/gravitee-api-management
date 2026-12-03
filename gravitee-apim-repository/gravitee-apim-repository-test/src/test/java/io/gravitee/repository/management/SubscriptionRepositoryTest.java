@@ -222,6 +222,7 @@ public class SubscriptionRepositoryTest extends AbstractManagementRepositoryTest
         assertTrue(compareDate(1479022010883L, subscription.getProcessedAt().getTime()), "Subscription processed at");
         assertEquals("my-client-id", subscription.getClientId(), "Subscription client id");
         assertEquals("my-client-certificate", subscription.getClientCertificate(), "Subscription client certificate");
+        assertEquals("consumer_alpha", subscription.getFederatedMtlsCommonName(), "Subscription federated mTLS common name");
     }
 
     @Test

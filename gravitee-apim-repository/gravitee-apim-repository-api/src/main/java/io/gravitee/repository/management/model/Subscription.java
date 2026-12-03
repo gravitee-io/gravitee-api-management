@@ -85,6 +85,12 @@ public class Subscription implements Serializable {
      * The clientCertificate linked to the subscription
      */
     private String clientCertificate;
+
+    /**
+     * The CN of the application's certificates when the subscription to a federated mTLS plan was created. Set by the
+     * server only, never changed afterwards.
+     */
+    private String federatedMtlsCommonName;
     /**
      * Vhen the subscription have been processed.
      */
@@ -162,6 +168,7 @@ public class Subscription implements Serializable {
         this.applicationName = cloned.applicationName;
         this.clientId = cloned.clientId;
         this.clientCertificate = cloned.clientCertificate;
+        this.federatedMtlsCommonName = cloned.federatedMtlsCommonName;
         this.processedAt = cloned.processedAt;
         this.request = cloned.request;
         this.reason = cloned.reason;
@@ -187,6 +194,10 @@ public class Subscription implements Serializable {
         this.origin = cloned.origin;
         this.referenceId = cloned.referenceId;
         this.referenceType = cloned.referenceType;
+    }
+
+    public void setFederatedMtlsCommonName(String federatedMtlsCommonName) {
+        this.federatedMtlsCommonName = federatedMtlsCommonName;
     }
 
     /**
