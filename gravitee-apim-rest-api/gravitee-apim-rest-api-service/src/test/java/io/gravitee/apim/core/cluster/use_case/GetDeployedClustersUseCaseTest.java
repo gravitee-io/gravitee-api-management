@@ -216,7 +216,8 @@ class GetDeployedClustersUseCaseTest {
         givenDeployed(
             deployEvent("member-id", "member", "KAFKA_CLUSTER"),
             deployEvent("other-id", "other", "KAFKA_CLUSTER"),
-            deployEvent("mesh-id", "mesh", "KAFKA_VIRTUAL_CLUSTER")
+            deployEvent("mesh-id", "mesh", "KAFKA_VIRTUAL_CLUSTER"),
+            deployEvent("member-mesh-id", "member-mesh", "KAFKA_VIRTUAL_CLUSTER")
         );
         when(
             permissionDomainService.hasPermission(
@@ -227,12 +228,21 @@ class GetDeployedClustersUseCaseTest {
                 RolePermissionAction.READ
             )
         ).thenReturn(true);
+        when(
+            permissionDomainService.hasPermission(
+                ORG_ID,
+                USER_ID,
+                RolePermission.CLUSTER_DEFINITION,
+                "member-mesh-id",
+                RolePermissionAction.READ
+            )
+        ).thenReturn(true);
 
         var output = useCase.execute(new GetDeployedClustersUseCase.Input(ORG_ID, ENV_ID, USER_ID, null));
 
         assertThat(output.deployedClusters())
             .extracting(DeployedCluster::getCrossId, DeployedCluster::isBindable)
-            .containsExactlyInAnyOrder(tuple("member", true), tuple("other", false), tuple("mesh", true));
+            .containsExactlyInAnyOrder(tuple("member", true), tuple("other", false), tuple("mesh", false), tuple("member-mesh", true));
     }
 
     private void givenDeployed(Event... events) {

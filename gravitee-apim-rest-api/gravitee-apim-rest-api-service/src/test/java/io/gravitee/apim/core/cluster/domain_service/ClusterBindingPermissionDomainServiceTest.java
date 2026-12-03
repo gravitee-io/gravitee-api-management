@@ -15,6 +15,7 @@
  */
 package io.gravitee.apim.core.cluster.domain_service;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -33,7 +34,9 @@ import io.gravitee.apim.core.permission.domain_service.PermissionDomainService;
 import io.gravitee.definition.model.cluster.ClusterType;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
+import io.gravitee.rest.api.service.exceptions.InvalidDataException;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -92,8 +95,34 @@ class ClusterBindingPermissionDomainServiceTest {
     }
 
     @Test
-    void should_not_check_virtual_clusters() {
-        assertThatCode(() -> validate(List.of(), List.of(new ClusterUse("mesh", null)))).doesNotThrowAnyException();
+    void should_refuse_a_non_member_binding_an_api_to_a_virtual_cluster() {
+        assertThatThrownBy(() -> validate(List.of(), List.of(new ClusterUse("mesh", null, ClusterType.KAFKA_VIRTUAL_CLUSTER))))
+            .isInstanceOf(ClusterBindingNotAllowedException.class)
+            .hasMessageContaining("[Mesh]");
+    }
+
+    @Test
+    void should_let_a_member_bind_an_api_to_a_virtual_cluster() {
+        givenMemberOf("mesh-id");
+
+        assertThatCode(() ->
+            validate(List.of(), List.of(new ClusterUse("mesh", null, ClusterType.KAFKA_VIRTUAL_CLUSTER)))
+        ).doesNotThrowAnyException();
+    }
+
+    @Test
+    void should_let_a_non_member_keep_a_virtual_cluster_binding() {
+        var uses = List.of(new ClusterUse("mesh", null, ClusterType.KAFKA_VIRTUAL_CLUSTER));
+
+        assertThatCode(() -> validate(uses, uses)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void should_not_check_a_standalone_cluster() {
+        clusterQueryService.initWith(List.of(cluster("standalone-id", "standalone", "Standalone", ClusterType.KAFKA_CLUSTER_STANDALONE)));
+
+        assertThatCode(() -> validate(List.of(), List.of(new ClusterUse("standalone", null)))).doesNotThrowAnyException();
+        verifyNoInteractions(permissionDomainService);
     }
 
     @Test
@@ -102,10 +131,144 @@ class ClusterBindingPermissionDomainServiceTest {
     }
 
     @Test
-    void should_not_check_a_call_without_user() {
+    void should_refuse_a_call_without_user_adding_a_binding() {
+        assertThatThrownBy(() -> service.validate(ORG_ID, ENV_ID, null, List.of(), List.of(new ClusterUse("staging", "plain"))))
+            .isInstanceOf(ClusterBindingNotAllowedException.class)
+            .hasMessageContaining("[Staging]");
+        assertThatThrownBy(() ->
+            service.validate(ORG_ID, ENV_ID, null, List.of(), List.of(new ClusterUse("mesh", null, ClusterType.KAFKA_VIRTUAL_CLUSTER)))
+        ).isInstanceOf(ClusterBindingNotAllowedException.class);
+        verifyNoInteractions(permissionDomainService);
+    }
+
+    @Test
+    void should_let_a_call_without_user_keep_its_bindings() {
+        var uses = List.of(new ClusterUse("prod", "plain"), new ClusterUse("mesh", null, ClusterType.KAFKA_VIRTUAL_CLUSTER));
+
+        assertThatCode(() -> service.validate(ORG_ID, ENV_ID, null, uses, uses)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void should_not_check_an_endpoint_of_another_type_carrying_a_virtual_cluster_key() {
+        var definition = ApiFixtures.aNativeApiBoundToVirtualCluster(
+            "api-id",
+            ENV_ID,
+            Api.LifecycleState.STARTED,
+            "mesh"
+        ).getApiDefinitionNativeV4();
+        definition.getEndpointGroups().forEach(group -> group.getEndpoints().forEach(endpoint -> endpoint.setType("native-kafka")));
+
+        assertThatCode(() -> service.validate(ORG_ID, ENV_ID, USER_ID, null, definition)).doesNotThrowAnyException();
+        verifyNoInteractions(permissionDomainService);
+    }
+
+    @Test
+    void should_tell_which_clusters_a_user_can_bind() {
+        givenMemberOf("mesh-id");
+
+        assertThat(service.canBind(ORG_ID, USER_ID, cluster("staging-id", "staging", "Staging", ClusterType.KAFKA_CLUSTER))).isTrue();
+        assertThat(service.canBind(ORG_ID, USER_ID, cluster("prod-id", "prod", "Production", ClusterType.KAFKA_CLUSTER))).isFalse();
+        assertThat(service.canBind(ORG_ID, USER_ID, cluster("mesh-id", "mesh", "Mesh", ClusterType.KAFKA_VIRTUAL_CLUSTER))).isTrue();
+        assertThat(
+            service.canBind(ORG_ID, USER_ID, cluster("other-mesh-id", "other-mesh", "Other mesh", ClusterType.KAFKA_VIRTUAL_CLUSTER))
+        ).isFalse();
+        assertThat(
+            service.canBind(ORG_ID, USER_ID, cluster("standalone-id", "standalone", "Standalone", ClusterType.KAFKA_CLUSTER_STANDALONE))
+        ).isTrue();
+    }
+
+    @Test
+    void should_not_let_a_call_without_user_bind_a_cluster() {
+        assertThat(service.canBind(ORG_ID, null, cluster("staging-id", "staging", "Staging", ClusterType.KAFKA_CLUSTER))).isFalse();
+        assertThat(service.canBind(ORG_ID, null, cluster("mesh-id", "mesh", "Mesh", ClusterType.KAFKA_VIRTUAL_CLUSTER))).isFalse();
+    }
+
+    @Test
+    void should_refuse_a_non_member_adding_a_backend_to_a_virtual_cluster() {
+        assertThatThrownBy(() -> service.validateBackends(ORG_ID, ENV_ID, USER_ID, null, virtualCluster(backends("prod", "plain"))))
+            .isInstanceOf(ClusterBindingNotAllowedException.class)
+            .hasMessageContaining("[Production]");
+    }
+
+    @Test
+    void should_refuse_a_non_member_changing_the_connection_of_a_backend() {
+        assertThatThrownBy(() ->
+            service.validateBackends(ORG_ID, ENV_ID, USER_ID, backends("prod", "plain"), virtualCluster(backends("prod", "sasl")))
+        ).isInstanceOf(ClusterBindingNotAllowedException.class);
+    }
+
+    @Test
+    void should_let_a_member_add_a_backend_to_a_virtual_cluster() {
         assertThatCode(() ->
-            service.validate(ORG_ID, ENV_ID, null, List.of(), List.of(new ClusterUse("prod", "plain")))
+            service.validateBackends(ORG_ID, ENV_ID, USER_ID, backends("prod", "plain"), virtualCluster(backends("staging", "plain")))
         ).doesNotThrowAnyException();
+    }
+
+    @Test
+    void should_let_a_non_member_keep_the_backends_of_a_virtual_cluster() {
+        assertThatCode(() ->
+            service.validateBackends(ORG_ID, ENV_ID, USER_ID, backends("prod", "plain"), virtualCluster(backends("prod", "plain")))
+        ).doesNotThrowAnyException();
+        assertThatCode(() ->
+            service.validateBackends(ORG_ID, ENV_ID, USER_ID, backends("prod", "plain"), virtualCluster(Map.of()))
+        ).doesNotThrowAnyException();
+    }
+
+    @Test
+    void should_refuse_a_backend_on_a_cluster_that_does_not_exist() {
+        givenMemberOf("prod-id");
+
+        assertThatThrownBy(() ->
+            service.validateBackends(ORG_ID, ENV_ID, USER_ID, backends("prod", "plain"), virtualCluster(backends("unknown", "plain")))
+        )
+            .isInstanceOf(InvalidDataException.class)
+            .hasMessageContaining("[unknown]");
+    }
+
+    @Test
+    void should_refuse_a_backend_naming_no_cluster() {
+        var noCluster = Map.of("backends", List.of(Map.of("connectionCrossId", "plain")));
+        var blankCluster = Map.of("backends", List.of(Map.of("clusterCrossId", " ", "connectionCrossId", "plain")));
+
+        assertThatThrownBy(() -> service.validateBackends(ORG_ID, ENV_ID, USER_ID, null, virtualCluster(noCluster)))
+            .isInstanceOf(InvalidDataException.class)
+            .hasMessageContaining("names no cluster");
+        assertThatThrownBy(() -> service.validateBackends(ORG_ID, ENV_ID, USER_ID, null, virtualCluster(blankCluster)))
+            .isInstanceOf(InvalidDataException.class)
+            .hasMessageContaining("names no cluster");
+    }
+
+    @Test
+    void should_refuse_a_backend_on_a_cluster_that_is_not_a_registered_kafka_cluster() {
+        givenMemberOf("mesh-id");
+        clusterQueryService.initWith(
+            List.of(
+                cluster("mesh-id", "mesh", "Mesh", ClusterType.KAFKA_VIRTUAL_CLUSTER),
+                cluster("standalone-id", "standalone", "Standalone", ClusterType.KAFKA_CLUSTER_STANDALONE)
+            )
+        );
+
+        assertThatThrownBy(() -> service.validateBackends(ORG_ID, ENV_ID, USER_ID, null, virtualCluster(backends("mesh", "plain"))))
+            .isInstanceOf(InvalidDataException.class)
+            .hasMessageContaining("[mesh]");
+        assertThatThrownBy(() -> service.validateBackends(ORG_ID, ENV_ID, USER_ID, null, virtualCluster(backends("standalone", "plain"))))
+            .isInstanceOf(InvalidDataException.class)
+            .hasMessageContaining("[standalone]");
+    }
+
+    @Test
+    void should_let_a_virtual_cluster_keep_a_backend_on_a_cluster_that_does_not_exist() {
+        assertThatCode(() ->
+            service.validateBackends(ORG_ID, ENV_ID, USER_ID, backends("unknown", "plain"), virtualCluster(backends("unknown", "plain")))
+        ).doesNotThrowAnyException();
+    }
+
+    @Test
+    void should_not_check_the_configuration_of_another_type_of_cluster() {
+        var registered = cluster("new-id", "new", "New", ClusterType.KAFKA_CLUSTER);
+        registered.setConfiguration(backends("prod", "plain"));
+
+        assertThatCode(() -> service.validateBackends(ORG_ID, ENV_ID, USER_ID, null, registered)).doesNotThrowAnyException();
         verifyNoInteractions(permissionDomainService);
     }
 
@@ -143,6 +306,16 @@ class ClusterBindingPermissionDomainServiceTest {
         when(
             permissionDomainService.hasPermission(ORG_ID, USER_ID, RolePermission.CLUSTER_DEFINITION, clusterId, RolePermissionAction.READ)
         ).thenReturn(true);
+    }
+
+    private static Cluster virtualCluster(Object configuration) {
+        var virtualCluster = cluster("new-mesh-id", "new-mesh", "New mesh", ClusterType.KAFKA_VIRTUAL_CLUSTER);
+        virtualCluster.setConfiguration(configuration);
+        return virtualCluster;
+    }
+
+    private static Map<String, Object> backends(String clusterCrossId, String connectionCrossId) {
+        return Map.of("backends", List.of(Map.of("clusterCrossId", clusterCrossId, "connectionCrossId", connectionCrossId)));
     }
 
     private static Cluster cluster(String id, String crossId, String name, ClusterType type) {

@@ -231,7 +231,7 @@ public class ValidateApiDomainServiceLegacyWrapper implements ValidateApiDomainS
         return toBeUpdatedApi;
     }
 
-    // The caller is the authenticated user, as for the permission filter: an org admin passes, a system call is not checked.
+    // The caller is the authenticated user, as for the permission filter: an org admin passes, a call without one adds no binding.
     private void validateClusterBindingPermission(ExecutionContext executionContext, NativeApi previousDefinition, NativeApi definition) {
         clusterBindingPermissionDomainService.validate(
             executionContext.getOrganizationId(),
