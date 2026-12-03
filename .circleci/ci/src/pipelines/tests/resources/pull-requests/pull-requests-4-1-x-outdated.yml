@@ -1269,6 +1269,7 @@ jobs:
             kubectl rollout restart deployment -n apim-apim-4-1-x-ce
             kubectl rollout restart deployment -n apim-apim-4-1-x-oem
       - cmd-notify-on-failure
+<<<<<<< HEAD
   job-build-docker-chainguard-image:
     parameters:
       apim-project:
@@ -1306,6 +1307,9 @@ jobs:
             << parameters.docker-context >>
           working_directory: << parameters.apim-project-workdir >>
       - cmd-docker-logout
+=======
+    circleci_ip_ranges: true
+>>>>>>> 4451ea6 (ci: deploy to devs-preprod from CircleCI fixed IP ranges (#23749))
   job-aikido-scan-docker-images:
     machine:
       image: ubuntu-2204:current
