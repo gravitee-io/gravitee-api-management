@@ -23,6 +23,7 @@ import io.gravitee.apim.core.subscription.crud_service.SubscriptionCrudService;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.query_service.SubscriptionQueryService;
 import io.gravitee.common.security.PKCS7Utils;
+import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.rest.api.model.PlanSecurityType;
 import io.gravitee.rest.api.service.exceptions.ClientCertificateLastRemovalException;
 import java.nio.charset.StandardCharsets;
@@ -60,20 +61,27 @@ public class MtlsSubscriptionSyncDomainServiceImpl implements MtlsSubscriptionSy
             return;
         }
 
-        var activeCertificates = clientCertificateCrudService.findByApplicationIdAndStatuses(
-            applicationId,
-            ClientCertificateStatus.ACTIVE,
-            ClientCertificateStatus.ACTIVE_WITH_END
-        );
+        var activeCertificates = activeCertificates(applicationId);
 
-        long remainingAfterRemoval = activeCertificates
-            .stream()
-            .filter(c -> !c.id().equals(certificateId))
-            .count();
-
-        if (remainingAfterRemoval == 0) {
+        boolean removesAnActiveCertificate = activeCertificates.stream().anyMatch(c -> c.id().equals(certificateId));
+        if (removesAnActiveCertificate && activeCertificates.size() == 1) {
             throw new ClientCertificateLastRemovalException(applicationId);
         }
+    }
+
+    // The stored status lags behind the dates until the status job runs: judge each certificate by its dates
+    private List<ClientCertificate> activeCertificates(String applicationId) {
+        var now = TimeProvider.instantNow();
+        return clientCertificateCrudService
+            .findByApplicationIdAndStatuses(
+                applicationId,
+                ClientCertificateStatus.ACTIVE,
+                ClientCertificateStatus.ACTIVE_WITH_END,
+                ClientCertificateStatus.SCHEDULED
+            )
+            .stream()
+            .filter(certificate -> ClientCertificateStatus.computeStatus(certificate.startsAt(), certificate.endsAt(), now).isActive())
+            .toList();
     }
 
     @Override
@@ -90,11 +98,7 @@ public class MtlsSubscriptionSyncDomainServiceImpl implements MtlsSubscriptionSy
             return;
         }
 
-        var activeCertificates = clientCertificateCrudService.findByApplicationIdAndStatuses(
-            applicationId,
-            ClientCertificateStatus.ACTIVE,
-            ClientCertificateStatus.ACTIVE_WITH_END
-        );
+        var activeCertificates = activeCertificates(applicationId);
 
         if (activeCertificates.isEmpty()) {
             log.warn("No active certificates remain for application {}. mTLS subscriptions will be cleared.", applicationId);

@@ -17,14 +17,18 @@ package io.gravitee.apim.infra.domain_service.application_certificates;
 
 import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateCrudService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateDomainService;
+import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.MtlsSubscriptionSyncDomainService;
 import io.gravitee.apim.core.application_certificate.exception.InvalidGracePeriodException;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus;
+import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.common.utils.TimeProvider;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -41,10 +45,15 @@ public class ClientCertificateDomainServiceImpl implements ClientCertificateDoma
 
     private final ClientCertificateCrudService clientCertificateCrudService;
     private final MtlsSubscriptionSyncDomainService mtlsSubscriptionSyncDomainService;
+    private final FederatedMtlsCertificateRulesDomainService federatedMtlsCertificateRulesDomainService;
 
     @Override
     public ClientCertificate create(String applicationId, ClientCertificate certificate, Date currentCertificateEndsAt) {
         log.debug("Creating client certificate for application [{}]", applicationId);
+        var before = currentCertificates(applicationId);
+        var after = new ArrayList<>(before);
+        after.add(certificate);
+        checkFederatedMtlsRules(applicationId, before, after, List.of(certificate), List.of());
         if (currentCertificateEndsAt != null) {
             endActiveCertificates(applicationId, certificate, currentCertificateEndsAt);
         }
@@ -101,6 +110,33 @@ public class ClientCertificateDomainServiceImpl implements ClientCertificateDoma
     @Override
     public ClientCertificate update(String certificateId, ClientCertificate certificate) {
         log.debug("Updating client certificate [{}]", certificateId);
+        var existing = clientCertificateCrudService.findById(certificateId);
+        var redated = new ClientCertificate(
+            existing.id(),
+            existing.crossId(),
+            existing.applicationId(),
+            certificate.name(),
+            certificate.startsAt(),
+            certificate.endsAt(),
+            existing.createdAt(),
+            existing.updatedAt(),
+            existing.certificate(),
+            existing.certificateExpiration(),
+            existing.subject(),
+            existing.issuer(),
+            existing.fingerprint(),
+            existing.environmentId(),
+            existing.status()
+        );
+        var before = currentCertificates(existing.applicationId());
+        var after = new ArrayList<>(
+            before
+                .stream()
+                .filter(c -> !c.id().equals(certificateId))
+                .toList()
+        );
+        after.add(redated);
+        checkFederatedMtlsRules(existing.applicationId(), before, after, List.of(), List.of(redated));
         var updated = clientCertificateCrudService.update(certificateId, certificate);
         mtlsSubscriptionSyncDomainService.updateActiveMTLSSubscriptions(updated.applicationId());
         return updated;
@@ -112,5 +148,30 @@ public class ClientCertificateDomainServiceImpl implements ClientCertificateDoma
         mtlsSubscriptionSyncDomainService.validateCertificateRemoval(applicationId, certificateId);
         clientCertificateCrudService.delete(certificateId);
         mtlsSubscriptionSyncDomainService.updateActiveMTLSSubscriptions(applicationId);
+    }
+
+    private List<ClientCertificate> currentCertificates(String applicationId) {
+        return clientCertificateCrudService.findByApplicationIdAndStatuses(
+            applicationId,
+            ClientCertificateStatus.ACTIVE,
+            ClientCertificateStatus.ACTIVE_WITH_END,
+            ClientCertificateStatus.SCHEDULED
+        );
+    }
+
+    private void checkFederatedMtlsRules(
+        String applicationId,
+        List<ClientCertificate> before,
+        List<ClientCertificate> after,
+        List<ClientCertificate> created,
+        List<ClientCertificate> redated
+    ) {
+        var violations = federatedMtlsCertificateRulesDomainService.writeViolations(applicationId, before, after, created, redated);
+        if (!violations.isEmpty()) {
+            throw new ValidationDomainException(
+                "Certificate refused by the federated mTLS rules: " + String.join("; ", violations),
+                Map.of("applicationId", applicationId)
+            );
+        }
     }
 }

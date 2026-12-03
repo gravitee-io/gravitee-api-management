@@ -430,6 +430,127 @@ class MtlsSubscriptionSyncDomainServiceImplTest {
             .hasMessageContaining(APPLICATION_ID);
     }
 
+    @Test
+    void should_allow_removing_a_scheduled_or_expired_certificate_while_one_active_certificate_remains() {
+        Plan mtlsPlan = buildPlan(PlanSecurityType.MTLS.name());
+        planCrudService.initWith(List.of(mtlsPlan));
+
+        SubscriptionEntity subscription = buildSubscription(SUBSCRIPTION_ID, APPLICATION_ID, PLAN_ID, null);
+        subscriptionCrudService.initWith(List.of(subscription));
+
+        ClientCertificate activeCert = buildClientCertificate("cert-1", ClientCertificateStatus.ACTIVE, PEM_CERTIFICATE_1);
+        ClientCertificate scheduledCert = buildClientCertificate("cert-2", ClientCertificateStatus.SCHEDULED, PEM_CERTIFICATE_2);
+        ClientCertificate revokedCert = buildClientCertificate("cert-3", ClientCertificateStatus.REVOKED, PEM_CERTIFICATE_2);
+        clientCertificateCrudService.initWith(List.of(activeCert, scheduledCert, revokedCert));
+
+        service.validateCertificateRemoval(APPLICATION_ID, "cert-2");
+        service.validateCertificateRemoval(APPLICATION_ID, "cert-3");
+    }
+
+    @Test
+    void should_allow_removing_a_scheduled_or_expired_certificate_when_no_active_certificate_remains() {
+        Plan mtlsPlan = buildPlan(PlanSecurityType.MTLS.name());
+        planCrudService.initWith(List.of(mtlsPlan));
+
+        SubscriptionEntity subscription = buildSubscription(SUBSCRIPTION_ID, APPLICATION_ID, PLAN_ID, null);
+        subscriptionCrudService.initWith(List.of(subscription));
+
+        ClientCertificate scheduledCert = buildClientCertificate("cert-1", ClientCertificateStatus.SCHEDULED, PEM_CERTIFICATE_1);
+        ClientCertificate revokedCert = buildClientCertificate("cert-2", ClientCertificateStatus.REVOKED, PEM_CERTIFICATE_2);
+        clientCertificateCrudService.initWith(List.of(scheduledCert, revokedCert));
+
+        service.validateCertificateRemoval(APPLICATION_ID, "cert-1");
+        service.validateCertificateRemoval(APPLICATION_ID, "cert-2");
+    }
+
+    @Test
+    void should_reject_removing_the_only_certificate_active_by_its_dates_when_another_one_ended_but_is_still_stored_active() {
+        givenAnMtlsSubscription();
+        var ended = Date.from(Instant.now().minus(1, ChronoUnit.DAYS));
+        ClientCertificate endedCert = buildClientCertificate(
+            "cert-a",
+            ClientCertificateStatus.ACTIVE,
+            PEM_CERTIFICATE_1,
+            new Date(),
+            null,
+            ended
+        );
+        ClientCertificate activeCert = buildClientCertificate("cert-b", ClientCertificateStatus.ACTIVE, PEM_CERTIFICATE_2);
+        clientCertificateCrudService.initWith(List.of(endedCert, activeCert));
+
+        assertThatThrownBy(() -> service.validateCertificateRemoval(APPLICATION_ID, "cert-b")).isInstanceOf(
+            ClientCertificateLastRemovalException.class
+        );
+    }
+
+    @Test
+    void should_reject_removing_the_only_certificate_when_it_started_but_is_still_stored_scheduled() {
+        givenAnMtlsSubscription();
+        var started = Date.from(Instant.now().minus(1, ChronoUnit.DAYS));
+        ClientCertificate startedCert = buildClientCertificate(
+            "cert-1",
+            ClientCertificateStatus.SCHEDULED,
+            PEM_CERTIFICATE_1,
+            new Date(),
+            started,
+            null
+        );
+        clientCertificateCrudService.initWith(List.of(startedCert));
+
+        assertThatThrownBy(() -> service.validateCertificateRemoval(APPLICATION_ID, "cert-1")).isInstanceOf(
+            ClientCertificateLastRemovalException.class
+        );
+    }
+
+    @Test
+    void should_leave_the_started_certificate_on_the_subscription_after_removing_the_other_one_while_it_is_still_stored_scheduled() {
+        givenAnMtlsSubscription();
+        var started = Date.from(Instant.now().minus(1, ChronoUnit.DAYS));
+        ClientCertificate activeCert = buildClientCertificate("cert-a", ClientCertificateStatus.ACTIVE, PEM_CERTIFICATE_1);
+        ClientCertificate startedCert = buildClientCertificate(
+            "cert-b",
+            ClientCertificateStatus.SCHEDULED,
+            PEM_CERTIFICATE_2,
+            new Date(),
+            started,
+            null
+        );
+        clientCertificateCrudService.initWith(List.of(activeCert, startedCert));
+
+        service.validateCertificateRemoval(APPLICATION_ID, "cert-a");
+        clientCertificateCrudService.delete("cert-a");
+        service.updateActiveMTLSSubscriptions(APPLICATION_ID);
+
+        String certificateLeft = subscriptionCrudService.get(SUBSCRIPTION_ID).getClientCertificate();
+        assertThat(new String(Base64.getDecoder().decode(certificateLeft), StandardCharsets.UTF_8)).isEqualTo(PEM_CERTIFICATE_2);
+    }
+
+    @Test
+    void should_drop_a_certificate_that_ended_but_is_still_stored_active_from_the_subscription() {
+        givenAnMtlsSubscription();
+        var ended = Date.from(Instant.now().minus(1, ChronoUnit.DAYS));
+        ClientCertificate endedCert = buildClientCertificate(
+            "cert-a",
+            ClientCertificateStatus.ACTIVE,
+            PEM_CERTIFICATE_1,
+            new Date(),
+            null,
+            ended
+        );
+        ClientCertificate activeCert = buildClientCertificate("cert-b", ClientCertificateStatus.ACTIVE, PEM_CERTIFICATE_2);
+        clientCertificateCrudService.initWith(List.of(endedCert, activeCert));
+
+        service.updateActiveMTLSSubscriptions(APPLICATION_ID);
+
+        String certificateLeft = subscriptionCrudService.get(SUBSCRIPTION_ID).getClientCertificate();
+        assertThat(new String(Base64.getDecoder().decode(certificateLeft), StandardCharsets.UTF_8)).isEqualTo(PEM_CERTIFICATE_2);
+    }
+
+    private void givenAnMtlsSubscription() {
+        planCrudService.initWith(List.of(buildPlan(PlanSecurityType.MTLS.name())));
+        subscriptionCrudService.initWith(List.of(buildSubscription(SUBSCRIPTION_ID, APPLICATION_ID, PLAN_ID, null)));
+    }
+
     private Plan buildPlan(String securityType) {
         io.gravitee.definition.model.v4.plan.Plan planDefinition = io.gravitee.definition.model.v4.plan.Plan.builder()
             .id(PLAN_ID)
@@ -463,14 +584,33 @@ class MtlsSubscriptionSyncDomainServiceImplTest {
         return buildClientCertificate(id, status, pemCertificate, new Date());
     }
 
+    /** Gives the certificate the dates its stored status stands for. */
     private ClientCertificate buildClientCertificate(String id, ClientCertificateStatus status, String pemCertificate, Date createdAt) {
+        var now = Instant.now();
+        Date startsAt = status == ClientCertificateStatus.SCHEDULED ? Date.from(now.plus(10, ChronoUnit.DAYS)) : null;
+        Date endsAt = switch (status) {
+            case REVOKED -> Date.from(now.minus(1, ChronoUnit.DAYS));
+            case ACTIVE_WITH_END -> Date.from(now.plus(30, ChronoUnit.DAYS));
+            default -> null;
+        };
+        return buildClientCertificate(id, status, pemCertificate, createdAt, startsAt, endsAt);
+    }
+
+    private ClientCertificate buildClientCertificate(
+        String id,
+        ClientCertificateStatus status,
+        String pemCertificate,
+        Date createdAt,
+        Date startsAt,
+        Date endsAt
+    ) {
         return new ClientCertificate(
             id,
             "cross-id-" + id,
             APPLICATION_ID,
             "Test Certificate " + id,
-            null,
-            null,
+            startsAt,
+            endsAt,
             createdAt,
             new Date(),
             pemCertificate,
