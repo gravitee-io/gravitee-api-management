@@ -43,6 +43,8 @@ curl --location --request GET 'http://localhost:8082/worldtimeapi' \
 
 ## How to run ?
 
+⚠️ The Management API needs a unique JWT secret of at least 32 bytes. Export one before starting: `export GRAVITEE_JWT_SECRET=$(openssl rand -base64 48)`
+
 `APIM_VERSION={APIM_VERSION} docker-compose up -d ` 
 
 To be sure to fetch last version of images, you can do

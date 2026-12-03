@@ -21,6 +21,8 @@ Docker volumes :
 - `./.license` : License file
 - `./.ssl` : Contains SSL certificates for this example
 
+⚠️ The Management API needs a unique JWT secret of at least 32 bytes. Export one before starting: `export GRAVITEE_JWT_SECRET=$(openssl rand -base64 48)`
+
 Up docker-compose :
 `APIM_VERSION={APIM_VERSION} docker-compose up -d` 
 
@@ -33,6 +35,8 @@ Or you can do `export APIM_REGISTRY=graviteeio.azurecr.io  && export APIM_VERSIO
 # APIM Quick Setup with Kafka Console
 
 In this example, we will create a Kafka Cluster and access it through Kafka Console.
+
+Besides `admin` / `admin`, the docker-compose declares two in-memory users for this example: `api1` / `api1` and `application1` / `application1`.
 
 ## General Configuration
 

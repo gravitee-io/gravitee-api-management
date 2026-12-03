@@ -22,6 +22,8 @@ You can access it through `http://localhost:8001`. You have to configure it to a
 ⚠️ As Redis Repository is not bundled by default, do not forget to download the zip file related to the version you want to run.
 The zip is downloadable here: https://download.gravitee.io/#graviteeio-apim/plugins/repositories/
 
+⚠️ The Management API needs a unique JWT secret of at least 32 bytes. Export one before starting: `export GRAVITEE_JWT_SECRET=$(openssl rand -base64 48)`
+
 `APIM_VERSION={APIM_VERSION} docker-compose up -d ` 
 
 To be sure to fetch last version of images, you can do

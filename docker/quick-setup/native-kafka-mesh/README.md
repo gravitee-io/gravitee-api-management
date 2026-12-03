@@ -18,6 +18,8 @@ This is the MESH variant of the [`native-kafka/`](../native-kafka/) quick-setup.
 
 ## Run docker-compose
 
+⚠️ The Management API needs a unique JWT secret of at least 32 bytes. Export one before starting: `export GRAVITEE_JWT_SECRET=$(openssl rand -base64 48)`
+
 ```bash
 APIM_VERSION={APIM_VERSION} docker compose up -d
 ```

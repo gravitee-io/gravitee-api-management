@@ -15,7 +15,7 @@ yarn update:sdk
 yarn build
 ```
 
-Then, the following YARN scripts are available:
+Then, the following YARN scripts are available (the ones starting the stack in docker generate a throwaway `GRAVITEE_JWT_SECRET` for the Management API unless you export your own):
  - `yarn test:ui`: Run the APIM stack and the cypress UI tests in docker ([more details](./docker/ui-tests/README.md))
  - `yarn test:ui:dev`: Run the cypress UI tests against a locally running APIM
  - `yarn test:api:mongo`: Run the APIM stack with mongo and the jest API tests in docker ([more details](./docker/api-tests/README.md))

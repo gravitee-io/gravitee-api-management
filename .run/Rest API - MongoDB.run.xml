@@ -1,5 +1,8 @@
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="Rest API - MongoDB" type="Application" factoryName="Application" folderName="Rest API">
+    <envs>
+      <env name="GRAVITEE_JWT_SECRET" value="local-dev-only-jwt-secret-never-use-in-production" />
+    </envs>
     <option name="MAIN_CLASS_NAME" value="io.gravitee.rest.api.standalone.GraviteeApisContainer" />
     <module name="gravitee-apim-rest-api-standalone-container" />
     <option name="VM_PARAMETERS" value="-Dgravitee.home=$ProjectFileDir$/gravitee-apim-distribution/gravitee-apim-distribution-standalone/gravitee-apim-distribution-standalone-rest-api/target/distribution -Dvertx.options.maxEventLoopExecuteTime=1000000000000 " />
