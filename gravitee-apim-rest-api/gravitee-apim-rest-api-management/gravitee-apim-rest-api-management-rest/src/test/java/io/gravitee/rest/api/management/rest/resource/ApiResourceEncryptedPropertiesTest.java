@@ -16,21 +16,26 @@
 package io.gravitee.rest.api.management.rest.resource;
 
 import static io.gravitee.apim.core.utils.EncryptedValueMask.ENCRYPTED_VALUE_MASK;
+import static io.gravitee.common.http.HttpStatusCode.FORBIDDEN_403;
 import static io.gravitee.common.http.HttpStatusCode.OK_200;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.gravitee.definition.model.Properties;
 import io.gravitee.definition.model.Property;
 import io.gravitee.rest.api.model.api.ApiEntity;
+import io.gravitee.rest.api.model.api.DuplicateApiEntity;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.Response;
 import java.util.Date;
 import java.util.List;
@@ -63,7 +68,7 @@ class ApiResourceEncryptedPropertiesTest extends AbstractResourceTest {
 
     @AfterEach
     void cleanUp() {
-        reset(apiService, apiExportService);
+        reset(apiService, apiExportService, apiDuplicatorService);
     }
 
     @Nested
@@ -129,6 +134,36 @@ class ApiResourceEncryptedPropertiesTest extends AbstractResourceTest {
 
             assertThat(response.getStatus()).isEqualTo(OK_200);
             assertThat(response.readEntity(String.class)).doesNotContain("ciphertext").contains(ENCRYPTED_VALUE_MASK);
+        }
+    }
+
+    @Nested
+    class Duplicate {
+
+        @Test
+        void should_refuse_a_caller_who_cannot_update_the_api_to_copy_its_encrypted_properties() {
+            denyUpdate();
+
+            Response response = envTarget(API).path("duplicate").request().post(Entity.json(aDuplicateApi()));
+
+            assertThat(response.getStatus()).isEqualTo(FORBIDDEN_403);
+            verify(apiDuplicatorService, never()).duplicate(any(), any(), any());
+        }
+
+        @Test
+        void should_duplicate_encrypted_properties_for_a_caller_who_can_update_the_api() {
+            when(apiDuplicatorService.duplicate(any(), any(), any())).thenReturn(new ApiEntity());
+
+            Response response = envTarget(API).path("duplicate").request().post(Entity.json(aDuplicateApi()));
+
+            assertThat(response.getStatus()).isEqualTo(OK_200);
+        }
+
+        private DuplicateApiEntity aDuplicateApi() {
+            var duplicate = new DuplicateApiEntity();
+            duplicate.setContextPath("/copy");
+            duplicate.setVersion("1");
+            return duplicate;
         }
     }
 
