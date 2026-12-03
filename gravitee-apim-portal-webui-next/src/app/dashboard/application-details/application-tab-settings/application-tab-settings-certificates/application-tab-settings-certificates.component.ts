@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, DestroyRef, inject, input, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
@@ -68,8 +69,9 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
   historyCertificates = computed(() => this.certificates().filter(c => c.status === 'REVOKED'));
   activeRows = computed(() => this.activeCertificates().map(cert => this.toTableRow(cert)));
   historyRows = computed(() => this.historyCertificates().map(cert => this.toTableRow(cert)));
+  // Counts every certificate, not only this page's: the server picks the latest one that is not revoked, and a 404 says there is none.
   canDownload = computed(
-    () => this.configService.configuration?.portalNext?.certificateDownload?.enabled === true && this.activeCertificates().length > 0,
+    () => this.configService.configuration?.portalNext?.certificateDownload?.enabled === true && this.totalElements() > 0,
   );
 
   tableColumns: TableColumn[] = [
@@ -177,8 +179,12 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: latest => this.saveAsPemFile(latest),
-        error: () => {
-          this.error.set($localize`:@@downloadCertificateError:An error occurred while downloading the certificate. Please try again`);
+        error: (err: unknown) => {
+          this.error.set(
+            err instanceof HttpErrorResponse && err.status === 404
+              ? $localize`:@@noCertificateToDownload:This application has no certificate to download.`
+              : $localize`:@@downloadCertificateError:An error occurred while downloading the certificate. Please try again`,
+          );
         },
       });
   }

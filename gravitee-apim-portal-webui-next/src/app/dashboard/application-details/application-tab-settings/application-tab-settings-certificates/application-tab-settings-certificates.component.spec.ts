@@ -122,10 +122,16 @@ describe('ApplicationTabSettingsCertificatesComponent', () => {
       expect(await harness.getDownloadButton()).toBeNull();
     });
 
-    it('should hide the download button when every certificate is revoked', async () => {
+    it('should hide the download button when the application has no certificate', async () => {
       enableDownload(true);
-      const harness = await initWithCertificates([fakeCertificate({ status: 'REVOKED' })]);
+      const harness = await initWithCertificates([]);
       expect(await harness.getDownloadButton()).toBeNull();
+    });
+
+    it('should show the download button on a page that lists only revoked certificates', async () => {
+      enableDownload(true);
+      const harness = await initWithCertificates([fakeCertificate({ status: 'REVOKED' })], 11);
+      expect(await harness.getDownloadButton()).toBeTruthy();
     });
 
     it('should show the download button to a reader when download is enabled', async () => {
@@ -169,7 +175,21 @@ describe('ApplicationTabSettingsCertificatesComponent', () => {
         .flush({ message: 'Certificate download is not enabled on this environment.' }, { status: 403, statusText: 'Forbidden' });
       fixture.detectChanges();
 
-      expect(await harness.getErrorMessage()).toBeTruthy();
+      const error = await harness.getErrorMessage();
+      expect(await error?.text()).toContain('An error occurred while downloading the certificate');
+    });
+
+    it('should say there is no certificate to download when every certificate is revoked', async () => {
+      enableDownload(true);
+      const harness = await initWithCertificates([fakeCertificate({ status: 'REVOKED' })]);
+      await harness.clickDownloadButton();
+      httpTestingController
+        .expectOne(`${TESTING_BASE_URL}/applications/${applicationId}/certificates/_latest`)
+        .flush({ message: 'The application has no certificate that is not revoked.' }, { status: 404, statusText: 'Not Found' });
+      fixture.detectChanges();
+
+      const error = await harness.getErrorMessage();
+      expect(await error?.text()).toContain('This application has no certificate to download.');
     });
   });
 
