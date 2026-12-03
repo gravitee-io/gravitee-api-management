@@ -374,7 +374,7 @@ public class ApiValidationServiceImpl extends AbstractService implements ApiVali
             );
     }
 
-    // The caller is the authenticated user, as for the permission filter: an org admin passes, a system call is not checked.
+    // The caller is the authenticated user, as for the permission filter: an org admin passes, a call without one adds no binding.
     private void validateClusterBindingPermission(
         ExecutionContext executionContext,
         List<EndpointGroup> previousEndpointGroups,

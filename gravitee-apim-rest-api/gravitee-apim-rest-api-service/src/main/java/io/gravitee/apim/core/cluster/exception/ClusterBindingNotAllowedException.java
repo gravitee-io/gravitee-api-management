@@ -17,14 +17,14 @@ package io.gravitee.apim.core.cluster.exception;
 
 import io.gravitee.apim.core.exception.NotAllowedDomainException;
 
-/** Refuses an API binding to a registered Kafka cluster the caller is not a member of. */
+/** Refuses a binding of an API, or of a virtual cluster, to a cluster the caller is not a member of. */
 public class ClusterBindingNotAllowedException extends NotAllowedDomainException {
 
     public ClusterBindingNotAllowedException(String clusterName) {
         super(
             "You are not a member of the cluster [" +
                 clusterName +
-                "]: you cannot bind an API to it or change its connection. Ask an owner of the cluster to add you as a member."
+                "]: you cannot bind an API or a virtual cluster to it, or change its connection. Ask an owner of the cluster to add you as a member."
         );
     }
 }
