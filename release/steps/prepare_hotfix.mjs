@@ -14,9 +14,11 @@
 // already at 4.12.17-hotfix.2-SNAPSHOT. So a branch that exists is checked out as it stands —
 // re-running the preparation on it would set the qualifier back to .1 and release backwards.
 
+import { assertHotfixesAllowed } from '../helpers/option-helper.mjs';
 import { extractVersion } from '../helpers/version-helper.mjs';
 
 const releasedVersion = await extractVersion();
+assertHotfixesAllowed(releasedVersion, { preparing: true });
 
 if (!/^\d+\.\d+\.\d+$/.test(releasedVersion)) {
   console.log(chalk.red(`'${releasedVersion}' is not a released version. Expected X.Y.Z — the tag to branch from.`));
