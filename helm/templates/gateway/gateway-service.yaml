@@ -1,4 +1,4 @@
-{{- if .Values.gateway.enabled -}}
+{{- if and .Values.gateway.enabled .Values.gateway.service.enabled -}}
 {{- $gatewayName := .Values.gateway.name | trunc 63 | trimSuffix "-"}}
 {{- $appPrototcolSupported := (include "common.service.supportsAppProtocol" .)}}
 apiVersion: v1

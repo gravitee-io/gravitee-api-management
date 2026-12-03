@@ -2579,6 +2579,8 @@ gateway:
   #         name: special-config
   #         key: SPECIAL_LEVEL
   service:
+    # If using a separately managed Service, also disable any chart-managed routes that reference this Service.
+    enabled: true
     type: ClusterIP
     # externalTrafficPolicy is used only when configuring type "NodePort" or "LoadBalancer"
     externalTrafficPolicy: Cluster

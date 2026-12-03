@@ -2,6 +2,7 @@ suite: Test API Gateway default Service
 templates:
   - "gateway/gateway-service.yaml"
   - "gateway/gateway-configmap.yaml"
+  - "gateway/gateway-deployment.yaml"
 tests:
   - it: Check default service
     template: gateway/gateway-service.yaml
@@ -25,6 +26,21 @@ tests:
             protocol: TCP
             name: gateway
             appProtocol: http
+
+  - it: Omit the default Service while keeping the Gateway Deployment
+    set:
+      gateway:
+        service:
+          enabled: false
+        ingress:
+          enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: gateway/gateway-service.yaml
+      - isKind:
+          of: Deployment
+        template: gateway/gateway-deployment.yaml
 
   - it: Check multi-server, multi-service settings
     template: gateway/gateway-service.yaml
