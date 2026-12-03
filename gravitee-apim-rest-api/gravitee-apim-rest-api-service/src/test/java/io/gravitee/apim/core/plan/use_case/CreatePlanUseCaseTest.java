@@ -52,6 +52,7 @@ import io.gravitee.apim.core.secret.exception.SecretReferenceNotAllowedException
 import io.gravitee.apim.infra.adapter.GraviteeJacksonMapper;
 import io.gravitee.apim.infra.credential.SpelSecretExpressionParser;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
+import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.definition.model.v4.flow.AbstractFlow;
 import io.gravitee.definition.model.v4.flow.Flow;
 import io.gravitee.definition.model.v4.nativeapi.NativeFlow;
@@ -245,6 +246,25 @@ class CreatePlanUseCaseTest {
 
         // Then
         Assertions.assertThat(throwable).isInstanceOf(PlanInvalidException.class).hasMessage("Can't manually create Federated Plan");
+    }
+
+    @Test
+    void should_refuse_a_plan_on_an_edge_api_and_create_nothing() {
+        // Given
+        var api = givenExistingApi(ApiFixtures.aProxyApiV4().toBuilder().type(ApiType.EDGE).build());
+        var input = new Input(
+            api.getId(),
+            _api -> PlanFixtures.HttpV4.aKeyless().toBuilder().id(null).build(),
+            EMPTY_FLOW_PROVIDER,
+            AUDIT_INFO
+        );
+
+        // When
+        var throwable = Assertions.catchThrowable(() -> createPlanUseCase.execute(input));
+
+        // Then
+        Assertions.assertThat(throwable).isInstanceOf(PlanInvalidException.class).hasMessage("Can't create a plan on an Edge API");
+        assertThatList(planCrudService.storage()).isEmpty();
     }
 
     @Test
