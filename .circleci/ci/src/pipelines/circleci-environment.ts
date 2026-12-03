@@ -23,6 +23,10 @@ export type CircleCIEnvironment = {
   /** The tag that started the pipeline, when one did. Absent on every branch build. */
   tag?: string;
   isDryRun: boolean;
+  /** Asked of a core release preparation: the distribution release follows the core one. */
+  withDistribution?: boolean;
+  /** Read from the tag of a core release: it asks for the distribution release to follow. */
+  releaseDistributionAfter?: boolean;
   dockerTagAsLatest?: boolean;
   graviteeioVersion: string;
   changedFiles: string[];

@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 import {
+  chainsDistributionRelease,
   changedFiles,
   coreVersionFromTag,
   diffRef,
@@ -24,6 +25,7 @@ import {
   isSupportBranchOrMaster,
   remoteSupportBranches,
   remoteTags,
+  tagMessage,
 } from './utils';
 import { argv } from 'node:process';
 import { buildCIPipeline, CircleCIEnvironment } from './pipelines';
@@ -37,6 +39,7 @@ const CIRCLE_SHA1: string = process.env.CIRCLE_SHA1 ?? '';
 const CI_ACTION: string | undefined = process.env.CI_ACTION;
 const CI_DRY_RUN: string | undefined = process.env.CI_DRY_RUN;
 const CI_GRAVITEEIO_VERSION: string = process.env.CI_GRAVITEEIO_VERSION ?? '';
+const CI_WITH_DISTRIBUTION: string | undefined = process.env.CI_WITH_DISTRIBUTION;
 const GIT_BASE_BRANCH: string = process.env.GIT_BASE_BRANCH ?? 'master';
 const GIT_COMMON_COMMIT_HASH: string = process.env.GIT_COMMON_COMMIT_HASH ?? '';
 const APIM_VERSION_PATH: string | undefined = process.env.APIM_VERSION_PATH;
@@ -69,6 +72,10 @@ const action =
     : distributionReleaseVersion !== undefined
       ? 'distribution_release'
       : (CI_ACTION ?? 'pull_requests');
+
+// A pipeline started by a tag receives no parameter: whether the distribution follows is in the tag.
+const releaseDistributionAfter =
+  coreReleaseVersion === undefined ? Promise.resolve(false) : tagMessage(CIRCLE_TAG).then(chainsDistributionRelease);
 
 /**
  * Which images take the `latest` tag. It used to be a pipeline parameter, answered from memory; a
@@ -109,9 +116,9 @@ const changed =
     ? Promise.resolve([])
     : changedFiles(diffRef(GIT_COMMON_COMMIT_HASH, GIT_BASE_BRANCH));
 
-Promise.all([changed, dockerTagAsLatest, releasedTags, supportBranches])
+Promise.all([changed, dockerTagAsLatest, releasedTags, supportBranches, releaseDistributionAfter])
   .then(
-    ([changes, tagAsLatest, tags, branches]) =>
+    ([changes, tagAsLatest, tags, branches, distributionAfter]) =>
       ({
         baseBranch: GIT_BASE_BRANCH,
         branch: CIRCLE_BRANCH,
@@ -124,6 +131,8 @@ Promise.all([changed, dockerTagAsLatest, releasedTags, supportBranches])
         // so without this a pushed tag would publish nothing and go green. Rehearsals keep the API
         // trigger, which is where the flag belongs.
         isDryRun: releasedByTag !== undefined ? false : CI_DRY_RUN !== 'false',
+        withDistribution: CI_WITH_DISTRIBUTION === 'true',
+        releaseDistributionAfter: distributionAfter,
         graviteeioVersion: releasedByTag ?? CI_GRAVITEEIO_VERSION,
         changedFiles: changes,
         apimVersionPath: APIM_VERSION_PATH ?? '/home/circleci/project/pom.xml',

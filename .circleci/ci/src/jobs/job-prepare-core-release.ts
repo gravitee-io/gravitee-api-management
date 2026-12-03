@@ -17,7 +17,7 @@ import { Command, Config, Job, commands, reusable } from '../circleci-config';
 import { BaseExecutor } from '../executors';
 import { config } from '../config';
 import { orbs } from '../orbs';
-import { nextDevelopmentVersion } from '../utils';
+import { DISTRIBUTION_RELEASE_TRAILER, nextDevelopmentVersion } from '../utils';
 import { CircleCIEnvironment } from '../pipelines';
 
 /**
@@ -60,7 +60,7 @@ sed -i "s#<changelist>.*</changelist>#<changelist></changelist>#" pom.xml
 
 git add --update
 git commit -m "${tag}"
-git tag ${tag}
+${environment.withDistribution ? `git tag -a ${tag} -m "${tag}" -m "${DISTRIBUTION_RELEASE_TRAILER}"` : `git tag ${tag}`}
 
 sed -i "s#<revision>.*</revision>#<revision>${nextVersion}</revision>#" pom.xml
 sed -i "s#<changelist>.*</changelist>#<changelist>-SNAPSHOT</changelist>#" pom.xml

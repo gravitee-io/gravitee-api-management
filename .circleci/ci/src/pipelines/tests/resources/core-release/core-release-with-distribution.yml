@@ -1,0 +1,354 @@
+# This file is generated from the TypeScript sources in .circleci/ci.
+# Do not edit it by hand — run `npm run generate` instead.
+
+version: 2.1
+setup: false
+parameters:
+  gio_action:
+    type: string
+    default: pull_requests
+    description: ""
+  dry_run:
+    type: boolean
+    default: true
+    description: Run in dry run mode?
+  graviteeio_version:
+    type: string
+    default: ""
+    description: Version of APIM to be used in docker images
+  apim_version_path:
+    type: string
+    default: /home/circleci/project/pom.xml
+    description: Path to pom.xml with APIM version
+commands:
+  cmd-restore-maven-job-cache:
+    parameters:
+      jobName:
+        type: string
+        default: ""
+        description: The job name
+    steps:
+      - restore_cache:
+          keys:
+            - gravitee-api-management-v16-<< parameters.jobName >>-{{ .Branch }}-{{ checksum "pom.xml" }}
+            - gravitee-api-management-v16-<< parameters.jobName >>-{{ .Branch }}
+            - gravitee-api-management-v16-<< parameters.jobName >>-master-
+    description: Restore Maven cache for a dedicated job
+  cmd-prepare-gpg:
+    steps:
+      - keeper/install
+      - run:
+          command: |-
+            ksm secret notation keeper://riW92t8X4tk4ZmQc8-FZ4Q/custom_field/armor_format_pub_key > pub.key
+            gpg --import pub.key
+
+            ksm secret notation keeper://riW92t8X4tk4ZmQc8-FZ4Q/custom_field/armor_format_private_key > private.key
+            # Need --batch to be able to import private key
+            gpg --import --batch private.key
+    description: Prepare GPG command
+  cmd-save-maven-job-cache:
+    parameters:
+      jobName:
+        type: string
+        default: ""
+        description: The job name
+    steps:
+      - run:
+          name: Exclude all APIM artefacts from cache.
+          command: rm -rf ~/.m2/repository/io/gravitee/apim
+          when: always
+      - run:
+          name: Drop failed resolution markers from cache.
+          command: find ~/.m2 -name '*.lastUpdated' -delete
+          when: always
+      - save_cache:
+          key: gravitee-api-management-v16-<< parameters.jobName >>-{{ .Branch }}-{{ checksum "pom.xml" }}
+          paths:
+            - ~/.m2
+          when: always
+    description: Save Maven cache for a dedicated job
+  cmd-azure-artifacts-token:
+    steps:
+      - keeper/install
+      - run:
+          name: Get an Azure Artifacts token
+          command: |-
+            CLIENT_ID=$(ksm secret notation keeper://UryantA7MvZe8fkWwcUt8g/field/login)
+            CLIENT_SECRET=$(ksm secret notation keeper://UryantA7MvZe8fkWwcUt8g/field/password)
+            TENANT=$(ksm secret notation keeper://UryantA7MvZe8fkWwcUt8g/custom_field/tenant)
+
+            # --data-urlencode rather than -d, which sends its argument verbatim: a client secret holding
+            # a +, & or = is mangled by the form decoder on the other side. Entra secrets routinely do.
+            #
+            # The status is captured instead of being left to --fail. Steps run under `bash -eo pipefail`,
+            # where a failing command substitution aborts the step on the spot — the diagnostics below would
+            # never run, and the job would die without printing anything at all.
+            RESPONSE=$(curl -sS --retry 3 --retry-all-errors --retry-delay 5 --max-time 30 \
+              -w '\n%{http_code}' -X POST \
+              "https://login.microsoftonline.com/${TENANT}/oauth2/v2.0/token" \
+              --data-urlencode "client_id=${CLIENT_ID}" \
+              --data-urlencode "client_secret=${CLIENT_SECRET}" \
+              --data-urlencode "scope=499b84ac-1321-427f-aa17-267ca6975798/.default" \
+              --data-urlencode "grant_type=client_credentials") || RESPONSE=""
+
+            CODE=$(printf '%s' "$RESPONSE" | tail -1)
+            BODY=$(printf '%s' "$RESPONSE" | sed '$d')
+
+            if [ "$CODE" != "200" ]; then
+              echo "Entra refused to issue a token (HTTP ${CODE:-no answer})." >&2
+              # || true: a non-JSON body would make jq exit non-zero and, under pipefail, cut the two
+              # lines below — losing the diagnostics this branch exists to print.
+              printf '%s' "$BODY" | jq -r '.error_description // empty' >&2 || true
+              echo "Same secret as job-deploy-on-azure: if it expired, that job is failing too." >&2
+              exit 1
+            fi
+
+            TOKEN=$(printf '%s' "$BODY" | jq -r '.access_token // empty') || TOKEN=''
+            if [ -z "$TOKEN" ]; then
+              echo "Entra answered 200 with no access_token in the body." >&2
+              exit 1
+            fi
+
+            # The one value that has to reach the next steps, so it goes through BASH_ENV. It is a JWT —
+            # base64url and dots, nothing the shell can expand — and it never came from Keeper.
+            echo "export AZURE_ARTIFACTS_PAT='${TOKEN}'" >> "$BASH_ENV"
+    description: Get a short-lived Azure Artifacts token
+  cmd-install-yarn:
+    steps:
+      - run:
+          name: Enable Corepack and Set Yarn Version
+          command: |-
+            corepack enable || sudo corepack enable
+                    yarn set version 4.1.1
+jobs:
+  job-setup:
+    docker:
+      - image: cimg/base:stable
+    resource_class: small
+    steps:
+      - checkout
+      - keeper/install
+      - run:
+          name: Get the Maven settings
+          command: |-
+            ksm secret notation keeper://7CgijuGiFDSLynRJt1Dm9w/custom_field/xml_azure > .gravitee.settings.xml
+
+            # An empty or truncated file would only surface later, in another job, as an unreadable
+            # settings or a 401 blamed on the credentials.
+            if ! grep -q '</settings>' .gravitee.settings.xml; then
+              echo "The Maven settings read from Keeper are empty or truncated." >&2
+              exit 1
+            fi
+      - persist_to_workspace:
+          root: .
+          paths:
+            - .gravitee.settings.xml
+  job-publish-release:
+    docker:
+      - image: cimg/openjdk:25.0.3-node
+    resource_class: xlarge
+    steps:
+      - checkout
+      - run:
+          name: Checkout tag core_4.13.0
+          command: git checkout core_4.13.0
+      - cmd-restore-maven-job-cache:
+          jobName: job-publish-release
+      - attach_workspace:
+          at: .
+      - cmd-prepare-gpg
+      - cmd-install-yarn
+      - cmd-azure-artifacts-token
+      - run:
+          name: Maven deploy to the Azure feed (releases)
+          command: mvn clean deploy --activate-profiles gio-release --batch-mode -T 4 -DskipTests -Dskip.validation=true -Dgravitee.archrules.skip=true --settings .gravitee.settings.xml --update-snapshots -DaltDeploymentRepository=azure-artifacts-gravitee::https://pkgs.dev.azure.com/graviteeio/packages/_packaging/gravitee/maven/v1
+      - cmd-save-maven-job-cache:
+          jobName: job-publish-release
+      - cmd-azure-artifacts-token
+      - keeper/env-export:
+          secret-url: keeper://TIlcGPFq4rN5GvgnZb9hng/field/password
+          var-name: GITHUB_TOKEN
+      - run:
+          name: Promote the release to the @public view of the Azure feed
+          environment:
+            MAVEN_SETTINGS: .gravitee.settings.xml
+            MAVEN_PROFILES: gio-release
+          command: bash .circleci/scripts/promote-to-view.sh
+      - store_artifacts:
+          path: /tmp/promote-to-view
+          destination: promote-to-view
+  job-pin-core:
+    docker:
+      - image: cimg/base:stable
+    resource_class: medium
+    steps:
+      - checkout
+      - add_ssh_keys:
+          fingerprints:
+            - ac:88:23:8f:c6:0f:7d:f0:fc:df:73:20:34:56:02:6c
+      - keeper/env-export:
+          secret-url: keeper://IZd-yvsMopfQEa_0j1SDvg/field/login
+          var-name: GIT_USER_NAME
+      - keeper/env-export:
+          secret-url: keeper://IZd-yvsMopfQEa_0j1SDvg/custom_field/email
+          var-name: GIT_USER_EMAIL
+      - run:
+          name: Git config
+          command: |-
+            git config --global user.name "${GIT_USER_NAME}"
+            git config --global user.email "${GIT_USER_EMAIL}"
+      - run:
+          name: Pin core 4.13.0 on 4.13.x
+          command: |-
+            # The lane checked out the tag, and the branch has moved on since — it carries the commit
+            # reopening the next development version. The pin has to be advanced there, not on the tag.
+            # --no-track: a remote starting point sets an upstream on its own, and the branch is pushed
+            # explicitly below.
+            git fetch origin 4.13.x
+            git checkout -B 4.13.x --no-track origin/4.13.x
+
+            sed -i "s#<apim.core.version>.*</apim.core.version>#<apim.core.version>4.13.0</apim.core.version>#" gravitee-apim-distribution/pom.xml
+
+            # The sed above no-ops if the property line ever changes shape, and an empty diff would then read
+            # as "already pinned" and exit 0 on a pin that never moved. Assert the outcome, not the absence of
+            # a change.
+            if ! grep -q "<apim.core.version>4.13.0</apim.core.version>" gravitee-apim-distribution/pom.xml; then
+              echo "The pin was not set to 4.13.0. The property is not the shape this edit expects."
+              exit 1
+            fi
+
+            if git diff --quiet; then
+              echo "4.13.x already pins 4.13.0, nothing to do."
+              exit 0
+            fi
+
+            git add --update
+            git commit -m 'chore(distribution): pin core 4.13.0 [skip ci]'
+            # No --force, unlike the pull request branch this replaced: a commit that landed on 4.13.x since
+            # the fetch above fails this push instead of being overwritten by the pin.
+            git push origin 4.13.x
+  job-prepare-distribution-release:
+    docker:
+      - image: cimg/base:stable
+    resource_class: medium
+    steps:
+      - checkout
+      - add_ssh_keys:
+          fingerprints:
+            - ac:88:23:8f:c6:0f:7d:f0:fc:df:73:20:34:56:02:6c
+      - keeper/env-export:
+          secret-url: keeper://IZd-yvsMopfQEa_0j1SDvg/field/login
+          var-name: GIT_USER_NAME
+      - keeper/env-export:
+          secret-url: keeper://IZd-yvsMopfQEa_0j1SDvg/custom_field/email
+          var-name: GIT_USER_EMAIL
+      - run:
+          name: Git config
+          command: |-
+            git config --global user.name "${GIT_USER_NAME}"
+            git config --global user.email "${GIT_USER_EMAIL}"
+      - run:
+          name: "Tag 4.2.3 "
+          command: |
+            git fetch origin 4.13.x
+            git checkout -B 4.13.x --no-track origin/4.13.x
+
+            if ! grep -q "<revision>4.2.3</revision>" gravitee-apim-distribution/pom.xml || ! grep -Eq "<sha1( */>|></sha1>)" gravitee-apim-distribution/pom.xml; then
+              echo "gravitee-apim-distribution/pom.xml on 4.13.x no longer carries 4.2.3."
+              echo "The distribution has been released since the core was tagged. Release it with prepare_distribution_release."
+              exit 1
+            fi
+
+            # The distribution's own pom, never the root's: the core releases under its own tag, and what
+            # this assembles is the pin, which a reviewed pull request advances.
+            sed -i "s#<changelist>.*</changelist>#<changelist></changelist>#" gravitee-apim-distribution/pom.xml
+
+            sed -i 's/"version": ".*"/"version": "4.2.3"/' gravitee-apim-console-webui/build.json
+            sed -i 's/"version": ".*"/"version": "4.2.3"/' gravitee-apim-portal-webui/build.json
+            sed -i 's/"version": ".*"/"version": "4.2.3"/' gravitee-apim-portal-webui-next/build.json
+            sed -i 's/"version": ".*"/"version": "4.2.3"/' gravitee-gamma/gravitee-gamma-control-plane-webui/build.json
+
+            git add --update
+            git commit -m "4.2.3"
+            git tag 4.2.3
+
+            sed -i "s#<revision>.*</revision>#<revision>4.2.4</revision>#" gravitee-apim-distribution/pom.xml
+            sed -i "s#<changelist>.*</changelist>#<changelist>-SNAPSHOT</changelist>#" gravitee-apim-distribution/pom.xml
+            # <sha1 /> is self-closing when the qualifier is empty, which the plain <sha1>.*</sha1> pattern
+            # never matches — the qualifier was silently kept on any pom already holding the empty form.
+            sed -i -E "s#<sha1( */>|>[^<]*</sha1>)#<sha1></sha1>#" gravitee-apim-distribution/pom.xml
+
+            sed -i 's#"version": ".*"#"version": "4.2.4-SNAPSHOT"#' gravitee-apim-console-webui/build.json
+            sed -i 's#"version": ".*"#"version": "4.2.4-SNAPSHOT"#' gravitee-apim-portal-webui/build.json
+            sed -i 's#"version": ".*"#"version": "4.2.4-SNAPSHOT"#' gravitee-apim-portal-webui-next/build.json
+            sed -i 's#"version": ".*"#"version": "4.2.4-SNAPSHOT"#' gravitee-gamma/gravitee-gamma-control-plane-webui/build.json
+
+            # The chart ships with the distribution and carries the version to come, not a SNAPSHOT.
+            sed -e "0,/^version:/{s/version:.*/version: 4.2.4/}" \
+                -e "0,/^appVersion:/{ s/appVersion.*/appVersion: 4.2.4/ }" \
+                -e '/artifacthub.io\/changes/,${ s/|// }' \
+                -e '/artifacthub.io\/changes:/q0' \
+                -i helm/Chart.yaml
+
+            git add --update
+            git commit -m 'chore: prepare next distribution version [skip ci]'
+
+            # The branch first: the reverse order publishes a version that sits on no branch, should the
+            # branch push then fail.
+            git push  origin 4.13.x
+            git push  origin 4.2.3
+workflows:
+  core_release:
+    jobs:
+      - job-setup:
+          context:
+            - cicd-orchestrator
+          name: Setup
+          filters:
+            branches:
+              ignore:
+                - /.*/
+            tags:
+              only:
+                - /^core_(\d+\.\d+\.\d+(-[a-z]+\.\d+)?)$/
+      - job-publish-release:
+          context:
+            - cicd-orchestrator
+          name: Publish release
+          requires:
+            - Setup
+          filters:
+            branches:
+              ignore:
+                - /.*/
+            tags:
+              only:
+                - /^core_(\d+\.\d+\.\d+(-[a-z]+\.\d+)?)$/
+      - job-pin-core:
+          context:
+            - cicd-orchestrator
+          name: Pin the core
+          requires:
+            - Publish release
+          filters:
+            branches:
+              ignore:
+                - /.*/
+            tags:
+              only:
+                - /^core_(\d+\.\d+\.\d+(-[a-z]+\.\d+)?)$/
+      - job-prepare-distribution-release:
+          context:
+            - cicd-orchestrator
+          name: Tag the distribution release
+          requires:
+            - Pin the core
+          filters:
+            branches:
+              ignore:
+                - /.*/
+            tags:
+              only:
+                - /^core_(\d+\.\d+\.\d+(-[a-z]+\.\d+)?)$/
+orbs:
+  keeper: gravitee-io/keeper@0.7.3
