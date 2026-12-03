@@ -9,16 +9,16 @@ Three things, and they are not the same thing.
 [cols="1,3"]
 |===
 | Where the release runs
-| Derived from `--version`: `4.13.1` releases from `4.13.x`. Never from your current branch — no script reads your local git state. `--branch` overrides it; the branch that will be released is printed with the tag before the command asks to continue.
+| The line you name: `4.13` releases from `4.13.x`, and `hotfix/4.13.0` from that branch. Never from your current branch — no script reads your local git state.
 
 | Which version is published
-| The poms, through `<revision><sha1><changelist>`. The release clears `<changelist>` to drop `-SNAPSHOT`, and publishes what is left. `--version` does *not* set it — it feeds the commit message, the git tag and the UI `build.json` files.
+| The poms of that branch, through `<revision><sha1><changelist>`, read from GitHub. The release clears `<changelist>` to drop `-SNAPSHOT`, and publishes what is left. The command prints the version with the branch and the tag before it asks to continue.
 
 | What happens next
 | After releasing, the branch is bumped to the next version. `4.13.1` leaves it at `4.13.2-SNAPSHOT`; a qualified version like `4.13.0-alpha.1` leaves it at `4.13.0-alpha.2-SNAPSHOT`.
 |===
 
-The second row is the one that surprises people, so the command checks it: before triggering anything it reads the poms of the branch it is about to release from, and refuses when they disagree with `--version`. Without that check the tag would say one thing and the artefacts another, and nothing downstream would notice. Each lane reads what it moves — the distribution its own pom, the core the root one — and the two versions no longer have to agree.
+You never type the version: the artefacts carry what the poms say, so a version typed by hand could only agree with them or ship one version under the name of another. Each lane reads what it moves — the distribution its own pom, the core the root one — and the two versions do not have to agree.
 
 == Setup
 
@@ -47,16 +47,15 @@ it left you on.
 
 [cols="1,3"]
 |===
-| `--version` | Required, everywhere.
+| `<line>` | Required, the only argument: `4.13`, `4.13.x`, or the branch of a hotfix. A version such as `4.13.1` is refused, and so are the `--version` and `--branch` the commands used to take.
 | `--dry-run` | Runs the pipeline with its pushes disarmed. Spell it exactly: a near miss is refused rather than read as a real release.
-| `--branch` | Release from a branch other than the derived one. The version commit and the tag are pushed there.
 |===
 
 == Opening a minor
 
 Cutting `<major>.<minor>.x` off `master` is not done from this README: `code-freeze.sh` runs it, and its runbook is link:code-freeze/README.md[code-freeze/README.md]. Its counterpart at the other end of a version's life is link:end-of-life/README.md[end-of-life/README.md].
 
-What matters here is where it leaves you. The new line sits at `-alpha.1-SNAPSHOT` on both poms, and pins a SNAPSHOT core, so it cannot release a distribution yet: *the first act on a new line is a core release*, which advances the pin onto it. `yarn prepare_distribution_release --dry-run` tells you whether the preconditions hold.
+What matters here is where it leaves you. The new line sits at `-alpha.1-SNAPSHOT` on both poms, and pins a SNAPSHOT core, so it cannot release a distribution yet: *the first act on a new line is a core release*, which advances the pin onto it. `yarn prepare_distribution_release <line> --dry-run` tells you whether the preconditions hold.
 
 == Pre-release versions
 
@@ -69,14 +68,14 @@ Alpha, beta, RC and milestone versions come from the poms, not from a flag. Set 
 <changelist>-SNAPSHOT</changelist>
 ----
 
-Then release with `--version=4.13.0-alpha.1`, through either lane below. The bump that follows moves to `-alpha.2`, so the next one needs no manual edit.
+Then release the line, through either lane below: it publishes `4.13.0-alpha.1`. The bump that follows moves to `-alpha.2`, so the next one needs no manual edit.
 
 Going back to a final release means undoing that by hand, before releasing:
 
 * `pom.xml` — `<sha1>-alpha.4</sha1>` back to `<sha1/>`. Since the reactor cut, on `master`, `gravitee-apim-distribution/pom.xml` carries its own triplet and needs the same treatment.
 * `helm/Chart.yaml` — drop the qualifier from `version` and `appVersion`.
 
-Forgetting either is refused rather than asked about: the command compares `--version` against the pom of the reactor it releases, and against the chart. It used to be a prompt asking whether you had remembered, which is not a question anyone can answer from memory.
+Forgetting the pom publishes the alpha the pom still names — the command prints it before asking to continue, so read it. Forgetting the chart is refused rather than asked about: the distribution lane compares it with the version of its pom. It used to be a prompt asking whether you had remembered, which is not a question anyone can answer from memory.
 
 == Releasing the core on its own
 
@@ -84,10 +83,10 @@ The product reactor — the engine and the libraries — releases separately fro
 
 [source,shell]
 ----
-yarn prepare_core_release --version=4.13.0
+yarn prepare_core_release 4.13
 ----
 
-The command publishes nothing. CI commits `4.13.0`, tags it `core_4.13.0`, reopens the branch on `4.13.1-SNAPSHOT`, then pushes the branch and, after it, the tag. *Pushing that tag is what publishes*: a second pipeline starts from it and deploys the reactor.
+The command publishes nothing. It reads the version from the root pom of `4.13.x` — say `4.13.0`. CI commits `4.13.0`, tags it `core_4.13.0`, reopens the branch on `4.13.1-SNAPSHOT`, then pushes the branch and, after it, the tag. *Pushing that tag is what publishes*: a second pipeline starts from it and deploys the reactor.
 
 Two things follow from that, and both are the point of it:
 
@@ -96,10 +95,7 @@ Two things follow from that, and both are the point of it:
 
 The tag is prefixed because *the product keeps the bare version*: `4.13.0` names the images and the bundle. Only this lane's tags carry `core_`.
 
-Before triggering anything, the command checks two things, both read-only, so they refuse in a second rather than after a pipeline has spun up:
-
-* the version matches the root pom of the branch it will release from — the same check the distribution lane makes, narrowed to the one reactor this lane moves;
-* `core_4.13.0` does not already exist. An existing tag means that version has already been released, and pushing it again fails halfway — after the branch has been committed to and reopened on the next version, a state that has to be unwound by hand.
+Before triggering anything, the command checks, read-only, so it refuses in a second rather than after a pipeline has spun up, that `core_4.13.0` does not already exist. An existing tag means that version has already been released, and pushing it again fails halfway — after the branch has been committed to and reopened on the next version, a state that has to be unwound by hand.
 
 `--dry-run` runs the same job with the pushes disarmed, which is as far as a rehearsal goes here: a tag cannot be pushed provisionally, so what it rehearses is the commit, the tag and the bump — not the publication, and not the pin commit that follows it.
 
@@ -115,15 +111,14 @@ One command:
 
 [source,shell]
 ----
-yarn prepare_distribution_release --version=4.13.1
+yarn prepare_distribution_release 4.13
 ----
 
-It publishes nothing itself. It announces whether the run publishes, shows the branch and the tag, and asks once. CI then commits `4.13.1`, tags it, reopens the branch on `4.13.2-SNAPSHOT`, and pushes the branch and, after it, the tag. *Pushing that tag is what publishes*: a second pipeline starts from it and produces the images, the bundle, the RPMs and the chart.
+It publishes nothing itself. It reads the version from `gravitee-apim-distribution/pom.xml` on `4.13.x` — say `4.13.1` — announces whether the run publishes, shows the branch and the tag, and asks once. CI then commits `4.13.1`, tags it, reopens the branch on `4.13.2-SNAPSHOT`, and pushes the branch and, after it, the tag. *Pushing that tag is what publishes*: a second pipeline starts from it and produces the images, the bundle, the RPMs and the chart.
 
-Four read-only checks run locally first, so they refuse in a second rather than after a pipeline has spun up:
+Three read-only checks run locally first, so they refuse in a second rather than after a pipeline has spun up:
 
-* the version matches `gravitee-apim-distribution/pom.xml` on the branch it will release from;
-* `helm/Chart.yaml` carries it too, in both `version` and `appVersion` — the chart ships with the release, so it has to name it;
+* `helm/Chart.yaml` carries the version, in both `version` and `appVersion` — the chart ships with the release, so it has to name it;
 * the core it pins, `apim.core.version` in that pom, is a released one, and of the same line as the version. A SNAPSHOT pin is refused — release the core first, and the pin follows on its own;
 * the tag does not already exist. An existing one means that version has been released, and pushing it again fails halfway, after the branch has been committed to and reopened.
 
@@ -163,12 +158,12 @@ Then add the fix as one commit, and release from there:
 
 [source,shell]
 ----
-yarn prepare_distribution_release --version=4.13.0-hotfix.1
+yarn prepare_distribution_release hotfix/4.13.0
 ----
 
-The support branch is untouched throughout, and the Docker `4.13` and `latest` tags are left where they were — a qualified version never claims them.
+The branch is what you name, and its poms carry `4.13.0-hotfix.1`, which is what gets published.
 
-No `--branch` to pass: a hotfix version names the branch it comes from. `4.13.0-hotfix.1` is released from `hotfix/4.13.0`, the way `4.13.1` is released from `4.13.x`. The command refuses a branch that contradicts the version.
+The support branch is untouched throughout, and the Docker `4.13` and `latest` tags are left where they were — a qualified version never claims them.
 
 One thing is on you afterwards: cherry-pick the fix into the support branch, so the next patch carries it too. What belongs in that patch is a judgement call, not a step that can be automated.
 

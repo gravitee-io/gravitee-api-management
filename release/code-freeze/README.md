@@ -196,5 +196,5 @@ this repository, which is why the inventory had missed them:
 - [ ] The Google OAuth client carries the redirect URIs and origins step 07 prints for the new environment.
 - [ ] The new branch's four schedules exist, at the hours step 08 declares, and none is duplicated.
       A schedule answered `s` is created by nobody, and nothing says so afterwards — this is the check that catches it.
-- [ ] A release from the new branch is possible — `yarn prepare_distribution_release --version=… --dry-run`
+- [ ] A release from the new branch is possible — `yarn prepare_distribution_release <major>.<minor> --dry-run`
       passes its preconditions.
