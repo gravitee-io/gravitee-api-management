@@ -84,6 +84,7 @@ import io.gravitee.gateway.reactive.api.context.ContextAttributes;
 import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
 import io.gravitee.gateway.reactive.api.context.http.HttpExecutionContext;
 import io.gravitee.gateway.reactive.api.policy.base.BasePolicy;
+import io.gravitee.gateway.reactive.api.tracing.Tracer;
 import io.gravitee.gateway.reactive.core.context.DefaultDeploymentContext;
 import io.gravitee.gateway.reactive.core.context.DefaultExecutionContext;
 import io.gravitee.gateway.reactive.core.context.MutableExecutionContext;
@@ -92,6 +93,8 @@ import io.gravitee.gateway.reactive.core.context.MutableResponse;
 import io.gravitee.gateway.reactive.core.context.interruption.InterruptionException;
 import io.gravitee.gateway.reactive.core.context.interruption.InterruptionFailureException;
 import io.gravitee.gateway.reactive.core.processor.ProcessorChain;
+import io.gravitee.gateway.reactive.core.tracing.InvokerTracingHook;
+import io.gravitee.gateway.reactive.core.tracing.TracingHook;
 import io.gravitee.gateway.reactive.core.v4.endpoint.EndpointManager;
 import io.gravitee.gateway.reactive.core.v4.entrypoint.DefaultEntrypointConnectorResolver;
 import io.gravitee.gateway.reactive.core.v4.invoker.HttpEndpointInvoker;
@@ -104,6 +107,7 @@ import io.gravitee.gateway.reactive.handlers.api.v4.product.ApiProductRuntime;
 import io.gravitee.gateway.reactive.handlers.api.v4.product.ApiProductRuntimeRegistry;
 import io.gravitee.gateway.reactive.handlers.api.v4.security.HttpSecurityChain;
 import io.gravitee.gateway.reactive.policy.PolicyManager;
+import io.gravitee.gateway.reactive.policy.tracing.TracingPolicyActionHook;
 import io.gravitee.gateway.reactor.accesspoint.ReactableAccessPoint;
 import io.gravitee.gateway.reactor.handler.Acceptor;
 import io.gravitee.gateway.reactor.handler.HttpAcceptor;
@@ -361,6 +365,7 @@ class DefaultApiReactorTest {
         lenient().when(ctx.getInternalAttribute(ATTR_INTERNAL_INVOKER)).thenReturn(defaultInvoker);
         lenient().when(ctx.getInternalAttribute(ATTR_INTERNAL_INVOKER_SKIP)).thenReturn(false);
         lenient().when(ctx.getInternalAttribute(DefaultApiReactor.ATTR_INTERNAL_RUNTIME_OVERLAY_CONTRIBUTIONS)).thenReturn(null);
+        lenient().when(ctx.getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED)).thenReturn(null);
 
         lenient().when(request.contextPath()).thenReturn("/contextPath");
         lenient().when(request.timestamp()).thenReturn(System.currentTimeMillis());
@@ -1475,6 +1480,25 @@ class DefaultApiReactorTest {
         }
 
         @Test
+        void should_run_the_traced_product_flow_chains_when_the_tracing_context_is_instrumented() {
+            givenInternalSubscriptionOfProduct(PRODUCT_ID);
+            when(apiProductRuntimeRegistry.acquire(PRODUCT_ID, ENVIRONMENT_ID)).thenReturn(runtime);
+            when(runtime.servesApi(API_ID)).thenReturn(true);
+            when(runtime.flowChains(true)).thenReturn(new ApiProductFlowChains(productPlanFlowChain, productFlowChain));
+            tracingContext = TracingContext.instrumented();
+            when(flowChainFactory.createOrganizationFlow(api, tracingContext)).thenReturn(platformFlowChain);
+            when(v4FlowChainFactory.createPlanFlow(api, tracingContext)).thenReturn(apiPlanFlowChain);
+            when(v4FlowChainFactory.createApiFlow(api, tracingContext)).thenReturn(apiFlowChain);
+            when(v4FlowChainFactory.createInternalFlow(api, tracingContext)).thenReturn(internalFlowChain);
+            cut = buildApiReactor(apiProductRuntimeRegistry);
+
+            cut.handle(ctx).test().assertComplete();
+
+            verify(runtime, atLeastOnce()).flowChains(true);
+            verify(runtime, never()).flowChains(false);
+        }
+
+        @Test
         void should_release_the_runtime_once_when_its_product_plan_flows_fail() {
             givenInternalSubscriptionOfProduct(PRODUCT_ID);
             when(apiProductRuntimeRegistry.acquire(PRODUCT_ID, ENVIRONMENT_ID)).thenReturn(runtime);
@@ -1740,6 +1764,37 @@ class DefaultApiReactorTest {
             verify(registry, never()).activeFor(any());
         }
 
+        @Test
+        void should_not_trace_the_request_of_an_instrumented_api_without_session() {
+            // Given
+            tracingContext = TracingContext.instrumented();
+            cut = buildApiReactor();
+            cut.setRuntimeOverlayContributions(registry);
+
+            // When
+            cut.tracingContext(requestContext);
+            cut.prepareExecutionContext(requestContext);
+
+            // Then
+            assertThat(requestContext.<Boolean>getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED)).isFalse();
+        }
+
+        @Test
+        void should_trace_the_request_of_an_instrumented_api_during_a_session() {
+            // Given
+            tracingContext = TracingContext.instrumented();
+            cut = buildApiReactor();
+            cut.setRuntimeOverlayContributions(registry);
+            startSession();
+
+            // When
+            cut.tracingContext(requestContext);
+            cut.prepareExecutionContext(requestContext);
+
+            // Then
+            assertThat(requestContext.<Boolean>getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED)).isTrue();
+        }
+
         private void startSession() {
             new RuntimeOverlayEventSubscriber(registry, new ObjectMapper()).onUpsert(
                 new GenericEvent(
@@ -1771,13 +1826,123 @@ class DefaultApiReactorTest {
                 return Optional.of(
                     new RuntimeOverlayContribution(
                         contributedTracingContext,
-                        Map.of(InternalContextAttributes.ATTR_INTERNAL_TRACING_VERBOSE_ENABLED, true)
+                        Map.of(
+                            InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED,
+                            true,
+                            InternalContextAttributes.ATTR_INTERNAL_TRACING_VERBOSE_ENABLED,
+                            true
+                        )
                     )
                 );
             }
 
             @Override
             public void release(RuntimeOverlayContribution contribution) {}
+        }
+    }
+
+    @Nested
+    class TracingWiring {
+
+        @Test
+        void should_wire_the_tracing_hooks_when_the_tracing_context_is_instrumented_even_with_analytics_disabled() {
+            // Given
+            var analytics = new Analytics();
+            analytics.setEnabled(false);
+            when(apiDefinition.getAnalytics()).thenReturn(analytics);
+            tracingContext = TracingContext.instrumented();
+
+            // When
+            var reactor = buildApiReactor();
+
+            // Then
+            assertThat(reactor.invokerHooks).hasExactlyElementsOfTypes(InvokerTracingHook.class);
+            assertThat(securityHooks(reactor)).hasExactlyElementsOfTypes(TracingHook.class);
+            assertThat(actionHooks(reactor)).allSatisfy(hooks ->
+                assertThat(hooks).hasExactlyElementsOfTypes(TracingPolicyActionHook.class)
+            );
+        }
+
+        @Test
+        void should_not_wire_the_tracing_hooks_when_the_tracing_context_is_noop() {
+            // Given
+            tracingContext = TracingContext.noop();
+
+            // When
+            var reactor = buildApiReactor();
+
+            // Then
+            assertThat(reactor.invokerHooks).isEmpty();
+            assertThat(securityHooks(reactor)).isNullOrEmpty();
+            assertThat(actionHooks(reactor)).allSatisfy(hooks -> assertThat(hooks).isNullOrEmpty());
+        }
+
+        @Test
+        void should_wire_the_tracing_hooks_when_the_api_is_traced_with_analytics_enabled() {
+            // Given
+            tracingContext = new TracingContext(new NoOpTracer(), true, false);
+
+            // When
+            var reactor = buildApiReactor();
+
+            // Then
+            assertThat(reactor.invokerHooks).hasExactlyElementsOfTypes(InvokerTracingHook.class);
+            assertThat(securityHooks(reactor)).hasExactlyElementsOfTypes(TracingHook.class);
+            assertThat(actionHooks(reactor)).allSatisfy(hooks ->
+                assertThat(hooks).hasExactlyElementsOfTypes(TracingPolicyActionHook.class)
+            );
+        }
+
+        private List<?> securityHooks(final DefaultApiReactor reactor) {
+            HttpSecurityChain securityChain = ReflectionTestUtils.invokeMethod(reactor, "createSecurityChain");
+            return (List<?>) ReflectionTestUtils.getField(securityChain, "securityPlanHooks");
+        }
+
+        private List<List<?>> actionHooks(final DefaultApiReactor reactor) {
+            return List.of("endpointRequestActionExecutor", "entrypointResponseActionExecutor", "terminateActionExecutor")
+                .stream()
+                .<List<?>>map(field -> (List<?>) ReflectionTestUtils.getField(ReflectionTestUtils.getField(reactor, field), "hooks"))
+                .toList();
+        }
+    }
+
+    @Nested
+    class PhaseTracing {
+
+        private final NoOpTracer openTelemetryTracer = spy(new NoOpTracer());
+        private DefaultExecutionContext requestContext;
+
+        @BeforeEach
+        void setUp() {
+            requestContext = new DefaultExecutionContext(request, response);
+            requestContext.tracer(new Tracer(null, openTelemetryTracer));
+        }
+
+        @Test
+        void should_create_and_end_the_phase_span_when_the_request_is_traced() {
+            // Given
+            requestContext.setInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED, true);
+
+            // When
+            cut.startPhaseTracing(requestContext, ExecutionPhase.REQUEST).test().assertComplete();
+            cut.endPhaseTracing(requestContext, ExecutionPhase.REQUEST, null);
+
+            // Then
+            verify(openTelemetryTracer).startSpanFrom(any(), any());
+            verify(openTelemetryTracer).end(any(), any());
+        }
+
+        @Test
+        void should_skip_the_phase_span_when_the_request_is_not_traced() {
+            // Given
+            requestContext.setInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED, false);
+
+            // When
+            cut.startPhaseTracing(requestContext, ExecutionPhase.REQUEST).test().assertComplete();
+            cut.endPhaseTracing(requestContext, ExecutionPhase.REQUEST, null);
+
+            // Then
+            verifyNoInteractions(openTelemetryTracer);
         }
     }
 }

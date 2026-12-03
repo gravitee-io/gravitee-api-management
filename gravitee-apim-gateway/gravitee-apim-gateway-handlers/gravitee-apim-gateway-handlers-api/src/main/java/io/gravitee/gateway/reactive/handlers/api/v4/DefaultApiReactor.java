@@ -351,9 +351,12 @@ public class DefaultApiReactor extends AbstractApiReactor {
         this.apiPlanFlowChain = v4FlowChainFactory.createPlanFlow(api, tracingContext);
         this.apiFlowChain = v4FlowChainFactory.createApiFlow(api, tracingContext);
         this.internalFlowChain = v4FlowChainFactory.createInternalFlow(api, tracingContext);
-        this.endpointRequestActionExecutor = new PolicyActionExecutor(PolicyActionType.ENDPOINT_REQUEST, tracingContext.isEnabled());
-        this.entrypointResponseActionExecutor = new PolicyActionExecutor(PolicyActionType.ENTRYPOINT_RESPONSE, tracingContext.isEnabled());
-        this.terminateActionExecutor = new PolicyActionExecutor(PolicyActionType.TERMINATE, tracingContext.isEnabled());
+        this.endpointRequestActionExecutor = new PolicyActionExecutor(PolicyActionType.ENDPOINT_REQUEST, tracingContext.isInstrumented());
+        this.entrypointResponseActionExecutor = new PolicyActionExecutor(
+            PolicyActionType.ENTRYPOINT_RESPONSE,
+            tracingContext.isInstrumented()
+        );
+        this.terminateActionExecutor = new PolicyActionExecutor(PolicyActionType.TERMINATE, tracingContext.isInstrumented());
 
         this.node = node;
         this.lifecycleState = Lifecycle.State.INITIALIZED;
@@ -541,7 +544,7 @@ public class DefaultApiReactor extends AbstractApiReactor {
     }
 
     protected Completable startPhaseTracing(final MutableExecutionContext ctx, final ExecutionPhase executionPhase) {
-        if (!tracingContext.isEnabled()) {
+        if (!isTraced(ctx)) {
             return Completable.complete();
         }
         return Completable.fromRunnable(() -> {
@@ -556,7 +559,7 @@ public class DefaultApiReactor extends AbstractApiReactor {
     }
 
     protected CompletableSource endRequestPhaseTracing(final Completable upstream, final MutableExecutionContext ctx) {
-        if (!tracingContext.isEnabled()) {
+        if (!isTraced(ctx)) {
             return upstream;
         }
         return upstream.doOnEvent(throwable -> endPhaseTracing(ctx, REQUEST, throwable));
@@ -564,7 +567,7 @@ public class DefaultApiReactor extends AbstractApiReactor {
 
     protected void endPhaseTracing(final MutableExecutionContext ctx, final ExecutionPhase executionPhase, final Throwable throwable) {
         try {
-            if (tracingContext.isEnabled()) {
+            if (isTraced(ctx)) {
                 String phaseSpanAttribute = getExecutionPhaseSpanAttribute(executionPhase);
                 if (phaseSpanAttribute != null) {
                     Span executionPhaseSpan = ctx.getInternalAttribute(phaseSpanAttribute);
@@ -581,6 +584,15 @@ public class DefaultApiReactor extends AbstractApiReactor {
         } catch (Exception e) {
             ctx.withLogger(log).warn("Unable to end {} tracing phase", executionPhase, e);
         }
+    }
+
+    /**
+     * Absent means not traced here, whereas {@code AbstractTracingHook} treats it as traced for the V2 reactors:
+     * {@link #prepareExecutionContext(MutableExecutionContext)} always sets it, so a subclass overriding it without
+     * calling super gets no phase span.
+     */
+    private static boolean isTraced(final MutableExecutionContext ctx) {
+        return Boolean.TRUE.equals(ctx.getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED));
     }
 
     private static String getExecutionPhaseSpanAttribute(final ExecutionPhase executionPhase) {
@@ -790,10 +802,9 @@ public class DefaultApiReactor extends AbstractApiReactor {
             if (analyticsContext.isLoggingEnabled()) {
                 invokerHooks.add(new LoggingHook());
             }
-
-            if (analyticsContext.isTracingEnabled()) {
-                invokerHooks.add(new InvokerTracingHook("Invoker"));
-            }
+        }
+        if (tracingContext.isInstrumented()) {
+            invokerHooks.add(new InvokerTracingHook("Invoker"));
         }
         addInvokerHooks(invokerHooks);
 
@@ -824,7 +835,7 @@ public class DefaultApiReactor extends AbstractApiReactor {
             apiProductRuntimeRegistry,
             api.getEnvironmentId()
         );
-        if (tracingContext != null && tracingContext.isEnabled()) {
+        if (tracingContext != null && tracingContext.isInstrumented()) {
             chain.addHooks(List.of(new TracingHook("Security")));
         }
         return chain;
@@ -924,7 +935,7 @@ public class DefaultApiReactor extends AbstractApiReactor {
 
     /** The chains this reactor runs for a request pinned to the given product runtime. */
     protected ApiProductFlowChains apiProductFlowChains(final ApiProductRuntime runtime) {
-        return runtime.flowChains(tracingContext.isEnabled());
+        return runtime.flowChains(tracingContext.isInstrumented());
     }
 
     protected void addInvokerHooks(List<InvokerHook> invokerHooks) {}
