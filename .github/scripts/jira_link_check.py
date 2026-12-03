@@ -29,6 +29,7 @@ PROJECT_KEYS = frozenset(
         "APIM",
         "ARCHI",
         "AUTHZ",
+        "BLUE",
         "BLUEYON",
         "BX",
         "CJ",
