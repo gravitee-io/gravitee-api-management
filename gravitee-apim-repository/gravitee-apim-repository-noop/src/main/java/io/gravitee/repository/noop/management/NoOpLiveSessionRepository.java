@@ -37,7 +37,9 @@ public class NoOpLiveSessionRepository extends AbstractNoOpManagementRepository<
     }
 
     @Override
-    public void stop(String id, Date stoppedAt, String stoppedBy) throws TechnicalException {}
+    public boolean stop(String id, Date stoppedAt, String stoppedBy) throws TechnicalException {
+        return false;
+    }
 
     @Override
     public void deleteByEnvironmentId(String environmentId) throws TechnicalException {}

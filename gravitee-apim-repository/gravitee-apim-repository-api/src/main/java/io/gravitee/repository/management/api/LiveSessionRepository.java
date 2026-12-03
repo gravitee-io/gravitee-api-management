@@ -36,12 +36,13 @@ public interface LiveSessionRepository extends CrudRepository<LiveSession, Strin
     Page<LiveSession> findByApiId(String apiId, Pageable pageable) throws TechnicalException;
 
     /**
-     * Sets {@code stoppedAt} and {@code stoppedBy} of the session and nothing else: a change of another field stored
-     * since the session was read is kept.
+     * Sets {@code stoppedAt} and {@code stoppedBy} of the session and nothing else, unless a stop is already stored: a
+     * change of another field stored since the session was read is kept, and so is a stop stored since.
      *
+     * @return false when a stop was already stored; nothing is written
      * @throws IllegalStateException when no session of that id is stored; nothing is created
      */
-    void stop(String id, Date stoppedAt, String stoppedBy) throws TechnicalException;
+    boolean stop(String id, Date stoppedAt, String stoppedBy) throws TechnicalException;
 
     void deleteByEnvironmentId(String environmentId) throws TechnicalException;
 }

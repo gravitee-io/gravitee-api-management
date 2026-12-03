@@ -72,12 +72,12 @@ class NoOpLiveSessionRepositoryTest extends AbstractNoOpRepositoryTest {
     }
 
     @Test
-    void should_stop_without_error_and_find_nothing_after() throws TechnicalException {
+    void should_stop_nothing_and_find_nothing_after() throws TechnicalException {
         // When
-        var failure = catchThrowable(() -> cut.stop("session-1", new Date(1700000100456L), "user-2"));
+        var stopped = cut.stop("session-1", new Date(1700000100456L), "user-2");
 
         // Then
-        assertThat(failure).isNull();
+        assertThat(stopped).isFalse();
         assertThat(cut.findById("session-1")).isEmpty();
     }
 

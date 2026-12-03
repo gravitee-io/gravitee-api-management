@@ -31,6 +31,7 @@ public class InMemoryLiveSessionRepository implements LiveSessionRepository {
     private RuntimeException createFailure;
     private RuntimeException stopFailure;
     private RuntimeException deleteFailure;
+    private Runnable beforeNextStop = () -> {};
 
     @Override
     public LiveSession create(LiveSession session) {
@@ -69,16 +70,27 @@ public class InMemoryLiveSessionRepository implements LiveSessionRepository {
     }
 
     @Override
-    public void stop(String sessionId, Instant stoppedAt, String stoppedBy) {
+    public boolean stop(String sessionId, Instant stoppedAt, String stoppedBy) {
         if (stopFailure != null) {
             throw stopFailure;
         }
+        var meanwhile = beforeNextStop;
+        beforeNextStop = () -> {};
+        meanwhile.run();
         if (sessions.stream().noneMatch(stored -> stored.id().equals(sessionId))) {
             throw new LiveSessionNotFoundException(sessionId);
         }
-        sessions.replaceAll(stored ->
-            stored.id().equals(sessionId) ? stored.toBuilder().stoppedAt(stoppedAt).stoppedBy(stoppedBy).build() : stored
-        );
+        return storeStop(sessionId, stoppedAt, stoppedBy);
+    }
+
+    private boolean storeStop(String sessionId, Instant stoppedAt, String stoppedBy) {
+        var running = sessions.stream().anyMatch(stored -> stored.id().equals(sessionId) && stored.stoppedAt() == null);
+        if (running) {
+            sessions.replaceAll(stored ->
+                stored.id().equals(sessionId) ? stored.toBuilder().stoppedAt(stoppedAt).stoppedBy(stoppedBy).build() : stored
+            );
+        }
+        return running;
     }
 
     @Override
@@ -97,6 +109,11 @@ public class InMemoryLiveSessionRepository implements LiveSessionRepository {
         createFailure = failure;
     }
 
+    /** Another request stores that stop right before the next one is written, once that one has read the session. */
+    public void stopMeanwhile(String sessionId, Instant stoppedAt, String stoppedBy) {
+        beforeNextStop = () -> storeStop(sessionId, stoppedAt, stoppedBy);
+    }
+
     public void failToStop(RuntimeException failure) {
         stopFailure = failure;
     }
@@ -110,5 +127,6 @@ public class InMemoryLiveSessionRepository implements LiveSessionRepository {
         createFailure = null;
         stopFailure = null;
         deleteFailure = null;
+        beforeNextStop = () -> {};
     }
 }

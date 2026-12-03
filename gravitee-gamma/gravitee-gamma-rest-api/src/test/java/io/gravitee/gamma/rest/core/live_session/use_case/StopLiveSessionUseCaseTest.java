@@ -238,6 +238,27 @@ class StopLiveSessionUseCaseTest {
                 softly.assertThat(fixture.audits.storage()).as("audits").isEmpty();
             });
         }
+
+        /** Two users stop it at once: the other request stores its stop between the read of this one and its write. */
+        @Test
+        void should_keep_a_stop_stored_since_the_read_and_not_audit_it_again() {
+            // Given
+            var running = givenARunningSession();
+            fixture.sessions.stopMeanwhile(SESSION_ID, STOP.minusMillis(1), STARTER_ID);
+
+            // When
+            stop(SESSION_ID);
+
+            // Then
+            assertSoftly(softly -> {
+                softly
+                    .assertThat(fixture.sessions.sessions())
+                    .as("sessions")
+                    .containsExactly(running.toBuilder().stoppedAt(STOP.minusMillis(1)).stoppedBy(STARTER_ID).build());
+                softly.assertThat(fixture.audits.storage()).as("audits").isEmpty();
+                softly.assertThat(fixture.overlay.withdrawn()).as("withdrawn before the write, as on a retry").hasSize(1);
+            });
+        }
     }
 
     @Nested

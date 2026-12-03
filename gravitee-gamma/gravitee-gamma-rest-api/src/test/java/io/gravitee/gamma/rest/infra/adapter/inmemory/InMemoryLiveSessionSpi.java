@@ -83,14 +83,18 @@ public class InMemoryLiveSessionSpi implements LiveSessionRepository {
         return item;
     }
 
-    /** Refuses an id it does not store the way MongoDB and JDBC do. */
+    /** Refuses an id it does not store, and keeps a stop already stored, the way MongoDB and JDBC do. */
     @Override
-    public void stop(String id, Date stoppedAt, String stoppedBy) throws TechnicalException {
+    public boolean stop(String id, Date stoppedAt, String stoppedBy) throws TechnicalException {
         var row = rows().get(id);
         if (row == null) {
             throw new IllegalStateException("No live session found with id [" + id + "]");
         }
+        if (row.getStoppedAt() != null) {
+            return false;
+        }
         rows().put(id, row.toBuilder().stoppedAt(stoppedAt).stoppedBy(stoppedBy).build());
+        return true;
     }
 
     @Override

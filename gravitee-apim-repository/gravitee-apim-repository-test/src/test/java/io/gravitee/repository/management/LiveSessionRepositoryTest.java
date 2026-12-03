@@ -415,6 +415,28 @@ class LiveSessionRepositoryTest extends AbstractManagementRepositoryTest {
     }
 
     @Test
+    void should_say_it_stopped_a_running_session() throws Exception {
+        // When
+        var stopped = liveSessionRepository.stop("session-newest", STOPPED_AT, STOPPED_BY);
+
+        // Then
+        assertThat(stopped).isTrue();
+    }
+
+    @Test
+    void should_keep_a_stop_already_stored_and_say_it_stopped_nothing() throws Exception {
+        // Given
+        var stoppedBefore = liveSessionRepository.findById("session-oldest").orElseThrow();
+
+        // When
+        var stopped = liveSessionRepository.stop("session-oldest", STOPPED_AT, "user-3");
+
+        // Then
+        assertThat(stopped).isFalse();
+        assertThat(liveSessionRepository.findById("session-oldest")).hasValue(stoppedBefore);
+    }
+
+    @Test
     void should_refuse_to_stop_a_missing_session_and_create_nothing() throws Exception {
         // Given
         var countBefore = liveSessionRepository.findAll().size();

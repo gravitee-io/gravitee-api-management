@@ -36,7 +36,8 @@ import lombok.RequiredArgsConstructor;
  * order. Until the stop is stored the session reads as running, so a second stop does it all again; stored first, a stop
  * the gateways never got would leave them tracing until the session expires, with no retry left.
  * <p>
- * A session already stopped or expired is left as it is.
+ * A session already stopped or expired is left as it is, and so is a stop another request stores between this read and
+ * this write: the first stop stored is kept, with its own audit only.
  */
 @UseCase
 @RequiredArgsConstructor
@@ -60,7 +61,9 @@ public class StopLiveSessionUseCase {
         var stoppedBy = auditInfo.actor().userId();
         var stopped = session.toBuilder().stoppedAt(now).stoppedBy(stoppedBy).build();
         liveSessionOverlay.withdraw(stopped, auditInfo);
-        liveSessionRepository.stop(session.id(), now, stoppedBy);
+        if (!liveSessionRepository.stop(session.id(), now, stoppedBy)) {
+            return new Output();
+        }
         // the stopped copy, not the row read again: a change stored by another request since the read is not the stop's
         audit(session, stopped, auditInfo);
         return new Output();

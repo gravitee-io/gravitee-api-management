@@ -116,13 +116,15 @@ public class JdbcLiveSessionRepository extends JdbcAbstractCrudRepository<LiveSe
     }
 
     @Override
-    public void stop(String id, Date stoppedAt, String stoppedBy) throws TechnicalException {
+    public boolean stop(String id, Date stoppedAt, String stoppedBy) throws TechnicalException {
         log.debug("JdbcLiveSessionRepository.stop({})", id);
         int rows;
         try {
             // MariaDB gives the first TIMESTAMP column ON UPDATE CURRENT_TIMESTAMP unless the statement sets it.
             rows = jdbcTemplate.update(
-                "update " + this.tableName + " set stopped_at = ?, stopped_by = ?, created_at = created_at where id = ?",
+                "update " +
+                    this.tableName +
+                    " set stopped_at = ?, stopped_by = ?, created_at = created_at where id = ? and stopped_at is null",
                 stoppedAt,
                 stoppedBy,
                 id
@@ -130,9 +132,13 @@ public class JdbcLiveSessionRepository extends JdbcAbstractCrudRepository<LiveSe
         } catch (Exception ex) {
             throw new TechnicalException("Failed to stop live session " + id, ex);
         }
-        if (rows == 0) {
+        if (rows > 0) {
+            return true;
+        }
+        if (findById(id).isEmpty()) {
             throw new IllegalStateException("Unable to stop " + this.tableName + " " + id);
         }
+        return false;
     }
 
     @Override

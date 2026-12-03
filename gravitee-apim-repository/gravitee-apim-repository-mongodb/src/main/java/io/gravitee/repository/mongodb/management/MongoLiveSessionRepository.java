@@ -145,23 +145,26 @@ public class MongoLiveSessionRepository implements LiveSessionRepository {
     }
 
     @Override
-    public void stop(String id, Date stoppedAt, String stoppedBy) throws TechnicalException {
+    public boolean stop(String id, Date stoppedAt, String stoppedBy) throws TechnicalException {
         log.debug("MongoLiveSessionRepository.stop({})", id);
         long matched;
+        boolean stored;
         try {
             matched = mongoTemplate
                 .updateFirst(
-                    Query.query(Criteria.where("_id").is(id)),
+                    Query.query(Criteria.where("_id").is(id).and("stoppedAt").is(null)),
                     Update.update("stoppedAt", stoppedAt).set("stoppedBy", stoppedBy),
                     LiveSessionMongo.class
                 )
                 .getMatchedCount();
+            stored = matched > 0 || internalRepository.existsById(id);
         } catch (Exception e) {
             throw new TechnicalException("Failed to stop live session " + id, e);
         }
-        if (matched == 0) {
+        if (!stored) {
             throw new IllegalStateException("No live session found with id [" + id + "]");
         }
+        return matched > 0;
     }
 
     @Override
