@@ -69,6 +69,7 @@ import inmemory.NotificationConfigCrudServiceInMemory;
 import inmemory.PageCrudServiceInMemory;
 import inmemory.PageQueryServiceInMemory;
 import inmemory.PageRevisionCrudServiceInMemory;
+import inmemory.PageSourceDomainServiceInMemory;
 import inmemory.ParametersQueryServiceInMemory;
 import inmemory.PlanCrudServiceInMemory;
 import inmemory.PlanQueryServiceInMemory;
@@ -368,13 +369,15 @@ class ImportApiCRDUseCaseTest {
             pageCrudService,
             pageRevisionCrudService,
             auditDomainService,
-            indexer
+            indexer,
+            new PageSourceDomainServiceInMemory()
         );
         var updateApiDocumentationDomainService = new UpdateApiDocumentationDomainService(
             pageCrudService,
             pageRevisionCrudService,
             new AuditDomainService(auditCrudService, userCrudService, new JacksonJsonDiffProcessor()),
-            indexer
+            indexer,
+            new PageSourceDomainServiceInMemory()
         );
 
         var pageSourceValidator = new ValidatePageSourceDomainServiceImpl(new ObjectMapper(), mock(Vertx.class));
