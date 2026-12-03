@@ -21,7 +21,7 @@ Docker volumes :
 - `./.license` : License file
 - `./.ssl` : Contains SSL certificates for this example
 
-⚠️ The Management API needs a unique JWT secret of at least 32 bytes. Export one before starting: `export GRAVITEE_JWT_SECRET=$(openssl rand -base64 48)`
+⚠️ The Management API needs a unique JWT secret of at least 32 bytes. Create it once in this folder's `.env` file, which docker compose reads automatically: `echo "GRAVITEE_JWT_SECRET=$(openssl rand -base64 48)" >> .env`
 
 Up docker-compose :
 `APIM_VERSION={APIM_VERSION} docker-compose up -d` 
