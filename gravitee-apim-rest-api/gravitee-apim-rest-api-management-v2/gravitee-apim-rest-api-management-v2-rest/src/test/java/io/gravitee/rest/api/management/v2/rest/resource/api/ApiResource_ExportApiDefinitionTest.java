@@ -191,6 +191,24 @@ class ApiResource_ExportApiDefinitionTest extends ApiResourceTest {
         assertThat(export.getApiMedia()).hasSize(1).have(testReturnedMedia());
     }
 
+    @Test
+    void should_mask_the_page_source_secret_and_keep_it_in_the_exported_definition() {
+        // Value that the in-memory page source service recognises as a stored secret and masks.
+        var secret = "I'm a sensitive" + " data";
+        var storedConfiguration = "{\"token\":\"" + secret + "\"}";
+        var definition = fakeExportApiEntity(fakeApiEntityV4());
+        var page = definition.pages().getFirst();
+        var storedSource = new PageSource("github-fetcher", storedConfiguration, Map.of("token", secret));
+        page.setSource(storedSource);
+        when(exportApiUseCase.execute(any())).thenReturn(new ExportApiUseCase.Output(definition));
+
+        Response response = rootTarget().request().get();
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(String.class)).doesNotContain(secret).contains("********");
+        assertThat(storedSource.getConfiguration()).isEqualTo(storedConfiguration);
+    }
+
     private GraviteeDefinition fakeExportApiEntity(ApiDescriptor apiEntity) {
         return switch (apiEntity) {
             case ApiDescriptor.ApiDescriptorV4 v4 -> GraviteeDefinition.from(
