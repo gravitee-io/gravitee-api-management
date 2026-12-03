@@ -1019,6 +1019,7 @@ jobs:
             kubectl rollout restart deployment -n apim-apim-master-ce
             kubectl rollout restart deployment -n apim-apim-master-oem
       - cmd-notify-on-failure
+    circleci_ip_ranges: true
   job-deploy-on-next-gen-integration:
     docker:
       - image: cimg/base:stable

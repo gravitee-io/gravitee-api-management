@@ -1019,6 +1019,116 @@ jobs:
             kubectl rollout restart deployment -n apim-apim-4-1-x-ce
             kubectl rollout restart deployment -n apim-apim-4-1-x-oem
       - cmd-notify-on-failure
+<<<<<<< HEAD
+=======
+    circleci_ip_ranges: true
+  job-deploy-on-next-gen-integration:
+    docker:
+      - image: cimg/base:stable
+    resource_class: small
+    steps:
+      - attach_workspace:
+          at: .
+      - keeper/env-export:
+          secret-url: keeper://IZd-yvsMopfQEa_0j1SDvg/field/login
+          var-name: GIT_USER_NAME
+      - keeper/env-export:
+          secret-url: keeper://IZd-yvsMopfQEa_0j1SDvg/custom_field/email
+          var-name: GIT_USER_EMAIL
+      - run:
+          name: Git config
+          command: |-
+            git config --global user.name "${GIT_USER_NAME}"
+            git config --global user.email "${GIT_USER_EMAIL}"
+      - run:
+          name: Install jq
+          command: wget https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-amd64 -O /tmp/jq && chmod +x /tmp/jq
+      - add_ssh_keys:
+          fingerprints:
+            - ac:88:23:8f:c6:0f:7d:f0:fc:df:73:20:34:56:02:6c
+      - run:
+          name: Clone cloud-deployments-configuration repo
+          command: |
+            # For details see https://circleci.com/docs/2.0/gh-bb-integration/#establishing-the-authenticity-of-an-ssh-host
+            ssh-keyscan github.com >> ~/.ssh/known_hosts
+            git clone --branch qa git@github.com:gravitee-io/cloud-deployments-configuration.git cloud-deployments-configuration
+      - run:
+          name: Deploy next-gen 🚀
+          command: |
+            echo "# ---------------------------------------------------------------------- #"
+            echo "# - Deploying APIM 4.1.x-784ff35 in Integration env                            #"
+            echo "# ---------------------------------------------------------------------- #"
+
+            cd ./cloud-deployments-configuration/europe/westeurope/giocloud-worker1-europe-qa
+
+            /tmp/jq ".appVersion = \"4.1.x-784ff35\"" controlplane-607284.json > tmp.$$.json && \
+            mv tmp.$$.json controlplane-607284.json
+            git add controlplane-607284.json
+
+            for dataplane in dataplane-607284-*.json; do
+              [ -e "$dataplane" ] || continue
+              /tmp/jq ".appVersion = \"4.1.x-784ff35\"" "$dataplane" > tmp.$$.json && \
+              mv tmp.$$.json "$dataplane"
+              git add "$dataplane"
+            done
+
+            git commit -m "feat(qa): deploying APIM 4.1.x-784ff35"
+            for attempt in 1 2 3; do
+              if git push; then break; fi
+              [ "$attempt" = 3 ] && exit 1
+              git pull --rebase
+            done
+      - cmd-notify-on-failure
+  job-trigger-saas-docker-images:
+    docker:
+      - image: cimg/base:stable
+    resource_class: medium
+    steps:
+      - run:
+          name: Trigger SaaS Docker images pipeline
+          command: |-
+            PIPELINE_ID=$(curl --request POST --url https://circleci.com/api/v2/project/github/gravitee-io/cloud-distributions/pipeline --header "Circle-Token: ${CIRCLE_TOKEN}" --header 'content-type: application/json' --data '{"parameters":{"project":"apim", "distribution":"dev", "branch-version":"4.1.x", "sha1":"784ff35", "release-version":"", "dry-run":false, "os-distribution":"chainguard"}}' | jq -r '.id')
+            if [[ -z "$PIPELINE_ID" || "$PIPELINE_ID" == "null" ]]; then
+                echo "Failed to trigger the SaaS Docker images pipeline."
+                exit 1
+            fi
+            echo "Pipeline triggered with ID: $PIPELINE_ID"
+            waitForPipelineCompletion() {
+                local notFound=0
+                while true; do
+                    # The statuses of the pipeline's workflows, comma-separated, or the error message when there are none
+                    STATUS=$(curl --silent --request GET --url "https://circleci.com/api/v2/pipeline/$PIPELINE_ID/workflow" --header "Circle-Token: ${CIRCLE_TOKEN}" | jq -r 'if .items then [.items[].status] | unique | join(",") else .message end') || STATUS=""
+                    echo "Current status: $STATUS"
+                    case "$STATUS" in
+                        success)
+                            echo "Pipeline completed successfully."
+                            return 0
+                            ;;
+                        *failed* | *error* | *canceled* | *unauthorized* | *not_run*)
+                            echo "Pipeline failed."
+                            exit 1
+                            ;;
+                        *running* | *on_hold* | *failing*)
+                            notFound=0
+                            ;;
+                        # Right after the trigger the pipeline is not readable yet: wait for it, at most 5 minutes
+                        "Pipeline run not found." | "")
+                            notFound=$((notFound + 1))
+                            if ((notFound > 10)); then
+                                echo "Pipeline $PIPELINE_ID is still not readable after 5 minutes."
+                                exit 1
+                            fi
+                            ;;
+                        *)
+                            echo "Unexpected answer from the CircleCI API."
+                            exit 1
+                            ;;
+                    esac
+                    sleep 30
+                done
+            }
+            waitForPipelineCompletion
+>>>>>>> 4451ea6 (ci: deploy to devs-preprod from CircleCI fixed IP ranges (#23749))
   job-aikido-scan-docker-images:
     machine:
       image: ubuntu-2204:current
