@@ -78,6 +78,18 @@ class TracingPolicyHookTest {
     }
 
     @Test
+    void should_not_touch_the_span_on_post_when_request_is_not_traced() {
+        when(ctx.getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED)).thenReturn(false);
+        lenient().when(ctx.getInternalAttribute("tracing-span-test-policy")).thenReturn(span);
+
+        hook.post("test-policy", ctx, ExecutionPhase.REQUEST).test().assertResult();
+
+        verifyNoInteractions(span);
+        verify(ctx, never()).getInternalAttribute("tracing-span-test-policy");
+        verify(ctx, never()).removeInternalAttribute("tracing-span-test-policy");
+    }
+
+    @Test
     void should_start_span_when_request_is_traced() {
         when(ctx.getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED)).thenReturn(true);
         when(ctx.getTracer()).thenReturn(tracer);
