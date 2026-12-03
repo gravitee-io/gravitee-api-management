@@ -16,6 +16,7 @@
 package io.gravitee.apim.core.documentation.domain_service;
 
 import io.gravitee.apim.core.documentation.model.Page;
+import io.gravitee.apim.core.documentation.model.PageSource;
 
 /**
  * @author Antoine CORDIER (antoine.cordier at graviteesource.com)
@@ -28,4 +29,27 @@ public interface PageSourceDomainService {
     void removeSensitiveData(Page page);
 
     void mergeSensitiveData(Page oldPage, Page newPage);
+
+    /**
+     * Returns a copy of the source with its secrets masked, for a response or a record that leaves the stored page; the given
+     * source keeps its secrets. A secret that is not set stays empty, so the placeholder in the copy always stands for a hidden
+     * value.
+     */
+    PageSource withoutSensitiveData(PageSource source);
+
+    /**
+     * Rejects a source that still holds the masked placeholder in a secret, as when an exported definition is imported where no
+     * stored secret can replace it.
+     */
+    void rejectSensitivePlaceholders(Page page);
+
+    /**
+     * Returns a copy of the page with the secrets of its source masked; the given page keeps them.
+     */
+    default Page withoutSensitiveData(Page page) {
+        if (page == null || page.getSource() == null) {
+            return page;
+        }
+        return page.toBuilder().source(withoutSensitiveData(page.getSource())).build();
+    }
 }

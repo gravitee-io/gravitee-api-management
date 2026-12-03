@@ -25,6 +25,7 @@ import inmemory.IndexerInMemory;
 import inmemory.PageCrudServiceInMemory;
 import inmemory.PageQueryServiceInMemory;
 import inmemory.PageRevisionCrudServiceInMemory;
+import inmemory.PageSourceDomainServiceInMemory;
 import inmemory.PlanQueryServiceInMemory;
 import inmemory.UserCrudServiceInMemory;
 import io.gravitee.apim.core.api.exception.ApiNotFoundException;
@@ -78,7 +79,13 @@ class ApiDeleteDocumentationPageUseCaseTest {
                 pageCrudService,
                 pageQueryService,
                 auditDomainService,
-                new UpdateApiDocumentationDomainService(pageCrudService, pageRevisionCrudService, auditDomainService, indexer),
+                new UpdateApiDocumentationDomainService(
+                    pageCrudService,
+                    pageRevisionCrudService,
+                    auditDomainService,
+                    indexer,
+                    new PageSourceDomainServiceInMemory()
+                ),
                 planQueryService,
                 indexer,
                 new ApiDocumentationDomainService(pageQueryService, planQueryService)
