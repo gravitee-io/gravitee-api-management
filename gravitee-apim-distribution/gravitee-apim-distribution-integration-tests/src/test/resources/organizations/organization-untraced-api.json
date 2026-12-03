@@ -1,0 +1,24 @@
+{
+  "id" : "organization-untraced-api",
+  "hrids" : [ "organization-untraced-api" ],
+  "name" : "organization-untraced-api",
+  "description" : "organization-untraced-api",
+  "flowMode" : "DEFAULT",
+  "flows" : [ {
+    "name" : "",
+    "path-operator" : {
+      "path" : "/",
+      "operator" : "STARTS_WITH"
+    },
+    "condition" : "",
+    "pre" : [ {
+      "name" : "Add Request Header",
+      "description" : "",
+      "enabled" : true,
+      "policy" : "add-header",
+      "configuration" : {}
+    } ],
+    "post" : [ ],
+    "enabled" : true
+  } ]
+}
