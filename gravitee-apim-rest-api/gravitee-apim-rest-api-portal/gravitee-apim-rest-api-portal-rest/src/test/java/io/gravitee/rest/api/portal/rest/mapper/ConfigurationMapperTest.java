@@ -272,6 +272,38 @@ public class ConfigurationMapperTest {
     }
 
     @Test
+    public void should_map_csr_upload() {
+        PortalNext portalNext = new PortalNext();
+        portalNext.setAccess(new Enabled(false));
+
+        portalNext.setCsrUpload(new Enabled(true));
+        portalNext.setCertificateDownload(new Enabled(false));
+        ConfigurationPortalNext result = configurationMapper.convert(portalNext);
+        Assertions.assertEquals(Boolean.TRUE, result.getCsrUpload().getEnabled());
+        Assertions.assertEquals(Boolean.FALSE, result.getCertificateDownload().getEnabled());
+
+        portalNext.setCsrUpload(null);
+        result = configurationMapper.convert(portalNext);
+        Assertions.assertNull(result.getCsrUpload());
+    }
+
+    @Test
+    public void should_map_certificate_download() {
+        PortalNext portalNext = new PortalNext();
+        portalNext.setAccess(new Enabled(false));
+
+        portalNext.setCertificateDownload(new Enabled(true));
+        portalNext.setCsrUpload(new Enabled(false));
+        ConfigurationPortalNext result = configurationMapper.convert(portalNext);
+        Assertions.assertEquals(Boolean.TRUE, result.getCertificateDownload().getEnabled());
+        Assertions.assertEquals(Boolean.FALSE, result.getCsrUpload().getEnabled());
+
+        portalNext.setCertificateDownload(null);
+        result = configurationMapper.convert(portalNext);
+        Assertions.assertNull(result.getCertificateDownload());
+    }
+
+    @Test
     public void convertPortalNextShouldMapApplicationsMembershipEnabled() {
         PortalNext portalNext = new PortalNext();
         portalNext.setAccess(new Enabled(false));

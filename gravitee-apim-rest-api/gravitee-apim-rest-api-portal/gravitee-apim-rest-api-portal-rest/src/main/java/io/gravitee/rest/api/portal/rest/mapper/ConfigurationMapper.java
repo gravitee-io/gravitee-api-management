@@ -67,6 +67,12 @@ public class ConfigurationMapper {
         if (portalNext.getSkipLoginWithSingleIdp() != null) {
             configuration.setSkipLoginWithSingleIdp(convert(portalNext.getSkipLoginWithSingleIdp()));
         }
+        if (portalNext.getCsrUpload() != null) {
+            configuration.setCsrUpload(convert(portalNext.getCsrUpload()));
+        }
+        if (portalNext.getCertificateDownload() != null) {
+            configuration.setCertificateDownload(convert(portalNext.getCertificateDownload()));
+        }
         if (portalNext.getApplications() != null) {
             configuration.setApplications(convert(portalNext.getApplications()));
         }

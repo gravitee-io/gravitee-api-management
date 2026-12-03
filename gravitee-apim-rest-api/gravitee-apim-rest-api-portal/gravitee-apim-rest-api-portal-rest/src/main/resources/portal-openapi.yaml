@@ -8338,6 +8338,10 @@ components:
                     $ref: "#/components/schemas/Enabled"
                 skipLoginWithSingleIdp:
                     $ref: "#/components/schemas/Enabled"
+                csrUpload:
+                    $ref: "#/components/schemas/Enabled"
+                certificateDownload:
+                    $ref: "#/components/schemas/Enabled"
                 applications:
                     $ref: "#/components/schemas/ConfigurationPortalNextApplications"
         ConfigurationPortalNextApplications:

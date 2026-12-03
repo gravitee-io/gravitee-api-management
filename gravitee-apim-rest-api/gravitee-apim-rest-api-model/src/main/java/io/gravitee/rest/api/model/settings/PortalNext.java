@@ -49,6 +49,12 @@ public class PortalNext {
     @ParameterKey(Key.PORTAL_NEXT_SKIP_LOGIN_WITH_SINGLE_IDP_ENABLED)
     private Enabled skipLoginWithSingleIdp;
 
+    @ParameterKey(Key.PORTAL_NEXT_CSR_UPLOAD_ENABLED)
+    private Enabled csrUpload;
+
+    @ParameterKey(Key.PORTAL_NEXT_CERTIFICATE_DOWNLOAD_ENABLED)
+    private Enabled certificateDownload;
+
     private Applications applications;
 
     private Banner banner;
