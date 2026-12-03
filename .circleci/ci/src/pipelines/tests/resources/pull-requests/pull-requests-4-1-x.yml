@@ -1269,6 +1269,7 @@ jobs:
             kubectl rollout restart deployment -n apim-apim-4-1-x-ce
             kubectl rollout restart deployment -n apim-apim-4-1-x-oem
       - cmd-notify-on-failure
+    circleci_ip_ranges: true
   job-trigger-saas-docker-images:
     docker:
       - image: cimg/base:stable
