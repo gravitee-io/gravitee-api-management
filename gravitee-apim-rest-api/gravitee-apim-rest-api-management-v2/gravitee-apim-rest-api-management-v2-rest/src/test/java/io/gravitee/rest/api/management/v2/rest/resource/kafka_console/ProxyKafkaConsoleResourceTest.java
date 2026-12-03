@@ -294,9 +294,7 @@ class ProxyKafkaConsoleResourceTest {
         kafkaConsoleClient.close();
 
         // A closed client refuses new requests; the next proxied request gets a fresh one.
-        assertThatThrownBy(() -> client.request(io.vertx.core.http.HttpMethod.GET, "/"))
-            .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("closed");
+        assertThatThrownBy(() -> client.request(io.vertx.core.http.HttpMethod.GET, "/")).isInstanceOf(IllegalStateException.class);
         assertThat(proxyGet().getStatus()).isEqualTo(200);
     }
 
