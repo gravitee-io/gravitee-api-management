@@ -15,6 +15,7 @@
     "prettier:fix": "prettier --write \"**/*.{js,mjs,json}\"",
     "prepare_hotfix": "zx steps/prepare_hotfix.mjs",
     "prepare_core_release": "zx steps/prepare_core_release.mjs",
+    "prepare_core_and_distribution_release": "zx steps/prepare_core_release.mjs --with-distribution",
     "prepare_distribution_release": "zx steps/prepare_distribution_release.mjs",
     "zx": "zx --quiet"
   },

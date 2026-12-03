@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
-import { branchOfLine, confirm, getReleaseBranch, isDryRun, parseArguments } from './option-helper.mjs';
+import { branchOfLine, confirm, getReleaseBranch, isDryRun, isWithDistribution, parseArguments } from './option-helper.mjs';
 
 describe('confirm', () => {
   const realQuestion = globalThis.question;
@@ -238,9 +238,38 @@ describe('parseArguments', () => {
     assert.equal(parsed['dry-run'], true);
   });
 
+  it('does not let --with-distribution swallow the line that follows it', () => {
+    process.argv = ['node', 'cli.js', 'steps/prepare_core_release.mjs', '--with-distribution', '4.14'];
+
+    const parsed = parseArguments();
+
+    assert.deepEqual(parsed._, ['4.14']);
+    assert.equal(parsed['with-distribution'], true);
+  });
+
   it('leaves out the arguments meant for zx itself', () => {
     process.argv = ['node', 'cli.js', '--quiet', 'steps/prepare_core_release.mjs', '4.14'];
 
     assert.equal(parseArguments().quiet, undefined);
+  });
+});
+
+describe('isWithDistribution', () => {
+  const realArgv = globalThis.argv;
+
+  afterEach(() => {
+    globalThis.argv = realArgv;
+  });
+
+  it('releases the distribution after the core when asked', () => {
+    globalThis.argv = { _: ['4.14'], 'with-distribution': true };
+
+    assert.equal(isWithDistribution(), true);
+  });
+
+  it('releases the core alone by default', () => {
+    globalThis.argv = { _: ['4.14'] };
+
+    assert.equal(isWithDistribution(), false);
   });
 });

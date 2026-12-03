@@ -33,6 +33,7 @@ export function announceMode(dryRun) {
 }
 
 const DRY_RUN = 'dry-run';
+const WITH_DISTRIBUTION = 'with-distribution';
 
 /** Same flag to a hurried hand, a different key to minimist. */
 const looksLikeDryRun = (flag) => ['dryrun', 'dry'].includes(flag.toLowerCase().replace(/[-_]/g, ''));
@@ -55,6 +56,14 @@ export function isDryRun() {
   }
 
   return !!argv[DRY_RUN];
+}
+
+/**
+ * Whether the distribution release follows the core one, once the core is published and pinned.
+ * @returns {boolean}
+ */
+export function isWithDistribution() {
+  return !!argv[WITH_DISTRIBUTION];
 }
 
 const HOTFIX_QUALIFIER = /-hotfix\.\d+$/;
@@ -81,7 +90,7 @@ const VERSION = /^\d+\.\d+\.\d+(-.+)?$/;
  */
 export function parseArguments() {
   const script = process.argv.findIndex((arg) => arg.endsWith('.mjs'));
-  globalThis.argv = parseArgv(process.argv.slice(script + 1), { string: ['_'], boolean: [DRY_RUN] });
+  globalThis.argv = parseArgv(process.argv.slice(script + 1), { string: ['_'], boolean: [DRY_RUN, WITH_DISTRIBUTION] });
   return globalThis.argv;
 }
 
