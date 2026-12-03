@@ -33,7 +33,8 @@ export interface SubscriptionApplication {
     name: string;
     description?: string;
     domain?: string;
-    primaryOwner?: { displayName: string };
+    primaryOwner?: { displayName?: string; email?: string };
+    clientId?: string;
     apiKeyMode?: ApiKeyMode;
     type?: string;
 }
