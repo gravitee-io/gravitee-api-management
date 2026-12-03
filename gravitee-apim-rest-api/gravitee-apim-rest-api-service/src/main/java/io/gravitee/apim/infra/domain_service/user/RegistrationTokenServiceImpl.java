@@ -21,7 +21,9 @@ import com.auth0.jwt.JWT;
 import com.auth0.jwt.algorithms.Algorithm;
 import io.gravitee.apim.core.user.model.DecodedToken;
 import io.gravitee.apim.core.user.service_provider.TokenService;
+import io.gravitee.rest.api.service.common.JWTHelper;
 import io.gravitee.rest.api.service.common.JWTHelper.Claims;
+import io.gravitee.rest.api.service.common.JWTHelper.TokenType;
 import java.util.Optional;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
@@ -43,13 +45,14 @@ public class RegistrationTokenServiceImpl implements TokenService {
         }
 
         var algorithm = Algorithm.HMAC256(jwtSecret);
-        var verifier = JWT.require(algorithm).withIssuer(environment.getProperty("jwt.issuer", DEFAULT_JWT_ISSUER)).build();
+        var verifier = JWT.require(algorithm)
+            .withIssuer(environment.getProperty("jwt.issuer", DEFAULT_JWT_ISSUER))
+            .withClaim(Claims.TOKEN_TYPE, TokenType.USER_ACTION)
+            .build();
         var jwt = verifier.verify(token);
+        var action = jwt.getClaim(Claims.ACTION).asString();
+        JWTHelper.checkRegistrationAction(action);
 
-        return new DecodedToken(
-            jwt.getClaim(Claims.ACTION).asString(),
-            jwt.getClaim(Claims.EMAIL).asString(),
-            Optional.ofNullable(jwt.getSubject())
-        );
+        return new DecodedToken(action, jwt.getClaim(Claims.EMAIL).asString(), Optional.ofNullable(jwt.getSubject()));
     }
 }

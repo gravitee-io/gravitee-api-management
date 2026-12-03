@@ -15,6 +15,8 @@
  */
 package io.gravitee.rest.api.management.security.config;
 
+import static io.gravitee.rest.api.service.common.JWTHelper.DefaultValues.DEFAULT_JWT_ISSUER;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.apim.core.access_point.query_service.AccessPointQueryService;
 import io.gravitee.apim.core.installation.domain_service.InstallationTypeDomainService;
@@ -37,6 +39,7 @@ import io.gravitee.rest.api.security.filter.TokenAuthenticationFilter;
 import io.gravitee.rest.api.security.listener.AuthenticationFailureListener;
 import io.gravitee.rest.api.security.listener.AuthenticationSuccessListener;
 import io.gravitee.rest.api.security.utils.AuthoritiesProvider;
+import io.gravitee.rest.api.security.utils.JwtSecretValidator;
 import io.gravitee.rest.api.service.EnvironmentService;
 import io.gravitee.rest.api.service.ParameterService;
 import io.gravitee.rest.api.service.ReCaptchaService;
@@ -147,32 +150,10 @@ public class BasicSecurityConfigurerAdapter implements SecureHeadersConfigurer {
         );
     }
 
-    /*
-     * We don't want sonar to warn us about the hard coded jwt secret string as it is used to provide a warning
-     * and encourage users to use a personal secret instead of the default one
-     */
     @Bean
-    @SuppressWarnings("java:S6418")
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         final String jwtSecret = environment.getProperty("jwt.secret");
-        if (jwtSecret == null || jwtSecret.isEmpty()) {
-            throw new IllegalStateException("JWT secret is mandatory");
-        }
-
-        //Warning if the secret is still the default one
-        if ("myJWT4Gr4v1t33_S3cr3t".equals(jwtSecret)) {
-            log.warn("");
-            log.warn("##############################################################");
-            log.warn("#                      SECURITY WARNING                      #");
-            log.warn("##############################################################");
-            log.warn("");
-            log.warn("You still use the default jwt secret.");
-            log.warn("This known secret can be used to impersonate anyone.");
-            log.warn("Please change this value, or ask your administrator to do it !");
-            log.warn("");
-            log.warn("##############################################################");
-            log.warn("");
-        }
+        JwtSecretValidator.validate(jwtSecret);
 
         authenticationManager(http);
         authentication(http);
@@ -182,7 +163,14 @@ public class BasicSecurityConfigurerAdapter implements SecureHeadersConfigurer {
         configure(http, environment, cookieCsrfSignedTokenRepository());
 
         http.addFilterBefore(
-            new TokenAuthenticationFilter(jwtSecret, cookieGenerator, userService, tokenService, authoritiesProvider),
+            new TokenAuthenticationFilter(
+                jwtSecret,
+                environment.getProperty("jwt.issuer", DEFAULT_JWT_ISSUER),
+                cookieGenerator,
+                userService,
+                tokenService,
+                authoritiesProvider
+            ),
             BasicAuthenticationFilter.class
         );
         http.addFilterBefore(new RecaptchaFilter(reCaptchaService, objectMapper), TokenAuthenticationFilter.class);

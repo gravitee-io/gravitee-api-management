@@ -16,6 +16,7 @@
 package io.gravitee.rest.api.security.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -52,8 +53,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
+import org.springframework.mock.env.MockPropertySource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockServletContext;
 import org.springframework.security.web.FilterChainProxy;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
@@ -63,6 +66,7 @@ import org.springframework.test.context.web.WebAppConfiguration;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 
@@ -73,7 +77,7 @@ import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 @TestPropertySource(
     properties = {
         "spring.main.lazy-initialization=true",
-        "jwt.secret=my-secret-for-tests",
+        "jwt.secret=" + AbstractSecurityConfigurerAdapterTest.JWT_SECRET,
         "http.secureHeaders.xframe.enabled=true",
         "http.secureHeaders.xframe.action=SAMEORIGIN",
         "http.secureHeaders.xContentTypeOptions.enabled=true",
@@ -87,6 +91,8 @@ import org.springframework.web.servlet.config.annotation.EnableWebMvc;
     }
 )
 public abstract class AbstractSecurityConfigurerAdapterTest {
+
+    protected static final String JWT_SECRET = "a-test-only-jwt-secret-of-at-least-32-bytes";
 
     @Autowired
     protected MockMvc mockMvc;
@@ -103,7 +109,7 @@ public abstract class AbstractSecurityConfigurerAdapterTest {
 
     @BeforeEach
     public void setUp() {
-        when(graviteeConfiguration.getProperty("jwt.secret")).thenReturn("my-secret-for-tests");
+        when(graviteeConfiguration.getProperty("jwt.secret")).thenReturn(JWT_SECRET);
         when(cookieGenerator.generate(eq("XSRF-TOKEN"), any(), eq(true))).thenReturn(new Cookie("XSRF-TOKEN", "some-csrf-token"));
     }
 
@@ -145,6 +151,25 @@ public abstract class AbstractSecurityConfigurerAdapterTest {
     }
 
     protected abstract String getPath();
+
+    /**
+     * Boots {@code securityConfiguration} with {@code jwtSecret} and asserts the startup is refused with a message
+     * that names {@code jwt.secret} without printing its value.
+     */
+    public static void assertStartupRefusedWithJwtSecret(Class<?> securityConfiguration, String jwtSecret) {
+        try (var context = new AnnotationConfigWebApplicationContext()) {
+            context.setServletContext(new MockServletContext());
+            context.getEnvironment().setActiveProfiles("basic");
+            context.getEnvironment().getPropertySources().addFirst(new MockPropertySource().withProperty("jwt.secret", jwtSecret));
+            context.register(securityConfiguration, TestConfig.class);
+
+            assertThatThrownBy(context::refresh)
+                .rootCause()
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("jwt.secret")
+                .hasMessageNotContaining(jwtSecret);
+        }
+    }
 
     @org.springframework.context.annotation.Configuration
     @EnableWebMvc

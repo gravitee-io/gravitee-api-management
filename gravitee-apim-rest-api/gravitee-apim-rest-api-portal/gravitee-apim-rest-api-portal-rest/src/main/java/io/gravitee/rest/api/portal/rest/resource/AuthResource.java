@@ -35,6 +35,7 @@ import io.gravitee.rest.api.portal.rest.resource.auth.OAuth2AuthenticationResour
 import io.gravitee.rest.api.security.cookies.CookieGenerator;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.common.JWTHelper.Claims;
+import io.gravitee.rest.api.service.common.JWTHelper.TokenType;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.ws.rs.POST;
@@ -125,6 +126,7 @@ public class AuthResource extends AbstractResource {
                 .withClaim(Claims.FIRSTNAME, userDetails.getFirstname())
                 .withClaim(Claims.LASTNAME, userDetails.getLastname())
                 .withClaim(Claims.ORG, userDetails.getOrganizationId())
+                .withClaim(Claims.TOKEN_TYPE, TokenType.SESSION)
                 .withJWTId(UUID.randomUUID().toString())
                 .sign(algorithm);
 

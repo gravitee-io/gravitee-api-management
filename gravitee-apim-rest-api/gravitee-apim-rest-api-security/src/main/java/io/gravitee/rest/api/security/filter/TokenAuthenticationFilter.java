@@ -19,9 +19,6 @@ import static java.net.URLDecoder.decode;
 import static java.nio.charset.Charset.defaultCharset;
 import static org.apache.commons.lang3.StringUtils.isEmpty;
 
-import com.auth0.jwt.JWT;
-import com.auth0.jwt.JWTVerifier;
-import com.auth0.jwt.algorithms.Algorithm;
 import com.auth0.jwt.exceptions.JWTVerificationException;
 import com.auth0.jwt.interfaces.DecodedJWT;
 import io.gravitee.common.http.HttpHeaders;
@@ -31,6 +28,7 @@ import io.gravitee.rest.api.idp.api.authentication.UserDetails;
 import io.gravitee.rest.api.model.UserEntity;
 import io.gravitee.rest.api.security.cookies.CookieGenerator;
 import io.gravitee.rest.api.security.utils.AuthoritiesProvider;
+import io.gravitee.rest.api.security.utils.SessionTokenVerifier;
 import io.gravitee.rest.api.service.TokenService;
 import io.gravitee.rest.api.service.UserService;
 import io.gravitee.rest.api.service.common.GraviteeContext;
@@ -62,7 +60,7 @@ public class TokenAuthenticationFilter extends GenericFilterBean {
     public static final String AUTH_COOKIE_NAME = "Auth-Graviteeio-APIM";
     public static final String TOKEN_AUTH_SCHEMA = "bearer";
 
-    private final JWTVerifier jwtVerifier;
+    private final SessionTokenVerifier sessionTokenVerifier;
     private CookieGenerator cookieGenerator;
     private UserService userService;
     private TokenService tokenService;
@@ -70,13 +68,13 @@ public class TokenAuthenticationFilter extends GenericFilterBean {
 
     public TokenAuthenticationFilter(
         final String jwtSecret,
+        final String jwtIssuer,
         final CookieGenerator cookieGenerator,
         final UserService userService,
         final TokenService tokenService,
         final AuthoritiesProvider authoritiesProvider
     ) {
-        Algorithm algorithm = Algorithm.HMAC256(jwtSecret);
-        jwtVerifier = JWT.require(algorithm).build();
+        this.sessionTokenVerifier = new SessionTokenVerifier(jwtSecret, jwtIssuer);
         this.cookieGenerator = cookieGenerator;
         this.userService = userService;
         this.tokenService = tokenService;
@@ -108,7 +106,7 @@ public class TokenAuthenticationFilter extends GenericFilterBean {
                 if (stringToken.toLowerCase().contains(TOKEN_AUTH_SCHEMA)) {
                     final String tokenValue = stringToken.substring(TOKEN_AUTH_SCHEMA.length()).trim();
                     if (tokenValue.contains(".")) {
-                        final DecodedJWT jwt = jwtVerifier.verify(tokenValue);
+                        final DecodedJWT jwt = sessionTokenVerifier.verify(tokenValue);
 
                         final Set<GrantedAuthority> authorities = this.authoritiesProvider.retrieveAuthorities(
                             jwt.getClaim(Claims.SUBJECT).asString()

@@ -420,6 +420,7 @@ public class CurrentUserResource extends AbstractResource {
                 .withClaim(JWTHelper.Claims.FIRSTNAME, userDetails.getFirstname())
                 .withClaim(JWTHelper.Claims.LASTNAME, userDetails.getLastname())
                 .withClaim(JWTHelper.Claims.ORG, userDetails.getOrganizationId())
+                .withClaim(JWTHelper.Claims.TOKEN_TYPE, JWTHelper.TokenType.SESSION)
                 .withJWTId(UUID.randomUUID().toString())
                 .sign(algorithm);
 

@@ -15,14 +15,14 @@
  */
 package io.gravitee.rest.api.portal.rest.resource.auth;
 
-import com.auth0.jwt.JWT;
-import com.auth0.jwt.JWTVerifier;
-import com.auth0.jwt.algorithms.Algorithm;
+import static io.gravitee.rest.api.service.common.JWTHelper.DefaultValues.DEFAULT_JWT_ISSUER;
+
 import com.auth0.jwt.interfaces.DecodedJWT;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
 import io.gravitee.rest.api.idp.api.authentication.UserDetails;
 import io.gravitee.rest.api.model.UserEntity;
 import io.gravitee.rest.api.security.utils.AuthoritiesProvider;
+import io.gravitee.rest.api.security.utils.SessionTokenVerifier;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.common.JWTHelper;
@@ -61,10 +61,10 @@ public class ConsoleAuthenticationResource extends AbstractAuthenticationResourc
         @Context final HttpServletResponse httpResponse
     ) {
         try {
-            Algorithm algorithm = Algorithm.HMAC256(environment.getProperty("jwt.secret"));
-            JWTVerifier jwtVerifier = JWT.require(algorithm).build();
-
-            final DecodedJWT jwt = jwtVerifier.verify(token);
+            final DecodedJWT jwt = new SessionTokenVerifier(
+                environment.getProperty("jwt.secret"),
+                environment.getProperty("jwt.issuer", DEFAULT_JWT_ISSUER)
+            ).verify(token);
 
             // Initialize execution context from management API token.
             final String organizationId = jwt.getClaim(JWTHelper.Claims.ORG).asString();

@@ -24,6 +24,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.auth0.jwt.JWT;
+import com.auth0.jwt.interfaces.DecodedJWT;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.gravitee.common.http.HttpStatusCode;
@@ -36,6 +38,7 @@ import io.gravitee.rest.api.model.MembershipMemberType;
 import io.gravitee.rest.api.model.MembershipReferenceType;
 import io.gravitee.rest.api.model.UpdateUserEntity;
 import io.gravitee.rest.api.model.UserEntity;
+import io.gravitee.rest.api.service.common.JWTHelper;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response;
@@ -223,6 +226,22 @@ public class CurrentUserResourceTest extends AbstractResourceTest {
 
         assertThat(response.getStatus()).isEqualTo(HttpStatusCode.OK_200);
         assertThat(response.readEntity(JsonNode.class).get("token").asText()).isNotBlank();
+    }
+
+    @Test
+    public void should_issue_a_session_token_at_login() {
+        Mockito.reset(userService);
+        authenticateAtLogin();
+
+        final Response response = orgTarget()
+            .path("/login")
+            .request()
+            .header(HttpHeaders.AUTHORIZATION, "Basic " + Base64.getEncoder().encodeToString((USER_NAME + ":any").getBytes()))
+            .post(null);
+
+        DecodedJWT token = JWT.decode(response.readEntity(JsonNode.class).get("token").asText());
+        assertThat(token.getIssuer()).isEqualTo(JWTHelper.DefaultValues.DEFAULT_JWT_ISSUER);
+        assertThat(token.getClaim(JWTHelper.Claims.TOKEN_TYPE).asString()).isEqualTo(JWTHelper.TokenType.SESSION);
     }
 
     @Test

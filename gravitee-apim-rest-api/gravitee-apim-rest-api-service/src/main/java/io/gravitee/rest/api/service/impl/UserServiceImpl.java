@@ -126,8 +126,10 @@ import io.gravitee.rest.api.service.UserService;
 import io.gravitee.rest.api.service.builder.EmailNotificationBuilder;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import io.gravitee.rest.api.service.common.JWTHelper;
 import io.gravitee.rest.api.service.common.JWTHelper.ACTION;
 import io.gravitee.rest.api.service.common.JWTHelper.Claims;
+import io.gravitee.rest.api.service.common.JWTHelper.TokenType;
 import io.gravitee.rest.api.service.common.ReferenceContext;
 import io.gravitee.rest.api.service.common.UuidString;
 import io.gravitee.rest.api.service.configuration.identity.IdentityProviderService;
@@ -589,9 +591,7 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
             DecodedJWT jwt = getDecodedJWT(registerUserEntity.getToken());
 
             final String action = jwt.getClaim(Claims.ACTION).asString();
-            if (RESET_PASSWORD.name().equals(action)) {
-                throw new UserStateConflictException("Reset password forbidden on this resource");
-            }
+            JWTHelper.checkRegistrationAction(action);
 
             if (USER_REGISTRATION.name().equals(action)) {
                 checkUserRegistrationEnabled(executionContext);
@@ -765,7 +765,10 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
         }
 
         Algorithm algorithm = Algorithm.HMAC256(jwtSecret);
-        JWTVerifier verifier = JWT.require(algorithm).withIssuer(environment.getProperty("jwt.issuer", DEFAULT_JWT_ISSUER)).build();
+        JWTVerifier verifier = JWT.require(algorithm)
+            .withIssuer(environment.getProperty("jwt.issuer", DEFAULT_JWT_ISSUER))
+            .withClaim(Claims.TOKEN_TYPE, TokenType.USER_ACTION)
+            .build();
 
         return verifier.verify(token);
     }
@@ -1293,6 +1296,7 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
             .withClaim(Claims.FIRSTNAME, userEntity.getFirstname())
             .withClaim(Claims.LASTNAME, userEntity.getLastname())
             .withClaim(Claims.ACTION, action.name())
+            .withClaim(Claims.TOKEN_TYPE, TokenType.USER_ACTION)
             .sign(algorithm);
 
         String userURL = "";
