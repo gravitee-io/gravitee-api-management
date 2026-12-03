@@ -201,6 +201,40 @@ paths:
                             schema:
                                 $ref: "#/components/schemas/Error"
 
+        delete:
+            tags:
+                - Live sessions
+            summary: Delete a live session
+            description: |
+                Deletes a session that has ended, stopped or expired. A running session is refused: stop it first. Its
+                traces are not deleted.
+
+                Requires the `API_LIVE_SESSION` permission with the DELETE action on the API of the session.
+            operationId: deleteLiveSession
+            responses:
+                "204":
+                    description: The session is deleted.
+                "401":
+                    $ref: "#/components/responses/Unauthorized"
+                "403":
+                    description: The caller lacks the permission to delete the sessions of the API of this session.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                "404":
+                    description: No session with this id in this environment.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                "409":
+                    description: The session is running. Stop it before deleting it.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+
     /organizations/{orgId}/environments/{envId}/live-sessions/{sessionId}/_stop:
         parameters:
             - $ref: "#/components/parameters/orgIdParam"

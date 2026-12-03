@@ -391,6 +391,69 @@ class LiveSessionsOpenApiSpecTest {
     }
 
     @Test
+    void should_document_every_answer_of_the_delete() {
+        // When
+        var responses = SPEC.at(ONE_SESSION + "/delete/responses");
+
+        // Then
+        assertThat(names(responses)).containsExactly("204", "401", "403", "404", "409");
+    }
+
+    @Test
+    void should_document_the_delete_without_a_body() {
+        // When
+        var operation = SPEC.at(ONE_SESSION + "/delete");
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(operation.path("operationId").asText()).isEqualTo("deleteLiveSession");
+            softly.assertThat(operation.has("requestBody")).as("request body").isFalse();
+            softly.assertThat(operation.at("/responses/204").has("content")).as("answer body").isFalse();
+            softly.assertThat(operation.at("/responses/401/$ref").asText()).isEqualTo("#/components/responses/Unauthorized");
+        });
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "403, delete the sessions", "404, No session", "409, running" })
+    void should_describe_the_refusals_of_the_delete_in_the_operation(String status, String subject) {
+        // When
+        var response = SPEC.at(ONE_SESSION + "/delete/responses/" + status);
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(response.path("description").asText()).contains(subject);
+            softly.assertThat(response.at("/content/application~1json/schema/$ref").asText()).isEqualTo("#/components/schemas/Error");
+        });
+    }
+
+    @Test
+    void should_document_the_parameters_of_the_delete() {
+        // When
+        var operation = SPEC.at(ONE_SESSION + "/delete");
+        var parameters = SPEC.at(ONE_SESSION + "/parameters")
+            .valueStream()
+            .map(parameter -> SPEC.at(parameter.path("$ref").asText().substring(1)))
+            .toList();
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(operation.has("parameters")).as("parameters of its own").isFalse();
+            softly
+                .assertThat(parameters)
+                .extracting(parameter -> parameter.path("name").asText())
+                .containsExactly("orgId", "envId", "sessionId");
+            softly
+                .assertThat(parameters)
+                .extracting(parameter -> parameter.path("in").asText())
+                .containsOnly("path");
+            softly
+                .assertThat(parameters)
+                .extracting(parameter -> parameter.path("required").asBoolean())
+                .containsOnly(true);
+        });
+    }
+
+    @Test
     void should_be_listed_in_the_documentation() {
         // When
         var index = resource("/openapi/index.html");
