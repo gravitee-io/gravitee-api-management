@@ -544,6 +544,20 @@ class LiveSessionRepositoryTest extends AbstractManagementRepositoryTest {
             .containsExactlyInAnyOrder("session-oldest", "session-newest", "session-other-api", "session-other-environment");
     }
 
+    /** Two deletes of the same session at once: the second finds nothing to delete, and must not fail. */
+    @Test
+    void should_delete_a_missing_session_without_failing_and_leave_the_others_as_they_were() throws Exception {
+        // Given
+        var stored = liveSessionRepository.findAll();
+
+        // When
+        var failure = catchThrowable(() -> liveSessionRepository.delete("session-missing"));
+
+        // Then
+        assertThat(failure).isNull();
+        assertThat(liveSessionRepository.findAll()).containsExactlyInAnyOrderElementsOf(stored);
+    }
+
     @Test
     void should_delete_the_sessions_of_one_environment_only() throws Exception {
         // When
