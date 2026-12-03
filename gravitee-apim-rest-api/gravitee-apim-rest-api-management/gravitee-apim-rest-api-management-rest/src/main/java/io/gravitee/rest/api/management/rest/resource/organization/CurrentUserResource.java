@@ -85,11 +85,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 public class CurrentUserResource extends AbstractResource {
 
     public static final String IDP_SOURCE_MEMORY = "memory";
-<<<<<<< HEAD
     private static Logger LOG = LoggerFactory.getLogger(CurrentUserResource.class);
-=======
     private static final String BASIC_AUTH_SCHEME = "Basic ";
->>>>>>> 92d612f (fix: change for a private ticket (PORTAL-241))
 
     @Inject
     private UserService userService;
@@ -330,7 +327,7 @@ public class CurrentUserResource extends AbstractResource {
     @Produces(MediaType.APPLICATION_JSON)
     public Response login(final @Context HttpHeaders headers, final @Context HttpServletResponse servletResponse) {
         if (!isBasicAuthentication(headers)) {
-            log.warn("Login refused: only Basic authentication can obtain a token, a token cannot be exchanged for a new one");
+            LOG.warn("Login refused: only Basic authentication can obtain a token, a token cannot be exchanged for a new one");
             return status(Response.Status.UNAUTHORIZED).build();
         }
         final Authentication authentication = SecurityContextHolder.getContext().getAuthentication();

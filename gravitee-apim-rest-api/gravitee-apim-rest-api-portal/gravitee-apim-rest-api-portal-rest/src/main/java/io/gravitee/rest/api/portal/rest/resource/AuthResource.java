@@ -48,6 +48,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 import java.util.stream.Collectors;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.security.core.Authentication;
@@ -57,6 +58,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
  * @author Florent CHAMFROY (florent.chamfroy at graviteesource.com)
  * @author GraviteeSource Team
  */
+@Slf4j
 public class AuthResource extends AbstractResource {
 
     private static final String BASIC_AUTH_SCHEME = "Basic ";

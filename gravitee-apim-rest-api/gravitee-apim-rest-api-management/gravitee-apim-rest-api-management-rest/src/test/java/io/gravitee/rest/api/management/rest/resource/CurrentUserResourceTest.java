@@ -46,14 +46,9 @@ import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-<<<<<<< HEAD
+import java.util.UUID;
 import org.junit.AfterClass;
 import org.junit.Test;
-=======
-import java.util.UUID;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.Test;
->>>>>>> 92d612f (fix: change for a private ticket (PORTAL-241))
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.springframework.security.core.Authentication;
