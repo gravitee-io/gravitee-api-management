@@ -13393,9 +13393,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@toast-ui/editor@npm:3.2.2":
-  version: 3.2.2
-  resolution: "@toast-ui/editor@npm:3.2.2"
+"@toast-ui/editor@npm:3.2.3":
+  version: 3.2.3
+  resolution: "@toast-ui/editor@npm:3.2.3"
   dependencies:
     dompurify: "npm:^2.3.3"
     prosemirror-commands: "npm:^1.1.9"
@@ -13405,7 +13405,7 @@ __metadata:
     prosemirror-model: "npm:^1.14.1"
     prosemirror-state: "npm:^1.3.4"
     prosemirror-view: "npm:^1.18.7"
-  checksum: 10c0/f7b2be4d49e85bd9f6ef08e6a66a73ddbfecd5d3a4ca9f441635fc90c621360b1c69966bac9d34cd315879f387e925a2a33da485f473b8820944c5f9fd2503af
+  checksum: 10c0/0527cb252a713385830a6dad720dedaa4fffd0545f6877650050ffc97656ba05d74a188fac43da566a2f009570bf53df2ae1c24262a069c8f8b9df62ee08742d
   languageName: node
   linkType: hard
 
@@ -21749,7 +21749,7 @@ __metadata:
     "@testing-library/jest-dom": "npm:7.0.1"
     "@testing-library/react": "npm:16.3.3"
     "@testing-library/user-event": "npm:14.6.7"
-    "@toast-ui/editor": "npm:3.2.2"
+    "@toast-ui/editor": "npm:3.2.3"
     "@toast-ui/editor-plugin-code-syntax-highlight": "npm:3.1.0"
     "@types/angular": "npm:1.8.9"
     "@types/angular-material": "npm:1.1.78"
