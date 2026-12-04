@@ -39,6 +39,7 @@ import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.Response;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -147,7 +148,26 @@ class ApiResourceEncryptedPropertiesTest extends AbstractResourceTest {
             Response response = envTarget(API).path("duplicate").request().post(Entity.json(aDuplicateApi()));
 
             assertThat(response.getStatus()).isEqualTo(FORBIDDEN_403);
+            assertThat(response.readEntity(Map.class)).containsEntry("technicalCode", "permission.missing");
             verify(apiDuplicatorService, never()).duplicate(any(), any(), any());
+        }
+
+        @Test
+        void should_duplicate_an_api_without_encrypted_properties_for_a_caller_who_cannot_update_it() {
+            var api = new ApiEntity();
+            api.setId(API);
+            api.setName(API);
+            api.setVersion("1");
+            api.setUpdatedAt(new Date());
+            api.setProperties(new Properties(List.of(new Property("plain", "visible"))));
+            doReturn(api).when(apiService).findById(GraviteeContext.getExecutionContext(), API);
+            denyUpdate();
+            when(apiDuplicatorService.duplicate(any(), any(), any())).thenReturn(new ApiEntity());
+
+            Response response = envTarget(API).path("duplicate").request().post(Entity.json(aDuplicateApi()));
+
+            assertThat(response.getStatus()).isEqualTo(OK_200);
+            verify(apiDuplicatorService).duplicate(any(), eq(api), any());
         }
 
         @Test
