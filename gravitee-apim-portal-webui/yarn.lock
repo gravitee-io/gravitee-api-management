@@ -3905,7 +3905,7 @@ __metadata:
     globals: "npm:17.12.0"
     highcharts: "npm:13.0.2"
     highlight.js: "npm:11.12.0"
-    http-proxy-middleware: "npm:4.2.0"
+    http-proxy-middleware: "npm:4.2.1"
     install: "npm:0.13.0"
     jdenticon: "npm:3.3.0"
     jest: "npm:30.5.1"
@@ -11920,16 +11920,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"http-proxy-middleware@npm:4.2.0":
-  version: 4.2.0
-  resolution: "http-proxy-middleware@npm:4.2.0"
+"http-proxy-middleware@npm:4.2.1":
+  version: 4.2.1
+  resolution: "http-proxy-middleware@npm:4.2.1"
   dependencies:
     debug: "npm:^4.4.3"
     httpxy: "npm:^0.5.4"
     is-glob: "npm:^4.0.3"
     is-plain-obj: "npm:^4.1.0"
     micromatch: "npm:^4.0.8"
-  checksum: 10c0/2e8cffa4ff39f3daa8e4c14a6ba5c227d882c29c9163f5e5a089c69f49245845a09697ed4f6858be7cb840c8bc1c8fa5df49406ed0f753fa84a96283b116dd0b
+  checksum: 10c0/7cc306ebccd050fc38140861f40360caed79b08cf250219050326177594da1593cffee128346b36a569c8ab9f0579678fd0bda15af818567991814070c158c9a
   languageName: node
   linkType: hard
 
