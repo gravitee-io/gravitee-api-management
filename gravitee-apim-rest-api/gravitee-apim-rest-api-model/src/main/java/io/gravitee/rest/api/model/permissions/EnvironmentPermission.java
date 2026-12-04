@@ -71,6 +71,7 @@ public enum EnvironmentPermission implements Permission {
     HITL_RULES("HITL_RULES", 5900),
     HITL_DECISIONS("HITL_DECISIONS", 6000),
     HITL_NOTIFICATIONS("HITL_NOTIFICATIONS", 6100),
+    AI_HUB("AI_HUB", 6200),
     CLIENT_CERTIFICATE("CLIENT_CERTIFICATE", 6300);
 
     String name;

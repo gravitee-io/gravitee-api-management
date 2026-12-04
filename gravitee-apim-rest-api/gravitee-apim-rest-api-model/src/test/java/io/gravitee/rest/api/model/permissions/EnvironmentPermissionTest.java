@@ -38,6 +38,7 @@ class EnvironmentPermissionTest {
         assertThat(EnvironmentPermission.HITL_RULES.getMask()).isEqualTo(5900);
         assertThat(EnvironmentPermission.HITL_DECISIONS.getMask()).isEqualTo(6000);
         assertThat(EnvironmentPermission.HITL_NOTIFICATIONS.getMask()).isEqualTo(6100);
+        assertThat(EnvironmentPermission.AI_HUB.getMask()).isEqualTo(6200);
         assertThat(EnvironmentPermission.CLIENT_CERTIFICATE.getMask()).isEqualTo(6300);
     }
 }
