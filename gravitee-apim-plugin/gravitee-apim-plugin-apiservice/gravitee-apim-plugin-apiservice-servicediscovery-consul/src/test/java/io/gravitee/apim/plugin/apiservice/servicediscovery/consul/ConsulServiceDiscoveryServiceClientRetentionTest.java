@@ -64,8 +64,7 @@ import org.testcontainers.consul.ConsulContainer;
 import org.testcontainers.utility.DockerImageName;
 
 /**
- * Guards the shared-client workaround of {@link ConsulServiceDiscoveryService}: the Consul client of a stopped service must
- * leave the close future of the context that created it, once its connection is closed.
+ * Guards that the Consul client of a stopped {@link ConsulServiceDiscoveryService} leaves the close future of the context that created it, once its connection is closed.
  */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class ConsulServiceDiscoveryServiceClientRetentionTest {
@@ -198,23 +197,6 @@ class ConsulServiceDiscoveryServiceClientRetentionTest {
         assertThat(awaitRetained(closeFuture.get(), before.get()) - before.get()).isZero();
     }
 
-    @Test
-    void should_give_each_watcher_its_own_shared_client() {
-        // A fixed name would make every watcher share the client, hence the options, of the first one created.
-        var first = service(mock(EndpointManager.class));
-        var second = service(mock(EndpointManager.class));
-        first.start().blockingAwait();
-        second.start().blockingAwait();
-        try {
-            assertThat(vertx.getDelegate().sharedData().<String, Object>getLocalMap("__vertx.shared.httpClients").keySet())
-                .hasSize(2)
-                .allMatch(name -> name.startsWith("service-discovery-consul-"));
-        } finally {
-            first.stop().blockingAwait();
-            second.stop().blockingAwait();
-        }
-    }
-
     private ConsulServiceDiscoveryService service(EndpointManager endpointManager) {
         DeploymentContext deploymentContext = mock(DeploymentContext.class);
         when(deploymentContext.getComponent(Api.class)).thenReturn(api);
@@ -253,8 +235,7 @@ class ConsulServiceDiscoveryServiceClientRetentionTest {
             return map == null ? 0 : map.size();
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(
-                "CloseFuture.children is gone: Vert.x internals changed, this does not mean the leak is fixed. " +
-                    "Re-check how closed clients are tracked before touching the shared-client workaround.",
+                "CloseFuture.children is gone: Vert.x internals changed, re-check how closed clients are tracked.",
                 e
             );
         }

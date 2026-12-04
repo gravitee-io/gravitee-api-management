@@ -57,6 +57,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationDetailsSource;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.SecurityConfigurer;
 import org.springframework.security.config.annotation.authentication.builders.AuthenticationManagerBuilder;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -233,181 +234,179 @@ public class BasicSecurityConfigurerAdapter implements SecureHeadersConfigurer {
     }
 
     private HttpSecurity authentication(HttpSecurity security) throws Exception {
-        return security
-            .httpBasic()
-            .authenticationDetailsSource(authenticationDetailsSource())
-            .realmName("Gravitee.io Management API")
-            .and();
+        return security.httpBasic(basic ->
+            basic.authenticationDetailsSource(authenticationDetailsSource()).realmName("Gravitee.io Management API")
+        );
     }
 
     private HttpSecurity session(HttpSecurity security) throws Exception {
-        return security.sessionManagement().sessionCreationPolicy(SessionCreationPolicy.STATELESS).and();
+        return security.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS));
     }
 
     private HttpSecurity authorizations(HttpSecurity security) throws Exception {
         String uriOrgPrefix = "/organizations/*";
         String uriPrefix = uriOrgPrefix + "/environments/*";
 
-        return security
-            .authorizeHttpRequests()
-            /*
-             * Swagger
-             */
-            // ---------------------------
-            // TODO: DELETE THIS IN 3.18.0
-            .requestMatchers(HttpMethod.GET, "/swagger.json")
-            .permitAll()
-            // ---------------------------
+        return security.authorizeHttpRequests(authorize ->
+            authorize
+                /*
+                 * Swagger
+                 */
+                // ---------------------------
+                // TODO: DELETE THIS IN 3.18.0
+                .requestMatchers(HttpMethod.GET, "/swagger.json")
+                .permitAll()
+                // ---------------------------
 
-            .requestMatchers(HttpMethod.GET, "/openapi.*")
-            .permitAll()
-            .requestMatchers(HttpMethod.OPTIONS, "**")
-            .permitAll()
-            /*
-             * Global auth resources.
-             */
-            .requestMatchers(HttpMethod.GET, "/auth/cockpit")
-            .permitAll()
-            .requestMatchers(HttpMethod.POST, "/auth/cockpit")
-            .permitAll()
-            /*
-             * Global external auth resources.
-             */
-            .requestMatchers(HttpMethod.GET, "/auth/external")
-            .permitAll()
-            /*
-             * organizations resources
-             */
-            // Console resource
-            .requestMatchers(HttpMethod.GET, uriOrgPrefix + "/console/**")
-            .permitAll()
-            // Auth resource
-            .requestMatchers(HttpMethod.POST, uriOrgPrefix + "/auth/**")
-            .permitAll()
-            .requestMatchers(HttpMethod.GET, uriOrgPrefix + "/social-identities")
-            .permitAll()
-            // Current user
-            .requestMatchers(HttpMethod.POST, uriOrgPrefix + "/user/login")
-            .permitAll()
-            .requestMatchers(HttpMethod.GET, uriOrgPrefix + "/user/**")
-            .authenticated()
-            // Users management
-            .requestMatchers(HttpMethod.GET, uriOrgPrefix + "/users/custom-fields")
-            .permitAll()
-            .requestMatchers(HttpMethod.POST, uriOrgPrefix + "/users/registration/**")
-            .permitAll()
-            .requestMatchers(HttpMethod.POST, uriOrgPrefix + "/users/*/changePassword")
-            .permitAll()
-            .requestMatchers(HttpMethod.GET, uriOrgPrefix + "/users")
-            .authenticated()
-            .requestMatchers(HttpMethod.GET, uriOrgPrefix + "/users/**")
-            .authenticated()
-            .requestMatchers(HttpMethod.PUT, uriOrgPrefix + "/users/**")
-            .authenticated()
-            .requestMatchers(HttpMethod.DELETE, uriOrgPrefix + "/users/**")
-            .authenticated()
-            // Organization configuration
-            .requestMatchers(HttpMethod.GET, uriOrgPrefix + "/configuration/rolescopes/**")
-            .permitAll()
-            .requestMatchers(HttpMethod.GET, uriOrgPrefix + "/configuration/custom-user-fields")
-            .permitAll()
-            .requestMatchers(HttpMethod.GET, uriOrgPrefix + "/configuration/password-policy")
-            .permitAll()
-            .requestMatchers(uriOrgPrefix + "/configuration/**")
-            .authenticated()
-            // Search for users
-            .requestMatchers(HttpMethod.GET, uriOrgPrefix + "/search/users")
-            .authenticated()
-            /*
-             * environments resources
-             */
-            // DEPRECATED
-            // Auth resource
-            .requestMatchers(HttpMethod.POST, uriPrefix + "/auth/**")
-            .permitAll()
-            // DEPRECATED
-            // Current user
-            .requestMatchers(HttpMethod.POST, uriPrefix + "/user/login")
-            .permitAll()
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/user/**")
-            .authenticated()
-            // DEPRECATED
-            // Users management
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/users/custom-fields")
-            .permitAll()
-            .requestMatchers(HttpMethod.POST, uriPrefix + "/users/registration/**")
-            .permitAll()
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/users")
-            .authenticated()
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/users/**")
-            .authenticated()
-            .requestMatchers(HttpMethod.PUT, uriPrefix + "/users/**")
-            .authenticated()
-            .requestMatchers(HttpMethod.DELETE, uriPrefix + "/users/**")
-            .authenticated()
-            // DEPRECATED
-            // configuration
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/configuration/rolescopes/**")
-            .permitAll()
-            // DEPRECATED
-            // Search for users
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/search/users")
-            .authenticated()
-            /*
-             * environments resources
-             */
-            // API requests
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/apis/hooks")
-            .authenticated()
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/apis/**")
-            .authenticated()
-            .requestMatchers(HttpMethod.POST, uriPrefix + "/apis")
-            .authenticated()
-            .requestMatchers(HttpMethod.POST, uriPrefix + "/apis/**")
-            .authenticated()
-            .requestMatchers(HttpMethod.PUT, uriPrefix + "/apis/**")
-            .authenticated()
-            .requestMatchers(HttpMethod.DELETE, uriPrefix + "/apis/**")
-            .authenticated()
-            // Application requests
-            .requestMatchers(HttpMethod.POST, uriPrefix + "/applications")
-            .authenticated()
-            .requestMatchers(HttpMethod.POST, uriPrefix + "/applications/**")
-            .authenticated()
-            .requestMatchers(HttpMethod.PUT, uriPrefix + "/applications/**")
-            .authenticated()
-            .requestMatchers(HttpMethod.DELETE, uriPrefix + "/applications/**")
-            .authenticated()
-            // Subscriptions
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/subscriptions/**")
-            .authenticated()
-            // Instance requests
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/instances/**")
-            .authenticated()
-            // Platform requests
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/platform/**")
-            .authenticated()
-            // Configuration Groups
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/configuration/groups/**")
-            .permitAll()
-            // Configuration Categories
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/configuration/categories/**")
-            .permitAll()
-            // Configuration Tags
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/configuration/tags/**")
-            .permitAll()
-            // Configuration Tenants
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/configuration/tenants/**")
-            .permitAll()
-            // Configuration
-            .requestMatchers(uriPrefix + "/configuration/**")
-            .authenticated()
-            // Entrypoints
-            .requestMatchers(HttpMethod.GET, uriPrefix + "/entrypoints/**")
-            .permitAll()
-            .anyRequest()
-            .authenticated()
-            .and();
+                .requestMatchers(HttpMethod.GET, "/openapi.*")
+                .permitAll()
+                .requestMatchers(HttpMethod.OPTIONS, "/**")
+                .permitAll()
+                /*
+                 * Global auth resources.
+                 */
+                .requestMatchers(HttpMethod.GET, "/auth/cockpit")
+                .permitAll()
+                .requestMatchers(HttpMethod.POST, "/auth/cockpit")
+                .permitAll()
+                /*
+                 * Global external auth resources.
+                 */
+                .requestMatchers(HttpMethod.GET, "/auth/external")
+                .permitAll()
+                /*
+                 * organizations resources
+                 */
+                // Console resource
+                .requestMatchers(HttpMethod.GET, uriOrgPrefix + "/console/**")
+                .permitAll()
+                // Auth resource
+                .requestMatchers(HttpMethod.POST, uriOrgPrefix + "/auth/**")
+                .permitAll()
+                .requestMatchers(HttpMethod.GET, uriOrgPrefix + "/social-identities")
+                .permitAll()
+                // Current user
+                .requestMatchers(HttpMethod.POST, uriOrgPrefix + "/user/login")
+                .permitAll()
+                .requestMatchers(HttpMethod.GET, uriOrgPrefix + "/user/**")
+                .authenticated()
+                // Users management
+                .requestMatchers(HttpMethod.GET, uriOrgPrefix + "/users/custom-fields")
+                .permitAll()
+                .requestMatchers(HttpMethod.POST, uriOrgPrefix + "/users/registration/**")
+                .permitAll()
+                .requestMatchers(HttpMethod.POST, uriOrgPrefix + "/users/*/changePassword")
+                .permitAll()
+                .requestMatchers(HttpMethod.GET, uriOrgPrefix + "/users")
+                .authenticated()
+                .requestMatchers(HttpMethod.GET, uriOrgPrefix + "/users/**")
+                .authenticated()
+                .requestMatchers(HttpMethod.PUT, uriOrgPrefix + "/users/**")
+                .authenticated()
+                .requestMatchers(HttpMethod.DELETE, uriOrgPrefix + "/users/**")
+                .authenticated()
+                // Organization configuration
+                .requestMatchers(HttpMethod.GET, uriOrgPrefix + "/configuration/rolescopes/**")
+                .permitAll()
+                .requestMatchers(HttpMethod.GET, uriOrgPrefix + "/configuration/custom-user-fields")
+                .permitAll()
+                .requestMatchers(HttpMethod.GET, uriOrgPrefix + "/configuration/password-policy")
+                .permitAll()
+                .requestMatchers(uriOrgPrefix + "/configuration/**")
+                .authenticated()
+                // Search for users
+                .requestMatchers(HttpMethod.GET, uriOrgPrefix + "/search/users")
+                .authenticated()
+                /*
+                 * environments resources
+                 */
+                // DEPRECATED
+                // Auth resource
+                .requestMatchers(HttpMethod.POST, uriPrefix + "/auth/**")
+                .permitAll()
+                // DEPRECATED
+                // Current user
+                .requestMatchers(HttpMethod.POST, uriPrefix + "/user/login")
+                .permitAll()
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/user/**")
+                .authenticated()
+                // DEPRECATED
+                // Users management
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/users/custom-fields")
+                .permitAll()
+                .requestMatchers(HttpMethod.POST, uriPrefix + "/users/registration/**")
+                .permitAll()
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/users")
+                .authenticated()
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/users/**")
+                .authenticated()
+                .requestMatchers(HttpMethod.PUT, uriPrefix + "/users/**")
+                .authenticated()
+                .requestMatchers(HttpMethod.DELETE, uriPrefix + "/users/**")
+                .authenticated()
+                // DEPRECATED
+                // configuration
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/configuration/rolescopes/**")
+                .permitAll()
+                // DEPRECATED
+                // Search for users
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/search/users")
+                .authenticated()
+                /*
+                 * environments resources
+                 */
+                // API requests
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/apis/hooks")
+                .authenticated()
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/apis/**")
+                .authenticated()
+                .requestMatchers(HttpMethod.POST, uriPrefix + "/apis")
+                .authenticated()
+                .requestMatchers(HttpMethod.POST, uriPrefix + "/apis/**")
+                .authenticated()
+                .requestMatchers(HttpMethod.PUT, uriPrefix + "/apis/**")
+                .authenticated()
+                .requestMatchers(HttpMethod.DELETE, uriPrefix + "/apis/**")
+                .authenticated()
+                // Application requests
+                .requestMatchers(HttpMethod.POST, uriPrefix + "/applications")
+                .authenticated()
+                .requestMatchers(HttpMethod.POST, uriPrefix + "/applications/**")
+                .authenticated()
+                .requestMatchers(HttpMethod.PUT, uriPrefix + "/applications/**")
+                .authenticated()
+                .requestMatchers(HttpMethod.DELETE, uriPrefix + "/applications/**")
+                .authenticated()
+                // Subscriptions
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/subscriptions/**")
+                .authenticated()
+                // Instance requests
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/instances/**")
+                .authenticated()
+                // Platform requests
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/platform/**")
+                .authenticated()
+                // Configuration Groups
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/configuration/groups/**")
+                .permitAll()
+                // Configuration Categories
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/configuration/categories/**")
+                .permitAll()
+                // Configuration Tags
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/configuration/tags/**")
+                .permitAll()
+                // Configuration Tenants
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/configuration/tenants/**")
+                .permitAll()
+                // Configuration
+                .requestMatchers(uriPrefix + "/configuration/**")
+                .authenticated()
+                // Entrypoints
+                .requestMatchers(HttpMethod.GET, uriPrefix + "/entrypoints/**")
+                .permitAll()
+                .anyRequest()
+                .authenticated()
+        );
     }
 
     private AuthenticationDetailsSource<HttpServletRequest, GraviteeAuthenticationDetails> authenticationDetailsSource() {
@@ -415,6 +414,6 @@ public class BasicSecurityConfigurerAdapter implements SecureHeadersConfigurer {
     }
 
     private HttpSecurity cors(HttpSecurity security) throws Exception {
-        return security.cors().and();
+        return security.cors(Customizer.withDefaults());
     }
 }

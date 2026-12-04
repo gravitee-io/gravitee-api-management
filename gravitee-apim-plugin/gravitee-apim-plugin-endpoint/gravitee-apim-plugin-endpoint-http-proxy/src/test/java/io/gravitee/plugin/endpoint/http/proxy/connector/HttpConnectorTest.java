@@ -96,7 +96,6 @@ import io.reactivex.rxjava3.subscribers.TestSubscriber;
 import io.vertx.core.Context;
 import io.vertx.core.http.HttpClosedException;
 import io.vertx.core.http.HttpConnection;
-import io.vertx.core.http.impl.headers.HeadersMultiMap;
 import io.vertx.core.internal.VertxInternal;
 import io.vertx.core.net.impl.ConnectionBase;
 import io.vertx.rxjava3.core.Vertx;
@@ -963,7 +962,7 @@ class HttpConnectorTest {
 
     @Test
     void should_propagate_request_vertx_http_header_without_temporary_copy() throws InterruptedException {
-        requestHeaders = new VertxHttpHeaders(HeadersMultiMap.httpHeaders());
+        requestHeaders = new VertxHttpHeaders(io.vertx.core.http.HttpHeaders.headers());
         when(request.headers()).thenReturn(requestHeaders);
         when(request.method()).thenReturn(HttpMethod.GET);
 
@@ -1009,7 +1008,7 @@ class HttpConnectorTest {
 
     @Test
     void should_propagate_response_headers_when_vertx_response_header() throws InterruptedException {
-        responseHeaders = new VertxHttpHeaders(HeadersMultiMap.httpHeaders());
+        responseHeaders = new VertxHttpHeaders(io.vertx.core.http.HttpHeaders.headers());
 
         when(response.headers()).thenReturn(responseHeaders);
         when(request.method()).thenReturn(HttpMethod.GET);

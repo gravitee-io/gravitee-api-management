@@ -24,7 +24,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.ldap.core.support.BaseLdapPathContextSource;
 import org.springframework.ldap.core.support.LdapContextSource;
 import org.springframework.security.ldap.DefaultSpringSecurityContextSource;
-import org.springframework.security.ldap.server.ApacheDSContainer;
+import org.springframework.security.ldap.server.UnboundIdContainer;
 
 /**
  * @author David BRASSELY (david.brassely at graviteesource.com)
@@ -38,7 +38,7 @@ public class LdapContextSourceFactory extends AbstractFactoryBean<LdapContextSou
     private Environment environment;
 
     private LdapContextSource ldapContextSource;
-    private ApacheDSContainer apacheDsContainer;
+    private UnboundIdContainer embeddedLdapContainer;
 
     @Override
     public Class<?> getObjectType() {
@@ -167,10 +167,10 @@ public class LdapContextSourceFactory extends AbstractFactoryBean<LdapContextSou
             if (url != null) {
                 return contextSource;
             }
-            ApacheDSContainer embeddedApacheContainer = new ApacheDSContainer(root, ldif);
-            embeddedApacheContainer.setPort(getPort());
-            apacheDsContainer = embeddedApacheContainer;
-            //            postProcess(apacheDsContainer);
+            UnboundIdContainer container = new UnboundIdContainer(root, ldif);
+            container.setPort(getPort());
+            embeddedLdapContainer = container;
+            //            postProcess(container);
             return contextSource;
         }
 
@@ -221,8 +221,8 @@ public class LdapContextSourceFactory extends AbstractFactoryBean<LdapContextSou
 
         ldapContextSource.afterPropertiesSet();
 
-        if (apacheDsContainer != null) {
-            apacheDsContainer.afterPropertiesSet();
+        if (embeddedLdapContainer != null) {
+            embeddedLdapContainer.afterPropertiesSet();
         }
     }
 
@@ -230,8 +230,8 @@ public class LdapContextSourceFactory extends AbstractFactoryBean<LdapContextSou
     public void destroy() throws Exception {
         super.destroy();
 
-        if (apacheDsContainer != null) {
-            apacheDsContainer.destroy();
+        if (embeddedLdapContainer != null) {
+            embeddedLdapContainer.destroy();
         }
     }
 }

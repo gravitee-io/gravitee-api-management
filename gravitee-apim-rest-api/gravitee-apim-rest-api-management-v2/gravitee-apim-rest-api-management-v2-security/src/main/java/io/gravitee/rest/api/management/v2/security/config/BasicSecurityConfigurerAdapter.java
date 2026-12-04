@@ -57,6 +57,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationDetailsSource;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.SecurityConfigurer;
 import org.springframework.security.config.annotation.authentication.builders.AuthenticationManagerBuilder;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -233,46 +234,44 @@ public class BasicSecurityConfigurerAdapter implements SecureHeadersConfigurer {
     }
 
     private HttpSecurity authentication(HttpSecurity security) throws Exception {
-        return security
-            .httpBasic()
-            .authenticationDetailsSource(authenticationDetailsSource())
-            .realmName("Gravitee.io Management API")
-            .and();
+        return security.httpBasic(basic ->
+            basic.authenticationDetailsSource(authenticationDetailsSource()).realmName("Gravitee.io Management API")
+        );
     }
 
     private HttpSecurity session(HttpSecurity security) throws Exception {
-        return security.sessionManagement().sessionCreationPolicy(SessionCreationPolicy.STATELESS).and();
+        return security.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS));
     }
 
     private HttpSecurity authorizations(HttpSecurity security) throws Exception {
-        String uriOrgPrefix = "/organizations/**";
-        String uriPrefix = uriOrgPrefix + "/environments/**";
+        String uriOrgPrefix = "/organizations/*";
+        String uriPrefix = uriOrgPrefix + "/environments/*";
 
-        return security
-            .authorizeHttpRequests()
-            .requestMatchers(HttpMethod.GET, "/")
-            .permitAll()
-            .requestMatchers(HttpMethod.GET, "/index-*.html")
-            .permitAll()
-            .requestMatchers(HttpMethod.GET, "/openapi-*.yaml")
-            .permitAll()
-            .requestMatchers(HttpMethod.OPTIONS, "**")
-            .permitAll()
-            .requestMatchers(HttpMethod.GET, uriOrgPrefix + "/modules/*/assets/**")
-            .permitAll()
-            .requestMatchers(HttpMethod.GET, uriOrgPrefix + "/modules", "/modules/")
-            .permitAll()
-            /*
-             * Management UI resources.
-             */
-            .requestMatchers(HttpMethod.GET, "/ui/**")
-            .permitAll()
-            .requestMatchers(HttpMethod.GET, uriOrgPrefix + "/ui/**")
-            .permitAll()
-            // Any other request must be authenticated
-            .anyRequest()
-            .authenticated()
-            .and();
+        return security.authorizeHttpRequests(authorize ->
+            authorize
+                .requestMatchers(HttpMethod.GET, "/")
+                .permitAll()
+                .requestMatchers(HttpMethod.GET, "/index-*.html")
+                .permitAll()
+                .requestMatchers(HttpMethod.GET, "/openapi-*.yaml")
+                .permitAll()
+                .requestMatchers(HttpMethod.OPTIONS, "/**")
+                .permitAll()
+                .requestMatchers(HttpMethod.GET, uriOrgPrefix + "/modules/*/assets/**")
+                .permitAll()
+                .requestMatchers(HttpMethod.GET, uriOrgPrefix + "/modules", "/modules/")
+                .permitAll()
+                /*
+                 * Management UI resources.
+                 */
+                .requestMatchers(HttpMethod.GET, "/ui/**")
+                .permitAll()
+                .requestMatchers(HttpMethod.GET, uriOrgPrefix + "/ui/**")
+                .permitAll()
+                // Any other request must be authenticated
+                .anyRequest()
+                .authenticated()
+        );
     }
 
     private AuthenticationDetailsSource<HttpServletRequest, GraviteeAuthenticationDetails> authenticationDetailsSource() {
@@ -280,6 +279,6 @@ public class BasicSecurityConfigurerAdapter implements SecureHeadersConfigurer {
     }
 
     private HttpSecurity cors(HttpSecurity security) throws Exception {
-        return security.cors().and();
+        return security.cors(Customizer.withDefaults());
     }
 }
