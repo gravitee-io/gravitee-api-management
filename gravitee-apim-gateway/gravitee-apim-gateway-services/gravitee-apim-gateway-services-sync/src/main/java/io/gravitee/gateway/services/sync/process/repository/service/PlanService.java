@@ -40,6 +40,11 @@ public class PlanService {
         }
     }
 
+    /** The plans registered for the given API, or null when it has none registered. */
+    public Set<String> apiPlans(final String apiId) {
+        return apiId != null ? plansPerApi.get(apiId) : null;
+    }
+
     public void unregister(final ApiReactorDeployable apiReactorDeployable) {
         if (apiReactorDeployable != null && apiReactorDeployable.apiId() != null) {
             plansPerApi.remove(apiReactorDeployable.apiId());

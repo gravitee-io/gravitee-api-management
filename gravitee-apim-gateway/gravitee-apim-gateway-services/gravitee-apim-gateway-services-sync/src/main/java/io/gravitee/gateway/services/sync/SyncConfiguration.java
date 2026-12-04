@@ -18,13 +18,13 @@ package io.gravitee.gateway.services.sync;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.common.event.EventManager;
 import io.gravitee.gateway.api.service.ApiKeyService;
-import io.gravitee.gateway.api.service.SubscriptionService;
 import io.gravitee.gateway.dictionary.DictionaryManager;
 import io.gravitee.gateway.env.GatewayConfiguration;
 import io.gravitee.gateway.handlers.accesspoint.manager.AccessPointManager;
 import io.gravitee.gateway.handlers.api.manager.ApiManager;
 import io.gravitee.gateway.handlers.api.manager.ApiProductManager;
 import io.gravitee.gateway.handlers.api.registry.ApiProductRegistry;
+import io.gravitee.gateway.handlers.api.services.SubscriptionCacheService;
 import io.gravitee.gateway.handlers.cluster.manager.ClusterManager;
 import io.gravitee.gateway.handlers.sharedpolicygroup.manager.SharedPolicyGroupManager;
 import io.gravitee.gateway.platform.organization.manager.OrganizationManager;
@@ -246,7 +246,7 @@ public class SyncConfiguration {
     @Bean
     public DeployerFactory deployerFactory(
         ApiKeyService apiKeyService,
-        SubscriptionService subscriptionService,
+        SubscriptionCacheService subscriptionService,
         PlanService planCache,
         @Lazy SubscriptionDispatcher subscriptionDispatcher,
         CommandRepository commandRepository,

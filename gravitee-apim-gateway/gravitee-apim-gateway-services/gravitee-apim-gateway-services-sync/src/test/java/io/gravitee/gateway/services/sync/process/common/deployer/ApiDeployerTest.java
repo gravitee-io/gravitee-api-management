@@ -19,6 +19,7 @@ import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
 import static org.mockito.Mockito.*;
 
 import io.gravitee.gateway.handlers.api.manager.ApiManager;
+import io.gravitee.gateway.handlers.api.services.SubscriptionCacheService;
 import io.gravitee.gateway.reactor.ReactableApi;
 import io.gravitee.gateway.services.sync.process.common.model.SyncException;
 import io.gravitee.gateway.services.sync.process.distributed.service.NoopDistributedSyncService;
@@ -45,13 +46,16 @@ class ApiDeployerTest {
     @Mock
     private ApiManager apiManager;
 
+    @Mock
+    private SubscriptionCacheService subscriptionService;
+
     private ApiDeployer cut;
     private PlanService planService;
 
     @BeforeEach
     public void beforeEach() {
         planService = new PlanService();
-        cut = new ApiDeployer(apiManager, planService, new NoopDistributedSyncService());
+        cut = new ApiDeployer(apiManager, planService, subscriptionService, new NoopDistributedSyncService());
     }
 
     @Nested
@@ -84,6 +88,66 @@ class ApiDeployerTest {
                 .build();
             cut.doAfterDeployment(apiReactorDeployable).test().assertComplete();
             assertThat(planService.isDeployed("apiId", "plan")).isTrue();
+        }
+
+        @Test
+        void should_not_unregister_subscriptions_on_first_deployment() {
+            cut.doAfterDeployment(deployableWithPlans("plan-1")).test().assertComplete();
+
+            verifyNoInteractions(subscriptionService);
+        }
+
+        @Test
+        void should_not_unregister_subscriptions_when_a_redeployment_keeps_every_plan() {
+            cut.doAfterDeployment(deployableWithPlans("plan-1")).test().assertComplete();
+
+            cut.doAfterDeployment(deployableWithPlans("plan-1", "plan-2")).test().assertComplete();
+
+            verifyNoInteractions(subscriptionService);
+        }
+
+        @Test
+        void should_unregister_subscriptions_of_the_plans_removed_by_a_redeployment() {
+            cut.doAfterDeployment(deployableWithPlans("plan-1", "plan-2")).test().assertComplete();
+
+            cut.doAfterDeployment(deployableWithPlans("plan-2", "plan-3")).test().assertComplete();
+
+            verify(subscriptionService).unregisterByApiPlans("apiId", Set.of("plan-1"));
+            assertThat(planService.isDeployed("apiId", "plan-1")).isFalse();
+        }
+
+        @Test
+        void should_unregister_subscriptions_of_every_plan_when_a_redeployment_removes_them_all() {
+            cut.doAfterDeployment(deployableWithPlans("plan-1", "plan-2")).test().assertComplete();
+
+            cut.doAfterDeployment(deployableWithPlans()).test().assertComplete();
+
+            verify(subscriptionService).unregisterByApiPlans("apiId", Set.of("plan-1", "plan-2"));
+        }
+
+        @Test
+        void should_complete_when_unregistering_subscriptions_of_removed_plans_fails() {
+            cut.doAfterDeployment(deployableWithPlans("plan-1")).test().assertComplete();
+            doThrow(new IllegalStateException("error")).when(subscriptionService).unregisterByApiPlans(any(), any());
+
+            cut.doAfterDeployment(deployableWithPlans("plan-2")).test().assertComplete();
+
+            assertThat(planService.isDeployed("apiId", "plan-2")).isTrue();
+        }
+
+        @Test
+        void should_complete_when_deployable_has_no_api_id() {
+            cut.doAfterDeployment(ApiReactorDeployable.builder().reactableApi(mock(ReactableApi.class)).build()).test().assertComplete();
+
+            verifyNoInteractions(subscriptionService);
+        }
+
+        private ApiReactorDeployable deployableWithPlans(String... plans) {
+            return ApiReactorDeployable.builder()
+                .apiId("apiId")
+                .subscribablePlans(Set.of(plans))
+                .reactableApi(mock(ReactableApi.class))
+                .build();
         }
     }
 

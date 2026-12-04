@@ -573,6 +573,58 @@ class SubscriptionCacheServiceTest {
     }
 
     @Nested
+    class UnregisterByApiPlansTest {
+
+        @Test
+        void should_unregister_subscriptions_of_the_given_plans_and_keep_the_others() {
+            Subscription removedPlanSubscription = buildAcceptedSubscriptionWithClientId(SUB_ID, API_ID, CLIENT_ID, PLAN_ID);
+            Subscription keptPlanSubscription = buildAcceptedSubscriptionWithClientId(SUB_ID_2, API_ID, "other-client-id", PLAN_ID_2);
+            subscriptionService.register(removedPlanSubscription);
+            subscriptionService.register(keptPlanSubscription);
+
+            subscriptionService.unregisterByApiPlans(API_ID, Set.of(PLAN_ID));
+
+            assertThat(subscriptionService.getById(SUB_ID)).isEmpty();
+            assertThat(subscriptionService.getByApiAndClientIdAndPlan(API_ID, CLIENT_ID, PLAN_ID)).isEmpty();
+            assertThat(subscriptionService.getByApiAndClientId(API_ID, CLIENT_ID)).isEmpty();
+            assertThat(subscriptionService.getById(SUB_ID_2)).contains(keptPlanSubscription);
+            assertThat(subscriptionService.getByApiAndClientIdAndPlan(API_ID, "other-client-id", PLAN_ID_2)).contains(keptPlanSubscription);
+            assertThat(subscriptionService.getByScopeId(API_ID)).containsExactly(SUB_ID_2);
+        }
+
+        @Test
+        void should_keep_subscriptions_of_another_api_on_the_same_plan() {
+            Subscription otherApiSubscription = buildAcceptedSubscriptionWithClientId(SUB_ID_2, API_ID_2, CLIENT_ID, PLAN_ID);
+            subscriptionService.register(buildAcceptedSubscriptionWithClientId(SUB_ID, API_ID, CLIENT_ID, PLAN_ID));
+            subscriptionService.register(otherApiSubscription);
+
+            subscriptionService.unregisterByApiPlans(API_ID, Set.of(PLAN_ID));
+
+            assertThat(subscriptionService.getById(SUB_ID)).isEmpty();
+            assertThat(subscriptionService.getById(SUB_ID_2)).contains(otherApiSubscription);
+            assertThat(subscriptionService.getByApiAndClientIdAndPlan(API_ID_2, CLIENT_ID, PLAN_ID)).contains(otherApiSubscription);
+        }
+
+        @Test
+        void should_unregister_certificate_subscription_of_a_removed_plan_from_trust_store() {
+            Subscription subscription = buildAcceptedSubscriptionWithClientCertificate(SUB_ID, API_ID, CLIENT_CERTIFICATE, PLAN_ID);
+            subscriptionService.register(subscription);
+
+            subscriptionService.unregisterByApiPlans(API_ID, Set.of(PLAN_ID));
+
+            verify(subscriptionTrustStoreLoaderManager).unregisterSubscription(subscription);
+            assertThat(subscriptionService.getByClientCertificate(subscription)).isEmpty();
+        }
+
+        @Test
+        void should_do_nothing_when_the_api_has_no_subscription() {
+            subscriptionService.unregisterByApiPlans(API_ID, Set.of(PLAN_ID));
+
+            assertThat(subscriptionService.getByScopeId(API_ID)).isEmpty();
+        }
+    }
+
+    @Nested
     class GetTest {
 
         @Test
