@@ -25,6 +25,7 @@ import com.graviteesource.entrypoint.webhook.configuration.HttpHeader;
 import com.solace.messaging.publisher.OutboundMessageBuilder;
 import io.gravitee.apim.gateway.tests.sdk.annotations.DeployApi;
 import io.gravitee.apim.gateway.tests.sdk.annotations.GatewayTest;
+import io.gravitee.apim.gateway.tests.sdk.configuration.GatewayConfigurationBuilder;
 import io.gravitee.apim.gateway.tests.sdk.connector.EntrypointBuilder;
 import io.gravitee.apim.integration.tests.messages.AbstractSolaceEndpointIntegrationTest;
 import io.gravitee.gateway.api.service.Subscription;
@@ -50,6 +51,12 @@ class WebhookEntrypoinSolaceEndpointIntegrationTest extends AbstractSolaceEndpoi
 
     private WebhookTestingActions webhookActions;
     private OutboundMessageBuilder outboundMessageBuilder;
+
+    @Override
+    protected void configureGateway(GatewayConfigurationBuilder gatewayConfigurationBuilder) {
+        super.configureGateway(gatewayConfigurationBuilder);
+        WebhookTestingActions.allowLocalhostDestination(gatewayConfigurationBuilder);
+    }
 
     @Override
     public void configureEntrypoints(Map<String, EntrypointConnectorPlugin<?, ?>> entrypoints) {
