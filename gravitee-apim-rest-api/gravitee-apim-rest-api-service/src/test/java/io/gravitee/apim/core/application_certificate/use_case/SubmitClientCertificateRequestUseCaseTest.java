@@ -20,6 +20,7 @@ import static fixtures.core.model.CertificateSigningRequestFixtures.aCsrLongerTh
 import static fixtures.core.model.CertificateSigningRequestFixtures.aPrivateKey;
 import static fixtures.core.model.CertificateSigningRequestFixtures.anEcCsr;
 import static fixtures.core.model.CertificateSigningRequestFixtures.anRsaCsr;
+import static fixtures.core.model.CertificateSigningRequestFixtures.base64Der;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -132,6 +133,18 @@ class SubmitClientCertificateRequestUseCaseTest {
         }
 
         @Test
+        void should_store_a_der_request_as_pem() {
+            var pem = anRsaCsr();
+
+            var output = cut.execute(new SubmitClientCertificateRequestUseCase.Input(APPLICATION_ID, base64Der(pem), AUDIT_INFO));
+
+            assertThat(output.clientCertificateRequest().getCsr().pem()).isEqualTo(pem.replace("\r\n", "\n"));
+            assertThat(clientCertificateRequestCrudService.storage())
+                .extracting(stored -> stored.getCsr().pem())
+                .containsExactly(pem.replace("\r\n", "\n"));
+        }
+
+        @Test
         void should_replace_the_previous_request_of_the_application() {
             clientCertificateRequestCrudService.initWith(List.of(aPreviousRequest()));
             var csr = anEcCsr();
@@ -198,6 +211,16 @@ class SubmitClientCertificateRequestUseCaseTest {
 
             assertThatThrownBy(() ->
                 cut.execute(new SubmitClientCertificateRequestUseCase.Input(APPLICATION_ID, aCertificate(), AUDIT_INFO))
+            ).isInstanceOf(InvalidCertificateSigningRequestException.class);
+            assertThat(clientCertificateRequestCrudService.storage()).containsExactly(aPreviousRequest());
+        }
+
+        @Test
+        void should_refuse_a_der_certificate_and_keep_the_previous_request() {
+            clientCertificateRequestCrudService.initWith(List.of(aPreviousRequest()));
+
+            assertThatThrownBy(() ->
+                cut.execute(new SubmitClientCertificateRequestUseCase.Input(APPLICATION_ID, base64Der(aCertificate()), AUDIT_INFO))
             ).isInstanceOf(InvalidCertificateSigningRequestException.class);
             assertThat(clientCertificateRequestCrudService.storage()).containsExactly(aPreviousRequest());
         }

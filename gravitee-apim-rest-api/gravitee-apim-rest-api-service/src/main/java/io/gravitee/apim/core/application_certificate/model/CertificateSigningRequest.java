@@ -16,15 +16,47 @@
 package io.gravitee.apim.core.application_certificate.model;
 
 import io.gravitee.apim.core.application_certificate.exception.InvalidCertificateSigningRequestException;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 
 /**
- * The PEM text of a certificate signing request, kept exactly as submitted. Its PKCS#10 format is checked by
+ * The PEM text of a certificate signing request. Its PKCS#10 format is checked by
  * {@link io.gravitee.apim.core.application_certificate.domain_service.CertificateSigningRequestValidationDomainService}.
  */
 public record CertificateSigningRequest(String pem) {
+    private static final String PEM_BEGIN = "-----BEGIN ";
+    private static final Base64.Encoder PEM_BODY_ENCODER = Base64.getMimeEncoder(64, "\n".getBytes(StandardCharsets.US_ASCII));
+
     public CertificateSigningRequest {
         if (pem == null || pem.isBlank()) {
-            throw InvalidCertificateSigningRequestException.notAPemRequest();
+            throw InvalidCertificateSigningRequestException.notAValidRequest();
         }
+    }
+
+    /**
+     * Reads a request as submitted: PEM text is kept exactly as it is; anything else must be the base64 of a DER
+     * request, which is stored as PEM. Both are checked by the validation domain service afterwards.
+     */
+    public static CertificateSigningRequest fromSubmitted(String submitted) {
+        if (submitted == null || submitted.isBlank()) {
+            throw InvalidCertificateSigningRequestException.notAValidRequest();
+        }
+        if (submitted.strip().startsWith(PEM_BEGIN)) {
+            return new CertificateSigningRequest(submitted);
+        }
+        return new CertificateSigningRequest(derToPem(submitted));
+    }
+
+    private static String derToPem(String base64Der) {
+        byte[] der;
+        try {
+            der = Base64.getDecoder().decode(base64Der.replaceAll("\\s", ""));
+        } catch (IllegalArgumentException e) {
+            throw InvalidCertificateSigningRequestException.notAValidRequest();
+        }
+        if (der.length == 0) {
+            throw InvalidCertificateSigningRequestException.notAValidRequest();
+        }
+        return (PEM_BEGIN + "CERTIFICATE REQUEST-----\n" + PEM_BODY_ENCODER.encodeToString(der) + "\n-----END CERTIFICATE REQUEST-----\n");
     }
 }

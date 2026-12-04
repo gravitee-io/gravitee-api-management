@@ -19,6 +19,8 @@ import static io.gravitee.rest.api.portal.rest.resource.ApplicationsOrderParam.A
 import static io.gravitee.rest.api.portal.rest.resource.ApplicationsOrderParam.ApplicationsOrder.NB_SUBSCRIPTIONS_DESC;
 import static java.util.stream.Collectors.groupingBy;
 
+import io.gravitee.apim.core.application_certificate.use_case.SubmitClientCertificateRequestUseCase;
+import io.gravitee.apim.core.application_certificate.use_case.ValidateClientCertificateRequestUseCase;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.repository.management.api.search.Order;
@@ -87,6 +89,12 @@ public class ApplicationsResource extends AbstractResource<Application, String> 
     @Inject
     private SubscriptionService subscriptionService;
 
+    @Inject
+    private ValidateClientCertificateRequestUseCase validateClientCertificateRequestUseCase;
+
+    @Inject
+    private SubmitClientCertificateRequestUseCase submitClientCertificateRequestUseCase;
+
     @POST
     @Consumes(MediaType.APPLICATION_JSON)
     @Produces(MediaType.APPLICATION_JSON)
@@ -137,6 +145,12 @@ public class ApplicationsResource extends AbstractResource<Application, String> 
             newApplicationEntity.setApiKeyMode(ApiKeyMode.UNSPECIFIED);
         }
 
+        // Checked before the application exists, so that a refused request leaves nothing behind.
+        final String csr = settings != null && settings.getTls() != null ? settings.getTls().getCsr() : null;
+        if (csr != null) {
+            validateClientCertificateRequestUseCase.execute(new ValidateClientCertificateRequestUseCase.Input(csr, getAuditInfo()));
+        }
+
         final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
         ApplicationEntity createdApplicationEntity = applicationService.create(
             executionContext,
@@ -144,9 +158,33 @@ public class ApplicationsResource extends AbstractResource<Application, String> 
             getAuthenticatedUser()
         );
 
+        if (csr != null) {
+            storeCertificateRequestOrArchive(executionContext, createdApplicationEntity.getId(), csr);
+        }
+
         return Response.created(this.getLocationHeader(createdApplicationEntity.getId()))
             .entity(applicationMapper.convert(executionContext, createdApplicationEntity, uriInfo))
             .build();
+    }
+
+    /**
+     * The request was checked before the application was created, so storing it only fails on a technical error or if
+     * CSR upload was turned off in between. The new application is then archived, so that the error the caller gets is
+     * true and a retry does not leave a duplicate behind.
+     */
+    private void storeCertificateRequestOrArchive(ExecutionContext executionContext, String applicationId, String csr) {
+        try {
+            submitClientCertificateRequestUseCase.execute(
+                new SubmitClientCertificateRequestUseCase.Input(applicationId, csr, getAuditInfo())
+            );
+        } catch (RuntimeException storeFailure) {
+            try {
+                applicationService.archive(executionContext, applicationId);
+            } catch (RuntimeException archiveFailure) {
+                storeFailure.addSuppressed(archiveFailure);
+            }
+            throw storeFailure;
+        }
     }
 
     @GET

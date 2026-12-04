@@ -43,7 +43,7 @@ public class SubmitClientCertificateRequestUseCase {
         if (application.getOrigin() == Origin.KUBERNETES) {
             throw ClientCertificateRequestNotAllowedException.managedByKubernetes(input.applicationId());
         }
-        var csr = new CertificateSigningRequest(input.csr());
+        var csr = CertificateSigningRequest.fromSubmitted(input.csr());
         certificateSigningRequestValidationDomainService.validate(csr);
 
         clientCertificateRequestCrudService.deleteByApplicationId(input.applicationId());

@@ -1019,6 +1019,11 @@ paths:
             description: |
                 Create an application.
 
+                With `settings.tls.csr`, the certificate signing request is checked first: when it is refused, nothing is
+                created, and the 400 error has the code `errors.clientCertificateRequest.invalid` or
+                `errors.clientCertificateRequest.tooLong`. A certificate is not needed with it. If the request cannot be
+                stored once the application is created, the application is archived and the error is returned.
+
                 User must have MANAGEMENT_APPLICATION[CREATE] permission.
             operationId: createApplication
             x-gravitee-portal: both
@@ -2340,8 +2345,10 @@ paths:
                             $ref: "#/components/schemas/SubmitClientCertificateRequestInput"
             summary: Submit a certificate signing request for an application
             description: |
-                Stores a PEM-encoded PKCS#10 certificate signing request (CSR) on the application, for the signing service to read.
-                It replaces the request the application may already have. Only the format is checked.
+                Stores a PKCS#10 certificate signing request (CSR) on the application, for the signing service to read.
+                The request is sent as PEM text, or as the base64 of its DER bytes; a DER request is stored and returned as PEM.
+                It replaces the request the application may already have. Only the format is checked: a refused request
+                answers 400 with the code `errors.clientCertificateRequest.invalid` or `errors.clientCertificateRequest.tooLong`.
 
                 Refused when CSR upload is not enabled on the environment, and on applications managed by Kubernetes.
 
@@ -9141,6 +9148,15 @@ components:
             properties:
                 client_certificate:
                     type: string
+                csr:
+                    type: string
+                    maxLength: 16384
+                    writeOnly: true
+                    description: |
+                        Only read when the application is created: a PKCS#10 certificate signing request, as PEM text or as the
+                        base64 of its DER bytes, at most 16384 characters. It is checked before the application is created, and
+                        stored as PEM once it is. Refused when CSR upload is not enabled on the environment. To replace it
+                        afterwards, use `POST /applications/{applicationId}/certificate-request`.
         Metadata:
             description: Information about the page, if this page is from an external source.
             properties:
@@ -9755,7 +9771,7 @@ components:
                 csr:
                     type: string
                     maxLength: 16384
-                    description: PEM-encoded PKCS#10 certificate signing request, at most 16384 characters
+                    description: PKCS#10 certificate signing request, as PEM text or as the base64 of its DER bytes, at most 16384 characters
         PortalClientCertificateRequest:
             type: object
             properties:
@@ -9763,7 +9779,7 @@ components:
                     type: string
                 csr:
                     type: string
-                    description: PEM-encoded PKCS#10 certificate signing request, as submitted
+                    description: PEM-encoded PKCS#10 certificate signing request, as submitted (a DER request is converted to PEM)
                 status:
                     $ref: "#/components/schemas/PortalClientCertificateRequestStatus"
                 createdAt:

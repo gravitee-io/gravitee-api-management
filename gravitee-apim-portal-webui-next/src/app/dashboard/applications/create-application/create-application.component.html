@@ -159,6 +159,70 @@
                   </mat-form-field>
                 </div>
 
+                @if (csrUploadEnabled) {
+                  <div class="form__field" data-testid="csr-field">
+                    <p class="next-gen-body" i18n="@@createApplicationCsr">Certificate Signing Request (optional)</p>
+                    <p class="next-gen-small" i18n="@@createApplicationCsrHint">
+                      Instead of a certificate, provide a certificate signing request. Your certificate is issued later and added to the
+                      application. Upload a .csr, .req or .pem file, or paste a PEM request.
+                    </p>
+                    <label class="form__file-label">
+                      <input
+                        type="file"
+                        accept=".csr,.req,.pem"
+                        class="form__file-input"
+                        (change)="onCsrFileSelected($event)"
+                        aria-label="Upload certificate signing request file"
+                        i18n-aria-label="@@createApplicationCsrFileInputAriaLabel"
+                        data-testid="csr-file-input"
+                      />
+                      <mat-icon aria-hidden="true">upload_file</mat-icon>
+                      <span i18n="@@createApplicationCsrChooseFile">Choose file (.csr, .req, .pem)</span>
+                    </label>
+                    @if (derCsrFile(); as derFile) {
+                      <div class="form__der-file" data-testid="csr-der-file">
+                        <mat-icon aria-hidden="true">description</mat-icon>
+                        <span class="next-gen-body">{{ derFile.fileName }}</span>
+                        <span class="next-gen-small" i18n="@@createApplicationCsrBinaryFile">(binary request)</span>
+                        <button
+                          mat-icon-button
+                          type="button"
+                          (click)="removeDerCsrFile()"
+                          data-testid="csr-remove-file"
+                          aria-label="Remove certificate signing request file"
+                          i18n-aria-label="@@createApplicationCsrRemoveFile"
+                        >
+                          <mat-icon>close</mat-icon>
+                        </button>
+                      </div>
+                    } @else {
+                      <mat-form-field appearance="outline" class="form__field--certificate">
+                        <textarea
+                          matInput
+                          formControlName="csr"
+                          data-testid="csr-textarea"
+                          rows="6"
+                          aria-label="Certificate Signing Request"
+                          placeholder="-----BEGIN CERTIFICATE REQUEST-----"
+                        ></textarea>
+                        <mat-error i18n="@@createApplicationCsrPemOnly">A pasted request must be PEM, starting with -----BEGIN</mat-error>
+                      </mat-form-field>
+                    }
+                    @switch (csrError()) {
+                      @case ('invalid') {
+                        <p class="form__error next-gen-small" role="alert" data-testid="csr-error" i18n="@@createApplicationCsrInvalid">
+                          This is not a valid certificate request. Nothing was created.
+                        </p>
+                      }
+                      @case ('tooLong') {
+                        <p class="form__error next-gen-small" role="alert" data-testid="csr-error" i18n="@@createApplicationCsrTooLong">
+                          This certificate request is too long (16,384 characters at most). Nothing was created.
+                        </p>
+                      }
+                    }
+                  </div>
+                }
+
                 @if (!isSimpleType()) {
                   <div class="metadata-container">
                     <div>
