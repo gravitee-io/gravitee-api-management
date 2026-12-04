@@ -149,6 +149,10 @@ public abstract class AbstractResource {
         return isAuthenticated() && permissionService.hasPermission(executionContext, permission, referenceId, acls);
     }
 
+    protected boolean canUpdateApiDefinition(ExecutionContext executionContext, String apiId) {
+        return hasPermission(executionContext, RolePermission.API_DEFINITION, apiId, RolePermissionAction.UPDATE);
+    }
+
     /**
      * @param existingId the id of the object the import targets, or {@code null} when it does not exist yet
      * @see CreateOrUpdateAuthorization#require
@@ -232,7 +236,7 @@ public abstract class AbstractResource {
         final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
         apis
             .stream()
-            .filter(api -> !hasPermission(executionContext, RolePermission.API_DEFINITION, api.getId(), RolePermissionAction.UPDATE))
+            .filter(api -> !canUpdateApiDefinition(executionContext, api.getId()))
             .forEach(ApiDefinitionFilter::maskEncryptedPropertyValues);
     }
 
