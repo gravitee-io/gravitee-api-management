@@ -37,6 +37,8 @@ import com.graviteesource.entrypoint.webhook.configuration.RetryStrategy;
 import com.graviteesource.entrypoint.webhook.configuration.SecurityType;
 import com.graviteesource.entrypoint.webhook.configuration.WebhookEntrypointConnectorSubscriptionConfiguration;
 import com.graviteesource.entrypoint.webhook.configuration.WebhookSubscriptionAuthConfiguration;
+import com.graviteesource.entrypoint.webhook.destination.DestinationPolicy;
+import io.gravitee.apim.gateway.tests.sdk.configuration.GatewayConfigurationBuilder;
 import io.gravitee.apim.integration.tests.fake.MessageFlowReadyPolicy;
 import io.gravitee.gateway.api.service.Subscription;
 import io.gravitee.gateway.api.service.SubscriptionConfiguration;
@@ -57,6 +59,13 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class WebhookTestingActions {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    /**
+     * The webhook entrypoint refuses loopback destinations unless their host is allowed, and wiremock listens on localhost.
+     */
+    public static void allowLocalhostDestination(GatewayConfigurationBuilder gatewayConfigurationBuilder) {
+        gatewayConfigurationBuilder.set(DestinationPolicy.ALLOWED_HOSTS_PROPERTY, "localhost");
+    }
 
     private final WireMockServer wiremock;
     private final SubscriptionDispatcher subscriptionDispatcher;

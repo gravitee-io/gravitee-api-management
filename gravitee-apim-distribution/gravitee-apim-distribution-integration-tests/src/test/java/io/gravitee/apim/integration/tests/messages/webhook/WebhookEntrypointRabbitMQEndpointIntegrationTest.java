@@ -24,6 +24,7 @@ import com.graviteesource.entrypoint.webhook.WebhookEntrypointConnectorFactory;
 import com.graviteesource.entrypoint.webhook.configuration.HttpHeader;
 import io.gravitee.apim.gateway.tests.sdk.annotations.DeployApi;
 import io.gravitee.apim.gateway.tests.sdk.annotations.GatewayTest;
+import io.gravitee.apim.gateway.tests.sdk.configuration.GatewayConfigurationBuilder;
 import io.gravitee.apim.gateway.tests.sdk.connector.EntrypointBuilder;
 import io.gravitee.apim.integration.tests.messages.AbstractRabbitMQEndpointIntegrationTest;
 import io.gravitee.gateway.api.service.Subscription;
@@ -43,6 +44,12 @@ class WebhookEntrypointRabbitMQEndpointIntegrationTest extends AbstractRabbitMQE
     private static final String WEBHOOK_URL_PATH = "/webhook";
 
     private WebhookTestingActions webhookActions;
+
+    @Override
+    protected void configureGateway(GatewayConfigurationBuilder gatewayConfigurationBuilder) {
+        super.configureGateway(gatewayConfigurationBuilder);
+        WebhookTestingActions.allowLocalhostDestination(gatewayConfigurationBuilder);
+    }
 
     @Override
     public void configureEntrypoints(Map<String, EntrypointConnectorPlugin<?, ?>> entrypoints) {
