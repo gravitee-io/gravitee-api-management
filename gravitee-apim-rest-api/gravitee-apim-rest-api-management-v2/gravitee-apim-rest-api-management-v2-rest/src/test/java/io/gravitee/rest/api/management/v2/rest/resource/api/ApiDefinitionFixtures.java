@@ -23,10 +23,13 @@ import io.gravitee.definition.model.Proxy;
 import io.gravitee.definition.model.VirtualHost;
 import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.definition.model.v4.listener.ListenerType;
+import io.gravitee.definition.model.v4.listener.entrypoint.Entrypoint;
 import io.gravitee.definition.model.v4.listener.http.HttpListener;
 import io.gravitee.definition.model.v4.listener.http.Path;
+import io.gravitee.definition.model.v4.listener.subscription.SubscriptionListener;
 import io.gravitee.definition.model.v4.nativeapi.NativeEndpoint;
 import io.gravitee.definition.model.v4.nativeapi.NativeEndpointGroup;
+import io.gravitee.definition.model.v4.nativeapi.NativeEntrypoint;
 import io.gravitee.definition.model.v4.nativeapi.kafka.KafkaListener;
 import io.gravitee.definition.model.v4.property.Property;
 import io.gravitee.rest.api.model.v4.api.ApiEntity;
@@ -42,6 +45,7 @@ public final class ApiDefinitionFixtures {
 
     private static final String ENDPOINT = "endpoint";
     private static final String GROUP = "group";
+    public static final String NATIVE_KAFKA = "native-kafka";
     private static final String PROPERTY_KEY = "key";
     private static final String PROPERTY_VALUE = "value";
 
@@ -81,19 +85,48 @@ public final class ApiDefinitionFixtures {
         listener.setType(ListenerType.KAFKA);
         listener.setHost("kafka.host");
         listener.setPort(9092);
+        var entrypoint = new NativeEntrypoint();
+        entrypoint.setType(NATIVE_KAFKA);
+        entrypoint.setConfiguration("{\"key\":\"value\"}");
+        listener.setEntrypoints(List.of(entrypoint));
         api.setListeners(List.of(listener));
         var endpoint = new NativeEndpoint();
         endpoint.setName(ENDPOINT);
-        endpoint.setType("native-kafka");
+        endpoint.setType(NATIVE_KAFKA);
         endpoint.setConfiguration("{\"bootstrapServers\":\"broker.example:9092\"}");
         var group = new NativeEndpointGroup();
         group.setName(GROUP);
-        group.setType("native-kafka");
+        group.setType(NATIVE_KAFKA);
         group.setEndpoints(List.of(endpoint));
         api.setEndpointGroups(List.of(group));
         api.setProperties(List.of(new Property(PROPERTY_KEY, PROPERTY_VALUE)));
         api.setResources(List.of(new io.gravitee.definition.model.v4.resource.Resource()));
         return api;
+    }
+
+    public static ApiEntity messageApi(String id) {
+        var api = httpApi(id);
+        api.setType(ApiType.MESSAGE);
+        var httpListener = (HttpListener) api.getListeners().getFirst();
+        httpListener.setEntrypoints(List.of(entrypoint("sse", "{\"heartbeatIntervalInMs\":5000,\"logging\":{\"enabled\":true}}")));
+        var subscriptionListener = new SubscriptionListener();
+        subscriptionListener.setEntrypoints(
+            List.of(
+                entrypoint(
+                    "webhook",
+                    "{\"proxy\":{\"enabled\":true,\"host\":\"proxy.example\",\"username\":\"user\"},\"logging\":{\"enabled\":true}}"
+                )
+            )
+        );
+        api.setListeners(List.of(httpListener, subscriptionListener));
+        return api;
+    }
+
+    private static Entrypoint entrypoint(String type, String configuration) {
+        var entrypoint = new Entrypoint();
+        entrypoint.setType(type);
+        entrypoint.setConfiguration(configuration);
+        return entrypoint;
     }
 
     public static io.gravitee.rest.api.model.api.ApiEntity v2Api(String id) {

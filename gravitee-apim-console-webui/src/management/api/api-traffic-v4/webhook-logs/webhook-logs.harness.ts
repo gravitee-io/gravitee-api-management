@@ -32,6 +32,10 @@ export class WebhookLogsHarness extends ComponentHarness {
     await button.click();
   }
 
+  async hasConfigureReportingButton(): Promise<boolean> {
+    return (await this.configureButton()) !== null;
+  }
+
   async getLogsList(): Promise<WebhookLogsListHarness | null> {
     return this.logsList();
   }
