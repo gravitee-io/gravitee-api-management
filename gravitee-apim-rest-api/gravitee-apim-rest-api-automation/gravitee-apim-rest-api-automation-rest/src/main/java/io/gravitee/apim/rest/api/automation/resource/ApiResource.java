@@ -92,21 +92,13 @@ public class ApiResource extends AbstractResource {
         var executionContext = GraviteeContext.getExecutionContext();
         var userDetails = getAuthenticatedUserDetails();
 
-<<<<<<< HEAD
         boolean hridContainsUUID = legacy || setHRID;
-        var input = new ExportApiCRDUseCase.Input(
-            hridContainsUUID ? apiHrid : IdBuilder.builder(executionContext, apiHrid).buildId(),
-            IDExportStrategy.ALL,
-            buildAuditInfo(executionContext, userDetails)
-=======
-        var apiId = ApiIdResolver.authorizedApiId(requestContext);
+        var apiId = hridContainsUUID ? apiHrid : IdBuilder.builder(executionContext, apiHrid).buildId();
         var input = new ExportApiCRDUseCase.Input(
             apiId,
             IDExportStrategy.ALL,
             buildAuditInfo(executionContext, userDetails),
-            true,
             hasPermission(executionContext, RolePermission.API_DEFINITION, apiId, RolePermissionAction.UPDATE)
->>>>>>> 32f3e86 (fix(rest-api): mask encrypted API property values in CRD exports and Automation reads (APIM-15760))
         );
 
         try {

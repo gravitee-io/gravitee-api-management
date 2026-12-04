@@ -116,73 +116,6 @@ class ApiResourceTest extends AbstractResourceTest {
         }
 
         @Test
-<<<<<<< HEAD
-        void should_get_api_from_known_legacy_id() {
-=======
-        void should_get_listener_tracing_and_failover_settings() {
-            var maskingStrategy = new TracingMaskingStrategy();
-            maskingStrategy.setType(MaskingType.PARTIAL);
-            maskingStrategy.setReplacement("#");
-            maskingStrategy.setPrefixLength(7);
-            maskingStrategy.setSuffixLength(2);
-            var rule = new TracingRedactionRule();
-            rule.setAttributeNamePattern("http.request.header.authorization");
-            rule.setValuePattern("^Bearer ");
-            rule.setMaskingStrategy(maskingStrategy);
-            var redaction = new TracingRedactionConfig();
-            redaction.setDefaultReplacement("[MASKED]");
-            redaction.setRules(List.of(rule));
-            var tracing = new Tracing();
-            tracing.setEnabled(true);
-            tracing.setRedaction(redaction);
-            var spec = ApiCRDSpec.builder()
-                .id(API_ID)
-                .crossId(API_CROSS_ID)
-                .hrid(HRID)
-                .listeners(
-                    List.of(
-                        HttpListener.builder()
-                            .paths(List.of(Path.builder().path("/test-hrid").build()))
-                            .pathMappings(Set.of("/products/:productId"))
-                            .cors(Cors.builder().enabled(true).allowPrivateNetwork(true).build())
-                            .requestValidation(RequestValidation.builder().rejectNullByte(true).build())
-                            .entrypoints(List.of(Entrypoint.builder().type("http-proxy").build()))
-                            .build()
-                    )
-                )
-                .analytics(Analytics.builder().enabled(true).tracing(tracing).build())
-                .failover(
-                    Failover.builder().enabled(true).failureCondition("{#response.status >= 500}").forceNextEndpointOnFailure(true).build()
-                )
-                .build();
-
-            try (var ctx = mockStatic(GraviteeContext.class)) {
-                ctx.when(GraviteeContext::getExecutionContext).thenReturn(new ExecutionContext(ORGANIZATION, ENVIRONMENT));
-                when(exportApiCRDUseCase.execute(any(ExportApiCRDUseCase.Input.class))).thenReturn(new ExportApiCRDUseCase.Output(spec));
-
-                var state = expectEntity(HRID, false);
-
-                var listener = state.getListeners().getFirst().getHttpListener();
-                var stateRedaction = state.getAnalytics().getTracing().getRedaction();
-                var stateRule = stateRedaction.getRules().getFirst();
-                SoftAssertions.assertSoftly(soft -> {
-                    soft.assertThat(listener.getPathMappings()).containsExactly("/products/:productId");
-                    soft.assertThat(listener.getCors().getAllowPrivateNetwork()).isTrue();
-                    soft.assertThat(listener.getRequestValidation().getRejectNullByte()).isTrue();
-                    soft.assertThat(stateRedaction.getDefaultReplacement()).isEqualTo("[MASKED]");
-                    soft.assertThat(stateRule.getAttributeNamePattern()).isEqualTo("http.request.header.authorization");
-                    soft.assertThat(stateRule.getValuePattern()).isEqualTo("^Bearer ");
-                    soft.assertThat(stateRule.getMaskingStrategy().getType().getValue()).isEqualTo("PARTIAL");
-                    soft.assertThat(stateRule.getMaskingStrategy().getReplacement()).isEqualTo("#");
-                    soft.assertThat(stateRule.getMaskingStrategy().getPrefixLength()).isEqualTo(7);
-                    soft.assertThat(stateRule.getMaskingStrategy().getSuffixLength()).isEqualTo(2);
-                    soft.assertThat(state.getFailover().getFailureCondition()).isEqualTo("{#response.status >= 500}");
-                    soft.assertThat(state.getFailover().getForceNextEndpointOnFailure()).isTrue();
-                });
-            }
-        }
-
-        @Test
         void should_read_encrypted_property_values_when_caller_can_update_the_api() {
             try (var ctx = mockStatic(GraviteeContext.class)) {
                 ctx.when(GraviteeContext::getExecutionContext).thenReturn(new ExecutionContext(ORGANIZATION, ENVIRONMENT));
@@ -217,8 +150,7 @@ class ApiResourceTest extends AbstractResourceTest {
         }
 
         @Test
-        void should_get_api_from_known_guid() {
->>>>>>> 32f3e86 (fix(rest-api): mask encrypted API property values in CRD exports and Automation reads (APIM-15760))
+        void should_get_api_from_known_legacy_id() {
             try (var ctx = mockStatic(GraviteeContext.class)) {
                 ctx.when(GraviteeContext::getExecutionContext).thenReturn(new ExecutionContext(ORGANIZATION, ENVIRONMENT));
                 when(exportApiCRDUseCase.execute(any(ExportApiCRDUseCase.Input.class))).thenReturn(
