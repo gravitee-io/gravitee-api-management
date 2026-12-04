@@ -15,6 +15,7 @@
  */
 package io.gravitee.gamma.rest.core.live_session.model;
 
+import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionNameTooLongException;
 import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionNameWithControlCharactersException;
 import java.time.Instant;
@@ -74,7 +75,16 @@ public record LiveSession(
         filters = filters == null ? Filters.none() : filters;
     }
 
-    /** A session that starts now. Its start is cut to the millisecond, the precision the stores keep. */
+    /** The current instant, cut to the millisecond, the precision the stores keep. */
+    public static Instant now() {
+        return TimeProvider.instantNow().truncatedTo(ChronoUnit.MILLIS);
+    }
+
+    /**
+     * A session that starts now.
+     *
+     * @param now from {@link #now()}, cut to the millisecond the stores keep
+     */
     public static LiveSession start(
         NewLiveSessionCommand command,
         String environmentId,
@@ -82,15 +92,14 @@ public record LiveSession(
         Instant now,
         String deploymentId
     ) {
-        var createdAt = now.truncatedTo(ChronoUnit.MILLIS);
         var name = normalizeName(command.name());
         return LiveSession.builder()
             .id(command.id())
             .environmentId(environmentId)
             .apiId(command.apiId())
-            .name(name.isEmpty() ? DEFAULT_NAME.format(createdAt) : name)
+            .name(name.isEmpty() ? DEFAULT_NAME.format(now) : name)
             .createdBy(createdBy)
-            .createdAt(createdAt)
+            .createdAt(now)
             .duration(command.duration())
             .includeBodies(command.includeBodies())
             .deploymentId(deploymentId)
