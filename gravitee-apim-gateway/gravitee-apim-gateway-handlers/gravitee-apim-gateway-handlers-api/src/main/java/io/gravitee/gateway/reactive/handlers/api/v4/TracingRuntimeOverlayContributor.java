@@ -50,10 +50,18 @@ import java.util.stream.Stream;
  *     ahead: a broad partial gateway rule wins over the session rules;</li>
  *     <li>other credentials stay in clear: an API key sent as a query parameter, API key headers declared by plans,
  *     other custom headers, and context attributes other than the policy tokens;</li>
- *     <li>the API processor chain spans are not added, as they are wired only for APIs deployed verbose.</li>
+ *     <li>the API processor chain spans are not added, as they are wired only for APIs deployed verbose;</li>
+ *     <li>gravitee-node also applies the redaction rules to the resource attributes, so a rule with a short name such
+ *     as {@code id} masks the session id, and the traces of the session can no longer be found by it.</li>
  * </ul>
  */
 public class TracingRuntimeOverlayContributor implements RuntimeOverlayContributor<TracingPayload, Api> {
+
+    /**
+     * Resource attribute of the session tracer, carried by every span of a request captured by the session: the key
+     * to search the traces of a live session by its id.
+     */
+    public static final String LIVE_SESSION_ID_ATTRIBUTE = "gravitee.live_session.id";
 
     private static final String REQUEST_HEADER = "http.request.header.";
     private static final String RESPONSE_HEADER = "http.response.header.";
@@ -112,7 +120,8 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
             api,
             ApiTracerCreator.V4_API_TYPE,
             ApiTracerCreator.APIM_MODULE,
-            sessionRedaction.mergeWith(TracingRedactionMapper.toRedactionConfig(api))
+            sessionRedaction.mergeWith(TracingRedactionMapper.toRedactionConfig(api)),
+            Map.of(LIVE_SESSION_ID_ATTRIBUTE, overlay.id())
         );
         var tracingContext = new TracingContext(tracer, true, true);
         try {

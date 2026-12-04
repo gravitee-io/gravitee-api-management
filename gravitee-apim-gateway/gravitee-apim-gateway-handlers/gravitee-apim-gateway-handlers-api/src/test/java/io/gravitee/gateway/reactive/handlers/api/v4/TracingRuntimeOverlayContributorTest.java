@@ -84,18 +84,24 @@ class TracingRuntimeOverlayContributorTest {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
     void should_create_the_session_tracer_with_the_resource_attributes_of_a_v4_apim_tracer() {
         // When
         cut.contribute(SESSION, api(true));
 
         // Then
-        ArgumentCaptor<Map<String, String>> captor = ArgumentCaptor.forClass(Map.class);
-        verify(openTelemetryFactory).createTracer(any(), any(), any(), any(), any(), captor.capture(), any(RedactionConfig.class));
-        assertThat(captor.getValue())
+        assertThat(resourceAttributes())
             .containsEntry("gravitee.module", "apim")
             .containsEntry("gravitee.api.type", "API_V4")
             .containsEntry("gravitee.api.id", "api-1");
+    }
+
+    @Test
+    void should_create_the_session_tracer_with_the_session_id_as_a_resource_attribute() {
+        // When
+        cut.contribute(SESSION, api(true));
+
+        // Then
+        assertThat(resourceAttributes()).containsEntry("gravitee.live_session.id", "session-1");
     }
 
     @Test
@@ -248,6 +254,13 @@ class TracingRuntimeOverlayContributorTest {
         // Then
         assertThat(contribution).isEmpty();
         verify(openTelemetryFactory, never()).createTracer(any(), any(), any(), any(), any(), anyMap(), any(RedactionConfig.class));
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, String> resourceAttributes() {
+        ArgumentCaptor<Map<String, String>> captor = ArgumentCaptor.forClass(Map.class);
+        verify(openTelemetryFactory).createTracer(any(), any(), any(), any(), any(), captor.capture(), any(RedactionConfig.class));
+        return captor.getValue();
     }
 
     private RedactionConfig redactionConfig() {

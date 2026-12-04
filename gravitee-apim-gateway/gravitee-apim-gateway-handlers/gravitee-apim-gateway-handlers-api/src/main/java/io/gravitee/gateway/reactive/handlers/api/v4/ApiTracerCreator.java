@@ -23,7 +23,9 @@ import io.gravitee.node.api.opentelemetry.Tracer;
 import io.gravitee.node.api.opentelemetry.redaction.RedactionConfig;
 import io.gravitee.node.opentelemetry.OpenTelemetryFactory;
 import io.gravitee.node.opentelemetry.configuration.OpenTelemetryConfiguration;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 
 /**
@@ -50,13 +52,27 @@ final class ApiTracerCreator {
     }
 
     Tracer create(final Api api, final String apiType, final String module, final RedactionConfig redactionConfig) {
+        return create(api, apiType, module, redactionConfig, Map.of());
+    }
+
+    Tracer create(
+        final Api api,
+        final String apiType,
+        final String module,
+        final RedactionConfig redactionConfig,
+        final Map<String, String> additionalResourceAttributes
+    ) {
+        var resourceAttributes = new LinkedHashMap<>(
+            TracerResourceAttributes.of(module, api.getId(), api.getName(), apiType, api.getOrganizationId(), api.getEnvironmentId())
+        );
+        resourceAttributes.putAll(additionalResourceAttributes);
         return openTelemetryFactory.createTracer(
             node.id(),
             node.application(),
             "gravitee",
             Version.RUNTIME_VERSION.MAJOR_VERSION,
             instrumenterTracerFactories,
-            TracerResourceAttributes.of(module, api.getId(), api.getName(), apiType, api.getOrganizationId(), api.getEnvironmentId()),
+            resourceAttributes,
             redactionConfig
         );
     }
