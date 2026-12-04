@@ -1,8 +1,8 @@
 apiVersion: v1
 name: apim
 # Also update CHANGELOG.md
-version: 4.13.14
-appVersion: 4.13.14
+version: 4.13.15
+appVersion: 4.13.15
 description: Official Gravitee.io Helm chart for API Management
 home: https://gravitee.io
 sources:
@@ -29,14 +29,4 @@ annotations:
   ###########
   # "changes" must be the last section in this file, because a CI job clean it after each release
   ###########
-  artifacthub.io/changes: |
-    - kind: added
-      description: "Add `gateway.kafka.credentialRevalidationInterval` and `gateway.kafka.oauthbearer.maxTokenLifetime` to the gateway Kafka configuration; not rendered unless set"
-      links:
-        - name: Github PR
-          url: https://github.com/gravitee-io/gravitee-api-management/pull/23428
-    - kind: added
-      description: "Add `gateway.entrypoints`, rendered as the `entrypoints` section of the gateway `gravitee.yml`, to set entrypoint plugin keys such as the webhook destination policy (`entrypoints.webhook.destination.allowSiteLocal`, `allowedHosts`, `allowPrivate`); not rendered unless set (APIM-16854)"
-      links:
-        - name: Github PR
-          url: https://github.com/gravitee-io/gravitee-api-management/pull/23815
+  artifacthub.io/changes: 
