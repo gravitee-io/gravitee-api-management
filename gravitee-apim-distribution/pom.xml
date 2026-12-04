@@ -262,7 +262,7 @@
     <gravitee-resource-ai-model-token-classification.version>2.0.2</gravitee-resource-ai-model-token-classification.version>
 
     <!-- Gamma plugins -->
-    <gravitee-gamma-module-authz.version>3.6.8</gravitee-gamma-module-authz.version>
+    <gravitee-gamma-module-authz.version>3.6.9</gravitee-gamma-module-authz.version>
     <gravitee-gamma-module-aim.version>5.2.1</gravitee-gamma-module-aim.version>
     <gravitee-gamma-module-edge.version>2.1.2</gravitee-gamma-module-edge.version>
     <gravitee-gamma-module-esm.version>1.7.6</gravitee-gamma-module-esm.version>
