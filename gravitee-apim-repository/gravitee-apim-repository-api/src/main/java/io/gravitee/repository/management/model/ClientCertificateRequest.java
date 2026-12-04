@@ -20,6 +20,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import lombok.ToString;
 
 /**
  * A certificate signing request (CSR) submitted on an application, stored apart from its client certificates. An
@@ -37,7 +38,8 @@ public class ClientCertificateRequest {
     private String applicationId;
     private String environmentId;
 
-    /** The PEM-encoded PKCS#10 request, as submitted. */
+    /** The PEM-encoded PKCS#10 request, as submitted. Left out of {@code toString} so it stays out of logs. */
+    @ToString.Exclude
     private String csr;
 
     private ClientCertificateRequestStatus status;

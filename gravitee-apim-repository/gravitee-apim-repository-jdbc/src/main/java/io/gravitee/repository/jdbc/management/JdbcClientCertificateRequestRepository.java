@@ -23,6 +23,7 @@ import io.gravitee.repository.management.model.ClientCertificateRequestStatus;
 import java.sql.Types;
 import java.util.Date;
 import java.util.Optional;
+import java.util.function.Function;
 import lombok.CustomLog;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Repository;
@@ -46,7 +47,8 @@ public class JdbcClientCertificateRequestRepository
             .addColumn("id", Types.NVARCHAR, String.class)
             .addColumn("application_id", Types.NVARCHAR, String.class)
             .addColumn("environment_id", Types.NVARCHAR, String.class)
-            .addColumn("csr", Types.NCLOB, String.class)
+            // Bound through a serializer so the mapper never logs the CSR itself.
+            .addColumn("csr", Types.NCLOB, String.class, Function.identity(), Function.identity())
             .addColumn("status", Types.NVARCHAR, ClientCertificateRequestStatus.class)
             .addColumn("created_by", Types.NVARCHAR, String.class)
             .addColumn("created_at", Types.TIMESTAMP, Date.class)

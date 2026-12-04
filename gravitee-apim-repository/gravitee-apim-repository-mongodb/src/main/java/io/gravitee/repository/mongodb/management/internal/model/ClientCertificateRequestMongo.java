@@ -20,6 +20,7 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
+import lombok.ToString;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.mapping.Document;
 
@@ -38,7 +39,10 @@ public class ClientCertificateRequestMongo {
 
     private String applicationId;
     private String environmentId;
+
+    @ToString.Exclude
     private String csr;
+
     private String status;
     private String createdBy;
     private Date createdAt;
