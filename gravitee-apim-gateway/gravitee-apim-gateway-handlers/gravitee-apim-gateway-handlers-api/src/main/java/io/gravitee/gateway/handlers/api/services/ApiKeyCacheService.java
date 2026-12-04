@@ -135,10 +135,7 @@ public class ApiKeyCacheService implements ApiKeyService {
                 apiKey.getApplication()
             );
             cacheMd5ApiKeys.remove(buildMd5CacheKey(apiKey));
-            cacheApiKeysByScope.computeIfPresent(scopeOf(apiKey), (scope, keysByApi) -> {
-                keysByApi.remove(apiKey.getKey());
-                return keysByApi.isEmpty() ? null : keysByApi;
-            });
+            evictKeyFromScope(scopeOf(apiKey), apiKey.getKey());
             return null;
         });
     }
@@ -185,6 +182,36 @@ public class ApiKeyCacheService implements ApiKeyService {
                 return null;
             })
         );
+    }
+
+    /**
+     * Unregisters the API keys mapped to subscriptions of the given plans of an API and keeps the keys of its other plans.
+     * Driven by an API redeploy that removes plans, together with the eviction of their subscriptions.
+     */
+    public void unregisterByApiPlans(final String apiId, final Set<String> planIds) {
+        Set<String> keysByApi = cacheApiKeysByScope.get(apiId);
+        if (keysByApi == null) {
+            return;
+        }
+        log.debug("Unload api-keys of plans {} of api [api_id: {}]", planIds, apiId);
+        keysByApi.forEach(key ->
+            // Checked and removed in one step, so a key registered again meanwhile on a kept plan stays cached
+            cacheApiKeys.computeIfPresent(buildCacheKey(apiId, key), (cacheKey, cached) -> {
+                if (cached.getPlan() == null || !planIds.contains(cached.getPlan())) {
+                    return cached;
+                }
+                cacheMd5ApiKeys.remove(buildMd5CacheKey(cached));
+                evictKeyFromScope(apiId, key);
+                return null;
+            })
+        );
+    }
+
+    private void evictKeyFromScope(final String scopeId, final String key) {
+        cacheApiKeysByScope.computeIfPresent(scopeId, (scope, keysByScope) -> {
+            keysByScope.remove(key);
+            return keysByScope.isEmpty() ? null : keysByScope;
+        });
     }
 
     private void unregisterByScopeId(final String scopeId) {
