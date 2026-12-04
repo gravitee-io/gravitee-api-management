@@ -35,6 +35,7 @@ import static io.gravitee.gateway.api.http.HttpHeaderNames.HOST;
 import static io.gravitee.gateway.api.http.HttpHeaderNames.TRANSFER_ENCODING;
 import static io.gravitee.gateway.reactive.api.context.ContextAttributes.ATTR_REQUEST_ENDPOINT;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -98,21 +99,33 @@ import io.vertx.core.http.HttpClosedException;
 import io.vertx.core.http.HttpConnection;
 import io.vertx.core.http.impl.headers.HeadersMultiMap;
 import io.vertx.core.internal.VertxInternal;
+import io.vertx.core.net.NetServerOptions;
+import io.vertx.core.net.NetSocket;
 import io.vertx.core.net.impl.ConnectionBase;
 import io.vertx.rxjava3.core.Vertx;
 import io.vertx.rxjava3.core.http.HttpClientRequest;
 import io.vertx.rxjava3.core.http.HttpServer;
 import io.vertx.rxjava3.core.http.HttpServerResponse;
+import io.vertx.rxjava3.core.net.NetServer;
+import io.vertx.rxjava3.impl.ReadStreamSubscriber;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.channels.ClosedChannelException;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.ConcurrentModificationException;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
@@ -178,6 +191,21 @@ class HttpConnectorTest {
     private static final String POOLED_CONNECTION_SCENARIO = "pooled keep-alive connection";
     private static final String PEER_CLOSED_THE_POOLED_CONNECTION = "peer closed the pooled connection";
     private static final String PEER_ACCEPTS_A_FRESH_CONNECTION = "peer accepts a fresh connection";
+    // A few chunks more than the client response queue holds: the end of the body is still waiting in the paused
+    // connection when the close is read. A much larger body leaves its end in the socket buffers instead, where the
+    // close is only read after the whole body went through, and the test passes without the fix.
+    private static final int CLOSE_AFTER_BODY_SIZE = 147_456;
+    private static final int CLOSE_AFTER_BODY_ATTEMPTS = 10;
+    private static final int EVENT_LOOP_LOAD_BURST = 5_000;
+    private static final long SLOW_CLIENT_DELAY_PER_CHUNK_MS = 5;
+    private static final int BACKPRESSURE_CHUNK_SIZE = 8_192;
+    // Well above the loopback socket buffers of both peers even when autotuned, so a paused reader leaves the backend
+    // stuck on a full write queue long before the whole body is written.
+    private static final int BACKPRESSURE_BODY_SIZE = 32 * 1_048_576;
+    private static final long NO_FURTHER_CHUNK_WINDOW_MS = 500;
+    private static final long CLIENT_STREAM_BODY_TIMEOUT_SECONDS = 10;
+    private static final int HTTP2_BODY_SIZE = 1_048_576;
+    private static final long HTTP2_BODY_TIMEOUT_SECONDS = 5;
     private static WireMockServer wiremock;
     private static Vertx vertx;
 
@@ -1757,6 +1785,562 @@ class HttpConnectorTest {
         wiremock.verify(1, getRequestedFor(urlPathEqualTo(SLOW_ENDPOINT)));
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("closeAfterWriteBackends")
+    void should_deliver_the_complete_body_when_the_backend_closes_the_connection_right_after_writing_it(
+        final CloseAfterWriteFraming framing
+    ) throws InterruptedException, ExecutionException, TimeoutException {
+        final byte[] backendBody = patternedBody();
+        final CloseAfterWriteBackend backend = framing.start().apply(backendBody);
+        try {
+            sharedConfiguration.getHttpOptions().setKeepAlive(false);
+            configuration.setTarget("http://localhost:" + backend.port() + "/team");
+            cut = new HttpConnector(configuration, sharedConfiguration, new HttpClientFactory());
+
+            for (int attempt = 0; attempt < CLOSE_AFTER_BODY_ATTEMPTS; attempt++) {
+                final HttpResponse slowClientResponse = mock(HttpResponse.class, withSettings().strictness(Strictness.LENIENT));
+                final AtomicReference<Future<byte[]>> receivedBody = readChunksSlowlyOnceAssigned(slowClientResponse);
+                final TestObserver<Void> obs = cut.connect(exchangeContext(HttpMethod.GET, slowClientResponse)).test();
+                assertNoTimeout(obs);
+                obs.assertComplete();
+
+                assertThat(receivedBody.get().get(TIMEOUT_SECONDS, TimeUnit.SECONDS))
+                    .as("Body received on attempt %d", attempt)
+                    .isEqualTo(backendBody);
+            }
+        } finally {
+            backend.close().run();
+        }
+    }
+
+    private record CloseAfterWriteBackend(int port, Runnable close, Runnable reset) {
+        CloseAfterWriteBackend(final int port, final Runnable close) {
+            this(port, close, () -> {});
+        }
+    }
+
+    private record CloseAfterWriteFraming(String name, Function<byte[], CloseAfterWriteBackend> start) {
+        @Override
+        public String toString() {
+            return name;
+        }
+    }
+
+    private static Stream<CloseAfterWriteFraming> closeAfterWriteBackends() {
+        return Stream.concat(
+            framedCloseAfterWriteBackends(),
+            Stream.of(new CloseAfterWriteFraming("close-delimited", HttpConnectorTest::startCloseDelimitedBackendClosingAfterWrite))
+        );
+    }
+
+    private static Stream<CloseAfterWriteFraming> framedCloseAfterWriteBackends() {
+        return Stream.of(
+            new CloseAfterWriteFraming("content-length", HttpConnectorTest::startContentLengthBackendClosingAfterWrite),
+            new CloseAfterWriteFraming("chunked", HttpConnectorTest::startChunkedBackendClosingAfterWrite)
+        );
+    }
+
+    private static CloseAfterWriteBackend startCloseDelimitedBackendClosingAfterWrite(final byte[] backendBody) {
+        final NetServer backend = vertx
+            .createNetServer()
+            .connectHandler(socket -> {
+                final AtomicBoolean answered = new AtomicBoolean();
+                socket.handler(requestBytes -> {
+                    if (answered.compareAndSet(false, true)) {
+                        final NetSocket rawSocket = socket.getDelegate();
+                        rawSocket.write("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n");
+                        rawSocket.write(io.vertx.core.buffer.Buffer.buffer(backendBody)).onComplete(written -> rawSocket.close());
+                    }
+                });
+            })
+            .rxListen(0)
+            .blockingGet();
+        return new CloseAfterWriteBackend(backend.actualPort(), () -> backend.rxClose().blockingAwait(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+    }
+
+    private static CloseAfterWriteBackend startCloseDelimitedBackendResettingOnDemand(final byte[] backendBody) {
+        final AtomicReference<NetSocket> answeredSocket = new AtomicReference<>();
+        final NetServer backend = vertx
+            .createNetServer(new NetServerOptions().setSoLinger(0))
+            .connectHandler(socket -> {
+                final AtomicBoolean answered = new AtomicBoolean();
+                socket.handler(requestBytes -> {
+                    if (answered.compareAndSet(false, true)) {
+                        final NetSocket rawSocket = socket.getDelegate();
+                        answeredSocket.set(rawSocket);
+                        rawSocket.write("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n");
+                        rawSocket.write(io.vertx.core.buffer.Buffer.buffer(backendBody));
+                    }
+                });
+            })
+            .rxListen(0)
+            .blockingGet();
+        return new CloseAfterWriteBackend(
+            backend.actualPort(),
+            () -> backend.rxClose().blockingAwait(TIMEOUT_SECONDS, TimeUnit.SECONDS),
+            () -> answeredSocket.get().close()
+        );
+    }
+
+    @Test
+    void should_abort_the_client_response_when_the_backend_resets_a_close_delimited_response() throws InterruptedException {
+        final CloseAfterWriteBackend backend = startCloseDelimitedBackendResettingOnDemand(patternedBody());
+        try {
+            sharedConfiguration.getHttpOptions().setKeepAlive(false);
+            configuration.setTarget("http://localhost:" + backend.port() + "/team");
+            cut = new HttpConnector(configuration, sharedConfiguration, new HttpClientFactory());
+            when(request.method()).thenReturn(HttpMethod.GET);
+            final CountDownLatch firstChunkDelivered = new CountDownLatch(1);
+            final HttpServerResponse nativeResponse = mockVertxResponse(chunks ->
+                chunks
+                    .concatMap(chunk -> Flowable.just(chunk).delay(SLOW_CLIENT_DELAY_PER_CHUNK_MS, TimeUnit.MILLISECONDS), 1)
+                    .doOnNext(chunk -> firstChunkDelivered.countDown())
+            );
+
+            final TestObserver<Void> obs = cut.connect(ctx).test();
+            assertNoTimeout(obs);
+            obs.assertComplete();
+            assertThat(firstChunkDelivered.await(TIMEOUT_SECONDS, TimeUnit.SECONDS))
+                .as("First chunk should be delivered before the reset")
+                .isTrue();
+            backend.reset().run();
+            responseChunks.await(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            responseChunks.assertComplete();
+
+            verify(nativeResponse).reset(Http2Error.INTERNAL_ERROR.code());
+        } finally {
+            backend.close().run();
+        }
+    }
+
+    private static CloseAfterWriteBackend startContentLengthBackendClosingAfterWrite(final byte[] backendBody) {
+        final HttpServer backend = vertx
+            .createHttpServer()
+            .requestHandler(serverRequest ->
+                serverRequest
+                    .response()
+                    .putHeader(CONTENT_LENGTH, String.valueOf(backendBody.length))
+                    .end(io.vertx.core.buffer.Buffer.buffer(backendBody))
+                    .subscribe(() -> serverRequest.connection().close().subscribe(), error -> {})
+            )
+            .rxListen(0)
+            .blockingGet();
+        return new CloseAfterWriteBackend(backend.actualPort(), () -> backend.rxClose().blockingAwait(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+    }
+
+    private static CloseAfterWriteBackend startChunkedBackendClosingAfterWrite(final byte[] backendBody) {
+        final NetServer backend = vertx
+            .createNetServer()
+            .connectHandler(socket -> {
+                final AtomicBoolean answered = new AtomicBoolean();
+                socket.handler(requestBytes -> {
+                    if (answered.compareAndSet(false, true)) {
+                        final NetSocket rawSocket = socket.getDelegate();
+                        rawSocket.write("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n");
+                        rawSocket.write(Integer.toHexString(backendBody.length) + "\r\n");
+                        rawSocket.write(io.vertx.core.buffer.Buffer.buffer(backendBody));
+                        rawSocket.write("\r\n0\r\n\r\n").onComplete(written -> rawSocket.close());
+                    }
+                });
+            })
+            .rxListen(0)
+            .blockingGet();
+        return new CloseAfterWriteBackend(backend.actualPort(), () -> backend.rxClose().blockingAwait(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("framedCloseAfterWriteBackends")
+    void should_deliver_the_complete_body_when_the_backend_closes_the_connection_while_the_response_event_loop_is_busy(
+        final CloseAfterWriteFraming framing
+    ) throws InterruptedException, ExecutionException, TimeoutException {
+        final byte[] backendBody = patternedBody();
+        final CloseAfterWriteBackend backend = framing.start().apply(backendBody);
+        try {
+            sharedConfiguration.getHttpOptions().setKeepAlive(false);
+            configuration.setTarget("http://localhost:" + backend.port() + "/team");
+            cut = new HttpConnector(configuration, sharedConfiguration, new HttpClientFactory());
+
+            for (int attempt = 0; attempt < CLOSE_AFTER_BODY_ATTEMPTS; attempt++) {
+                final AtomicBoolean loadActive = new AtomicBoolean(true);
+                final AtomicLong loadTasksRun = new AtomicLong();
+                final HttpResponse slowClientResponse = mock(HttpResponse.class, withSettings().strictness(Strictness.LENIENT));
+                final AtomicReference<Future<byte[]>> receivedBody = readChunksSlowlyWhileLoadingEventLoop(
+                    slowClientResponse,
+                    loadActive,
+                    loadTasksRun
+                );
+                try {
+                    final TestObserver<Void> obs = cut.connect(exchangeContext(HttpMethod.GET, slowClientResponse)).test();
+                    assertNoTimeout(obs);
+                    obs.assertComplete();
+
+                    assertThat(receivedBody.get().get(TIMEOUT_SECONDS, TimeUnit.SECONDS))
+                        .as("Body received on attempt %d", attempt)
+                        .isEqualTo(backendBody);
+                    assertThat(loadTasksRun.get()).as("Event loop load on attempt %d", attempt).isPositive();
+                } finally {
+                    loadActive.set(false);
+                }
+            }
+        } finally {
+            backend.close().run();
+        }
+    }
+
+    @Test
+    void should_deliver_the_complete_body_to_a_client_stream_that_asks_for_it_after_the_backend_closed_the_connection() throws Exception {
+        final byte[] backendBody = patternedBody();
+        final HttpServer backend = vertx
+            .createHttpServer()
+            .requestHandler(serverRequest ->
+                serverRequest
+                    .response()
+                    .putHeader(CONTENT_LENGTH, String.valueOf(CLOSE_AFTER_BODY_SIZE))
+                    .end(io.vertx.core.buffer.Buffer.buffer(backendBody))
+                    .subscribe(() -> serverRequest.connection().close().subscribe(), error -> {})
+            )
+            .rxListen(0)
+            .blockingGet();
+        try {
+            when(request.method()).thenReturn(HttpMethod.GET);
+            sharedConfiguration.getHttpOptions().setKeepAlive(false);
+            configuration.setTarget("http://localhost:" + backend.actualPort() + "/team");
+            final AtomicReference<HttpConnection> upstreamConnection = new AtomicReference<>();
+            final CountDownLatch upstreamConnectionClosed = new CountDownLatch(1);
+            cut = new HttpConnector(configuration, sharedConfiguration, new HttpClientFactory()) {
+                @Override
+                protected HttpClientRequest customizeHttpClientRequest(final HttpClientRequest httpClientRequest) {
+                    final HttpConnection connection = httpClientRequest.getDelegate().connection();
+                    upstreamConnection.set(connection);
+                    connection.closeHandler(v -> upstreamConnectionClosed.countDown());
+                    return httpClientRequest;
+                }
+            };
+            final AtomicReference<Context> deliveryContext = new AtomicReference<>();
+            final ReadStreamSubscriber<Buffer, Buffer> clientStream = subscribeClientStreamWithoutRequesting(response, deliveryContext);
+
+            final TestObserver<Void> obs = cut.connect(ctx).test();
+            assertNoTimeout(obs);
+            obs.assertComplete();
+
+            assertThat(
+                bodyDeliveredOnceBackendClosed(clientStream, upstreamConnectionClosed, upstreamConnection.get(), deliveryContext.get())
+            ).isEqualTo(backendBody);
+        } finally {
+            backend.rxClose().blockingAwait(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    void should_copy_the_backend_trailers_once_a_chunked_body_without_content_length_is_complete() throws InterruptedException {
+        final HttpServer backend = vertx
+            .createHttpServer()
+            .requestHandler(serverRequest -> {
+                final io.vertx.core.http.HttpServerResponse backendResponse = serverRequest.response().getDelegate();
+                backendResponse.setChunked(true).putTrailer("X-Checksum", "abc123");
+                backendResponse.write("first ");
+                backendResponse.end("second");
+            })
+            .rxListen(0)
+            .blockingGet();
+        try {
+            when(request.method()).thenReturn(HttpMethod.GET);
+            final HttpHeaders trailers = HttpHeaders.create();
+            when(response.trailers()).thenReturn(trailers);
+            configuration.setTarget("http://localhost:" + backend.actualPort() + "/team");
+            cut = new HttpConnector(configuration, sharedConfiguration, new HttpClientFactory());
+
+            final TestObserver<Void> obs = cut.connect(ctx).test();
+            assertNoTimeout(obs);
+            obs.assertComplete();
+
+            assertThat(bodyOf(drainChunks(response))).isEqualTo("first second");
+            assertThat(trailers.getAll("X-Checksum")).containsExactly("abc123");
+            verify(metrics, never()).setErrorKey(anyString());
+        } finally {
+            backend.rxClose().blockingAwait(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void should_emit_no_more_chunks_than_requested_and_deliver_the_rest_of_the_body_on_further_demand() throws InterruptedException {
+        final AtomicLong bytesWritten = new AtomicLong();
+        final AtomicBoolean backendWaitingForDrain = new AtomicBoolean();
+        final HttpServer backend = vertx
+            .createHttpServer()
+            .requestHandler(serverRequest -> {
+                final io.vertx.core.http.HttpServerResponse backendResponse = serverRequest.response().getDelegate();
+                backendResponse.setChunked(true);
+                writeUntilQueueFullOrBodyEnd(backendResponse, bytesWritten, backendWaitingForDrain);
+            })
+            .rxListen(0)
+            .blockingGet();
+        try {
+            when(request.method()).thenReturn(HttpMethod.GET);
+            configuration.setTarget("http://localhost:" + backend.actualPort() + "/team");
+            cut = new HttpConnector(configuration, sharedConfiguration, new HttpClientFactory());
+
+            final TestObserver<Void> obs = cut.connect(ctx).test();
+            assertNoTimeout(obs);
+            obs.assertComplete();
+            final ArgumentCaptor<Flowable<Buffer>> chunksCaptor = ArgumentCaptor.forClass(Flowable.class);
+            verify(response).chunks(chunksCaptor.capture());
+
+            final TestSubscriber<Buffer> subscriber = chunksCaptor.getValue().test(1);
+            subscriber.awaitCount(1);
+            final AtomicLong bytesWrittenAtPreviousPoll = new AtomicLong(-1);
+            await()
+                .atMost(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .until(() -> {
+                    final long currentBytesWritten = bytesWritten.get();
+                    final boolean unchangedSincePreviousPoll =
+                        bytesWrittenAtPreviousPoll.getAndSet(currentBytesWritten) == currentBytesWritten;
+                    return backendWaitingForDrain.get() && unchangedSincePreviousPoll;
+                });
+            final long bytesWrittenWhilePaused = bytesWritten.get();
+            await()
+                .during(NO_FURTHER_CHUNK_WINDOW_MS, TimeUnit.MILLISECONDS)
+                .atMost(2 * NO_FURTHER_CHUNK_WINDOW_MS, TimeUnit.MILLISECONDS)
+                .untilAsserted(() -> {
+                    subscriber.assertValueCount(1).assertNotComplete();
+                    assertThat(backendWaitingForDrain).as("Backend drain handler should not fire while the downstream is paused").isTrue();
+                    assertThat(bytesWritten).hasValue(bytesWrittenWhilePaused);
+                });
+            assertThat(bytesWrittenWhilePaused).isLessThan(BACKPRESSURE_BODY_SIZE);
+
+            subscriber.requestMore(Long.MAX_VALUE);
+
+            subscriber.awaitDone(TIMEOUT_SECONDS, TimeUnit.SECONDS).assertComplete().assertNoErrors();
+            final byte[] received = bytesOf(subscriber);
+            assertThat(bytesWritten).hasValue(BACKPRESSURE_BODY_SIZE);
+            assertThat(received.length).isEqualTo(BACKPRESSURE_BODY_SIZE);
+            assertThat(Arrays.mismatch(received, patternedBytes(0, BACKPRESSURE_BODY_SIZE)))
+                .as("Offset of the first delivered byte differing from what the backend wrote")
+                .isEqualTo(-1);
+        } finally {
+            backend.rxClose().blockingAwait(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        }
+    }
+
+    private static void writeUntilQueueFullOrBodyEnd(
+        final io.vertx.core.http.HttpServerResponse backendResponse,
+        final AtomicLong bytesWritten,
+        final AtomicBoolean waitingForDrain
+    ) {
+        waitingForDrain.set(false);
+        while (!backendResponse.writeQueueFull() && bytesWritten.get() < BACKPRESSURE_BODY_SIZE) {
+            backendResponse.write(io.vertx.core.buffer.Buffer.buffer(patternedBytes(bytesWritten.get(), BACKPRESSURE_CHUNK_SIZE)));
+            bytesWritten.addAndGet(BACKPRESSURE_CHUNK_SIZE);
+        }
+        if (bytesWritten.get() >= BACKPRESSURE_BODY_SIZE) {
+            backendResponse.end();
+            return;
+        }
+        backendResponse.drainHandler(v -> writeUntilQueueFullOrBodyEnd(backendResponse, bytesWritten, waitingForDrain));
+        waitingForDrain.set(true);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void should_reset_the_upstream_connection_without_recording_an_error_when_the_body_is_cancelled_mid_stream()
+        throws InterruptedException {
+        final CountDownLatch backendConnectionClosed = new CountDownLatch(1);
+        final HttpServer backend = vertx
+            .createHttpServer()
+            .requestHandler(serverRequest -> {
+                serverRequest
+                    .connection()
+                    .getDelegate()
+                    .closeHandler(v -> backendConnectionClosed.countDown());
+                // The body never ends, so only a reset from the gateway can close this connection.
+                serverRequest.response().getDelegate().setChunked(true).write("first chunk");
+            })
+            .rxListen(0)
+            .blockingGet();
+        try {
+            when(request.method()).thenReturn(HttpMethod.GET);
+            configuration.setTarget("http://localhost:" + backend.actualPort() + "/team");
+            cut = new HttpConnector(configuration, sharedConfiguration, new HttpClientFactory());
+
+            final TestObserver<Void> obs = cut.connect(ctx).test();
+            assertNoTimeout(obs);
+            obs.assertComplete();
+            final ArgumentCaptor<Flowable<Buffer>> chunksCaptor = ArgumentCaptor.forClass(Flowable.class);
+            verify(response).chunks(chunksCaptor.capture());
+
+            final TestSubscriber<Buffer> subscriber = chunksCaptor.getValue().test(1);
+            subscriber.awaitCount(1);
+            subscriber.cancel();
+
+            assertThat(backendConnectionClosed.await(TIMEOUT_SECONDS, TimeUnit.SECONDS))
+                .as("Backend connection should be closed by the reset")
+                .isTrue();
+            assertThat(bodyOf(subscriber)).isEqualTo("first chunk");
+            verify(metrics, never()).setErrorKey(anyString());
+            verify(metrics, never()).setErrorMessage(anyString());
+        } finally {
+            backend.rxClose().blockingAwait(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        }
+    }
+
+    private static void awaitTaskRunOn(final Context context) throws InterruptedException {
+        final CountDownLatch taskRun = new CountDownLatch(1);
+        context.runOnContext(v -> taskRun.countDown());
+        assertThat(taskRun.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)).as("Task should run on the context").isTrue();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void should_deliver_the_complete_body_of_an_http2_response() throws InterruptedException {
+        final HttpServer backend = vertx
+            .createHttpServer()
+            .requestHandler(serverRequest ->
+                serverRequest
+                    .response()
+                    .putHeader(CONTENT_LENGTH, String.valueOf(HTTP2_BODY_SIZE))
+                    .end("x".repeat(HTTP2_BODY_SIZE))
+                    .subscribe(() -> {}, error -> {})
+            )
+            .rxListen(0)
+            .blockingGet();
+        try {
+            final TestSubscriber<Buffer> subscriber = connectOverHttp2(backend).test();
+
+            subscriber.awaitDone(HTTP2_BODY_TIMEOUT_SECONDS, TimeUnit.SECONDS).assertComplete();
+            assertThat(bodyOf(subscriber)).hasSize(HTTP2_BODY_SIZE);
+            verify(metrics, never()).setErrorKey(anyString());
+        } finally {
+            backend.rxClose().blockingAwait(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        }
+    }
+
+    private Flowable<Buffer> connectOverHttp2(final HttpServer backend) throws InterruptedException {
+        when(request.method()).thenReturn(HttpMethod.GET);
+        sharedConfiguration.getHttpOptions().setVersion(ProtocolVersion.HTTP_2);
+        sharedConfiguration.getHttpOptions().setClearTextUpgrade(false);
+        configuration.setTarget("http://localhost:" + backend.actualPort() + "/team");
+        cut = new HttpConnector(configuration, sharedConfiguration, new HttpClientFactory());
+
+        final TestObserver<Void> obs = cut.connect(ctx).test();
+        assertNoTimeout(obs);
+        obs.assertComplete();
+        final ArgumentCaptor<Flowable<Buffer>> chunksCaptor = ArgumentCaptor.forClass(Flowable.class);
+        verify(response).chunks(chunksCaptor.capture());
+        return chunksCaptor.getValue();
+    }
+
+    private static String bodyOf(final TestSubscriber<Buffer> subscriber) {
+        return subscriber.values().stream().map(Buffer::toString).collect(Collectors.joining());
+    }
+
+    private static ReadStreamSubscriber<Buffer, Buffer> subscribeClientStreamWithoutRequesting(
+        final HttpResponse target,
+        final AtomicReference<Context> deliveryContext
+    ) {
+        final ReadStreamSubscriber<Buffer, Buffer> clientStream = new ReadStreamSubscriber<>(Function.identity(), subscriber -> {});
+        doAnswer(invocation -> {
+            final Flowable<Buffer> chunks = invocation.getArgument(0);
+            deliveryContext.set(io.vertx.core.Vertx.currentContext());
+            chunks.subscribe(clientStream);
+            return null;
+        })
+            .when(target)
+            .chunks(any());
+        return clientStream;
+    }
+
+    private static byte[] bodyDeliveredOnceBackendClosed(
+        final ReadStreamSubscriber<Buffer, Buffer> clientStream,
+        final CountDownLatch upstreamConnectionClosed,
+        final HttpConnection upstreamConnection,
+        final Context deliveryContext
+    ) throws Exception {
+        final ByteArrayOutputStream received = new ByteArrayOutputStream();
+        final CompletableFuture<byte[]> body = new CompletableFuture<>();
+        assertThat(upstreamConnectionClosed.await(TIMEOUT_SECONDS, TimeUnit.SECONDS))
+            .as("Gateway should have read the backend close before the client stream asks for the body")
+            .isTrue();
+        // Vert.x runs the connection close handler before it queues the close of the response on the stream
+        // context, so the response has seen the close once a task has run on both contexts.
+        awaitTaskRunOn(((ConnectionBase) upstreamConnection).context());
+        awaitTaskRunOn(deliveryContext);
+        // handler() requests from the calling thread. From another thread, the event loop can emit every chunk before
+        // handler() returns, and the subscriber then never hands the chunks it queued meanwhile to the handler.
+        deliveryContext.runOnContext(v -> {
+            clientStream.endHandler(end -> body.complete(received.toByteArray()));
+            clientStream.exceptionHandler(body::completeExceptionally);
+            clientStream.handler(chunk -> received.writeBytes(chunk.getBytes()));
+        });
+        return body.get(CLIENT_STREAM_BODY_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    }
+
+    private static byte[] bytesOf(final TestSubscriber<Buffer> subscriber) {
+        final ByteArrayOutputStream received = new ByteArrayOutputStream();
+        subscriber.values().forEach(chunk -> received.writeBytes(chunk.getBytes()));
+        return received.toByteArray();
+    }
+
+    private static byte[] patternedBytes(final long offset, final int length) {
+        final byte[] bytes = new byte[length];
+        for (int i = 0; i < length; i++) {
+            bytes[i] = (byte) ('a' + ((offset + i) % 26));
+        }
+        return bytes;
+    }
+
+    private static byte[] patternedBody() {
+        return patternedBytes(0, CLOSE_AFTER_BODY_SIZE);
+    }
+
+    private AtomicReference<Future<byte[]>> readChunksSlowlyOnceAssigned(final HttpResponse target) {
+        final AtomicReference<Future<byte[]>> receivedBody = new AtomicReference<>();
+        doAnswer(invocation -> {
+            receivedBody.set(readSlowly(invocation.getArgument(0)));
+            return null;
+        })
+            .when(target)
+            .chunks(any());
+        return receivedBody;
+    }
+
+    private AtomicReference<Future<byte[]>> readChunksSlowlyWhileLoadingEventLoop(
+        final HttpResponse target,
+        final AtomicBoolean loadActive,
+        final AtomicLong loadTasksRun
+    ) {
+        final AtomicReference<Future<byte[]>> receivedBody = new AtomicReference<>();
+        doAnswer(invocation -> {
+            final Context endpointResponseContext = io.vertx.core.Vertx.currentContext();
+            assertThat(endpointResponseContext).as("Context the endpoint response is delivered on").isNotNull();
+            loadEventLoop(endpointResponseContext, loadActive, loadTasksRun);
+            receivedBody.set(readSlowly(invocation.getArgument(0)));
+            return null;
+        })
+            .when(target)
+            .chunks(any());
+        return receivedBody;
+    }
+
+    private static void loadEventLoop(final Context context, final AtomicBoolean loadActive, final AtomicLong loadTasksRun) {
+        context.runOnContext(v -> {
+            for (int task = 0; task < EVENT_LOOP_LOAD_BURST; task++) {
+                context.runOnContext(burstTask -> loadTasksRun.incrementAndGet());
+            }
+            if (loadActive.get()) {
+                loadEventLoop(context, loadActive, loadTasksRun);
+            }
+        });
+    }
+
+    private static Future<byte[]> readSlowly(final Flowable<Buffer> chunks) {
+        return chunks
+            .concatMap(chunk -> Flowable.just(chunk).delay(SLOW_CLIENT_DELAY_PER_CHUNK_MS, TimeUnit.MILLISECONDS), 1)
+            .collect(ByteArrayOutputStream::new, (received, chunk) -> received.writeBytes(chunk.getBytes()))
+            .map(ByteArrayOutputStream::toByteArray)
+            .toFuture();
+    }
+
     private HttpExecutionContext exchangeContext(final HttpMethod method, final HttpResponse response) {
         final HttpExecutionContext exchangeCtx = mock(HttpExecutionContext.class, withSettings().strictness(Strictness.LENIENT));
         final HttpRequest exchangeRequest = mock(HttpRequest.class, withSettings().strictness(Strictness.LENIENT));
@@ -1810,20 +2394,21 @@ class HttpConnectorTest {
         return observer;
     }
 
-    private void awaitRequestReceived(final RequestPatternBuilder pattern) throws InterruptedException {
-        final long deadlineNs = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS);
-        while (wiremock.findAll(pattern).isEmpty() && System.nanoTime() - deadlineNs < 0) {
-            Thread.sleep(REQUEST_JOURNAL_POLL_INTERVAL_MS);
-        }
-        assertThat(wiremock.findAll(pattern)).as("Backend should have received the request before timeout").isNotEmpty();
+    private void awaitRequestReceived(final RequestPatternBuilder pattern) {
+        await()
+            .atMost(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .pollInterval(REQUEST_JOURNAL_POLL_INTERVAL_MS, TimeUnit.MILLISECONDS)
+            .untilAsserted(() ->
+                assertThat(wiremock.findAll(pattern)).as("Backend should have received the request before timeout").isNotEmpty()
+            );
     }
 
-    private void assertRequestCountStaysAt(final RequestPatternBuilder pattern, final int expectedCount) throws InterruptedException {
-        final long deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(NO_FURTHER_REQUEST_WINDOW_MS);
-        while (System.nanoTime() - deadlineNs < 0) {
-            assertThat(wiremock.findAll(pattern)).hasSize(expectedCount);
-            Thread.sleep(REQUEST_JOURNAL_POLL_INTERVAL_MS);
-        }
+    private void assertRequestCountStaysAt(final RequestPatternBuilder pattern, final int expectedCount) {
+        await()
+            .during(NO_FURTHER_REQUEST_WINDOW_MS, TimeUnit.MILLISECONDS)
+            .atMost(2 * NO_FURTHER_REQUEST_WINDOW_MS, TimeUnit.MILLISECONDS)
+            .pollInterval(REQUEST_JOURNAL_POLL_INTERVAL_MS, TimeUnit.MILLISECONDS)
+            .untilAsserted(() -> assertThat(wiremock.findAll(pattern)).hasSize(expectedCount));
     }
 
     /**

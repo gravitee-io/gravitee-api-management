@@ -46,6 +46,7 @@ import io.gravitee.node.api.opentelemetry.http.ObservableHttpClientRequest;
 import io.gravitee.node.api.opentelemetry.http.ObservableHttpClientResponse;
 import io.gravitee.node.vertx.client.http.VertxHttpClientFactory;
 import io.gravitee.plugin.endpoint.http.proxy.client.HttpClientFactory;
+import io.gravitee.plugin.endpoint.http.proxy.client.ResponseEndMarkerWatcher;
 import io.gravitee.plugin.endpoint.http.proxy.client.UriHelper;
 import io.gravitee.plugin.endpoint.http.proxy.configuration.HttpProxyEndpointConnectorConfiguration;
 import io.gravitee.plugin.endpoint.http.proxy.configuration.HttpProxyEndpointConnectorSharedConfiguration;
@@ -193,6 +194,7 @@ public class HttpConnector implements ProxyConnector {
                 .map(this::customizeHttpClientRequest)
                 .flatMap(httpClientRequest -> {
                     observableHttpClientRequest.httpClientRequest(httpClientRequest.getDelegate());
+                    ResponseEndMarkerWatcher.watch(httpClientRequest.connection());
                     return sendEndpointRequestChunks(httpClientRequest, request);
                 })
                 .onErrorResumeNext(throwable ->
@@ -517,8 +519,9 @@ public class HttpConnector implements ProxyConnector {
         // client response is not ours to abort in that case.
         final AtomicBoolean cancelled = new AtomicBoolean();
 
-        return endpointResponse
-            .toFlowable()
+        return new CloseRecoveryResponseBody(endpointResponse, announcedBodyLength, () ->
+            ResponseEndMarkerWatcher.lastResponseFullyReceived(endpointResponse.request().connection())
+        )
             .doOnNext(chunk -> {
                 lastUpstreamActivityNs.setPlain(System.nanoTime());
                 bytesReceived.addAndGet(chunk.length());
