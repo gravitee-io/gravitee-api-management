@@ -31,6 +31,14 @@ export function initDynamicConfig(): Config {
   ]);
   dynamicConfig.defineParameter('dry_run', 'boolean', true, 'Run in dry run mode?');
   dynamicConfig.defineParameter('graviteeio_version', 'string', '', 'Version of APIM to be used in docker images');
+  // Declared in the setup config: the continuation receives every pipeline parameter of the trigger and rejects
+  // the ones it does not declare.
+  dynamicConfig.defineParameter(
+    'with_distribution',
+    'boolean',
+    false,
+    'prepare_core_release only: release the distribution once the core is published',
+  );
   dynamicConfig.defineParameter('apim_version_path', 'string', '/home/circleci/project/pom.xml', 'Path to pom.xml with APIM version');
 
   return dynamicConfig;

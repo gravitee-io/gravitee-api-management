@@ -16,6 +16,10 @@ parameters:
     type: string
     default: ""
     description: Version of APIM to be used in docker images
+  with_distribution:
+    type: boolean
+    default: false
+    description: "prepare_core_release only: release the distribution once the core is published"
   apim_version_path:
     type: string
     default: /home/circleci/project/pom.xml
