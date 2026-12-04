@@ -17,6 +17,7 @@ package io.gravitee.rest.api.management.v2.rest.resource.api;
 
 import static io.gravitee.common.http.HttpStatusCode.NOT_FOUND_404;
 import static io.gravitee.common.http.HttpStatusCode.OK_200;
+import static io.gravitee.rest.api.management.v2.rest.resource.api.ApiDefinitionFixtures.NATIVE_KAFKA;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
@@ -284,6 +285,10 @@ public class ApiResource_getApiByIdTest extends ApiResourceTest {
         assertNotNull((responseApi.getListeners().get(0).getHttpListener()).getPathMappings());
         assertTrue((responseApi.getListeners().get(0).getHttpListener()).getPathMappings().isEmpty());
         assertNull((responseApi.getListeners().get(0).getHttpListener()).getPaths().get(0).getHost());
+        var subscriptionEntrypoint = responseApi.getListeners().get(1).getSubscriptionListener().getEntrypoints().get(0);
+        assertEquals("Entrypoint type", subscriptionEntrypoint.getType());
+        assertNull(subscriptionEntrypoint.getConfiguration());
+        assertNull(responseApi.getListeners().get(2).getTcpListener().getEntrypoints().get(0).getConfiguration());
         assertThat(responseApi.getEndpointGroups()).isNullOrEmpty();
     }
 
@@ -452,7 +457,9 @@ public class ApiResource_getApiByIdTest extends ApiResourceTest {
         assertNotNull(responseApi.getResponseTemplates());
         assertEquals(0, responseApi.getResponseTemplates().size());
         assertNotNull(responseApi.getListeners());
-        assertNotNull(responseApi.getListeners().get(0));
+        var entrypoint = responseApi.getListeners().get(0).getKafkaListener().getEntrypoints().get(0);
+        assertEquals(NATIVE_KAFKA, entrypoint.getType());
+        assertNull(entrypoint.getConfiguration());
         assertThat(responseApi.getEndpointGroups()).isNullOrEmpty();
     }
 
