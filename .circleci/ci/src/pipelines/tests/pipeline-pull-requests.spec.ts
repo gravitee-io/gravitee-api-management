@@ -54,8 +54,8 @@ describe('Pull requests workflow tests', () => {
         buildId: '1234',
         graviteeioVersion: '',
         isDryRun: false,
-        // 4.1.x is one of the two newest lines in the first fixture, and the third in the other.
-        releasedTags: expectedFileName === 'pull-requests-4-1-x-outdated.yml' ? ['4.3.0', '4.2.0', '4.1.0'] : ['4.1.0', '4.0.0'],
+        // 4.1.x is one of the three newest lines in the first fixture, and the fourth in the other.
+        releasedTags: expectedFileName === 'pull-requests-4-1-x-outdated.yml' ? ['4.4.0', '4.3.0', '4.2.0', '4.1.0'] : ['4.1.0', '4.0.0'],
       });
 
       const expected = fs.readFileSync(`./src/pipelines/tests/resources/pull-requests/${expectedFileName}`, 'utf-8');

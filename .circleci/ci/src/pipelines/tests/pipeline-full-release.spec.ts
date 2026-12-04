@@ -129,7 +129,7 @@ describe('Full release tests', () => {
         releasedTags,
       }).stringify();
 
-    it('should trigger the SaaS pipeline for the debian flavor alone, on one of the two newest lines', () => {
+    it('should trigger the SaaS pipeline for the debian flavor alone, on one of the three newest lines', () => {
       const generated = releaseConfigOf('4.2.3', ['4.2.0', '4.1.0']);
 
       expect(generated.match(/os-distribution/g)).toHaveLength(1);
@@ -138,11 +138,11 @@ describe('Full release tests', () => {
     });
 
     it('should neither trigger nor wait on the SaaS pipelines for an older line', () => {
-      expect(releaseConfigOf('4.1.5', ['4.3.0', '4.2.0', '4.1.0'])).not.toContain('SaaS');
+      expect(releaseConfigOf('4.1.5', ['4.4.0', '4.3.0', '4.2.0', '4.1.0'])).not.toContain('SaaS');
     });
 
     it('should keep triggering the SaaS pipeline for a line while the newer one has a branch but no release', () => {
-      expect(releaseConfigOf('4.1.5', ['4.2.0', '4.1.0'])).toContain('name: Trigger SaaS Docker images creation');
+      expect(releaseConfigOf('4.1.5', ['4.3.0', '4.2.0', '4.1.0'])).toContain('name: Trigger SaaS Docker images creation');
     });
 
     it('should trigger the SaaS pipeline for the first release of a line, before its tag exists', () => {

@@ -93,7 +93,7 @@ export class FullReleaseWorkflow {
     const publishReleaseJob = PublishReleaseJob.create(dynamicConfig, environment);
     dynamicConfig.addJob(publishReleaseJob);
 
-    // Until two newer lines are released: an older one is not deployed on SaaS any more. The line comes
+    // Until three newer lines are released: an older one is not deployed on SaaS any more. The line comes
     // from the version, since a release can be started from any branch.
     const { major, minor } = parse(environment.graviteeioVersion).version;
     const triggerSaas = triggersSaasDockerImages(`${major}.${minor}.x`, environment.releasedTags);
