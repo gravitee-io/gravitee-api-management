@@ -537,6 +537,7 @@
 								<include>fakes/**</include>
 								<include>inmemory/**</include>
 								<include>fixtures/**</include>
+								<include>io/gravitee/rest/api/management/service/openapi-withExtensions.json</include>
 							</includes>
 						</configuration>
 					</execution>
