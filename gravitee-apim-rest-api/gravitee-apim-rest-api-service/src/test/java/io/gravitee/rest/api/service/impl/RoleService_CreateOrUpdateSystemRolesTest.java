@@ -18,6 +18,7 @@ package io.gravitee.rest.api.service.impl;
 import static io.gravitee.rest.api.model.permissions.EnvironmentPermission.DOCUMENTATION;
 import static java.util.Optional.empty;
 import static java.util.Optional.of;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -28,6 +29,7 @@ import io.gravitee.repository.management.model.Role;
 import io.gravitee.repository.management.model.RoleReferenceType;
 import io.gravitee.repository.management.model.RoleScope;
 import io.gravitee.rest.api.model.NewRoleEntity;
+import io.gravitee.rest.api.model.permissions.AiHubPermission;
 import io.gravitee.rest.api.model.permissions.EnvironmentPermission;
 import io.gravitee.rest.api.service.AuditService;
 import io.gravitee.rest.api.service.MembershipService;
@@ -37,6 +39,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -75,14 +78,44 @@ public class RoleService_CreateOrUpdateSystemRolesTest {
 
         roleService.createOrUpdateSystemRoles(GraviteeContext.getExecutionContext(), REFERENCE_ID);
 
-        verify(mockRoleRepository, times(11)).findByScopeAndNameAndReferenceIdAndReferenceType(
+        verify(mockRoleRepository, times(12)).findByScopeAndNameAndReferenceIdAndReferenceType(
             any(),
             anyString(),
             eq(REFERENCE_ID),
             eq(REFERENCE_TYPE)
         );
         verify(mockRoleRepository, never()).update(any());
-        verify(mockRoleRepository, times(11)).create(any());
+        verify(mockRoleRepository, times(12)).create(any());
+    }
+
+    @Test
+    public void should_create_the_ai_hub_primary_owner_as_a_system_role_with_every_hub_permission() throws TechnicalException {
+        // Given
+        when(mockRoleRepository.findByScopeAndNameAndReferenceIdAndReferenceType(any(), any(), any(), any())).thenReturn(empty());
+
+        // When
+        roleService.createOrUpdateSystemRoles(GraviteeContext.getExecutionContext(), REFERENCE_ID);
+
+        // Then
+        var created = ArgumentCaptor.forClass(Role.class);
+        verify(mockRoleRepository, atLeastOnce()).create(created.capture());
+        var hubPrimaryOwner = created
+            .getAllValues()
+            .stream()
+            .filter(role -> role.getScope() == RoleScope.AI_HUB)
+            .toList();
+        assertThat(hubPrimaryOwner)
+            .singleElement()
+            .satisfies(role -> {
+                assertThat(role.getName()).isEqualTo("PRIMARY_OWNER");
+                assertThat(role.isSystem()).isTrue();
+                assertThat(role.getReferenceId()).isEqualTo(REFERENCE_ID);
+                assertThat(role.getPermissions()).containsExactlyInAnyOrder(
+                    Arrays.stream(AiHubPermission.values())
+                        .mapToInt(permission -> permission.getMask() + 15)
+                        .toArray()
+                );
+            });
     }
 
     @Test
@@ -127,7 +160,7 @@ public class RoleService_CreateOrUpdateSystemRolesTest {
 
         roleService.createOrUpdateSystemRoles(GraviteeContext.getExecutionContext(), REFERENCE_ID);
 
-        verify(mockRoleRepository, times(11)).findByScopeAndNameAndReferenceIdAndReferenceType(
+        verify(mockRoleRepository, times(12)).findByScopeAndNameAndReferenceIdAndReferenceType(
             any(),
             anyString(),
             eq(REFERENCE_ID),
@@ -189,7 +222,7 @@ public class RoleService_CreateOrUpdateSystemRolesTest {
 
         roleService.createOrUpdateSystemRoles(GraviteeContext.getExecutionContext(), REFERENCE_ID);
 
-        verify(mockRoleRepository, times(11)).findByScopeAndNameAndReferenceIdAndReferenceType(
+        verify(mockRoleRepository, times(12)).findByScopeAndNameAndReferenceIdAndReferenceType(
             any(),
             anyString(),
             eq(REFERENCE_ID),

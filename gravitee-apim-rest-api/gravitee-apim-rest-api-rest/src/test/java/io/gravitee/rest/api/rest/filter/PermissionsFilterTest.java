@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.rest.filter;
 
+import static io.gravitee.rest.api.model.permissions.RolePermission.AI_HUB_MODEL;
 import static io.gravitee.rest.api.model.permissions.RolePermission.API_ANALYTICS;
 import static io.gravitee.rest.api.model.permissions.RolePermission.APPLICATION_ANALYTICS;
 import static io.gravitee.rest.api.model.permissions.RolePermission.ENVIRONMENT_API;
@@ -26,6 +27,7 @@ import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -84,6 +86,8 @@ public class PermissionsFilterTest {
     private static final String INTEGRATION_ID = "INTEGRATION_ID";
 
     private static final String GROUP_ID = "GROUP_ID";
+
+    private static final String HUB_ID = "HUB_ID";
 
     @BeforeEach
     public void setUp() {
@@ -270,6 +274,60 @@ public class PermissionsFilterTest {
             when(permissionService.hasPermission(any(), any(), any(), any())).thenReturn(true);
             permissionFilter.filter(permissions, containerRequestContext, GraviteeContext.getExecutionContext());
             verify(permissionService, times(1)).hasPermission(any(), eq(INTEGRATION_DEFINITION), eq(INTEGRATION_ID), eq(UPDATE));
+        }
+    }
+
+    @Nested
+    class AiHub {
+
+        @BeforeEach
+        public void initHubMock() {
+            Permission perm = mock(Permission.class);
+            when(perm.value()).thenReturn(AI_HUB_MODEL);
+            when(perm.acls()).thenReturn(new RolePermissionAction[] { UPDATE });
+            when(permissions.value()).thenReturn(new Permission[] { perm });
+            UriInfo uriInfo = mock(UriInfo.class);
+            MultivaluedHashMap<String, String> map = new MultivaluedHashMap<>();
+            map.put("hubId", Collections.singletonList(HUB_ID));
+            when(uriInfo.getPathParameters()).thenReturn(map);
+            when(containerRequestContext.getUriInfo()).thenReturn(uriInfo);
+        }
+
+        @Test
+        public void should_be_forbidden_without_permission_on_the_hub() {
+            when(permissionService.hasPermission(any(), any(), any(), any())).thenReturn(false);
+
+            assertThrows(ForbiddenAccessException.class, () ->
+                permissionFilter.filter(permissions, containerRequestContext, GraviteeContext.getExecutionContext())
+            );
+        }
+
+        @Test
+        public void should_check_the_permission_on_the_hub_of_the_path() {
+            when(permissionService.hasPermission(any(), any(), any(), any())).thenReturn(true);
+
+            permissionFilter.filter(permissions, containerRequestContext, GraviteeContext.getExecutionContext());
+
+            verify(permissionService, times(1)).hasPermission(any(), eq(AI_HUB_MODEL), eq(HUB_ID), eq(UPDATE));
+        }
+
+        @Test
+        public void should_be_forbidden_when_the_hub_is_only_named_in_the_query_string() {
+            // Given
+            UriInfo uriInfo = mock(UriInfo.class);
+            when(uriInfo.getPathParameters()).thenReturn(new MultivaluedHashMap<>());
+            MultivaluedHashMap<String, String> query = new MultivaluedHashMap<>();
+            query.put("hubId", Collections.singletonList(HUB_ID));
+            lenient().when(uriInfo.getQueryParameters()).thenReturn(query);
+            when(containerRequestContext.getUriInfo()).thenReturn(uriInfo);
+            when(permissionService.hasPermission(any(), any(), any(), any())).thenAnswer(invocation ->
+                HUB_ID.equals(invocation.getArgument(2))
+            );
+
+            // When / Then
+            assertThrows(ForbiddenAccessException.class, () ->
+                permissionFilter.filter(permissions, containerRequestContext, GraviteeContext.getExecutionContext())
+            );
         }
     }
 

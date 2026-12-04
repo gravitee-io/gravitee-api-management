@@ -3441,6 +3441,7 @@ components:
         - AI_CATALOG
         - EXPLORER
         - AI_WORKSPACE
+        - AI_HUB
     Member:
       type: object
       properties:
