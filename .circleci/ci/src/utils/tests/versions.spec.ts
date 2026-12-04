@@ -234,24 +234,27 @@ describe('triggersSaasDockerImages', () => {
   const today = ['4.9.0', '4.10.0', '4.11.0', '4.11.12', '4.12.0', '4.12.29', '4.13.0', '4.13.8', 'core_4.13.0'];
 
   it.each`
-    branch                          | releasedTags                      | expected
-    ${'master'}                     | ${undefined}                      | ${true}
-    ${'4.13.x'}                     | ${today}                          | ${true}
-    ${'4.12.x'}                     | ${today}                          | ${true}
-    ${'4.11.x'}                     | ${today}                          | ${false}
-    ${'4.9.x'}                      | ${today}                          | ${false}
-    ${'4.14.x'}                     | ${today}                          | ${true}
-    ${'4.14.x'}                     | ${[...today, 'core_4.14.0']}      | ${true}
-    ${'4.12.x'}                     | ${[...today, 'core_4.14.0']}      | ${true}
-    ${'4.14.x'}                     | ${[...today, '4.14.0']}           | ${true}
-    ${'4.13.x'}                     | ${[...today, '4.14.0']}           | ${true}
-    ${'4.12.x'}                     | ${[...today, '4.14.0']}           | ${false}
-    ${'4.14.x'}                     | ${[...today, '4.14.0', '4.15.0']} | ${true}
-    ${'4.13.x'}                     | ${[...today, '4.14.0', '4.15.0']} | ${false}
-    ${'4.14.x'}                     | ${[...today, '4.15.0', '4.16.0']} | ${false}
-    ${'5.0.x'}                      | ${[...today, '5.0.0']}            | ${true}
-    ${'4.12.x'}                     | ${[...today, '5.0.0']}            | ${false}
-    ${'APIM-1234-my-custom-branch'} | ${undefined}                      | ${false}
+    branch                          | releasedTags                                | expected
+    ${'master'}                     | ${undefined}                                | ${true}
+    ${'4.13.x'}                     | ${today}                                    | ${true}
+    ${'4.12.x'}                     | ${today}                                    | ${true}
+    ${'4.11.x'}                     | ${today}                                    | ${true}
+    ${'4.10.x'}                     | ${today}                                    | ${false}
+    ${'4.9.x'}                      | ${today}                                    | ${false}
+    ${'4.14.x'}                     | ${today}                                    | ${true}
+    ${'4.14.x'}                     | ${[...today, 'core_4.14.0']}                | ${true}
+    ${'4.11.x'}                     | ${[...today, 'core_4.14.0']}                | ${true}
+    ${'4.14.x'}                     | ${[...today, '4.14.0']}                     | ${true}
+    ${'4.12.x'}                     | ${[...today, '4.14.0']}                     | ${true}
+    ${'4.11.x'}                     | ${[...today, '4.14.0']}                     | ${false}
+    ${'4.13.x'}                     | ${[...today, '4.14.0', '4.15.0']}           | ${true}
+    ${'4.12.x'}                     | ${[...today, '4.14.0', '4.15.0']}           | ${false}
+    ${'4.14.x'}                     | ${[...today, '4.15.0', '4.16.0']}           | ${true}
+    ${'4.14.x'}                     | ${[...today, '4.15.0', '4.16.0', '4.17.0']} | ${false}
+    ${'5.0.x'}                      | ${[...today, '5.0.0']}                      | ${true}
+    ${'4.12.x'}                     | ${[...today, '5.0.0']}                      | ${true}
+    ${'4.11.x'}                     | ${[...today, '5.0.0']}                      | ${false}
+    ${'APIM-1234-my-custom-branch'} | ${undefined}                                | ${false}
   `('$branch with $releasedTags released triggers: $expected', ({ branch, releasedTags, expected }) => {
     expect(triggersSaasDockerImages(branch, releasedTags)).toEqual(expected);
   });

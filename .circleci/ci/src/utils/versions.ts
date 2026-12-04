@@ -163,16 +163,16 @@ export function bridgeClientTags(version: string, supportBranches: string[] | un
 }
 
 /** How many newer released lines retire a support line from the SaaS pipeline. */
-const SAAS_SUPPORT_LINES = 2;
+const SAAS_SUPPORT_LINES = 3;
 
 /**
  * Whether a pipeline for `branch` triggers the SaaS Docker images pipeline, for a push (dev) as for
  * a release (prod).
  *
- * Master always does. A support line does until two newer lines have been released; an older line
+ * Master always does. A support line does until three newer lines have been released; an older line
  * still builds and publishes, but nothing deploys it on SaaS any more. Read from the tags rather than
- * from the branches, because SaaS follows the public releases: cutting `4.14.x` at code freeze does
- * not retire `4.12.x`, the `4.14.0` release does, and `4.14.x` triggers from its cut on.
+ * from the branches, because SaaS follows the public releases: cutting `4.15.x` at code freeze does
+ * not retire `4.12.x`, the `4.15.0` release does, and `4.15.x` triggers from its cut on.
  *
  * @param branch the branch the pipeline runs on
  * @param releasedTags every tag the repository carries, which `index.ts` reads for the actions that need them
