@@ -99,6 +99,18 @@ class TracingRuntimeOverlayContributorTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void should_create_the_session_tracer_with_the_session_id_as_a_resource_attribute() {
+        // When
+        cut.contribute(SESSION, api(true));
+
+        // Then
+        ArgumentCaptor<Map<String, String>> captor = ArgumentCaptor.forClass(Map.class);
+        verify(openTelemetryFactory).createTracer(any(), any(), any(), any(), any(), captor.capture(), any(RedactionConfig.class));
+        assertThat(captor.getValue()).containsEntry("gravitee.live_session.id", "session-1");
+    }
+
+    @Test
     void should_create_the_session_tracer_with_the_session_rules_before_the_api_rules() {
         // Given
         var api = api(true, partialRule("enduser.id"));
