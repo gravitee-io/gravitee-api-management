@@ -47,6 +47,14 @@ public class FilterValuesQueryAdapter {
             }
         }
 
+        if (query.values() != null) {
+            boolFilter.add(
+                query.values().isEmpty()
+                    ? JsonObject.of("match_none", JsonObject.of())
+                    : JsonObject.of("terms", JsonObject.of(query.esFieldName(), new JsonArray(new ArrayList<>(query.values()))))
+            );
+        }
+
         if (!boolFilter.isEmpty()) {
             root.put("query", JsonObject.of("bool", JsonObject.of("filter", boolFilter)));
         }

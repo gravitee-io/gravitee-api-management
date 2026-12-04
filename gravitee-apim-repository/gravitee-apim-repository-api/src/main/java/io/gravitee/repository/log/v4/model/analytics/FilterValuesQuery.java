@@ -19,6 +19,9 @@ import java.util.Map;
 import java.util.Set;
 import lombok.Builder;
 
+/**
+ * @param values the only values to offer, absent when every value of the field is offered
+ */
 @Builder
 public record FilterValuesQuery(
     String esFieldName,
@@ -27,5 +30,6 @@ public record FilterValuesQuery(
     int size,
     Map<String, Object> afterKey,
     String searchPattern,
-    Set<String> apiIds
+    Set<String> apiIds,
+    Set<String> values
 ) {}
