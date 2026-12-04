@@ -51,6 +51,7 @@ public class RoleScopesResourceTest extends AbstractResourceTest {
         List.of(
             "AGENT_IDENTITY",
             "AI_CATALOG",
+            "AI_HUB",
             "AI_WORKSPACE",
             "ALERT",
             "AM_CONFIGURATION",
@@ -136,7 +137,22 @@ public class RoleScopesResourceTest extends AbstractResourceTest {
         "EXPLORER",
         List.of("CONFIGURATION", "MEMBER"),
         "AI_WORKSPACE",
-        List.of("DEFINITION", "MEMBER", "PLAN", "USER")
+        List.of("DEFINITION", "MEMBER", "PLAN", "USER"),
+        "AI_HUB",
+        List.of(
+            "ACCESS",
+            "ACCESS_KEY",
+            "BUDGET",
+            "BUDGET_GRANT",
+            "DEFINITION",
+            "GUARDIAN",
+            "MEMBER",
+            "MODEL",
+            "OBSERVABILITY",
+            "ROUTING",
+            "SYSTEM_MODEL",
+            "TOOL"
+        )
     );
 
     @Override
@@ -152,7 +168,7 @@ public class RoleScopesResourceTest extends AbstractResourceTest {
 
         assertAll(
             () -> assertEquals(HttpStatusCode.OK_200, response.getStatus()),
-            () -> assertThat(resultRoleScopes.size()).isEqualTo(10),
+            () -> assertThat(resultRoleScopes.size()).isEqualTo(11),
             () ->
                 assertThat(resultRoleScopes.keySet()).containsExactlyInAnyOrder(
                     "ORGANIZATION",
@@ -164,7 +180,8 @@ public class RoleScopesResourceTest extends AbstractResourceTest {
                     "API_PRODUCT",
                     "AI_CATALOG",
                     "EXPLORER",
-                    "AI_WORKSPACE"
+                    "AI_WORKSPACE",
+                    "AI_HUB"
                 ),
             () -> assertThat(resultRoleScopes.get("ORGANIZATION")).isEqualTo(EXPECTED_ROLE_SCOPES.get("ORGANIZATION")),
             () -> assertThat(resultRoleScopes.get("ENVIRONMENT")).isEqualTo(EXPECTED_ROLE_SCOPES.get("ENVIRONMENT")),
@@ -174,7 +191,8 @@ public class RoleScopesResourceTest extends AbstractResourceTest {
             () -> assertThat(resultRoleScopes.get("CLUSTER")).isEqualTo(EXPECTED_ROLE_SCOPES.get("CLUSTER")),
             () -> assertThat(resultRoleScopes.get("AI_CATALOG")).isEqualTo(EXPECTED_ROLE_SCOPES.get("AI_CATALOG")),
             () -> assertThat(resultRoleScopes.get("EXPLORER")).isEqualTo(EXPECTED_ROLE_SCOPES.get("EXPLORER")),
-            () -> assertThat(resultRoleScopes.get("AI_WORKSPACE")).isEqualTo(EXPECTED_ROLE_SCOPES.get("AI_WORKSPACE"))
+            () -> assertThat(resultRoleScopes.get("AI_WORKSPACE")).isEqualTo(EXPECTED_ROLE_SCOPES.get("AI_WORKSPACE")),
+            () -> assertThat(resultRoleScopes.get("AI_HUB")).isEqualTo(EXPECTED_ROLE_SCOPES.get("AI_HUB"))
         );
     }
 }

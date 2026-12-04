@@ -52,6 +52,8 @@ public interface Permission {
                 return ExplorerPermission.values();
             case AI_WORKSPACE:
                 return AiWorkspacePermission.values();
+            case AI_HUB:
+                return AiHubPermission.values();
             default:
                 throw new IllegalArgumentException("[" + scope + "] are not a RolePermission");
         }
