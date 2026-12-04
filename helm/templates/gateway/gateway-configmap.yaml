@@ -1071,6 +1071,11 @@ data:
       {{- end}}
     {{- end}}
 
+    {{- if .Values.gateway.entrypoints }}
+    entrypoints:
+      {{- toYaml .Values.gateway.entrypoints | nindent 6 }}
+    {{- end }}
+
   {{- end }}
 {{- if eq (dig "cluster" "type" "" .Values.gateway) "hazelcast" }}
 {{- $hzClusterPort := dig "cluster" "hazelcast" "port" 5701 .Values.gateway }}

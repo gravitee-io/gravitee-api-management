@@ -66,3 +66,8 @@ annotations:
       links:
         - name: Github PR
           url: https://github.com/gravitee-io/gravitee-api-management/pull/23578
+    - kind: added
+      description: "Add `gateway.entrypoints`, rendered as the `entrypoints` section of the gateway `gravitee.yml`, to set entrypoint plugin keys such as the webhook destination policy (`entrypoints.webhook.destination.allowSiteLocal`, `allowedHosts`, `allowPrivate`); not rendered unless set (APIM-16854)"
+      links:
+        - name: Github PR
+          url: https://github.com/gravitee-io/gravitee-api-management/pull/23815
