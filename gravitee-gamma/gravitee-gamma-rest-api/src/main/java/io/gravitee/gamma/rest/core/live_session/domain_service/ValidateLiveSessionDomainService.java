@@ -15,16 +15,22 @@
  */
 package io.gravitee.gamma.rest.core.live_session.domain_service;
 
+import static io.gravitee.gamma.rest.core.live_session.model.LiveSession.Filters.MAX_PATH_LENGTH;
+import static io.gravitee.gamma.rest.core.live_session.model.LiveSession.Filters.MAX_STATUS;
+import static io.gravitee.gamma.rest.core.live_session.model.LiveSession.Filters.MIN_STATUS;
+
 import io.gravitee.apim.core.DomainService;
 import io.gravitee.apim.core.api.crud_service.ApiCrudService;
 import io.gravitee.apim.core.api.exception.ApiNotFoundException;
 import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.event.model.Event;
 import io.gravitee.apim.core.event.query_service.EventLatestQueryService;
+import io.gravitee.common.http.HttpMethod;
 import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.gamma.rest.core.live_session.exception.ApiCannotRunLiveSessionException;
 import io.gravitee.gamma.rest.core.live_session.exception.InvalidLiveSessionDurationException;
+import io.gravitee.gamma.rest.core.live_session.exception.InvalidLiveSessionFiltersException;
 import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionAlreadyRunningException;
 import io.gravitee.gamma.rest.core.live_session.exception.MissingLiveSessionFieldException;
 import io.gravitee.gamma.rest.core.live_session.exception.MissingLiveSessionNameException;
@@ -34,6 +40,8 @@ import io.gravitee.gamma.rest.core.live_session.port.repository.LiveSessionRepos
 import io.gravitee.gamma.rest.core.live_session.port.service_provider.LiveSessionSettingsPort;
 import io.gravitee.rest.api.model.EventType;
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -48,6 +56,8 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class ValidateLiveSessionDomainService {
 
+    private static final List<String> METHODS = Arrays.stream(HttpMethod.values()).map(HttpMethod::name).toList();
+
     private final ApiCrudService apiCrudService;
     private final EventLatestQueryService eventLatestQueryService;
     private final LiveSessionRepository liveSessionRepository;
@@ -58,6 +68,7 @@ public class ValidateLiveSessionDomainService {
     public String validateStart(NewLiveSessionCommand command, String environmentId, Instant now) {
         validateDuration(command.duration());
         validateIncludeBodies(command.includeBodies());
+        validateFilters(command.filters());
         validateName(command.name());
         var deploymentId = validateApi(command.apiId(), environmentId);
         validateNoRunningSession(command.apiId(), now);
@@ -87,6 +98,50 @@ public class ValidateLiveSessionDomainService {
     private static void validateIncludeBodies(Boolean includeBodies) {
         if (includeBodies == null) {
             throw new MissingLiveSessionFieldException("includeBodies");
+        }
+    }
+
+    private void validateFilters(NewLiveSessionCommand.Filters filters) {
+        if (filters == null) {
+            return;
+        }
+        validateMethods(filters.methods());
+        validatePaths(filters.paths());
+        validateStatuses(filters.statuses());
+    }
+
+    private static void validateMethods(List<String> methods) {
+        if (methods != null && !methods.stream().allMatch(method -> method != null && METHODS.contains(method))) {
+            throw InvalidLiveSessionFiltersException.unknownMethod(METHODS);
+        }
+    }
+
+    private void validatePaths(List<String> paths) {
+        if (paths == null) {
+            return;
+        }
+        for (var path : paths) {
+            if (path == null || path.isBlank()) {
+                throw InvalidLiveSessionFiltersException.blankPath();
+            }
+            // the SQL stores keep the filters and the event payload in utf8mb3 on MySQL and MariaDB; refused first, the
+            // length is then the same in characters and in UTF-16 units
+            if (path.chars().anyMatch(unit -> Character.isSurrogate((char) unit))) {
+                throw InvalidLiveSessionFiltersException.pathWithSurrogate();
+            }
+            if (path.length() > MAX_PATH_LENGTH) {
+                throw InvalidLiveSessionFiltersException.pathTooLong(MAX_PATH_LENGTH);
+            }
+        }
+        var maxPaths = liveSessionSettings.maxPaths();
+        if (paths.stream().distinct().count() > maxPaths) {
+            throw InvalidLiveSessionFiltersException.tooManyPaths(maxPaths);
+        }
+    }
+
+    private static void validateStatuses(List<Integer> statuses) {
+        if (statuses != null && !statuses.stream().allMatch(status -> status != null && status >= MIN_STATUS && status <= MAX_STATUS)) {
+            throw InvalidLiveSessionFiltersException.statusOutOfRange(MIN_STATUS, MAX_STATUS);
         }
     }
 

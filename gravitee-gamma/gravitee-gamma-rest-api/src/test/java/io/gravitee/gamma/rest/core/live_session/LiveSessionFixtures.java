@@ -20,6 +20,8 @@ import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.gamma.rest.core.live_session.model.NewLiveSessionCommand;
 import java.time.Instant;
+import java.util.List;
+import java.util.stream.IntStream;
 
 /** Live sessions with valid defaults, for the tests to change the one thing they are about. */
 public final class LiveSessionFixtures {
@@ -45,24 +47,40 @@ public final class LiveSessionFixtures {
     }
 
     public static NewLiveSessionCommand aCommand() {
-        return new NewLiveSessionCommand(SESSION_ID, API_ID, "Slow checkout", TEN_MINUTES, true);
+        return new NewLiveSessionCommand(SESSION_ID, API_ID, "Slow checkout", TEN_MINUTES, true, null);
     }
 
     /** Another session on the same API. */
     public static NewLiveSessionCommand aSecondCommand() {
-        return new NewLiveSessionCommand(SECOND_SESSION_ID, API_ID, "Slow checkout again", TEN_MINUTES, true);
+        return new NewLiveSessionCommand(SECOND_SESSION_ID, API_ID, "Slow checkout again", TEN_MINUTES, true, null);
     }
 
     public static NewLiveSessionCommand aCommandNamed(String name) {
-        return new NewLiveSessionCommand(SESSION_ID, API_ID, name, TEN_MINUTES, true);
+        return new NewLiveSessionCommand(SESSION_ID, API_ID, name, TEN_MINUTES, true, null);
     }
 
     public static NewLiveSessionCommand aCommandLasting(Long duration) {
-        return new NewLiveSessionCommand(SESSION_ID, API_ID, "Slow checkout", duration, true);
+        return new NewLiveSessionCommand(SESSION_ID, API_ID, "Slow checkout", duration, true, null);
     }
 
     public static NewLiveSessionCommand aCommandIncludingBodies(Boolean includeBodies) {
-        return new NewLiveSessionCommand(SESSION_ID, API_ID, "Slow checkout", TEN_MINUTES, includeBodies);
+        return new NewLiveSessionCommand(SESSION_ID, API_ID, "Slow checkout", TEN_MINUTES, includeBodies, null);
+    }
+
+    /** Each list may be null, or hold a null, as a client may send it. */
+    public static NewLiveSessionCommand aCommandFiltering(List<String> methods, List<String> paths, List<Integer> statuses) {
+        return aCommandFiltering(new NewLiveSessionCommand.Filters(methods, paths, statuses));
+    }
+
+    public static NewLiveSessionCommand aCommandFiltering(NewLiveSessionCommand.Filters filters) {
+        return new NewLiveSessionCommand(SESSION_ID, API_ID, "Slow checkout", TEN_MINUTES, true, filters);
+    }
+
+    /** That many different paths. */
+    public static List<String> paths(int count) {
+        return IntStream.rangeClosed(1, count)
+            .mapToObj(i -> "/path-" + i)
+            .toList();
     }
 
     /** A session of {@link #API_ID} that started at {@link #NOW} for ten minutes. */

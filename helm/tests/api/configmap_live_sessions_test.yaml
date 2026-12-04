@@ -59,3 +59,71 @@ tests:
           pattern: |
             liveSessions:
               maxDuration: 0
+  - it: Does not set the live sessions without a maximum duration nor a maximum of paths
+    template: api/api-configmap.yaml
+    set:
+      api:
+        liveSessions:
+          maxDuration: null
+          maxPaths: null
+    asserts:
+      - notMatchRegex:
+          path: data["gravitee.yml"]
+          pattern: liveSessions
+  - it: Writes the maximum of paths of the live sessions alone as an integer
+    template: api/api-configmap.yaml
+    set:
+      api:
+        liveSessions:
+          maxPaths: 1000000
+    asserts:
+      - matchRegex:
+          path: data["gravitee.yml"]
+          pattern: |
+            liveSessions:
+              maxPaths: 1000000
+      - notMatchRegex:
+          path: data["gravitee.yml"]
+          pattern: maxDuration
+      - notMatchRegex:
+          path: data["gravitee.yml"]
+          pattern: 1e\+06
+  - it: Writes the maximum duration and the maximum of paths of the live sessions
+    template: api/api-configmap.yaml
+    set:
+      api:
+        liveSessions:
+          maxDuration: 28800000
+          maxPaths: 100
+    asserts:
+      - matchRegex:
+          path: data["gravitee.yml"]
+          pattern: |
+            liveSessions:
+              maxDuration: 28800000
+              maxPaths: 100
+  - it: Writes a zero maximum of paths, so that the Management API warns about it
+    template: api/api-configmap.yaml
+    set:
+      api:
+        liveSessions:
+          maxPaths: 0
+    asserts:
+      - matchRegex:
+          path: data["gravitee.yml"]
+          pattern: |
+            liveSessions:
+              maxPaths: 0
+  - it: Keeps a placeholder for the maximum of paths, never rendered as 0
+    template: api/api-configmap.yaml
+    set:
+      api:
+        liveSessions:
+          maxPaths: ${MAX_PATHS}
+    asserts:
+      - matchRegex:
+          path: data["gravitee.yml"]
+          pattern: 'maxPaths: "\$\{MAX_PATHS\}"'
+      - notMatchRegex:
+          path: data["gravitee.yml"]
+          pattern: "maxPaths: 0"

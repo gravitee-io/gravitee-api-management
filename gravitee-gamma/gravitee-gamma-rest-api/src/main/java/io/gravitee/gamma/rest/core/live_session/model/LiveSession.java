@@ -22,8 +22,12 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Pattern;
 import lombok.Builder;
 
@@ -33,7 +37,7 @@ import lombok.Builder;
  * @param id also the id of the generic event of the session
  * @param duration in milliseconds
  * @param deploymentId the API event the gateways ran when the session started
- * @param filters never null
+ * @param filters never null, its sets sorted
  * @param stoppedAt null until a manual stop, like {@code stoppedBy}
  */
 @Builder(toBuilder = true)
@@ -103,7 +107,7 @@ public record LiveSession(
             .duration(command.duration())
             .includeBodies(command.includeBodies())
             .deploymentId(deploymentId)
-            .filters(Filters.none())
+            .filters(Filters.of(command.filters()))
             .build();
     }
 
@@ -138,16 +142,37 @@ public record LiveSession(
         return stoppedAt == null && expiresAt().isAfter(instant);
     }
 
-    /** What a session captures. An empty set does not filter. */
+    /**
+     * What a session captures. An empty set does not filter. Each set iterates in the natural order of its values, so that
+     * every reader, the answers and the gateways included, gets the same order whatever order the values came in.
+     */
     public record Filters(Set<String> methods, Set<String> paths, Set<Integer> statuses) {
+        public static final int MAX_PATH_LENGTH = 256;
+        public static final int MIN_STATUS = 100;
+        public static final int MAX_STATUS = 599;
+
         public Filters {
-            methods = methods == null ? Set.of() : Set.copyOf(methods);
-            paths = paths == null ? Set.of() : Set.copyOf(paths);
-            statuses = statuses == null ? Set.of() : Set.copyOf(statuses);
+            methods = sorted(methods);
+            paths = sorted(paths);
+            statuses = sorted(statuses);
         }
 
         public static Filters none() {
             return new Filters(Set.of(), Set.of(), Set.of());
+        }
+
+        private static Filters of(NewLiveSessionCommand.Filters requested) {
+            return requested == null
+                ? none()
+                : new Filters(setOf(requested.methods()), setOf(requested.paths()), setOf(requested.statuses()));
+        }
+
+        private static <T> Set<T> setOf(Collection<T> values) {
+            return values == null ? Set.of() : new HashSet<>(values);
+        }
+
+        private static <T extends Comparable<? super T>> Set<T> sorted(Set<T> values) {
+            return values == null ? Set.of() : Collections.unmodifiableSortedSet(new TreeSet<>(values));
         }
     }
 }

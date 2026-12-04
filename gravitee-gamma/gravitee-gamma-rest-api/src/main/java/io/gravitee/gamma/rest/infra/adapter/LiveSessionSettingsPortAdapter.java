@@ -16,6 +16,7 @@
 package io.gravitee.gamma.rest.infra.adapter;
 
 import static io.gravitee.rest.api.model.parameters.Key.LIVE_SESSIONS_MAX_DURATION;
+import static io.gravitee.rest.api.model.parameters.Key.LIVE_SESSIONS_MAX_PATHS;
 
 import io.gravitee.apim.core.parameters.model.ParameterContext;
 import io.gravitee.apim.core.parameters.query_service.ParametersQueryService;
@@ -50,6 +51,23 @@ public class LiveSessionSettingsPortAdapter implements LiveSessionSettingsPort {
             );
             return Long.valueOf(LIVE_SESSIONS_MAX_DURATION.defaultValue());
         });
+    }
+
+    @Override
+    public int maxPaths() {
+        var value = parametersQueryService.findAsString(LIVE_SESSIONS_MAX_PATHS, SYSTEM);
+        return positive(value)
+            .filter(maxPaths -> maxPaths <= Integer.MAX_VALUE)
+            .map(Long::intValue)
+            .orElseGet(() -> {
+                log.warn(
+                    "Ignoring the value [{}] of [{}], which is not a positive number of paths. Using the default, {}.",
+                    value,
+                    LIVE_SESSIONS_MAX_PATHS.key(),
+                    LIVE_SESSIONS_MAX_PATHS.defaultValue()
+                );
+                return Integer.valueOf(LIVE_SESSIONS_MAX_PATHS.defaultValue());
+            });
     }
 
     private static Optional<Long> positive(String value) {

@@ -26,6 +26,8 @@ import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.anAud
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import fixtures.core.model.ApiFixtures;
 import inmemory.ApiCrudServiceInMemory;
 import inmemory.AuditCrudServiceInMemory;
@@ -61,6 +63,7 @@ import io.gravitee.repository.management.model.LiveSession;
 import io.gravitee.repository.management.model.Parameter;
 import io.gravitee.rest.api.model.EventType;
 import io.gravitee.rest.api.model.parameters.Key;
+import java.io.UncheckedIOException;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Date;
@@ -122,8 +125,22 @@ class GammaLiveSessionsConfigurationTest {
                             .assertThat(event.getId())
                             .isEqualTo(GenericEvent.latestEventId(ENVIRONMENT_ID, "runtime-overlay.tracing", SESSION_ID));
                         softly.assertThat(event.getExpiresAt().toInstant()).isEqualTo(started.createdAt().plusMillis(TEN_MINUTES));
+                        softly
+                            .assertThat(payloadOf(event))
+                            .hasToString(
+                                "{\"apiId\":\"" + API_ID + "\",\"includeBodies\":true,\"methods\":[],\"paths\":[],\"statuses\":[]}"
+                            );
                     })
                 );
+        }
+    }
+
+    /** The overlay inside the envelope of the generic event. */
+    private static JsonNode payloadOf(Event event) {
+        try {
+            return GraviteeJacksonMapper.getInstance().readTree(event.getPayload()).get("payload");
+        } catch (JsonProcessingException e) {
+            throw new UncheckedIOException(e);
         }
     }
 

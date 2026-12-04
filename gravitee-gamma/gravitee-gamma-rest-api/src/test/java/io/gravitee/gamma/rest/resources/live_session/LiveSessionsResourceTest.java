@@ -26,6 +26,7 @@ import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.DEPLO
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.NOW;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.TEN_MINUTES;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.USER_ID;
+import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.paths;
 import static jakarta.ws.rs.client.Entity.json;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
@@ -36,12 +37,15 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.JsonNode;
 import fixtures.core.model.ApiFixtures;
 import io.gravitee.apim.core.api.model.Api;
+import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.Response;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Nested;
@@ -81,12 +85,11 @@ class LiveSessionsResourceTest extends AbstractLiveSessionResourceTest {
             var stored = fixture.sessions.sessions().getFirst();
             assertThat(response.readEntity(JsonNode.class)).hasToString(
                 ("{'id':'%s','apiId':'%s','name':'Slow checkout','createdBy':{'id':'%s','displayName':'Jane Doe'}," +
-                    "'createdAt':'2026-11-30T10:15:30.123Z','duration':600000,'includeBodies':true,'deploymentId':'%s'}").formatted(
-                    stored.id(),
-                    API_ID,
-                    USER_NAME,
-                    DEPLOYMENT_ID
-                ).replace('\'', '"')
+                    "'createdAt':'2026-11-30T10:15:30.123Z','duration':600000,'includeBodies':true,'deploymentId':'%s'," +
+                    "'filters':{'methods':[],'paths':[],'statuses':[]}}").formatted(stored.id(), API_ID, USER_NAME, DEPLOYMENT_ID).replace(
+                    '\'',
+                    '"'
+                )
             );
         }
 
@@ -159,7 +162,7 @@ class LiveSessionsResourceTest extends AbstractLiveSessionResourceTest {
         }
 
         @Test
-        void should_not_return_the_filters_nor_the_environment() {
+        void should_return_the_filters_but_not_the_environment() {
             // Given
             fixture.givenADeployedApi();
 
@@ -167,7 +170,70 @@ class LiveSessionsResourceTest extends AbstractLiveSessionResourceTest {
             var body = start(aRequest()).readEntity(JsonNode.class);
 
             // Then
-            assertThat(body.fieldNames()).toIterable().doesNotContain("filters", "environmentId");
+            assertThat(body.fieldNames()).toIterable().contains("filters").doesNotContain("environmentId");
+        }
+
+        @Test
+        void should_answer_201_with_the_filters_sorted_and_each_value_once() {
+            // Given
+            fixture.givenADeployedApi();
+
+            // When
+            var response = start(
+                aRequestFiltering(
+                    Map.of(
+                        "methods",
+                        List.of("POST", "GET", "POST"),
+                        "paths",
+                        List.of("/pets", "/orders", "/admin", "/pets"),
+                        "statuses",
+                        List.of(502, 500)
+                    )
+                )
+            );
+
+            // Then
+            assertThat(response.getStatus()).isEqualTo(CREATED_201);
+            assertThat(response.readEntity(JsonNode.class).get("filters")).hasToString(
+                "{'methods':['GET','POST'],'paths':['/admin','/orders','/pets'],'statuses':[500,502]}".replace('\'', '"')
+            );
+        }
+
+        @Test
+        void should_keep_a_path_as_written() {
+            // Given
+            fixture.givenADeployedApi();
+
+            // When
+            var body = start(aRequestFiltering("paths", List.of(" /Pets/ "))).readEntity(JsonNode.class);
+
+            // Then
+            assertThat(body.at("/filters/paths")).hasToString("[\" /Pets/ \"]");
+        }
+
+        static Stream<Arguments> requestsThatFilterNothing() {
+            return Stream.of(
+                Arguments.of("no filters", aRequest()),
+                Arguments.of("null filters", aRequestWith("filters", null)),
+                Arguments.of("empty filters", aRequestFiltering(Map.of())),
+                Arguments.of("empty lists", aRequestFiltering(Map.of("methods", List.of(), "paths", List.of(), "statuses", List.of()))),
+                Arguments.of("a null list", aRequestFiltering("methods", null))
+            );
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @MethodSource("requestsThatFilterNothing")
+        void should_answer_three_empty_lists_for_a_session_that_filters_nothing(String caseName, Map<String, Object> request) {
+            // Given
+            fixture.givenADeployedApi();
+
+            // When
+            var response = start(request);
+
+            // Then
+            assertThat(response.getStatus()).isEqualTo(CREATED_201);
+            assertThat(response.readEntity(JsonNode.class).get("filters")).hasToString("{\"methods\":[],\"paths\":[],\"statuses\":[]}");
+            assertThat(fixture.sessions.sessions().getFirst().filters()).isEqualTo(LiveSession.Filters.none());
         }
     }
 
@@ -242,7 +308,7 @@ class LiveSessionsResourceTest extends AbstractLiveSessionResourceTest {
         }
 
         @ParameterizedTest
-        @ValueSource(strings = { "filters", "id", "createdBy", "environmentId" })
+        @ValueSource(strings = { "id", "createdBy", "environmentId" })
         void should_answer_400_for_an_unknown_key(String key) {
             // Given
             fixture.givenADeployedApi();
@@ -252,6 +318,64 @@ class LiveSessionsResourceTest extends AbstractLiveSessionResourceTest {
 
             // Then
             shouldRefuse(response, "Property [" + key + "] is not recognized as a valid property");
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = { "method", "pathPrefixes", "keepStatuses", "includeBodies" })
+        void should_answer_400_for_an_unknown_key_of_the_filters(String key) {
+            // Given
+            fixture.givenADeployedApi();
+
+            // When
+            var response = start(aRequestFiltering(key, List.of()));
+
+            // Then
+            shouldRefuse(response, "Property [" + key + "] is not recognized as a valid property");
+        }
+
+        static Stream<Arguments> requestsWithInvalidFilters() {
+            var unknownMethod =
+                "A method of the filters of a live session must be one of CONNECT, DELETE, GET, HEAD, OPTIONS, PATCH, POST, PUT, TRACE, OTHER.";
+            var blankPath = "A path of the filters of a live session must not be blank.";
+            var surrogatePath =
+                "A path of the filters of a live session must not contain a character outside the Basic Multilingual Plane, such as an emoji, nor half of a surrogate pair.";
+            var statusOutOfRange = "A status of the filters of a live session must be between 100 and 599.";
+            return Stream.of(
+                Arguments.of("a method in lower case", aRequestFiltering("methods", List.of("get")), unknownMethod),
+                Arguments.of("a method the Management API does not name", aRequestFiltering("methods", List.of("PROPFIND")), unknownMethod),
+                Arguments.of("a null method", aRequestFiltering("methods", Arrays.asList("GET", null)), unknownMethod),
+                Arguments.of("an empty path", aRequestFiltering("paths", List.of("")), blankPath),
+                Arguments.of("a blank path", aRequestFiltering("paths", List.of("  ")), blankPath),
+                Arguments.of("a null path", aRequestFiltering("paths", Arrays.asList("/pets", null)), blankPath),
+                Arguments.of("a path with an emoji", aRequestFiltering("paths", List.of("/\uD83D\uDC1E")), surrogatePath),
+                Arguments.of("a path with half a surrogate pair", aRequestFiltering("paths", List.of("/a\ud800b")), surrogatePath),
+                Arguments.of(
+                    "a path of 257 characters",
+                    aRequestFiltering("paths", List.of("/" + "a".repeat(256))),
+                    "A path of the filters of a live session must not exceed 256 characters."
+                ),
+                Arguments.of(
+                    "51 paths",
+                    aRequestFiltering("paths", paths(51)),
+                    "The filters of a live session must not hold more than 50 different paths."
+                ),
+                Arguments.of("a status below 100", aRequestFiltering("statuses", List.of(99)), statusOutOfRange),
+                Arguments.of("a status above 599", aRequestFiltering("statuses", List.of(600)), statusOutOfRange),
+                Arguments.of("a null status", aRequestFiltering("statuses", Arrays.asList(500, null)), statusOutOfRange)
+            );
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @MethodSource("requestsWithInvalidFilters")
+        void should_answer_400_naming_the_rule_of_the_filters_it_breaks(String caseName, Map<String, Object> request, String message) {
+            // Given
+            fixture.givenADeployedApi();
+
+            // When
+            var response = start(request);
+
+            // Then
+            shouldRefuse(response, message);
         }
 
         @Test
@@ -369,7 +493,12 @@ class LiveSessionsResourceTest extends AbstractLiveSessionResourceTest {
                 Arguments.of("a negative duration", aRequestWith("duration", -1)),
                 Arguments.of("more than the maximum", aRequestWith("duration", 3_600_001)),
                 Arguments.of("no includeBodies", aRequestWithout("includeBodies")),
-                Arguments.of("a name of 257 characters", aRequestWith("name", "a".repeat(257)))
+                Arguments.of("a name of 257 characters", aRequestWith("name", "a".repeat(257))),
+                Arguments.of("a method in lower case", aRequestFiltering("methods", List.of("get"))),
+                Arguments.of("a blank path", aRequestFiltering("paths", List.of(" "))),
+                Arguments.of("a path with an emoji", aRequestFiltering("paths", List.of("/\uD83D\uDC1E"))),
+                Arguments.of("51 paths", aRequestFiltering("paths", paths(51))),
+                Arguments.of("a status of 600", aRequestFiltering("statuses", List.of(600)))
             );
         }
 
@@ -526,10 +655,24 @@ class LiveSessionsResourceTest extends AbstractLiveSessionResourceTest {
             assertThat(response.readEntity(JsonNode.class)).hasToString(
                 ("{'message':'A live session is already running on API \\u0027api-id\\u0027.','http_status':409,'session':" +
                     "{'id':'session-id','apiId':'api-id','name':'Slow checkout','createdBy':{'id':'user-id','displayName':'Jane Doe'}," +
-                    "'createdAt':'2026-11-30T10:15:30.123Z','duration':600000,'includeBodies':true,'deploymentId':'deployment-id'}}").replace(
-                    '\'',
-                    '"'
-                ).replace("\\u0027", "'")
+                    "'createdAt':'2026-11-30T10:15:30.123Z','duration':600000,'includeBodies':true,'deploymentId':'deployment-id'," +
+                    "'filters':{'methods':[],'paths':[],'statuses':[]}}}").replace('\'', '"').replace("\\u0027", "'")
+            );
+        }
+
+        @Test
+        void should_answer_409_with_the_filters_of_the_running_session() {
+            // Given
+            fixture.givenADeployedApi();
+            start(aRequestFiltering(Map.of("methods", List.of("POST", "GET"), "statuses", List.of(502, 500))));
+
+            // When
+            var response = start(aRequest());
+
+            // Then
+            assertThat(response.getStatus()).isEqualTo(CONFLICT_409);
+            assertThat(response.readEntity(JsonNode.class).at("/session/filters")).hasToString(
+                "{'methods':['GET','POST'],'paths':[],'statuses':[500,502]}".replace('\'', '"')
             );
         }
 
