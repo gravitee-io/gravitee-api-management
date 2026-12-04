@@ -169,7 +169,7 @@
     <swagger-parser.version>2.1.48</swagger-parser.version>
     <wiremock.version>3.13.2</wiremock.version>
     <wsdl4j.version>1.6.3</wsdl4j.version>
-    <xmlbeans.version>5.4.0</xmlbeans.version>
+    <xmlbeans.version>5.4.1</xmlbeans.version>
     <tika.version>4.0.0</tika.version>
     <pdfbox.version>3.0.8</pdfbox.version>
 
