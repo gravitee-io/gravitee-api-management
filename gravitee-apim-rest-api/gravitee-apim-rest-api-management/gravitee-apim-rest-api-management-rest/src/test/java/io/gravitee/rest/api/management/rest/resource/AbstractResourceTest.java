@@ -206,9 +206,6 @@ public abstract class AbstractResourceTest extends JerseySpringTest {
     protected EnvironmentService environmentService;
 
     @Autowired
-    protected EventService eventService;
-
-    @Autowired
     protected CustomUserFieldService customUserFieldService;
 
     @Autowired
