@@ -15,6 +15,10 @@
  */
 package io.gravitee.apim.core.api.use_case;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static io.gravitee.apim.core.api.use_case.OAIToImportApiUseCase.DEFAULT_IMPORT_PAGE_NAME;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.AssertionsForClassTypes.catchThrowable;
@@ -23,6 +27,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.github.tomakehurst.wiremock.WireMockServer;
 import com.google.common.base.Charsets;
 import com.google.common.io.Resources;
 import fixtures.core.model.AuditInfoFixtures;
@@ -51,6 +56,7 @@ import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.settings.ApiPrimaryOwnerMode;
 import io.gravitee.rest.api.service.impl.swagger.policy.impl.PolicyOperationVisitorManagerImpl;
 import io.gravitee.rest.api.service.spring.ImportConfiguration;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
 import lombok.SneakyThrows;
@@ -243,13 +249,24 @@ class OAIToImportApiUseCaseTest {
     @Test
     @SneakyThrows
     void should_import_when_payload_is_a_remote_url() {
-        // Given a payload that is a remote location (a file: URL the parser fetches) — import-from-private is allowed in this test
+        // Given a payload that is a remote location the parser fetches — import-from-private is allowed in this test
+        var server = new WireMockServer(wireMockConfig().dynamicPort());
+        server.start();
         var importSwaggerDescriptor = new ImportSwaggerDescriptorEntity();
-        var resourceUrl = Resources.getResource("io/gravitee/rest/api/management/service/openapi-withExtensions.json").toString();
-        importSwaggerDescriptor.setPayload(resourceUrl);
+        var spec = Resources.toString(
+            Resources.getResource("io/gravitee/rest/api/management/service/openapi-withExtensions.json"),
+            StandardCharsets.UTF_8
+        );
+        server.stubFor(get(urlEqualTo("/openapi.json")).willReturn(aResponse().withStatus(200).withBody(spec)));
+        importSwaggerDescriptor.setPayload(server.baseUrl() + "/openapi.json");
 
         // When
-        var output = useCase.execute(new OAIToImportApiUseCase.Input(importSwaggerDescriptor, AUDIT_INFO));
+        OAIToImportApiUseCase.Output output;
+        try {
+            output = useCase.execute(new OAIToImportApiUseCase.Input(importSwaggerDescriptor, AUDIT_INFO));
+        } finally {
+            server.stop();
+        }
 
         // Then the spec is fetched from the URL and imported
         assertThat(output).isNotNull();
