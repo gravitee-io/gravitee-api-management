@@ -38,12 +38,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Nested;
-import org.junit.jupiter.api.Test;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
 
-class ApiEventsResourceEncryptedPropertiesTest extends AbstractResourceTest {
+public class ApiEventsResourceEncryptedPropertiesTest extends AbstractResourceTest {
 
     private static final String API = "my-api";
     private static final String EVENT_ID = "event-id";
@@ -55,107 +54,83 @@ class ApiEventsResourceEncryptedPropertiesTest extends AbstractResourceTest {
         return "apis/";
     }
 
-    @BeforeEach
-    void init() {
+    @Before
+    public void init() {
         var api = new ApiEntity();
         api.setId(API);
         api.setName(API);
         api.setVersion("1");
         when(apiSearchServiceV4.findGenericById(any(), eq(API), eq(false), eq(false), eq(false))).thenReturn(api);
+        when(eventService.search(any(), any(EventQuery.class))).thenReturn(List.of(aDeploymentEvent()));
+        when(eventService.search(any(), any(), any(), any(), any(), anyInt(), anyInt(), any())).thenReturn(
+            new Page<>(List.of(aDeploymentEvent()), 1, 1, 1)
+        );
+        when(eventService.findById(GraviteeContext.getExecutionContext(), EVENT_ID)).thenReturn(aDeploymentEvent());
     }
 
-    @AfterEach
-    void cleanUp() {
+    @After
+    public void cleanUp() {
         reset(eventService, apiSearchServiceV4);
     }
 
-    @Nested
-    class ListEvents {
-
-        @BeforeEach
-        void stubEvents() {
-            when(eventService.search(any(), any(EventQuery.class))).thenReturn(List.of(aDeploymentEvent()));
-        }
-
-        @Test
-        void should_return_the_stored_value_to_a_caller_who_can_update_the_api() {
-            assertThat(listEvents()).contains("ciphertext").doesNotContain(ENCRYPTED_VALUE_MASK);
-        }
-
-        @Test
-        void should_return_the_mask_to_a_caller_who_can_only_read_the_api() {
-            denyUpdate();
-
-            assertThat(listEvents()).doesNotContain("ciphertext").contains(ENCRYPTED_VALUE_MASK);
-        }
-
-        private String listEvents() {
-            Response response = envTarget(API).path("events").queryParam("type", "PUBLISH_API").request().get();
-            assertThat(response.getStatus()).isEqualTo(OK_200);
-            return response.readEntity(String.class);
-        }
+    @Test
+    public void list_should_return_the_stored_value_to_a_caller_who_can_update_the_api() {
+        assertThat(listEvents()).contains("ciphertext").doesNotContain(ENCRYPTED_VALUE_MASK);
     }
 
-    @Nested
-    class SearchEvents {
+    @Test
+    public void list_should_return_the_mask_to_a_caller_who_can_only_read_the_api() {
+        denyUpdate();
 
-        @BeforeEach
-        void stubEvents() {
-            when(eventService.search(any(), any(), any(), any(), any(), anyInt(), anyInt(), any())).thenReturn(
-                new Page<>(List.of(aDeploymentEvent()), 1, 1, 1)
-            );
-        }
-
-        @Test
-        void should_return_the_stored_value_to_a_caller_who_can_update_the_api() {
-            assertThat(searchEventsWithPayload()).contains("ciphertext").doesNotContain(ENCRYPTED_VALUE_MASK);
-        }
-
-        @Test
-        void should_return_the_mask_to_a_caller_who_can_only_read_the_api() {
-            denyUpdate();
-
-            assertThat(searchEventsWithPayload()).doesNotContain("ciphertext").contains(ENCRYPTED_VALUE_MASK);
-        }
-
-        private String searchEventsWithPayload() {
-            Response response = envTarget(API)
-                .path("events")
-                .path("search")
-                .queryParam("type", "PUBLISH_API")
-                .queryParam("withPayload", true)
-                .request()
-                .get();
-            assertThat(response.getStatus()).isEqualTo(OK_200);
-            return response.readEntity(String.class);
-        }
+        assertThat(listEvents()).doesNotContain("ciphertext").contains(ENCRYPTED_VALUE_MASK);
     }
 
-    @Nested
-    class ReadEvent {
+    @Test
+    public void search_should_return_the_stored_value_to_a_caller_who_can_update_the_api() {
+        assertThat(searchEventsWithPayload()).contains("ciphertext").doesNotContain(ENCRYPTED_VALUE_MASK);
+    }
 
-        @BeforeEach
-        void stubEvent() {
-            when(eventService.findById(GraviteeContext.getExecutionContext(), EVENT_ID)).thenReturn(aDeploymentEvent());
-        }
+    @Test
+    public void search_should_return_the_mask_to_a_caller_who_can_only_read_the_api() {
+        denyUpdate();
 
-        @Test
-        void should_return_the_stored_value_to_a_caller_who_can_update_the_api() {
-            assertThat(readEvent()).contains("ciphertext").doesNotContain(ENCRYPTED_VALUE_MASK);
-        }
+        assertThat(searchEventsWithPayload()).doesNotContain("ciphertext").contains(ENCRYPTED_VALUE_MASK);
+    }
 
-        @Test
-        void should_return_the_mask_to_a_caller_who_can_only_read_the_api() {
-            denyUpdate();
+    @Test
+    public void read_should_return_the_stored_value_to_a_caller_who_can_update_the_api() {
+        assertThat(readEvent()).contains("ciphertext").doesNotContain(ENCRYPTED_VALUE_MASK);
+    }
 
-            assertThat(readEvent()).doesNotContain("ciphertext").contains(ENCRYPTED_VALUE_MASK);
-        }
+    @Test
+    public void read_should_return_the_mask_to_a_caller_who_can_only_read_the_api() {
+        denyUpdate();
 
-        private String readEvent() {
-            Response response = envTarget(API).path("events").path(EVENT_ID).request().get();
-            assertThat(response.getStatus()).isEqualTo(OK_200);
-            return response.readEntity(String.class);
-        }
+        assertThat(readEvent()).doesNotContain("ciphertext").contains(ENCRYPTED_VALUE_MASK);
+    }
+
+    private String listEvents() {
+        Response response = envTarget(API).path("events").queryParam("type", "PUBLISH_API").request().get();
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        return response.readEntity(String.class);
+    }
+
+    private String searchEventsWithPayload() {
+        Response response = envTarget(API)
+            .path("events")
+            .path("search")
+            .queryParam("type", "PUBLISH_API")
+            .queryParam("withPayload", true)
+            .request()
+            .get();
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        return response.readEntity(String.class);
+    }
+
+    private String readEvent() {
+        Response response = envTarget(API).path("events").path(EVENT_ID).request().get();
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        return response.readEntity(String.class);
     }
 
     private void denyUpdate() {
