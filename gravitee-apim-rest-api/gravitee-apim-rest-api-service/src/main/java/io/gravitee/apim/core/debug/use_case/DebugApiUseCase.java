@@ -61,11 +61,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-<<<<<<< HEAD
-=======
 import java.util.stream.Collectors;
-import lombok.CustomLog;
->>>>>>> 065831f (fix(rest-api): restrict copies of encrypted API property values (APIM-15760))
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
