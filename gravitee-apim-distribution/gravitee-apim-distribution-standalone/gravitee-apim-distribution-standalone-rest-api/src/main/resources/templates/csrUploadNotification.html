@@ -1,0 +1,13 @@
+<html>
+	<body>
+		<header style="text-align: center;">
+			<#include "header.html" />
+		</header>
+		<div style="margin-top: 50px; color: #424e5a;">
+			<p>A certificate signing request was uploaded for application <b>${application.name}</b>.</p>
+			<#if clientCertificate?? && clientCertificate.pem??>
+				<pre>${clientCertificate.pem}</pre>
+			</#if>
+		</div>
+	</body>
+</html>

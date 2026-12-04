@@ -1,0 +1,4 @@
+title: Certificate uploaded
+message: >
+  A client certificate was added to "${application.name}".
+  <#if clientCertificate?? && clientCertificate.pem??>${clientCertificate.pem}</#if>

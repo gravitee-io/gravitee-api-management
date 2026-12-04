@@ -630,7 +630,12 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
                 notificationConfigEntity.setName("Default Mail Notifications");
                 notificationConfigEntity.setReferenceType(HookScope.APPLICATION.name());
                 notificationConfigEntity.setReferenceId(createdApplication.getId());
-                notificationConfigEntity.setHooks(Arrays.stream(ApplicationHook.values()).map(Enum::name).toList());
+                notificationConfigEntity.setHooks(
+                    Arrays.stream(ApplicationHook.values())
+                        .filter(ApplicationHook::isIncludedInDefaultMailSubscription)
+                        .map(Enum::name)
+                        .toList()
+                );
                 notificationConfigEntity.setNotifier(NotifierServiceImpl.DEFAULT_EMAIL_NOTIFIER_ID);
                 notificationConfigEntity.setConfig(userEntity.getEmail());
                 genericNotificationConfigService.create(notificationConfigEntity);
