@@ -245,9 +245,6 @@ public abstract class AbstractResourceTest extends JerseySpringTest {
     protected ApiExportService apiExportService;
 
     @Autowired
-    protected EventService eventService;
-
-    @Autowired
     protected ApiConverter apiConverter;
 
     @Autowired
