@@ -2128,7 +2128,7 @@ public class ResourceContextConfiguration {
     }
 
     @Bean
-    public ParameterGuards parameterGuards(ParametersQueryServiceInMemory parametersQueryService) {
+    public ParameterGuards parameterGuards(ParametersQueryService parametersQueryService) {
         return new ParameterGuards(parametersQueryService);
     }
 

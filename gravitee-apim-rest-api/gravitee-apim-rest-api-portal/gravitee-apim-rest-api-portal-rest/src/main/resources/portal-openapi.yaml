@@ -2351,12 +2351,20 @@ paths:
             responses:
                 201:
                     description: The stored certificate signing request
+                    headers:
+                        Location:
+                            description: The URL of the application's certificate request.
+                            schema:
+                                type: string
+                                format: uri
                     content:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/PortalClientCertificateRequest"
                 400:
                     $ref: "#/components/responses/BadRequestError"
+                401:
+                    $ref: "#/components/responses/UnauthorizedError"
                 403:
                     $ref: "#/components/responses/PermissionError"
                 404:

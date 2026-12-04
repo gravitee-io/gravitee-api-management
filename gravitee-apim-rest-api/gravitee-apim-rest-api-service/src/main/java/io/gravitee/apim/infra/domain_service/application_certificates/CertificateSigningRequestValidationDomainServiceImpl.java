@@ -61,10 +61,6 @@ public class CertificateSigningRequestValidationDomainServiceImpl implements Cer
             if (!endsWithItsOwnEndLine(pem, request.getType())) {
                 return false;
             }
-            if (reader.readPemObject() != null) {
-                return false;
-            }
-            // Throws when the DER content is not a PKCS#10 request.
             new PKCS10CertificationRequest(request.getContent());
             return true;
         } catch (IOException | RuntimeException e) {

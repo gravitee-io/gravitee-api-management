@@ -145,6 +145,7 @@ import io.gravitee.apim.core.newtai.service_provider.NewtAIProvider;
 import io.gravitee.apim.core.notification.crud_service.NotificationConfigCrudService;
 import io.gravitee.apim.core.parameters.domain_service.ParameterGuards;
 import io.gravitee.apim.core.parameters.domain_service.ParametersDomainService;
+import io.gravitee.apim.core.parameters.query_service.ParametersQueryService;
 import io.gravitee.apim.core.permission.domain_service.PermissionDomainService;
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
 import io.gravitee.apim.core.plan.domain_service.CreatePlanDomainService;
@@ -1627,7 +1628,7 @@ public class ResourceContextConfiguration {
     }
 
     @Bean
-    public ParameterGuards parameterGuards(ParametersQueryServiceInMemory parametersQueryService) {
+    public ParameterGuards parameterGuards(ParametersQueryService parametersQueryService) {
         return new ParameterGuards(parametersQueryService);
     }
 
