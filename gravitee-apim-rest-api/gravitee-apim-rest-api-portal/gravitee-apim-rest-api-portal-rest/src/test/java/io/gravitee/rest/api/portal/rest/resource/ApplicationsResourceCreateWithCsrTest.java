@@ -16,6 +16,7 @@
 package io.gravitee.rest.api.portal.rest.resource;
 
 import static fixtures.core.model.CertificateSigningRequestFixtures.aCertificate;
+import static fixtures.core.model.CertificateSigningRequestFixtures.aCsrLongerThan16384Characters;
 import static fixtures.core.model.CertificateSigningRequestFixtures.aPrivateKey;
 import static fixtures.core.model.CertificateSigningRequestFixtures.anRsaCsr;
 import static fixtures.core.model.CertificateSigningRequestFixtures.base64Der;
@@ -24,6 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -43,9 +45,11 @@ import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.portal.rest.model.Application;
 import io.gravitee.rest.api.portal.rest.model.ApplicationInput;
 import io.gravitee.rest.api.portal.rest.model.ApplicationSettings;
+import io.gravitee.rest.api.portal.rest.model.ErrorResponse;
 import io.gravitee.rest.api.portal.rest.model.SimpleApplicationSettings;
 import io.gravitee.rest.api.portal.rest.model.TlsClientSettings;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
@@ -122,6 +126,7 @@ class ApplicationsResourceCreateWithCsrTest extends AbstractResourceTest {
 
             assertThat(response.getStatus()).isEqualTo(HttpStatusCode.CREATED_201);
             assertThat(createdApplication().getSettings().getTls().getClientCertificate()).isNull();
+            verify(applicationService, never()).archive(any(), any());
             assertThat(clientCertificateRequestCrudService.storage())
                 .singleElement()
                 .satisfies(stored -> {
@@ -174,7 +179,22 @@ class ApplicationsResourceCreateWithCsrTest extends AbstractResourceTest {
             var response = target().request().post(json(anApplicationInput(new TlsClientSettings().csr(csr))));
 
             assertThat(response.getStatus()).isEqualTo(HttpStatusCode.BAD_REQUEST_400);
-            assertThat(response.readEntity(String.class)).contains("not a valid certificate signing request");
+            assertThat(response.readEntity(ErrorResponse.class).getErrors())
+                .singleElement()
+                .satisfies(error -> {
+                    assertThat(error.getCode()).isEqualTo("errors.clientCertificateRequest.invalid");
+                    assertThat(error.getMessage()).contains("not a valid certificate signing request");
+                });
+            verify(applicationService, never()).create(any(), any(), any());
+            assertThat(clientCertificateRequestCrudService.storage()).isEmpty();
+        }
+
+        /** The contract's maxLength refuses it before the use case runs; either way, nothing is created. */
+        @Test
+        void should_answer_400_to_a_request_longer_than_16384_characters_and_create_nothing() {
+            var response = target().request().post(json(anApplicationInput(new TlsClientSettings().csr(aCsrLongerThan16384Characters()))));
+
+            assertThat(response.getStatus()).isEqualTo(HttpStatusCode.BAD_REQUEST_400);
             verify(applicationService, never()).create(any(), any(), any());
             assertThat(clientCertificateRequestCrudService.storage()).isEmpty();
         }
@@ -188,6 +208,41 @@ class ApplicationsResourceCreateWithCsrTest extends AbstractResourceTest {
             assertThat(response.getStatus()).isEqualTo(HttpStatusCode.FORBIDDEN_403);
             verify(applicationService, never()).create(any(), any(), any());
             assertThat(clientCertificateRequestCrudService.storage()).isEmpty();
+        }
+    }
+
+    /**
+     * The request passed its check, but storing it fails once the application exists. Here the store does not know the
+     * new application, which makes the store use case fail the way a technical error would.
+     */
+    @Nested
+    class StoreFailure {
+
+        @BeforeEach
+        void forgetTheCreatedApplication() {
+            applicationCrudService.reset();
+        }
+
+        @Test
+        void should_archive_the_new_application_and_answer_the_error() {
+            var response = target().request().post(json(anApplicationInput(new TlsClientSettings().csr(anRsaCsr()))));
+
+            assertThat(response.getStatus()).isEqualTo(HttpStatusCode.NOT_FOUND_404);
+            verify(applicationService).create(eq(GraviteeContext.getExecutionContext()), any(), any());
+            verify(applicationService).archive(GraviteeContext.getExecutionContext(), APPLICATION_ID);
+            assertThat(clientCertificateRequestCrudService.storage()).isEmpty();
+        }
+
+        @Test
+        void should_answer_the_store_error_even_when_archiving_fails_too() {
+            doThrow(new TechnicalManagementException("archive failed"))
+                .when(applicationService)
+                .archive(GraviteeContext.getExecutionContext(), APPLICATION_ID);
+
+            var response = target().request().post(json(anApplicationInput(new TlsClientSettings().csr(anRsaCsr()))));
+
+            assertThat(response.getStatus()).isEqualTo(HttpStatusCode.NOT_FOUND_404);
+            verify(applicationService).archive(GraviteeContext.getExecutionContext(), APPLICATION_ID);
         }
     }
 

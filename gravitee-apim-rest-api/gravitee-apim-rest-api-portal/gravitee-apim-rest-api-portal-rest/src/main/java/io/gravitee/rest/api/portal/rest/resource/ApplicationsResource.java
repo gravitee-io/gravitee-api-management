@@ -158,16 +158,33 @@ public class ApplicationsResource extends AbstractResource<Application, String> 
             getAuthenticatedUser()
         );
 
-        // The application is kept if storing the request fails: the request can be submitted again on it.
         if (csr != null) {
-            submitClientCertificateRequestUseCase.execute(
-                new SubmitClientCertificateRequestUseCase.Input(createdApplicationEntity.getId(), csr, getAuditInfo())
-            );
+            storeCertificateRequestOrArchive(executionContext, createdApplicationEntity.getId(), csr);
         }
 
         return Response.created(this.getLocationHeader(createdApplicationEntity.getId()))
             .entity(applicationMapper.convert(executionContext, createdApplicationEntity, uriInfo))
             .build();
+    }
+
+    /**
+     * The request was checked before the application was created, so storing it only fails on a technical error or if
+     * CSR upload was turned off in between. The new application is then archived, so that the error the caller gets is
+     * true and a retry does not leave a duplicate behind.
+     */
+    private void storeCertificateRequestOrArchive(ExecutionContext executionContext, String applicationId, String csr) {
+        try {
+            submitClientCertificateRequestUseCase.execute(
+                new SubmitClientCertificateRequestUseCase.Input(applicationId, csr, getAuditInfo())
+            );
+        } catch (RuntimeException storeFailure) {
+            try {
+                applicationService.archive(executionContext, applicationId);
+            } catch (RuntimeException archiveFailure) {
+                storeFailure.addSuppressed(archiveFailure);
+            }
+            throw storeFailure;
+        }
     }
 
     @GET
