@@ -16,7 +16,9 @@
 package io.gravitee.rest.api.management.v2.rest.resource.api;
 
 import static io.gravitee.common.http.HttpStatusCode.OK_200;
+import static io.gravitee.rest.api.management.v2.rest.resource.api.ApiDefinitionFixtures.NATIVE_KAFKA;
 import static io.gravitee.rest.api.management.v2.rest.resource.api.ApiDefinitionFixtures.httpApi;
+import static io.gravitee.rest.api.management.v2.rest.resource.api.ApiDefinitionFixtures.messageApi;
 import static io.gravitee.rest.api.management.v2.rest.resource.api.ApiDefinitionFixtures.nativeApi;
 import static io.gravitee.rest.api.management.v2.rest.resource.api.ApiDefinitionFixtures.v2Api;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -43,6 +45,7 @@ import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.Response;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -55,6 +58,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 class ApisResource_DefinitionReadTest extends AbstractApisResourceTest {
 
     private static final String HTTP_API = "http-api";
+    private static final String MESSAGE_API = "message-api";
     private static final String NATIVE_API = "native-api";
     private static final String V2_API = "v2-api";
 
@@ -90,6 +94,23 @@ class ApisResource_DefinitionReadTest extends AbstractApisResourceTest {
 
     @ParameterizedTest
     @EnumSource(ListEndpoint.class)
+    void should_return_message_api_with_only_webhook_logging_settings_when_caller_cannot_read_definition(ListEndpoint endpoint) {
+        givenApis(messageApi(MESSAGE_API));
+        givenNoDefinitionRead(MESSAGE_API);
+
+        ApiV4 api = call(endpoint).getFirst().getApiV4();
+
+        assertThat(api.getId()).isEqualTo(MESSAGE_API);
+        var httpEntrypoint = api.getListeners().get(0).getHttpListener().getEntrypoints().getFirst();
+        assertThat(httpEntrypoint.getType()).isEqualTo("sse");
+        assertThat(httpEntrypoint.getConfiguration()).isNull();
+        var subscriptionEntrypoint = api.getListeners().get(1).getSubscriptionListener().getEntrypoints().getFirst();
+        assertThat(subscriptionEntrypoint.getType()).isEqualTo("webhook");
+        assertThat(subscriptionEntrypoint.getConfiguration()).isEqualTo(Map.of("logging", Map.of("enabled", true)));
+    }
+
+    @ParameterizedTest
+    @EnumSource(ListEndpoint.class)
     void should_return_native_api_without_definition_details_when_caller_cannot_read_definition(ListEndpoint endpoint) {
         givenApis(nativeApi(NATIVE_API));
         givenNoDefinitionRead(NATIVE_API);
@@ -100,6 +121,9 @@ class ApisResource_DefinitionReadTest extends AbstractApisResourceTest {
         assertThat(api.getEndpointGroups()).isNullOrEmpty();
         assertThat(api.getProperties()).isNullOrEmpty();
         assertThat(api.getResources()).isNullOrEmpty();
+        var entrypoint = api.getListeners().getFirst().getKafkaListener().getEntrypoints().getFirst();
+        assertThat(entrypoint.getType()).isEqualTo(NATIVE_KAFKA);
+        assertThat(entrypoint.getConfiguration()).isNull();
     }
 
     @ParameterizedTest
@@ -150,7 +174,7 @@ class ApisResource_DefinitionReadTest extends AbstractApisResourceTest {
     @ParameterizedTest
     @EnumSource(ListEndpoint.class)
     void should_return_definition_details_when_caller_can_read_definition(ListEndpoint endpoint) {
-        givenApis(httpApi(HTTP_API), nativeApi(NATIVE_API), v2Api(V2_API));
+        givenApis(httpApi(HTTP_API), nativeApi(NATIVE_API), v2Api(V2_API), messageApi(MESSAGE_API));
 
         List<Api> apis = call(endpoint);
 
@@ -163,6 +187,15 @@ class ApisResource_DefinitionReadTest extends AbstractApisResourceTest {
         assertThat(v2.getProxy().getGroups()).hasSize(1);
         assertThat(v2.getProxy().getVirtualHosts()).hasSize(2);
         assertThat(v2.getProperties()).hasSize(1);
+        var nativeEntrypoint = apis.get(1).getApiV4().getListeners().getFirst().getKafkaListener().getEntrypoints().getFirst();
+        assertThat(nativeEntrypoint.getConfiguration()).isNotNull();
+        var message = apis.get(3).getApiV4();
+        assertThat(message.getListeners().get(0).getHttpListener().getEntrypoints().getFirst().getConfiguration()).isEqualTo(
+            Map.of("heartbeatIntervalInMs", 5000, "logging", Map.of("enabled", true))
+        );
+        assertThat(message.getListeners().get(1).getSubscriptionListener().getEntrypoints().getFirst().getConfiguration()).isEqualTo(
+            Map.of("proxy", Map.of("enabled", true, "host", "proxy.example", "username", "user"), "logging", Map.of("enabled", true))
+        );
     }
 
     @ParameterizedTest
