@@ -54,6 +54,7 @@ public class Membership {
         CLUSTER,
         API_PRODUCT,
         EXPLORER,
+        AI_HUB,
     }
 
     public boolean isGroupUser() {

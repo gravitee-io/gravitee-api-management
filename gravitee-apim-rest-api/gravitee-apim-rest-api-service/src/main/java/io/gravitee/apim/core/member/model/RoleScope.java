@@ -32,4 +32,5 @@ public enum RoleScope {
     AI_CATALOG,
     EXPLORER,
     AI_WORKSPACE,
+    AI_HUB,
 }

@@ -20,6 +20,7 @@ import static org.mockito.Mockito.*;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.OrganizationRepository;
 import io.gravitee.repository.management.model.Organization;
+import io.gravitee.rest.api.model.permissions.AiHubPermission;
 import io.gravitee.rest.api.model.permissions.EnvironmentPermission;
 import io.gravitee.rest.api.model.permissions.IntegrationPermission;
 import io.gravitee.rest.api.model.permissions.OrganizationPermission;
@@ -80,6 +81,13 @@ public class DefaultOrganizationAdminRoleInitializerTest {
             SystemRole.PRIMARY_OWNER,
             RoleScope.INTEGRATION,
             IntegrationPermission.values(),
+            executionContext.getOrganizationId()
+        );
+        verify(roleService, times(1)).createOrUpdateSystemRole(
+            executionContext,
+            SystemRole.PRIMARY_OWNER,
+            RoleScope.AI_HUB,
+            AiHubPermission.values(),
             executionContext.getOrganizationId()
         );
     }

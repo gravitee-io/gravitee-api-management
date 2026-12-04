@@ -49,7 +49,8 @@ public enum MembershipReferenceType {
     INTEGRATION(EnumSet.allOf(RoleScope.class)),
     CLUSTER(EnumSet.allOf(RoleScope.class)),
     AI_CATALOG(EnumSet.of(RoleScope.AI_CATALOG)),
-    EXPLORER(EnumSet.of(RoleScope.EXPLORER));
+    EXPLORER(EnumSet.of(RoleScope.EXPLORER)),
+    AI_HUB(EnumSet.of(RoleScope.AI_HUB));
 
     private final EnumSet<RoleScope> roleScopes;
 
