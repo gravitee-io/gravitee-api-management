@@ -81,7 +81,47 @@ public class ApiDocumentationCleanupDomainService {
         contentToDelete.forEach(pageContentCrudService::delete);
         if (!navigationIds.isEmpty()) {
             navigationItemCrudService.deleteByIds(List.copyOf(navigationIds));
+            closeOrderGaps(environmentItems, itemsToDelete, navigationIds).forEach(navigationItemCrudService::update);
         }
+    }
+
+    /**
+     * Shifts each surviving sibling down by the number of removed siblings ordered before it, as
+     * {@link PortalNavigationItemDomainService#delete} does for a single item: an item appended later takes the
+     * order equal to the sibling count, so a gap left here would make it collide with an existing sibling.
+     */
+    private static List<PortalNavigationItem> closeOrderGaps(
+        List<PortalNavigationItem> environmentItems,
+        List<PortalNavigationItem> removedItems,
+        Set<PortalNavigationItemId> removedIds
+    ) {
+        var shiftedSiblings = new ArrayList<PortalNavigationItem>();
+        environmentItems
+            .stream()
+            .filter(item -> !removedIds.contains(item.getId()))
+            .forEach(survivor -> {
+                var removedBefore = removedItems
+                    .stream()
+                    .filter(removed -> areSiblings(removed, survivor))
+                    .filter(removed -> removed.getOrder() < survivor.getOrder())
+                    .count();
+                if (removedBefore > 0) {
+                    survivor.setOrder(survivor.getOrder() - (int) removedBefore);
+                    shiftedSiblings.add(survivor);
+                }
+            });
+        return shiftedSiblings;
+    }
+
+    private static boolean areSiblings(PortalNavigationItem removed, PortalNavigationItem survivor) {
+        if (removed.getParentId() != null) {
+            return removed.getParentId().equals(survivor.getParentId());
+        }
+        return (
+            survivor.getParentId() == null &&
+            removed.getArea() == survivor.getArea() &&
+            removed.getReference().sharesRootNamespaceWith(survivor.getReference())
+        );
     }
 
     private List<PortalPageContentId> findExclusiveContentIds(

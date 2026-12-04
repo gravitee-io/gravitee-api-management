@@ -251,6 +251,44 @@ class ApiDocumentationCleanupDomainServiceTest {
     }
 
     @Test
+    void should_renumber_the_remaining_siblings_when_two_listings_are_removed_at_the_same_level() {
+        var section = aFolder("APIs");
+        var first = anApi(PortalNavigationItemId.random().json(), "First listing", section.getId(), API_ID);
+        var kept = anApi(PortalNavigationItemId.random().json(), "Kept listing", section.getId(), OTHER_API_ID);
+        kept.setOrder(1);
+        var second = anApi(PortalNavigationItemId.random().json(), "Second listing", section.getId(), API_ID);
+        second.setOrder(2);
+        var last = aPage("Last page", section.getId()).toBuilder().order(3).build();
+        navigationCrud.initWith(List.of(section, first, kept, second, last));
+
+        service.cleanupForApi(ENV_ID, API_ID);
+
+        assertThat(navigationCrud.storage()).containsExactlyInAnyOrder(section, kept, last);
+        verify(navigationCrud).update(argThat(item -> item.getId().equals(kept.getId()) && item.getOrder() == 0));
+        verify(navigationCrud).update(argThat(item -> item.getId().equals(last.getId()) && item.getOrder() == 1));
+        verify(navigationCrud, never()).update(argThat(item -> item.getId().equals(section.getId())));
+    }
+
+    @Test
+    void should_renumber_the_remaining_roots_of_the_area_when_a_root_listing_is_removed() {
+        var listing = anApi(PortalNavigationItemId.random().json(), "Root listing", null, API_ID);
+        var portalRoot = aFolder("Guides").toBuilder().order(1).build();
+        var otherArea = aFolder("Footer").toBuilder().area(PortalArea.HOMEPAGE).order(1).build();
+        var otherApiRoot = aPage("Other API page", null)
+            .toBuilder()
+            .reference(new NavigationItemReference.ApiReference(OTHER_API_ID))
+            .order(1)
+            .build();
+        navigationCrud.initWith(List.of(listing, portalRoot, otherArea, otherApiRoot));
+
+        service.cleanupForApi(ENV_ID, API_ID);
+
+        assertThat(navigationCrud.storage()).containsExactlyInAnyOrder(portalRoot, otherArea, otherApiRoot);
+        verify(navigationCrud).update(argThat(item -> item.getId().equals(portalRoot.getId()) && item.getOrder() == 0));
+        verify(navigationCrud, never()).update(argThat(item -> !item.getId().equals(portalRoot.getId())));
+    }
+
+    @Test
     void should_delete_the_api_listing_of_an_api_product_with_what_is_stored_under_it() {
         var product = anApiProduct();
         var memberListing = anApi(PortalNavigationItemId.random().json(), "Member API", product.getId(), API_ID);
