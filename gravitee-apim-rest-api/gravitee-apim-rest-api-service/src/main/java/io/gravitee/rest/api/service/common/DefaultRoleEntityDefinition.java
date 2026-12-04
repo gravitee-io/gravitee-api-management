@@ -23,6 +23,7 @@ import static java.util.stream.Collectors.toMap;
 import io.gravitee.common.util.Maps;
 import io.gravitee.rest.api.model.NewRoleEntity;
 import io.gravitee.rest.api.model.permissions.AiCatalogPermission;
+import io.gravitee.rest.api.model.permissions.AiHubPermission;
 import io.gravitee.rest.api.model.permissions.AiWorkspacePermission;
 import io.gravitee.rest.api.model.permissions.ApiPermission;
 import io.gravitee.rest.api.model.permissions.ApiProductPermission;
@@ -34,6 +35,7 @@ import io.gravitee.rest.api.model.permissions.IntegrationPermission;
 import io.gravitee.rest.api.model.permissions.OrganizationPermission;
 import io.gravitee.rest.api.model.permissions.Permission;
 import java.util.Arrays;
+import java.util.stream.Stream;
 
 public interface DefaultRoleEntityDefinition {
     static Permission[] apiPrimaryOwnerPermissions() {
@@ -399,6 +401,34 @@ public interface DefaultRoleEntityDefinition {
         false,
         Arrays.stream(ExplorerPermission.values()).collect(
             toMap(ExplorerPermission::getName, ep -> new char[] { CREATE.getId(), READ.getId(), UPDATE.getId(), DELETE.getId() })
+        )
+    );
+
+    NewRoleEntity AI_HUB_ROLE_USER = new NewRoleEntity(
+        "USER",
+        "Default AI Hub Role. Created by Gravitee.io.",
+        AI_HUB,
+        true,
+        // What a hub offers and its limits. Logs and analytics may hold prompts, access keys are credentials, Guardians
+        // tell how to get around them, and System Models and budget grants are the hub's running: given on purpose.
+        Stream.of(
+            AiHubPermission.DEFINITION,
+            AiHubPermission.MEMBER,
+            AiHubPermission.MODEL,
+            AiHubPermission.ROUTING,
+            AiHubPermission.TOOL,
+            AiHubPermission.ACCESS,
+            AiHubPermission.BUDGET
+        ).collect(toMap(AiHubPermission::getName, permission -> new char[] { READ.getId() }))
+    );
+
+    NewRoleEntity AI_HUB_ROLE_OWNER = new NewRoleEntity(
+        "OWNER",
+        "AI Hub Role. Created by Gravitee.io.",
+        AI_HUB,
+        false,
+        Arrays.stream(AiHubPermission.values()).collect(
+            toMap(AiHubPermission::getName, permission -> new char[] { CREATE.getId(), READ.getId(), UPDATE.getId(), DELETE.getId() })
         )
     );
 }

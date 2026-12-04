@@ -108,4 +108,5 @@ public class UpgraderOrder {
     public static final int ENVIRONMENT_USER_DOCUMENTATION_PERMISSION_UPGRADER = 971;
     public static final int CLIENT_CERTIFICATE_PERMISSION_UPGRADER = 972;
     public static final int API_PUBLISHER_GUARDRAIL_READ_ONLY_UPGRADER = 973;
+    public static final int AI_HUB_ROLES_UPGRADER = 974;
 }
