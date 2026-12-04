@@ -22,6 +22,6 @@
         "react-router-dom": "7.15.1",
         "redoc": "2.5.4",
         "styled-components": "6.6.0",
-        "swagger-ui": "5.32.15"
+        "swagger-ui": "5.36.0"
     }
 }
