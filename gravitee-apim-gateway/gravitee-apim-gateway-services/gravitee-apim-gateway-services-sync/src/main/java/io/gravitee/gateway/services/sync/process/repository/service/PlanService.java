@@ -34,10 +34,17 @@ public class PlanService {
     private final Map<String, Set<String>> plansPerApi = new ConcurrentHashMap<>();
     private final Map<String, Set<String>> plansPerApiProduct = new ConcurrentHashMap<>();
 
-    public void register(final ApiReactorDeployable apiReactorDeployable) {
-        if (apiReactorDeployable != null && apiReactorDeployable.apiId() != null) {
-            plansPerApi.put(apiReactorDeployable.apiId(), apiReactorDeployable.subscribablePlans());
+    /**
+     * Registers the plans of the given API in place of the ones registered before.
+     *
+     * @return the plans registered before for this API, empty when it had none
+     */
+    public Set<String> register(final ApiReactorDeployable apiReactorDeployable) {
+        if (apiReactorDeployable == null || apiReactorDeployable.apiId() == null) {
+            return Set.of();
         }
+        Set<String> previousPlans = plansPerApi.put(apiReactorDeployable.apiId(), apiReactorDeployable.subscribablePlans());
+        return previousPlans != null ? previousPlans : Set.of();
     }
 
     public void unregister(final ApiReactorDeployable apiReactorDeployable) {
