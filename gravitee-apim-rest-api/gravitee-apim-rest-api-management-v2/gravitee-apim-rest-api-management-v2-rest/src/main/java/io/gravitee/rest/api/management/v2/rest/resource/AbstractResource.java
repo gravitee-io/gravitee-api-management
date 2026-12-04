@@ -154,6 +154,10 @@ public abstract class AbstractResource {
         return isAuthenticated() && permissionService.hasPermission(executionContext, permission, referenceId, acls);
     }
 
+    protected boolean canUpdateApiDefinition(ExecutionContext executionContext, String apiId) {
+        return hasPermission(executionContext, RolePermission.API_DEFINITION, apiId, RolePermissionAction.UPDATE);
+    }
+
     /**
      * @param existingId the id of the object the import targets, or {@code null} when it does not exist yet
      * @see CreateOrUpdateAuthorization#require
