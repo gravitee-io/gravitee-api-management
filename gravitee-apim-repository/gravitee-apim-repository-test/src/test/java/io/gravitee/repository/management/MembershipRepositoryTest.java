@@ -323,6 +323,28 @@ public class MembershipRepositoryTest extends AbstractManagementRepositoryTest {
     }
 
     @Test
+    public void should_store_and_read_back_an_ai_hub_membership() throws TechnicalException {
+        // Given
+        Membership membership = new Membership(
+            "ai_hub_hub1_user1",
+            "user1",
+            MembershipMemberType.USER,
+            "hub-1",
+            MembershipReferenceType.AI_HUB,
+            "AI_HUB_OWNER"
+        );
+
+        // When
+        membershipRepository.create(membership);
+
+        // Then
+        Optional<Membership> found = membershipRepository.findById("ai_hub_hub1_user1");
+        assertThat(found).isPresent();
+        assertThat(found.get().getReferenceType()).isEqualTo(MembershipReferenceType.AI_HUB);
+        assertThat(found.get().getReferenceId()).isEqualTo("hub-1");
+    }
+
+    @Test
     public void shouldFindByIds() throws TechnicalException {
         Set<Membership> memberships = membershipRepository.findByIds(Set.of("api1_user_findByIds", "api2_user_findByIds", "unknown"));
 
