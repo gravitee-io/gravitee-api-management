@@ -212,7 +212,7 @@
     <gravitee-entrypoint-webhook.version>8.0.8</gravitee-entrypoint-webhook.version>
     <gravitee-entrypoint-websocket.version>4.0.0</gravitee-entrypoint-websocket.version>
     <gravitee-entrypoint-agent-to-agent.version>2.0.2</gravitee-entrypoint-agent-to-agent.version>
-    <gravitee-entrypoint-mcp-tool-server.version>2.0.6</gravitee-entrypoint-mcp-tool-server.version>
+    <gravitee-entrypoint-mcp-tool-server.version>2.0.7</gravitee-entrypoint-mcp-tool-server.version>
     <gravitee-endpoint-jms.version>2.0.4</gravitee-endpoint-jms.version>
     <gravitee-endpoint-kafka.version>7.0.0</gravitee-endpoint-kafka.version>
     <gravitee-endpoint-mqtt5.version>5.0.0</gravitee-endpoint-mqtt5.version>
@@ -267,7 +267,7 @@
     <gravitee-resource-ai-model-token-classification.version>2.0.2</gravitee-resource-ai-model-token-classification.version>
 
     <!-- Gamma plugins -->
-    <gravitee-gamma-module-aim.version>6.1.0</gravitee-gamma-module-aim.version>
+    <gravitee-gamma-module-aim.version>6.1.1</gravitee-gamma-module-aim.version>
     <gravitee-gamma-module-authz.version>3.25.4</gravitee-gamma-module-authz.version>
     <gravitee-gamma-module-edge.version>3.1.0</gravitee-gamma-module-edge.version>
     <gravitee-gamma-module-esm.version>2.0.2</gravitee-gamma-module-esm.version>
