@@ -4999,15 +4999,15 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@gravitee/ui-analytics@npm:18.0.0":
-  version: 18.0.0
-  resolution: "@gravitee/ui-analytics@npm:18.0.0"
+"@gravitee/ui-analytics@npm:18.0.2":
+  version: 18.0.2
+  resolution: "@gravitee/ui-analytics@npm:18.0.2"
   dependencies:
     tslib: "npm:^2.6.2"
   peerDependencies:
     "@angular/common": ^20.3.4
     "@angular/core": ^20.3.4
-  checksum: 10c0/d41a570fc5a158d4afb8c64295870069f6caf0f74844f11e50ce781b183ab728352e0479000d872c57494c42c9e3131a509a2f266f5dc617e963eafeae57577d
+  checksum: 10c0/367d0abcf2a728c42b632645076fb2ea33932cf06458c1a60a62f14fc3dae276eaaaee3a35aefb047fa8d935f12ee4d7b791442cc00c3d23e58e893fe1f53e0d
   languageName: node
   linkType: hard
 
@@ -5109,15 +5109,15 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@gravitee/ui-schematics@npm:18.0.0":
-  version: 18.0.0
-  resolution: "@gravitee/ui-schematics@npm:18.0.0"
+"@gravitee/ui-schematics@npm:18.0.2":
+  version: 18.0.2
+  resolution: "@gravitee/ui-schematics@npm:18.0.2"
   dependencies:
     tslib: "npm:^2.6.3"
   peerDependencies:
     "@angular/common": ^20.3.4
     "@angular/core": ^20.3.4
-  checksum: 10c0/feaee67330c5d397f96ca838e16479b78fc4b1eec37e598acd668d1a6874ae2a48ebcf67ddba39600689c5ad6ffa4a494077121005b50e8d51560e53e9c81b56
+  checksum: 10c0/b83f0ee9f3bd63b1326cad38e503a9429e100e11522865787fa8dc82bdde572a5a71b19242e555b22daac110d38188007763eeaf2149fcc059f88b4f16cbd089
   languageName: node
   linkType: hard
 
@@ -21716,11 +21716,11 @@ __metadata:
     "@gravitee/graphene-charts": "npm:3.65.1"
     "@gravitee/graphene-core": "npm:3.65.1"
     "@gravitee/graphene-policy-studio": "npm:3.65.1"
-    "@gravitee/ui-analytics": "npm:18.0.0"
+    "@gravitee/ui-analytics": "npm:18.0.2"
     "@gravitee/ui-components": "npm:5.0.2"
     "@gravitee/ui-particles-angular": "npm:18.0.2"
     "@gravitee/ui-policy-studio-angular": "npm:18.0.2"
-    "@gravitee/ui-schematics": "npm:18.0.0"
+    "@gravitee/ui-schematics": "npm:18.0.2"
     "@highcharts/map-collection": "npm:2.3.3"
     "@module-federation/enhanced": "npm:2.9.2"
     "@monaco-editor/react": "npm:4.7.0"
