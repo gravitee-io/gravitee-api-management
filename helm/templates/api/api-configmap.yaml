@@ -723,11 +723,17 @@ data:
     gamma:
       enabled: {{ .Values.gamma.enabled }}
 
-    {{- if not (kindIs "invalid" (.Values.api.liveSessions).maxDuration) }}
+    {{- if or (not (kindIs "invalid" (.Values.api.liveSessions).maxDuration)) (not (kindIs "invalid" (.Values.api.liveSessions).maxPaths)) }}
 
     # Live sessions
     liveSessions:
+      {{- if not (kindIs "invalid" (.Values.api.liveSessions).maxDuration) }}
       maxDuration: {{ int64 .Values.api.liveSessions.maxDuration }}
+      {{- end }}
+      {{- /* toJson keeps a placeholder as is, where int64 would turn it into 0 */}}
+      {{- if not (kindIs "invalid" (.Values.api.liveSessions).maxPaths) }}
+      maxPaths: {{ toJson .Values.api.liveSessions.maxPaths }}
+      {{- end }}
     {{- end }}
 
     # Integration controller

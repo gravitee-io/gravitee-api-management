@@ -1052,6 +1052,10 @@ gamma:
 #  # Longest duration of a live session, in milliseconds (default 3600000 = an hour). A blank, unreadable, zero or
 #  # negative value falls back to the default.
 #  maxDuration: 3600000
+#  # Most paths the filters of a live session hold (default 50), each of at most 256 characters. A blank, unreadable,
+#  # zero or negative value falls back to the default. The gateways receive a session in an event capped at 256 KB,
+#  # about 1000 paths of 256 characters.
+#  maxPaths: 50
 
 # Gamma authorization entity store (FGA). Tuning knobs for the AM -> entity store sync and the
 # cascade guard. All optional; the values shown are the defaults applied when left unset.

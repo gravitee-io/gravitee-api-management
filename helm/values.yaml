@@ -1041,8 +1041,10 @@ api:
     unknownExpireAfter: 604800
   # Longest duration of a live session, in milliseconds. Unset, the Management API applies its default, 3600000 (an hour).
   # A number of milliseconds is expected, not a text such as 1h.
+  # Most paths the filters of a live session hold. Unset, the Management API applies its default, 50.
   # liveSessions:
   #   maxDuration: 3600000
+  #   maxPaths: 50
   service:
     type: ClusterIP
     # externalTrafficPolicy is used only when configuring type "NodePort" or "LoadBalancer"

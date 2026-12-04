@@ -518,7 +518,8 @@ public enum Key {
 
     KAFKA_CONSOLE_ENABLED("kafka.console.enabled", Boolean.FALSE.toString(), Set.of(KeyScope.SYSTEM)),
 
-    LIVE_SESSIONS_MAX_DURATION("liveSessions.maxDuration", "3600000", Set.of(SYSTEM));
+    LIVE_SESSIONS_MAX_DURATION("liveSessions.maxDuration", "3600000", Set.of(SYSTEM)),
+    LIVE_SESSIONS_MAX_PATHS("liveSessions.maxPaths", "50", Set.of(SYSTEM));
 
     final String key;
     String defaultValue;

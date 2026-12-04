@@ -66,3 +66,8 @@ annotations:
       links:
         - name: Github PR
           url: https://github.com/gravitee-io/gravitee-api-management/pull/23578
+    - kind: added
+      description: "Add `api.liveSessions.maxPaths` to set the most paths the filters of a live session hold, in the management API `gravitee.yml`; not rendered unless set, and the Management API then applies its default, `50` (FOUND-541)"
+      links:
+        - name: Github PR
+          url: https://github.com/gravitee-io/gravitee-api-management/pull/23926
