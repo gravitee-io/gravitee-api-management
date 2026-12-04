@@ -34,6 +34,8 @@ import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
 import io.gravitee.apim.core.event.model.Event;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
+import io.gravitee.gamma.rest.core.live_session.domain_service.LiveSessionAuditDomainService;
+import io.gravitee.gamma.rest.core.live_session.domain_service.LiveSessionLookupDomainService;
 import io.gravitee.gamma.rest.core.live_session.domain_service.LiveSessionUsersDomainService;
 import io.gravitee.gamma.rest.core.live_session.domain_service.ValidateLiveSessionDomainService;
 import io.gravitee.gamma.rest.core.live_session.inmemory.InMemoryLiveSessionOverlayPort;
@@ -83,6 +85,10 @@ public class LiveSessionFixture {
     private RuntimeException usersFailure;
 
     public final LiveSessionUsersDomainService liveSessionUsers = new LiveSessionUsersDomainService(users);
+    public final LiveSessionLookupDomainService liveSessionLookup = new LiveSessionLookupDomainService(sessions);
+    public final LiveSessionAuditDomainService liveSessionAudit = new LiveSessionAuditDomainService(
+        new AuditDomainService(audits, users, new JacksonJsonDiffProcessor())
+    );
     public final ValidateLiveSessionDomainService validateLiveSession = new ValidateLiveSessionDomainService(
         apis,
         latestEvents,
@@ -95,32 +101,31 @@ public class LiveSessionFixture {
         liveSessionUsers,
         sessions,
         overlay,
-        new AuditDomainService(audits, users, new JacksonJsonDiffProcessor())
+        liveSessionAudit
     );
 
     public final ListLiveSessionsUseCase listLiveSessions = new ListLiveSessionsUseCase(apis, sessions, liveSessionUsers);
 
-    public final GetLiveSessionUseCase getLiveSession = new GetLiveSessionUseCase(sessions, liveSessionUsers);
+    public final GetLiveSessionUseCase getLiveSession = new GetLiveSessionUseCase(liveSessionLookup, liveSessionUsers);
 
-    public final FindLiveSessionUseCase findLiveSession = new FindLiveSessionUseCase(sessions);
+    public final FindLiveSessionUseCase findLiveSession = new FindLiveSessionUseCase(liveSessionLookup);
 
     public final StopLiveSessionUseCase stopLiveSession = new StopLiveSessionUseCase(
         sessions,
+        liveSessionLookup,
         overlay,
-        new AuditDomainService(audits, users, new JacksonJsonDiffProcessor())
+        liveSessionAudit
     );
 
     public final UpdateLiveSessionUseCase updateLiveSession = new UpdateLiveSessionUseCase(
         sessions,
+        liveSessionLookup,
         validateLiveSession,
         liveSessionUsers,
-        new AuditDomainService(audits, users, new JacksonJsonDiffProcessor())
+        liveSessionAudit
     );
 
-    public final DeleteLiveSessionUseCase deleteLiveSession = new DeleteLiveSessionUseCase(
-        sessions,
-        new AuditDomainService(audits, users, new JacksonJsonDiffProcessor())
-    );
+    public final DeleteLiveSessionUseCase deleteLiveSession = new DeleteLiveSessionUseCase(sessions, liveSessionLookup, liveSessionAudit);
 
     public Api givenAnApi(Api api) {
         return apis.create(api.toBuilder().id(API_ID).environmentId(ENVIRONMENT_ID).build());

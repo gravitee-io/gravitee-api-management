@@ -16,9 +16,8 @@
 package io.gravitee.gamma.rest.core.live_session.use_case;
 
 import io.gravitee.apim.core.UseCase;
-import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionNotFoundException;
+import io.gravitee.gamma.rest.core.live_session.domain_service.LiveSessionLookupDomainService;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
-import io.gravitee.gamma.rest.core.live_session.port.repository.LiveSessionRepository;
 import lombok.RequiredArgsConstructor;
 
 /**
@@ -29,13 +28,10 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class FindLiveSessionUseCase {
 
-    private final LiveSessionRepository liveSessionRepository;
+    private final LiveSessionLookupDomainService liveSessionLookup;
 
     public Output execute(Input input) {
-        var session = liveSessionRepository
-            .findByIdAndEnvironmentId(input.sessionId(), input.environmentId())
-            .orElseThrow(() -> new LiveSessionNotFoundException(input.sessionId()));
-        return new Output(session);
+        return new Output(liveSessionLookup.get(input.sessionId(), input.environmentId()));
     }
 
     public record Input(String environmentId, String sessionId) {}

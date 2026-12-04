@@ -26,11 +26,15 @@ import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aLive
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
+import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionNameTooLongException;
 import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionNameWithControlCharactersException;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Set;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
@@ -76,18 +80,6 @@ class LiveSessionTest {
                     null
                 )
             );
-        }
-
-        @Test
-        void should_cut_the_start_to_the_millisecond_the_stores_keep() {
-            // Given
-            var now = Instant.parse("2026-11-30T10:15:30.123999Z");
-
-            // When
-            var session = start(aCommand(), now);
-
-            // Then
-            assertThat(session.createdAt()).isEqualTo(Instant.parse("2026-11-30T10:15:30.123Z"));
         }
 
         @ParameterizedTest
@@ -360,6 +352,27 @@ class LiveSessionTest {
 
             // Then
             assertThat(filters).isEqualTo(new LiveSession.Filters(Set.of(), Set.of(), Set.of()));
+        }
+    }
+
+    @Nested
+    class Now {
+
+        @AfterEach
+        void restoreTheClock() {
+            TimeProvider.overrideClock(Clock.systemDefaultZone());
+        }
+
+        @Test
+        void should_cut_the_current_instant_to_the_millisecond_the_stores_keep() {
+            // Given
+            TimeProvider.overrideClock(Clock.fixed(NOW.plusNanos(999_999), ZoneOffset.UTC));
+
+            // When
+            var now = LiveSession.now();
+
+            // Then
+            assertThat(now).isEqualTo(NOW);
         }
     }
 }

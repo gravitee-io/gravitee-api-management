@@ -16,23 +16,16 @@
 package io.gravitee.gamma.rest.core.live_session.use_case;
 
 import io.gravitee.apim.core.UseCase;
-import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
-import io.gravitee.apim.core.audit.model.ApiAuditLogEntity;
 import io.gravitee.apim.core.audit.model.AuditInfo;
-import io.gravitee.apim.core.audit.model.AuditProperties;
-import io.gravitee.common.utils.TimeProvider;
+import io.gravitee.gamma.rest.core.live_session.domain_service.LiveSessionAuditDomainService;
+import io.gravitee.gamma.rest.core.live_session.domain_service.LiveSessionLookupDomainService;
 import io.gravitee.gamma.rest.core.live_session.domain_service.LiveSessionUsersDomainService;
 import io.gravitee.gamma.rest.core.live_session.domain_service.ValidateLiveSessionDomainService;
-import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionNotFoundException;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSessionAuditEvent;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSessionWithUsers;
 import io.gravitee.gamma.rest.core.live_session.model.UpdateLiveSessionCommand;
 import io.gravitee.gamma.rest.core.live_session.port.repository.LiveSessionRepository;
-import java.time.Instant;
-import java.time.ZoneOffset;
-import java.time.temporal.ChronoUnit;
-import java.util.Map;
 import lombok.RequiredArgsConstructor;
 
 /**
@@ -46,42 +39,25 @@ import lombok.RequiredArgsConstructor;
 public class UpdateLiveSessionUseCase {
 
     private final LiveSessionRepository liveSessionRepository;
+    private final LiveSessionLookupDomainService liveSessionLookup;
     private final ValidateLiveSessionDomainService validateLiveSession;
     private final LiveSessionUsersDomainService liveSessionUsers;
-    private final AuditDomainService auditDomainService;
+    private final LiveSessionAuditDomainService liveSessionAudit;
 
     public Output execute(Input input) {
         var auditInfo = input.auditInfo();
-        var session = liveSessionRepository
-            .findByIdAndEnvironmentId(input.sessionId(), auditInfo.environmentId())
-            .orElseThrow(() -> new LiveSessionNotFoundException(input.sessionId()));
+        var session = liveSessionLookup.get(input.sessionId(), auditInfo.environmentId());
         var name = validateLiveSession.validateNewName(input.command().name());
         if (name.equals(session.name())) {
             return new Output(liveSessionUsers.withUsers(session));
         }
 
-        // cut to the millisecond, the precision the stores keep, as the start and the stop of a session
-        var now = TimeProvider.instantNow().truncatedTo(ChronoUnit.MILLIS);
+        var now = LiveSession.now();
         var saved = liveSessionRepository.updateName(session.id(), name);
-        audit(session, session.toBuilder().name(name).build(), now, auditInfo);
+        // the session read with its new name: a stop saved meanwhile is recorded by its own audit
+        var renamed = session.toBuilder().name(name).build();
+        liveSessionAudit.audit(auditInfo, LiveSessionAuditEvent.LIVE_SESSION_UPDATED, session, renamed, now);
         return new Output(liveSessionUsers.withUsers(saved));
-    }
-
-    /** The new value is the session read with its new name: a stop saved meanwhile is recorded by its own audit. */
-    private void audit(LiveSession before, LiveSession after, Instant renamedAt, AuditInfo auditInfo) {
-        auditDomainService.createApiAuditLog(
-            ApiAuditLogEntity.builder()
-                .organizationId(auditInfo.organizationId())
-                .environmentId(auditInfo.environmentId())
-                .apiId(after.apiId())
-                .actor(auditInfo.actor())
-                .event(LiveSessionAuditEvent.LIVE_SESSION_UPDATED)
-                .oldValue(before)
-                .newValue(after)
-                .createdAt(renamedAt.atZone(ZoneOffset.UTC))
-                .properties(Map.of(AuditProperties.LIVE_SESSION, after.id()))
-                .build()
-        );
     }
 
     public record Input(AuditInfo auditInfo, String sessionId, UpdateLiveSessionCommand command) {}

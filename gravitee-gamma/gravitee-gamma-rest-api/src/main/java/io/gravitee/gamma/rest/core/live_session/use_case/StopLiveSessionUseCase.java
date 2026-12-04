@@ -16,19 +16,13 @@
 package io.gravitee.gamma.rest.core.live_session.use_case;
 
 import io.gravitee.apim.core.UseCase;
-import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
-import io.gravitee.apim.core.audit.model.ApiAuditLogEntity;
 import io.gravitee.apim.core.audit.model.AuditInfo;
-import io.gravitee.apim.core.audit.model.AuditProperties;
-import io.gravitee.common.utils.TimeProvider;
-import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionNotFoundException;
+import io.gravitee.gamma.rest.core.live_session.domain_service.LiveSessionAuditDomainService;
+import io.gravitee.gamma.rest.core.live_session.domain_service.LiveSessionLookupDomainService;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSessionAuditEvent;
 import io.gravitee.gamma.rest.core.live_session.port.repository.LiveSessionRepository;
 import io.gravitee.gamma.rest.core.live_session.port.service_provider.LiveSessionOverlayPort;
-import java.time.ZoneOffset;
-import java.time.temporal.ChronoUnit;
-import java.util.Map;
 import lombok.RequiredArgsConstructor;
 
 /**
@@ -44,16 +38,14 @@ import lombok.RequiredArgsConstructor;
 public class StopLiveSessionUseCase {
 
     private final LiveSessionRepository liveSessionRepository;
+    private final LiveSessionLookupDomainService liveSessionLookup;
     private final LiveSessionOverlayPort liveSessionOverlay;
-    private final AuditDomainService auditDomainService;
+    private final LiveSessionAuditDomainService liveSessionAudit;
 
     public Output execute(Input input) {
         var auditInfo = input.auditInfo();
-        var session = liveSessionRepository
-            .findByIdAndEnvironmentId(input.sessionId(), auditInfo.environmentId())
-            .orElseThrow(() -> new LiveSessionNotFoundException(input.sessionId()));
-        // cut to the millisecond, the precision the stores keep, as the start of a session
-        var now = TimeProvider.instantNow().truncatedTo(ChronoUnit.MILLIS);
+        var session = liveSessionLookup.get(input.sessionId(), auditInfo.environmentId());
+        var now = LiveSession.now();
         if (!session.isRunningAt(now)) {
             return new Output();
         }
@@ -65,24 +57,8 @@ public class StopLiveSessionUseCase {
             return new Output();
         }
         // the stopped copy, not the row read again: a change stored by another request since the read is not the stop's
-        audit(session, stopped, auditInfo);
+        liveSessionAudit.audit(auditInfo, LiveSessionAuditEvent.LIVE_SESSION_STOPPED, session, stopped, stopped.stoppedAt());
         return new Output();
-    }
-
-    private void audit(LiveSession before, LiveSession after, AuditInfo auditInfo) {
-        auditDomainService.createApiAuditLog(
-            ApiAuditLogEntity.builder()
-                .organizationId(auditInfo.organizationId())
-                .environmentId(auditInfo.environmentId())
-                .apiId(after.apiId())
-                .actor(auditInfo.actor())
-                .event(LiveSessionAuditEvent.LIVE_SESSION_STOPPED)
-                .oldValue(before)
-                .newValue(after)
-                .createdAt(after.stoppedAt().atZone(ZoneOffset.UTC))
-                .properties(Map.of(AuditProperties.LIVE_SESSION, after.id()))
-                .build()
-        );
     }
 
     public record Input(AuditInfo auditInfo, String sessionId) {}
