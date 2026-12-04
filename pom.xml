@@ -154,7 +154,7 @@
     <nimbus-jose-jwt.version>10.9.1</nimbus-jose-jwt.version>
     <mongo.version>5.11.1</mongo.version>
     <owasp-java-html-sanitizer.version>20260313.1</owasp-java-html-sanitizer.version>
-    <postgresql.version>42.7.13</postgresql.version>
+    <postgresql.version>42.7.15</postgresql.version>
     <reactor-adapter.version>3.6.1</reactor-adapter.version>
     <reactor-core.version>3.8.7</reactor-core.version>
     <slf4j2-mock.version>2.4.0</slf4j2-mock.version>
