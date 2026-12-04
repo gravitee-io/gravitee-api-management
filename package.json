@@ -49,7 +49,7 @@
         "@monaco-editor/react": "4.7.0",
         "@ngx-formly/core": "8.0.0",
         "@ngx-formly/material": "8.0.0",
-        "@scalar/openapi-parser": "0.29.1",
+        "@scalar/openapi-parser": "0.29.32",
         "@tanstack/react-query": "5.102.8",
         "@tanstack/react-table": "8.21.3",
         "@toast-ui/editor": "3.2.2",
