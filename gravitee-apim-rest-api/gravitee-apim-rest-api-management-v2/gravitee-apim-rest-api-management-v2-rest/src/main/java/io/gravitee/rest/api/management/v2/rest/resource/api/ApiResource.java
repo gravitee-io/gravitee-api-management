@@ -527,7 +527,7 @@ public class ApiResource extends AbstractResource {
     ) {
         var auditInfo = getAuditInfo();
         var excluded = stream(excludeAdditionalData).flatMap(ApiResource::mapExcludedExportParams).toList();
-        var input = canUpdateApiDefinition(apiId)
+        var input = canUpdateApiDefinition(GraviteeContext.getExecutionContext(), apiId)
             ? ExportApiUseCase.Input.withEncryptedValues(apiId, auditInfo, excluded)
             : ExportApiUseCase.Input.of(apiId, auditInfo, excluded);
         var export = exportApiUseCase.execute(input);
@@ -991,14 +991,10 @@ public class ApiResource extends AbstractResource {
         return getGenericApiEntityById(apiId, prepareData, true, true, true);
     }
 
-    private boolean canUpdateApiDefinition(String apiId) {
-        return hasPermission(GraviteeContext.getExecutionContext(), RolePermission.API_DEFINITION, apiId, RolePermissionAction.UPDATE);
-    }
-
     private void prepareDataForResponse(String apiId, ExecutionContext executionContext, GenericApiEntity apiEntity) {
         if (hasPermission(executionContext, RolePermission.API_DEFINITION, apiId, RolePermissionAction.READ)) {
             setPicturesUrl(apiEntity);
-            if (!canUpdateApiDefinition(apiId)) {
+            if (!canUpdateApiDefinition(executionContext, apiId)) {
                 ApiDefinitionFilter.maskEncryptedPropertyValues(apiEntity);
             }
         } else {
