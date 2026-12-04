@@ -24,9 +24,6 @@ import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 
-/**
- * Refuses an operation that an environment setting turns off.
- */
 @DomainService
 @RequiredArgsConstructor
 public class ParameterGuards {

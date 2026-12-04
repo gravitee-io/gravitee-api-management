@@ -55,12 +55,18 @@ public class CertificateSigningRequestValidationDomainServiceImpl implements Cer
         }
         try (var reader = new PemReader(new StringReader(pem))) {
             var request = reader.readPemObject();
-            return (
-                isHeaderlessRequest(request) &&
-                endsWithItsOwnEndLine(pem, request.getType()) &&
-                reader.readPemObject() == null &&
-                isPkcs10(request.getContent())
-            );
+            if (!isHeaderlessRequest(request)) {
+                return false;
+            }
+            if (!endsWithItsOwnEndLine(pem, request.getType())) {
+                return false;
+            }
+            if (reader.readPemObject() != null) {
+                return false;
+            }
+            // Throws when the DER content is not a PKCS#10 request.
+            new PKCS10CertificationRequest(request.getContent());
+            return true;
         } catch (IOException | RuntimeException e) {
             log.debug("Refused a certificate signing request that could not be parsed: {}", e.getMessage());
             return false;
@@ -69,12 +75,6 @@ public class CertificateSigningRequestValidationDomainServiceImpl implements Cer
 
     private static boolean isHeaderlessRequest(PemObject pemObject) {
         return pemObject != null && REQUEST_TYPES.contains(pemObject.getType()) && pemObject.getHeaders().isEmpty();
-    }
-
-    /** The constructor parses the DER content and throws when it is not a PKCS#10 request. */
-    private static boolean isPkcs10(byte[] content) throws IOException {
-        new PKCS10CertificationRequest(content);
-        return true;
     }
 
     private static boolean endsWithItsOwnEndLine(String pem, String type) {

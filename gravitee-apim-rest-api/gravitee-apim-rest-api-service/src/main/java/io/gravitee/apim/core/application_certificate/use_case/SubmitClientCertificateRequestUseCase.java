@@ -27,9 +27,6 @@ import io.gravitee.apim.core.parameters.domain_service.ParameterGuards;
 import io.gravitee.definition.model.Origin;
 import lombok.RequiredArgsConstructor;
 
-/**
- * Stores a CSR on an application, replacing the one it may already have.
- */
 @UseCase
 @RequiredArgsConstructor
 public class SubmitClientCertificateRequestUseCase {

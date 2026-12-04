@@ -1448,7 +1448,6 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
             membershipService.deleteReference(executionContext, MembershipReferenceType.APPLICATION, applicationId);
             // delete alerts
             applicationAlertService.deleteAll(applicationId);
-            // delete client certificates and the pending certificate signing request
             clientCertificateCrudService.deleteByApplicationId(applicationId);
             clientCertificateRequestCrudService.deleteByApplicationId(applicationId);
             // Audit

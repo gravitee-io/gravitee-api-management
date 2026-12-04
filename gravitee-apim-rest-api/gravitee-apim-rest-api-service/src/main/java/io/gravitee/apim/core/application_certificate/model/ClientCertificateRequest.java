@@ -60,7 +60,6 @@ public final class ClientCertificateRequest {
         this.updatedAt = updatedAt;
     }
 
-    /** A new request, waiting for its certificate. */
     public static ClientCertificateRequest submit(
         String applicationId,
         String environmentId,

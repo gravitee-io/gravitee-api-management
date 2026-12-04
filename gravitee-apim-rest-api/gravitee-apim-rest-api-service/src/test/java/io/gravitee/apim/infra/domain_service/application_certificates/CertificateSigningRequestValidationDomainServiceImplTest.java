@@ -68,6 +68,29 @@ class CertificateSigningRequestValidationDomainServiceImplTest {
     }
 
     @Nested
+    class AtTheLengthLimit {
+
+        @Test
+        void should_accept_a_request_of_exactly_16384_characters() {
+            var csr = anRsaCsr();
+            var atTheLimit = csr + "\n".repeat(16_384 - csr.length());
+            assertThat(atTheLimit).hasSize(16_384);
+
+            assertThatCode(() -> cut.validate(new CertificateSigningRequest(atTheLimit))).doesNotThrowAnyException();
+        }
+
+        @Test
+        void should_refuse_a_request_of_16385_characters() {
+            var csr = anRsaCsr();
+            var overTheLimit = csr + "\n".repeat(16_385 - csr.length());
+
+            assertThatThrownBy(() -> cut.validate(new CertificateSigningRequest(overTheLimit)))
+                .isInstanceOf(InvalidCertificateSigningRequestException.class)
+                .hasMessage("The certificate signing request is longer than the 16384 characters allowed.");
+        }
+    }
+
+    @Nested
     class Refused {
 
         @ParameterizedTest(name = "{0}")
@@ -90,6 +113,8 @@ class CertificateSigningRequestValidationDomainServiceImplTest {
                 Arguments.of("text before the CSR", "my request:\n" + csr),
                 Arguments.of("text after the CSR", csr + "thanks"),
                 Arguments.of("text and dashes after the CSR", csr + "note\n-----"),
+                Arguments.of("text before the END marker on its line", csr.replace("\n-----END", "\nnote-----END")),
+                Arguments.of("text after the BEGIN marker on its line", csr.replaceFirst("REQUEST-----\n", "REQUEST-----note\n")),
                 Arguments.of("text after the CSR followed by its END line again", csr + "note\n-----END CERTIFICATE REQUEST-----"),
                 Arguments.of("a CSR with PEM headers", csr.replaceFirst("-----\n", "-----\nProc-Type: 4,ENCRYPTED\nNote: hello\n\n")),
                 Arguments.of("a CSR without its END line", csr.substring(0, csr.indexOf("-----END"))),
@@ -107,15 +132,6 @@ class CertificateSigningRequestValidationDomainServiceImplTest {
             assertThatThrownBy(() -> cut.validate(new CertificateSigningRequest(csr)))
                 .isInstanceOf(InvalidCertificateSigningRequestException.class)
                 .hasMessage("The certificate signing request is longer than the 16384 characters allowed.");
-        }
-
-        @Test
-        void should_refuse_a_request_padded_with_blank_lines_beyond_16384_characters() {
-            var csr = anRsaCsr() + "\n".repeat(16_384);
-
-            assertThatThrownBy(() -> cut.validate(new CertificateSigningRequest(csr))).isInstanceOf(
-                InvalidCertificateSigningRequestException.class
-            );
         }
 
         private static String truncatedBody(String csr) {
