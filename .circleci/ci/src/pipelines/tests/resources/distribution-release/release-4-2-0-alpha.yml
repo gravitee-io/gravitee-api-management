@@ -294,6 +294,9 @@ jobs:
       message:
         type: string
         default: ""
+      thread:
+        type: string
+        default: ""
     docker:
       - image: cimg/base:stable
     resource_class: small
@@ -301,21 +304,28 @@ jobs:
       - keeper/env-export:
           secret-url: keeper://ZOz4db245GNaETVwmPBk8w/field/password
           var-name: SLACK_ACCESS_TOKEN
-      - slack/notify:
-          channel: C02NGT20S4W
-          event: always
-          custom: |-
-            {
-              "blocks": [
-                {
-                  "type": "section",
-                  "text": {
-                    "type": "mrkdwn",
-                    "text": "<< parameters.message >>"
-                  }
-                }
-              ]
-            }
+      - run:
+          name: Post the message
+          environment:
+            SLACK_CHANNEL: C02NGT20S4W
+            MESSAGE: << parameters.message >>
+          command: |-
+            mkdir -p "$(dirname /tmp/slack-thread/ts)"
+            : > /tmp/slack-thread/ts
+            payload=$(jq -n --arg channel "$SLACK_CHANNEL" --arg text "$MESSAGE"   '{channel: $channel, text: $text, blocks: [{type: "section", text: {type: "mrkdwn", text: $text}}]}')
+            if ! response=$(curl -sS -X POST https://slack.com/api/chat.postMessage     -H "Authorization: Bearer ${SLACK_ACCESS_TOKEN}" -H 'Content-Type: application/json; charset=utf-8' --data "$payload"); then
+              echo "⚠️  Could not reach Slack"
+              exit 0
+            fi
+            if [ "$(jq -r '.ok' <<< "$response" 2> /dev/null)" = "true" ]; then
+              jq -r '.ts' <<< "$response" > /tmp/slack-thread/ts
+            else
+              echo "⚠️  Could not post to Slack: $(jq -r '.error // "unreadable answer"' <<< "$response" 2> /dev/null || echo "unreadable answer")"
+            fi
+      - save_cache:
+          key: gravitee-api-management-v16-slack-thread-<< parameters.thread >>-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
+          paths:
+            - /tmp/slack-thread/ts
   job-console-webui-build:
     docker:
       - image: cimg/node:24.22.1
@@ -879,6 +889,34 @@ jobs:
                 }
               ]
             }
+  job-close-jira-release:
+    docker:
+      - image: cimg/node:24.22.1
+    resource_class: small
+    steps:
+      - checkout
+      - keeper/env-export:
+          secret-url: keeper://hfnQD5TEfxzwRXUKhJhM-A/field/password
+          var-name: JIRA_TOKEN
+      - keeper/env-export:
+          secret-url: keeper://ZOz4db245GNaETVwmPBk8w/field/password
+          var-name: SLACK_ACCESS_TOKEN
+      - restore_cache:
+          name: Find the release announcement
+          keys:
+            - gravitee-api-management-v16-slack-thread-release-completed-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
+      - cmd-install-yarn
+      - run:
+          name: Install dependencies
+          command: yarn
+          working_directory: ./release
+      - run:
+          name: Close the release in Jira
+          command: yarn zx --quiet ci-steps/close-jira-release.mjs --version=4.2.0-alpha.1
+          working_directory: ./release
+          environment:
+            SLACK_CHANNEL: C02NGT20S4W
+            SLACK_THREAD_FILE: /tmp/slack-thread/ts
   job-trigger-saas-docker-images:
     docker:
       - image: cimg/base:stable
@@ -957,6 +995,7 @@ workflows:
             - cicd-orchestrator
           name: Announce release is starting
           message: 🚀 Starting APIM 4.2.0-alpha.1 release!
+          thread: release-started
           filters:
             branches:
               ignore:
@@ -1390,11 +1429,25 @@ workflows:
             - cicd-orchestrator
           name: Announce release is completed
           message: 🎆 APIM - 4.2.0-alpha.1 released!
+          thread: release-completed
           requires:
             - Release Helm Chart
             - Trigger APIM API docs ingestion
             - Build and push RPM packages for APIM 4.2.0-alpha.1
             - Deploy the distribution resources to the Azure feed
+          filters:
+            branches:
+              ignore:
+                - /.*/
+            tags:
+              only:
+                - /^(\d+\.\d+\.\d+(-[a-z]+\.\d+)?)$/
+      - job-close-jira-release:
+          context:
+            - cicd-orchestrator
+          name: Close the release in Jira
+          requires:
+            - Announce release is completed
           filters:
             branches:
               ignore:

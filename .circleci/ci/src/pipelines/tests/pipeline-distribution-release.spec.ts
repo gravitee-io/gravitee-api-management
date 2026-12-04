@@ -87,6 +87,64 @@ describe('Distribution release tests', () => {
     expect(guardOf('4.13.0-alpha.1')).toContain('"${PIN_BASE%.*}" != "4.13"');
   });
 
+  it('should only rehearse the Jira release in a dry run', () => {
+    // A rehearsal pushed no tag, so the version it names is not released and must stay open.
+    const closeStep = (isDryRun: boolean) =>
+      parse(
+        generateDistributionReleaseConfig({
+          action: 'distribution_release',
+          baseBranch: '4.13.x',
+          branch: '',
+          sha1: '784ff35ca',
+          changedFiles: [],
+          buildNum: '1234',
+          buildId: '1234',
+          graviteeioVersion: '4.13.14',
+          tag: '4.13.14',
+          isDryRun,
+          apimVersionPath: './src/pipelines/tests/resources/common/pom.xml',
+          releasedTags: ['4.13.13', '4.12.16'],
+        }).stringify(),
+      ).jobs['job-close-jira-release'].steps.find((s: { run?: { name?: string } }) => s.run?.name === 'Close the release in Jira').run
+        .command;
+
+    expect(closeStep(true)).toContain('--version=4.13.14 --dry-run');
+    expect(closeStep(false)).not.toContain('--dry-run');
+  });
+
+  it('should report in the thread of the release announcement', () => {
+    const generated = parse(
+      generateDistributionReleaseConfig({
+        action: 'distribution_release',
+        baseBranch: '4.13.x',
+        branch: '',
+        sha1: '784ff35ca',
+        changedFiles: [],
+        buildNum: '1234',
+        buildId: '1234',
+        graviteeioVersion: '4.13.14',
+        tag: '4.13.14',
+        isDryRun: false,
+        apimVersionPath: './src/pipelines/tests/resources/common/pom.xml',
+        releasedTags: ['4.13.13', '4.12.16'],
+      }).stringify(),
+    );
+    type WorkflowJob = { name: string; requires?: string[]; thread?: string };
+    type Step = { save_cache?: { key: string }; restore_cache?: { keys: string[] } };
+    const workflowJobs = (Object.values(generated.workflows) as { jobs: Record<string, WorkflowJob>[] }[])
+      .flatMap((w) => w.jobs)
+      .map((j) => Object.values(j)[0]);
+    const announcement = workflowJobs.find((j) => j.name === 'Announce release is completed');
+    const jira = workflowJobs.find((j) => j.name === 'Close the release in Jira');
+
+    expect(jira?.requires).toEqual(['Announce release is completed']);
+    // The cache the Jira job restores is the one this announcement saves.
+    const steps = (job: string): Step[] => generated.jobs[job].steps;
+    const saved = steps('job-slack-announcement').find((s) => s.save_cache)?.save_cache?.key;
+    const restored = steps('job-close-jira-release').find((s) => s.restore_cache)?.restore_cache?.keys[0];
+    expect(saved?.replace('<< parameters.thread >>', announcement?.thread ?? '')).toEqual(restored);
+  });
+
   it.each`
     baseBranch | isDryRun | dockerTagAsLatest | graviteeioVersion   | apimVersionPath                                              | expectedResult
     ${'4.2.x'} | ${true}  | ${false}          | ${'4.2.0'}          | ${'./src/pipelines/tests/resources/common/pom-snapshot.xml'} | ${'release-4-2-0-dry-run.yml'}
