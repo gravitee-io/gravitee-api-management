@@ -188,6 +188,7 @@
                           mat-icon-button
                           type="button"
                           (click)="removeDerCsrFile()"
+                          data-testid="csr-remove-file"
                           aria-label="Remove certificate signing request file"
                           i18n-aria-label="@@createApplicationCsrRemoveFile"
                         >
@@ -199,6 +200,7 @@
                         <textarea
                           matInput
                           formControlName="csr"
+                          data-testid="csr-textarea"
                           rows="6"
                           aria-label="Certificate Signing Request"
                           placeholder="-----BEGIN CERTIFICATE REQUEST-----"
@@ -206,10 +208,17 @@
                         <mat-error i18n="@@createApplicationCsrPemOnly">A pasted request must be PEM, starting with -----BEGIN</mat-error>
                       </mat-form-field>
                     }
-                    @if (hasCsrError()) {
-                      <p class="form__error next-gen-small" role="alert" data-testid="csr-error" i18n="@@createApplicationCsrInvalid">
-                        This is not a valid certificate request. Nothing was created.
-                      </p>
+                    @switch (csrError()) {
+                      @case ('invalid') {
+                        <p class="form__error next-gen-small" role="alert" data-testid="csr-error" i18n="@@createApplicationCsrInvalid">
+                          This is not a valid certificate request. Nothing was created.
+                        </p>
+                      }
+                      @case ('tooLong') {
+                        <p class="form__error next-gen-small" role="alert" data-testid="csr-error" i18n="@@createApplicationCsrTooLong">
+                          This certificate request is too long (16,384 characters at most). Nothing was created.
+                        </p>
+                      }
                     }
                   </div>
                 }
