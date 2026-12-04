@@ -15,6 +15,7 @@
  */
 package io.gravitee.gateway.reactive.core.hook;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
@@ -22,13 +23,18 @@ import static org.mockito.Mockito.*;
 import io.gravitee.gateway.reactive.api.ExecutionFailure;
 import io.gravitee.gateway.reactive.api.ExecutionPhase;
 import io.gravitee.gateway.reactive.api.context.ExecutionContext;
+import io.gravitee.gateway.reactive.api.context.http.HttpExecutionContext;
 import io.gravitee.gateway.reactive.api.hook.PolicyMessageHook;
 import io.gravitee.gateway.reactive.core.context.interruption.InterruptionException;
 import io.gravitee.gateway.reactive.core.context.interruption.InterruptionFailureException;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Maybe;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -286,5 +292,126 @@ class HookHelperTest {
         verify(mockHook2, times(0)).error(any(), any(), any(), any());
         verify(mockHook2, times(0)).interrupt(any(), any(), any());
         verifyNoMoreInteractions(mockHook2);
+    }
+
+    @Nested
+    @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+    class ConditionalHooks {
+
+        @Test
+        void should_run_the_component_alone_when_no_hook_is_active() {
+            // Given
+            var inactive = new RecordingHook(false);
+            var subscribed = new AtomicBoolean();
+
+            // When
+            HookHelper.hook(
+                () -> Completable.fromRunnable(() -> subscribed.set(true)),
+                "componentId",
+                List.of(inactive),
+                mockCtx,
+                ExecutionPhase.REQUEST
+            )
+                .test()
+                .assertResult();
+
+            // Then
+            assertThat(subscribed).isTrue();
+            assertThat(inactive.calls).isZero();
+        }
+
+        @Test
+        void should_run_every_hook_when_one_hook_is_active() {
+            // Given
+            var inactive = new RecordingHook(false);
+            var active = new RecordingHook(true);
+
+            // When
+            HookHelper.hook(Completable::complete, "componentId", List.of(inactive, active), mockCtx, ExecutionPhase.REQUEST)
+                .test()
+                .assertResult();
+
+            // Then
+            assertThat(inactive.calls).isEqualTo(2);
+            assertThat(active.calls).isEqualTo(2);
+        }
+
+        @Test
+        void should_run_every_hook_when_a_hook_is_not_conditional() {
+            // Given
+            var inactive = new RecordingHook(false);
+            var unconditional = new UnconditionalRecordingHook();
+
+            // When
+            HookHelper.hook(Completable::complete, "componentId", List.of(inactive, unconditional), mockCtx, ExecutionPhase.REQUEST)
+                .test()
+                .assertResult();
+
+            // Then
+            assertThat(inactive.calls).isEqualTo(2);
+            assertThat(unconditional.calls).isEqualTo(2);
+        }
+
+        @Test
+        void should_run_the_maybe_component_alone_when_no_hook_is_active() {
+            // Given
+            var inactive = new RecordingHook(false);
+
+            // When
+            HookHelper.<String>hookMaybe(() -> Maybe.just("value"), "componentId", List.of(inactive), mockCtx, ExecutionPhase.REQUEST)
+                .test()
+                .assertResult("value");
+
+            // Then
+            assertThat(inactive.calls).isZero();
+        }
+
+        @Test
+        void should_run_every_hook_around_the_maybe_component_when_one_hook_is_active() {
+            // Given
+            var active = new RecordingHook(true);
+
+            // When
+            HookHelper.<String>hookMaybe(() -> Maybe.just("value"), "componentId", List.of(active), mockCtx, ExecutionPhase.REQUEST)
+                .test()
+                .assertResult("value");
+
+            // Then
+            assertThat(active.calls).isEqualTo(2);
+        }
+    }
+
+    private static class UnconditionalRecordingHook implements PolicyMessageHook {
+
+        int calls;
+
+        @Override
+        public String id() {
+            return "unconditional";
+        }
+
+        @Override
+        public Completable pre(String id, HttpExecutionContext ctx, ExecutionPhase executionPhase) {
+            return Completable.fromRunnable(() -> calls++);
+        }
+
+        @Override
+        public Completable post(String id, HttpExecutionContext ctx, ExecutionPhase executionPhase) {
+            return Completable.fromRunnable(() -> calls++);
+        }
+    }
+
+    private static class RecordingHook extends UnconditionalRecordingHook implements ConditionalHook {
+
+        private final boolean active;
+
+        RecordingHook(boolean active) {
+            this.active = active;
+        }
+
+        @Override
+        public boolean isActive(HttpExecutionContext ctx) {
+            return active;
+        }
     }
 }

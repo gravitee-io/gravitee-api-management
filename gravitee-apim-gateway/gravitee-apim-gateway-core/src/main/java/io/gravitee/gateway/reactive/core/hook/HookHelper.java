@@ -45,7 +45,7 @@ public class HookHelper {
         final HttpExecutionContext ctx,
         final ExecutionPhase executionPhase
     ) {
-        if (hooks != null && !hooks.isEmpty()) {
+        if (hasActiveHook(hooks, ctx)) {
             return executeHooks(componentId, hooks, HookPhase.PRE, ctx, executionPhase, null, null)
                 .andThen(
                     Completable.defer(() -> {
@@ -76,7 +76,7 @@ public class HookHelper {
         final HttpExecutionContext ctx,
         final ExecutionPhase executionPhase
     ) {
-        if (hooks != null && !hooks.isEmpty()) {
+        if (hasActiveHook(hooks, ctx)) {
             return executeHooks(componentId, hooks, HookPhase.PRE, ctx, executionPhase, null, null)
                 .andThen(Maybe.defer(maybeSupplier::get))
                 .switchIfEmpty(executeHooks(componentId, hooks, HookPhase.POST, ctx, executionPhase, null, null).toMaybe())
@@ -88,6 +88,19 @@ public class HookHelper {
         } else {
             return maybeSupplier.get();
         }
+    }
+
+    private static boolean hasActiveHook(final List<? extends HttpHook> hooks, final HttpExecutionContext ctx) {
+        if (hooks == null) {
+            return false;
+        }
+        // Indexed loop: this runs for every component of every request, an iterator would allocate.
+        for (int i = 0; i < hooks.size(); i++) {
+            if (!(hooks.get(i) instanceof ConditionalHook conditionalHook) || conditionalHook.isActive(ctx)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static <T extends HttpHook> Completable executeHookOnError(

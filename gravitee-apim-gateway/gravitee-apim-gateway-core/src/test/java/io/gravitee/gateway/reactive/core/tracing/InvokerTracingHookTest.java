@@ -33,6 +33,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class InvokerTracingHookTest {
@@ -92,5 +94,18 @@ class InvokerTracingHookTest {
         // Then
         verifyNoInteractions(openTelemetryTracer);
         assertThat(ctx.<Span>getInternalAttribute("tracing-span-Invoker")).isNull();
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = { "true,true", "false,false", "null,true" }, nullValues = "null")
+    void should_be_active_only_when_the_request_is_traced(Boolean tracingEnabled, boolean expectedActive) {
+        // Given
+        ctx.setInternalAttribute(ATTR_INTERNAL_TRACING_ENABLED, tracingEnabled);
+
+        // When
+        boolean active = hook.isActive(ctx);
+
+        // Then
+        assertThat(active).isEqualTo(expectedActive);
     }
 }
