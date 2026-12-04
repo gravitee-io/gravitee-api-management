@@ -119,7 +119,7 @@ class GetLatestClientCertificateUseCaseTest {
         }
 
         @Test
-        void should_return_a_scheduled_certificate_when_it_is_the_most_recently_added() {
+        void should_prefer_the_active_certificate_over_a_more_recently_added_scheduled_one() {
             var active = certificate(
                 "active",
                 "PEM-ACTIVE",
@@ -140,7 +140,29 @@ class GetLatestClientCertificateUseCaseTest {
 
             var result = useCase.execute(input());
 
-            assertThat(result.clientCertificate().id()).isEqualTo(scheduled.id());
+            assertThat(result.clientCertificate().id()).isEqualTo(active.id());
+        }
+
+        @Test
+        void should_return_the_most_recently_added_scheduled_certificate_when_none_is_active() {
+            var older = certificate("older", "PEM-OLDER", daysFromNow(-30), daysFromNow(10), null, ClientCertificateStatus.SCHEDULED);
+            var latest = certificate("latest", "PEM-LATEST", daysFromNow(-1), daysFromNow(20), null, ClientCertificateStatus.SCHEDULED);
+            clientCertificateCrudService.initWith(List.of(older, latest));
+
+            var result = useCase.execute(input());
+
+            assertThat(result.clientCertificate().id()).isEqualTo(latest.id());
+        }
+
+        @Test
+        void should_count_a_scheduled_certificate_whose_start_date_has_passed_before_its_status_was_refreshed_as_active() {
+            var active = certificate("active", "PEM-ACTIVE", daysFromNow(-30), null, null, ClientCertificateStatus.ACTIVE);
+            var started = certificate("started", "PEM-STARTED", daysFromNow(-2), daysFromNow(-1), null, ClientCertificateStatus.SCHEDULED);
+            clientCertificateCrudService.initWith(List.of(active, started));
+
+            var result = useCase.execute(input());
+
+            assertThat(result.clientCertificate().id()).isEqualTo(started.id());
         }
 
         @Test
