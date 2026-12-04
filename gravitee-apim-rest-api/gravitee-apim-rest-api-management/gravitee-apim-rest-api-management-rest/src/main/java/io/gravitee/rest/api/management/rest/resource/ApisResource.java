@@ -85,6 +85,7 @@ import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.container.ResourceContext;
@@ -607,13 +608,19 @@ public class ApisResource extends AbstractResource {
     }
 
     @Path("{api}")
-    public ApiResource getApiResource() {
+    public ApiResource getApiResource(@PathParam("api") @Parameter(name = "api", hidden = true) String api) {
+        requireApiInCurrentEnvironment(api);
         return resourceContext.getResource(ApiResource.class);
     }
 
     @Path("{api}/media")
-    public ApiMediaResource getApiMediaResource() {
+    public ApiMediaResource getApiMediaResource(@PathParam("api") @Parameter(name = "api", hidden = true) String api) {
+        requireApiInCurrentEnvironment(api);
         return resourceContext.getResource(ApiMediaResource.class);
+    }
+
+    private void requireApiInCurrentEnvironment(String api) {
+        apiSearchService.findRepositoryApiById(GraviteeContext.getExecutionContext(), api);
     }
 
     private ApiListItem convert(ApiEntity api, boolean isRatingServiceEnabled) {

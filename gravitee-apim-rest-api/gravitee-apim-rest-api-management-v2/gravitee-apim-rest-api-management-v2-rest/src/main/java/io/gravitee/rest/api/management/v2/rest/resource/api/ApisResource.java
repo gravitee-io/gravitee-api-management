@@ -75,7 +75,9 @@ import io.gravitee.rest.api.model.v4.api.GenericApiEntity;
 import io.gravitee.rest.api.rest.annotation.Permission;
 import io.gravitee.rest.api.rest.annotation.Permissions;
 import io.gravitee.rest.api.security.utils.ImageUtils;
+import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
 import io.gravitee.rest.api.service.search.query.QueryBuilder;
 import io.gravitee.rest.api.service.v4.ApiStateService;
 import io.gravitee.rest.api.service.v4.exception.InvalidPathException;
@@ -90,6 +92,7 @@ import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.container.ResourceContext;
@@ -131,8 +134,17 @@ public class ApisResource extends AbstractResource {
     private VerifyApiHostsUseCase verifyApiHostsUseCase;
 
     @Path("{apiId}")
-    public ApiResource getApiResource() {
+    public ApiResource getApiResource(@PathParam("apiId") String apiId) {
+        requireApiInCurrentEnvironment(apiId);
         return resourceContext.getResource(ApiResource.class);
+    }
+
+    private void requireApiInCurrentEnvironment(String apiId) {
+        ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+        if (!executionContext.hasEnvironmentId()) {
+            throw new ApiNotFoundException(apiId);
+        }
+        apiSearchService.findRepositoryApiById(executionContext, apiId);
     }
 
     @Inject
