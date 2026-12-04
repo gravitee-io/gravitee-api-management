@@ -37,6 +37,7 @@ import { ApiV4, ConnectionLog, ApiSubscriptionsResponse, Subscription } from '..
 import { Constants } from '../../../../entities/Constants';
 import { CONSTANTS_TESTING, GioTestingModule } from '../../../../shared/testing';
 import { fakeConnectionLog } from '../../../../entities/management-api-v2/log/connectionLog.fixture';
+import { GioTestingPermissionProvider } from '../../../../shared/components/gio-permission/gio-permission.service';
 
 const API_ID = 'api-test-id';
 const defaultApi = {
@@ -58,8 +59,8 @@ describe('WebhookLogsComponent', () => {
   let dateNowSpy: jest.SpyInstance;
   let momentNowSpy: jest.SpyInstance;
 
-  const setupComponent = async (options?: { queryParams?: Record<string, string | undefined>; api?: ApiV4 }) => {
-    const { queryParams = {}, api = defaultApi } = options ?? {};
+  const setupComponent = async (options?: { queryParams?: Record<string, string | undefined>; api?: ApiV4; permissions?: string[] }) => {
+    const { queryParams = {}, api = defaultApi, permissions = ['api-log-r', 'api-definition-r', 'api-definition-u'] } = options ?? {};
 
     TestBed.configureTestingModule({
       imports: [WebhookLogsComponent, WebhookSettingsDialogComponent, NoopAnimationsModule, MatIconTestingModule, GioTestingModule],
@@ -77,6 +78,7 @@ describe('WebhookLogsComponent', () => {
           },
         },
         { provide: Constants, useValue: CONSTANTS_TESTING },
+        { provide: GioTestingPermissionProvider, useValue: permissions },
         provideHttpClient(withInterceptorsFromDi()),
         provideHttpClientTesting(),
       ],
@@ -382,6 +384,38 @@ describe('WebhookLogsComponent', () => {
 
     const dialog = await rootLoader.getHarness(WebhookSettingsDialogHarness);
     expect(dialog).not.toBeNull();
+  });
+
+  it.each([
+    [['api-log-r']],
+    [['api-log-r', 'api-definition-r']],
+    [['api-log-r', 'api-definition-u']],
+    [['api-log-r', 'api-gateway_definition-u']],
+  ])('should hide the Configure Webhook Reporting button without definition read and update (%s)', async (permissions: string[]) => {
+    await setupComponent({ permissions });
+
+    expect(await harness.hasConfigureReportingButton()).toBe(false);
+  });
+
+  it.each([[['api-log-r', 'api-definition-r', 'api-definition-u']], [['api-log-r', 'api-definition-r', 'api-gateway_definition-u']]])(
+    'should show the Configure Webhook Reporting button with definition read and update (%s)',
+    async (permissions: string[]) => {
+      await setupComponent({ permissions });
+
+      expect(await harness.hasConfigureReportingButton()).toBe(true);
+    },
+  );
+
+  it('should not open the settings dialog from the query parameter without definition read and update', async () => {
+    await setupComponent({ queryParams: { openSettings: 'true' }, permissions: ['api-log-r'] });
+
+    expect(TestBed.inject(MatDialog).openDialogs).toHaveLength(0);
+  });
+
+  it('should open the settings dialog from the query parameter with definition read and update', async () => {
+    await setupComponent({ queryParams: { openSettings: 'true' } });
+
+    expect(TestBed.inject(MatDialog).openDialogs).toHaveLength(1);
   });
 
   it('should re-fetch API after settings dialog is saved and pass updated data to the next dialog open', async () => {
