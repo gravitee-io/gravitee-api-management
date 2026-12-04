@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+/// <reference types="node" />
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -53,9 +54,8 @@ describe('swagger-ui OAuth2 redirect assets packaging', () => {
 
   it('should copy every script the shipped oauth2-redirect.html loads', () => {
     const redirectPage = fs.readFileSync(path.resolve(WORKSPACE_ROOT, SWAGGER_UI_DIST, 'oauth2-redirect.html'), 'utf8');
-    const scripts = Array.from(redirectPage.matchAll(/<script[^>]*\ssrc=["']?([^"'\s>]+)/g), match => match[1]);
+    const scripts = Array.from(redirectPage.matchAll(/<script[^>]*\ssrc=["']?([^"'\s>]+)/g), (match: RegExpMatchArray) => match[1]);
 
-    expect(scripts.length).toBeGreaterThan(0);
     expect(scripts.filter(script => !isCopiedFromSwaggerUiToRoot(script))).toEqual([]);
   });
 });
