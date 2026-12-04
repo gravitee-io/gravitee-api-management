@@ -59,6 +59,19 @@ interface DerCsrFile {
 }
 
 const PEM_BEGIN = '-----BEGIN ';
+/** A UTF-8 byte order mark, as read one character per byte. */
+const UTF8_BOM = '\u00ef\u00bb\u00bf';
+
+/** The codes the Portal API gives a refused certificate signing request. */
+const CSR_ERROR_CODES: Record<string, CsrError> = {
+  'errors.clientCertificateRequest.invalid': 'invalid',
+  'errors.clientCertificateRequest.tooLong': 'tooLong',
+};
+
+type CsrError = 'invalid' | 'tooLong';
+
+/** The Portal API refuses a longer request (`maxLength` of `settings.tls.csr`). */
+const CSR_MAX_LENGTH = 16_384;
 
 /** A pasted CSR must be PEM: binary requests can only be uploaded. */
 const pemOnlyValidator: ValidatorFn = (control: AbstractControl) => {
@@ -152,7 +165,7 @@ export class CreateApplicationComponent {
   });
 
   hasApplicationError = signal(false);
-  hasCsrError = signal(false);
+  readonly csrError = signal<CsrError | null>(null);
   readonly derCsrFile = signal<DerCsrFile | null>(null);
 
   constructor() {
@@ -189,7 +202,12 @@ export class CreateApplicationComponent {
 
     const applicationInput = this.buildApplicationInput(formValue, selectedType);
     this.hasApplicationError.set(false);
-    this.hasCsrError.set(false);
+    this.csrError.set(null);
+
+    if ((applicationInput.settings.tls?.csr?.length ?? 0) > CSR_MAX_LENGTH) {
+      this.csrError.set('tooLong');
+      return;
+    }
 
     this.applicationService
       .create(applicationInput)
@@ -199,8 +217,9 @@ export class CreateApplicationComponent {
           this.router.navigate(['/dashboard/applications', application.id]);
         },
         error: err => {
-          if (applicationInput.settings.tls?.csr && this.isInvalidCsrError(err)) {
-            this.hasCsrError.set(true);
+          const csrError = applicationInput.settings.tls?.csr ? this.toCsrError(err) : null;
+          if (csrError) {
+            this.csrError.set(csrError);
             return;
           }
           this.hasApplicationError.set(true);
@@ -219,21 +238,22 @@ export class CreateApplicationComponent {
     if (!file) return;
     const bytes = await readFileBytes(file);
     input.value = '';
-    this.hasCsrError.set(false);
+    this.csrError.set(null);
 
-    const text = toBinaryString(bytes);
+    const binary = toBinaryString(bytes);
+    const text = binary.startsWith(UTF8_BOM) ? binary.slice(UTF8_BOM.length) : binary;
     if (text.trim().startsWith(PEM_BEGIN)) {
       this.derCsrFile.set(null);
       this.form.controls.csr.setValue(text);
     } else {
       this.form.controls.csr.setValue('');
-      this.derCsrFile.set({ fileName: file.name, base64: btoa(text) });
+      this.derCsrFile.set({ fileName: file.name, base64: btoa(binary) });
     }
   }
 
   removeDerCsrFile(): void {
     this.derCsrFile.set(null);
-    this.hasCsrError.set(false);
+    this.csrError.set(null);
   }
 
   onCancel(): void {
@@ -404,10 +424,10 @@ export class CreateApplicationComponent {
     };
   }
 
-  private isInvalidCsrError(err: unknown): boolean {
-    if (!(err instanceof HttpErrorResponse) || err.status !== 400) return false;
-    const errors = (err.error?.errors ?? []) as Array<{ message?: string }>;
-    return errors.some(e => e.message?.includes('certificate signing request'));
+  private toCsrError(err: unknown): CsrError | null {
+    if (!(err instanceof HttpErrorResponse) || err.status !== 400) return null;
+    const errors = (err.error?.errors ?? []) as Array<{ code?: string }>;
+    return errors.map(e => CSR_ERROR_CODES[e.code ?? '']).find(csrError => !!csrError) ?? null;
   }
 }
 
