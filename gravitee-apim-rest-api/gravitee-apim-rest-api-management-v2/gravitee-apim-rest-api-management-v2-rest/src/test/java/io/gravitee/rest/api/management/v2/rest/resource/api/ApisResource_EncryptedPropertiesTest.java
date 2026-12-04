@@ -166,9 +166,7 @@ class ApisResource_EncryptedPropertiesTest extends AbstractApisResourceTest {
         var content = new ArrayList<GenericApiEntity>(List.of(apis));
         var page = new Page<>(content, 1, content.size(), content.size());
         when(apiServiceV4.findAll(any(), anyString(), anyBoolean(), any(), any(), any())).thenReturn(page);
-        when(
-            apiSearchServiceV4.search(any(), anyString(), anyBoolean(), any(), any(), anyBoolean(), anyBoolean(), any(), any())
-        ).thenReturn(page);
+        when(apiSearchServiceV4.search(any(), anyString(), anyBoolean(), any(), any(), anyBoolean(), anyBoolean(), any())).thenReturn(page);
     }
 
     private void givenNoDefinitionUpdate(String apiId) {

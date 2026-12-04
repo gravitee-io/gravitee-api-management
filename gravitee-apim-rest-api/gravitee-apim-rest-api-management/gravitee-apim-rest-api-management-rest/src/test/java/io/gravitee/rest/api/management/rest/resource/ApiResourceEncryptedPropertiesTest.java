@@ -34,12 +34,11 @@ import io.gravitee.rest.api.service.common.GraviteeContext;
 import jakarta.ws.rs.core.Response;
 import java.util.Date;
 import java.util.List;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Nested;
-import org.junit.jupiter.api.Test;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
 
-class ApiResourceEncryptedPropertiesTest extends AbstractResourceTest {
+public class ApiResourceEncryptedPropertiesTest extends AbstractResourceTest {
 
     private static final String API = "my-api";
 
@@ -48,8 +47,8 @@ class ApiResourceEncryptedPropertiesTest extends AbstractResourceTest {
         return "apis/";
     }
 
-    @BeforeEach
-    void init() {
+    @Before
+    public void init() {
         var api = new ApiEntity();
         api.setId(API);
         api.setName(API);
@@ -61,75 +60,63 @@ class ApiResourceEncryptedPropertiesTest extends AbstractResourceTest {
         when(apiExportService.exportAsMaskedJson(any(), eq(API), anyString(), any(String[].class))).thenReturn("{\"with\":\"mask\"}");
     }
 
-    @AfterEach
-    void cleanUp() {
+    @After
+    public void cleanUp() {
         reset(apiService, apiExportService);
     }
 
-    @Nested
-    class Export {
+    @Test
+    public void export_should_return_ciphertext_to_a_caller_who_can_update_the_api() {
+        Response response = envTarget(API).path("export").request().get();
 
-        @Test
-        void should_export_ciphertext_to_a_caller_who_can_update_the_api() {
-            Response response = envTarget(API).path("export").request().get();
-
-            assertThat(response.getStatus()).isEqualTo(OK_200);
-            assertThat(response.readEntity(String.class)).contains("ciphertext");
-        }
-
-        @Test
-        void should_export_the_mask_to_a_caller_who_can_only_read_the_api() {
-            denyUpdate();
-
-            Response response = envTarget(API).path("export").request().get();
-
-            assertThat(response.getStatus()).isEqualTo(OK_200);
-            assertThat(response.readEntity(String.class)).contains("mask");
-        }
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(String.class)).contains("ciphertext");
     }
 
-    @Nested
-    class Definition {
+    @Test
+    public void export_should_return_the_mask_to_a_caller_who_can_only_read_the_api() {
+        denyUpdate();
 
-        @Test
-        void should_return_ciphertext_to_a_caller_who_can_update_the_api() {
-            Response response = envTarget(API).path("definition").request().get();
+        Response response = envTarget(API).path("export").request().get();
 
-            assertThat(response.getStatus()).isEqualTo(OK_200);
-            assertThat(response.readEntity(String.class)).contains("ciphertext");
-        }
-
-        @Test
-        void should_return_the_mask_to_a_caller_who_can_only_read_the_api() {
-            denyUpdate();
-
-            Response response = envTarget(API).path("definition").request().get();
-
-            assertThat(response.getStatus()).isEqualTo(OK_200);
-            assertThat(response.readEntity(String.class)).contains("mask");
-        }
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(String.class)).contains("mask");
     }
 
-    @Nested
-    class Get {
+    @Test
+    public void definition_should_return_ciphertext_to_a_caller_who_can_update_the_api() {
+        Response response = envTarget(API).path("definition").request().get();
 
-        @Test
-        void should_return_ciphertext_to_a_caller_who_can_update_the_api() {
-            Response response = envTarget(API).request().get();
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(String.class)).contains("ciphertext");
+    }
 
-            assertThat(response.getStatus()).isEqualTo(OK_200);
-            assertThat(response.readEntity(String.class)).contains("ciphertext").doesNotContain(ENCRYPTED_VALUE_MASK);
-        }
+    @Test
+    public void definition_should_return_the_mask_to_a_caller_who_can_only_read_the_api() {
+        denyUpdate();
 
-        @Test
-        void should_return_the_mask_to_a_caller_who_can_only_read_the_api() {
-            denyUpdate();
+        Response response = envTarget(API).path("definition").request().get();
 
-            Response response = envTarget(API).request().get();
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(String.class)).contains("mask");
+    }
 
-            assertThat(response.getStatus()).isEqualTo(OK_200);
-            assertThat(response.readEntity(String.class)).doesNotContain("ciphertext").contains(ENCRYPTED_VALUE_MASK);
-        }
+    @Test
+    public void get_should_return_ciphertext_to_a_caller_who_can_update_the_api() {
+        Response response = envTarget(API).request().get();
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(String.class)).contains("ciphertext").doesNotContain(ENCRYPTED_VALUE_MASK);
+    }
+
+    @Test
+    public void get_should_return_the_mask_to_a_caller_who_can_only_read_the_api() {
+        denyUpdate();
+
+        Response response = envTarget(API).request().get();
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(String.class)).doesNotContain("ciphertext").contains(ENCRYPTED_VALUE_MASK);
     }
 
     private void denyUpdate() {
