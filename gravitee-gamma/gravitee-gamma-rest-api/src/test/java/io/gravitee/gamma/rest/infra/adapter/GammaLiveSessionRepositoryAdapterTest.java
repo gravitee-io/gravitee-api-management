@@ -35,6 +35,8 @@ import io.gravitee.gamma.rest.infra.adapter.inmemory.InMemoryLiveSessionSpi;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.model.LiveSession;
 import java.util.Date;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -128,6 +130,36 @@ class GammaLiveSessionRepositoryAdapterTest extends LiveSessionRepositoryContrac
 
         // Then
         assertThat(latest).get().extracting("filters").isEqualTo(expected);
+    }
+
+    /** The stores keep sets in no order of their own: the JSON column of the SQL stores and MongoDB. */
+    @Test
+    void should_read_the_filters_sorted_whatever_order_they_are_stored_in() throws Exception {
+        // Given
+        spi.create(
+            LiveSession.builder()
+                .id(SESSION_ID)
+                .apiId(API_ID)
+                .createdAt(Date.from(NOW))
+                .filters(
+                    LiveSession.Filters.builder()
+                        .methods(new LinkedHashSet<>(List.of("POST", "GET")))
+                        .paths(new LinkedHashSet<>(List.of("/pets", "/orders", "/admin")))
+                        .statuses(new LinkedHashSet<>(List.of(502, 500)))
+                        .build()
+                )
+                .build()
+        );
+
+        // When
+        var filters = adapter.findLatestByApiId(API_ID).orElseThrow().filters();
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(filters.methods()).containsExactly("GET", "POST");
+            softly.assertThat(filters.paths()).containsExactly("/admin", "/orders", "/pets");
+            softly.assertThat(filters.statuses()).containsExactly(500, 502);
+        });
     }
 
     @Nested
