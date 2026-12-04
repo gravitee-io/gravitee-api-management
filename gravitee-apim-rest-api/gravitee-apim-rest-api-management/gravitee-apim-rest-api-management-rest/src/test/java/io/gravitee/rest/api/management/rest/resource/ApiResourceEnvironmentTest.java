@@ -35,11 +35,10 @@ import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.Response;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import java.util.List;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
 
 public class ApiResourceEnvironmentTest extends AbstractResourceTest {
 
@@ -50,7 +49,7 @@ public class ApiResourceEnvironmentTest extends AbstractResourceTest {
         return "apis/";
     }
 
-    @BeforeEach
+    @Before
     public void init() {
         reset(apiService, apiSearchServiceV4, definitionContextService);
         when(permissionService.hasPermission(any(), any(), any(), any())).thenReturn(true);
@@ -60,19 +59,20 @@ public class ApiResourceEnvironmentTest extends AbstractResourceTest {
         );
     }
 
-    @AfterEach
+    @After
     public void tearDown() {
         reset(apiService, apiSearchServiceV4, definitionContextService);
         GraviteeContext.cleanContext();
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = { "members", "audit", "alerts", "groups", "quality-rules", "media/some-hash" })
-    public void should_return_404_when_api_is_not_found_in_the_environment(String path) {
-        Response response = envTarget(API).path(path).request().get();
+    @Test
+    public void should_return_404_when_api_is_not_found_in_the_environment() {
+        for (String path : List.of("members", "audit", "alerts", "groups", "quality-rules", "media/some-hash")) {
+            Response response = envTarget(API).path(path).request().get();
 
-        assertThat(response.getStatus()).isEqualTo(HttpStatusCode.NOT_FOUND_404);
-        assertThat(response.readEntity(String.class)).contains("api.notFound");
+            assertThat(response.getStatus()).as(path).isEqualTo(HttpStatusCode.NOT_FOUND_404);
+            assertThat(response.readEntity(String.class)).as(path).contains("api.notFound");
+        }
     }
 
     @Test
