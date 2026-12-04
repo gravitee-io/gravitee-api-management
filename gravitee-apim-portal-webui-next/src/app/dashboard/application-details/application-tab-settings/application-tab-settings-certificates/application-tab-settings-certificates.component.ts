@@ -180,11 +180,7 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
       .subscribe({
         next: latest => this.saveAsPemFile(latest),
         error: (err: unknown) => {
-          this.error.set(
-            err instanceof HttpErrorResponse && err.status === 404
-              ? $localize`:@@noCertificateToDownload:This application has no certificate to download.`
-              : $localize`:@@downloadCertificateError:An error occurred while downloading the certificate. Please try again`,
-          );
+          this.error.set(this.downloadErrorMessage(err));
         },
       });
   }
@@ -202,8 +198,22 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
     const link = document.createElement('a');
     link.href = url;
     link.download = `${kebabCase(latest.name) || 'certificate'}.pem`;
+    // Firefox and Safari can cancel the download of a detached link, or of a URL revoked during the click.
+    document.body.appendChild(link);
     link.click();
-    URL.revokeObjectURL(url);
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url));
+  }
+
+  private downloadErrorMessage(err: unknown): string {
+    const status = err instanceof HttpErrorResponse ? err.status : undefined;
+    if (status === 403) {
+      return $localize`:@@certificateDownloadDisabled:Certificate download is not enabled on this portal.`;
+    }
+    if (status === 404) {
+      return $localize`:@@noCertificateToDownload:This application has no certificate to download.`;
+    }
+    return $localize`:@@downloadCertificateError:An error occurred while downloading the certificate. Please try again`;
   }
 
   private formatEndsAtDisplay(endsAt: string | undefined): string {

@@ -155,7 +155,10 @@ describe('ApplicationTabSettingsCertificatesComponent', () => {
       const createObjectURL = jest.fn().mockReturnValue('blob:latest');
       const revokeObjectURL = jest.fn();
       Object.assign(URL, { createObjectURL, revokeObjectURL });
-      const clickSpy = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+      let attachedWhenClicked = false;
+      const clickSpy = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+        attachedWhenClicked = document.body.contains(this);
+      });
 
       const harness = await initWithCertificates([fakeCertificate()]);
       await harness.clickDownloadButton();
@@ -170,16 +173,45 @@ describe('ApplicationTabSettingsCertificatesComponent', () => {
       const blob: Blob = createObjectURL.mock.calls[0][0];
       expect(blob.type).toEqual('application/x-pem-file');
       expect(await readBlobAsText(blob)).toEqual(latest.certificate);
+      expect(attachedWhenClicked).toBe(true);
+      expect(document.body.contains(savedLink)).toBe(false);
+    });
+
+    it('should revoke the object URL only after the click has been handled', async () => {
+      enableDownload(true);
+      const revokeObjectURL = jest.fn();
+      Object.assign(URL, { createObjectURL: jest.fn().mockReturnValue('blob:latest'), revokeObjectURL });
+      jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+
+      const harness = await initWithCertificates([fakeCertificate()]);
+      await harness.clickDownloadButton();
+      httpTestingController.expectOne(`${TESTING_BASE_URL}/applications/${applicationId}/certificates/_latest`).flush(latest);
+
+      expect(revokeObjectURL).not.toHaveBeenCalled();
+      await new Promise(resolve => setTimeout(resolve));
       expect(revokeObjectURL).toHaveBeenCalledWith('blob:latest');
     });
 
-    it('should show an error when the download is refused', async () => {
+    it('should say certificate download is disabled when the download is refused', async () => {
       enableDownload(true);
       const harness = await initWithCertificates([fakeCertificate()]);
       await harness.clickDownloadButton();
       httpTestingController
         .expectOne(`${TESTING_BASE_URL}/applications/${applicationId}/certificates/_latest`)
         .flush({ message: 'Certificate download is not enabled on this environment.' }, { status: 403, statusText: 'Forbidden' });
+      fixture.detectChanges();
+
+      const error = await harness.getErrorMessage();
+      expect(await error?.text()).toContain('Certificate download is not enabled on this portal.');
+    });
+
+    it('should show a generic error when the download fails', async () => {
+      enableDownload(true);
+      const harness = await initWithCertificates([fakeCertificate()]);
+      await harness.clickDownloadButton();
+      httpTestingController
+        .expectOne(`${TESTING_BASE_URL}/applications/${applicationId}/certificates/_latest`)
+        .flush({ message: 'Internal error' }, { status: 500, statusText: 'Internal Server Error' });
       fixture.detectChanges();
 
       const error = await harness.getErrorMessage();
