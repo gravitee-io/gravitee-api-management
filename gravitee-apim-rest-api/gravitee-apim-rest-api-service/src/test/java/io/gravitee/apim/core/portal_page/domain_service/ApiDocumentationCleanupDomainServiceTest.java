@@ -17,6 +17,7 @@ package io.gravitee.apim.core.portal_page.domain_service;
 
 import static fixtures.core.model.PortalNavigationItemFixtures.ENV_ID;
 import static fixtures.core.model.PortalNavigationItemFixtures.ORG_ID;
+import static fixtures.core.model.PortalNavigationItemFixtures.PORTAL_REFERENCE;
 import static fixtures.core.model.PortalNavigationItemFixtures.aFolder;
 import static fixtures.core.model.PortalNavigationItemFixtures.aLink;
 import static fixtures.core.model.PortalNavigationItemFixtures.aPage;
@@ -183,6 +184,7 @@ class ApiDocumentationCleanupDomainServiceTest {
         var otherEnvironmentListing = PortalNavigationApi.builder()
             .id(PortalNavigationItemId.random())
             .organizationId(ORG_ID)
+            .reference(PORTAL_REFERENCE)
             .environmentId("other-env")
             .title("Other environment listing")
             .segment("other-environment-listing")
