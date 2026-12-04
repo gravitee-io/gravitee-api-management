@@ -35,6 +35,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -74,6 +75,17 @@ abstract class AbstractLiveSessionResourceTest extends AbstractResourceTest {
         var request = aRequest();
         request.put(property, value);
         return request;
+    }
+
+    /** Filters on one criterion only, which may be a null list or hold a null. */
+    static Map<String, Object> aRequestFiltering(String criterion, List<?> values) {
+        var filters = new HashMap<String, Object>();
+        filters.put(criterion, values);
+        return aRequestWith("filters", filters);
+    }
+
+    static Map<String, Object> aRequestFiltering(Map<String, Object> filters) {
+        return aRequestWith("filters", filters);
     }
 
     static Map<String, Object> aRequestWithout(String property) {

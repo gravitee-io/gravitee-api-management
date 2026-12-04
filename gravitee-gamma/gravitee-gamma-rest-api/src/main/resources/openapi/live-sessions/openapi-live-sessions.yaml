@@ -334,6 +334,12 @@ components:
                 - The duration is missing, zero, negative or above the maximum of the installation, which the message gives.
                 - The name exceeds 256 characters once cleaned, or 1024 before.
                 - The name holds a control character or half of a surrogate pair.
+                - A method of the filters is not one of `CONNECT`, `DELETE`, `GET`, `HEAD`, `OPTIONS`, `PATCH`, `POST`, `PUT`,
+                  `TRACE`, `OTHER`, in capitals.
+                - A path of the filters is blank, holds a control character (such as a line break or a tab), a character
+                  outside the Basic Multilingual Plane (such as an emoji) or half of a surrogate pair, or exceeds 256
+                  characters, or the filters hold more than 50 paths.
+                - A status of the filters is not between 100 and 599.
                 - The API cannot run a session: it is not a V4 API, not an HTTP proxy, not started or not deployed.
             content:
                 application/json:
@@ -391,6 +397,8 @@ components:
                 includeBodies:
                     type: boolean
                     description: Recorded with the session. It is not sent to the gateways yet, so it does not decide whether bodies are captured (FOUND-541).
+                filters:
+                    $ref: "#/components/schemas/LiveSessionFilters"
 
         UpdateLiveSession:
             type: object
@@ -420,6 +428,7 @@ components:
                 - duration
                 - includeBodies
                 - deploymentId
+                - filters
             properties:
                 id:
                     type: string
@@ -443,12 +452,67 @@ components:
                 deploymentId:
                     type: string
                     description: Id of the deployment of the API the gateways ran when the session started.
+                filters:
+                    $ref: "#/components/schemas/LiveSessionFilters"
                 stoppedAt:
                     type: string
                     format: date-time
                     description: Absent until a manual stop.
                 stoppedBy:
                     $ref: "#/components/schemas/LiveSessionUser"
+
+        LiveSessionFilters:
+            type: object
+            additionalProperties: false
+            description: |
+                The calls a session captures. An empty list restricts nothing on its criterion: without filters, or with
+                `null`, `{}` or empty lists, the session captures every call. In each list, a value given twice is kept
+                once. How the criteria combine is decided by the gateways.
+
+                Left out, or `null`, in a request, a list is empty. A session always carries the three lists, each sorted:
+                methods and paths in the order of their characters, statuses ascending.
+            properties:
+                methods:
+                    type: array
+                    description: The methods of the calls to capture, as the Management API names them, in capitals.
+                    items:
+                        type: string
+                        enum:
+                            - CONNECT
+                            - DELETE
+                            - GET
+                            - HEAD
+                            - OPTIONS
+                            - PATCH
+                            - POST
+                            - PUT
+                            - TRACE
+                            - OTHER
+                    example: [GET, POST]
+                paths:
+                    type: array
+                    description: |
+                        A call is captured when its URL contains one of them. A path is kept as written: neither trimmed nor
+                        normalized. The filters hold at most 50 paths, a path given twice counting twice.
+                    maxItems: 50
+                    items:
+                        type: string
+                        minLength: 1
+                        maxLength: 256
+                        description: |
+                            Not blank, no control character (such as a line break or a tab), and only characters of the
+                            Basic Multilingual Plane: no emoji, nor half of a surrogate pair, which the SQL stores of MySQL and
+                            MariaDB cannot keep.
+                    example: [/checkout, /orders]
+                statuses:
+                    type: array
+                    description: The response statuses of the calls to capture.
+                    items:
+                        type: integer
+                        format: int32
+                        minimum: 100
+                        maximum: 599
+                    example: [500, 502]
 
         LiveSessionsResponse:
             type: object

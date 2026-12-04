@@ -46,6 +46,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -131,10 +132,24 @@ class UpdateLiveSessionResourceTest extends AbstractLiveSessionResourceTest {
             assertThat(response.getStatus()).isEqualTo(OK_200);
             assertThat(response.readEntity(JsonNode.class)).hasToString(
                 ("{'id':'session-id','apiId':'api-id','name':'Bug du header','createdBy':{'id':'user-id','displayName':'Jane Doe'}," +
-                    "'createdAt':'2026-11-30T10:15:30.123Z','duration':600000,'includeBodies':true,'deploymentId':'deployment-id'}").replace(
-                    '\'',
-                    '"'
-                )
+                    "'createdAt':'2026-11-30T10:15:30.123Z','duration':600000,'includeBodies':true,'deploymentId':'deployment-id'," +
+                    "'filters':{'methods':[],'paths':[],'statuses':[]}}").replace('\'', '"')
+            );
+        }
+
+        @Test
+        void should_answer_the_filters_of_the_renamed_session() {
+            // Given
+            fixture.givenASession(session ->
+                session.filters(new LiveSession.Filters(Set.of("GET"), Set.of("/pets", "/checkout"), Set.of()))
+            );
+
+            // When
+            var body = rename(SESSION_ID, NEW_NAME).readEntity(JsonNode.class);
+
+            // Then
+            assertThat(body.get("filters")).hasToString(
+                "{'methods':['GET'],'paths':['/checkout','/pets'],'statuses':[]}".replace('\'', '"')
             );
         }
 
