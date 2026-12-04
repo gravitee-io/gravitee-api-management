@@ -22,10 +22,17 @@ import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.SESSI
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.TEN_MINUTES;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.USER_ID;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aCommand;
+import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aCommandFiltering;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.anAuditInfo;
+import static io.gravitee.gamma.rest.core.live_session.model.LiveSession.Filters.MAX_PATHS;
+import static io.gravitee.gamma.rest.core.live_session.model.LiveSession.Filters.MAX_PATH_LENGTH;
+import static io.gravitee.gamma.rest.core.live_session.model.LiveSession.Filters.MAX_STATUS;
+import static io.gravitee.gamma.rest.core.live_session.model.LiveSession.Filters.MIN_STATUS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import fixtures.core.model.ApiFixtures;
 import inmemory.ApiCrudServiceInMemory;
 import inmemory.AuditCrudServiceInMemory;
@@ -47,6 +54,7 @@ import io.gravitee.apim.core.user.crud_service.UserCrudService;
 import io.gravitee.apim.infra.adapter.GraviteeJacksonMapper;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonSerializer;
+import io.gravitee.common.http.HttpMethod;
 import io.gravitee.gamma.rest.core.live_session.model.UpdateLiveSessionCommand;
 import io.gravitee.gamma.rest.core.live_session.use_case.DeleteLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.FindLiveSessionUseCase;
@@ -61,13 +69,17 @@ import io.gravitee.repository.management.model.LiveSession;
 import io.gravitee.repository.management.model.Parameter;
 import io.gravitee.rest.api.model.EventType;
 import io.gravitee.rest.api.model.parameters.Key;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
@@ -122,8 +134,66 @@ class GammaLiveSessionsConfigurationTest {
                             .assertThat(event.getId())
                             .isEqualTo(GenericEvent.latestEventId(ENVIRONMENT_ID, "runtime-overlay.tracing", SESSION_ID));
                         softly.assertThat(event.getExpiresAt().toInstant()).isEqualTo(started.createdAt().plusMillis(TEN_MINUTES));
+                        softly
+                            .assertThat(payloadOf(event))
+                            .hasToString(
+                                "{\"apiId\":\"" + API_ID + "\",\"includeBodies\":true,\"methods\":[],\"paths\":[],\"statuses\":[]}"
+                            );
                     })
                 );
+        }
+    }
+
+    /** The overlay inside the envelope of the generic event. */
+    private static JsonNode payloadOf(Event event) {
+        try {
+            return GraviteeJacksonMapper.getInstance().readTree(event.getPayload()).get("payload");
+        } catch (JsonProcessingException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /**
+     * The largest filters a session holds: the most paths, each of the longest length, in characters of 3 bytes each in UTF-8,
+     * the most a character of a path costs, with every method and every status. Built on the bounds of the validation, so that
+     * a bound raised past what the 256 KB of a generic event holds breaks this test.
+     */
+    @Test
+    void should_publish_the_largest_filters_a_session_holds() throws Exception {
+        try (var context = parentContext()) {
+            // Given
+            context.register(GammaLiveSessionsConfiguration.class);
+            context.refresh();
+            context.getBeanFactory().registerSingleton("liveSessionRepository", spi);
+            var methods = Arrays.stream(HttpMethod.values()).map(HttpMethod::name).toList();
+            var paths = IntStream.range(0, MAX_PATHS)
+                .mapToObj(i -> String.valueOf((char) ('日' + i)).repeat(MAX_PATH_LENGTH))
+                .toList();
+            var statuses = IntStream.rangeClosed(MIN_STATUS, MAX_STATUS).boxed().toList();
+
+            // When
+            context
+                .getBean(StartLiveSessionUseCase.class)
+                .execute(new StartLiveSessionUseCase.Input(anAuditInfo(), aCommandFiltering(methods, paths, statuses)));
+
+            // Then
+            var mapper = GraviteeJacksonMapper.getInstance();
+            assertThat(latestEvents.storage())
+                .singleElement()
+                .satisfies(event -> {
+                    var payload = payloadOf(event);
+                    assertSoftly(softly -> {
+                        softly.assertThat(event.getType()).isEqualTo(EventType.PUBLISH_GENERIC_EVENT);
+                        softly.assertThat(payload.get("includeBodies").asBoolean()).isTrue();
+                        softly.assertThat(payload.get("methods")).isEqualTo(mapper.valueToTree(methods.stream().sorted().toList()));
+                        softly.assertThat(payload.get("paths")).isEqualTo(mapper.valueToTree(paths));
+                        softly.assertThat(payload.get("statuses")).isEqualTo(mapper.valueToTree(statuses));
+                        softly
+                            .assertThat(payload.toString().getBytes(StandardCharsets.UTF_8).length)
+                            .as("bytes of the payload")
+                            .isBetween(MAX_PATHS * MAX_PATH_LENGTH * 3, 256 * 1024);
+                    });
+                });
         }
     }
 

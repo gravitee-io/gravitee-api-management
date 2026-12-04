@@ -161,6 +161,15 @@ class LiveSessionsOpenApiSpecTest {
     }
 
     @Test
+    void should_describe_the_body_capture() {
+        // When
+        var includeBodies = SPEC.at("/components/schemas/StartLiveSession/properties/includeBodies/description").asText();
+
+        // Then
+        assertThat(includeBodies).isEqualTo("Whether the session captures the bodies of the calls.");
+    }
+
+    @Test
     void should_describe_the_refusals_of_the_filters() {
         // When
         var refusals = SPEC.at("/components/responses/BadRequest/description").asText();
