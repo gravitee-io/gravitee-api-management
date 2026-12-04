@@ -64,6 +64,7 @@ import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.configuration.flow.FlowService;
 import io.gravitee.rest.api.service.exceptions.ApiAlreadyExistsException;
+import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.notification.ApiHook;
 import io.gravitee.rest.api.service.notification.Hook;
@@ -613,7 +614,11 @@ public class ApisResource extends AbstractResource {
     }
 
     private void requireApiInCurrentEnvironment(String api) {
-        apiSearchService.findRepositoryApiById(GraviteeContext.getExecutionContext(), api);
+        ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+        if (!executionContext.hasEnvironmentId()) {
+            throw new ApiNotFoundException(api);
+        }
+        apiSearchService.findRepositoryApiById(executionContext, api);
     }
 
     private ApiListItem convert(ApiEntity api, boolean isRatingServiceEnabled) {

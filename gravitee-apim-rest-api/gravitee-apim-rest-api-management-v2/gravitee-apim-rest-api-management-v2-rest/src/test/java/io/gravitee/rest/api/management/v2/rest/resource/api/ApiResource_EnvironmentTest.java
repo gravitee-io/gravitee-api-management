@@ -16,19 +16,23 @@
 package io.gravitee.rest.api.management.v2.rest.resource.api;
 
 import static io.gravitee.common.http.HttpStatusCode.NOT_FOUND_404;
+import static io.gravitee.common.http.HttpStatusCode.OK_200;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.gravitee.repository.management.model.Api;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
 import jakarta.ws.rs.core.Response;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 public class ApiResource_EnvironmentTest extends ApiResourceTest {
@@ -38,6 +42,11 @@ public class ApiResource_EnvironmentTest extends ApiResourceTest {
     @Override
     protected String contextPath() {
         return "/environments/" + ENVIRONMENT + "/apis";
+    }
+
+    @BeforeEach
+    public void resetMembershipService() {
+        reset(membershipService);
     }
 
     @Test
@@ -58,6 +67,17 @@ public class ApiResource_EnvironmentTest extends ApiResourceTest {
 
         assertThat(response.getStatus()).isEqualTo(NOT_FOUND_404);
         verify(membershipService, never()).getMembersByReference(any(), any(), any());
+    }
+
+    @Test
+    public void should_return_200_when_api_is_found_in_the_environment() {
+        var api = Api.builder().id(API).environmentId(ENVIRONMENT).build();
+        when(apiSearchServiceV4.findRepositoryApiById(any(), eq(API))).thenReturn(api);
+
+        Response response = rootTarget(API).path("members").request().get();
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        verify(apiSearchServiceV4).findRepositoryApiById(any(), eq(API));
     }
 
     @Test
