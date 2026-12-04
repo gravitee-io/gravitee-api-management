@@ -34,6 +34,10 @@ public class SwaggerDescriptorException extends AbstractManagementException {
         super(message);
     }
 
+    public SwaggerDescriptorException(String message, Throwable cause) {
+        super(message, cause);
+    }
+
     public SwaggerDescriptorException(List<String> messages) {
         super(
             messages
