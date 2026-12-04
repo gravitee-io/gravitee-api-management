@@ -470,6 +470,51 @@ public class PermissionServiceTest {
     }
 
     @Test
+    public void should_let_user_who_updates_members_of_an_ai_hub_manage_members() {
+        givenUserRoles(role(RoleScope.AI_HUB, AiHubPermission.MEMBER, "U"));
+
+        assertTrue(permissionService.canManageMembers(GraviteeContext.getExecutionContext(), USER_NAME));
+    }
+
+    @Test
+    public void should_let_user_who_may_only_add_members_of_an_ai_hub_manage_members() {
+        givenUserRoles(role(RoleScope.AI_HUB, AiHubPermission.MEMBER, "C"));
+
+        assertTrue(permissionService.canManageMembers(GraviteeContext.getExecutionContext(), USER_NAME));
+    }
+
+    @Test
+    public void should_decide_a_hub_permission_from_the_user_s_membership_of_that_hub() {
+        // Given
+        setSecurityContext(false);
+        Map<String, char[]> hubRole = Map.of(AiHubPermission.MODEL.getName(), new char[] { 'R' });
+        when(
+            membershipService.getUserMemberPermissions(
+                GraviteeContext.getExecutionContext(),
+                MembershipReferenceType.AI_HUB,
+                "hub-id",
+                USER_NAME
+            )
+        ).thenReturn(hubRole);
+        when(
+            roleService.hasPermission(hubRole, AiHubPermission.MODEL, new RolePermissionAction[] { RolePermissionAction.READ })
+        ).thenReturn(true);
+
+        // When
+        boolean allowed = permissionService.hasPermission(
+            GraviteeContext.getExecutionContext(),
+            USER_NAME,
+            RolePermission.AI_HUB_MODEL,
+            "hub-id",
+            RolePermissionAction.READ
+        );
+
+        // Then
+        assertTrue(allowed);
+        SecurityContextHolder.clearContext();
+    }
+
+    @Test
     public void should_refuse_user_whose_roles_only_read_members() {
         givenUserRoles(
             role(RoleScope.ORGANIZATION, OrganizationPermission.ROLE, "R"),
@@ -481,6 +526,7 @@ public class PermissionServiceTest {
             role(RoleScope.EXPLORER, ExplorerPermission.MEMBER, "R"),
             role(RoleScope.AI_WORKSPACE, AiWorkspacePermission.USER, "R"),
             role(RoleScope.AI_WORKSPACE, AiWorkspacePermission.MEMBER, "R"),
+            role(RoleScope.AI_HUB, AiHubPermission.MEMBER, "R"),
             role(RoleScope.GROUP, GroupPermission.MEMBER, "R")
         );
 
