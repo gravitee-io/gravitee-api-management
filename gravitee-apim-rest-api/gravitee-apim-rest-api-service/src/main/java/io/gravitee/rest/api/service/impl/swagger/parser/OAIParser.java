@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.service.impl.swagger.parser;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import io.gravitee.rest.api.service.common.UuidString;
 import io.gravitee.rest.api.service.exceptions.SwaggerDescriptorException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
@@ -22,18 +23,27 @@ import io.gravitee.rest.api.service.swagger.OAIDescriptor;
 import io.swagger.parser.OpenAPIParser;
 import io.swagger.v3.parser.core.models.ParseOptions;
 import io.swagger.v3.parser.core.models.SwaggerParseResult;
+import io.swagger.v3.parser.util.DeserializationUtils;
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.ProxySelector;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.CustomLog;
 import org.apache.commons.lang3.SystemUtils;
@@ -45,6 +55,14 @@ import org.apache.commons.lang3.SystemUtils;
 @CustomLog
 public class OAIParser extends AbstractDescriptorParser<OAIDescriptor> {
 
+    private static final String REF = "$ref";
+    private static final Pattern BARE_NAME = Pattern.compile("[A-Za-z0-9_-]+");
+    private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder()
+        .followRedirects(HttpClient.Redirect.NEVER)
+        .connectTimeout(Duration.ofSeconds(30))
+        .proxy(ProxySelector.getDefault())
+        .build();
+
     static {
         System.setProperty(String.format("%s.trustAll", io.swagger.v3.parser.util.RemoteUrl.class.getName()), Boolean.TRUE.toString());
     }
@@ -53,13 +71,31 @@ public class OAIParser extends AbstractDescriptorParser<OAIDescriptor> {
         OpenAPIParser parser = new OpenAPIParser();
         SwaggerParseResult parseResult;
 
-        String path = content;
+        // Only the descriptor itself is read: a descriptor split across several documents has to be bundled.
+        String descriptorContent = content;
+        boolean location = isLocationUrl(content);
+        boolean resolvesReferences = resolvesReferences(options);
+        if (resolvesReferences && location) {
+            descriptorContent = fetchDescriptor(content);
+            location = false;
+        }
+        if (!location) {
+            JsonNode document = readTree(descriptorContent);
+            if (document != null) {
+                checkNoSwagger1ResourceListing(document);
+                if (resolvesReferences) {
+                    checkOnlyInternalReferences(document);
+                }
+            }
+        }
+
+        String path = descriptorContent;
         Path tmp = null;
 
-        if (!isLocationUrl(content)) {
+        if (!location) {
             // Swagger v1 supports only a URL to read swagger: create temporary file for Swagger parser
             try {
-                tmp = createTempFile(content);
+                tmp = createTempFile(descriptorContent);
                 path = tmp.toAbsolutePath().toString();
             } catch (RuntimeException e) {
                 log.warn("Unable to create temporary file, raw content will be passed to OAI parser: {}", e.getMessage());
@@ -99,6 +135,86 @@ public class OAIParser extends AbstractDescriptorParser<OAIDescriptor> {
     @Override
     public OAIDescriptor parse(String content) {
         return parse(content, null);
+    }
+
+    private static boolean resolvesReferences(ParseOptions options) {
+        return options != null && (options.isResolve() || options.isResolveFully());
+    }
+
+    private static String fetchDescriptor(String location) {
+        String scheme = location.toLowerCase(Locale.ROOT);
+        if (!scheme.startsWith("http://") && !scheme.startsWith("https://")) {
+            throw new SwaggerDescriptorException("Only http and https descriptor URLs are supported");
+        }
+        HttpResponse<String> response;
+        try {
+            HttpRequest request = HttpRequest.newBuilder(URI.create(location))
+                .timeout(Duration.ofSeconds(60))
+                .header("Accept", "application/json, application/yaml, */*")
+                .GET()
+                .build();
+            response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new SwaggerDescriptorException("Unable to fetch the descriptor", e);
+        } catch (IOException | IllegalArgumentException e) {
+            throw new SwaggerDescriptorException("Unable to fetch the descriptor", e);
+        }
+        int status = response.statusCode();
+        if (status >= 300 && status < 400) {
+            throw new SwaggerDescriptorException("Redirects are not followed when reading a descriptor URL");
+        }
+        if (status < 200 || status >= 300) {
+            throw new SwaggerDescriptorException("Unable to fetch the descriptor (HTTP " + status + ")");
+        }
+        return response.body();
+    }
+
+    private static JsonNode readTree(String content) {
+        try {
+            return DeserializationUtils.deserializeIntoTree(content, null);
+        } catch (RuntimeException e) {
+            throw new SwaggerDescriptorException("Malformed descriptor", e);
+        }
+    }
+
+    /**
+     * A Swagger 1.x resource listing only gives the paths of its API declarations, which the parser then loads from
+     * the descriptor location.
+     */
+    private static void checkNoSwagger1ResourceListing(JsonNode document) {
+        if (!document.has("swaggerVersion")) {
+            return;
+        }
+        for (JsonNode api : document.path("apis")) {
+            if (!api.has("operations")) {
+                throw new SwaggerDescriptorException(
+                    "Swagger 1.x resource listings are not supported. Import an API declaration, with its operations, instead."
+                );
+            }
+        }
+    }
+
+    private static void checkOnlyInternalReferences(JsonNode document) {
+        // Swagger 1.x/2.0 and OpenAPI 3.0 read a bare name ("Pet") as a model of the document; later versions read
+        // it as a URI relative to the document.
+        String openApiVersion = document.path("openapi").asText("");
+        boolean bareNameIsInternal = openApiVersion.isEmpty() || openApiVersion.startsWith("3.0");
+        checkOnlyInternalReferences(document, bareNameIsInternal);
+    }
+
+    private static void checkOnlyInternalReferences(JsonNode node, boolean bareNameIsInternal) {
+        JsonNode ref = node.get(REF);
+        if (ref != null && ref.isTextual() && !isInternalReference(ref.textValue(), bareNameIsInternal)) {
+            throw new SwaggerDescriptorException(
+                "External references are not supported: '" + ref.textValue() + "'. Bundle the descriptor into a single document."
+            );
+        }
+        node.forEach(child -> checkOnlyInternalReferences(child, bareNameIsInternal));
+    }
+
+    private static boolean isInternalReference(String ref, boolean bareNameIsInternal) {
+        return ref.startsWith("#") || (bareNameIsInternal && BARE_NAME.matcher(ref).matches());
     }
 
     private Path createTempFile(String content) {
