@@ -272,6 +272,25 @@ class ApiDocumentationCleanupDomainServiceTest {
     }
 
     @Test
+    void should_only_renumber_the_siblings_of_the_same_reference_under_a_parent() {
+        var section = aFolder("APIs");
+        var listing = anApi(PortalNavigationItemId.random().json(), "Listing", section.getId(), API_ID);
+        var portalSibling = aPage("Portal page", section.getId()).toBuilder().order(1).build();
+        var otherApiSibling = aPage("Other API page", section.getId())
+            .toBuilder()
+            .reference(new NavigationItemReference.ApiReference(OTHER_API_ID))
+            .order(1)
+            .build();
+        navigationCrud.initWith(List.of(section, listing, portalSibling, otherApiSibling));
+
+        service.cleanupForApi(ENV_ID, API_ID);
+
+        assertThat(navigationCrud.storage()).containsExactlyInAnyOrder(section, portalSibling, otherApiSibling);
+        verify(navigationCrud).update(argThat(item -> item.getId().equals(portalSibling.getId()) && item.getOrder() == 0));
+        verify(navigationCrud, never()).update(argThat(item -> item.getId().equals(otherApiSibling.getId())));
+    }
+
+    @Test
     void should_renumber_the_remaining_roots_of_the_area_when_a_root_listing_is_removed() {
         var listing = anApi(PortalNavigationItemId.random().json(), "Root listing", null, API_ID);
         var portalRoot = aFolder("Guides").toBuilder().order(1).build();

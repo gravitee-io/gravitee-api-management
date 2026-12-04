@@ -115,7 +115,7 @@ public class ApiDocumentationCleanupDomainService {
 
     private static boolean areSiblings(PortalNavigationItem removed, PortalNavigationItem survivor) {
         if (removed.getParentId() != null) {
-            return removed.getParentId().equals(survivor.getParentId());
+            return removed.getParentId().equals(survivor.getParentId()) && removed.getReference().equals(survivor.getReference());
         }
         return (
             survivor.getParentId() == null &&
