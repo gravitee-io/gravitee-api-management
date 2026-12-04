@@ -15,15 +15,23 @@
  */
 package io.gravitee.rest.api.management.v2.rest.utils;
 
+import static io.gravitee.rest.api.management.v2.rest.resource.api.ApiDefinitionFixtures.NATIVE_KAFKA;
 import static io.gravitee.rest.api.management.v2.rest.resource.api.ApiDefinitionFixtures.httpApi;
+import static io.gravitee.rest.api.management.v2.rest.resource.api.ApiDefinitionFixtures.messageApi;
 import static io.gravitee.rest.api.management.v2.rest.resource.api.ApiDefinitionFixtures.nativeApi;
 import static io.gravitee.rest.api.management.v2.rest.resource.api.ApiDefinitionFixtures.v2Api;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.tuple;
 
+import io.gravitee.definition.model.v4.listener.Listener;
+import io.gravitee.definition.model.v4.listener.entrypoint.Entrypoint;
 import io.gravitee.definition.model.v4.listener.http.HttpListener;
 import java.util.ArrayList;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ApiDefinitionFilterTest {
 
@@ -52,6 +60,34 @@ class ApiDefinitionFilterTest {
         assertThat(api.getEndpointGroups()).isNull();
         assertThat(api.getProperties()).isNull();
         assertThat(api.getResources()).isNull();
+        var entrypoint = api.getListeners().getFirst().getEntrypoints().getFirst();
+        assertThat(entrypoint.getType()).isEqualTo(NATIVE_KAFKA);
+        assertThat(entrypoint.getConfiguration()).isNull();
+    }
+
+    @Test
+    void should_keep_only_webhook_logging_settings_in_entrypoint_configurations_of_v4_message_api() {
+        var api = messageApi("api");
+
+        ApiDefinitionFilter.filterSensitiveData(api);
+
+        assertThat(api.getListeners())
+            .flatExtracting(Listener::getEntrypoints)
+            .extracting(Entrypoint::getType, Entrypoint::getConfiguration)
+            .containsExactly(tuple("sse", null), tuple("webhook", "{\"logging\":{\"enabled\":true}}"));
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = { "not json", "[]", "{}", "{\"proxy\":{\"enabled\":true}}" })
+    void should_remove_an_entrypoint_configuration_without_logging_settings(String configuration) {
+        var api = messageApi("api");
+        var entrypoint = api.getListeners().getLast().getEntrypoints().getFirst();
+        entrypoint.setConfiguration(configuration);
+
+        ApiDefinitionFilter.filterSensitiveData(api);
+
+        assertThat(entrypoint.getConfiguration()).isNull();
     }
 
     @Test
