@@ -214,6 +214,10 @@ public class LiveSessionFixture {
         settings.givenMaxDuration(maxDuration);
     }
 
+    public void givenAMaxPaths(int maxPaths) {
+        settings.givenMaxPaths(maxPaths);
+    }
+
     public void reset() {
         apis.reset();
         latestEvents.reset();

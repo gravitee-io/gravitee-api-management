@@ -21,10 +21,12 @@ import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.NOW;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.TEN_MINUTES;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.USER_ID;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aCommand;
+import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aCommandFiltering;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aCommandNamed;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aLiveSession;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
 import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionNameTooLongException;
@@ -32,6 +34,9 @@ import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionNameWithCon
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
@@ -94,6 +99,56 @@ class LiveSessionTest {
 
             // Then
             assertThat(session.name()).isEqualTo("Session 2026-11-30 10:15 UTC");
+        }
+
+        @Test
+        void should_start_a_session_with_the_filters_of_the_command_sorted_and_each_value_once() {
+            // Given
+            var command = aCommandFiltering(
+                List.of("POST", "GET", "POST"),
+                List.of("/pets", "/orders", "/admin", "/pets"),
+                List.of(502, 500, 502)
+            );
+
+            // When
+            var filters = start(command, NOW).filters();
+
+            // Then
+            assertSoftly(softly -> {
+                softly.assertThat(filters.methods()).containsExactly("GET", "POST");
+                softly.assertThat(filters.paths()).containsExactly("/admin", "/orders", "/pets");
+                softly.assertThat(filters.statuses()).containsExactly(500, 502);
+            });
+        }
+
+        @Test
+        void should_keep_a_path_as_written() {
+            // Given
+            var command = aCommandFiltering(List.of(), List.of(" /Pets/ ", "/pets?id=1"), List.of());
+
+            // When
+            var filters = start(command, NOW).filters();
+
+            // Then
+            assertThat(filters.paths()).containsExactly(" /Pets/ ", "/pets?id=1");
+        }
+
+        static Stream<Arguments> commandsWithoutAFilter() {
+            return Stream.of(
+                Arguments.of("no filters", aCommand()),
+                Arguments.of("filters without a list", aCommandFiltering(null, null, null)),
+                Arguments.of("filters with empty lists", aCommandFiltering(List.of(), List.of(), List.of()))
+            );
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @MethodSource("commandsWithoutAFilter")
+        void should_start_a_session_that_filters_nothing(String caseName, NewLiveSessionCommand command) {
+            // When
+            var session = start(command, NOW);
+
+            // Then
+            assertThat(session.filters()).isEqualTo(LiveSession.Filters.none());
         }
 
         @Test
@@ -352,6 +407,41 @@ class LiveSessionTest {
 
             // Then
             assertThat(filters).isEqualTo(new LiveSession.Filters(Set.of(), Set.of(), Set.of()));
+        }
+
+        /** The order of a {@code Set.of} changes from one run of the JVM to the next: every reader gets this one instead. */
+        @Test
+        void should_hold_each_set_in_the_natural_order_of_its_values() {
+            // When
+            var filters = new LiveSession.Filters(
+                new LinkedHashSet<>(List.of("PUT", "DELETE", "GET")),
+                new LinkedHashSet<>(List.of("/pets", "/orders", "/admin", "/Pets")),
+                new LinkedHashSet<>(List.of(503, 404, 500))
+            );
+
+            // Then
+            assertSoftly(softly -> {
+                softly.assertThat(filters.methods()).containsExactly("DELETE", "GET", "PUT");
+                softly.assertThat(filters.paths()).containsExactly("/Pets", "/admin", "/orders", "/pets");
+                softly.assertThat(filters.statuses()).containsExactly(404, 500, 503);
+            });
+        }
+
+        @Test
+        void should_not_let_a_set_be_changed() {
+            // Given
+            var methods = new HashSet<>(Set.of("GET"));
+            var filters = new LiveSession.Filters(methods, Set.of("/pets"), Set.of(500));
+
+            // When
+            methods.add("POST");
+            var refusal = catchThrowable(() -> filters.paths().add("/orders"));
+
+            // Then
+            assertSoftly(softly -> {
+                softly.assertThat(filters.methods()).as("copied").containsExactly("GET");
+                softly.assertThat(refusal).as("unmodifiable").isInstanceOf(UnsupportedOperationException.class);
+            });
         }
     }
 

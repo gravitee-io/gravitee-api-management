@@ -19,4 +19,7 @@ package io.gravitee.gamma.rest.core.live_session.port.service_provider;
 public interface LiveSessionSettingsPort {
     /** The longest duration of a session, in milliseconds. Always positive: a session cannot be unlimited. */
     long maxDuration();
+
+    /** The most paths the filters of a session hold, a path given twice counting once. Always positive. */
+    int maxPaths();
 }

@@ -19,12 +19,15 @@ import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.API_I
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.DEPLOYMENT_ID;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.ENVIRONMENT_ID;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.NOW;
+import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.SESSION_ID;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.TEN_MINUTES;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.USER_ID;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aCommand;
+import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aCommandFiltering;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aCommandIncludingBodies;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aCommandLasting;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aCommandNamed;
+import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.paths;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
@@ -37,6 +40,7 @@ import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.gamma.rest.core.live_session.LiveSessionFixture;
 import io.gravitee.gamma.rest.core.live_session.exception.ApiCannotRunLiveSessionException;
 import io.gravitee.gamma.rest.core.live_session.exception.InvalidLiveSessionDurationException;
+import io.gravitee.gamma.rest.core.live_session.exception.InvalidLiveSessionFiltersException;
 import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionAlreadyRunningException;
 import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionNameTooLongException;
 import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionNameWithControlCharactersException;
@@ -45,7 +49,10 @@ import io.gravitee.gamma.rest.core.live_session.exception.MissingLiveSessionName
 import io.gravitee.gamma.rest.core.live_session.model.NewLiveSessionCommand;
 import io.gravitee.rest.api.model.EventType;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -185,7 +192,8 @@ class ValidateLiveSessionDomainServiceTest {
             return Stream.of(
                 Arguments.of("duration", aCommandLasting(0L), InvalidLiveSessionDurationException.class),
                 Arguments.of("includeBodies", aCommandIncludingBodies(null), MissingLiveSessionFieldException.class),
-                Arguments.of("name", aCommandNamed("a".repeat(257)), LiveSessionNameTooLongException.class)
+                Arguments.of("name", aCommandNamed("a".repeat(257)), LiveSessionNameTooLongException.class),
+                Arguments.of("filters", aCommandFiltering(List.of("get"), null, null), InvalidLiveSessionFiltersException.class)
             );
         }
 
@@ -201,6 +209,239 @@ class ValidateLiveSessionDomainServiceTest {
 
             // Then
             assertThat(refusal).isInstanceOf(expectedRefusal);
+        }
+    }
+
+    @Nested
+    class Filters {
+
+        private static final String SURROGATE_PATH =
+            "A path of the filters of a live session must not contain a character outside the Basic Multilingual Plane, such as an emoji, nor half of a surrogate pair.";
+
+        private static final String UNKNOWN_METHOD =
+            "A method of the filters of a live session must be one of CONNECT, DELETE, GET, HEAD, OPTIONS, PATCH, POST, PUT, TRACE, OTHER.";
+
+        private void shouldBeRefused(NewLiveSessionCommand command, String message) {
+            var refusal = catchThrowable(() -> validate(command));
+            assertThat(refusal).isInstanceOf(InvalidLiveSessionFiltersException.class).hasMessage(message);
+        }
+
+        static Stream<Arguments> commandsWithoutAFilter() {
+            return Stream.of(
+                Arguments.of("no filters", aCommand()),
+                Arguments.of("filters without a list", aCommandFiltering(null, null, null)),
+                Arguments.of("filters with empty lists", aCommandFiltering(List.of(), List.of(), List.of()))
+            );
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @MethodSource("commandsWithoutAFilter")
+        void should_accept_a_session_that_filters_nothing(String caseName, NewLiveSessionCommand command) {
+            // Given
+            fixture.givenADeployedApi();
+
+            // When
+            var deploymentId = validate(command);
+
+            // Then
+            assertThat(deploymentId).isEqualTo(DEPLOYMENT_ID);
+        }
+
+        @Test
+        void should_accept_every_method_of_the_management_api() {
+            // Given
+            fixture.givenADeployedApi();
+
+            // When
+            var deploymentId = validate(
+                aCommandFiltering(
+                    List.of("CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "TRACE", "OTHER"),
+                    null,
+                    null
+                )
+            );
+
+            // Then
+            assertThat(deploymentId).isEqualTo(DEPLOYMENT_ID);
+        }
+
+        @ParameterizedTest
+        @NullSource
+        @ValueSource(strings = { "get", "Get", "PROPFIND", "", " GET", "GET " })
+        void should_refuse_a_method_the_management_api_does_not_name(String method) {
+            // Given
+            fixture.givenADeployedApi();
+
+            // Then
+            shouldBeRefused(aCommandFiltering(Arrays.asList("GET", method), null, null), UNKNOWN_METHOD);
+        }
+
+        @Test
+        void should_accept_a_path_of_256_characters_kept_as_written() {
+            // Given
+            fixture.givenADeployedApi();
+
+            // When
+            var deploymentId = validate(aCommandFiltering(null, List.of(" " + "a".repeat(254) + " ", "/"), null));
+
+            // Then
+            assertThat(deploymentId).isEqualTo(DEPLOYMENT_ID);
+        }
+
+        @ParameterizedTest
+        @NullSource
+        @ValueSource(strings = { "", " ", "\t", "\n \r" })
+        void should_refuse_a_blank_path(String path) {
+            // Given
+            fixture.givenADeployedApi();
+
+            // Then
+            shouldBeRefused(
+                aCommandFiltering(null, Arrays.asList("/pets", path), null),
+                "A path of the filters of a live session must not be blank."
+            );
+        }
+
+        static Stream<Arguments> pathsHoldingASurrogate() {
+            return Stream.of(
+                Arguments.of("an emoji", "/\uD83D\uDC1E"),
+                Arguments.of("a high surrogate alone", "/a\ud800b"),
+                Arguments.of("a low surrogate alone", "/a\udc00b"),
+                Arguments.of("200 emoji, so 400 UTF-16 units", "\uD83D\uDC1E".repeat(200))
+            );
+        }
+
+        /** The SQL stores keep the filters and the event payload in utf8mb3 on MySQL and MariaDB, which holds no surrogate. */
+        @ParameterizedTest(name = "{0}")
+        @MethodSource("pathsHoldingASurrogate")
+        void should_refuse_a_path_holding_a_surrogate(String caseName, String path) {
+            // Given
+            fixture.givenADeployedApi();
+
+            // Then
+            shouldBeRefused(aCommandFiltering(null, List.of("/pets", path), null), SURROGATE_PATH);
+        }
+
+        @Test
+        void should_refuse_a_path_of_257_characters() {
+            // Given
+            fixture.givenADeployedApi();
+
+            // Then
+            shouldBeRefused(
+                aCommandFiltering(null, List.of("/" + "a".repeat(256)), null),
+                "A path of the filters of a live session must not exceed 256 characters."
+            );
+        }
+
+        @Test
+        void should_accept_fifty_paths_by_default() {
+            // Given
+            fixture.givenADeployedApi();
+
+            // When
+            var deploymentId = validate(aCommandFiltering(null, paths(50), null));
+
+            // Then
+            assertThat(deploymentId).isEqualTo(DEPLOYMENT_ID);
+        }
+
+        @Test
+        void should_refuse_fifty_one_paths_by_default() {
+            // Given
+            fixture.givenADeployedApi();
+
+            // Then
+            shouldBeRefused(
+                aCommandFiltering(null, paths(51), null),
+                "The filters of a live session must not hold more than 50 different paths."
+            );
+        }
+
+        @Test
+        void should_count_a_path_given_twice_once() {
+            // Given
+            fixture.givenADeployedApi();
+            var paths = new ArrayList<>(paths(50));
+            paths.add(paths.getFirst());
+
+            // When
+            var deploymentId = validate(aCommandFiltering(null, paths, null));
+
+            // Then
+            assertThat(deploymentId).isEqualTo(DEPLOYMENT_ID);
+        }
+
+        @Test
+        void should_accept_the_maximum_of_paths_of_the_installation() {
+            // Given
+            fixture.givenAMaxPaths(1000);
+            fixture.givenADeployedApi();
+
+            // When
+            var deploymentId = validate(aCommandFiltering(null, paths(1000), null));
+
+            // Then
+            assertThat(deploymentId).isEqualTo(DEPLOYMENT_ID);
+        }
+
+        @Test
+        void should_refuse_more_than_the_maximum_of_paths_of_the_installation() {
+            // Given
+            fixture.givenAMaxPaths(10);
+            fixture.givenADeployedApi();
+
+            // Then
+            shouldBeRefused(
+                aCommandFiltering(null, paths(11), null),
+                "The filters of a live session must not hold more than 10 different paths."
+            );
+        }
+
+        @ParameterizedTest
+        @ValueSource(ints = { 100, 200, 404, 599 })
+        void should_accept_a_status_from_100_to_599(int status) {
+            // Given
+            fixture.givenADeployedApi();
+
+            // When
+            var deploymentId = validate(aCommandFiltering(null, null, List.of(status)));
+
+            // Then
+            assertThat(deploymentId).isEqualTo(DEPLOYMENT_ID);
+        }
+
+        @ParameterizedTest
+        @NullSource
+        @ValueSource(ints = { -1, 0, 99, 600, 1000 })
+        void should_refuse_a_status_out_of_100_to_599(Integer status) {
+            // Given
+            fixture.givenADeployedApi();
+
+            // Then
+            shouldBeRefused(
+                aCommandFiltering(null, null, Arrays.asList(500, status)),
+                "A status of the filters of a live session must be between 100 and 599."
+            );
+        }
+
+        @Test
+        void should_be_checked_after_whether_to_include_the_bodies() {
+            // Given
+            var command = new NewLiveSessionCommand(
+                SESSION_ID,
+                API_ID,
+                "Slow checkout",
+                TEN_MINUTES,
+                null,
+                new NewLiveSessionCommand.Filters(List.of("get"), null, null)
+            );
+
+            // When
+            var refusal = catchThrowable(() -> validate(command));
+
+            // Then
+            assertThat(refusal).isInstanceOf(MissingLiveSessionFieldException.class);
         }
     }
 

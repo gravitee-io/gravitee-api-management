@@ -32,6 +32,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -140,5 +141,80 @@ class LiveSessionSettingsPortAdapterTest {
 
         // Then
         assertThat(scopes).containsExactly(KeyScope.SYSTEM);
+    }
+
+    @Nested
+    class MaxPaths {
+
+        private static final String MAX_PATHS = "liveSessions.maxPaths";
+
+        @Test
+        void should_be_fifty_when_the_key_is_missing() {
+            // When
+            var maxPaths = adapter.maxPaths();
+
+            // Then
+            assertSoftly(softly -> {
+                softly.assertThat(maxPaths).isEqualTo(50);
+                softly.assertThat(logs.list).as("a missing key is not a mistake").isEmpty();
+            });
+        }
+
+        @ParameterizedTest
+        @CsvSource({ "1, 1", "10, 10", "1000, 1000", "' 100 ', 100", "2147483647, 2147483647" })
+        void should_be_the_configured_value_whether_below_or_above_fifty(String value, int expected) {
+            // Given
+            configuration.setProperty(MAX_PATHS, value);
+
+            // When
+            var maxPaths = adapter.maxPaths();
+
+            // Then
+            assertSoftly(softly -> {
+                softly.assertThat(maxPaths).isEqualTo(expected);
+                softly.assertThat(logs.list).isEmpty();
+            });
+        }
+
+        static Stream<Arguments> maxPathsThatCannotBeUsed() {
+            return Stream.of(
+                Arguments.of("an empty value", ""),
+                Arguments.of("a blank value", "   "),
+                Arguments.of("a text", "fifty"),
+                Arguments.of("a decimal number", "50.5"),
+                Arguments.of("a scientific notation", "1e+03"),
+                Arguments.of("zero", "0"),
+                Arguments.of("a negative number", "-1"),
+                Arguments.of("more than the largest int", "2147483648")
+            );
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @MethodSource("maxPathsThatCannotBeUsed")
+        void should_fall_back_to_fifty_and_warn_once_about_a_value_it_cannot_use(String caseName, String value) {
+            // Given
+            configuration.setProperty(MAX_PATHS, value);
+
+            // When
+            var maxPaths = adapter.maxPaths();
+
+            // Then
+            assertThat(maxPaths).isEqualTo(50);
+            assertThat(logs.list)
+                .singleElement()
+                .satisfies(log -> {
+                    assertThat(log.getLevel()).isEqualTo(Level.WARN);
+                    assertThat(log.getFormattedMessage()).contains(MAX_PATHS, "[" + value + "]", "50");
+                });
+        }
+
+        @Test
+        void should_only_be_read_from_the_configuration_of_the_installation() {
+            // When
+            var scopes = Key.LIVE_SESSIONS_MAX_PATHS.scopes();
+
+            // Then
+            assertThat(scopes).containsExactly(KeyScope.SYSTEM);
+        }
     }
 }

@@ -25,10 +25,12 @@ import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.SESSI
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.TEN_MINUTES;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.USER_ID;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aCommand;
+import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aCommandFiltering;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aCommandLasting;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aCommandNamed;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aSecondCommand;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.anAuditInfo;
+import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.paths;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
@@ -41,6 +43,7 @@ import io.gravitee.apim.core.exception.TechnicalDomainException;
 import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.gamma.rest.core.live_session.LiveSessionFixture;
 import io.gravitee.gamma.rest.core.live_session.exception.InvalidLiveSessionDurationException;
+import io.gravitee.gamma.rest.core.live_session.exception.InvalidLiveSessionFiltersException;
 import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionAlreadyRunningException;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSessionWithUsers;
@@ -50,6 +53,7 @@ import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -182,6 +186,38 @@ class StartLiveSessionUseCaseTest {
 
             // Then
             assertThat(started.session().createdAt()).isEqualTo(Instant.parse("2026-11-30T10:15:30.123Z"));
+        }
+
+        @Test
+        void should_store_the_filters_sorted_with_each_value_once() {
+            // Given
+            fixture.givenADeployedApi();
+
+            // When
+            var started = start(
+                aCommandFiltering(List.of("POST", "GET"), List.of("/pets", "/orders", "/admin", "/pets"), List.of(502, 500))
+            );
+
+            // Then
+            var stored = fixture.sessions.sessions().getFirst().filters();
+            assertSoftly(softly -> {
+                softly.assertThat(stored.methods()).containsExactly("GET", "POST");
+                softly.assertThat(stored.paths()).containsExactly("/admin", "/orders", "/pets");
+                softly.assertThat(stored.statuses()).containsExactly(500, 502);
+                softly.assertThat(started.session().filters()).as("answered").isEqualTo(stored);
+            });
+        }
+
+        @Test
+        void should_store_no_filter_for_empty_filters() {
+            // Given
+            fixture.givenADeployedApi();
+
+            // When
+            start(aCommandFiltering(List.of(), null, List.of()));
+
+            // Then
+            assertThat(fixture.sessions.sessions().getFirst().filters()).isEqualTo(LiveSession.Filters.none());
         }
     }
 
@@ -326,6 +362,21 @@ class StartLiveSessionUseCaseTest {
             });
         }
 
+        @Test
+        void should_record_the_filters_of_the_session_sorted() throws Exception {
+            // Given
+            fixture.givenADeployedApi();
+
+            // When
+            start(aCommandFiltering(List.of("POST", "GET"), List.of("/pets", "/admin"), List.of(502, 500)));
+
+            // Then
+            var patch = new ObjectMapper().readTree(fixture.audits.storage().getFirst().getPatch());
+            assertThat(added(patch, "/filters")).hasToString(
+                "{\"methods\":[\"GET\",\"POST\"],\"paths\":[\"/admin\",\"/pets\"],\"statuses\":[500,502]}"
+            );
+        }
+
         private static JsonNode added(JsonNode patch, String path) {
             for (var operation : patch) {
                 if ("add".equals(operation.path("op").asText()) && path.equals(operation.path("path").asText())) {
@@ -349,6 +400,19 @@ class StartLiveSessionUseCaseTest {
 
             // Then
             assertThat(refusal).isInstanceOf(InvalidLiveSessionDurationException.class);
+            shouldHaveWrittenNothing();
+        }
+
+        @Test
+        void should_write_nothing_for_filters_it_refuses() {
+            // Given
+            fixture.givenADeployedApi();
+
+            // When
+            var refusal = catchThrowable(() -> start(aCommandFiltering(null, paths(51), null)));
+
+            // Then
+            assertThat(refusal).isInstanceOf(InvalidLiveSessionFiltersException.class);
             shouldHaveWrittenNothing();
         }
 

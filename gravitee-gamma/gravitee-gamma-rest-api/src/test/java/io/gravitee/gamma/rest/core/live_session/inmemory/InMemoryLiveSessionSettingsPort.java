@@ -21,18 +21,31 @@ public class InMemoryLiveSessionSettingsPort implements LiveSessionSettingsPort 
 
     private static final long ONE_HOUR = 3_600_000;
 
+    private static final int FIFTY_PATHS = 50;
+
     private long maxDuration = ONE_HOUR;
+    private int maxPaths = FIFTY_PATHS;
 
     @Override
     public long maxDuration() {
         return maxDuration;
     }
 
+    @Override
+    public int maxPaths() {
+        return maxPaths;
+    }
+
     public void givenMaxDuration(long maxDuration) {
         this.maxDuration = maxDuration;
     }
 
+    public void givenMaxPaths(int maxPaths) {
+        this.maxPaths = maxPaths;
+    }
+
     public void reset() {
         maxDuration = ONE_HOUR;
+        maxPaths = FIFTY_PATHS;
     }
 }
