@@ -27,8 +27,7 @@ public class DebugApiEncryptedPropertyNotStoredException extends ValidationDomai
                 "] is not stored on this API [" +
                 apiId +
                 "]. A debug session only uses the stored value of an encrypted property: save the property before debugging.",
-            Map.of("apiId", apiId, "property", propertyKey),
-            "debug.property.encryptedNotStored"
+            Map.of("apiId", apiId, "property", propertyKey)
         );
     }
 }
