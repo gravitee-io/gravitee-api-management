@@ -30,7 +30,8 @@ import lombok.RequiredArgsConstructor;
 
 /**
  * Returns the application's latest certificate, PEM included, for download from the portal.
- * Latest = the most recently added certificate that is not revoked (scheduled certificates count).
+ * Latest = the most recently added certificate that is active now; a scheduled certificate is returned only when none is
+ * active. Revoked certificates never count.
  * The application must belong to the caller's environment, whose setting allows the download.
  */
 @UseCase
@@ -55,16 +56,24 @@ public class GetLatestClientCertificateUseCase {
                 ClientCertificateStatus.SCHEDULED
             )
             .stream()
-            // The stored status is refreshed by a scheduled job: an end date already passed means revoked.
-            .filter(
-                certificate ->
-                    ClientCertificateStatus.computeStatus(certificate.startsAt(), certificate.endsAt(), now) !=
-                    ClientCertificateStatus.REVOKED
+            // The stored status is refreshed by a scheduled job, so rank on the status computed against now:
+            // an end date already passed means revoked, a start date not reached yet means scheduled.
+            .map(certificate ->
+                new Ranked(certificate, ClientCertificateStatus.computeStatus(certificate.startsAt(), certificate.endsAt(), now))
             )
-            .max(Comparator.comparing(ClientCertificate::createdAt, Comparator.nullsFirst(Comparator.naturalOrder())))
+            .filter(ranked -> ranked.status() != ClientCertificateStatus.REVOKED)
+            .max(
+                Comparator.comparing((Ranked ranked) -> ranked.status() != ClientCertificateStatus.SCHEDULED).thenComparing(
+                    ranked -> ranked.certificate().createdAt(),
+                    Comparator.nullsFirst(Comparator.naturalOrder())
+                )
+            )
+            .map(Ranked::certificate)
             .map(Output::new)
             .orElseThrow(() -> new LatestClientCertificateNotFoundException(input.applicationId()));
     }
+
+    private record Ranked(ClientCertificate certificate, ClientCertificateStatus status) {}
 
     public record Input(String applicationId, AuditInfo auditInfo) {}
 
