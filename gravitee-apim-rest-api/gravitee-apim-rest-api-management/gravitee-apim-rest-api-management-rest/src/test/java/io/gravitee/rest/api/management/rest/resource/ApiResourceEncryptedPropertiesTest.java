@@ -172,37 +172,35 @@ public class ApiResourceEncryptedPropertiesTest extends AbstractResourceTest {
         return duplicate;
     }
 
-    @Nested
-    class CustomResourceDefinition {
+    @Test
+    public void crd_should_export_ciphertext_to_a_caller_who_can_update_the_api() {
+        stubCrdExportByFlag();
 
-        @BeforeEach
-        void stubByFlag() {
-            // route by the flag so the test reads this request's own response, not a shared-mock invocation count
-            when(
-                apiExportService.exportAsCustomResourceDefinition(any(), eq(API), argThat(ApiExportQuery::isIncludeEncryptedValues))
-            ).thenReturn("value: ciphertext");
-            when(
-                apiExportService.exportAsCustomResourceDefinition(any(), eq(API), argThat(query -> !query.isIncludeEncryptedValues()))
-            ).thenReturn("value: mask");
-        }
+        Response response = envTarget(API).path("crd").request().get();
 
-        @Test
-        void should_export_ciphertext_to_a_caller_who_can_update_the_api() {
-            Response response = envTarget(API).path("crd").request().get();
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(String.class)).contains("ciphertext");
+    }
 
-            assertThat(response.getStatus()).isEqualTo(OK_200);
-            assertThat(response.readEntity(String.class)).contains("ciphertext");
-        }
+    @Test
+    public void crd_should_export_the_mask_to_a_caller_who_can_only_read_the_api() {
+        stubCrdExportByFlag();
+        denyUpdate();
 
-        @Test
-        void should_export_the_mask_to_a_caller_who_can_only_read_the_api() {
-            denyUpdate();
+        Response response = envTarget(API).path("crd").request().get();
 
-            Response response = envTarget(API).path("crd").request().get();
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(String.class)).contains("mask");
+    }
 
-            assertThat(response.getStatus()).isEqualTo(OK_200);
-            assertThat(response.readEntity(String.class)).contains("mask");
-        }
+    // route by the flag so the test reads this request's own response, not a shared-mock invocation count
+    private void stubCrdExportByFlag() {
+        when(
+            apiExportService.exportAsCustomResourceDefinition(any(), eq(API), argThat(ApiExportQuery::isIncludeEncryptedValues))
+        ).thenReturn("value: ciphertext");
+        when(
+            apiExportService.exportAsCustomResourceDefinition(any(), eq(API), argThat(query -> !query.isIncludeEncryptedValues()))
+        ).thenReturn("value: mask");
     }
 
     private void denyUpdate() {
