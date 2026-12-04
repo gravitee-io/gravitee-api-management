@@ -15,6 +15,7 @@
  */
 import {
     BoxesIcon,
+    BrainCircuitIcon,
     GlobeIcon,
     LayoutDashboardIcon,
     ListIcon,
@@ -39,6 +40,7 @@ const ROLE_SCOPE_ICONS: Record<RoleScope, LucideIcon> = {
     EXPLORER: SearchIcon,
     API_PRODUCT: BoxesIcon,
     AI_WORKSPACE: SparklesIcon,
+    AI_HUB: BrainCircuitIcon,
 };
 
 export function getRoleScopeIcon(scope: RoleScope): LucideIcon {
