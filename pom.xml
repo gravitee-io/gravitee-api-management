@@ -165,7 +165,7 @@
     higher than 1.7.15.1 -->
     <rhino.version>1.7.15.1</rhino.version>
     <swagger-core.version>2.2.55</swagger-core.version>
-    <swagger-jaxrs2.version>2.2.55</swagger-jaxrs2.version>
+    <swagger-jaxrs2.version>2.2.56</swagger-jaxrs2.version>
     <swagger-parser.version>2.1.48</swagger-parser.version>
     <wiremock.version>3.13.2</wiremock.version>
     <wsdl4j.version>1.6.3</wsdl4j.version>
