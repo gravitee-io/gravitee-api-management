@@ -48,6 +48,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -66,6 +67,7 @@ class LiveSessionTracingIntegrationTest extends AbstractGatewayTest {
     private static final String API_ID = "my-api-v4";
     private static final String POLICY_SPAN = "REQUEST policy-latency";
     private static final String SECRET_TOKEN = "my-secret-token";
+    private static final String SESSION_ID_ATTRIBUTE = "gravitee.live_session.id";
 
     @AfterAll
     static void stop() {
@@ -113,6 +115,7 @@ class LiveSessionTracingIntegrationTest extends AbstractGatewayTest {
                 var traces = tracesSince(since);
                 assertThat(traces).hasSize(1);
                 assertThat(logs(span(traces.getFirst(), POLICY_SPAN))).isEmpty();
+                assertThat(sessionIds(traces.getFirst())).isNotEmpty().allMatch(Objects::isNull);
             });
     }
 
@@ -139,6 +142,7 @@ class LiveSessionTracingIntegrationTest extends AbstractGatewayTest {
                     assertThat(logs).isNotEmpty();
                     assertThat(fieldValues(logs, "http.request.header.authorization")).isNotEmpty().containsOnly("[REDACTED]");
                     assertThat(traces.getFirst().encode()).doesNotContain(SECRET_TOKEN);
+                    assertThat(sessionIds(traces.getFirst())).isNotEmpty().containsOnly("session-verbose");
                 });
         } finally {
             undeployGenericEvent(session);
@@ -190,6 +194,7 @@ class LiveSessionTracingIntegrationTest extends AbstractGatewayTest {
                 var traces = tracesSince(since);
                 assertThat(traces).hasSize(1);
                 assertThat(logs(span(traces.getFirst(), POLICY_SPAN))).isEmpty();
+                assertThat(sessionIds(traces.getFirst())).isNotEmpty().allMatch(Objects::isNull);
             });
     }
 
@@ -251,6 +256,26 @@ class LiveSessionTracingIntegrationTest extends AbstractGatewayTest {
     private static List<JsonObject> logs(JsonObject span) {
         var logs = span.getJsonArray("logs");
         return logs == null ? List.of() : logs.stream().map(JsonObject.class::cast).toList();
+    }
+
+    private static List<String> sessionIds(JsonObject trace) {
+        var processes = trace.getJsonObject("processes");
+        return trace
+            .getJsonArray("spans")
+            .stream()
+            .map(JsonObject.class::cast)
+            .map(span ->
+                processes
+                    .getJsonObject(span.getString("processID"))
+                    .getJsonArray("tags")
+                    .stream()
+                    .map(JsonObject.class::cast)
+                    .filter(tag -> SESSION_ID_ATTRIBUTE.equals(tag.getString("key")))
+                    .map(tag -> tag.getString("value"))
+                    .findFirst()
+                    .orElse(null)
+            )
+            .toList();
     }
 
     private static List<String> fieldValues(List<JsonObject> logs, String key) {

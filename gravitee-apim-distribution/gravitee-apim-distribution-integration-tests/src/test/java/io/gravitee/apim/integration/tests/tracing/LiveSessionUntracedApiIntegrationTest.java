@@ -71,6 +71,7 @@ class LiveSessionUntracedApiIntegrationTest extends AbstractGatewayTest {
     private static final String SHARED_POLICY_GROUP_INNER_POLICY_SPAN = "REQUEST policy-transform-headers";
     private static final String ORGANIZATION_POLICY_SPAN = "REQUEST policy-add-header";
     private static final String INVOKER_SPAN = "endpoint-invoker";
+    private static final String SESSION_ID_ATTRIBUTE = "gravitee.live_session.id";
 
     @AfterAll
     static void stop() {
@@ -143,6 +144,7 @@ class LiveSessionUntracedApiIntegrationTest extends AbstractGatewayTest {
                         .anyMatch(name -> name.contains("api"));
                     assertThat(operationNames(trace)).anyMatch(name -> name.startsWith("REQUEST Security ("));
                     assertThat(logs(span(trace, API_POLICY_SPAN))).isNotEmpty();
+                    assertThat(sessionIds(trace)).isNotEmpty().containsOnly("session-untraced-api");
                 });
         } finally {
             undeployGenericEvent(session);
@@ -230,6 +232,26 @@ class LiveSessionUntracedApiIntegrationTest extends AbstractGatewayTest {
 
     private static List<JsonObject> spans(JsonObject trace) {
         return trace.getJsonArray("spans").stream().map(JsonObject.class::cast).toList();
+    }
+
+    private static List<String> sessionIds(JsonObject trace) {
+        var processes = trace.getJsonObject("processes");
+        return trace
+            .getJsonArray("spans")
+            .stream()
+            .map(JsonObject.class::cast)
+            .map(span ->
+                processes
+                    .getJsonObject(span.getString("processID"))
+                    .getJsonArray("tags")
+                    .stream()
+                    .map(JsonObject.class::cast)
+                    .filter(tag -> SESSION_ID_ATTRIBUTE.equals(tag.getString("key")))
+                    .map(tag -> tag.getString("value"))
+                    .findFirst()
+                    .orElse(null)
+            )
+            .toList();
     }
 
     private static List<String> operationNames(JsonObject trace) {
