@@ -27,6 +27,6 @@ import io.gravitee.gamma.rest.resources.RejectUnknownProperties;
 @RejectUnknownProperties
 public record StartLiveSessionRequestDto(String apiId, String name, Long duration, Boolean includeBodies) {
     public NewLiveSessionCommand toCommand(String id) {
-        return new NewLiveSessionCommand(id, apiId, name, duration, includeBodies);
+        return new NewLiveSessionCommand(id, apiId, name, duration, includeBodies, null);
     }
 }
