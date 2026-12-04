@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.service.impl;
 
+import static io.gravitee.apim.core.utils.EncryptedValueMask.ENCRYPTED_VALUE_MASK;
 import static java.util.Collections.emptyList;
 import static java.util.Collections.singleton;
 import static java.util.Collections.singletonList;
@@ -33,6 +34,7 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.apim.core.api.domain_service.VerifyApiPathDomainService;
+import io.gravitee.apim.core.api.exception.MaskedApiPropertyValueException;
 import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.common.component.Lifecycle;
 import io.gravitee.definition.jackson.datatype.GraviteeMapper;
@@ -46,6 +48,7 @@ import io.gravitee.repository.management.api.ApiRepository;
 import io.gravitee.repository.management.model.LifecycleState;
 import io.gravitee.rest.api.idp.api.authentication.UserDetails;
 import io.gravitee.rest.api.model.PrimaryOwnerEntity;
+import io.gravitee.rest.api.model.PropertyEntity;
 import io.gravitee.rest.api.model.TagReferenceType;
 import io.gravitee.rest.api.model.UserEntity;
 import io.gravitee.rest.api.model.alert.AlertReferenceType;
@@ -80,6 +83,7 @@ import io.gravitee.rest.api.service.v4.PrimaryOwnerService;
 import io.gravitee.rest.api.service.v4.validation.AnalyticsValidationService;
 import io.gravitee.rest.api.service.v4.validation.CorsValidationService;
 import java.io.InputStream;
+import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -410,6 +414,21 @@ public class ApiService_CreateWithDefinitionTest {
     private JsonNode readDefinition(String resourcePath) throws Exception {
         InputStream resourceAsStream = getClass().getResourceAsStream(resourcePath);
         return MAPPER.readTree(resourceAsStream);
+    }
+
+    @Test
+    public void should_not_create_an_api_whose_encrypted_property_holds_the_mask() throws Exception {
+        UpdateApiEntity api = new UpdateApiEntity();
+        api.setProxy(Proxy.builder().virtualHosts(singletonList(new VirtualHost("/context"))).build());
+        api.setVersion("1.0");
+        api.setName("masked export");
+        api.setDescription("import of a masked export");
+        api.setPropertyList(List.of(new PropertyEntity("pw", ENCRYPTED_VALUE_MASK, false, true)));
+
+        assertThrows(MaskedApiPropertyValueException.class, () ->
+            apiService.createWithApiDefinition(GraviteeContext.getExecutionContext(), api, USERNAME, null)
+        );
+        verify(apiRepository, never()).create(any());
     }
 
     @Test

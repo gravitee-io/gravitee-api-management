@@ -398,6 +398,36 @@ public class PropertyDomainServiceTest {
         }
 
         @Test
+        void accepts_the_mask_of_a_key_whose_encrypted_value_is_stored() {
+            var incoming = List.of(EncryptableProperty.builder().key("secret").value(ENCRYPTED_VALUE_MASK).encrypted(true).build());
+
+            assertThatCode(() -> cut.validateClassification(List.of(storedEncrypted), incoming)).doesNotThrowAnyException();
+            verifyNoInteractions(dataEncryptor);
+        }
+
+        @Test
+        void rejects_the_mask_of_a_key_with_no_stored_encrypted_value() {
+            var storedPlain = Property.builder().key("plain").value("visible").build();
+            var incoming = List.of(
+                EncryptableProperty.builder().key("plain").value(ENCRYPTED_VALUE_MASK).encrypted(true).build(),
+                EncryptableProperty.builder().key("new-key").value(ENCRYPTED_VALUE_MASK).encrypted(true).build()
+            );
+
+            assertThatThrownBy(() -> cut.validateClassification(List.of(storedEncrypted, storedPlain), incoming))
+                .isInstanceOf(MaskedApiPropertyValueException.class)
+                .hasMessageContaining("plain");
+        }
+
+        @Test
+        void rejects_the_mask_when_nothing_is_stored_yet() {
+            var incoming = List.of(EncryptableProperty.builder().key("secret").value(ENCRYPTED_VALUE_MASK).encrypted(true).build());
+
+            assertThatThrownBy(() -> cut.validateClassification(List.<Property>of(), incoming)).isInstanceOf(
+                MaskedApiPropertyValueException.class
+            );
+        }
+
+        @Test
         void still_rejects_making_an_encrypted_property_plain() {
             var incoming = List.of(EncryptableProperty.builder().key("secret").value("ciphertext").build());
 
