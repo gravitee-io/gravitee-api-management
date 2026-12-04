@@ -23,20 +23,35 @@
         Manage mTLS certificates for this application
       </p>
     </div>
-    @if (canManage()) {
-      <button
-        mat-flat-button
-        color="primary"
-        type="button"
-        (click)="openUploadDialog()"
-        data-testid="upload-certificate-button"
-        aria-label="Upload certificate"
-        i18n-aria-label="@@uploadCertificateAriaLabel"
-      >
-        <mat-icon aria-hidden="true">upload</mat-icon>
-        <span i18n="@@uploadCertificateButton">Upload certificate</span>
-      </button>
-    }
+    <div class="certificates__header__actions">
+      @if (canDownload()) {
+        <button
+          mat-stroked-button
+          type="button"
+          (click)="downloadLatestCertificate()"
+          data-testid="download-certificate-button"
+          aria-label="Download latest certificate"
+          i18n-aria-label="@@downloadCertificateAriaLabel"
+        >
+          <mat-icon aria-hidden="true">download</mat-icon>
+          <span i18n="@@downloadCertificateButton">Download</span>
+        </button>
+      }
+      @if (canManage()) {
+        <button
+          mat-flat-button
+          color="primary"
+          type="button"
+          (click)="openUploadDialog()"
+          data-testid="upload-certificate-button"
+          aria-label="Upload certificate"
+          i18n-aria-label="@@uploadCertificateAriaLabel"
+        >
+          <mat-icon aria-hidden="true">upload</mat-icon>
+          <span i18n="@@uploadCertificateButton">Upload certificate</span>
+        </button>
+      }
+    </div>
   </div>
 
   @if (error(); as errorText) {

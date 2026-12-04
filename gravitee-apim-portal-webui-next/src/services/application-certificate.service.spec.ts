@@ -66,6 +66,19 @@ describe('ApplicationCertificateService', () => {
     req.flush(created);
   });
 
+  it('should GET the latest application certificate with its PEM', done => {
+    const latest = { id: certId, name: 'My Cert', certificate: '-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----' };
+
+    service.getLatest(appId).subscribe(res => {
+      expect(res).toEqual(latest);
+      done();
+    });
+
+    const req = httpTestingController.expectOne(`${TESTING_BASE_URL}/applications/${appId}/certificates/_latest`);
+    expect(req.request.method).toEqual('GET');
+    req.flush(latest);
+  });
+
   it('should PUT updated application certificate', done => {
     const input = { name: 'Updated Cert' };
     const updated = fakeClientCertificate({ id: certId, name: 'Updated Cert' });

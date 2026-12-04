@@ -17,6 +17,7 @@ package io.gravitee.rest.api.portal.rest.resource;
 
 import io.gravitee.apim.core.application_certificate.use_case.CreateClientCertificateUseCase;
 import io.gravitee.apim.core.application_certificate.use_case.GetClientCertificatesUseCase;
+import io.gravitee.apim.core.application_certificate.use_case.GetLatestClientCertificateUseCase;
 import io.gravitee.apim.core.application_certificate.use_case.ValidateClientCertificateUseCase;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.model.clientcertificate.ValidateCertificateRequest;
@@ -27,6 +28,7 @@ import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.portal.rest.mapper.PortalClientCertificateMapper;
 import io.gravitee.rest.api.portal.rest.model.CreatePortalClientCertificateInput;
 import io.gravitee.rest.api.portal.rest.model.PortalClientCertificate;
+import io.gravitee.rest.api.portal.rest.model.PortalClientCertificateDownload;
 import io.gravitee.rest.api.portal.rest.resource.param.PaginationParam;
 import io.gravitee.rest.api.rest.annotation.Permission;
 import io.gravitee.rest.api.rest.annotation.Permissions;
@@ -73,6 +75,9 @@ public class PortalApplicationClientCertificatesResource extends AbstractResourc
 
     @Inject
     private ValidateClientCertificateUseCase validateClientCertificateUseCase;
+
+    @Inject
+    private GetLatestClientCertificateUseCase getLatestClientCertificateUseCase;
 
     private final PortalClientCertificateMapper mapper = PortalClientCertificateMapper.INSTANCE;
 
@@ -153,6 +158,28 @@ public class PortalApplicationClientCertificatesResource extends AbstractResourc
         return Response.ok(
             new ValidateCertificateResponse(certificateInfo.certificateExpiration(), certificateInfo.subject(), certificateInfo.issuer())
         ).build();
+    }
+
+    @GET
+    @Path("_latest")
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(
+        summary = "Get the application's latest certificate, PEM included",
+        description = "Returns the most recently added certificate that is not revoked. Refused when certificate download is disabled on the environment. User must have the APPLICATION_DEFINITION[READ] permission to use this service."
+    )
+    @ApiResponse(
+        responseCode = "200",
+        description = "The latest client certificate with its PEM content",
+        content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = PortalClientCertificateDownload.class))
+    )
+    @ApiResponse(responseCode = "403", description = "Forbidden, or certificate download disabled")
+    @ApiResponse(responseCode = "404", description = "The application has no certificate that is not revoked")
+    @Permissions({ @Permission(value = RolePermission.APPLICATION_DEFINITION, acls = RolePermissionAction.READ) })
+    public Response getLatestCertificate() {
+        var latest = getLatestClientCertificateUseCase
+            .execute(new GetLatestClientCertificateUseCase.Input(applicationId, getAuditInfo()))
+            .clientCertificate();
+        return Response.ok(mapper.toDownloadDto(latest)).build();
     }
 
     @Path("{certId}")
