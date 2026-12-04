@@ -26,7 +26,9 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
+import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSessionWithUsers;
+import java.util.Set;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
@@ -74,6 +76,34 @@ class LiveSessionDtoTest {
 
         // Then
         assertThat(json.fieldNames()).toIterable().doesNotContain("stoppedAt", "stoppedBy");
+    }
+
+    @Test
+    void should_write_the_filters_sorted() {
+        // Given
+        var filtered = aLiveSession()
+            .filters(new LiveSession.Filters(Set.of("POST", "GET"), Set.of("/pets", "/orders", "/admin"), Set.of(502, 500)))
+            .build();
+
+        // When
+        var json = json(new LiveSessionWithUsers(filtered, CREATOR, null));
+
+        // Then
+        assertThat(json.get("filters")).hasToString(
+            "{'methods':['GET','POST'],'paths':['/admin','/orders','/pets'],'statuses':[500,502]}".replace('\'', '"')
+        );
+    }
+
+    @Test
+    void should_write_three_empty_lists_for_a_session_that_filters_nothing() {
+        // Given
+        var unfiltered = aLiveSession().filters(LiveSession.Filters.none()).build();
+
+        // When
+        var json = json(new LiveSessionWithUsers(unfiltered, CREATOR, null));
+
+        // Then
+        assertThat(json.get("filters")).hasToString("{\"methods\":[],\"paths\":[],\"statuses\":[]}");
     }
 
     @Test

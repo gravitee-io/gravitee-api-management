@@ -18,8 +18,10 @@ package io.gravitee.gamma.rest.resources.live_session.dto;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
+import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSessionWithUsers;
 import java.time.Instant;
+import java.util.List;
 
 /**
  * A live session as a client reads it.
@@ -39,6 +41,7 @@ public record LiveSessionDto(
     long duration,
     boolean includeBodies,
     String deploymentId,
+    Filters filters,
     @JsonFormat(shape = JsonFormat.Shape.STRING) Instant stoppedAt,
     User stoppedBy
 ) {
@@ -46,6 +49,13 @@ public record LiveSessionDto(
     public record User(String id, String displayName) {
         static User from(BaseUserEntity user) {
             return user == null ? null : new User(user.getId(), user.displayName());
+        }
+    }
+
+    /** Always the three lists, each sorted, an empty one restricting nothing. */
+    public record Filters(List<String> methods, List<String> paths, List<Integer> statuses) {
+        static Filters from(LiveSession.Filters filters) {
+            return new Filters(List.copyOf(filters.methods()), List.copyOf(filters.paths()), List.copyOf(filters.statuses()));
         }
     }
 
@@ -60,6 +70,7 @@ public record LiveSessionDto(
             session.duration(),
             session.includeBodies(),
             session.deploymentId(),
+            Filters.from(session.filters()),
             session.stoppedAt(),
             User.from(source.stoppedBy())
         );

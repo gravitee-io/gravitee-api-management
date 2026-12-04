@@ -94,10 +94,8 @@ class LiveSessionResourceTest extends AbstractLiveSessionResourceTest {
             assertThat(response.getStatus()).isEqualTo(OK_200);
             assertThat(response.readEntity(JsonNode.class)).hasToString(
                 ("{'id':'session-id','apiId':'api-id','name':'Slow checkout','createdBy':{'id':'user-id','displayName':'Jane Doe'}," +
-                    "'createdAt':'2026-11-30T10:15:30.123Z','duration':600000,'includeBodies':true,'deploymentId':'deployment-id'}").replace(
-                    '\'',
-                    '"'
-                )
+                    "'createdAt':'2026-11-30T10:15:30.123Z','duration':600000,'includeBodies':true,'deploymentId':'deployment-id'," +
+                    "'filters':{'methods':[],'paths':[],'statuses':[]}}").replace('\'', '"')
             );
         }
 
@@ -133,10 +131,12 @@ class LiveSessionResourceTest extends AbstractLiveSessionResourceTest {
         }
 
         @Test
-        void should_keep_the_environment_and_the_filters_out_of_the_body() {
+        void should_answer_the_filters_sorted_and_keep_the_environment_out_of_the_body() {
             // Given
             fixture.givenADeployedApi();
-            fixture.givenASession(session -> session.filters(new LiveSession.Filters(Set.of("GET"), Set.of("/checkout"), Set.of(500))));
+            fixture.givenASession(session ->
+                session.filters(new LiveSession.Filters(Set.of("POST", "GET"), Set.of("/pets", "/checkout"), Set.of(503, 500)))
+            );
 
             // When
             var body = get(SESSION_ID).readEntity(JsonNode.class);
@@ -145,7 +145,10 @@ class LiveSessionResourceTest extends AbstractLiveSessionResourceTest {
             assertSoftly(softly -> {
                 softly.assertThat(body.path("id").asText()).isEqualTo(SESSION_ID);
                 softly.assertThat(body.has("environmentId")).as("environmentId").isFalse();
-                softly.assertThat(body.has("filters")).as("filters").isFalse();
+                softly
+                    .assertThat(body.get("filters"))
+                    .as("filters")
+                    .hasToString("{'methods':['GET','POST'],'paths':['/checkout','/pets'],'statuses':[500,503]}".replace('\'', '"'));
             });
         }
 
