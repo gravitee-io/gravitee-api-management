@@ -19,7 +19,7 @@
         "react-dom": "19.2.6",
         "react-grid-layout": "2.2.3",
         "react-hook-form": "7.76.1",
-        "react-router-dom": "7.15.1",
+        "react-router-dom": "7.18.7",
         "redoc": "2.5.4",
         "styled-components": "6.6.0",
         "swagger-ui": "5.32.15"
