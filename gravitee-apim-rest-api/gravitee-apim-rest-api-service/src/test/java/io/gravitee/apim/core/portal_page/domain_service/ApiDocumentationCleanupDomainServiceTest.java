@@ -17,6 +17,7 @@ package io.gravitee.apim.core.portal_page.domain_service;
 
 import static fixtures.core.model.PortalNavigationItemFixtures.ENV_ID;
 import static fixtures.core.model.PortalNavigationItemFixtures.ORG_ID;
+import static fixtures.core.model.PortalNavigationItemFixtures.PORTAL_REFERENCE;
 import static fixtures.core.model.PortalNavigationItemFixtures.aFolder;
 import static fixtures.core.model.PortalNavigationItemFixtures.aLink;
 import static fixtures.core.model.PortalNavigationItemFixtures.aPage;
@@ -40,8 +41,11 @@ import inmemory.PortalNavigationItemsQueryServiceInMemory;
 import inmemory.PortalPageContentCrudServiceInMemory;
 import inmemory.PortalPageContentQueryServiceInMemory;
 import io.gravitee.apim.core.exception.TechnicalDomainException;
+import io.gravitee.apim.core.portal.model.PortalArea;
+import io.gravitee.apim.core.portal.model.PortalVisibility;
 import io.gravitee.apim.core.portal_page.model.AutomationMetadata;
 import io.gravitee.apim.core.portal_page.model.NavigationItemReference;
+import io.gravitee.apim.core.portal_page.model.PortalNavigationApi;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationItemId;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationPage;
 import io.gravitee.apim.core.portal_page.model.PortalPageContent;
@@ -167,7 +171,7 @@ class ApiDocumentationCleanupDomainServiceTest {
     }
 
     @Test
-    void should_preserve_other_owners_environments_and_api_listings() {
+    void should_preserve_other_owners_environments_and_other_apis_listings() {
         var folder = aFolder("Owned").toBuilder().reference(API_OWNER).build();
         var ownedPage = ownedPage("Owned page", folder.getId());
         var portalPage = aPage("Portal page", folder.getId());
@@ -176,12 +180,36 @@ class ApiDocumentationCleanupDomainServiceTest {
             .reference(new NavigationItemReference.ApiReference(OTHER_API_ID))
             .build();
         var otherEnvironmentPage = ownedPage("Other environment", null).toBuilder().environmentId("other-env").build();
-        var listing = anApi(PortalNavigationItemId.random().json(), "API listing", null, API_ID);
+        var listing = anApi(PortalNavigationItemId.random().json(), "Other API listing", null, OTHER_API_ID);
+        var otherEnvironmentListing = PortalNavigationApi.builder()
+            .id(PortalNavigationItemId.random())
+            .organizationId(ORG_ID)
+            .reference(PORTAL_REFERENCE)
+            .environmentId("other-env")
+            .title("Other environment listing")
+            .segment("other-environment-listing")
+            .area(PortalArea.TOP_NAVBAR)
+            .order(0)
+            .apiId(API_ID)
+            .published(true)
+            .visibility(PortalVisibility.PUBLIC)
+            .build();
         var product = anApiProduct();
         var productPage = aPage("Product documentation", product.getId());
         var section = aFolder("APIs");
         navigationCrud.initWith(
-            List.of(folder, ownedPage, portalPage, otherApiPage, otherEnvironmentPage, listing, product, productPage, section)
+            List.of(
+                folder,
+                ownedPage,
+                portalPage,
+                otherApiPage,
+                otherEnvironmentPage,
+                listing,
+                otherEnvironmentListing,
+                product,
+                productPage,
+                section
+            )
         );
         var portalContent = contentFor(portalPage);
         var otherApiContent = contentFor(otherApiPage);
@@ -196,6 +224,7 @@ class ApiDocumentationCleanupDomainServiceTest {
             otherApiPage,
             otherEnvironmentPage,
             listing,
+            otherEnvironmentListing,
             product,
             productPage,
             section
@@ -206,6 +235,95 @@ class ApiDocumentationCleanupDomainServiceTest {
             otherEnvironmentContent,
             productContent
         );
+    }
+
+    @Test
+    void should_delete_the_listings_of_the_api() {
+        var section = aFolder("APIs");
+        var listing = anApi(PortalNavigationItemId.random().json(), "API listing", section.getId(), API_ID);
+        var rootListing = anApi(PortalNavigationItemId.random().json(), "Root API listing", null, API_ID);
+        var ownedPage = ownedPage("Owned page", null);
+        navigationCrud.initWith(List.of(section, listing, rootListing, ownedPage));
+        contentCrud.initWith(List.of(contentFor(ownedPage)));
+
+        service.cleanupForApi(ENV_ID, API_ID);
+
+        assertThat(navigationCrud.storage()).containsExactly(section);
+        assertThat(contentCrud.storage()).isEmpty();
+    }
+
+    @Test
+    void should_renumber_the_remaining_siblings_when_two_listings_are_removed_at_the_same_level() {
+        var section = aFolder("APIs");
+        var first = anApi(PortalNavigationItemId.random().json(), "First listing", section.getId(), API_ID);
+        var kept = anApi(PortalNavigationItemId.random().json(), "Kept listing", section.getId(), OTHER_API_ID);
+        kept.setOrder(1);
+        var second = anApi(PortalNavigationItemId.random().json(), "Second listing", section.getId(), API_ID);
+        second.setOrder(2);
+        var last = aPage("Last page", section.getId()).toBuilder().order(3).build();
+        navigationCrud.initWith(List.of(section, first, kept, second, last));
+
+        service.cleanupForApi(ENV_ID, API_ID);
+
+        assertThat(navigationCrud.storage()).containsExactlyInAnyOrder(section, kept, last);
+        verify(navigationCrud).update(argThat(item -> item.getId().equals(kept.getId()) && item.getOrder() == 0));
+        verify(navigationCrud).update(argThat(item -> item.getId().equals(last.getId()) && item.getOrder() == 1));
+        verify(navigationCrud, never()).update(argThat(item -> item.getId().equals(section.getId())));
+    }
+
+    @Test
+    void should_only_renumber_the_siblings_of_the_same_reference_under_a_parent() {
+        var section = aFolder("APIs");
+        var listing = anApi(PortalNavigationItemId.random().json(), "Listing", section.getId(), API_ID);
+        var portalSibling = aPage("Portal page", section.getId()).toBuilder().order(1).build();
+        var otherApiSibling = aPage("Other API page", section.getId())
+            .toBuilder()
+            .reference(new NavigationItemReference.ApiReference(OTHER_API_ID))
+            .order(1)
+            .build();
+        navigationCrud.initWith(List.of(section, listing, portalSibling, otherApiSibling));
+
+        service.cleanupForApi(ENV_ID, API_ID);
+
+        assertThat(navigationCrud.storage()).containsExactlyInAnyOrder(section, portalSibling, otherApiSibling);
+        verify(navigationCrud).update(argThat(item -> item.getId().equals(portalSibling.getId()) && item.getOrder() == 0));
+        verify(navigationCrud, never()).update(argThat(item -> item.getId().equals(otherApiSibling.getId())));
+    }
+
+    @Test
+    void should_renumber_the_remaining_roots_of_the_area_when_a_root_listing_is_removed() {
+        var listing = anApi(PortalNavigationItemId.random().json(), "Root listing", null, API_ID);
+        var portalRoot = aFolder("Guides").toBuilder().order(1).build();
+        var otherArea = aFolder("Footer").toBuilder().area(PortalArea.HOMEPAGE).order(1).build();
+        var otherApiRoot = aPage("Other API page", null)
+            .toBuilder()
+            .reference(new NavigationItemReference.ApiReference(OTHER_API_ID))
+            .order(1)
+            .build();
+        navigationCrud.initWith(List.of(listing, portalRoot, otherArea, otherApiRoot));
+
+        service.cleanupForApi(ENV_ID, API_ID);
+
+        assertThat(navigationCrud.storage()).containsExactlyInAnyOrder(portalRoot, otherArea, otherApiRoot);
+        verify(navigationCrud).update(argThat(item -> item.getId().equals(portalRoot.getId()) && item.getOrder() == 0));
+        verify(navigationCrud, never()).update(argThat(item -> !item.getId().equals(portalRoot.getId())));
+    }
+
+    @Test
+    void should_delete_the_api_listing_of_an_api_product_with_what_is_stored_under_it() {
+        var product = anApiProduct();
+        var memberListing = anApi(PortalNavigationItemId.random().json(), "Member API", product.getId(), API_ID);
+        var memberFolder = aFolder("Member guides", memberListing.getId());
+        var memberPage = aPage("Member page", memberFolder.getId());
+        var productPage = aPage("Product documentation", product.getId());
+        var productContent = contentFor(productPage);
+        navigationCrud.initWith(List.of(product, memberListing, memberFolder, memberPage, productPage));
+        contentCrud.initWith(List.of(contentFor(memberPage), productContent));
+
+        service.cleanupForApi(ENV_ID, API_ID);
+
+        assertThat(navigationCrud.storage()).containsExactlyInAnyOrder(product, productPage);
+        assertThat(contentCrud.storage()).containsExactly(productContent);
     }
 
     @ParameterizedTest
