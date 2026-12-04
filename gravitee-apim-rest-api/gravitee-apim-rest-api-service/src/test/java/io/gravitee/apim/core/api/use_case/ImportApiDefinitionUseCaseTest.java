@@ -17,6 +17,7 @@ package io.gravitee.apim.core.api.use_case;
 
 import static fixtures.core.model.ApiFixtures.aNativeApi;
 import static fixtures.core.model.ApiFixtures.aProxyApiV4;
+import static io.gravitee.apim.core.utils.EncryptedValueMask.ENCRYPTED_VALUE_MASK;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
@@ -36,6 +37,7 @@ import inmemory.ApiCrudServiceInMemory;
 import inmemory.InMemoryAlternative;
 import io.gravitee.apim.core.api.exception.ApiImportedWithErrorException;
 import io.gravitee.apim.core.api.exception.ApiPropertyNotCiphertextException;
+import io.gravitee.apim.core.api.exception.MaskedApiPropertyValueException;
 import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.api.model.NewApiMetadata;
 import io.gravitee.apim.core.api.model.import_definition.ApiExport;
@@ -357,6 +359,17 @@ class ImportApiDefinitionUseCaseTest {
             var throwable = catchThrowable(() -> useCase.execute(new ImportApiDefinitionUseCase.Input(importDefinition, AUDIT_INFO)));
 
             assertThat(throwable).isInstanceOf(ApiPropertyNotCiphertextException.class);
+            assertThat(apiCrudService.storage()).isEmpty();
+        }
+
+        @Test
+        void should_reject_the_mask_of_an_encrypted_property_as_a_new_api_has_no_stored_value() {
+            var importDefinition = anApiProxyImportDefinition();
+            importDefinition.getApiExport().setProperties(List.of(new Property("pw", ENCRYPTED_VALUE_MASK, true, false)));
+
+            var throwable = catchThrowable(() -> useCase.execute(new ImportApiDefinitionUseCase.Input(importDefinition, AUDIT_INFO)));
+
+            assertThat(throwable).isInstanceOf(MaskedApiPropertyValueException.class);
             assertThat(apiCrudService.storage()).isEmpty();
         }
 
