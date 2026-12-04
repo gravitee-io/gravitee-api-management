@@ -18,6 +18,8 @@ inputs:
   - { path: ".ai/rules/apim-distribution-build.md", hash: "sha256:6ac94230c604bc673e6f2faae12aab45c8eecd3aa04115f4b4f95bf60dcea065" }
   - { path: ".ai/rules/apim-java.md", hash: "sha256:037362a2a791c844ecefd9e990020d1b857dd1ed81a2158c0cf59c2b174c8695" }
   - { path: ".ai/rules/apim-jsonnode.md", hash: "sha256:0dbaec902740b64b750be53ff03062a59e4de0171a4a52576253e20ed6e2b777" }
+  - { path: ".ai/rules/apim-observability-engine-ownership.md", hash: "sha256:26c220608677f117839f6c446826c1c1bd053f51c47b815506c19693c3a09f1e" }
+  - { path: ".ai/rules/apim-observability-engine-review.md", hash: "sha256:8c9674b565bf05ebd85fbe318ff36f2ee47dbf74e8c1ae5cbbf87ff309a37dcc" }
   - { path: ".ai/rules/apim-two-reactors.md", hash: "sha256:e8e036c1f0d1064a21c16360fd1a30a71761d0432789ea6deecee8e7416f2141" }
   - { path: ".ai/rules/console-webui.md", hash: "sha256:f5df442c57cde991ba1da02536893fd59659522f2af65a145c1c91bc13aad13c" }
   - { path: ".ai/rules/gamma-clean-architecture.md", hash: "sha256:44b5a27cd1ff3f11333e94ca9ddf6ed3a040c3f291fd6403ff138092d9a22db0" }
@@ -54,7 +56,7 @@ inputs:
   - { dir: "gravitee-gamma/gravitee-gamma-module-platform", buildFiles: ["package.json","pom.xml","project.json","rspack.config.ts"] }
   - { path: "gravitee-gamma/gravitee-gamma-module-platform/project.json", hash: "sha256:90be49af03bd78c037c81ae4a73faed6c32949b9a4ca1b4dced015b001a4f10a" }
   - { dir: "gravitee-gamma/gravitee-gamma-module-portals", buildFiles: ["package.json","pom.xml","project.json","rspack.config.ts"] }
-  - { path: "gravitee-gamma/gravitee-gamma-module-portals/project.json", hash: "sha256:2c15ad09d5007c0e912a69d12aa551675dbe7d305db1b33b913fe7bdefe68f68" }
+  - { path: "gravitee-gamma/gravitee-gamma-module-portals/project.json", hash: "sha256:7fd7b816a171f8cd69668cbff8b98d71e27c36458e6144bc2352b5cd7f825354" }
   - { dir: "gravitee-gamma/gravitee-gamma-plugin", buildFiles: ["pom.xml"] }
   - { dir: "gravitee-gamma/gravitee-gamma-rest-api", buildFiles: ["pom.xml"] }
 entries:
@@ -68,6 +70,10 @@ entries:
     scope: committed
   - path: ".github/instructions/apim-automation-ownership-review.instructions.md"
     hash: sha256:d7d2c56d0044052f048c43bf1fead13411293c82dd9900cbc0a849f94e7d6886
+    status: generated
+    scope: committed
+  - path: ".github/instructions/apim-observability-engine-review.instructions.md"
+    hash: sha256:606555cd6dae68b162015ee88be93dbee781f2b276204be48abb454f2537727b
     status: generated
     scope: committed
   - path: ".github/instructions/code-review.instructions.md"
@@ -171,7 +177,7 @@ entries:
     status: generated
     scope: committed
   - path: "gravitee-apim-repository/AGENTS.md"
-    hash: sha256:bb3275c4f09bc3b44b1bec94312470edc9f0cdfb3e029c40ad2b9e30562565be
+    hash: sha256:c368d71b54bc343d31effa2d20bd5c47d6e8c33494292d8ae0fa44941fce33a2
     status: generated
     scope: committed
   - path: "gravitee-apim-repository/CLAUDE.md"
@@ -179,7 +185,7 @@ entries:
     status: generated
     scope: committed
   - path: "gravitee-apim-rest-api/AGENTS.md"
-    hash: sha256:50604d481de243fdd20db280c08d47c275a2e6f6d8a91846c0c8ef01676ff91c
+    hash: sha256:42b94d8669b9c5761b80635d8d300f099ee89c389d11c07ffd9666ce4f258e2b
     status: generated
     scope: committed
   - path: "gravitee-apim-rest-api/CLAUDE.md"
@@ -274,4 +280,4 @@ entries:
     hash: sha256:336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49
     status: generated
     scope: committed
-record: sha256:8d593ffe772e8cfb7a87c2d0fc86feff97b5ebefb7d04a0d2f93be050db473bf
+record: sha256:e3a8b727f6ffd5321960a96a6bc18651df48a9629e4ee584acdd66bedd03727f

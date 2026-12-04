@@ -8,3 +8,16 @@
 /gravitee-apim-rest-api/**/*CRD*.java                         @gravitee-io/gko @gravitee-io/tech-lead
 /gravitee-apim-rest-api/**/model/crd/                         @gravitee-io/gko @gravitee-io/tech-lead
 /gravitee-apim-console-webui/src/management/api/general-info/api-general-info-export-v4-dialog/ @gravitee-io/gko @gravitee-io/tech-lead
+
+# Observability engine shared by v4 APIs in Classic APIM and by Gamma: see "Observability Engine Ownership" in AGENTS.md.
+/gravitee-apim-rest-api/**/io/gravitee/apim/core/analytics_engine/                @gravitee-io/observability @gravitee-io/tech-lead
+/gravitee-apim-rest-api/**/io/gravitee/apim/core/logs_engine/                     @gravitee-io/observability @gravitee-io/tech-lead
+/gravitee-apim-rest-api/**/io/gravitee/apim/core/observability/                   @gravitee-io/observability @gravitee-io/tech-lead
+/gravitee-apim-rest-api/**/io/gravitee/apim/infra/domain_service/analytics_engine/ @gravitee-io/observability @gravitee-io/tech-lead
+/gravitee-apim-rest-api/**/io/gravitee/apim/infra/domain_service/logs_engine/     @gravitee-io/observability @gravitee-io/tech-lead
+/gravitee-apim-rest-api/**/io/gravitee/apim/infra/domain_service/observability/   @gravitee-io/observability @gravitee-io/tech-lead
+/gravitee-apim-rest-api/**/io/gravitee/apim/infra/query_service/analytics_engine/ @gravitee-io/observability @gravitee-io/tech-lead
+/gravitee-apim-rest-api/gravitee-apim-rest-api-service/src/*/resources/analytics/definition/ @gravitee-io/observability @gravitee-io/tech-lead
+/gravitee-apim-repository/**/io/gravitee/repository/analytics/engine/             @gravitee-io/observability @gravitee-io/tech-lead
+/gravitee-apim-repository/**/io/gravitee/repository/elasticsearch/v4/analytics/engine/ @gravitee-io/observability @gravitee-io/tech-lead
+/gravitee-apim-repository/**/otel/                                                @gravitee-io/observability @gravitee-io/tech-lead
