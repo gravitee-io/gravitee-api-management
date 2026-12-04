@@ -17,7 +17,6 @@ package io.gravitee.apim.core.portal_page.domain_service;
 
 import static fixtures.core.model.PortalNavigationItemFixtures.ENV_ID;
 import static fixtures.core.model.PortalNavigationItemFixtures.ORG_ID;
-import static fixtures.core.model.PortalNavigationItemFixtures.PORTAL_REFERENCE;
 import static fixtures.core.model.PortalNavigationItemFixtures.aFolder;
 import static fixtures.core.model.PortalNavigationItemFixtures.aLink;
 import static fixtures.core.model.PortalNavigationItemFixtures.aPage;
@@ -184,7 +183,6 @@ class ApiDocumentationCleanupDomainServiceTest {
         var otherEnvironmentListing = PortalNavigationApi.builder()
             .id(PortalNavigationItemId.random())
             .organizationId(ORG_ID)
-            .reference(PORTAL_REFERENCE)
             .environmentId("other-env")
             .title("Other environment listing")
             .segment("other-environment-listing")
@@ -272,14 +270,14 @@ class ApiDocumentationCleanupDomainServiceTest {
     }
 
     @Test
-    void should_only_renumber_the_siblings_of_the_same_reference_under_a_parent() {
+    void should_renumber_every_sibling_under_a_parent_whatever_its_reference() {
         var section = aFolder("APIs");
         var listing = anApi(PortalNavigationItemId.random().json(), "Listing", section.getId(), API_ID);
         var portalSibling = aPage("Portal page", section.getId()).toBuilder().order(1).build();
         var otherApiSibling = aPage("Other API page", section.getId())
             .toBuilder()
             .reference(new NavigationItemReference.ApiReference(OTHER_API_ID))
-            .order(1)
+            .order(2)
             .build();
         navigationCrud.initWith(List.of(section, listing, portalSibling, otherApiSibling));
 
@@ -287,7 +285,7 @@ class ApiDocumentationCleanupDomainServiceTest {
 
         assertThat(navigationCrud.storage()).containsExactlyInAnyOrder(section, portalSibling, otherApiSibling);
         verify(navigationCrud).update(argThat(item -> item.getId().equals(portalSibling.getId()) && item.getOrder() == 0));
-        verify(navigationCrud, never()).update(argThat(item -> item.getId().equals(otherApiSibling.getId())));
+        verify(navigationCrud).update(argThat(item -> item.getId().equals(otherApiSibling.getId()) && item.getOrder() == 1));
     }
 
     @Test
