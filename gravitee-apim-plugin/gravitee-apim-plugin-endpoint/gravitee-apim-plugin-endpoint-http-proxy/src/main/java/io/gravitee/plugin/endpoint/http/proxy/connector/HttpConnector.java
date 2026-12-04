@@ -519,8 +519,11 @@ public class HttpConnector implements ProxyConnector {
         // client response is not ours to abort in that case.
         final AtomicBoolean cancelled = new AtomicBoolean();
 
-        return new CloseRecoveryResponseBody(endpointResponse, announcedBodyLength, () ->
-            ResponseEndMarkerWatcher.lastResponseFullyReceived(endpointResponse.request().connection())
+        return new CloseRecoveryResponseBody(
+            endpointResponse,
+            announcedBodyLength,
+            () -> ResponseEndMarkerWatcher.lastResponseFullyReceived(endpointResponse.request().connection()),
+            () -> ResponseEndMarkerWatcher.lastResponseBodyBytesReceived(endpointResponse.request().connection())
         )
             .doOnNext(chunk -> {
                 lastUpstreamActivityNs.setPlain(System.nanoTime());

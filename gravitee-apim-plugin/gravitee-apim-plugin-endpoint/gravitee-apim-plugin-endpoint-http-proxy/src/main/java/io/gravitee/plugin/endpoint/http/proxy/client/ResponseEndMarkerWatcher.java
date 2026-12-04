@@ -17,6 +17,7 @@ package io.gravitee.plugin.endpoint.http.proxy.client;
 
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.handler.codec.http.HttpContent;
 import io.netty.handler.codec.http.HttpResponse;
 import io.netty.handler.codec.http.LastHttpContent;
 import io.netty.util.AttributeKey;
@@ -44,6 +45,7 @@ public final class ResponseEndMarkerWatcher extends ChannelInboundHandlerAdapter
 
     private final AtomicLong responseHeadsReceived = new AtomicLong();
     private final AtomicLong endMarkersReceived = new AtomicLong();
+    private final AtomicLong bodyBytesReceivedOfLastResponse = new AtomicLong();
 
     private ResponseEndMarkerWatcher() {}
 
@@ -88,10 +90,36 @@ public final class ResponseEndMarkerWatcher extends ChannelInboundHandlerAdapter
         return null;
     }
 
+    /**
+     * @return how many body bytes the connection received for the last response head it received, or {@code -1} when
+     * the connection is not watched or has received no HTTP/1.x response head. It tells how much of the body Vert.x
+     * still has to hand over once the end marker was received.
+     */
+    public static long lastResponseBodyBytesReceived(final HttpConnection connection) {
+        try {
+            if (connection.getDelegate() instanceof ConnectionBase base) {
+                final ChannelHandlerContext context = base.channelHandlerContext();
+                if (
+                    context.channel().attr(WATCHER).get() instanceof ResponseEndMarkerWatcher watcher &&
+                    watcher.responseHeadsReceived.get() > 0
+                ) {
+                    return watcher.bodyBytesReceivedOfLastResponse.get();
+                }
+            }
+        } catch (RuntimeException e) {
+            log.warn("Can't read the responses watched on an endpoint connection, truncated bodies will be reported conservatively", e);
+        }
+        return -1;
+    }
+
     @Override
     public void channelRead(final ChannelHandlerContext context, final Object message) throws Exception {
         if (message instanceof HttpResponse) {
             responseHeadsReceived.incrementAndGet();
+            bodyBytesReceivedOfLastResponse.set(0);
+        }
+        if (message instanceof HttpContent content) {
+            bodyBytesReceivedOfLastResponse.addAndGet(content.content().readableBytes());
         }
         if (message instanceof LastHttpContent last && last.decoderResult().isSuccess()) {
             endMarkersReceived.incrementAndGet();

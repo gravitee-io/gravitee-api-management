@@ -33,6 +33,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import lombok.CustomLog;
 import org.reactivestreams.Subscriber;
@@ -56,10 +57,16 @@ final class CloseRecoveryResponseBody extends Flowable<Buffer> {
     // Consecutive event-loop turns without a new chunk after which Vert.x is known to have handed over everything.
     private static final int QUIET_TURNS_BEFORE_SETTLED = 2;
 
+    // Vert.x can still hand over body bytes the connection received after those quiet turns. Beyond this wait they are
+    // taken as lost, and the body fails instead of completing short.
+    private static final long DEFAULT_MISSING_BYTES_GRACE_MILLIS = 5_000;
+
     private final HttpClientResponse endpointResponse;
     private final long announcedBodyLength;
     private final boolean closeDelimited;
     private final Supplier<Boolean> endMarkerReceivedOnConnection;
+    private final LongSupplier bodyBytesReceivedOnConnection;
+    private final long missingBytesGraceMillis;
     private final AtomicBoolean subscribed = new AtomicBoolean();
     private final BodySubscription bodySubscription;
 
@@ -67,16 +74,38 @@ final class CloseRecoveryResponseBody extends Flowable<Buffer> {
      * @param endMarkerReceivedOnConnection whether the connection received the end marker of this response, or
      * {@code null} when that is unknown. Vert.x drops the end signal of a response closed while its body is queued, so
      * this is the only way to tell such a complete response from a truncated one.
+     * @param bodyBytesReceivedOnConnection how many body bytes the connection received for this response, or a negative
+     * number when that is unknown. Once the end marker is received, the body is complete only after Vert.x handed over
+     * all of them: it can still hold some when the quiet turns end.
      */
     CloseRecoveryResponseBody(
         final io.vertx.rxjava3.core.http.HttpClientResponse endpointResponse,
         final long announcedBodyLength,
-        final Supplier<Boolean> endMarkerReceivedOnConnection
+        final Supplier<Boolean> endMarkerReceivedOnConnection,
+        final LongSupplier bodyBytesReceivedOnConnection
+    ) {
+        this(
+            endpointResponse,
+            announcedBodyLength,
+            endMarkerReceivedOnConnection,
+            bodyBytesReceivedOnConnection,
+            DEFAULT_MISSING_BYTES_GRACE_MILLIS
+        );
+    }
+
+    CloseRecoveryResponseBody(
+        final io.vertx.rxjava3.core.http.HttpClientResponse endpointResponse,
+        final long announcedBodyLength,
+        final Supplier<Boolean> endMarkerReceivedOnConnection,
+        final LongSupplier bodyBytesReceivedOnConnection,
+        final long missingBytesGraceMillis
     ) {
         this.endpointResponse = endpointResponse.getDelegate();
         this.announcedBodyLength = announcedBodyLength;
         this.closeDelimited = announcedBodyLength < 0 && !declaresChunkedTransferEncoding(this.endpointResponse);
         this.endMarkerReceivedOnConnection = endMarkerReceivedOnConnection;
+        this.bodyBytesReceivedOnConnection = bodyBytesReceivedOnConnection;
+        this.missingBytesGraceMillis = missingBytesGraceMillis;
         this.bodySubscription = new BodySubscription();
         bodySubscription.listenToEndpointResponse();
     }
@@ -106,6 +135,8 @@ final class CloseRecoveryResponseBody extends Flowable<Buffer> {
         private final AtomicInteger drainsInProgress = new AtomicInteger();
         private final AtomicLong chunksReceivedAfterClose = new AtomicLong();
         private final AtomicLong emittedBytes = new AtomicLong();
+        private final AtomicLong bytesReceivedFromUpstream = new AtomicLong();
+        private final AtomicBoolean missingBytesTimerArmed = new AtomicBoolean();
         private volatile boolean upstreamClosed;
         private volatile boolean upstreamHandedOverEverything;
         private volatile boolean endReached;
@@ -158,6 +189,7 @@ final class CloseRecoveryResponseBody extends Flowable<Buffer> {
             if (terminated.get()) {
                 return;
             }
+            bytesReceivedFromUpstream.addAndGet(chunk.length());
             if (upstreamClosed) {
                 chunksReceivedAfterClose.incrementAndGet();
                 receivedAfterClose.add(chunk);
@@ -252,11 +284,32 @@ final class CloseRecoveryResponseBody extends Flowable<Buffer> {
             if (endReached) {
                 complete();
             } else if (upstreamHandedOverEverything) {
-                if (Boolean.TRUE.equals(endMarkerReceivedOnConnection.get())) {
+                if (!Boolean.TRUE.equals(endMarkerReceivedOnConnection.get())) {
+                    fail(closeCause.get());
+                } else if (isEveryBodyByteOfTheConnectionHandedOver()) {
                     complete();
                 } else {
-                    fail(closeCause.get());
+                    failIfTheMissingBytesStayMissing();
                 }
+            }
+        }
+
+        private boolean isEveryBodyByteOfTheConnectionHandedOver() {
+            final long bytesOnConnection = bodyBytesReceivedOnConnection.getAsLong();
+            return bytesOnConnection < 0 || bytesReceivedFromUpstream.get() >= bytesOnConnection;
+        }
+
+        private void failIfTheMissingBytesStayMissing() {
+            if (missingBytesTimerArmed.compareAndSet(false, true)) {
+                closeContext
+                    .owner()
+                    .setTimer(missingBytesGraceMillis, timerId ->
+                        closeContext.runOnContext(v -> {
+                            if (!terminated.get() && !isEveryBodyByteOfTheConnectionHandedOver()) {
+                                fail(closeCause.get());
+                            }
+                        })
+                    );
             }
         }
 

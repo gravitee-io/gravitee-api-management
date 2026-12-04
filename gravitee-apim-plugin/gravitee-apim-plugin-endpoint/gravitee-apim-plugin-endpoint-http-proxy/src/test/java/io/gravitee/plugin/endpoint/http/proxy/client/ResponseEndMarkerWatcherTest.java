@@ -118,6 +118,17 @@ class ResponseEndMarkerWatcherTest {
         assertThat(ResponseEndMarkerWatcher.lastResponseFullyReceived(closed.connection())).isEqualTo(expectedFullyReceived);
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("watchedResponses")
+    void should_count_the_body_bytes_a_watched_response_received(final Object[] backendParts) throws InterruptedException {
+        backend = backendWritingThenClosing(backendParts);
+        client = watchedClient();
+
+        final ClosedResponse closed = receiveResponseUntilItsConnectionCloses();
+
+        assertThat(ResponseEndMarkerWatcher.lastResponseBodyBytesReceived(closed.connection())).isEqualTo(BODY_SIZE);
+    }
+
     @Test
     void should_report_unknown_when_the_connection_was_not_watched() throws InterruptedException {
         backend = backendWritingThenClosing(CHUNKED_HEAD, Integer.toHexString(BODY_SIZE) + "\r\n", body(), TERMINAL_CHUNK);
@@ -126,6 +137,7 @@ class ResponseEndMarkerWatcherTest {
         final ClosedResponse closed = receiveResponseUntilItsConnectionCloses();
 
         assertThat(ResponseEndMarkerWatcher.lastResponseFullyReceived(closed.connection())).isNull();
+        assertThat(ResponseEndMarkerWatcher.lastResponseBodyBytesReceived(closed.connection())).isNegative();
     }
 
     @Test
@@ -136,6 +148,7 @@ class ResponseEndMarkerWatcherTest {
         final HttpConnection connection = watchConnectionUntilItCloses();
 
         assertThat(ResponseEndMarkerWatcher.lastResponseFullyReceived(connection)).isNull();
+        assertThat(ResponseEndMarkerWatcher.lastResponseBodyBytesReceived(connection)).isNegative();
     }
 
     static Stream<Arguments> secondResponsesOnAReusedConnection() {
@@ -173,6 +186,7 @@ class ResponseEndMarkerWatcherTest {
             .as("The second request reused the first connection")
             .isSameAs(firstConnection.getDelegate());
         assertThat(ResponseEndMarkerWatcher.lastResponseFullyReceived(closed.connection())).isEqualTo(expectedFullyReceived);
+        assertThat(ResponseEndMarkerWatcher.lastResponseBodyBytesReceived(closed.connection())).isEqualTo(BODY_SIZE);
     }
 
     private HttpClient watchedKeepAliveClientWithOneConnection() {

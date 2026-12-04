@@ -51,8 +51,12 @@ class CloseRecoveryResponseBodyTest {
     private static final int CHUNK_COUNT = 8;
     private static final int CHUNK_SIZE = 4096;
     private static final int CHUNKS_RECEIVED_BEFORE_CLOSE = 4;
+    private static final int LATE_CHUNK_COUNT = 2;
     private static final long AWAIT_SECONDS = 5;
     private static final long UNKNOWN_LENGTH = -1;
+    private static final long BODY_LENGTH = (long) CHUNK_COUNT * CHUNK_SIZE;
+    private static final long LATE_TAIL_DELAY_MILLIS = 300;
+    private static final long MISSING_BYTES_GRACE_MILLIS = 150;
 
     private static Vertx vertx;
 
@@ -105,7 +109,8 @@ class CloseRecoveryResponseBodyTest {
         final TestSubscriber<Buffer> subscriber = new CloseRecoveryResponseBody(
             io.vertx.rxjava3.core.http.HttpClientResponse.newInstance(endpoint.response),
             announcedBodyLength,
-            () -> true
+            () -> true,
+            () -> BODY_LENGTH
         ).test();
 
         endpoint.closeWithTailHeldBack(cause);
@@ -115,12 +120,46 @@ class CloseRecoveryResponseBodyTest {
     }
 
     @Test
+    void should_wait_for_the_body_bytes_the_connection_received_when_vertx_hands_them_over_late() {
+        final FakeEndpointResponse endpoint = new FakeEndpointResponse(null);
+        final TestSubscriber<Buffer> subscriber = new CloseRecoveryResponseBody(
+            io.vertx.rxjava3.core.http.HttpClientResponse.newInstance(endpoint.response),
+            UNKNOWN_LENGTH,
+            () -> true,
+            () -> BODY_LENGTH
+        ).test();
+
+        endpoint.closeWithLastChunksArrivingAfter(new HttpClosedException("Connection was closed"), LATE_TAIL_DELAY_MILLIS);
+
+        subscriber.awaitDone(AWAIT_SECONDS, TimeUnit.SECONDS).assertComplete();
+        assertThat(concatenated(subscriber.values())).isEqualTo(endpoint.body());
+    }
+
+    @Test
+    void should_fail_with_the_close_cause_when_body_bytes_the_connection_received_never_reach_the_body() {
+        final FakeEndpointResponse endpoint = new FakeEndpointResponse(null);
+        final HttpClosedException cause = new HttpClosedException("Connection was closed");
+        final TestSubscriber<Buffer> subscriber = new CloseRecoveryResponseBody(
+            io.vertx.rxjava3.core.http.HttpClientResponse.newInstance(endpoint.response),
+            UNKNOWN_LENGTH,
+            () -> true,
+            () -> BODY_LENGTH,
+            MISSING_BYTES_GRACE_MILLIS
+        ).test();
+
+        endpoint.closeWithLastChunksArrivingAfter(cause, AWAIT_SECONDS * 1000);
+
+        subscriber.awaitDone(AWAIT_SECONDS, TimeUnit.SECONDS).assertError(cause);
+    }
+
+    @Test
     void should_fail_with_the_reset_when_a_close_delimited_connection_is_reset_after_the_end_marker_arrived() {
         final FakeEndpointResponse endpoint = new FakeEndpointResponse();
         final TestSubscriber<Buffer> subscriber = new CloseRecoveryResponseBody(
             io.vertx.rxjava3.core.http.HttpClientResponse.newInstance(endpoint.response),
             UNKNOWN_LENGTH,
-            () -> true
+            () -> true,
+            () -> BODY_LENGTH
         ).test();
         final SocketException cause = new SocketException("Connection reset");
 
@@ -140,7 +179,8 @@ class CloseRecoveryResponseBodyTest {
         final TestSubscriber<Buffer> subscriber = new CloseRecoveryResponseBody(
             io.vertx.rxjava3.core.http.HttpClientResponse.newInstance(endpoint.response),
             UNKNOWN_LENGTH,
-            () -> false
+            () -> false,
+            () -> BODY_LENGTH
         ).test();
 
         endpoint.closeWithTailHeldBack(cause);
@@ -159,7 +199,8 @@ class CloseRecoveryResponseBodyTest {
         final TestSubscriber<Buffer> subscriber = new CloseRecoveryResponseBody(
             io.vertx.rxjava3.core.http.HttpClientResponse.newInstance(endpoint.response),
             UNKNOWN_LENGTH,
-            () -> null
+            () -> null,
+            () -> BODY_LENGTH
         ).test();
 
         endpoint.closeWithTailHeldBack(cause);
@@ -214,6 +255,17 @@ class CloseRecoveryResponseBodyTest {
             return concatenated(chunks);
         }
 
+        void closeWithLastChunksArrivingAfter(final Throwable cause, final long delayMillis) {
+            context.runOnContext(v -> {
+                chunks.subList(0, CHUNKS_RECEIVED_BEFORE_CLOSE).forEach(chunkHandler.get()::handle);
+                heldBack.addAll(chunks.subList(CHUNKS_RECEIVED_BEFORE_CLOSE, CHUNK_COUNT - LATE_CHUNK_COUNT));
+                exceptionHandler.get().handle(cause);
+                vertx.setTimer(delayMillis, id ->
+                    context.runOnContext(late -> deliver(chunks.subList(CHUNK_COUNT - LATE_CHUNK_COUNT, CHUNK_COUNT)))
+                );
+            });
+        }
+
         void closeWithTailHeldBack(final Throwable cause) {
             context.runOnContext(v -> {
                 chunks.subList(0, CHUNKS_RECEIVED_BEFORE_CLOSE).forEach(chunkHandler.get()::handle);
@@ -223,11 +275,15 @@ class CloseRecoveryResponseBodyTest {
         }
 
         private void releaseHeldBackChunks() {
+            deliver(heldBack);
+            heldBack.clear();
+        }
+
+        private void deliver(final List<Buffer> toDeliver) {
             final Handler<Buffer> handler = chunkHandler.get();
             if (handler != null) {
-                heldBack.forEach(handler::handle);
+                toDeliver.forEach(handler::handle);
             }
-            heldBack.clear();
         }
     }
 }
