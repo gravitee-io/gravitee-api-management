@@ -54,7 +54,8 @@ describe('swagger-ui OAuth2 redirect assets packaging', () => {
     const redirectPage = fs.readFileSync(path.resolve(__dirname, '../..', SWAGGER_UI_DIST, 'oauth2-redirect.html'), 'utf8');
     const scripts = Array.from(redirectPage.matchAll(/<script[^>]*\ssrc=["']?([^"'\s>]+)/g), match => match[1]);
 
-    expect(scripts.length).toBeGreaterThan(0);
+    // swagger-ui 5.20.x inlines the redirect logic: an external script is copied only when the page loads one
+    expect(redirectPage).toContain('<script');
     expect(scripts.filter(script => !isCopiedFromSwaggerUiToRoot(script))).toEqual([]);
   });
 });
