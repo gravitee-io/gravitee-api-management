@@ -23,6 +23,8 @@ import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.DELETE;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
+import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.AI_HUB_ROLE_OWNER;
+import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.AI_HUB_ROLE_USER;
 import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.CLUSTER_ROLE_OWNER;
 import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.CLUSTER_ROLE_USER;
 import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.DEFAULT_ROLE_API_USER;
@@ -135,7 +137,9 @@ public class RoleServiceImpl extends AbstractService implements RoleService {
         Map.entry("<AI_CATALOG> OWNER", ROLE_AI_CATALOG_OWNER),
         Map.entry("<AI_CATALOG> USER", ROLE_AI_CATALOG_USER),
         Map.entry("<EXPLORER> OWNER", EXPLORER_ROLE_OWNER),
-        Map.entry("<EXPLORER> USER", EXPLORER_ROLE_USER)
+        Map.entry("<EXPLORER> USER", EXPLORER_ROLE_USER),
+        Map.entry("<AI_HUB> OWNER", AI_HUB_ROLE_OWNER),
+        Map.entry("<AI_HUB> USER", AI_HUB_ROLE_USER)
     );
 
     @Lazy
