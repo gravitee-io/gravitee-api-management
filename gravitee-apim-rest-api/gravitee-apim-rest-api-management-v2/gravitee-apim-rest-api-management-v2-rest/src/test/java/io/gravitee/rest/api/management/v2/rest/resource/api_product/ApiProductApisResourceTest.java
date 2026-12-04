@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.management.v2.rest.resource.api_product;
 
+import static io.gravitee.apim.core.utils.EncryptedValueMask.ENCRYPTED_VALUE_MASK;
 import static io.gravitee.common.http.HttpStatusCode.NOT_FOUND_404;
 import static io.gravitee.common.http.HttpStatusCode.OK_200;
 import static io.gravitee.rest.api.management.v2.rest.resource.api.ApiDefinitionFixtures.httpApi;
@@ -36,6 +37,7 @@ import io.gravitee.apim.core.api_product.use_case.GetApiProductApisUseCase;
 import io.gravitee.apim.core.api_product.use_case.VerifyApiProductExistsUseCase;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.definition.model.DefinitionVersion;
+import io.gravitee.definition.model.v4.property.Property;
 import io.gravitee.rest.api.management.v2.rest.model.Api;
 import io.gravitee.rest.api.management.v2.rest.model.ApisResponse;
 import io.gravitee.rest.api.management.v2.rest.resource.AbstractResourceTest;
@@ -224,6 +226,47 @@ class ApiProductApisResourceTest extends AbstractResourceTest {
             assertThat(response.getStatus()).isEqualTo(OK_200);
             var result = response.readEntity(ApisResponse.class).getData().getFirst();
             assertThat(endpoints.apply(result)).hasSize(1);
+        }
+
+        @Test
+        void should_return_the_mask_of_an_encrypted_property_to_a_caller_who_cannot_update_the_api() {
+            givenApiProductWithAnEncryptedProperty();
+            when(
+                permissionService.hasPermission(any(), eq(RolePermission.API_DEFINITION), eq("api-1"), eq(RolePermissionAction.UPDATE))
+            ).thenReturn(false);
+
+            assertThat(propertyValuesOfTheProductApi()).containsExactly("visible", ENCRYPTED_VALUE_MASK);
+        }
+
+        @Test
+        void should_return_the_stored_value_of_an_encrypted_property_to_a_caller_who_can_update_the_api() {
+            givenApiProductWithAnEncryptedProperty();
+
+            assertThat(propertyValuesOfTheProductApi()).containsExactly("visible", "ciphertext");
+        }
+
+        private void givenApiProductWithAnEncryptedProperty() {
+            givenApiProductExists();
+            ApiEntity api = httpApi("api-1");
+            api.setProperties(List.of(new Property("plain", "visible"), new Property("secret", "ciphertext", true, false)));
+            when(getApiProductApisUseCase.execute(any())).thenReturn(
+                new GetApiProductApisUseCase.Output(new Page<>(List.of(api), 1, 10, 1))
+            );
+        }
+
+        private List<String> propertyValuesOfTheProductApi() {
+            Response response = rootTarget().request().get();
+
+            assertThat(response.getStatus()).isEqualTo(OK_200);
+            return response
+                .readEntity(ApisResponse.class)
+                .getData()
+                .getFirst()
+                .getApiV4()
+                .getProperties()
+                .stream()
+                .map(property -> property.getValue())
+                .toList();
         }
     }
 }
