@@ -21,6 +21,7 @@ import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
+import io.gravitee.common.http.HttpMethod;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.gamma.rest.resources.dto.PaginatedResponseDto;
 import java.io.IOException;
@@ -55,7 +56,8 @@ class LiveSessionsOpenApiSpecTest {
             Arguments.of("LiveSessionsResponse", PaginatedResponseDto.class),
             Arguments.of("Pagination", PaginatedResponseDto.Pagination.class),
             Arguments.of("LiveSessionUser", LiveSessionDto.User.class),
-            Arguments.of("LiveSessionConflict", LiveSessionConflictDto.class)
+            Arguments.of("LiveSessionConflict", LiveSessionConflictDto.class),
+            Arguments.of("LiveSessionFilters", StartLiveSessionRequestDto.Filters.class)
         );
     }
 
@@ -86,6 +88,110 @@ class LiveSessionsOpenApiSpecTest {
             softly.assertThat(request.path("additionalProperties").asBoolean(true)).as("unknown keys").isFalse();
             softly.assertThat(request.at("/properties/name/maxLength").asInt()).as("name").isEqualTo(LiveSession.MAX_NAME_LENGTH);
         });
+    }
+
+    /** One schema for both: the filters a request sends and the ones a session carries are the same lists. */
+    @Test
+    void should_document_the_filters_of_the_request_and_of_the_session_with_one_schema() {
+        // Given
+        var carried = Arrays.stream(LiveSessionDto.Filters.class.getRecordComponents()).map(LiveSessionsOpenApiSpecTest::jsonName).toList();
+
+        // When
+        var schemas = SPEC.at("/components/schemas");
+
+        // Then
+        assertSoftly(softly -> {
+            softly
+                .assertThat(names(schemas.at("/LiveSessionFilters/properties")))
+                .as("lists of a session")
+                .containsExactlyElementsOf(carried);
+            softly
+                .assertThat(schemas.at("/StartLiveSession/properties/filters/$ref").asText())
+                .as("request")
+                .isEqualTo("#/components/schemas/LiveSessionFilters");
+            softly
+                .assertThat(schemas.at("/LiveSession/properties/filters/$ref").asText())
+                .as("session")
+                .isEqualTo("#/components/schemas/LiveSessionFilters");
+            softly.assertThat(texts(schemas.at("/LiveSession/required"))).as("always carried by a session").contains("filters");
+        });
+    }
+
+    @Test
+    void should_document_what_the_filters_accept() {
+        // When
+        var filters = SPEC.at("/components/schemas/LiveSessionFilters");
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(filters.path("additionalProperties").asBoolean(true)).as("unknown keys").isFalse();
+            softly.assertThat(filters.has("required")).as("each list optional in a request").isFalse();
+            softly
+                .assertThat(texts(filters.at("/properties/methods/items/enum")))
+                .as("methods")
+                .containsExactlyElementsOf(Arrays.stream(HttpMethod.values()).map(HttpMethod::name).toList());
+            softly
+                .assertThat(Stream.of("methods", "paths", "statuses").filter(list -> filters.at("/properties/" + list).has("uniqueItems")))
+                .as("duplicates accepted, then kept once")
+                .isEmpty();
+            softly
+                .assertThat(filters.path("description").asText().replaceAll("\\s+", " "))
+                .as("duplicates")
+                .contains("In each list, a value given twice is kept once");
+            softly.assertThat(filters.at("/properties/paths/items/minLength").asInt()).as("shortest path").isEqualTo(1);
+            softly
+                .assertThat(filters.at("/properties/paths/items/maxLength").asInt())
+                .as("longest path")
+                .isEqualTo(LiveSession.Filters.MAX_PATH_LENGTH);
+            softly.assertThat(filters.at("/properties/paths/maxItems").asInt()).as("most paths").isEqualTo(LiveSession.Filters.MAX_PATHS);
+            softly
+                .assertThat(filters.at("/properties/paths/description").asText().replaceAll("\\s+", " "))
+                .as("most paths, counted as sent")
+                .contains("at most 50 paths, a path given twice counting twice")
+                .doesNotContain("liveSessions.maxPaths");
+            softly
+                .assertThat(filters.at("/properties/statuses/items/minimum").asInt())
+                .as("lowest status")
+                .isEqualTo(LiveSession.Filters.MIN_STATUS);
+            softly
+                .assertThat(filters.at("/properties/statuses/items/maximum").asInt())
+                .as("highest status")
+                .isEqualTo(LiveSession.Filters.MAX_STATUS);
+        });
+    }
+
+    @Test
+    void should_describe_the_refusals_of_the_filters() {
+        // When
+        var refusals = SPEC.at("/components/responses/BadRequest/description").asText();
+
+        // Then
+        assertThat(refusals).contains("method of the filters", "path of the filters", "Basic Multilingual Plane", "status of the filters");
+        assertThat(refusals.replaceAll("\\s+", " "))
+            .as("most paths")
+            .contains("more than 50 paths")
+            .doesNotContain("liveSessions.maxPaths");
+        assertThat(refusals.replaceAll("\\s+", " "))
+            .as("control characters in a path, apart from the name")
+            .contains("path of the filters is blank, holds a control character");
+    }
+
+    @Test
+    void should_document_that_a_path_holds_no_surrogate() {
+        // When
+        var path = SPEC.at("/components/schemas/LiveSessionFilters/properties/paths/items/description").asText();
+
+        // Then
+        assertThat(path).contains("Basic Multilingual Plane", "emoji", "surrogate");
+    }
+
+    @Test
+    void should_document_that_a_path_holds_no_control_character() {
+        // When
+        var path = SPEC.at("/components/schemas/LiveSessionFilters/properties/paths/items/description").asText();
+
+        // Then
+        assertThat(path.replaceAll("\\s+", " ")).contains("no control character");
     }
 
     @Test

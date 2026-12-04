@@ -30,11 +30,13 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import jakarta.ws.rs.client.WebTarget;
 import jakarta.ws.rs.core.Response;
 import java.util.List;
+import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
@@ -95,7 +97,7 @@ class LiveSessionsResourceListTest extends AbstractLiveSessionResourceTest {
             assertThat(response.readEntity(JsonNode.class)).hasToString(
                 ("{'data':[{'id':'stopped','apiId':'api-id','name':'Slow checkout','createdBy':{'id':'user-id','displayName':'Jane Doe'}," +
                     "'createdAt':'2026-11-30T10:15:30.123Z','duration':600000,'includeBodies':true,'deploymentId':'deployment-id'," +
-                    "'stoppedAt':'2026-11-30T10:15:30.124Z','stoppedBy':{'id':'unknown-user'}}]," +
+                    "'filters':{'methods':[],'paths':[],'statuses':[]},'stoppedAt':'2026-11-30T10:15:30.124Z','stoppedBy':{'id':'unknown-user'}}]," +
                     "'pagination':{'totalCount':1,'page':1,'perPage':10,'pageCount':1,'pageItemsCount':1}}").replace('\'', '"')
             );
         }
@@ -117,6 +119,19 @@ class LiveSessionsResourceListTest extends AbstractLiveSessionResourceTest {
             assertThat(ids(body)).containsExactly("running", "stopped", "expired");
             assertThat(body.get("data").findValuesAsText("stoppedAt")).containsExactly("2026-11-30T10:05:30.123Z");
             assertThat(body.at("/data/1").has("stoppedAt")).isTrue();
+        }
+
+        @Test
+        void should_list_the_filters_of_a_session_sorted() {
+            // Given
+            fixture.givenADeployedApi();
+            fixture.givenASession(session -> session.filters(new LiveSession.Filters(Set.of(), Set.of(), Set.of(504, 500, 502))));
+
+            // When
+            var body = listSessions().readEntity(JsonNode.class);
+
+            // Then
+            assertThat(body.at("/data/0/filters")).hasToString("{\"methods\":[],\"paths\":[],\"statuses\":[500,502,504]}");
         }
 
         @Test
