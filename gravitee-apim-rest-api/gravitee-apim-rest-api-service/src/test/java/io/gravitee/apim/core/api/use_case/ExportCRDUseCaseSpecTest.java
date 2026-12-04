@@ -42,11 +42,7 @@ class ExportApiCRDUseCaseTest {
 
     @Test
     void should_export_as_a_crd() {
-<<<<<<< HEAD
-        var input = new ExportApiCRDUseCase.Input(ApiCRDFixtures.API_ID, IDExportStrategy.ALL, AuditInfo.builder().build());
-=======
-        var input = new ExportApiCRDUseCase.Input(ApiCRDFixtures.API_ID, IDExportStrategy.ALL, AuditInfo.builder().build(), false, false);
->>>>>>> 32f3e86 (fix(rest-api): mask encrypted API property values in CRD exports and Automation reads (APIM-15760))
+        var input = new ExportApiCRDUseCase.Input(ApiCRDFixtures.API_ID, IDExportStrategy.ALL, AuditInfo.builder().build(), false);
         var output = useCase.execute(input);
         var spec = output.spec();
         SoftAssertions.assertSoftly(soft -> {
@@ -63,7 +59,7 @@ class ExportApiCRDUseCaseTest {
     @Test
     void should_mask_encrypted_property_values_unless_requested() {
         exportDomainService.initWith(List.of(aSpecWithAnEncryptedProperty()));
-        var input = new ExportApiCRDUseCase.Input(ApiCRDFixtures.API_ID, IDExportStrategy.ALL, AuditInfo.builder().build(), false, false);
+        var input = new ExportApiCRDUseCase.Input(ApiCRDFixtures.API_ID, IDExportStrategy.ALL, AuditInfo.builder().build(), false);
 
         var properties = useCase.execute(input).spec().getProperties();
 
@@ -74,7 +70,7 @@ class ExportApiCRDUseCaseTest {
     @Test
     void should_export_encrypted_property_values_when_requested() {
         exportDomainService.initWith(List.of(aSpecWithAnEncryptedProperty()));
-        var input = new ExportApiCRDUseCase.Input(ApiCRDFixtures.API_ID, IDExportStrategy.ALL, AuditInfo.builder().build(), false, true);
+        var input = new ExportApiCRDUseCase.Input(ApiCRDFixtures.API_ID, IDExportStrategy.ALL, AuditInfo.builder().build(), true);
 
         var properties = useCase.execute(input).spec().getProperties();
 
