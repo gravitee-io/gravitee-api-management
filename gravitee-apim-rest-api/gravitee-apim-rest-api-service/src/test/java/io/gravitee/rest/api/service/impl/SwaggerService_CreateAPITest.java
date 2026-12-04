@@ -15,6 +15,10 @@
  */
 package io.gravitee.rest.api.service.impl;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static java.util.Arrays.asList;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -24,6 +28,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import com.google.common.base.Charsets;
 import com.google.common.io.Resources;
 import io.gravitee.common.http.HttpMethod;
@@ -45,9 +50,9 @@ import io.gravitee.rest.api.service.impl.swagger.policy.PolicyOperationVisitor;
 import io.gravitee.rest.api.service.impl.swagger.policy.PolicyOperationVisitorManager;
 import io.gravitee.rest.api.service.impl.swagger.policy.impl.OAIPolicyOperationVisitor;
 import io.gravitee.rest.api.service.impl.swagger.visitor.v3.OAIOperationVisitor;
+import io.gravitee.rest.api.service.spring.ImportConfiguration;
 import io.gravitee.rest.api.service.v4.PolicyPluginService;
 import java.io.IOException;
-import java.net.URISyntaxException;
 import java.net.URL;
 import java.util.Arrays;
 import java.util.List;
@@ -59,6 +64,7 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -72,6 +78,12 @@ import org.mockito.quality.Strictness;
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.WARN)
 public class SwaggerService_CreateAPITest {
+
+    @RegisterExtension
+    static WireMockExtension wireMock = WireMockExtension.newInstance().options(wireMockConfig().dynamicPort()).build();
+
+    @Mock
+    private ImportConfiguration importConfiguration;
 
     @Mock
     private PolicyOperationVisitorManager policyOperationVisitorManager;
@@ -94,6 +106,8 @@ public class SwaggerService_CreateAPITest {
 
     @BeforeEach
     public void setup() {
+        when(importConfiguration.isAllowImportFromPrivate()).thenReturn(true);
+
         PolicyOperationVisitor swaggerPolicyOperationVisitor = mock(PolicyOperationVisitor.class);
         when(swaggerPolicyOperationVisitor.getId()).thenReturn("mock");
 
@@ -330,17 +344,18 @@ public class SwaggerService_CreateAPITest {
     }
 
     private SwaggerApiEntity prepareUrl(String file, boolean withPolicyPaths, boolean withPathMapping) {
-        URL url = Resources.getResource(file);
         ImportSwaggerDescriptorEntity swaggerDescriptor = new ImportSwaggerDescriptorEntity();
         swaggerDescriptor.setType(ImportSwaggerDescriptorEntity.Type.URL);
         swaggerDescriptor.setWithPolicyPaths(withPolicyPaths);
         swaggerDescriptor.setWithPathMapping(withPathMapping);
         //        swaggerDescriptor.setWithPolicies(asList("mock"));
         try {
-            swaggerDescriptor.setPayload(url.toURI().getPath());
-        } catch (URISyntaxException e) {
+            String descriptor = Resources.toString(Resources.getResource(file), Charsets.UTF_8);
+            wireMock.stubFor(get(urlEqualTo("/" + file)).willReturn(aResponse().withStatus(200).withBody(descriptor)));
+        } catch (IOException e) {
             fail(e.getMessage());
         }
+        swaggerDescriptor.setPayload(wireMock.baseUrl() + "/" + file);
         return this.createAPI(swaggerDescriptor);
     }
 
