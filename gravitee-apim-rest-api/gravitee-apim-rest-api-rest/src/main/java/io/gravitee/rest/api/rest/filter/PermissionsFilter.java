@@ -56,6 +56,7 @@ public class PermissionsFilter implements ContainerRequestFilter {
     private static final String API_PRODUCT_ID_PARAM = "apiProductId";
     private static final String CATALOG_ID_PARAM = "catalogId";
     private static final String EXPLORER_CONNECTION_ID_PARAM = "connectionId";
+    private static final String HUB_ID_PARAM = "hubId";
 
     @Context
     protected ResourceInfo resourceInfo;
@@ -95,6 +96,7 @@ public class PermissionsFilter implements ContainerRequestFilter {
             case AI_CATALOG -> hasPermission(executionContext, permission, getId(requestContext, CATALOG_ID_PARAM));
             case AI_WORKSPACE -> hasPermission(executionContext, permission, getId(requestContext, API_PRODUCT_ID_PARAM));
             case EXPLORER -> hasPermission(executionContext, permission, getId(requestContext, EXPLORER_CONNECTION_ID_PARAM));
+            case AI_HUB -> hasPermission(executionContext, permission, getPathId(requestContext, HUB_ID_PARAM));
             case PLATFORM -> false;
         };
     }
@@ -128,6 +130,12 @@ public class PermissionsFilter implements ContainerRequestFilter {
             .filter(Objects::nonNull)
             .findFirst()
             .orElse(null);
+    }
+
+    /** A hub is named by the path only: a query parameter would let an endpoint without one be checked against any hub. */
+    private String getPathId(ContainerRequestContext requestContext, String key) {
+        MultivaluedMap<String, String> pathParams = requestContext.getUriInfo().getPathParameters();
+        return pathParams == null ? null : pathParams.getFirst(key);
     }
 
     private Optional<Permissions> findRequiredPermissions() {
