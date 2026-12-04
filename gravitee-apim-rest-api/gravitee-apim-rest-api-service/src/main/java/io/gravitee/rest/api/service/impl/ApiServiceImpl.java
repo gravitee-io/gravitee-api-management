@@ -564,6 +564,7 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
         throws ApiAlreadyExistsException {
         try {
             log.debug("Create {} for user {}", api, userId);
+            rejectMaskedPropertyValues(api.getPropertyList());
 
             String apiId = apiDefinition != null && apiDefinition.has("id") ? apiDefinition.get("id").asText() : null;
             String id = apiId != null && UUID.fromString(apiId) != null ? apiId : UuidString.generateRandom();
@@ -2824,6 +2825,18 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
         }
 
         return pageable;
+    }
+
+    // A new API has no stored value for the mask to stand for
+    private static void rejectMaskedPropertyValues(List<PropertyEntity> properties) {
+        properties
+            .stream()
+            .filter(Objects::nonNull)
+            .filter(property -> ENCRYPTED_VALUE_MASK.equals(property.getValue()))
+            .findFirst()
+            .ifPresent(property -> {
+                throw new MaskedApiPropertyValueException(property.getKey());
+            });
     }
 
     protected void encryptProperties(List<Property> storedProperties, List<PropertyEntity> properties) {
