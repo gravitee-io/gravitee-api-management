@@ -396,7 +396,7 @@ components:
                     example: 600000
                 includeBodies:
                     type: boolean
-                    description: Recorded with the session. It is not sent to the gateways yet, so it does not decide whether bodies are captured (FOUND-541).
+                    description: Whether the session captures the bodies of the calls.
                 filters:
                     $ref: "#/components/schemas/LiveSessionFilters"
 
