@@ -107,6 +107,14 @@ describe('ApplicationTabSettingsCertificatesComponent', () => {
       });
     }
 
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+
+    afterEach(() => {
+      Object.assign(URL, { createObjectURL: originalCreateObjectURL, revokeObjectURL: originalRevokeObjectURL });
+      jest.restoreAllMocks();
+    });
+
     function enableDownload(enabled: boolean): void {
       configService.configuration = { portalNext: { certificateDownload: { enabled } } };
     }
@@ -163,7 +171,6 @@ describe('ApplicationTabSettingsCertificatesComponent', () => {
       expect(blob.type).toEqual('application/x-pem-file');
       expect(await readBlobAsText(blob)).toEqual(latest.certificate);
       expect(revokeObjectURL).toHaveBeenCalledWith('blob:latest');
-      clickSpy.mockRestore();
     });
 
     it('should show an error when the download is refused', async () => {
