@@ -1803,6 +1803,12 @@ gateway:
 #    # connection outlives its credential. Default is 10000; 0 or less turns the check off.
 #    credentialRevalidationInterval: 10000
 #
+#    # `DELEGATE_TO_BROKER` security: how long, in milliseconds, the SASL handshake the gateway relays to the broker may
+#    # take. Past it, the gateway closes the client and the broker connections. Default is 30000. It must stay above the
+#    # broker's `connection.failed.authentication.delay.ms` (100 by default): the gateway uses its default instead of a
+#    # value of 100 or less, or that is not a number. Needs APIM 4.15 or later: earlier gateway images ignore it.
+#    delegateHandshakeTimeout: 30000
+#
 #    # OAuth2 and JWT plans: the longest time, in milliseconds, a client connection stays authenticated with one token.
 #    # The client must re-authenticate before the token expires or this lifetime ends, whichever comes first, or the
 #    # gateway closes the connection. Default is 3600000 (1 hour).
