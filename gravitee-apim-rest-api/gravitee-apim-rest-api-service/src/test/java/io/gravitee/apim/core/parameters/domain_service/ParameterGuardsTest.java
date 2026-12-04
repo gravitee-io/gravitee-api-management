@@ -88,7 +88,7 @@ class ParameterGuardsTest {
         }
 
         @Test
-        void should_not_read_the_csr_upload_setting() {
+        void should_refuse_when_only_csr_upload_is_enabled() {
             var cut = new ParameterGuards(new Setting(Key.PORTAL_NEXT_CSR_UPLOAD_ENABLED, true));
             var refusal = new IllegalStateException("refused");
 
