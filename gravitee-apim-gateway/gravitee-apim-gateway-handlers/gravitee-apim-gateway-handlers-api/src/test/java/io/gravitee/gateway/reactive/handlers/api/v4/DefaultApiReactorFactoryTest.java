@@ -610,7 +610,8 @@ class DefaultApiReactorFactoryTest {
                 .containsEntry("gravitee.api.name", "api-name")
                 .containsEntry("gravitee.api.type", "API_V4")
                 .containsEntry("gravitee.org.id", "org-id")
-                .containsEntry("gravitee.env.id", "env-id");
+                .containsEntry("gravitee.env.id", "env-id")
+                .doesNotContainKey(TracingRuntimeOverlayContributor.LIVE_SESSION_ID_ATTRIBUTE);
         }
     }
 
