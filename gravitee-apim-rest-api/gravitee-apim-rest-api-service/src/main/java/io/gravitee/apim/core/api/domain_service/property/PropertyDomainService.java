@@ -113,6 +113,16 @@ public class PropertyDomainService {
                 .filter(Property::isEncrypted)
                 .filter(property -> property.getValue() != null)
                 .collect(Collectors.toMap(Property::getKey, Property::getValue, (first, second) -> first));
+        // The mask stands for the value stored under its key: without one, as on a new API, there is nothing to restore
+        incomingProperties
+            .stream()
+            .filter(Objects::nonNull)
+            .filter(incoming -> ENCRYPTED_VALUE_MASK.equals(incoming.getValue()))
+            .filter(incoming -> !storedCiphertextByKey.containsKey(incoming.getKey()))
+            .findFirst()
+            .ifPresent(incoming -> {
+                throw new MaskedApiPropertyValueException(incoming.getKey());
+            });
         incomingProperties
             .stream()
             .filter(Objects::nonNull)
