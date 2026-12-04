@@ -44,7 +44,7 @@
     "@highcharts/map-collection": "2.3.3",
     "@ngx-translate/core": "18.0.0",
     "@ngx-translate/http-loader": "18.0.0",
-    "@types/swagger-ui": "5.32.0",
+    "@types/swagger-ui": "5.32.1",
     "angular-oauth2-oidc": "20.0.3",
     "asciidoctor": "4.0.11",
     "clipboard-copy": "4.0.1",
@@ -65,7 +65,7 @@
     "redoc": "2.5.4",
     "resize-observer-polyfill": "1.5.1",
     "rxjs": "7.8.2",
-    "swagger-ui": "5.32.15",
+    "swagger-ui": "5.36.0",
     "tslib": "2.8.1",
     "zone.js": "0.15.1"
   },
