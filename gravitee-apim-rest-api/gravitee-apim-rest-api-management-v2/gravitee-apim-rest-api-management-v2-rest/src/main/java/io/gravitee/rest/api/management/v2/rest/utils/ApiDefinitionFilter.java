@@ -19,9 +19,14 @@ import static io.gravitee.apim.core.utils.CollectionUtils.isNotEmpty;
 import static io.gravitee.apim.core.utils.CollectionUtils.stream;
 import static java.util.Collections.singletonList;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.gravitee.definition.jackson.datatype.GraviteeMapper;
 import io.gravitee.definition.model.Proxy;
+import io.gravitee.definition.model.v4.listener.AbstractListener;
 import io.gravitee.definition.model.v4.listener.Listener;
 import io.gravitee.definition.model.v4.listener.ListenerType;
+import io.gravitee.definition.model.v4.listener.entrypoint.AbstractEntrypoint;
 import io.gravitee.definition.model.v4.listener.http.HttpListener;
 import io.gravitee.rest.api.model.v4.api.ApiEntity;
 import io.gravitee.rest.api.model.v4.api.GenericApiEntity;
@@ -34,8 +39,12 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ApiDefinitionFilter {
 
+    private static final ObjectMapper MAPPER = new GraviteeMapper();
+    private static final String LOGGING = "logging";
+    private static final String WEBHOOK = "webhook";
+
     /**
-     * Removes the gateway definition details (endpoints, properties, services, resources...) from an API
+     * Removes the gateway definition details (endpoints, entrypoint configurations, properties, services, resources...) from an API
      * returned to a caller who can see the API but cannot read its definition.
      */
     public static void filterSensitiveData(GenericApiEntity apiEntity) {
@@ -64,6 +73,7 @@ public final class ApiDefinitionFilter {
                     httpListener.setPathMappings(null);
                 }
             });
+        reduceEntrypointConfigurationsToLogging(listeners);
         apiEntity.setEndpointGroups(null);
         apiEntity.setProperties(null);
         apiEntity.setServices(null);
@@ -72,10 +82,39 @@ public final class ApiDefinitionFilter {
     }
 
     private static void filterSensitiveData(NativeApiEntity apiEntity) {
+        reduceEntrypointConfigurationsToLogging(apiEntity.getListeners());
         apiEntity.setEndpointGroups(null);
         apiEntity.setProperties(null);
         apiEntity.setServices(null);
         apiEntity.setResources(null);
+    }
+
+    private static void reduceEntrypointConfigurationsToLogging(List<? extends AbstractListener<?>> listeners) {
+        stream(listeners)
+            .flatMap(listener -> stream(listener.getEntrypoints()))
+            .forEach(entrypoint -> entrypoint.setConfiguration(keepWebhookLoggingOnly(entrypoint)));
+    }
+
+    /**
+     * Keeps only the logging settings of a webhook entrypoint configuration, read by the webhook logs page; every other setting,
+     * and the whole configuration of the other entrypoints, is removed.
+     */
+    private static String keepWebhookLoggingOnly(AbstractEntrypoint entrypoint) {
+        var configuration = entrypoint.getConfiguration();
+        if (!WEBHOOK.equals(entrypoint.getType()) || configuration == null) {
+            return null;
+        }
+        try {
+            var logging = MAPPER.readTree(configuration).get(LOGGING);
+            if (logging == null) {
+                return null;
+            }
+            var filtered = MAPPER.createObjectNode();
+            filtered.set(LOGGING, logging);
+            return filtered.toString();
+        } catch (JsonProcessingException e) {
+            return null;
+        }
     }
 
     private static void filterSensitiveData(io.gravitee.rest.api.model.api.ApiEntity apiEntity) {
