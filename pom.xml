@@ -150,7 +150,7 @@
     <lombok-mapstruct-binding.version>0.2.0</lombok-mapstruct-binding.version>
     <mapstruct.version>1.6.3</mapstruct.version>
     <mariadb-java-client.version>3.5.10</mariadb-java-client.version>
-    <mssql-jdbc.version>13.6.0.jre11</mssql-jdbc.version>
+    <mssql-jdbc.version>13.6.3.jre11</mssql-jdbc.version>
     <nimbus-jose-jwt.version>10.9.1</nimbus-jose-jwt.version>
     <mongo.version>5.11.1</mongo.version>
     <owasp-java-html-sanitizer.version>20260313.1</owasp-java-html-sanitizer.version>
