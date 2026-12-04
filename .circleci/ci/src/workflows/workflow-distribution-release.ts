@@ -149,6 +149,7 @@ export class DistributionReleaseWorkflow {
         context: config.jobContext,
         name: 'Announce release is starting',
         message: `🚀 Starting APIM ${environment.graviteeioVersion} release!`,
+        thread: 'release-started',
       }),
 
       // APIM Portal
@@ -386,29 +387,26 @@ export class DistributionReleaseWorkflow {
         ],
       }),
 
-      // Close the version in Jira and open the next one. Same wait as the changelog, not after it:
-      // releasing a version does not change which tickets it carries, and a failed changelog must
-      // not leave the next version uncreated.
-      new workflow.WorkflowJob(closeJiraReleaseJob, {
-        context: config.jobContext,
-        name: 'Close the release in Jira',
-        requires: [
-          'Release Helm Chart',
-          `Build and push RPM packages for APIM ${environment.graviteeioVersion}${environment.isDryRun ? ' - Dry Run' : ''}`,
-        ],
-      }),
-
       // Notify APIM team
       new workflow.WorkflowJob(slackAnnouncementJob, {
         context: config.jobContext,
         name: 'Announce release is completed',
         message: `🎆 APIM - ${environment.graviteeioVersion} released!`,
+        thread: 'release-completed',
         requires: [
           'Release Helm Chart',
           'Trigger APIM API docs ingestion',
           `Build and push RPM packages for APIM ${environment.graviteeioVersion}${environment.isDryRun ? ' - Dry Run' : ''}`,
           ...(environment.isDryRun ? [] : [deployDistributionResourcesJobName]),
         ],
+      }),
+
+      // Close the version in Jira and open the next one, then report in the thread of the announcement above. That
+      // announcement already waits on Helm and RPM; a failed changelog does not hold either back.
+      new workflow.WorkflowJob(closeJiraReleaseJob, {
+        context: config.jobContext,
+        name: 'Close the release in Jira',
+        requires: ['Announce release is completed'],
       }),
 
       // Aikido image scans, once every variant of a component has been pushed

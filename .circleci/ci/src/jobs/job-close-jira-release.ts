@@ -19,6 +19,7 @@ import { keeper } from '../orbs/keeper';
 import { NodeLtsExecutor } from '../executors';
 import { config } from '../config';
 import { InstallYarnCommand } from '../commands';
+import { SlackAnnouncementJob } from './job-slack-announcement';
 
 /**
  * Closes the released version in Jira, opens the next one so the fix versions set on merge have
@@ -42,6 +43,11 @@ export class CloseJiraReleaseJob {
         'secret-url': config.secrets.slackAccessToken,
         'var-name': 'SLACK_ACCESS_TOKEN',
       }),
+      // The ts of the "released!" announcement, to answer in its thread. Missing, the report is posted on its own.
+      new commands.cache.Restore({
+        name: 'Find the release announcement',
+        keys: [SlackAnnouncementJob.threadCacheKey('release-completed')],
+      }),
       new reusable.ReusedCommand(installYarnCmd),
       new commands.Run({
         name: 'Install dependencies',
@@ -52,7 +58,7 @@ export class CloseJiraReleaseJob {
         name: 'Close the release in Jira',
         command: `yarn zx --quiet ci-steps/close-jira-release.mjs --version=${environment.graviteeioVersion}${environment.isDryRun ? ' --dry-run' : ''}`,
         working_directory: './release',
-        environment: { SLACK_CHANNEL: config.slack.channels.graviteeReleaseAlerts },
+        environment: { SLACK_CHANNEL: config.slack.channels.graviteeReleaseAlerts, SLACK_THREAD_FILE: SlackAnnouncementJob.threadFile },
       }),
     ];
 
