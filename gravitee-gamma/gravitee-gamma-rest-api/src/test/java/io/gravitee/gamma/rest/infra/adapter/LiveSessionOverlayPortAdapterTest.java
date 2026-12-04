@@ -40,9 +40,11 @@ import io.gravitee.apim.core.json.JsonProcessingException;
 import io.gravitee.apim.core.json.JsonSerializer;
 import io.gravitee.apim.infra.adapter.GraviteeJacksonMapper;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonSerializer;
+import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.rest.api.model.EventType;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Set;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
@@ -96,15 +98,36 @@ class LiveSessionOverlayPortAdapterTest {
     }
 
     @Test
-    void should_publish_the_api_and_nothing_else() throws Exception {
+    void should_publish_the_api_the_body_capture_and_the_filters_sorted() throws Exception {
         // Given
-        var session = aLiveSession().includeBodies(true).build();
+        var session = aLiveSession()
+            .includeBodies(true)
+            .filters(new LiveSession.Filters(Set.of("POST", "GET"), Set.of("/pets", "/orders", "/admin"), Set.of(502, 500)))
+            .build();
 
         // When
         adapter.publish(session, anAuditInfo());
 
         // Then
-        assertThat(publishedEnvelope().get("payload")).hasToString("{\"apiId\":\"" + API_ID + "\"}");
+        assertThat(publishedEnvelope().get("payload")).hasToString(
+            ("{'apiId':'%s','includeBodies':true,'methods':['GET','POST'],'paths':['/admin','/orders','/pets'],'statuses':[500,502]}").formatted(
+                API_ID
+            ).replace('\'', '"')
+        );
+    }
+
+    @Test
+    void should_publish_three_empty_lists_for_a_session_that_filters_nothing() throws Exception {
+        // Given
+        var session = aLiveSession().includeBodies(false).filters(LiveSession.Filters.none()).build();
+
+        // When
+        adapter.publish(session, anAuditInfo());
+
+        // Then
+        assertThat(publishedEnvelope().get("payload")).hasToString(
+            ("{'apiId':'%s','includeBodies':false,'methods':[],'paths':[],'statuses':[]}").formatted(API_ID).replace('\'', '"')
+        );
     }
 
     /** A gateway keeps an overlay without an expiry until it is withdrawn. */

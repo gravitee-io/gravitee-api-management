@@ -61,7 +61,10 @@ public class LiveSessionOverlayPortAdapter implements LiveSessionOverlayPort {
 
     private String payload(LiveSession session) {
         try {
-            return jsonSerializer.serialize(new TracingPayload(session.apiId()));
+            var filters = session.filters();
+            return jsonSerializer.serialize(
+                new TracingPayload(session.apiId(), session.includeBodies(), filters.methods(), filters.paths(), filters.statuses())
+            );
         } catch (JsonProcessingException e) {
             throw new TechnicalDomainException("Failed to serialize the overlay of live session '" + session.id() + "'", e);
         }

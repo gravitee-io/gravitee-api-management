@@ -159,6 +159,16 @@ class LiveSessionsOpenApiSpecTest {
         });
     }
 
+    /** The gateways receive it with the filters; capturing the bodies is FOUND-440. */
+    @Test
+    void should_describe_the_body_capture_as_sent_to_the_gateways() {
+        // When
+        var includeBodies = SPEC.at("/components/schemas/StartLiveSession/properties/includeBodies/description").asText();
+
+        // Then
+        assertThat(includeBodies).contains("sent to the gateways", "FOUND-440").doesNotContain("not sent");
+    }
+
     @Test
     void should_describe_the_refusals_of_the_filters() {
         // When
