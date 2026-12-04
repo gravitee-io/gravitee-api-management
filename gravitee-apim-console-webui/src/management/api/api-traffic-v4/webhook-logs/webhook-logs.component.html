@@ -17,7 +17,9 @@
 -->
 <api-navigation-header [menuItemHeader]="{ title: 'Webhook Logs' }">
   <div actionButtons>
-    <button mat-raised-button (click)="openSettingsDialog()">Configure Webhook Reporting</button>
+    @if (canConfigureReporting) {
+      <button mat-raised-button (click)="openSettingsDialog()">Configure Webhook Reporting</button>
+    }
   </div>
 </api-navigation-header>
 
