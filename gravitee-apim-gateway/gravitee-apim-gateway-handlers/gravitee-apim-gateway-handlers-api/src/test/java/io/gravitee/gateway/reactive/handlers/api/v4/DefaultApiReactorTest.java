@@ -83,6 +83,7 @@ import io.gravitee.gateway.reactive.api.connector.entrypoint.BaseEntrypointConne
 import io.gravitee.gateway.reactive.api.context.ContextAttributes;
 import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
 import io.gravitee.gateway.reactive.api.context.http.HttpExecutionContext;
+import io.gravitee.gateway.reactive.api.invoker.HttpInvoker;
 import io.gravitee.gateway.reactive.api.policy.base.BasePolicy;
 import io.gravitee.gateway.reactive.api.tracing.Tracer;
 import io.gravitee.gateway.reactive.core.context.DefaultDeploymentContext;
@@ -1793,6 +1794,55 @@ class DefaultApiReactorTest {
 
             // Then
             assertThat(requestContext.<Boolean>getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED)).isTrue();
+        }
+
+        @Test
+        void should_not_call_the_invoker_tracing_hook_of_an_instrumented_api_without_session() {
+            // Given
+            tracingContext = TracingContext.instrumented();
+            cut = buildApiReactor();
+            cut.setRuntimeOverlayContributions(registry);
+            var invokerTracingHook = givenASpiedInvokerTracingHook();
+
+            // When
+            invokeBackend();
+
+            // Then
+            verify(invokerTracingHook, never()).pre(any(), any(), any());
+            verify(invokerTracingHook, never()).post(any(), any(), any());
+        }
+
+        @Test
+        void should_call_the_invoker_tracing_hook_of_an_instrumented_api_during_a_session() {
+            // Given
+            tracingContext = TracingContext.instrumented();
+            cut = buildApiReactor();
+            cut.setRuntimeOverlayContributions(registry);
+            startSession();
+            var invokerTracingHook = givenASpiedInvokerTracingHook();
+
+            // When
+            invokeBackend();
+
+            // Then
+            verify(invokerTracingHook).pre(any(), any(), any());
+            verify(invokerTracingHook).post(any(), any(), any());
+        }
+
+        private InvokerTracingHook givenASpiedInvokerTracingHook() {
+            assertThat(cut.invokerHooks).hasExactlyElementsOfTypes(InvokerTracingHook.class);
+            var invokerTracingHook = spy((InvokerTracingHook) cut.invokerHooks.getFirst());
+            cut.invokerHooks.set(0, invokerTracingHook);
+            return invokerTracingHook;
+        }
+
+        private void invokeBackend() {
+            var invoker = mock(HttpInvoker.class);
+            when(invoker.invoke(any())).thenReturn(Completable.complete());
+            cut.tracingContext(requestContext);
+            cut.prepareExecutionContext(requestContext);
+            requestContext.setInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_INVOKER, invoker);
+            cut.invokeBackend0(requestContext).test().assertComplete();
         }
 
         private void startSession() {

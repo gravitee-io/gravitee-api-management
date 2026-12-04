@@ -22,6 +22,7 @@ import io.gravitee.gateway.reactive.api.ExecutionPhase;
 import io.gravitee.gateway.reactive.api.context.http.HttpExecutionContext;
 import io.gravitee.gateway.reactive.api.hook.HttpHook;
 import io.gravitee.gateway.reactive.api.tracing.Tracer;
+import io.gravitee.gateway.reactive.core.hook.ConditionalHook;
 import io.gravitee.node.api.opentelemetry.Span;
 import io.gravitee.node.api.opentelemetry.internal.InternalRequest;
 import io.reactivex.rxjava3.annotations.Nullable;
@@ -33,7 +34,7 @@ import java.util.Map;
  * @author Guillaume LAMIRAND (guillaume.lamirand at graviteesource.com)
  * @author GraviteeSource Team
  */
-public abstract class AbstractTracingHook implements HttpHook {
+public abstract class AbstractTracingHook implements HttpHook, ConditionalHook {
 
     public static final String SPAN_PHASE_ATTR = "gravitee.execution.phase";
     public static final String SPAN_REQUEST_ID_ATTR = "gravitee.request.id";
@@ -96,6 +97,11 @@ public abstract class AbstractTracingHook implements HttpHook {
             return;
         }
         endSpan(id, ctx);
+    }
+
+    @Override
+    public boolean isActive(final HttpExecutionContext ctx) {
+        return !isNotTraced(ctx);
     }
 
     /**
