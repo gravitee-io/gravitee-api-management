@@ -103,6 +103,14 @@
             "prHourlyLimit": 0
         },
         {
+            // The Maven datasource queries every registry and merges the results, so Gravitee
+            // artifacts were also looked up on Maven Central, whose rate limiting stalls the run.
+            // They are released to the Azure feed; one released only to Central stays invisible here.
+            "matchDatasources": ["maven"],
+            "matchPackageNames": ["com.graviteesource{/,}**", "io.gravitee{/,}**"],
+            "registryUrls": ["https://pkgs.dev.azure.com/graviteeio/packages/_packaging/gravitee/maven/v1"]
+        },
+        {
             // A prerelease stays on its own channel. Moving from alpha to beta, or out of a
             // prerelease altogether, is a decision about the release line rather than a dependency
             // update — it is taken once, by hand, when the line itself moves. matchCurrentVersion
