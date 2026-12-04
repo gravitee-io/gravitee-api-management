@@ -144,6 +144,17 @@ class GetLatestClientCertificateUseCaseTest {
         }
 
         @Test
+        void should_rank_a_certificate_without_creation_date_as_the_oldest() {
+            var undated = certificate("undated", "PEM-UNDATED", null, null, null, ClientCertificateStatus.ACTIVE);
+            var dated = certificate("dated", "PEM-DATED", daysFromNow(-30), null, null, ClientCertificateStatus.ACTIVE);
+            clientCertificateCrudService.initWith(List.of(undated, dated));
+
+            var result = useCase.execute(input());
+
+            assertThat(result.clientCertificate().id()).isEqualTo(dated.id());
+        }
+
+        @Test
         void should_ignore_certificates_of_other_applications() {
             var mine = certificate("mine", "PEM-MINE", daysFromNow(-30), null, null, ClientCertificateStatus.ACTIVE);
             var other = new ClientCertificate(
