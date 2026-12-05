@@ -127,7 +127,9 @@ public class Event implements Serializable {
         AUTHZ_PDP_ID("authz_pdp_id"),
         AUTHZ_SCHEMA_ID("authz_schema_id"),
         GENERIC_EVENT_ID("generic_event_id"),
-        GENERIC_EVENT_KIND("generic_event_kind");
+        GENERIC_EVENT_KIND("generic_event_kind"),
+        // Not used by this line: 4.13 gateways still send it through the bridge.
+        CREDENTIAL_ID("credential_id");
 
         private final String value;
     }
