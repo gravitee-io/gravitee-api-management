@@ -110,6 +110,7 @@ gravitee-policy-guardrail-llm-decision-binary
 gravitee-policy-guardrail-llm-decision-scoring
 gravitee-policy-guardrail-llm-http-evaluator
 gravitee-policy-guardrail-llm-pii-redaction
+gravitee-policy-guardrail-llm-pii-regex
 gravitee-policy-human-approval
 gravitee-policy-authz-pep
 gravitee-policy-authz-list-filter
