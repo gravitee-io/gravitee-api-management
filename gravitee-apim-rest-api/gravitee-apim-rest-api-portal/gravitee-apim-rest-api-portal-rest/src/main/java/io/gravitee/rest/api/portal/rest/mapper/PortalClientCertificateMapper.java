@@ -15,10 +15,13 @@
  */
 package io.gravitee.rest.api.portal.rest.mapper;
 
+import io.gravitee.apim.core.application_certificate.model.CertificateSigningRequest;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
+import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequest;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus;
 import io.gravitee.rest.api.portal.rest.model.CreatePortalClientCertificateInput;
 import io.gravitee.rest.api.portal.rest.model.PortalClientCertificate;
+import io.gravitee.rest.api.portal.rest.model.PortalClientCertificateRequest;
 import io.gravitee.rest.api.portal.rest.model.PortalClientCertificateStatus;
 import io.gravitee.rest.api.portal.rest.model.UpdatePortalClientCertificateInput;
 import java.util.List;
@@ -37,6 +40,12 @@ public interface PortalClientCertificateMapper {
     PortalClientCertificate toDto(ClientCertificate domain);
 
     List<PortalClientCertificate> toDto(List<ClientCertificate> domain);
+
+    PortalClientCertificateRequest toDto(ClientCertificateRequest domain);
+
+    default String toPem(CertificateSigningRequest csr) {
+        return csr == null ? null : csr.pem();
+    }
 
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "crossId", ignore = true)

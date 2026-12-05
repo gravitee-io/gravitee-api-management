@@ -122,4 +122,9 @@ public class NoOpManagementRepositoryConfiguration {
     public LiveSessionRepository liveSessionRepository() {
         return new NoOpLiveSessionRepository();
     }
+
+    @Bean
+    public ClientCertificateRequestRepository clientCertificateRequestRepository() {
+        return new NoOpClientCertificateRequestRepository();
+    }
 }

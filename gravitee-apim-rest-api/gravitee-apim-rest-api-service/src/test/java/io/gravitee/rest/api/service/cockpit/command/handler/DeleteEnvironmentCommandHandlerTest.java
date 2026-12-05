@@ -44,6 +44,7 @@ import io.gravitee.repository.management.api.AsyncJobRepository;
 import io.gravitee.repository.management.api.AuditRepository;
 import io.gravitee.repository.management.api.CategoryRepository;
 import io.gravitee.repository.management.api.ClientCertificateRepository;
+import io.gravitee.repository.management.api.ClientCertificateRequestRepository;
 import io.gravitee.repository.management.api.ClientRegistrationProviderRepository;
 import io.gravitee.repository.management.api.ClusterRepository;
 import io.gravitee.repository.management.api.CommandRepository;
@@ -382,6 +383,9 @@ public class DeleteEnvironmentCommandHandlerTest {
     private ClientCertificateRepository clientCertificateRepository;
 
     @Mock
+    private ClientCertificateRequestRepository clientCertificateRequestRepository;
+
+    @Mock
     private SubscriptionFormRepository subscriptionFormRepository;
 
     @Mock
@@ -482,6 +486,7 @@ public class DeleteEnvironmentCommandHandlerTest {
             auditRepository,
             categoryRepository,
             clientCertificateRepository,
+            clientCertificateRequestRepository,
             clientRegistrationProviderRepository,
             commandRepository,
             customDashboardRepository,
@@ -776,6 +781,7 @@ public class DeleteEnvironmentCommandHandlerTest {
         verify(workflowRepository).deleteByReferenceIdAndReferenceType(appId, Workflow.ReferenceType.APPLICATION.name());
         verify(ticketRepository).deleteByApplicationId(appId);
         verify(clientCertificateRepository).deleteByApplicationId(appId);
+        verify(clientCertificateRequestRepository).deleteByApplicationId(appId);
     }
 
     private void verifyDeleteApis(ExecutionContext executionContext) throws TechnicalException {
