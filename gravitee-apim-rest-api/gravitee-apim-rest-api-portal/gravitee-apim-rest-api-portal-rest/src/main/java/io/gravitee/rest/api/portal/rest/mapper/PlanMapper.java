@@ -21,10 +21,7 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import io.gravitee.definition.jackson.datatype.GraviteeMapper;
 import io.gravitee.definition.model.flow.Flow;
 import io.gravitee.definition.model.v4.flow.step.Step;
-import io.gravitee.el.TemplateEngine;
 import io.gravitee.rest.api.model.PlanEntity;
-import io.gravitee.rest.api.model.api.ApiTemplateVariables;
-import io.gravitee.rest.api.model.v4.api.GenericApiEntity;
 import io.gravitee.rest.api.model.v4.nativeapi.NativePlanEntity;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import io.gravitee.rest.api.model.v4.plan.PlanSecurityType;
@@ -41,15 +38,14 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
-import lombok.CustomLog;
 import org.springframework.stereotype.Component;
 
 /**
  * @author Florent CHAMFROY (florent.chamfroy at graviteesource.com)
  * @author GraviteeSource Team
  */
-@CustomLog
 @Component
 public class PlanMapper {
 
@@ -67,7 +63,7 @@ public class PlanMapper {
         "rate"
     );
 
-    public Plan convert(GenericPlanEntity plan, GenericApiEntity api) {
+    public Plan convert(GenericPlanEntity plan) {
         final Plan planItem = new Plan();
 
         planItem.setCharacteristics(plan.getCharacteristics());
@@ -85,15 +81,15 @@ public class PlanMapper {
         planItem.setGeneralConditions(plan.getGeneralConditions());
         planItem.setMode(PlanMode.valueOf(plan.getPlanMode().name()));
 
-        planItem.setUsageConfiguration(this.toUsageConfiguration(plan, api));
+        planItem.setUsageConfiguration(this.toUsageConfiguration(plan));
 
         return planItem;
     }
 
-    private PlanUsageConfiguration toUsageConfiguration(GenericPlanEntity plan, GenericApiEntity api) {
+    private PlanUsageConfiguration toUsageConfiguration(GenericPlanEntity plan) {
         var configuration = new PlanUsageConfiguration();
-        configuration.setRateLimit(this.getMostRestrictivePolicyConfiguration(RATE_LIMIT_POLICY_ID, plan, api));
-        configuration.setQuota(this.getMostRestrictivePolicyConfiguration(QUOTA_POLICY_ID, plan, api));
+        configuration.setRateLimit(this.getMostRestrictivePolicyConfiguration(RATE_LIMIT_POLICY_ID, plan));
+        configuration.setQuota(this.getMostRestrictivePolicyConfiguration(QUOTA_POLICY_ID, plan));
         return configuration;
     }
 
@@ -102,9 +98,10 @@ public class PlanMapper {
      *
      * @param policyId -- Filter by policyId, ex. "rate-limit"
      * @param plan -- GenericPlanEntity
-     * @return A TimePeriodConfiguration with the longest duration between calls. Null if no valid configuration exists.
+     * @return The static TimePeriodConfiguration with the longest duration between calls; a dynamic one only when no static one
+     * exists. Null if no valid configuration exists.
      */
-    private TimePeriodConfiguration getMostRestrictivePolicyConfiguration(String policyId, GenericPlanEntity plan, GenericApiEntity api) {
+    private TimePeriodConfiguration getMostRestrictivePolicyConfiguration(String policyId, GenericPlanEntity plan) {
         List<String> policyConfigurations = this.getEnabledConfigurationsByPolicyId(policyId, plan);
         String policyAttribute = POLICY_CONFIGURATION_ATTRIBUTES.get(policyId);
 
@@ -112,9 +109,11 @@ public class PlanMapper {
             .stream()
             .map(this::safeReadJson)
             .map(node -> node.has(policyAttribute) ? node.get(policyAttribute) : JsonNodeFactory.instance.objectNode())
-            .map(node -> this.extractValidConfiguration(node, api))
+            .map(this::extractValidConfiguration)
             .filter(Objects::nonNull)
-            .max(Comparator.comparing(this::calculateDuration))
+            .max(
+                Comparator.comparing(TimePeriodConfiguration::getDynamic, Comparator.reverseOrder()).thenComparing(this::calculateDuration)
+            )
             .orElse(null);
     }
 
@@ -126,26 +125,43 @@ public class PlanMapper {
         }
     }
 
-    private TimePeriodConfiguration extractValidConfiguration(JsonNode configuration, GenericApiEntity api) {
-        // Fast fail checks
-        if (!configuration.has(POLICY_CONFIGURATION_LIMIT) && !configuration.has(POLICY_CONFIGURATION_DYNAMIC_LIMIT)) {
-            return null;
-        }
-
-        var limitToUse = this.getLimitToUse(configuration, api);
-        if (limitToUse < 0) {
-            return null;
-        }
-
-        // Object creation
+    private TimePeriodConfiguration extractValidConfiguration(JsonNode configuration) {
         var config = new TimePeriodConfiguration();
-        config.setLimit(limitToUse);
+        var staticLimit = parseStaticLimit(configuration.get(POLICY_CONFIGURATION_LIMIT));
+        // Same rule as the gateway policies: the dynamic limit applies unless the static one is positive; only the gateway can evaluate it.
+        if (hasDynamicLimit(configuration) && staticLimit.filter(limit -> limit > 0).isEmpty()) {
+            config.setDynamic(true);
+        } else {
+            var limit = staticLimit.filter(value -> value >= 0);
+            if (limit.isEmpty()) {
+                return null;
+            }
+            config.setLimit(limit.get());
+        }
 
         if (configuration.has(POLICY_CONFIGURATION_PERIOD_TIME) && configuration.has(POLICY_CONFIGURATION_PERIOD_TIME_UNIT)) {
-            config.setPeriodTime(configuration.get(POLICY_CONFIGURATION_PERIOD_TIME).intValue());
-            config.setPeriodTimeUnit(PeriodTimeUnit.valueOf(configuration.get(POLICY_CONFIGURATION_PERIOD_TIME_UNIT).asText()));
+            parsePeriodTimeUnit(configuration.get(POLICY_CONFIGURATION_PERIOD_TIME_UNIT)).ifPresent(unit -> {
+                config.setPeriodTime(configuration.get(POLICY_CONFIGURATION_PERIOD_TIME).intValue());
+                config.setPeriodTimeUnit(unit);
+            });
         }
         return config;
+    }
+
+    private static boolean hasDynamicLimit(JsonNode configuration) {
+        return (
+            configuration.hasNonNull(POLICY_CONFIGURATION_DYNAMIC_LIMIT) &&
+            !configuration.get(POLICY_CONFIGURATION_DYNAMIC_LIMIT).asText().isBlank()
+        );
+    }
+
+    private static Optional<PeriodTimeUnit> parsePeriodTimeUnit(JsonNode unitNode) {
+        try {
+            return Optional.of(PeriodTimeUnit.valueOf(unitNode.asText()));
+        } catch (IllegalArgumentException _) {
+            // An unknown unit hides the period of this limit rather than failing the whole plan list.
+            return Optional.empty();
+        }
     }
 
     private Duration calculateDuration(TimePeriodConfiguration configuration) {
@@ -154,47 +170,32 @@ public class PlanMapper {
             Objects.isNull(configuration.getLimit()) ||
             Objects.isNull(configuration.getPeriodTime()) ||
             Objects.isNull(configuration.getPeriodTimeUnit()) ||
-            configuration.getLimit().intValue() == 0
+            configuration.getLimit().longValue() == 0
         ) {
             return Duration.ZERO;
         }
         return ChronoUnit.valueOf(configuration.getPeriodTimeUnit().getValue())
             .getDuration()
             .multipliedBy(configuration.getPeriodTime().intValue())
-            .dividedBy(configuration.getLimit().intValue());
+            .dividedBy(configuration.getLimit().longValue());
     }
 
-    private long getLimitToUse(JsonNode configuration, GenericApiEntity api) {
-        // Dynamic limit exists and limit is either missing or equal to 0
-        if (
-            configuration.has(POLICY_CONFIGURATION_DYNAMIC_LIMIT) &&
-            (!configuration.has(POLICY_CONFIGURATION_LIMIT) || configuration.get(POLICY_CONFIGURATION_LIMIT).intValue() == 0)
-        ) {
-            return parseLimit(configuration.get(POLICY_CONFIGURATION_DYNAMIC_LIMIT), api);
+    private static Optional<Long> parseStaticLimit(JsonNode limitNode) {
+        if (limitNode == null) {
+            return Optional.empty();
         }
-        return parseLimit(configuration.get(POLICY_CONFIGURATION_LIMIT), api);
-    }
-
-    private long parseLimit(JsonNode limitNode, GenericApiEntity api) {
-        var evaluatedLimit = evaluateLimit(limitNode, api);
-        if (evaluatedLimit != null) {
+        if (limitNode.isNumber() && limitNode.canConvertToExactIntegral()) {
+            return Optional.of(limitNode.longValue());
+        }
+        if (limitNode.isTextual()) {
             try {
-                return Long.parseLong(evaluatedLimit);
-            } catch (NumberFormatException ignored) {
-                log.debug("Limit could not be parsed: {}", evaluatedLimit);
+                return Optional.of(Long.parseLong(limitNode.textValue()));
+            } catch (NumberFormatException _) {
+                // Anything but a literal, an expression included, is never evaluated here: the limit is not displayed.
+                return Optional.empty();
             }
         }
-        return -1L;
-    }
-
-    private String evaluateLimit(JsonNode limitNode, GenericApiEntity api) {
-        var apiParams = new ApiTemplateVariables(api);
-
-        TemplateEngine templateEngine = TemplateEngine.templateEngine();
-        templateEngine.getTemplateContext().setVariable("api", apiParams);
-        templateEngine.getTemplateContext().setVariable("properties", apiParams.getProperties());
-
-        return templateEngine.eval(limitNode.asText(), String.class).onErrorReturnItem(limitNode.asText()).blockingGet();
+        return Optional.empty();
     }
 
     /**

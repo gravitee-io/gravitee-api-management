@@ -6698,7 +6698,11 @@ components:
                     $ref: "#/components/schemas/PeriodTimeUnit"
                 limit:
                     type: number
-                    description: Maximum number of requests.
+                    description: Maximum number of requests. Absent when the limit is dynamic.
+                dynamic:
+                    type: boolean
+                    default: false
+                    description: True when the limit is computed by the gateway at request time, so no fixed value can be displayed.
 
         PlanMode:
             type: string
