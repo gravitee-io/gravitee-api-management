@@ -554,6 +554,13 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
             }
 
             Api updatedApi = apiRepository.update(api);
+            membershipService.invalidatePermissionCacheIfGroupsChanged(
+                executionContext,
+                MembershipReferenceType.API,
+                updatedApi.getId(),
+                apiToUpdate.getGroups(),
+                api.getGroups()
+            );
 
             // update API flows
             flowCrudService.saveApiFlows(api.getId(), updateApiEntity.getFlows());

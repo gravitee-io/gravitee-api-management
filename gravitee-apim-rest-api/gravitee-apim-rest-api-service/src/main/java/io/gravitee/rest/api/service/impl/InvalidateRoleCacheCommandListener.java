@@ -61,7 +61,9 @@ public class InvalidateRoleCacheCommandListener implements EventListener<Command
             }
 
             if (eventData != null) {
-                if (eventData.isInvalidateAllMembers()) {
+                if (eventData.getRoleId() != null) {
+                    membershipService.invalidateCacheForRole(eventData.getRoleId());
+                } else if (eventData.isInvalidateAllMembers()) {
                     membershipService.invalidatePermissionCacheForReference(eventData.getReferenceType(), eventData.getReferenceId());
                 } else {
                     membershipService.invalidateRoleCache(

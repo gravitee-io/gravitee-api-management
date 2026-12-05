@@ -133,6 +133,7 @@ public class RoleService_CreateOrUpdateSystemRolesTest {
             eq(REFERENCE_ID),
             eq(REFERENCE_TYPE)
         );
+        verify(membershipService).invalidateCacheForRoleAndSendCommand(any(), eq(GraviteeContext.getExecutionContext()));
         verify(mockRoleRepository, times(1)).update(
             argThat(
                 o ->

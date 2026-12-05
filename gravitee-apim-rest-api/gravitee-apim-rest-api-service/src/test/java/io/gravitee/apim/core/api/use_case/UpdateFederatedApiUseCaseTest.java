@@ -30,6 +30,7 @@ import inmemory.GroupQueryServiceInMemory;
 import inmemory.InMemoryAlternative;
 import inmemory.IndexerInMemory;
 import inmemory.MembershipCrudServiceInMemory;
+import inmemory.MembershipDomainServiceInMemory;
 import inmemory.MembershipQueryServiceInMemory;
 import inmemory.MetadataCrudServiceInMemory;
 import inmemory.RoleQueryServiceInMemory;
@@ -132,7 +133,8 @@ class UpdateFederatedApiUseCaseTest {
                 apiPrimaryOwnerService,
                 new ApiCategoryQueryServiceInMemory(),
                 indexer
-            )
+            ),
+            new MembershipDomainServiceInMemory()
         );
         usecase = new UpdateFederatedApiUseCase(apiPrimaryOwnerService, updateFederatedApiDomainService);
     }

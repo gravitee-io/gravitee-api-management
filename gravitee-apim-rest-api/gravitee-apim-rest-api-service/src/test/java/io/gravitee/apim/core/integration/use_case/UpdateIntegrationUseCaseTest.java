@@ -27,6 +27,7 @@ import inmemory.GroupQueryServiceInMemory;
 import inmemory.InMemoryAlternative;
 import inmemory.IntegrationCrudServiceInMemory;
 import inmemory.LicenseCrudServiceInMemory;
+import inmemory.MembershipDomainServiceInMemory;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.NotAllowedDomainException;
 import io.gravitee.apim.core.group.domain_service.ValidateGroupsDomainService;
@@ -39,6 +40,7 @@ import io.gravitee.apim.core.integration.use_case.UpdateIntegrationUseCase.Input
 import io.gravitee.apim.core.license.domain_service.LicenseDomainService;
 import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.node.api.license.LicenseManager;
+import io.gravitee.rest.api.model.MembershipReferenceType;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -67,6 +69,7 @@ class UpdateIntegrationUseCaseTest {
     private static final AuditInfo AUDIT_INFO = AuditInfoFixtures.anAuditInfo(ORGANIZATION_ID, ENV_ID, USER_ID);
 
     IntegrationCrudServiceInMemory integrationCrudServiceInMemory = new IntegrationCrudServiceInMemory();
+    private final MembershipDomainServiceInMemory membershipDomainService = new MembershipDomainServiceInMemory();
     GroupQueryServiceInMemory queryServiceInMemory = new GroupQueryServiceInMemory();
     LicenseManager licenseManager = mock(LicenseManager.class);
 
@@ -87,7 +90,8 @@ class UpdateIntegrationUseCaseTest {
         usecase = new UpdateIntegrationUseCase(
             integrationCrudService,
             new LicenseDomainService(new LicenseCrudServiceInMemory(), licenseManager),
-            validateGroupDomainService
+            validateGroupDomainService,
+            membershipDomainService
         );
 
         when(licenseManager.getOrganizationLicenseOrPlatform(ORGANIZATION_ID)).thenReturn(LicenseFixtures.anEnterpriseLicense());
@@ -100,7 +104,7 @@ class UpdateIntegrationUseCaseTest {
 
     @AfterEach
     void tearDownEach() {
-        Stream.of(integrationCrudServiceInMemory).forEach(InMemoryAlternative::reset);
+        Stream.of(integrationCrudServiceInMemory, membershipDomainService).forEach(InMemoryAlternative::reset);
     }
 
     @Test
@@ -157,6 +161,21 @@ class UpdateIntegrationUseCaseTest {
                         Set.of(GROUP_ID)
                     )
                 );
+        }
+
+        @Test
+        void should_refresh_the_cached_member_permissions_when_a_group_is_removed() {
+            var apiIntegration = IntegrationFixture.withGroups(IntegrationFixture.anApiIntegration(), Set.of(GROUP_ID));
+            integrationCrudServiceInMemory.initWith(List.of(apiIntegration));
+            var updateIntegration = new Input.UpdateFields("updated-integration", "updated-description", null, null);
+
+            usecase.execute(new Input(INTEGRATION_ID, updateIntegration, AUDIT_INFO));
+
+            assertThat(membershipDomainService.permissionCacheInvalidations()).isEqualTo(
+                List.of(
+                    new MembershipDomainServiceInMemory.PermissionCacheInvalidation(MembershipReferenceType.INTEGRATION, INTEGRATION_ID)
+                )
+            );
         }
 
         @Test

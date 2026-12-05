@@ -51,6 +51,7 @@ import inmemory.IndexerInMemory;
 import inmemory.IntegrationAgentInMemory;
 import inmemory.IntegrationCrudServiceInMemory;
 import inmemory.MembershipCrudServiceInMemory;
+import inmemory.MembershipDomainServiceInMemory;
 import inmemory.MembershipQueryServiceInMemory;
 import inmemory.MetadataCrudServiceInMemory;
 import inmemory.NotificationConfigCrudServiceInMemory;
@@ -360,7 +361,8 @@ class IngestFederatedApisUseCaseTest {
             auditDomainService,
             validateFederatedApiDomainService,
             categoryDomainService,
-            apiIndexerDomainService
+            apiIndexerDomainService,
+            new MembershipDomainServiceInMemory()
         );
         var applicationPrimaryOwnerDomainService = new ApplicationPrimaryOwnerDomainService(
             groupQueryService,
