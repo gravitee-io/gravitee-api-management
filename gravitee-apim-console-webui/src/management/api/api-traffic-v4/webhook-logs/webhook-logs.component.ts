@@ -49,6 +49,7 @@ import { ApplicationService } from '../../../../services-ngx/application.service
 import { SnackBarService } from '../../../../services-ngx/snack-bar.service';
 import { DEFAULT_PERIOD, MultiFilter, NONE_PERIOD, PERIODS, SimpleFilter } from '../runtime-logs/models';
 import { GioTableWrapperPagination } from '../../../../shared/components/gio-table-wrapper/gio-table-wrapper.component';
+import { GioPermissionService } from '../../../../shared/components/gio-permission/gio-permission.service';
 
 @Component({
   selector: 'webhook-logs',
@@ -75,8 +76,13 @@ export class WebhookLogsComponent implements OnInit {
   private readonly applicationService = inject(ApplicationService);
   private readonly dialog = inject(MatDialog);
   private readonly snackBarService = inject(SnackBarService);
+  private readonly permissionService = inject(GioPermissionService);
   private readonly apiSubject$ = new ReplaySubject<Api>(1);
   private readonly api$: Observable<Api> = this.apiSubject$.asObservable();
+
+  readonly canConfigureReporting =
+    this.permissionService.hasAllMatching(['api-definition-r']) &&
+    this.permissionService.hasAnyMatching(['api-definition-u', 'api-gateway_definition-u']);
 
   isReportingDisabled$ = this.api$.pipe(
     map((api) => {
@@ -542,6 +548,9 @@ export class WebhookLogsComponent implements OnInit {
   }
 
   openSettingsDialog(): void {
+    if (!this.canConfigureReporting) {
+      return;
+    }
     this.api$
       .pipe(
         take(1),
