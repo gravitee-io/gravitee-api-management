@@ -153,6 +153,8 @@ public class ApiResource_GetApiSubscribersTest extends ApiResourceTest {
 
         assertEquals("my-application-1", subscribersResponse.getData().get(0).getId());
         assertEquals("my-application-2", subscribersResponse.getData().get(1).getId());
+        assertNull(subscribersResponse.getData().get(0).getClientId());
+        assertNull(subscribersResponse.getData().get(1).getClientId());
 
         // Check pagination
         Pagination pagination = subscribersResponse.getPagination();

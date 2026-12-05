@@ -80,7 +80,7 @@ public class SubscriptionExpandHelper {
                 .stream()
                 .map(sub -> sub.getApplication().getId())
                 .collect(Collectors.toSet());
-            final Collection<BaseApplication> applications = applicationMapper.mapToBaseApplicationList(
+            final Collection<BaseApplication> applications = applicationMapper.mapToSubscriptionApplicationList(
                 applicationService.findByIds(executionContext, applicationIds)
             );
             applications.forEach(application ->
