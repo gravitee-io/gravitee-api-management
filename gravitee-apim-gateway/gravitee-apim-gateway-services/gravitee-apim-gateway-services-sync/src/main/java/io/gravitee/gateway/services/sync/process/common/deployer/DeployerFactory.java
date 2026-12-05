@@ -18,11 +18,11 @@ package io.gravitee.gateway.services.sync.process.common.deployer;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.common.event.EventManager;
 import io.gravitee.gateway.api.service.ApiKeyService;
-import io.gravitee.gateway.api.service.SubscriptionService;
 import io.gravitee.gateway.dictionary.DictionaryManager;
 import io.gravitee.gateway.env.GatewayConfiguration;
 import io.gravitee.gateway.handlers.accesspoint.manager.AccessPointManager;
 import io.gravitee.gateway.handlers.api.manager.ApiManager;
+import io.gravitee.gateway.handlers.api.services.SubscriptionCacheService;
 import io.gravitee.gateway.handlers.cluster.manager.ClusterManager;
 import io.gravitee.gateway.handlers.sharedpolicygroup.manager.SharedPolicyGroupManager;
 import io.gravitee.gateway.platform.organization.manager.OrganizationManager;
@@ -47,7 +47,7 @@ import lombok.RequiredArgsConstructor;
 public class DeployerFactory {
 
     private final ApiKeyService apiKeyService;
-    private final SubscriptionService subscriptionService;
+    private final SubscriptionCacheService subscriptionService;
     private final PlanService planCache;
     private final Supplier<SubscriptionDispatcher> subscriptionDispatcherSupplier;
     private final CommandRepository commandRepository;
@@ -94,7 +94,7 @@ public class DeployerFactory {
     }
 
     public ApiDeployer createApiDeployer() {
-        return new ApiDeployer(apiManager, planCache, distributedSyncService);
+        return new ApiDeployer(apiManager, planCache, subscriptionService, distributedSyncService);
     }
 
     public DictionaryDeployer createDictionaryDeployer() {

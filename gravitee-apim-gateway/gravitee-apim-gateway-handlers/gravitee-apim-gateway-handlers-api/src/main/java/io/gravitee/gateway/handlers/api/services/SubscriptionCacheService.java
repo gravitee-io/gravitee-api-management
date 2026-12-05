@@ -306,6 +306,29 @@ public class SubscriptionCacheService implements SubscriptionService {
         unregisterByScopeId(apiProductId);
     }
 
+    /**
+     * Unregisters the subscriptions taken on the given plans of an API, leaving its other plans' alone. Driven by an API
+     * redeploy that removes plans: the subscription sync skips the closing of their subscriptions, as their plan is no
+     * longer deployed.
+     */
+    public void unregisterByApiPlans(final String apiId, final Set<String> planIds) {
+        Set<String> subscriptionIds = cacheIdsByScope.get(apiId);
+        if (subscriptionIds == null) {
+            return;
+        }
+        log.debug("Unregistering subscriptions of plans {} of API [{}]", planIds, apiId);
+        subscriptionIds.forEach(subscriptionId ->
+            cacheById.computeIfPresent(subscriptionId, (id, cached) -> {
+                if (!planIds.contains(cached.getPlan())) {
+                    return cached;
+                }
+                evictEverywhere(cached);
+                evictIdFromScope(apiId, id);
+                return null;
+            })
+        );
+    }
+
     private void unregisterByScopeId(final String scopeId) {
         Set<String> subscriptionIds = cacheIdsByScope.remove(scopeId);
         if (subscriptionIds == null) {
