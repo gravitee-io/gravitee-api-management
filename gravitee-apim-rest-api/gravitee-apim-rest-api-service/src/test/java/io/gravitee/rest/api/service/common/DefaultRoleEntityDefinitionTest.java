@@ -47,6 +47,11 @@ class DefaultRoleEntityDefinitionTest {
     }
 
     @Test
+    void default_environment_user_role_grants_no_documentation_management() {
+        assertThat(DEFAULT_ROLE_ENVIRONMENT_USER.getPermissions()).doesNotContainKey(EnvironmentPermission.DOCUMENTATION.getName());
+    }
+
+    @Test
     void only_the_api_owner_role_grants_crud_on_live_sessions() {
         String liveSession = ApiPermission.LIVE_SESSION.getName();
 
