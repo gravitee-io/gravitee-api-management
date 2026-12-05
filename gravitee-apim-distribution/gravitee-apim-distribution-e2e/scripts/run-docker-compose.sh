@@ -73,6 +73,8 @@ if [ -n "$1" ] && [ -n "$2" ]; then
   # Extract logs from containers if it exists
   docker logs gravitee-apim-e2e-cypress-1 > ./.logs/cypress.log || true
   docker logs gravitee-apim-e2e-gateway > ./.logs/gateway.log || true
+  docker logs gravitee-apim-e2e-gateway-bridge-client > ./.logs/gateway-bridge-client.log || true
+  docker logs gravitee-apim-e2e-gateway-bridge-server > ./.logs/gateway-bridge-server.log || true
   docker logs gravitee-apim-e2e-management_api > ./.logs/management_api.log || true
   docker logs gravitee-apim-e2e-management_ui > ./.logs/management_ui.log || true
   docker logs gravitee-apim-e2e-portal_ui > ./.logs/portal_ui.log || true

@@ -19,7 +19,7 @@ import { E2EGenerateSDKJob, E2ELintBuildJob, E2ETestJob } from '../jobs/e2e';
 import { config } from '../config';
 import { CircleCIEnvironment } from '../pipelines';
 import { ValidateJob } from '../jobs/backend';
-import { bridgeClientTags, computeApimVersion } from '../utils';
+import { bridgeClientShipsGamma, bridgeClientTags, computeApimVersion } from '../utils';
 
 export class BridgeCompatibilityTestsWorkflow {
   static create(dynamicConfig: Config, environment: CircleCIEnvironment) {
@@ -41,6 +41,14 @@ export class BridgeCompatibilityTestsWorkflow {
     const e2eTestJob = E2ETestJob.create(dynamicConfig, environment);
     dynamicConfig.addJob(e2eTestJob);
 
+    const executionModes = ['v3', 'v4-emulation-engine'];
+    const database = 'bridge';
+    const clientTags = bridgeClientTags(computeApimVersion(environment), environment.supportBranches, environment.releasedTags);
+    // Enabling Gamma on a client that has no Gamma synchronizers would only repeat the disabled run.
+    const gammaExclusions = clientTags
+      .filter((tag) => !bridgeClientShipsGamma(tag))
+      .flatMap((tag) => executionModes.map((mode) => ({ execution_mode: mode, database, gamma: 'enabled', apim_client_tag: tag })));
+
     const jobs = [
       new workflow.WorkflowJob(setupJob, { context: config.jobContext, name: 'Setup' }),
       new workflow.WorkflowJob(validateJob, { context: config.jobContext, name: 'Validate', requires: ['Setup'] }),
@@ -57,13 +65,16 @@ export class BridgeCompatibilityTestsWorkflow {
       }),
       new workflow.WorkflowJob(e2eTestJob, {
         context: config.jobContext,
-        name: 'E2E - << matrix.execution_mode >> - << matrix.apim_client_tag >>',
+        name: 'E2E - << matrix.execution_mode >> - << matrix.apim_client_tag >> - gamma << matrix.gamma >>',
         requires: ['Lint & Build APIM e2e'],
         matrix: {
-          execution_mode: ['v3', 'v4-emulation-engine'],
-          database: ['bridge'],
-          apim_client_tag: bridgeClientTags(computeApimVersion(environment), environment.supportBranches, environment.releasedTags),
+          execution_mode: executionModes,
+          database: [database],
+          // A 4.13 gateway only requests some event types when Gamma is enabled.
+          gamma: ['disabled', 'enabled'],
+          apim_client_tag: clientTags,
         },
+        matrixExclude: gammaExclusions,
       }),
     ];
 

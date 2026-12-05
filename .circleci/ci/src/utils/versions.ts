@@ -227,6 +227,17 @@ export function bridgeClientTags(version: string, supportBranches: string[] | un
   });
 }
 
+/** Whether a bridge client image comes from a line that has Gamma synchronizers, which 4.12 introduced. */
+export function bridgeClientShipsGamma(clientTag: string): boolean {
+  const line = clientTag.match(/(\d+)\.(\d+)/);
+  // `master-latest` carries no version number.
+  if (line === null) {
+    return true;
+  }
+  const [major, minor] = [Number(line[1]), Number(line[2])];
+  return major > 4 || (major === 4 && minor >= 12);
+}
+
 /** How many newer released lines retire a support line from the SaaS pipeline. */
 const SAAS_SUPPORT_LINES = 3;
 

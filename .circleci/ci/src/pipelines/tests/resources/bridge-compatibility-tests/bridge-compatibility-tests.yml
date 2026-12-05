@@ -326,6 +326,9 @@ jobs:
       database:
         type: string
         default: ""
+      gamma:
+        type: string
+        default: disabled
     machine:
       image: ubuntu-2204:current
       docker_layer_caching: false
@@ -346,6 +349,10 @@ jobs:
             if [ "<< parameters.execution_mode >>" = "v3" ]; then
               echo "Disable v4 emulation engine on APIM Gateway and Rest API"
               export V4_EMULATION_ENGINE_DEFAULT=no
+            fi
+            if [ "<< parameters.gamma >>" = "enabled" ]; then
+              echo "Enable Gamma on Rest API, bridge server and client Gateway (bridge database only)"
+              export APIM_GAMMA_ENABLED=true
             fi
             if [ -z "<< parameters.apim_client_tag >>" ]; then
               APIM_REGISTRY=graviteeio.azurecr.io APIM_TAG=master-latest APIM_CLIENT_REGISTRY=graviteeio.azurecr.io APIM_CLIENT_TAG=master-latest yarn test:api:<< parameters.database >>
@@ -402,7 +409,7 @@ workflows:
       - job-e2e-test:
           context:
             - cicd-orchestrator
-          name: E2E - << matrix.execution_mode >> - << matrix.apim_client_tag >>
+          name: E2E - << matrix.execution_mode >> - << matrix.apim_client_tag >> - gamma << matrix.gamma >>
           requires:
             - Lint & Build APIM e2e
           matrix:
@@ -412,6 +419,9 @@ workflows:
                 - v4-emulation-engine
               database:
                 - bridge
+              gamma:
+                - disabled
+                - enabled
               apim_client_tag:
                 - master-latest
                 - 4.12.x-latest
@@ -420,6 +430,39 @@ workflows:
                 - graviteeio@4.11.0
                 - 4.10.x-latest
                 - graviteeio@4.10.0
+            exclude:
+              - execution_mode: v3
+                database: bridge
+                gamma: enabled
+                apim_client_tag: 4.11.x-latest
+              - execution_mode: v4-emulation-engine
+                database: bridge
+                gamma: enabled
+                apim_client_tag: 4.11.x-latest
+              - execution_mode: v3
+                database: bridge
+                gamma: enabled
+                apim_client_tag: graviteeio@4.11.0
+              - execution_mode: v4-emulation-engine
+                database: bridge
+                gamma: enabled
+                apim_client_tag: graviteeio@4.11.0
+              - execution_mode: v3
+                database: bridge
+                gamma: enabled
+                apim_client_tag: 4.10.x-latest
+              - execution_mode: v4-emulation-engine
+                database: bridge
+                gamma: enabled
+                apim_client_tag: 4.10.x-latest
+              - execution_mode: v3
+                database: bridge
+                gamma: enabled
+                apim_client_tag: graviteeio@4.10.0
+              - execution_mode: v4-emulation-engine
+                database: bridge
+                gamma: enabled
+                apim_client_tag: graviteeio@4.10.0
 orbs:
   keeper: gravitee-io/keeper@0.7.3
   slack: circleci/slack@4.12.5
