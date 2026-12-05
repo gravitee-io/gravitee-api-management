@@ -22,7 +22,7 @@
         "assets": [
           "gravitee-apim-portal-webui-next/src/assets",
           {
-            "glob": "oauth2-redirect.html",
+            "glob": "oauth2-redirect.*",
             "input": "node_modules/swagger-ui/dist",
             "output": "/"
           },
