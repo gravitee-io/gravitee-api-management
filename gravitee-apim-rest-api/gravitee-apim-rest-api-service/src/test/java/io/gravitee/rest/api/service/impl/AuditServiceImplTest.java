@@ -524,6 +524,18 @@ class AuditServiceImplTest {
         }
 
         @Test
+        void should_name_the_entity_of_an_audit_recorded_by_a_module() throws TechnicalException {
+            Audit audit = guardrailAudit();
+            audit.setEvent("AI_HUB_MODEL_CREATED");
+            audit.setProperties(Map.of("ENTITY", "gpt-4o"));
+            when(auditRepository.search(any(), any())).thenReturn(new Page<>(List.of(audit), 0, 1, 1));
+
+            var result = auditSearch();
+
+            assertThat(result.getMetadata()).containsEntry("ENTITY:gpt-4o:name", "gpt-4o");
+        }
+
+        @Test
         void should_fallback_to_guardrail_id_when_guardrail_not_found() throws TechnicalException {
             when(auditRepository.search(any(), any())).thenReturn(new Page<>(List.of(guardrailAudit()), 0, 1, 1));
             when(guardrailRepository.findById(GUARDRAIL_ID)).thenReturn(Optional.empty());

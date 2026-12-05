@@ -134,6 +134,11 @@ public class Audit {
         MCP_SERVER,
         SECRET,
         CREDENTIAL,
+        /**
+         * Names, by its display name, the entity an event defined outside APIM was made against, as this enum
+         * cannot list the entities of every module.
+         */
+        ENTITY,
     }
 
     private String id;

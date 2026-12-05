@@ -209,6 +209,13 @@ class AuditMetadataQueryServiceImplTest {
             Assertions.assertThat(result).isEqualTo("true");
         }
 
+        @Test
+        void should_return_the_entity_name_a_module_event_records() {
+            var result = service.fetchPropertyMetadata(AUDIT, AuditProperties.ENTITY.name(), "gpt-4o");
+
+            Assertions.assertThat(result).isEqualTo("gpt-4o");
+        }
+
         @Nested
         class ApiProperty {
 

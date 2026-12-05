@@ -30,4 +30,9 @@ class AuditPropertiesAlignmentTest {
             .as("audit properties written by the core but unknown to the repository model")
             .isSubsetOf(Arrays.stream(Audit.AuditProperties.values()).map(Enum::name).toList());
     }
+
+    @Test
+    void should_read_back_the_entity_named_by_an_event_defined_outside_apim() {
+        assertThat(Audit.AuditProperties.valueOf(AuditProperties.ENTITY.name())).isEqualTo(Audit.AuditProperties.ENTITY);
+    }
 }
