@@ -1,7 +1,7 @@
 {
     "extends": ["github>gravitee-io/renovate-config","github>gravitee-io/renovate-config:automerge-patch","config:js-app"],
-    // Supported lines. Add a branch when it is cut, remove it when it reaches end of support.
-    "baseBranchPatterns": ["$default", "4.14.x", "4.13.x", "4.12.x", "4.11.x", "4.10.x"],
+    // Every x.y.x branch is a supported line: a new one is picked up when it is cut, and deleting it at end of support takes it out.
+    "baseBranchPatterns": ["$default", "/^\\d+\\.\\d+\\.x$/"],
     "circleci": {
       "fileMatch": [
         "(^|/).circleci/src/config.ts$",
