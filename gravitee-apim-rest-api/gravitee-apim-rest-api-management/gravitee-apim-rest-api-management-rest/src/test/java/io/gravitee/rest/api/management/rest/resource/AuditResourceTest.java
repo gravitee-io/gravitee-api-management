@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.*;
 
+import io.gravitee.apim.core.audit.model.event.AiHubAuditEvent;
 import io.gravitee.apim.core.audit.model.event.AiWorkspaceAuditEvent;
 import io.gravitee.apim.core.audit.model.event.ApiProductAuditEvent;
 import io.gravitee.apim.core.audit.model.event.ApprovalAuditEvent;
@@ -98,6 +99,7 @@ public class AuditResourceTest extends AbstractResourceTest {
         List<String> events = response.readEntity(new GenericType<>() {});
         assertTrue(events.containsAll(namesOf(ApprovalAuditEvent.values())), events.toString());
         assertTrue(events.containsAll(namesOf(AiWorkspaceAuditEvent.values())), events.toString());
+        assertTrue(events.containsAll(namesOf(AiHubAuditEvent.values())), events.toString());
         assertTrue(events.containsAll(namesOf(ApiProductAuditEvent.values())), events.toString());
         assertTrue(events.containsAll(namesOf(ClusterAuditEvent.values())), events.toString());
         assertEquals(events.size(), new HashSet<>(events).size(), events.toString());

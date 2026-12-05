@@ -132,6 +132,12 @@ public class Audit {
          */
         ENCRYPTED,
         MCP_SERVER,
+        AIHUB_API_KEY,
+        AIHUB_PRINCIPAL,
+        AIHUB_ACCESS_GROUP,
+        AIHUB_TEAM,
+        AIHUB_IDENTITY_PROVIDER,
+        AIHUB_BUDGET,
         SECRET,
         CREDENTIAL,
     }

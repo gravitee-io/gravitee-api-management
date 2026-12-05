@@ -209,6 +209,13 @@ class AuditMetadataQueryServiceImplTest {
             Assertions.assertThat(result).isEqualTo("true");
         }
 
+        @Test
+        void should_return_the_id_for_an_ai_hub_property() {
+            var result = service.fetchPropertyMetadata(AUDIT, AuditProperties.AIHUB_API_KEY.name(), "key-id");
+
+            Assertions.assertThat(result).isEqualTo("key-id");
+        }
+
         @Nested
         class ApiProperty {
 
