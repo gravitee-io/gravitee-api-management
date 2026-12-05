@@ -39,6 +39,7 @@ import io.gravitee.definition.model.federation.FederatedApi;
 import io.gravitee.rest.api.model.context.OriginContext;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import java.util.Collections;
+import java.util.HashMap;
 import lombok.CustomLog;
 
 @CustomLog
@@ -53,6 +54,9 @@ public class CloseSubscriptionDomainService {
     private final RevokeApiKeyDomainService revokeApiKeyDomainService;
     private final ApiCrudService apiCrudService;
     private final IntegrationAgent integrationAgent;
+
+    public static final String METADATA_CLOSED_WITH_OLD_AGENT = "closedWithOldAgent";
+    public static final String METADATA_CLOSED_WITH_OLD_AGENT_CLIENT_ID = "closedWithOldAgentClientId";
 
     public CloseSubscriptionDomainService(
         SubscriptionCrudService subscriptionCrudService,
@@ -107,6 +111,7 @@ public class CloseSubscriptionDomainService {
     }
 
     private SubscriptionEntity closeAcceptedOrPausedSubscription(SubscriptionEntity subscriptionEntity, Api api, AuditInfo auditInfo) {
+        var closed = subscriptionEntity.close();
         boolean isApiProduct = SubscriptionReferenceType.API_PRODUCT.equals(subscriptionEntity.getReferenceType());
 
         // Handle federated API unsubscribe (only for API subscriptions)
@@ -118,10 +123,13 @@ public class CloseSubscriptionDomainService {
                     OriginContext.Integration(Object ignored, String integrationId, Object ignored1, Object ignored2)
             ) {
                 integrationAgent.unsubscribe(integrationId, federatedApi, subscriptionEntity).blockingAwait();
+                if (integrationAgent.closesWithOldAgent(integrationId)) {
+                    closed = labelClosedWithOldAgent(closed);
+                }
             }
         }
 
-        var closedSubscriptionEntity = subscriptionCrudService.update(subscriptionEntity.close());
+        var closedSubscriptionEntity = subscriptionCrudService.update(closed);
 
         triggerNotifications(closedSubscriptionEntity, auditInfo);
 
@@ -130,6 +138,19 @@ public class CloseSubscriptionDomainService {
         revokeApiKeys(subscriptionEntity, auditInfo);
 
         return closedSubscriptionEntity;
+    }
+
+    /**
+     * The close may have missed an access request created under an earlier client id: kept so it can be searched for once
+     * the agent reports recorded identities.
+     */
+    private static SubscriptionEntity labelClosedWithOldAgent(SubscriptionEntity closed) {
+        var metadata = closed.getMetadata() != null ? new HashMap<>(closed.getMetadata()) : new HashMap<String, String>();
+        metadata.put(METADATA_CLOSED_WITH_OLD_AGENT, "true");
+        if (closed.getClientId() != null) {
+            metadata.put(METADATA_CLOSED_WITH_OLD_AGENT_CLIENT_ID, closed.getClientId());
+        }
+        return closed.toBuilder().metadata(metadata).build();
     }
 
     private SubscriptionEntity rejectSubscription(SubscriptionEntity subscriptionEntity, AuditInfo auditInfo) {

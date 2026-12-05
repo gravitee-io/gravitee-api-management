@@ -21,6 +21,7 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.google.common.base.Strings;
 import io.gravitee.repository.management.model.Integration;
 import io.gravitee.repository.management.model.integration.A2aWellKnownUrl;
+import io.gravitee.repository.management.model.integration.IntegrationAgentState;
 import java.util.Collection;
 import java.util.Date;
 import java.util.Set;
@@ -49,7 +50,18 @@ public class JdbcIntegration {
             ? null
             : JSON_MAPPER.readValue(wellKnownUrls, WELL_KNOWN_URLS_TYPE_REFERENCE);
 
-        return new Integration(id, name, description, provider, environmentId, createdAt, updatedAt, Set.copyOf(groups), a2aWellKnownUrls);
+        return new Integration(
+            id,
+            name,
+            description,
+            provider,
+            environmentId,
+            createdAt,
+            updatedAt,
+            Set.copyOf(groups),
+            a2aWellKnownUrls,
+            null
+        );
     }
 
     public static JdbcIntegration fromIntegration(Integration integration) throws JsonProcessingException {
@@ -66,5 +78,14 @@ public class JdbcIntegration {
             integration.getUpdatedAt(),
             wellKnownUrls
         );
+    }
+
+    /** The agent state lives in its own column, written only by {@code updateAgentState}. */
+    public static String writeAgentState(IntegrationAgentState agentState) throws JsonProcessingException {
+        return agentState != null ? JSON_MAPPER.writeValueAsString(agentState) : null;
+    }
+
+    public static IntegrationAgentState readAgentState(String agentState) throws JsonProcessingException {
+        return Strings.isNullOrEmpty(agentState) ? null : JSON_MAPPER.readValue(agentState, IntegrationAgentState.class);
     }
 }

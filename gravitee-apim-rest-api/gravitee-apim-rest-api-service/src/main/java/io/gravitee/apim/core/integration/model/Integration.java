@@ -15,6 +15,7 @@
  */
 package io.gravitee.apim.core.integration.model;
 
+import io.gravitee.apim.core.integration.exception.IntegrationAgentRefusedException;
 import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.rest.api.service.common.UuidString;
 import java.time.ZonedDateTime;
@@ -44,18 +45,67 @@ public sealed interface Integration {
         String environmentId,
         ZonedDateTime createdAt,
         ZonedDateTime updatedAt,
-        Set<String> groups
+        Set<String> groups,
+        IntegrationAgentState agentState
     ) implements Integration {
+        /** Providers whose agent reports a recorded identity once upgraded. */
+        private static final Set<String> IDENTITY_PROVIDERS = Set.of("solace");
+
+        public ApiIntegration(
+            String id,
+            String name,
+            String description,
+            String provider,
+            String environmentId,
+            ZonedDateTime createdAt,
+            ZonedDateTime updatedAt,
+            Set<String> groups
+        ) {
+            this(id, name, description, provider, environmentId, createdAt, updatedAt, groups, null);
+        }
+
         public ApiIntegration update(String name, String description, Set<String> groups) {
-            return new ApiIntegration(id, name, description, provider, environmentId, createdAt, TimeProvider.now(), groups);
+            return new ApiIntegration(id, name, description, provider, environmentId, createdAt, TimeProvider.now(), groups, agentState);
         }
 
         public ApiIntegration withId(String id) {
-            return new ApiIntegration(id, name, description, provider, environmentId, createdAt, updatedAt, groups);
+            return new ApiIntegration(id, name, description, provider, environmentId, createdAt, updatedAt, groups, agentState);
         }
 
         public ApiIntegration withEnvironmentId(String environmentId) {
-            return new ApiIntegration(id, name, description, provider, environmentId, createdAt, updatedAt, groups);
+            return new ApiIntegration(id, name, description, provider, environmentId, createdAt, updatedAt, groups, agentState);
+        }
+
+        public IntegrationAgentState agentStateOrInitial() {
+            return agentState != null ? agentState : IntegrationAgentState.initial();
+        }
+
+        public ApiIntegration withAgentState(IntegrationAgentState agentState) {
+            return new ApiIntegration(id, name, description, provider, environmentId, createdAt, updatedAt, groups, agentState);
+        }
+
+        /**
+         * While the agent reads no organization, or another one than recorded, it gets no command and none of its reports is applied.
+         */
+        public void checkCommandsAllowed() {
+            if (agentState != null && agentState.held()) {
+                throw new IntegrationAgentRefusedException(id, agentState.holdMessage());
+            }
+        }
+
+        /**
+         * A downgraded agent would close by the current client id, which may miss the recorded access request.
+         */
+        public void checkFederatedCloseAllowed() {
+            if (agentState != null && agentState.downgraded()) {
+                throw new IntegrationAgentRefusedException(id, IntegrationAgentState.AGENT_DOWNGRADED_MESSAGE);
+            }
+            checkCommandsAllowed();
+        }
+
+        /** The agent of a provider that records identities has never reported it: it predates that capability. */
+        public boolean agentUpgradeRequired() {
+            return IDENTITY_PROVIDERS.contains(provider) && (agentState == null || !agentState.identityReported());
         }
     }
 

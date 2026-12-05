@@ -56,5 +56,18 @@ public class IntegrationMongo extends DeprecatedAuditable {
 
     private Collection<A2aWellKnownUrl> wellKnownUrls = new HashSet<>();
 
+    private AgentState agentState;
+
     public record A2aWellKnownUrl(String url) {}
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    public static class AgentState {
+
+        private Set<String> capabilities;
+        private boolean identityReported;
+        private String recordedOrganizationId;
+        private String lastOrganizationId;
+    }
 }

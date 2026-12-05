@@ -16,6 +16,7 @@
 package io.gravitee.apim.core.integration.crud_service;
 
 import io.gravitee.apim.core.integration.model.Integration;
+import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import java.util.Optional;
 
 /**
@@ -36,6 +37,12 @@ public interface IntegrationCrudService {
     }
 
     <T extends Integration> T update(T integration);
+
+    /**
+     * Writes only the agent state: {@link #update(Integration)} leaves it untouched, so a rename and an agent connection never
+     * overwrite each other.
+     */
+    void updateAgentState(String integrationId, IntegrationAgentState agentState);
 
     void delete(String id);
 }

@@ -25,6 +25,7 @@ import io.gravitee.repository.jdbc.orm.JdbcObjectMapper;
 import io.gravitee.repository.management.api.IntegrationRepository;
 import io.gravitee.repository.management.api.search.Pageable;
 import io.gravitee.repository.management.model.Integration;
+import io.gravitee.repository.management.model.integration.IntegrationAgentState;
 import java.sql.Types;
 import java.util.Collection;
 import java.util.Date;
@@ -136,7 +137,7 @@ public class JdbcIntegrationRepository extends JdbcAbstractCrudRepository<JdbcIn
             .findById(id)
             .flatMap(jdbcIntegration -> {
                 try {
-                    return Optional.of(jdbcIntegration.toIntegration(getGroups(jdbcIntegration.getId())));
+                    return Optional.of(withAgentState(jdbcIntegration.toIntegration(getGroups(jdbcIntegration.getId()))));
                 } catch (JsonProcessingException e) {
                     log.warn("Failed to convert Integration from db to Integration id = " + id, e);
                     return Optional.empty();
@@ -170,7 +171,12 @@ public class JdbcIntegrationRepository extends JdbcAbstractCrudRepository<JdbcIn
     public Integration create(final Integration integration) throws TechnicalException {
         storeGroups(integration, false);
         try {
-            return super.create(JdbcIntegration.fromIntegration(integration)).toIntegration(integration.getGroups());
+            var created = super.create(JdbcIntegration.fromIntegration(integration)).toIntegration(integration.getGroups());
+            if (integration.getAgentState() != null) {
+                updateAgentState(integration.getId(), integration.getAgentState());
+                created.setAgentState(integration.getAgentState());
+            }
+            return created;
         } catch (JsonProcessingException e) {
             throw new TechnicalException("Failed to create Integration name = " + integration.getName(), e);
         }
@@ -180,7 +186,7 @@ public class JdbcIntegrationRepository extends JdbcAbstractCrudRepository<JdbcIn
     public Integration update(final Integration integration) throws TechnicalException {
         storeGroups(integration, true);
         try {
-            return super.update(JdbcIntegration.fromIntegration(integration)).toIntegration(integration.getGroups());
+            return withAgentState(super.update(JdbcIntegration.fromIntegration(integration)).toIntegration(integration.getGroups()));
         } catch (JsonProcessingException e) {
             throw new TechnicalException("Failed to update Integration fid = " + integration.getId(), e);
         }
@@ -200,6 +206,33 @@ public class JdbcIntegrationRepository extends JdbcAbstractCrudRepository<JdbcIn
                 getOrm().getBatchStringSetter(integration.getId(), filteredGroups)
             );
         }
+    }
+
+    @Override
+    public void updateAgentState(String integrationId, IntegrationAgentState agentState) throws TechnicalException {
+        try {
+            var updated = jdbcTemplate.update(
+                "update " + tableName + " set agent_state = ? where id = ?",
+                JdbcIntegration.writeAgentState(agentState),
+                integrationId
+            );
+            if (updated == 0) {
+                throw new TechnicalException("No integration found to update the agent state of, id = " + integrationId);
+            }
+        } catch (JsonProcessingException e) {
+            throw new TechnicalException("Failed to update the agent state of Integration id = " + integrationId, e);
+        }
+    }
+
+    /** The agent state column is outside the ORM columns, so the generic update never overwrites it. */
+    private Integration withAgentState(Integration integration) throws JsonProcessingException {
+        var agentState = jdbcTemplate.queryForObject(
+            "select agent_state from " + tableName + " where id = ?",
+            String.class,
+            integration.getId()
+        );
+        integration.setAgentState(JdbcIntegration.readAgentState(agentState));
+        return integration;
     }
 
     @Override
@@ -229,7 +262,7 @@ public class JdbcIntegrationRepository extends JdbcAbstractCrudRepository<JdbcIn
 
     private Stream<Integration> toEntityIntegration(JdbcIntegration jdbcIntegration) {
         try {
-            return Stream.of(jdbcIntegration.toIntegration(getGroups(jdbcIntegration.getId())));
+            return Stream.of(withAgentState(jdbcIntegration.toIntegration(getGroups(jdbcIntegration.getId()))));
         } catch (JsonProcessingException e) {
             log.warn("Failed to parse Integration from db id = {}", jdbcIntegration.getName());
             return Stream.empty();
