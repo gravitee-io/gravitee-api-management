@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.management.rest.resource;
 
+import io.gravitee.apim.core.audit.domain_service.AuditEventRegistry;
 import io.gravitee.apim.core.audit.model.event.AuditEvent;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.repository.management.model.Audit;
@@ -52,6 +53,9 @@ public class AuditResource extends AbstractResource {
 
     @Inject
     private AuditService auditService;
+
+    @Inject
+    private AuditEventRegistry auditEventRegistry;
 
     @GET
     @Operation(
@@ -129,7 +133,9 @@ public class AuditResource extends AbstractResource {
             addEventNames(names, new Reflections("io.gravitee.apim.core").getSubTypesOf(AuditEvent.class));
             events = List.copyOf(names);
         }
-        return Response.ok(events).build();
+        var names = new TreeSet<>(events);
+        names.addAll(auditEventRegistry.registeredEventNames());
+        return Response.ok(List.copyOf(names)).build();
     }
 
     private static void addEventNames(Set<String> names, Set<? extends Class<?>> types) {

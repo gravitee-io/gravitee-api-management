@@ -21,9 +21,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.*;
 
+import io.gravitee.apim.core.audit.domain_service.AuditEventRegistry;
 import io.gravitee.apim.core.audit.model.event.AiWorkspaceAuditEvent;
 import io.gravitee.apim.core.audit.model.event.ApiProductAuditEvent;
 import io.gravitee.apim.core.audit.model.event.ApprovalAuditEvent;
+import io.gravitee.apim.core.audit.model.event.AuditEvent;
 import io.gravitee.apim.core.cluster.model.ClusterAuditEvent;
 import io.gravitee.common.data.domain.MetadataPage;
 import io.gravitee.common.http.HttpStatusCode;
@@ -47,6 +49,9 @@ public class AuditResourceTest extends AbstractResourceTest {
 
     @Inject
     private LicenseManager licenseManager;
+
+    @Inject
+    private AuditEventRegistry auditEventRegistry;
 
     private License license;
 
@@ -100,6 +105,25 @@ public class AuditResourceTest extends AbstractResourceTest {
         assertTrue(events.containsAll(namesOf(AiWorkspaceAuditEvent.values())), events.toString());
         assertTrue(events.containsAll(namesOf(ApiProductAuditEvent.values())), events.toString());
         assertTrue(events.containsAll(namesOf(ClusterAuditEvent.values())), events.toString());
+        assertEquals(events.size(), new HashSet<>(events).size(), events.toString());
+        assertEquals(events.stream().sorted().toList(), events);
+    }
+
+    private enum ModuleAuditEvent implements AuditEvent {
+        AI_HUB_MODEL_CREATED,
+        AI_HUB_MODEL_DELETED,
+    }
+
+    @Test
+    public void should_list_the_events_a_module_registers_so_that_they_can_be_filtered() {
+        auditEventRegistry.register(ModuleAuditEvent.values());
+
+        final Response response = envTarget().path("events").request().get();
+
+        assertEquals(HttpStatusCode.OK_200, response.getStatus());
+        List<String> events = response.readEntity(new GenericType<>() {});
+        assertTrue(events.containsAll(namesOf(ModuleAuditEvent.values())), events.toString());
+        assertTrue(events.containsAll(namesOf(ApprovalAuditEvent.values())), events.toString());
         assertEquals(events.size(), new HashSet<>(events).size(), events.toString());
         assertEquals(events.stream().sorted().toList(), events);
     }
