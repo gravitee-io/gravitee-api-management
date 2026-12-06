@@ -41,6 +41,15 @@ public interface RoleService {
         String organizationId
     );
     void createOrUpdateSystemRoles(ExecutionContext executionContext, String organizationId);
+
+    /**
+     * Creates {@code role} as a system role of the organization unless a role of that scope and name already exists,
+     * in which case it is left as it is: a later definition never changes a role already created.
+     * <p>
+     * The role cannot be a default role, nor of the ORGANIZATION or ENVIRONMENT scope: as a system role it could not be
+     * deleted, and everyone would hold it.
+     */
+    void createSystemRoleIfAbsent(ExecutionContext executionContext, NewRoleEntity role);
     void delete(ExecutionContext executionContext, String roleId);
     List<RoleEntity> findAllByOrganization(String organizationId);
     RoleEntity findById(String roleId);
