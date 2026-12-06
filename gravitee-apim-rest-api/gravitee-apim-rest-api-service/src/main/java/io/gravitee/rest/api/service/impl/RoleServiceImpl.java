@@ -85,7 +85,9 @@ import io.gravitee.rest.api.service.exceptions.RoleAlreadyExistsException;
 import io.gravitee.rest.api.service.exceptions.RoleDeletionForbiddenException;
 import io.gravitee.rest.api.service.exceptions.RoleNotFoundException;
 import io.gravitee.rest.api.service.exceptions.RoleReservedNameException;
+import io.gravitee.rest.api.service.exceptions.SystemRoleRenameForbiddenException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -96,6 +98,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -227,8 +230,55 @@ public class RoleServiceImpl extends AbstractService implements RoleService {
 
     @Override
     public RoleEntity create(ExecutionContext executionContext, final NewRoleEntity roleEntity) {
+        return create(executionContext, roleEntity, false);
+    }
+
+    @Override
+    public void createSystemRoleIfAbsent(ExecutionContext executionContext, final NewRoleEntity roleEntity) {
+        if (
+            roleEntity.isDefaultRole() || roleEntity.getScope() == RoleScope.ORGANIZATION || roleEntity.getScope() == RoleScope.ENVIRONMENT
+        ) {
+            throw new IllegalArgumentException(
+                "A system role created on first use can be neither a default role nor of the ORGANIZATION or ENVIRONMENT scope"
+            );
+        }
+        var name = storedName(roleEntity.getName());
+        if (findByScopeAndName(roleEntity.getScope(), name, executionContext.getOrganizationId()).isPresent()) {
+            return;
+        }
+        log.info("     - <{}> {} (system)", roleEntity.getScope(), name);
+        try {
+            create(executionContext, roleEntity, true, systemRoleId(executionContext.getOrganizationId(), roleEntity));
+        } catch (RuntimeException e) {
+            // Another node created it meanwhile: its id is the same, so the store refused this one.
+            try {
+                if (findByScopeAndName(roleEntity.getScope(), name, executionContext.getOrganizationId()).isPresent()) {
+                    return;
+                }
+            } catch (RuntimeException readBack) {
+                e.addSuppressed(readBack);
+            }
+            throw e;
+        }
+    }
+
+    /** One per organization, scope and name, so that two creations at once cannot both be stored. */
+    static String systemRoleId(String organizationId, NewRoleEntity roleEntity) {
+        return UUID.nameUUIDFromBytes(
+            ("system role " + roleEntity.getScope() + ":" + storedName(roleEntity.getName()) + " of " + organizationId).getBytes(
+                StandardCharsets.UTF_8
+            )
+        ).toString();
+    }
+
+    private RoleEntity create(ExecutionContext executionContext, final NewRoleEntity roleEntity, boolean system) {
+        return create(executionContext, roleEntity, system, UuidString.generateRandom());
+    }
+
+    private RoleEntity create(ExecutionContext executionContext, final NewRoleEntity roleEntity, boolean system, String id) {
         try {
             Role role = convert(executionContext, roleEntity);
+            role.setSystem(system);
             if (
                 roleRepository
                     .findByScopeAndNameAndReferenceIdAndReferenceType(
@@ -241,7 +291,7 @@ public class RoleServiceImpl extends AbstractService implements RoleService {
             ) {
                 throw new RoleAlreadyExistsException(role.getScope(), role.getName());
             }
-            role.setId(UuidString.generateRandom());
+            role.setId(id);
             role.setCreatedAt(new Date());
             role.setUpdatedAt(role.getCreatedAt());
             role.setReferenceId(executionContext.getOrganizationId());
@@ -285,6 +335,11 @@ public class RoleServiceImpl extends AbstractService implements RoleService {
                 )
                 .orElseThrow(() -> new RoleNotFoundException(roleEntity.getId()));
             Role updatedRole = convert(executionContext, roleEntity);
+            // A system role is found by its scope and name and cannot be deleted, so an update keeps all three.
+            if (role.isSystem() && (!role.getName().equals(updatedRole.getName()) || role.getScope() != updatedRole.getScope())) {
+                throw new SystemRoleRenameForbiddenException(convert(role.getScope()), role.getName());
+            }
+            updatedRole.setSystem(role.isSystem());
             updatedRole.setCreatedAt(role.getCreatedAt());
             updatedRole.setReferenceId(role.getReferenceId());
             updatedRole.setReferenceType(role.getReferenceType());
@@ -526,11 +581,15 @@ public class RoleServiceImpl extends AbstractService implements RoleService {
     }
 
     private String generateId(ExecutionContext executionContext, RoleScope scope, String name) {
-        String id = name.trim().toUpperCase().replaceAll(" +", " ").replaceAll(" ", "_").replaceAll("[^\\w\\s]", "_").replaceAll("-+", "_");
+        String id = storedName(name);
         if (isReserved(executionContext, scope, id)) {
             throw new RoleReservedNameException(id);
         }
         return id;
+    }
+
+    private static String storedName(String name) {
+        return name.trim().toUpperCase().replaceAll(" +", " ").replaceAll(" ", "_").replaceAll("[^\\w\\s]", "_").replaceAll("-+", "_");
     }
 
     private boolean isReserved(ExecutionContext executionContext, RoleScope scope, String name) {
