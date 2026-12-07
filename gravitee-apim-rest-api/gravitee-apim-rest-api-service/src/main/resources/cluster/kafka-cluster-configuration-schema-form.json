@@ -267,7 +267,13 @@
                       "type": "string",
                       "title": "OAUTHBEARER principal claim",
                       "description": "For OAUTHBEARER clients, the token claim the broker names the principal after (sasl.oauthbearer.sub.claim.name). Defaults to sub. The gateway uses this principal in policies, logs and metrics; it never validates the token. Not applied on a virtual cluster, which delegates PLAIN only.",
-                      "pattern": "^\\S*$"
+                      "pattern": "^\\S*$",
+                      "gioConfig": {
+                        "banner": {
+                          "title": "Delegate to broker",
+                          "text": "Each client authenticates to the broker with its own credentials: the gateway relays its SASL exchange, and the broker alone checks the credentials. Supported client mechanisms: PLAIN, AWS_MSK_IAM, OAUTHBEARER, SCRAM-SHA-256 and SCRAM-SHA-512. On a virtual cluster, PLAIN only. Use a TLS listener between the clients and the gateway."
+                        }
+                      }
                     }
                   },
                   "additionalProperties": false
