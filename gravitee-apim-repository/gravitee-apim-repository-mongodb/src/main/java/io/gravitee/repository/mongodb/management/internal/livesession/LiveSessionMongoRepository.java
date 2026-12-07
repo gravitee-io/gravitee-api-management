@@ -32,4 +32,6 @@ public interface LiveSessionMongoRepository extends MongoRepository<LiveSessionM
     Page<LiveSessionMongo> findByApiId(String apiId, Pageable pageable);
 
     void deleteByEnvironmentId(String environmentId);
+
+    void deleteByApiId(String apiId);
 }

@@ -54,4 +54,6 @@ public interface LiveSessionRepository extends CrudRepository<LiveSession, Strin
     LiveSession updateName(String id, String name) throws TechnicalException;
 
     void deleteByEnvironmentId(String environmentId) throws TechnicalException;
+
+    void deleteByApiId(String apiId) throws TechnicalException;
 }

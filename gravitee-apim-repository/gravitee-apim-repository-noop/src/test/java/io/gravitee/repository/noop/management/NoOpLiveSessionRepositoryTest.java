@@ -107,4 +107,13 @@ class NoOpLiveSessionRepositoryTest extends AbstractNoOpRepositoryTest {
         // Then
         assertThat(failure).isNull();
     }
+
+    @Test
+    void should_delete_by_api_without_error() {
+        // When
+        var failure = catchThrowable(() -> cut.deleteByApiId("api-1"));
+
+        // Then
+        assertThat(failure).isNull();
+    }
 }
