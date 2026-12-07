@@ -1,0 +1,34 @@
+databaseChangeLog:
+  - changeSet:
+      id: 4.10.46_00_add_token_hash_to_tokens
+      author: GraviteeSource Team
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - columnExists:
+                columnName: token_hash
+                tableName: ${gravitee_prefix}tokens
+      changes:
+        # Wide enough for the scheme prefix and a 64 character hexadecimal SHA-256. Mirrored by TokenHash.MAX_LENGTH.
+        - addColumn:
+            tableName: ${gravitee_prefix}tokens
+            columns:
+              - column: {name: token_hash, type: nvarchar(128), constraints: { nullable: true } }
+
+  - changeSet:
+      id: 4.10.46_00_add_tokens_token_hash_index
+      author: GraviteeSource Team
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                indexName: idx_${gravitee_prefix}tokens_token_hash
+                tableName: ${gravitee_prefix}tokens
+      changes:
+        # Not unique: SQL Server allows a single NULL in a unique index, and every token created before the column
+        # existed has one until it is presented. The index also serves the lookup of those NULLs.
+        - createIndex:
+            indexName: idx_${gravitee_prefix}tokens_token_hash
+            columns:
+              - column: {name: token_hash, type: nvarchar(128)}
+            tableName: ${gravitee_prefix}tokens
