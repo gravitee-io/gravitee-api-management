@@ -3888,7 +3888,7 @@ __metadata:
     "@ngx-translate/http-loader": "npm:18.0.0"
     "@types/jest": "npm:30.0.0"
     "@types/node": "npm:22.20.5"
-    "@types/swagger-ui": "npm:5.32.0"
+    "@types/swagger-ui": "npm:5.32.1"
     "@typescript-eslint/eslint-plugin": "npm:8.70.0"
     "@typescript-eslint/parser": "npm:8.70.0"
     "@webcomponents/webcomponentsjs": "npm:2.8.0"
@@ -7917,10 +7917,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/swagger-ui@npm:5.32.0":
-  version: 5.32.0
-  resolution: "@types/swagger-ui@npm:5.32.0"
-  checksum: 10c0/3d25ba87dfa6acb6323e6d487a42119951c363ecc8fedfa989510ddd973d156f906cab26a02eaf6dd99c08ec3205e2ff5b18c98baedf0ef27642174bd47b70e3
+"@types/swagger-ui@npm:5.32.1":
+  version: 5.32.1
+  resolution: "@types/swagger-ui@npm:5.32.1"
+  checksum: 10c0/c5a6fb01b40954a69d0fb1cb75854c269d8420c1381a5736f7b48e1a8fe71889e0e52ab5c971deb31c58155ccba0d129d02294b8112354d0a870c816fd853f16
   languageName: node
   linkType: hard
 
