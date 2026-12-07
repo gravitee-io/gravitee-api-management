@@ -16,13 +16,18 @@
 package io.gravitee.rest.api.service.impl;
 
 import static io.gravitee.definition.model.DefinitionContext.ORIGIN_MANAGEMENT;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ser.PropertyFilter;
 import com.fasterxml.jackson.databind.ser.impl.SimpleFilterProvider;
+import io.gravitee.apim.core.api.service_provider.ApiLifecycleNotifier;
+import io.gravitee.apim.core.audit.model.AuditActor;
+import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.TechnicalDomainException;
 import io.gravitee.apim.core.portal_page.domain_service.ApiDocumentationCleanupDomainService;
 import io.gravitee.apim.core.subscription_form.domain_service.RemoveApiFromSubscriptionFormDomainService;
@@ -34,6 +39,7 @@ import io.gravitee.repository.management.api.ApiQualityRuleRepository;
 import io.gravitee.repository.management.api.ApiRepository;
 import io.gravitee.repository.management.model.*;
 import io.gravitee.repository.management.model.flow.FlowReferenceType;
+import io.gravitee.rest.api.idp.api.authentication.UserDetails;
 import io.gravitee.rest.api.model.EventType;
 import io.gravitee.rest.api.model.MembershipReferenceType;
 import io.gravitee.rest.api.model.PlanEntity;
@@ -68,6 +74,9 @@ import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.context.SecurityContextImpl;
 
 /**
  * @author Azize ELAMRANI (azize.elamrani at graviteesource.com)
@@ -150,6 +159,9 @@ public class ApiService_DeleteTest {
     @Mock
     private ApiDocumentationCleanupDomainService apiDocumentationCleanupDomainService;
 
+    @Mock
+    private ApiLifecycleNotifier apiLifecycleNotifier;
+
     private ApiConverter apiConverter = Mockito.spy(
         new ApiConverter(objectMapper, planService, flowService, categoryMapper, parameterService, mock(WorkflowService.class))
     );
@@ -195,6 +207,56 @@ public class ApiService_DeleteTest {
 
         assertThatThrownBy(() -> apiService.delete(GraviteeContext.getExecutionContext(), API_ID, false)).isSameAs(failure);
 
+        verify(apiRepository, never()).delete(anyString());
+    }
+
+    @Test
+    void should_notify_the_deletion_of_the_api_once_with_the_caller_just_before_deleting_it() throws TechnicalException {
+        // Given
+        api.setLifecycleState(LifecycleState.STOPPED);
+        var user = new UserDetails("user-1", "", Collections.emptyList());
+        user.setSource("memory");
+        user.setSourceId("source-id");
+        SecurityContextHolder.setContext(
+            new SecurityContextImpl(UsernamePasswordAuthenticationToken.authenticated(user, "", Collections.emptyList()))
+        );
+
+        try {
+            // When
+            apiService.delete(new ExecutionContext("organization-1", "environment-1"), API_ID, false);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+
+        // Then
+        var inOrder = inOrder(removeApiFromSubscriptionFormDomainService, apiLifecycleNotifier, apiRepository);
+        inOrder.verify(removeApiFromSubscriptionFormDomainService).removeApi("api-environment", API_ID);
+        inOrder
+            .verify(apiLifecycleNotifier)
+            .onApiDeleted(
+                API_ID,
+                AuditInfo.builder()
+                    .organizationId("organization-1")
+                    .environmentId("environment-1")
+                    .actor(AuditActor.builder().userId("user-1").userSource("memory").userSourceId("source-id").build())
+                    .build()
+            );
+        inOrder.verify(apiRepository).delete(API_ID);
+        verifyNoMoreInteractions(apiLifecycleNotifier);
+    }
+
+    @Test
+    void should_not_delete_the_api_when_a_lifecycle_listener_fails() throws TechnicalException {
+        // Given
+        api.setLifecycleState(LifecycleState.STOPPED);
+        var failure = new TechnicalDomainException("Failed to delete the live sessions of API " + API_ID);
+        doThrow(failure).when(apiLifecycleNotifier).onApiDeleted(eq(API_ID), any());
+
+        // When
+        var throwable = catchThrowable(() -> apiService.delete(GraviteeContext.getExecutionContext(), API_ID, false));
+
+        // Then
+        assertThat(throwable).isSameAs(failure);
         verify(apiRepository, never()).delete(anyString());
     }
 

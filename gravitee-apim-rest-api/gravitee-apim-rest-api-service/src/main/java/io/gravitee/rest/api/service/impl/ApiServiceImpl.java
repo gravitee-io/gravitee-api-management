@@ -52,6 +52,8 @@ import io.gravitee.apim.core.api.domain_service.VerifyApiPathDomainService;
 import io.gravitee.apim.core.api.exception.InvalidPathsException;
 import io.gravitee.apim.core.api.exception.MaskedApiPropertyValueException;
 import io.gravitee.apim.core.api.model.Path;
+import io.gravitee.apim.core.api.service_provider.ApiLifecycleNotifier;
+import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.event.model.DeploymentNumber;
 import io.gravitee.apim.core.flow.domain_service.XmlValidationPolicyChecker;
 import io.gravitee.apim.core.portal_page.domain_service.ApiDocumentationCleanupDomainService;
@@ -286,6 +288,10 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
     @Lazy
     @Autowired
     private ApiQualityRuleRepository apiQualityRuleRepository;
+
+    @Lazy
+    @Autowired
+    private ApiLifecycleNotifier apiLifecycleNotifier;
 
     @Autowired
     private EventService eventService;
@@ -1729,6 +1735,15 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
             topApiService.delete(executionContext, apiId);
             // Remove API from the subscription form dedicated to it, while the API still exists to retry on failure
             removeApiFromSubscriptionFormDomainService.removeApi(api.getEnvironmentId(), apiId);
+            // While the API still exists, so a module that fails to clean what it keeps for it leaves the deletion retryable
+            apiLifecycleNotifier.onApiDeleted(
+                apiId,
+                AuditInfo.builder()
+                    .organizationId(executionContext.getOrganizationId())
+                    .environmentId(executionContext.getEnvironmentId())
+                    .actor(getAuthenticatedUserAsAuditActor())
+                    .build()
+            );
             // Delete API
             apiRepository.delete(apiId);
             // Delete memberships

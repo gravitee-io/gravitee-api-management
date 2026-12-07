@@ -308,7 +308,8 @@ public class ApiServiceImpl_findAllTest {
             removeApiFromApiProductsDomainService,
             removeApiFromSubscriptionFormDomainService,
             apiMetadataQueryService,
-            propertyDomainService
+            propertyDomainService,
+            null
         );
     }
 
