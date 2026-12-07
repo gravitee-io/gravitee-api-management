@@ -111,7 +111,7 @@ public class ApplicationApiKeyModeUpgrader implements Upgrader {
         try {
             applicationRepository.update(application);
         } catch (TechnicalException e) {
-            LOGGER.error("Failed to set EXCLUSIVE ApiKeyMode to application {}", application, e);
+            LOGGER.error("Failed to set EXCLUSIVE ApiKeyMode to application {}", application.getId(), e);
         }
     }
 }
