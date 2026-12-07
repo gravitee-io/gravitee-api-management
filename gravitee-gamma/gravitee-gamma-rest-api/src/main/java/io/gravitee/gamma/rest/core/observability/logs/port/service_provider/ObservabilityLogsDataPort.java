@@ -55,7 +55,8 @@ public interface ObservabilityLogsDataPort {
     /**
      * Searches the {@code v4-metrics} index with the pre-scoped query and returns enriched log
      * entries (plan/application/gateway/apiProduct names resolved). Only V4 definition versions are
-     * queried.
+     * queried. A query with {@code maxRows} reads an export page: cut at that row and uncounted, so
+     * the page's total is absent.
      */
     LogsPage searchLogs(String organizationId, String environmentId, LogsSearchQuery query);
 

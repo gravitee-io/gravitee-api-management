@@ -16,12 +16,23 @@
 package io.gravitee.gamma.rest.core.observability.logs.model;
 
 import java.util.List;
+import java.util.OptionalLong;
 
 /**
  * Paginated search result for log entries.
  *
+ * @param totalCount how many entries match, absent when the search did not count them (an export page)
  * @author GraviteeSource Team
  */
-public record LogsPage(List<LogEntry> data, long totalCount) {
+public record LogsPage(List<LogEntry> data, OptionalLong totalCount) {
     public static final LogsPage EMPTY = new LogsPage(List.of(), 0);
+    public static final LogsPage EMPTY_UNCOUNTED = uncounted(List.of());
+
+    public LogsPage(List<LogEntry> data, long totalCount) {
+        this(data, OptionalLong.of(totalCount));
+    }
+
+    public static LogsPage uncounted(List<LogEntry> data) {
+        return new LogsPage(data, OptionalLong.empty());
+    }
 }

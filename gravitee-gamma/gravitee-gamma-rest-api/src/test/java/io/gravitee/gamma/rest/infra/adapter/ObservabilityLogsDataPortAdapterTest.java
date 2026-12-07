@@ -968,7 +968,7 @@ class ObservabilityLogsDataPortAdapterTest {
         void should_serve_the_end_user_on_log_rows_once_the_organization_displays_it() {
             givenALogRowOfEndUser();
 
-            var row = adapterDisplayingTheEndUser().searchLogs(ORG, ENV, queryWith()).data().getFirst();
+            var row = adapter.searchLogs(ORG, ENV, queryDisplayingTheEndUser()).data().getFirst();
 
             assertThat(row.user()).isEqualTo(END_USER);
         }
@@ -977,7 +977,8 @@ class ObservabilityLogsDataPortAdapterTest {
         void should_leave_the_end_user_off_log_rows_while_the_organization_does_not_display_it() {
             givenALogRowOfEndUser();
 
-            var row = adapter.searchLogs(ORG, ENV, queryWith()).data().getFirst();
+            // The setting the use case read is the one applied: the adapter does not read it a second time.
+            var row = adapterDisplayingTheEndUser().searchLogs(ORG, ENV, queryWith()).data().getFirst();
 
             assertThat(row.user()).isNull();
         }
@@ -1045,6 +1046,17 @@ class ObservabilityLogsDataPortAdapterTest {
                 ORG::equals
             );
         }
+    }
+
+    private LogsSearchQuery queryDisplayingTheEndUser() {
+        return LogsSearchQuery.builder()
+            .apiIds(Set.of("api-1"))
+            .apisById(Map.of("api-1", new ApiReference("API 1", "HTTP_PROXY")))
+            .conditions(List.of())
+            .page(1)
+            .perPage(20)
+            .displaysEndUser(true)
+            .build();
     }
 
     private LogsSearchQuery queryWith(FilterCondition... conditions) {
@@ -1353,7 +1365,7 @@ class ObservabilityLogsDataPortAdapterTest {
 
             var page = adapter.searchLogs(ORG, ENV, decisionQuery());
 
-            assertThat(page.totalCount()).isEqualTo(3);
+            assertThat(page.totalCount()).hasValue(3);
             var entry = page.data().getFirst();
             assertThat(entry.apiName()).isEqualTo("API 1");
             assertThat(entry.timestamp()).isEqualTo(Instant.ofEpochMilli(1_000L));
@@ -1598,7 +1610,7 @@ class ObservabilityLogsDataPortAdapterTest {
 
             var page = adapter.searchLogs(ORG, ENV, guardrailQueryWith());
 
-            assertThat(page.totalCount()).isEqualTo(3);
+            assertThat(page.totalCount()).hasValue(3);
             var entry = page.data().getFirst();
             assertThat(entry.apiId()).isEqualTo("api-1");
             assertThat(entry.apiName()).isEqualTo("API 1");

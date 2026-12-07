@@ -30,15 +30,20 @@ import io.gravitee.gamma.rest.core.observability.filter.model.Signal;
 import io.gravitee.gamma.rest.core.observability.filter.model.StaticFilters;
 import io.gravitee.gamma.rest.core.observability.filter.port.service_provider.EntrypointScopeProvider;
 import io.gravitee.gamma.rest.core.observability.logs.domain_service.AccessibleApiScopeDomainService;
+import io.gravitee.gamma.rest.core.observability.logs.exception.InvalidLogsExportException;
 import io.gravitee.gamma.rest.core.observability.logs.model.ApiReference;
 import io.gravitee.gamma.rest.core.observability.logs.model.EntrypointScope;
+import io.gravitee.gamma.rest.core.observability.logs.model.ExportLimits;
 import io.gravitee.gamma.rest.core.observability.logs.model.LogsPage;
+import io.gravitee.gamma.rest.core.observability.logs.model.LogsPageRequest;
 import io.gravitee.gamma.rest.core.observability.logs.model.LogsSearchQuery;
+import io.gravitee.gamma.rest.core.observability.logs.port.service_provider.ExportLimitsPort;
 import io.gravitee.gamma.rest.core.observability.logs.port.service_provider.ObservabilityLogsDataPort;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -57,16 +62,16 @@ import lombok.AllArgsConstructor;
 @AllArgsConstructor
 public class SearchObservabilityLogsUseCase {
 
-    private static final int DEFAULT_PAGE = 1;
-    private static final int DEFAULT_PER_PAGE = 20;
-    private static final int MAX_PER_PAGE = 100;
-
     private final ObservabilityLogsDataPort logsDataPort;
     private final ObservabilityFilterValidator filterValidator;
     private final AccessibleApiScopeDomainService accessibleApiScope;
     private final EntrypointScopeProvider entrypointScopeProvider;
     private final EndUserDisplayDomainService endUserDisplay;
+    private final ExportLimitsPort exportLimitsPort;
 
+    /**
+     * @param export reads one page of an export: uncounted, refused rather than clamped, and cut at the export's cap
+     */
     public record Input(
         String organizationId,
         String environmentId,
@@ -74,22 +79,53 @@ public class SearchObservabilityLogsUseCase {
         Instant from,
         Instant to,
         Integer page,
-        Integer perPage
-    ) {}
+        Integer perPage,
+        boolean export
+    ) {
+        public Input(
+            String organizationId,
+            String environmentId,
+            List<FilterCondition> filters,
+            Instant from,
+            Instant to,
+            Integer page,
+            Integer perPage
+        ) {
+            this(organizationId, environmentId, filters, from, to, page, perPage, false);
+        }
+    }
 
-    public record Output(LogsPage data, int page, int perPage) {}
+    /**
+     * @param exportLimits served on every search: the export panel needs the cap before an export starts
+     * @param endUserDisplayed whether the organization shows the end user of a call; when not, no row carries one
+     */
+    public record Output(LogsPage data, int page, int perPage, ExportLimits exportLimits, boolean endUserDisplayed) {
+        /** Whether the matches fill an export; absent when the page did not count them. */
+        public Optional<Boolean> capReached() {
+            var totalCount = data.totalCount();
+            return totalCount.isPresent() ? Optional.of(exportLimits.reachedBy(totalCount.getAsLong())) : Optional.empty();
+        }
+    }
 
     public Output execute(Input input) {
-        int page = resolvePage(input);
-        int perPage = resolvePerPage(input);
+        var exportLimits = exportLimitsPort.exportLimits();
+        var pageRequest = input.export
+            ? LogsPageRequest.export(input.page, input.perPage, exportLimits)
+            : LogsPageRequest.search(input.page, input.perPage);
+        int page = pageRequest.page();
+        int perPage = pageRequest.perPage();
 
         var conditions = withUriEqAsStartsWith(input.filters != null ? input.filters : List.<FilterCondition>of());
 
         filterValidator.validate(conditions, Signal.LOGS);
-        endUserDisplay.requireDisplayedIfNamed(input.organizationId, conditions.stream().map(FilterCondition::name));
+        var endUserDisplayed = endUserDisplay.displaysEndUser(input.organizationId);
+        endUserDisplay.requireDisplayedIfNamed(endUserDisplayed, conditions.stream().map(FilterCondition::name));
         validateTimeRange(input.from, input.to);
 
         var recordType = extractRecordType(conditions);
+        if (pageRequest.export()) {
+            requireExportable(recordType, conditions);
+        }
         var effectiveConditions = removeScopeConditions(conditions);
         EntrypointScope entrypointScope = null;
         if (recordType == RecordType.AUTHZ_DECISION) {
@@ -114,7 +150,13 @@ public class SearchObservabilityLogsUseCase {
         var scope = accessibleApiScope.computeScope(accessibleApis, effectiveApiTypes, userApiFilter, addingEntrypoints);
 
         if (scope.apiIds().isEmpty()) {
-            return new Output(LogsPage.EMPTY, page, perPage);
+            return new Output(
+                pageRequest.export() ? LogsPage.EMPTY_UNCOUNTED : LogsPage.EMPTY,
+                page,
+                perPage,
+                exportLimits,
+                endUserDisplayed
+            );
         }
 
         var query = LogsSearchQuery.builder()
@@ -125,6 +167,8 @@ public class SearchObservabilityLogsUseCase {
             .to(input.to.toEpochMilli())
             .page(page)
             .perPage(perPage)
+            .maxRows(pageRequest.maxRows())
+            .displaysEndUser(endUserDisplayed)
             .recordType(recordType)
             .entrypointScope(entrypointScope)
             .trafficScope(scope.trafficScope())
@@ -134,7 +178,20 @@ public class SearchObservabilityLogsUseCase {
             .build();
 
         var result = logsDataPort.searchLogs(input.organizationId, input.environmentId, query);
-        return new Output(result, page, perPage);
+        return new Output(result, page, perPage, exportLimits, endUserDisplayed);
+    }
+
+    /**
+     * An export reads request logs, newest first. A body text match pages the body index instead: its pages come back
+     * short before the last one and in that index's order, so it is refused rather than exported out of order.
+     */
+    private static void requireExportable(RecordType recordType, List<FilterCondition> conditions) {
+        if (recordType != RecordType.REQUEST) {
+            throw InvalidLogsExportException.requestLogsOnly(recordType.name());
+        }
+        if (conditions.stream().anyMatch(condition -> StaticFilters.PAYLOAD.filterName().equals(condition.name()))) {
+            throw InvalidLogsExportException.payloadNotSupported();
+        }
     }
 
     /**
@@ -150,14 +207,6 @@ public class SearchObservabilityLogsUseCase {
                     : condition
             )
             .toList();
-    }
-
-    private static int resolvePage(Input input) {
-        return (input.page() != null && input.page() > 0) ? input.page() : DEFAULT_PAGE;
-    }
-
-    private static int resolvePerPage(Input input) {
-        return (input.perPage() != null && input.perPage() > 0) ? Math.min(input.perPage(), MAX_PER_PAGE) : DEFAULT_PER_PAGE;
     }
 
     private static void validateTimeRange(Instant from, Instant to) {

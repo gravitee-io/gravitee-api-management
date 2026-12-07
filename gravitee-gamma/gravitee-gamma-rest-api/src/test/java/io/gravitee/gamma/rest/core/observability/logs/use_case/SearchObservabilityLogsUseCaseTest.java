@@ -45,6 +45,7 @@ import io.gravitee.gamma.rest.core.observability.filter.port.service_provider.En
 import io.gravitee.gamma.rest.core.observability.filter.port.service_provider.FilterRegistry;
 import io.gravitee.gamma.rest.core.observability.logs.domain_service.AccessibleApiScopeDomainService;
 import io.gravitee.gamma.rest.core.observability.logs.model.EntrypointScope;
+import io.gravitee.gamma.rest.core.observability.logs.model.ExportLimits;
 import io.gravitee.gamma.rest.core.observability.logs.model.LogEntry;
 import io.gravitee.gamma.rest.core.observability.logs.model.LogsPage;
 import io.gravitee.gamma.rest.core.observability.logs.model.LogsSearchQuery;
@@ -80,6 +81,9 @@ class SearchObservabilityLogsUseCaseTest {
     private static final Instant FROM = Instant.parse("2026-06-10T00:00:00Z");
     private static final Instant TO = Instant.parse("2026-06-11T00:00:00Z");
 
+    /** The default limits: 10,000 rows of 1,000 per page, within a 10,000-row result window. */
+    private static final ExportLimits DEFAULT_EXPORT_LIMITS = new ExportLimits(10_000, 1_000, 10_000);
+
     private static final String TIER = "additional-metrics.keyword_fraud-check_tier";
     /** The production specs of additional metric fields, which the mocked registry answers for the names stubbed. */
     private static final FilterRegistry DYNAMIC_SPECS = new SpiFilterRegistry(List.of());
@@ -106,7 +110,8 @@ class SearchObservabilityLogsUseCaseTest {
             filterValidator,
             accessibleApiScope,
             entrypointScopeProvider,
-            new EndUserDisplayDomainService(organizationId -> false)
+            new EndUserDisplayDomainService(organizationId -> false),
+            () -> DEFAULT_EXPORT_LIMITS
         );
 
         when(filterRegistry.getFilters(any(), any())).thenReturn(
@@ -484,7 +489,7 @@ class SearchObservabilityLogsUseCaseTest {
             var output = useCase.execute(input(new FilterCondition("RECORD_TYPE", FilterOperator.EQ, List.of("GUARDRAIL_DECISION"))));
 
             assertThat(output.data().data()).isEmpty();
-            assertThat(output.data().totalCount()).isZero();
+            assertThat(output.data().totalCount()).hasValue(0);
             verify(logsDataPort, never()).searchLogs(any(), any(), any());
         }
 
@@ -883,7 +888,8 @@ class SearchObservabilityLogsUseCaseTest {
                 new ObservabilityFilterValidator(filterRegistry),
                 accessibleApiScope,
                 new EntrypointScopeProviderAdapter(),
-                new EndUserDisplayDomainService(ORG_ID::equals)
+                new EndUserDisplayDomainService(ORG_ID::equals),
+                () -> DEFAULT_EXPORT_LIMITS
             );
             when(logsDataPort.loadAccessibleApis(ORG_ID, ENV_ID)).thenReturn(
                 List.of(new AccessibleApi("api-1", "API 1", ApiType.HTTP_PROXY))

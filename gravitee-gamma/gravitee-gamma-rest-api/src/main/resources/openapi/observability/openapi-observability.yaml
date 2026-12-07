@@ -1092,8 +1092,39 @@ paths:
                 plan, application, gateway hostname, and API product. Use the `resolve` endpoint
                 from the *Filters* tag for batch id-to-label resolution on saved filter values.
 
-                **Pagination**: 1-based. `perPage` defaults to 20 and is clamped server-side at
-                100. The response `pagination` object reflects the effective (clamped) values.
+                **Pagination**: 1-based. On a search page `perPage` defaults to 20 and is clamped
+                server-side at 100; the response `pagination` object reflects the effective (clamped)
+                values. An export page follows its own rules (see *Export mode*).
+
+                **Export limits**: every response carries `exportLimits` and `endUserDisplayed`, so the logs
+                explorer knows before an export starts how many rows one can hold. `exportLimits.cap` is the lower
+                of the `gamma.observability.export.max-rows` setting and the result window
+                (`analytics.elasticsearch.index.max_result_window`); `exportLimits.pageSize` is the
+                `gamma.observability.export.page-size` setting, never above the cap. `exportLimits.capReached` tells
+                whether the matches fill an export (`pagination.totalCount` ≥ `cap`): the count of request rows is
+                a count of distinct request ids, practically exact below 40,000 (a cardinality count, whose hash
+                collisions can miss a few) and approximate above. `endUserDisplayed` is the
+                organization setting `logging.user.displayed`; when it is off, no row carries `user`.
+
+                **Export mode**: `export: true` in the body reads one page of an export of the request logs, with
+                the same filters, scope, end-user setting and name lookups as the search:
+                - `page` defaults to 1 and `perPage` to `exportLimits.pageSize`; either of zero or less is refused
+                  with 400 (`observability.export.invalid_page`), and `perPage` above the page size too
+                  (`observability.export.page_size_exceeded`).
+                - A page starting at or past `exportLimits.cap` is refused with 400 before the logs are read
+                  (`observability.export.past_cap`); a page running past the cap is cut at it.
+                - The matches are not counted: `pagination.totalCount`, `pagination.pageCount` and
+                  `exportLimits.capReached` are left out.
+                - Request logs only: `RECORD_TYPE` other than `REQUEST` is refused
+                  (`observability.export.request_logs_only`), and so is the `PAYLOAD` filter
+                  (`observability.export.payload_not_supported`) until OBS-266 makes a payload search
+                  serve full pages, newest first.
+                - The last page is the one with fewer rows than `perPage`, or the one reaching the row count the
+                  caller asked for. A page cut at the cap and the true end of the matches look the same; when the
+                  matches end on a multiple of `perPage`, the next page is empty, or refused as past the cap.
+                - Rows come newest first, with the request id breaking ties, so the pages of one export neither
+                  repeat nor skip a row over unchanged data. A search page has no such tie-break: requests sharing a
+                  millisecond may repeat or be skipped across its page boundaries.
 
                 **Supported API types**: `HTTP_PROXY`, `LLM`, `MCP`, `A2A`, `MESSAGE`, `NATIVE`
                 and `AUTHZ`. Which requests of a `MESSAGE` API appear is the entrypoint scope's
@@ -1104,7 +1135,9 @@ paths:
                 - name: page
                   in: query
                   required: false
-                  description: 1-based page number.
+                  description: |
+                      1-based page number. A search reads zero or less as 1; export mode refuses it
+                      (`observability.export.invalid_page`).
                   schema:
                       type: integer
                       default: 1
@@ -1112,12 +1145,12 @@ paths:
                 - name: perPage
                   in: query
                   required: false
-                  description: Page size (capped server-side at 100).
+                  description: |
+                      Page size. A search clamps it at 100 and defaults to 20; export mode defaults to
+                      `exportLimits.pageSize` and refuses a value above it, or of zero or less.
                   schema:
                       type: integer
-                      default: 20
                       minimum: 1
-                      maximum: 100
             requestBody:
                 required: true
                 content:
@@ -1125,6 +1158,17 @@ paths:
                         schema:
                             $ref: "#/components/schemas/SearchLogsRequest"
                         examples:
+                            export-page:
+                                summary: Third page of an export, newest first
+                                value:
+                                    timeRange:
+                                        from: "2026-06-10T00:00:00Z"
+                                        to: "2026-06-11T00:00:00Z"
+                                    filters:
+                                        - name: "HTTP_STATUS"
+                                          operator: "EQ"
+                                          value: "500"
+                                    export: true
                             with-time-range-and-filters:
                                 summary: Search with time range and status filter
                                 value:
@@ -1214,6 +1258,11 @@ paths:
                                             perPage: 20
                                             pageCount: 1
                                             pageItemsCount: 1
+                                        exportLimits:
+                                            cap: 10000
+                                            pageSize: 1000
+                                            capReached: false
+                                        endUserDisplayed: false
                                 with-warnings:
                                     summary: Log entry with policy warnings
                                     value:
@@ -1239,6 +1288,11 @@ paths:
                                             perPage: 20
                                             pageCount: 1
                                             pageItemsCount: 1
+                                        exportLimits:
+                                            cap: 10000
+                                            pageSize: 1000
+                                            capReached: false
+                                        endUserDisplayed: false
                                 empty-result:
                                     summary: No logs match (empty page)
                                     value:
@@ -1249,6 +1303,23 @@ paths:
                                             perPage: 20
                                             pageCount: 0
                                             pageItemsCount: 0
+                                        exportLimits:
+                                            cap: 10000
+                                            pageSize: 1000
+                                            capReached: false
+                                        endUserDisplayed: false
+                                export-page:
+                                    summary: An export page, uncounted (rows left out)
+                                    value:
+                                        data: []
+                                        pagination:
+                                            page: 3
+                                            perPage: 1000
+                                            pageItemsCount: 1000
+                                        exportLimits:
+                                            cap: 10000
+                                            pageSize: 1000
+                                        endUserDisplayed: true
                 "400":
                     description: |
                         The query is refused. Possible causes:
@@ -1261,11 +1332,18 @@ paths:
                         - A time-range bound is missing, or `from` is after `to` (`observability.query.time_range_required`, `observability.query.invalid_time_range`)
                         - An array of the body holds a null entry (`observability.query.null_entry`)
                         - A key the schema does not declare, at any depth: the message names it (no technical code)
+                        - Export mode: `page` or `perPage` of zero or less (`observability.export.invalid_page`), `perPage` above `exportLimits.pageSize` (`observability.export.page_size_exceeded`), a page starting at or past `exportLimits.cap` (`observability.export.past_cap`), a `RECORD_TYPE` other than `REQUEST` (`observability.export.request_logs_only`), the `PAYLOAD` filter (`observability.export.payload_not_supported`, lifted by OBS-266)
                     content:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/Error"
                             examples:
+                                export-past-cap:
+                                    summary: Export page starting past the cap
+                                    value:
+                                        http_status: 400
+                                        message: "Page 11 of 1000 rows starts at row 10001, past the 10000 rows an export can hold"
+                                        technicalCode: "observability.export.past_cap"
                                 unknown-filter:
                                     summary: Unknown filter name
                                     value:
@@ -3170,6 +3248,12 @@ components:
                         `custom.<name>` is accepted off the catalog (see the operation).
                     items:
                         $ref: "#/components/schemas/FilterCondition"
+                export:
+                    type: boolean
+                    default: false
+                    description: |
+                        Reads one page of an export rather than a page of the screen: uncounted, refused rather
+                        than clamped, cut at `exportLimits.cap` (see *Export mode* on the operation).
 
         TimeRange:
             type: object
@@ -3941,14 +4025,65 @@ components:
 
         LogsSearchResponse:
             type: object
-            required: [data, pagination]
+            required: [data, pagination, exportLimits, endUserDisplayed]
             properties:
                 data:
                     type: array
                     items:
                         $ref: "#/components/schemas/LogEntry"
                 pagination:
-                    $ref: "#/components/schemas/Pagination"
+                    $ref: "#/components/schemas/LogsPagination"
+                exportLimits:
+                    $ref: "#/components/schemas/LogsExportLimits"
+                endUserDisplayed:
+                    type: boolean
+                    description: |
+                        The organization setting `logging.user.displayed`. When false, no row carries `user` and an
+                        export holds no end-user column.
+
+        LogsPagination:
+            type: object
+            description: |
+                The `Pagination` of a logs search. An export page is not counted: `totalCount` and `pageCount` are
+                left out.
+            required: [page, perPage, pageItemsCount]
+            properties:
+                totalCount:
+                    type: integer
+                    format: int64
+                    description: Total number of items across all pages. Absent on an export page.
+                page:
+                    type: integer
+                    description: Current page number (1-based).
+                perPage:
+                    type: integer
+                    description: Effective page size (clamped by a search).
+                pageCount:
+                    type: integer
+                    description: Total number of pages. Absent on an export page.
+                pageItemsCount:
+                    type: integer
+                    description: Number of items in the current page.
+
+        LogsExportLimits:
+            type: object
+            required: [cap, pageSize]
+            properties:
+                cap:
+                    type: integer
+                    description: |
+                        The most rows one export holds: the lower of `gamma.observability.export.max-rows` and
+                        `analytics.elasticsearch.index.max_result_window`.
+                pageSize:
+                    type: integer
+                    description: |
+                        The largest `perPage` an export page takes: `gamma.observability.export.page-size`, never
+                        above `cap`.
+                capReached:
+                    type: boolean
+                    description: |
+                        Whether the matches fill an export (`pagination.totalCount` ≥ `cap`). Absent on an export
+                        page, which is not counted.
 
         MetricQuery:
             type: object

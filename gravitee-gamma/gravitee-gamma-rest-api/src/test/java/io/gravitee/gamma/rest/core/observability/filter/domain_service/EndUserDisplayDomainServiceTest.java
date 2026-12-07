@@ -46,6 +46,16 @@ class EndUserDisplayDomainServiceTest {
         assertThatCode(() -> service.requireDisplayedIfNamed(DISPLAYING_ORG, Stream.of("USER"))).doesNotThrowAnyException();
     }
 
+    /** The setting is read only when a field names the end user: most analytics and filter requests name none. */
+    @Test
+    void should_not_read_the_setting_when_no_field_names_the_end_user() {
+        var service = new EndUserDisplayDomainService(organizationId -> {
+            throw new AssertionError("logging.user.displayed read for " + organizationId);
+        });
+
+        assertThatCode(() -> service.requireDisplayedIfNamed("org", Stream.of("API"))).doesNotThrowAnyException();
+    }
+
     @Test
     void should_accept_other_fields_when_the_organization_does_not_display_the_end_user() {
         assertThatCode(() -> service.requireDisplayedIfNamed("org-hiding", Stream.of("API", "CONSUMER_IP"))).doesNotThrowAnyException();
