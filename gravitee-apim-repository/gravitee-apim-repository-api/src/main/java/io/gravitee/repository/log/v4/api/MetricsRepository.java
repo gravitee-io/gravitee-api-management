@@ -43,8 +43,21 @@ import java.util.Optional;
 public interface MetricsRepository {
     LogResponse<MessageMetrics> searchMessageMetrics(QueryContext queryContext, MessageMetricsQuery metricsQuery) throws AnalyticsException;
 
+    /**
+     * @throws IllegalArgumentException when the query's page starts at or past its {@link MetricsQuery#getMaxRows()
+     *     maxRows}, when a query with {@code maxRows} reads v2 documents, or when a query without {@code countTotal}
+     *     reads both v2 and v4 documents.
+     */
     LogResponse<Metrics> searchMetrics(QueryContext queryContext, MetricsQuery query, List<DefinitionVersion> definitionVersions)
         throws AnalyticsException;
+
+    /**
+     * The deepest row a from/size search can reach: a page ending past it is refused by the store. A store without
+     * such a limit keeps this default.
+     */
+    default int maxResultWindow() {
+        return Integer.MAX_VALUE;
+    }
 
     List<String> searchConnectionLogErrorKeys(QueryContext queryContext, Collection<String> apiIds, Long from, Long to)
         throws AnalyticsException;

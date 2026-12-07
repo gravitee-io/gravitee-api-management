@@ -108,13 +108,28 @@ public class MetricsElasticsearchRepository extends AbstractElasticsearchReposit
         var v4Index = this.indexNameGenerator.getWildcardIndexName(queryContext.placeholder(), Type.V4_METRICS, clusters);
         var v2Index = this.indexNameGenerator.getWildcardIndexName(queryContext.placeholder(), Type.REQUEST, clusters);
 
+        if (readsV2 && query.getMaxRows() != null) {
+            throw new IllegalArgumentException(
+                "A search cut at a row reads v4 documents only: its pages break timestamp ties on the v4 request id"
+            );
+        }
         if (readsV2 && readsV4) {
+            if (!query.isCountTotal()) {
+                throw new IllegalArgumentException(
+                    "A search left uncounted reads v2 or v4 documents, not both: the v2 and v4 merge pages both indices from their first row"
+                );
+            }
             return withinResultWindow(searchV2AndV4(v2Index, v4Index, query));
         }
         if (readsV4) {
             return withinResultWindow(search(v4Index, SearchMetricsQueryAdapter.adaptOnePerConnection(query)));
         }
         return withinResultWindow(search(v2Index, SearchMetricsQueryAdapter.adapt(query)));
+    }
+
+    @Override
+    public int maxResultWindow() {
+        return configuration.getMaxResultWindow();
     }
 
     /**

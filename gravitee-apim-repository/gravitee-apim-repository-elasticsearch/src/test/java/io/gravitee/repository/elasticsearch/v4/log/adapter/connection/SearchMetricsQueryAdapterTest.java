@@ -85,6 +85,116 @@ class SearchMetricsQueryAdapterTest {
         );
     }
 
+    /** Pages read one after another up to a last row, without counting: the logs export. */
+    @Nested
+    class ExportWindow {
+
+        @Test
+        void should_leave_a_counted_search_one_per_connection_unchanged() {
+            var result = SearchMetricsQueryAdapter.adaptOnePerConnection(MetricsQuery.builder().page(2).size(20).build());
+
+            assertThatJson(result).isEqualTo(
+                """
+                {
+                  "from": 20,
+                  "size": 20,
+                  "sort": [
+                    { "@timestamp": { "order": "desc" } },
+                    { "request-ended": { "order": "desc", "unmapped_type": "boolean" } }
+                  ],
+                  "collapse": { "field": "request-id" },
+                  "aggs": {
+                    "connections": { "cardinality": { "field": "request-id", "precision_threshold": 40000 } }
+                  }
+                }
+                """
+            );
+        }
+
+        @Test
+        void should_end_the_sort_of_an_export_page_on_the_request_id() {
+            var query = MetricsQuery.builder().page(1).size(1000).maxRows(10_000).countTotal(false).build();
+
+            var result = new JsonObject(SearchMetricsQueryAdapter.adaptOnePerConnection(query));
+
+            assertThatJson(result.getJsonArray("sort").encode()).isEqualTo(
+                """
+                [
+                  { "@timestamp": { "order": "desc" } },
+                  { "request-ended": { "order": "desc", "unmapped_type": "boolean" } },
+                  { "request-id": { "order": "desc" } }
+                ]
+                """
+            );
+        }
+
+        /** APIM-15376: a request-id key times the search out on large ranges in cold indices. */
+        @Test
+        void should_sort_a_search_page_without_a_request_id_tie_break() {
+            var query = MetricsQuery.builder().page(1).size(100).countTotal(false).build();
+
+            var result = new JsonObject(SearchMetricsQueryAdapter.adaptOnePerConnection(query));
+
+            assertThatJson(result.getJsonArray("sort").encode()).isEqualTo(
+                """
+                [
+                  { "@timestamp": { "order": "desc" } },
+                  { "request-ended": { "order": "desc", "unmapped_type": "boolean" } }
+                ]
+                """
+            );
+        }
+
+        @Test
+        void should_neither_count_hits_nor_connections_when_the_total_is_not_asked() {
+            var query = MetricsQuery.builder().page(2).size(1000).countTotal(false).build();
+
+            var plain = new JsonObject(SearchMetricsQueryAdapter.adapt(query));
+            var onePerConnection = new JsonObject(SearchMetricsQueryAdapter.adaptOnePerConnection(query));
+
+            assertThat(plain.getBoolean("track_total_hits")).isFalse();
+            assertThat(onePerConnection.getBoolean("track_total_hits")).isFalse();
+            assertThat(onePerConnection.containsKey("aggs")).isFalse();
+            assertThat(onePerConnection.getJsonObject("collapse")).isEqualTo(JsonObject.of("field", "request-id"));
+        }
+
+        @Test
+        void should_keep_the_page_whole_when_it_ends_before_the_last_row() {
+            var result = new JsonObject(SearchMetricsQueryAdapter.adapt(MetricsQuery.builder().page(2).size(1000).maxRows(10_000).build()));
+
+            assertThat(result.getInteger("from")).isEqualTo(1000);
+            assertThat(result.getInteger("size")).isEqualTo(1000);
+        }
+
+        @Test
+        void should_end_the_last_page_at_the_last_row_without_moving_its_offset() {
+            var result = new JsonObject(SearchMetricsQueryAdapter.adapt(MetricsQuery.builder().page(3).size(1000).maxRows(2500).build()));
+
+            assertThat(result.getInteger("from")).isEqualTo(2000);
+            assertThat(result.getInteger("size")).isEqualTo(500);
+        }
+
+        /** Trimming a whole page instead would ask Elasticsearch for rows 9,900 to 10,200: refused past a 10,000 window. */
+        @Test
+        void should_stay_within_a_window_the_page_size_does_not_divide() {
+            var result = new JsonObject(
+                SearchMetricsQueryAdapter.adaptOnePerConnection(MetricsQuery.builder().page(34).size(300).maxRows(10_000).build())
+            );
+
+            assertThat(result.getInteger("from")).isEqualTo(9900);
+            assertThat(result.getInteger("size")).isEqualTo(100);
+        }
+
+        @Test
+        void should_refuse_a_page_starting_at_the_last_row() {
+            var query = MetricsQuery.builder().page(11).size(1000).maxRows(10_000).build();
+
+            assertThatThrownBy(() -> SearchMetricsQueryAdapter.adapt(query))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Page 11 of 1000 rows starts at row 10000, at or past the last row served (10000)");
+        }
+    }
+
     private static Stream<Arguments> noFilter() {
         return Stream.of(Arguments.of((Object) null), Arguments.of(MetricsQuery.Filter.builder().build()));
     }

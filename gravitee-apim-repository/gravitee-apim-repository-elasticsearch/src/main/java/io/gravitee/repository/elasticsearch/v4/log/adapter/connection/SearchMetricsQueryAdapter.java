@@ -17,6 +17,7 @@ package io.gravitee.repository.elasticsearch.v4.log.adapter.connection;
 
 import io.gravitee.common.http.HttpMethod;
 import io.gravitee.repository.analytics.engine.api.query.AdditionalMetricField;
+import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Keys;
 import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Query;
 import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Tokens;
 import io.gravitee.repository.elasticsearch.v4.analytics.engine.adapter.EndUserClause;
@@ -61,22 +62,28 @@ public class SearchMetricsQueryAdapter {
      */
     public static String adaptOnePerConnection(MetricsQuery query) {
         var search = new JsonObject(adapt(query));
-        search.put("sort", buildSort().add(ConnectionEndFirst.sort()));
+        search.put("sort", buildOnePerConnectionSort(query));
         search.put("collapse", JsonObject.of("field", REQUEST_ID_FIELD));
-        search.put(
-            "aggs",
-            JsonObject.of(
-                CONNECTIONS_AGGREGATION,
-                JsonObject.of("cardinality", JsonObject.of("field", REQUEST_ID_FIELD, "precision_threshold", CONNECTIONS_PRECISION))
-            )
-        );
+        if (query.isCountTotal()) {
+            search.put(
+                Keys.AGGS,
+                JsonObject.of(
+                    CONNECTIONS_AGGREGATION,
+                    JsonObject.of("cardinality", JsonObject.of("field", REQUEST_ID_FIELD, "precision_threshold", CONNECTIONS_PRECISION))
+                )
+            );
+        }
         return search.encode();
     }
 
     public static String adapt(MetricsQuery query) {
         var jsonContent = new HashMap<String, Object>();
-        jsonContent.put("from", (query.getPage() - 1) * query.getSize());
-        jsonContent.put("size", query.getSize());
+        int from = (query.getPage() - 1) * query.getSize();
+        jsonContent.put(Keys.FROM, from);
+        jsonContent.put(Keys.SIZE, sizeWithinMaxRows(query, from));
+        if (!query.isCountTotal()) {
+            jsonContent.put(Keys.TRACK_TOTAL_HITS, false);
+        }
 
         var esQuery = buildElasticQuery(query.getFilter());
         if (esQuery != null) {
@@ -85,6 +92,30 @@ public class SearchMetricsQueryAdapter {
         jsonContent.put("sort", buildSort());
 
         return new JsonObject(jsonContent).encode();
+    }
+
+    /**
+     * The offset is computed on the requested size and only the size is cut: cutting first would move the offset of a
+     * last page, and a page ending past the window is refused by Elasticsearch.
+     */
+    private static int sizeWithinMaxRows(MetricsQuery query, int from) {
+        if (query.getMaxRows() == null) {
+            return query.getSize();
+        }
+        if (from >= query.getMaxRows()) {
+            throw new IllegalArgumentException(
+                "Page " +
+                    query.getPage() +
+                    " of " +
+                    query.getSize() +
+                    " rows starts at row " +
+                    from +
+                    ", at or past the last row served (" +
+                    query.getMaxRows() +
+                    ")"
+            );
+        }
+        return Math.min(query.getSize(), query.getMaxRows() - from);
     }
 
     private static JsonObject buildElasticQuery(MetricsQuery.Filter filter) {
@@ -671,11 +702,21 @@ public class SearchMetricsQueryAdapter {
         }
     }
 
-    // No request-id tie-break on purpose: a second key on that high-cardinality keyword defeats Elasticsearch's
-    // skipping of non-competitive hits and times out on large ranges in cold indices. The cost is that requests
-    // sharing a millisecond may repeat or be skipped across from/size page boundaries.
+    // A search sorts without a request-id tie-break (APIM-15376): a key on that high-cardinality keyword defeats
+    // Elasticsearch's skipping of non-competitive hits and times out on large ranges in cold indices. Requests sharing a
+    // millisecond may then repeat or be skipped across from/size page boundaries, each shard copy ordering them its own way.
+    // An export page, cut at maxRows, ends on that tie-break all the same: an export promises every row, and a timeout
+    // fails it visibly where a skipped row would leave the file short without anyone seeing it.
     private static JsonArray buildSort() {
         return JsonArray.of(JsonObject.of(RequestV2MetricsV4Fields.TIMESTAMP, JsonObject.of("order", "desc")));
+    }
+
+    private static JsonArray buildOnePerConnectionSort(MetricsQuery query) {
+        var sort = buildSort().add(ConnectionEndFirst.sort());
+        if (query.getMaxRows() != null) {
+            sort.add(JsonObject.of(REQUEST_ID_FIELD, JsonObject.of("order", "desc")));
+        }
+        return sort;
     }
 
     private static JsonObject buildV4Terms(RequestV2MetricsV4Fields.Field field, Collection<?> value) {

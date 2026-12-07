@@ -36,6 +36,21 @@ public class MetricsQuery {
     @Builder.Default
     private int page = 1;
 
+    /**
+     * {@code false} skips counting the matches: the response's total then reads 0 and carries no meaning. Pages read
+     * one after another (an export) already know the count from a first counted search.
+     */
+    @Builder.Default
+    private boolean countTotal = true;
+
+    /**
+     * The position past which no row is served, or {@code null} for none. The page keeps its offset,
+     * {@code (page - 1) * size}, and is cut so it ends at this position; a page starting at or past it is refused
+     * with an {@link IllegalArgumentException}. Read from v4 documents only: the pages of such a search break timestamp
+     * ties on the v4 request id.
+     */
+    private Integer maxRows;
+
     private Filter filter;
 
     @Data
