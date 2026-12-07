@@ -349,6 +349,15 @@ data:
         queueCapacity: {{ $kafkaBackendLogin.queueCapacity }}
         {{- end}}
       {{- end}}
+      {{- /* toJson keeps large numbers out of the scientific notation; int64 would turn a placeholder into 0, which turns the check off */}}
+      {{- if hasKey .Values.gateway.kafka "credentialRevalidationInterval" }}
+      credentialRevalidationInterval: {{ toJson .Values.gateway.kafka.credentialRevalidationInterval }}
+      {{- end}}
+      {{- $kafkaOauthbearer := .Values.gateway.kafka.oauthbearer | default dict }}
+      {{- if hasKey $kafkaOauthbearer "maxTokenLifetime" }}
+      oauthbearer:
+        maxTokenLifetime: {{ toJson $kafkaOauthbearer.maxTokenLifetime }}
+      {{- end}}
       {{- if hasKey .Values.gateway.kafka "secured" }}
       secured: {{ .Values.gateway.kafka.secured }}
       {{- end}}
