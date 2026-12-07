@@ -113,3 +113,22 @@ pull_request_rules:
                   ----
                   {{ cherry_pick_error }}
               title: "[4.14.x] {{ title }}"
+    - name: Apply commits on `aihub`
+      conditions:
+          - label=apply-on-aihub
+      actions:
+          backport:
+              branches:
+                  - aihub
+              assignees:
+                  - "{{ author }}"
+              body: |
+                  This is an automatic copy of pull request #{{number}} done by [Mergify](https://mergify.com).
+
+                  ----
+
+                  {{ body }}
+
+                  ----
+                  {{ cherry_pick_error }}
+              title: "[aihub] {{ title }}"
