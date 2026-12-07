@@ -56,4 +56,7 @@ public interface LiveSessionRepository {
     Page<LiveSession> findByApiId(String apiId, int pageNumber, int pageSize);
 
     void delete(String sessionId);
+
+    /** Deletes every session of the API, running or not. */
+    void deleteByApiId(String apiId);
 }

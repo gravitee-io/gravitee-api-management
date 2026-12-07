@@ -219,6 +219,18 @@ class GammaLiveSessionRepositoryAdapterTest extends LiveSessionRepositoryContrac
             shouldReport(thrown, SESSION_ID);
         }
 
+        @Test
+        void should_report_the_sessions_of_an_api_it_cannot_delete() {
+            // Given
+            spi.failWith(failure);
+
+            // When
+            var thrown = catchThrowable(() -> adapter.deleteByApiId(API_ID));
+
+            // Then
+            shouldReport(thrown, API_ID);
+        }
+
         private void shouldReport(Throwable thrown, String id) {
             assertThat(thrown).isInstanceOf(TechnicalDomainException.class).hasMessageContaining(id).hasCause(failure);
         }

@@ -123,6 +123,14 @@ public class InMemoryLiveSessionRepository implements LiveSessionRepository {
         sessions.removeIf(session -> session.id().equals(sessionId));
     }
 
+    @Override
+    public void deleteByApiId(String apiId) {
+        if (deleteFailure != null) {
+            throw deleteFailure;
+        }
+        sessions.removeIf(session -> session.apiId().equals(apiId));
+    }
+
     public List<LiveSession> sessions() {
         return List.copyOf(sessions);
     }

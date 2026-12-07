@@ -17,47 +17,21 @@ package io.gravitee.gamma.rest.core.live_session.use_case;
 
 import io.gravitee.apim.core.UseCase;
 import io.gravitee.apim.core.audit.model.AuditInfo;
-import io.gravitee.gamma.rest.core.live_session.domain_service.LiveSessionAuditDomainService;
+import io.gravitee.gamma.rest.core.live_session.domain_service.EndLiveSessionDomainService;
 import io.gravitee.gamma.rest.core.live_session.domain_service.LiveSessionLookupDomainService;
-import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
-import io.gravitee.gamma.rest.core.live_session.model.LiveSessionAuditEvent;
-import io.gravitee.gamma.rest.core.live_session.port.repository.LiveSessionRepository;
-import io.gravitee.gamma.rest.core.live_session.port.service_provider.LiveSessionOverlayPort;
 import lombok.RequiredArgsConstructor;
 
-/**
- * Stops a running live session of an environment: withdraws it from the gateways, stores its stop and audits it, in that
- * order. Until the stop is stored the session reads as running, so a second stop does it all again; stored first, a stop
- * the gateways never got would leave them tracing until the session expires, with no retry left.
- * <p>
- * A session already stopped or expired is left as it is, and so is a stop another request stores between this read and
- * this write: the first stop stored is kept, with its own audit only.
- */
+/** Stops a live session of an environment, as {@link EndLiveSessionDomainService} ends it. */
 @UseCase
 @RequiredArgsConstructor
 public class StopLiveSessionUseCase {
 
-    private final LiveSessionRepository liveSessionRepository;
     private final LiveSessionLookupDomainService liveSessionLookup;
-    private final LiveSessionOverlayPort liveSessionOverlay;
-    private final LiveSessionAuditDomainService liveSessionAudit;
+    private final EndLiveSessionDomainService endLiveSession;
 
     public Output execute(Input input) {
         var auditInfo = input.auditInfo();
-        var session = liveSessionLookup.get(input.sessionId(), auditInfo.environmentId());
-        var now = LiveSession.now();
-        if (!session.isRunningAt(now)) {
-            return new Output();
-        }
-
-        var stoppedBy = auditInfo.actor().userId();
-        var stopped = session.toBuilder().stoppedAt(now).stoppedBy(stoppedBy).build();
-        liveSessionOverlay.withdraw(stopped, auditInfo);
-        if (!liveSessionRepository.stop(session.id(), now, stoppedBy)) {
-            return new Output();
-        }
-        // the stopped copy, not the row read again: a change stored by another request since the read is not the stop's
-        liveSessionAudit.audit(auditInfo, LiveSessionAuditEvent.LIVE_SESSION_STOPPED, session, stopped, stopped.stoppedAt());
+        endLiveSession.end(liveSessionLookup.get(input.sessionId(), auditInfo.environmentId()), auditInfo);
         return new Output();
     }
 

@@ -34,6 +34,7 @@ import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
 import io.gravitee.apim.core.event.model.Event;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
+import io.gravitee.gamma.rest.core.live_session.domain_service.EndLiveSessionDomainService;
 import io.gravitee.gamma.rest.core.live_session.domain_service.LiveSessionAuditDomainService;
 import io.gravitee.gamma.rest.core.live_session.domain_service.LiveSessionLookupDomainService;
 import io.gravitee.gamma.rest.core.live_session.domain_service.LiveSessionUsersDomainService;
@@ -110,12 +111,9 @@ public class LiveSessionFixture {
 
     public final FindLiveSessionUseCase findLiveSession = new FindLiveSessionUseCase(liveSessionLookup);
 
-    public final StopLiveSessionUseCase stopLiveSession = new StopLiveSessionUseCase(
-        sessions,
-        liveSessionLookup,
-        overlay,
-        liveSessionAudit
-    );
+    public final EndLiveSessionDomainService endLiveSession = new EndLiveSessionDomainService(sessions, overlay, liveSessionAudit);
+
+    public final StopLiveSessionUseCase stopLiveSession = new StopLiveSessionUseCase(liveSessionLookup, endLiveSession);
 
     public final UpdateLiveSessionUseCase updateLiveSession = new UpdateLiveSessionUseCase(
         sessions,

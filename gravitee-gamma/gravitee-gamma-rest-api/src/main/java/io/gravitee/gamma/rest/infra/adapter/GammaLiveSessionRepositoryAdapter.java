@@ -108,6 +108,17 @@ public class GammaLiveSessionRepositoryAdapter implements LiveSessionRepository 
         );
     }
 
+    @Override
+    public void deleteByApiId(String apiId) {
+        RepositoryCalls.wrap(
+            () -> {
+                liveSessionRepository.deleteByApiId(apiId);
+                return null;
+            },
+            "Failed to delete the live sessions of API '%s'".formatted(apiId)
+        );
+    }
+
     private static LiveSession toCore(io.gravitee.repository.management.model.LiveSession source) {
         return LiveSession.builder()
             .id(source.getId())
