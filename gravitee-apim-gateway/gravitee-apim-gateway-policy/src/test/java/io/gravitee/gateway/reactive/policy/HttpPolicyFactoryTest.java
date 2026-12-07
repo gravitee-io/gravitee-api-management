@@ -15,6 +15,7 @@
  */
 package io.gravitee.gateway.reactive.policy;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
@@ -23,9 +24,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.verify;
 
 import io.gravitee.gateway.core.classloader.DefaultClassLoader;
+import io.gravitee.gateway.policy.PolicyInitializationException;
 import io.gravitee.gateway.policy.PolicyManifest;
 import io.gravitee.gateway.policy.PolicyMetadata;
 import io.gravitee.gateway.policy.PolicyPluginFactory;
+import io.gravitee.gateway.policy.dummy.DummyFailingConstructorPolicy;
 import io.gravitee.gateway.policy.dummy.DummyPolicy;
 import io.gravitee.gateway.policy.dummy.DummyPolicyConfiguration;
 import io.gravitee.gateway.policy.dummy.DummyPolicyRequest;
@@ -218,5 +221,18 @@ class HttpPolicyFactoryTest {
         cut.cleanup(policyManifest);
 
         verify(policyPluginFactory).cleanup(policyManifest);
+    }
+
+    @Test
+    void should_fail_instead_of_wrapping_a_conditional_policy_that_cannot_be_instantiated() {
+        PolicyManifest policyManifest = policyManifestBuilder
+            .setPolicy(DummyFailingConstructorPolicy.class)
+            .setConfiguration(DummyPolicyConfiguration.class)
+            .build();
+        policyMetadata = new PolicyMetadata("dummy-reactive", "{\"value\": 1}", "{#false}");
+
+        assertThatThrownBy(() -> cut.create(ExecutionPhase.REQUEST, policyManifest, policyConfiguration, policyMetadata)).isInstanceOf(
+            PolicyInitializationException.class
+        );
     }
 }
