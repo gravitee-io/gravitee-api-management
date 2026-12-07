@@ -33,15 +33,29 @@ import io.gravitee.secrets.api.event.SecretDiscoveryEvent;
 import io.gravitee.secrets.api.event.SecretDiscoveryEventType;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Duration;
 import java.util.Collection;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
 import lombok.CustomLog;
 
 /**
  * Keeps the deployed Guardrails and hands them to the reactor through {@link ReactorEvent}s, the same way APIs reach
  * their reactor. The Guardrail reactor plugin picks them up from the {@link io.gravitee.gateway.reactor.handler.ReactorHandlerRegistry}.
+ * <p>
+ * A change of the secrets of a deployed Guardrail restarts it on a thread of its own, holding the lock of that Guardrail.
+ * While a restart waits for a secret provider that does not answer, a deployment of the same Guardrail waits for it, as
+ * any deployment whose own secrets cannot be resolved does; other Guardrails and APIs do not wait. Bounding that wait
+ * belongs to the resolution of secrets.
  *
  * @author GraviteeSource Team
  */
@@ -49,14 +63,22 @@ import lombok.CustomLog;
 public class GuardrailManagerImpl implements GuardrailManager {
 
     private static final String DEPLOYMENT_FAILURES = "guardrail_deployment_failures";
+    private static final Duration RESTART_STALL_WARNING = Duration.ofSeconds(30);
 
     private final Map<GuardrailKey, ReactableGuardrail> guardrails = new ConcurrentHashMap<>();
+    /**
+     * Kept for the lifetime of the manager: removing a lock another thread is about to acquire would hand the two of them
+     * different locks for the same Guardrail.
+     */
+    private final Map<GuardrailKey, Lock> locks = new ConcurrentHashMap<>();
     private final Map<String, Counter> deploymentFailures = new ConcurrentHashMap<>();
 
     private final EventManager eventManager;
     private final LicenseManager licenseManager;
     private final GuardrailRegistry guardrailRegistry;
     private final MeterRegistry meterRegistry;
+    private final Executor secretChangeRestarts;
+    private final Duration restartStallWarning;
 
     public GuardrailManagerImpl(
         EventManager eventManager,
@@ -64,12 +86,39 @@ public class GuardrailManagerImpl implements GuardrailManager {
         GuardrailRegistry guardrailRegistry,
         MeterRegistry meterRegistry
     ) {
+        this(eventManager, licenseManager, guardrailRegistry, meterRegistry, secretChangeRestartExecutor(), RESTART_STALL_WARNING);
+    }
+
+    GuardrailManagerImpl(
+        EventManager eventManager,
+        LicenseManager licenseManager,
+        GuardrailRegistry guardrailRegistry,
+        MeterRegistry meterRegistry,
+        Executor secretChangeRestarts,
+        Duration restartStallWarning
+    ) {
         this.eventManager = eventManager;
         this.licenseManager = licenseManager;
         this.guardrailRegistry = guardrailRegistry;
         this.meterRegistry = meterRegistry;
+        this.secretChangeRestarts = secretChangeRestarts;
+        this.restartStallWarning = restartStallWarning;
 
         subscribeToSecretValueChanges();
+    }
+
+    /**
+     * A thread of its own, outside Vert.x: restarting a Guardrail resolves its secrets, and a resolution started on a Vert.x
+     * context is queued on that context, behind the waiting task when that task is the secret change notification itself.
+     */
+    static Executor secretChangeRestartExecutor() {
+        var executor = new ThreadPoolExecutor(1, 1, 60L, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), runnable -> {
+            var thread = new Thread(runnable, "gio.guardrail-secret-restart");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.allowCoreThreadTimeOut(true);
+        return executor;
     }
 
     private void subscribeToSecretValueChanges() {
@@ -84,28 +133,113 @@ public class GuardrailManagerImpl implements GuardrailManager {
                 if (!GUARDRAIL_DEFINITION_KIND.equals(definition.kind())) {
                     return;
                 }
-                redeployOnSecretValueChange(definition.id(), secretDiscoveryEvent.envId());
+                var key = new GuardrailKey(definition.id(), secretDiscoveryEvent.envId());
+                secretChangeRestarts.execute(() -> restartOnSecretValueChange(key));
             },
             SecretDiscoveryEventType.VALUE_CHANGED
         );
     }
 
     /**
-     * Synchronized with the deployments: read before a concurrent update and published after it, the previous revision
-     * would replace the new one, with the secrets the update just revoked.
+     * Holds the lock of the Guardrail while it restarts: a newer revision deployed meanwhile would be replaced by the restarted
+     * one, with the secrets its deployment revokes. An undeployment does not wait for the lock, so the restart undeploys
+     * again the reactor it may have started once the Guardrail is gone.
      */
-    private synchronized void redeployOnSecretValueChange(String guardrailId, String environmentId) {
-        ReactableGuardrail guardrail = guardrails.get(new GuardrailKey(guardrailId, environmentId));
-        if (guardrail == null) {
-            log.trace("Received SecretDiscoveryEvent for Guardrail {}, but not found in manager", guardrailId);
+    private void restartOnSecretValueChange(GuardrailKey key) {
+        Lock lock = lockOf(key);
+        lock.lock();
+        try {
+            ReactableGuardrail guardrail = guardrails.get(key);
+            if (guardrail == null) {
+                log.trace("Received SecretDiscoveryEvent for Guardrail {}, but not found in manager", key.guardrailId());
+                return;
+            }
+            log.info("Secret value changed for Guardrail {}, updating it", key.guardrailId());
+            restart(guardrail);
+            if (guardrails.get(key) == null) {
+                undeployRestarted(guardrail);
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private void restart(ReactableGuardrail guardrail) {
+        GuardrailReactor runningReactor = guardrailRegistry.get(guardrail.getId(), guardrail.getEnvironmentId());
+        Future<?> stallWarning = warnIfStalled(guardrail);
+        Throwable failure = null;
+        try {
+            eventManager.publishEvent(ReactorEvent.UPDATE, guardrail);
+        } catch (Throwable t) {
+            // Throwable, as for generic event subscribers: a plugin whose classloader is closed throws a LinkageError,
+            // which the thread pool would only print.
+            failure = t;
+        } finally {
+            stallWarning.cancel(false);
+        }
+        // The reactor handler registry logs a reactor failing to start, without the Guardrail, and keeps the running one.
+        if (failure == null && guardrailRegistry.get(guardrail.getId(), guardrail.getEnvironmentId()) != runningReactor) {
             return;
         }
-        log.info("Secret value changed for Guardrail {}, updating it", guardrailId);
-        eventManager.publishEvent(ReactorEvent.UPDATE, guardrail);
+        if (guardrails.get(guardrail.key()) == guardrail) {
+            countFailure(guardrail);
+            log.error(
+                "Guardrail [{}] of environment [{}] could not restart revision [{}] after a change of its secrets: it keeps running with its previous secret values",
+                guardrail.getId(),
+                guardrail.getEnvironmentId(),
+                guardrail.getRevision(),
+                failure
+            );
+        } else if (failure != null) {
+            log.error(
+                "Guardrail [{}] of environment [{}], undeployed meanwhile, could not restart revision [{}] after a change of its secrets",
+                guardrail.getId(),
+                guardrail.getEnvironmentId(),
+                guardrail.getRevision(),
+                failure
+            );
+        }
+    }
+
+    private Future<?> warnIfStalled(ReactableGuardrail guardrail) {
+        return CompletableFuture.runAsync(
+            () ->
+                log.warn(
+                    "Guardrail [{}] of environment [{}] has been restarting revision [{}] for more than {} ms after a change of its secrets: its secret provider may not be answering",
+                    guardrail.getId(),
+                    guardrail.getEnvironmentId(),
+                    guardrail.getRevision(),
+                    restartStallWarning.toMillis()
+                ),
+            CompletableFuture.delayedExecutor(restartStallWarning.toMillis(), TimeUnit.MILLISECONDS)
+        );
+    }
+
+    private void undeployRestarted(ReactableGuardrail guardrail) {
+        try {
+            eventManager.publishEvent(ReactorEvent.UNDEPLOY, guardrail);
+        } catch (Throwable t) {
+            log.error(
+                "Guardrail [{}] of environment [{}], undeployed while it restarted, could not be undeployed after its restart",
+                guardrail.getId(),
+                guardrail.getEnvironmentId(),
+                t
+            );
+        }
     }
 
     @Override
-    public synchronized boolean register(ReactableGuardrail guardrail) {
+    public boolean register(ReactableGuardrail guardrail) {
+        Lock lock = lockOf(guardrail.key());
+        lock.lock();
+        try {
+            return deployOrUpdate(guardrail);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private boolean deployOrUpdate(ReactableGuardrail guardrail) {
         try {
             licenseManager.validatePluginFeatures(
                 guardrail.getOrganizationId(),
@@ -132,7 +266,22 @@ public class GuardrailManagerImpl implements GuardrailManager {
     }
 
     @Override
-    public synchronized void unregister(String guardrailId, String environmentId) {
+    public void unregister(String guardrailId, String environmentId) {
+        var key = new GuardrailKey(guardrailId, environmentId);
+        Lock lock = lockOf(key);
+        // Never waits for a restart on a secret change, which can wait for the secret provider: see restartOnSecretValueChange.
+        // The sync deployer calls register and unregister one at a time, so only a restart can hold the lock here.
+        boolean locked = lock.tryLock();
+        try {
+            undeploy(guardrailId, environmentId);
+        } finally {
+            if (locked) {
+                lock.unlock();
+            }
+        }
+    }
+
+    private void undeploy(String guardrailId, String environmentId) {
         ReactableGuardrail currentGuardrail = guardrails.remove(new GuardrailKey(guardrailId, environmentId));
         if (currentGuardrail == null) {
             log.warn("Guardrail [{}] of environment [{}] is not deployed", guardrailId, environmentId);
@@ -200,6 +349,10 @@ public class GuardrailManagerImpl implements GuardrailManager {
         revokeSecrets(previousGuardrail);
         log.info("Guardrail [{}] of environment [{}] has been updated", guardrail.getId(), guardrail.getEnvironmentId());
         return true;
+    }
+
+    private Lock lockOf(GuardrailKey key) {
+        return locks.computeIfAbsent(key, k -> new ReentrantLock());
     }
 
     private ReactorStartup startReactor(ReactorEvent event, ReactableGuardrail guardrail) {
