@@ -89,7 +89,8 @@ async function doFetchWithMeta<T>(url: string, path: string, init?: RequestInit)
     headers.set('X-Requested-With', 'XMLHttpRequest');
     const csrf = getCsrfToken();
     if (csrf) headers.set('X-Xsrf-Token', csrf);
-    if (init?.body != null && !headers.has('Content-Type')) {
+    // A FormData body gets its multipart Content-Type, boundary included, from the browser.
+    if (init?.body != null && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
         headers.set('Content-Type', 'application/json');
     }
 
