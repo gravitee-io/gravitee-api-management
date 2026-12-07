@@ -189,8 +189,8 @@ class SecretReferencePermissionDomainServiceTest {
         @ParameterizedTest
         @ValueSource(strings = { "/endpointGroups/0/name", "/endpointGroups/0/endpoints/0/name" })
         void should_refuse_secrets_in_the_name_of_an_endpoint_or_of_its_group(String path) {
-            var groupName = path.endsWith("/endpoints/0/name") ? "default" : "Ships the C# secrets client";
-            var endpointName = path.endsWith("/endpoints/0/name") ? "Ships the C# secrets client" : "default";
+            var groupName = path.endsWith("/endpoints/0/name") ? "default" : OTHER_USE;
+            var endpointName = path.endsWith("/endpoints/0/name") ? OTHER_USE : "default";
             var api = new UpdateApiEntity();
             api.setEndpointGroups(
                 List.of(
@@ -248,12 +248,18 @@ class SecretReferencePermissionDomainServiceTest {
         }
 
         @ParameterizedTest
-        @ValueSource(strings = { "Ships the C# secrets client", "## How to\n# secrets\n", "ask in #secrets-team", PROSE_LOOKUP })
-        void should_refuse_secrets_mentioned_in_a_condition_naming_its_field(String prose) {
+        @ValueSource(
+            strings = {
+                "{#request.headers['x'] != null && #secrets.fromGrant('ctx-1', #secret_field_access_control_var) != null}",
+                "{#request.headers['x'][0] == '#secrets-team'}",
+                "{#secrets.get('/vault/secret/db:password') == 'x'}",
+            }
+        )
+        void should_refuse_secrets_used_in_the_expression_of_a_condition_naming_its_field(String condition) {
             var step = new Step();
             step.setPolicy("transform-headers");
             step.setName("Add a header");
-            step.setCondition(prose);
+            step.setCondition(condition);
             var flow = new Flow();
             flow.setRequest(List.of(step));
 
@@ -264,13 +270,35 @@ class SecretReferencePermissionDomainServiceTest {
         }
 
         @Test
-        void should_refuse_secrets_mentioned_in_a_plugin_configuration_naming_its_field() {
-            var definition = stepWith("{\"addHeaders\":[{\"name\":\"X\",\"value\":\"" + PROSE_LOOKUP + "\"}]}");
+        void should_refuse_secrets_used_in_an_expression_of_a_plugin_configuration_naming_its_field() {
+            var definition = stepWith("{\"addHeaders\":[{\"name\":\"X\",\"value\":\"{ " + PROSE_LOOKUP + "}\"}]}");
 
             assertThatThrownBy(() -> validate(null, definition))
                 .isInstanceOf(ValidationDomainException.class)
                 .hasMessageContaining("/flows/0/request/0/configuration/addHeaders/0/value")
                 .hasMessageNotContaining("/vault/");
+        }
+
+        @ParameterizedTest
+        @ValueSource(
+            strings = {
+                "Ships the C# secrets client",
+                "## How to\n# secrets\n",
+                "ask in #secrets-team",
+                "https://docs.example.com/guide#secrets",
+                PROSE_LOOKUP,
+                "Hello {#request.headers['x'][0]}, ask in #secrets-team",
+            }
+        )
+        void should_accept_secrets_mentioned_outside_any_expression_of_a_place_the_gateway_evaluates(String prose) {
+            for (var definition : definitionsEvaluating(prose)) {
+                assertThatCode(() -> validate(null, definition))
+                    .as(String.valueOf(definition))
+                    .doesNotThrowAnyException();
+                assertThatCode(() -> service.validate(ORG_ID, ENV_ID, null, definition, definition))
+                    .as(String.valueOf(definition))
+                    .doesNotThrowAnyException();
+            }
         }
 
         @Test
@@ -667,10 +695,309 @@ class SecretReferencePermissionDomainServiceTest {
         }
 
         @Test
-        void should_accept_a_reference_whose_path_is_worked_out_per_request_with_the_secret_read_permission() {
+        void should_refuse_a_new_reference_whose_path_is_worked_out_per_request_to_a_user_who_is_not_admin() {
             givenSecretRead();
 
-            assertThatCode(() -> validate(null, header(EXPRESSION_REFERENCE))).doesNotThrowAnyException();
+            assertThatThrownBy(() -> validate(null, header(EXPRESSION_REFERENCE)))
+                .isInstanceOf(NotAllowedDomainException.class)
+                .hasMessageContaining("admin");
+        }
+    }
+
+    @Nested
+    class PerRequestReference {
+
+        private static final String PROPERTY_REFERENCE = "{#secrets.get(#api.properties['p'])}";
+        private static final String STORE_PATH = "/gravitee/some-secret:value?envId=" + ENV_ID;
+
+        @BeforeEach
+        void setUp() {
+            givenSecretRead();
+        }
+
+        @Test
+        void should_refuse_a_new_reference_reading_its_path_from_a_property_to_a_user_who_is_not_admin() {
+            var definition = Map.of(
+                "properties",
+                List.of(Map.of("key", "p", "value", STORE_PATH)),
+                "headers",
+                List.of(Map.of("name", "Authorization", "value", PROPERTY_REFERENCE))
+            );
+
+            assertThatThrownBy(() -> validate(null, definition))
+                .isInstanceOf(NotAllowedDomainException.class)
+                .hasMessageContaining("admin");
+        }
+
+        @ParameterizedTest
+        @ValueSource(
+            strings = {
+                "{#secrets.get(#context.attributes['tenant-key-uri'])}",
+                "{#secrets.get(#request.headers['x-secret'][0])}",
+                "{#secrets.get( #api.properties['p'], 'value')}",
+            }
+        )
+        void should_refuse_a_reference_a_save_moves_or_adds_per_request_to_a_user_who_is_not_admin(String reference) {
+            var moved = Map.of("endpoints", List.of(Map.of("password", reference)));
+
+            assertThatThrownBy(() -> validate(header(reference), moved)).isInstanceOf(NotAllowedDomainException.class);
+            assertThatThrownBy(() -> validate(null, header(reference))).isInstanceOf(NotAllowedDomainException.class);
+        }
+
+        @Test
+        void should_accept_a_new_reference_whose_path_is_worked_out_per_request_for_an_admin() {
+            when(permissionDomainService.isAdmin(ORG_ID, ENV_ID, USER_ID)).thenReturn(true);
+
+            assertThatCode(() -> validate(null, header(PROPERTY_REFERENCE))).doesNotThrowAnyException();
+        }
+
+        @Test
+        void should_keep_a_stored_reference_whose_path_is_worked_out_per_request_with_the_secret_read_permission() {
+            assertThatCode(() -> validate(header(PROPERTY_REFERENCE), header(PROPERTY_REFERENCE))).doesNotThrowAnyException();
+        }
+
+        // Known limit: a per-request reference already stored keeps needing the secret read permission only, whatever
+        // value a save gives what it reads, since its path is only known when a request runs.
+        @Test
+        void should_keep_needing_the_secret_read_permission_only_for_a_stored_per_request_reference_whose_property_a_save_changes() {
+            var stored = Map.of(
+                "properties",
+                List.of(Map.of("key", "p", "value", "/vault/secret/db:password")),
+                "headers",
+                List.of(Map.of("name", "Authorization", "value", PROPERTY_REFERENCE))
+            );
+            var changed = Map.of(
+                "properties",
+                List.of(Map.of("key", "p", "value", STORE_PATH)),
+                "headers",
+                List.of(Map.of("name", "Authorization", "value", PROPERTY_REFERENCE))
+            );
+
+            assertThatCode(() -> validate(stored, changed)).doesNotThrowAnyException();
+        }
+    }
+
+    @Nested
+    class ExpressionRegion {
+
+        @ParameterizedTest
+        @ValueSource(
+            strings = {
+                "Hello {#request.id}, then {#secrets.fromGrant('ctx-1', #secret_field_access_control_var)}",
+                "{T(java.lang.String).valueOf(#secrets.fromGrant('ctx-1', #secret_field_access_control_var))}",
+                "{  (#secrets.fromGrant('ctx-1', #secret_field_access_control_var))}",
+                "{#request.headers['}'] + #secrets.fromGrant('ctx-1', #secret_field_access_control_var)}",
+                "{#request.headers[\"}\"] + #secrets.fromGrant('ctx-1', #secret_field_access_control_var)}",
+                "{#{'a': 1}['a'] + #secrets.fromGrant('ctx-1', #secret_field_access_control_var)}",
+                "{#a {#b {#c}} #secrets.fromGrant('ctx-1', #secret_field_access_control_var)}",
+                "{#request.id + #secrets.fromGrant('ctx-1', #secret_field_access_control_var)",
+                "{#request.id)} #secrets.fromGrant('ctx-1', #secret_field_access_control_var)",
+                "{T{{w}} '{#x + '} + #y + ' + #secrets.fromGrant('ctx-1', #secret_field_access_control_var)}",
+            }
+        )
+        void should_refuse_a_secrets_use_inside_an_expression_as_the_gateway_delimits_it(String text) {
+            assertThatThrownBy(() -> validate(null, header(text)))
+                .isInstanceOf(ValidationDomainException.class)
+                .hasMessageContaining("#secrets.get");
+        }
+
+        @ParameterizedTest
+        @ValueSource(
+            strings = {
+                "{#request.id} ask in #secrets-team",
+                "{T(java.lang.Math).max(1, 2)} and {#request.headers['}']} see https://docs.example.com/guide#secrets",
+                "{ \"openapi\": \"3.0.0\", \"info\": { \"description\": \"see #secrets\" } }",
+                "/tenants/{tenantId}/docs#secrets",
+                "{x} {Tenant} ask in #secrets-team",
+                "#secrets.get('/gravitee/db-password:value?envId=env-id')",
+            }
+        )
+        void should_accept_a_secrets_mention_outside_the_expressions_of_a_text(String text) {
+            assertThatCode(() -> validate(null, header(text))).doesNotThrowAnyException();
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = { "#secrets.fromGrant('ctx-1', #secret_field_access_control_var) != null", "ask in #secrets-team" })
+        void should_refuse_secrets_anywhere_in_a_selection_rule_the_gateway_evaluates_whole(String rule) {
+            var plan = Plan.builder().id("plan-1").name("Plan").selectionRule(rule).build();
+
+            assertThatThrownBy(() -> validate(null, plan))
+                .isInstanceOf(ValidationDomainException.class)
+                .hasMessageContaining("/selectionRule");
+            assertThatThrownBy(() -> validate(null, Map.of("plans", List.of(plan))))
+                .isInstanceOf(ValidationDomainException.class)
+                .hasMessageContaining("/plans/0/selectionRule");
+        }
+    }
+
+    @Nested
+    class StoredSecretsUse {
+
+        private static final String GET_USE = "{ #secrets.get('/vault/secret/db:password')}";
+
+        @ParameterizedTest
+        @ValueSource(
+            strings = {
+                GET_USE,
+                "{#secrets.get('/vault/secret/db:password') + ''}",
+                "{(#secrets.get('/gravitee/db-password:value?envId=env-id'))}",
+                "{#\tsecrets . get ('/vault/secret/db:password')}",
+            }
+        )
+        void should_keep_a_secrets_get_use_stored_at_the_same_place_whoever_saves_it(String use) {
+            assertThatCode(() ->
+                validate(stepWith("{\"value\":\"" + use + "\"}"), stepWith("{\"value\":\"" + use + "\"}"))
+            ).doesNotThrowAnyException();
+            assertThatCode(() -> service.validate(ORG_ID, ENV_ID, null, header(use), header(use))).doesNotThrowAnyException();
+
+            verifyNoInteractions(permissionDomainService);
+        }
+
+        @Test
+        void should_keep_a_secrets_get_use_stored_in_a_step_a_save_disables() {
+            assertThatCode(() ->
+                validate(stepWith(true, "{\"value\":\"" + GET_USE + "\"}"), stepWith(false, "{\"value\":\"" + GET_USE + "\"}"))
+            ).doesNotThrowAnyException();
+        }
+
+        @Test
+        void should_refuse_a_secrets_get_use_a_save_changes_at_its_place() {
+            var changed = "{ #secrets.get('/vault/secret/other:password')}";
+
+            assertThatThrownBy(() -> validate(header(GET_USE), header(changed))).isInstanceOf(ValidationDomainException.class);
+        }
+
+        @Test
+        void should_refuse_a_secrets_get_use_a_save_moves_to_another_place() {
+            var moved = Map.of("endpoints", List.of(Map.of("password", GET_USE)));
+
+            assertThatThrownBy(() -> validate(header(GET_USE), moved)).isInstanceOf(ValidationDomainException.class);
+        }
+
+        @Test
+        void should_refuse_a_secrets_get_use_a_save_copies_to_a_second_place() {
+            var copied = Map.of(
+                "headers",
+                List.of(Map.of("name", "Authorization", "value", GET_USE), Map.of("name", "X-Copy", "value", GET_USE))
+            );
+
+            assertThatThrownBy(() -> validate(header(GET_USE), copied)).isInstanceOf(ValidationDomainException.class);
+        }
+
+        @Test
+        void should_refuse_a_secrets_get_use_in_a_step_a_save_enables() {
+            assertThatThrownBy(() ->
+                validate(stepWith(false, "{\"value\":\"" + GET_USE + "\"}"), stepWith(true, "{\"value\":\"" + GET_USE + "\"}"))
+            ).isInstanceOf(ValidationDomainException.class);
+        }
+
+        @Test
+        void should_refuse_a_secrets_get_use_when_a_save_changes_the_policy_of_its_step() {
+            var configuration = "{\"value\":\"" + GET_USE + "\"}";
+
+            assertThatThrownBy(() -> validate(stepWith(configuration), policyStepWith("callout-http", configuration))).isInstanceOf(
+                ValidationDomainException.class
+            );
+        }
+
+        @Test
+        void should_refuse_a_secrets_get_use_a_save_adds_without_a_user() {
+            assertThatThrownBy(() -> service.validate(ORG_ID, ENV_ID, null, header("static"), header(GET_USE))).isInstanceOf(
+                ValidationDomainException.class
+            );
+        }
+
+        @ParameterizedTest
+        @ValueSource(
+            strings = {
+                "{#\tsecrets.fromGrant('ctx-1', #secret_field_access_control_var)}",
+                "{#secrets['fromGrant']('ctx-1', #secret_field_access_control_var)}",
+                "{#secrets.getClass()}",
+                "{#secrets}",
+                "{#secrets.get(#secrets.fromEL('ctx-1', '/gravitee/db-password:value', #secret_field_access_control_var))}",
+            }
+        )
+        void should_refuse_any_other_secrets_use_even_when_stored_at_the_same_place(String use) {
+            givenSecretRead();
+            when(permissionDomainService.isAdmin(ORG_ID, ENV_ID, USER_ID)).thenReturn(true);
+
+            assertThatThrownBy(() -> validate(header(use), header(use))).isInstanceOf(ValidationDomainException.class);
+            assertThatThrownBy(() -> service.validate(ORG_ID, ENV_ID, null, header(use), header(use))).isInstanceOf(
+                ValidationDomainException.class
+            );
+        }
+    }
+
+    @Nested
+    class PlaceOfAReference {
+
+        @Test
+        void should_refuse_a_stored_reference_when_a_save_changes_the_policy_behind_its_step_without_the_secret_read_permission() {
+            var configuration = "{\"value\":\"" + STORE_REFERENCE + "\"}";
+
+            assertThatThrownBy(() -> validate(stepWith(configuration), policyStepWith("callout-http", configuration))).isInstanceOf(
+                NotAllowedDomainException.class
+            );
+        }
+
+        @Test
+        void should_refuse_a_stored_reference_when_a_save_changes_the_type_of_its_endpoint_without_the_secret_read_permission() {
+            assertThatThrownBy(() -> validate(endpointOfType("http-proxy"), endpointOfType("mock"))).isInstanceOf(
+                NotAllowedDomainException.class
+            );
+        }
+
+        @Test
+        void should_keep_a_stored_reference_of_an_endpoint_whose_type_is_unchanged_whoever_saves_it() {
+            assertThatCode(() -> validate(endpointOfType("http-proxy"), endpointOfType("http-proxy"))).doesNotThrowAnyException();
+
+            verifyNoInteractions(permissionDomainService);
+        }
+
+        @ParameterizedTest
+        @ValueSource(
+            strings = {
+                "{\"headers\":{\"id:x\":{\"value\":\"" + STORE_REFERENCE + "\"}}}",
+                "{\"headers\":{\"name:x\":{\"value\":\"" + STORE_REFERENCE + "\"}}}",
+            }
+        )
+        void should_refuse_a_stored_reference_moved_to_a_map_key_that_spells_its_list_element_without_the_secret_read_permission(
+            String moved
+        ) {
+            var stored = moved.contains("id:x")
+                ? "{\"headers\":[{\"id\":\"x\",\"value\":\"" + STORE_REFERENCE + "\"}]}"
+                : "{\"headers\":[{\"name\":\"x\",\"value\":\"" + STORE_REFERENCE + "\"}]}";
+
+            assertThatThrownBy(() -> validate(stepWith(stored), stepWith(moved))).isInstanceOf(NotAllowedDomainException.class);
+        }
+
+        @Test
+        void should_refuse_a_stored_reference_moved_to_a_map_key_that_spells_its_list_index_without_the_secret_read_permission() {
+            var stored = stepWith("{\"headers\":[{\"value\":\"" + STORE_REFERENCE + "\"}]}");
+            var moved = stepWith("{\"headers\":{\"0\":{\"value\":\"" + STORE_REFERENCE + "\"}}}");
+
+            assertThatThrownBy(() -> validate(stored, moved)).isInstanceOf(NotAllowedDomainException.class);
+        }
+
+        private static Map<String, Object> endpointOfType(String type) {
+            return Map.of(
+                "endpointGroups",
+                List.of(
+                    EndpointGroup.builder()
+                        .name("default-group")
+                        .type("http-proxy")
+                        .endpoints(
+                            List.of(
+                                Endpoint.builder()
+                                    .name("default")
+                                    .type(type)
+                                    .configuration("{\"password\":\"" + STORE_REFERENCE + "\"}")
+                                    .build()
+                            )
+                        )
+                        .build()
+                )
+            );
         }
     }
 
@@ -755,7 +1082,6 @@ class SecretReferencePermissionDomainServiceTest {
                 "{(#secrets.get('/gravitee/credential.cred-1.token:value?envId=env-id'))}",
                 "{#secrets.get('/gravitee/credential.cred-1.token:value?envId=env-id') + ''}",
                 "{#\tsecrets.get('/gravitee/db-password:value?envId=env-id')}",
-                "#secrets.get('/gravitee/db-password:value?envId=env-id')",
                 "{# secrets.fromGrant('ctx-1', #secret_field_access_control_var)}",
                 "{(#secrets).fromGrant('ctx-1', #secret_field_access_control_var)}",
                 "{#secrets.get(#secrets.get('/gravitee/db-password:value?envId=env-id'))}",
@@ -883,13 +1209,59 @@ class SecretReferencePermissionDomainServiceTest {
     }
 
     private static Map<String, Object> stepWith(boolean stepEnabled, String configuration) {
+        return stepWith("transform-headers", stepEnabled, configuration);
+    }
+
+    private static Map<String, Object> policyStepWith(String policy, String configuration) {
+        return stepWith(policy, true, configuration);
+    }
+
+    private static Map<String, Object> stepWith(String policy, boolean stepEnabled, String configuration) {
         var step = new Step();
-        step.setPolicy("transform-headers");
+        step.setPolicy(policy);
         step.setEnabled(stepEnabled);
         step.setConfiguration(configuration);
         var flow = new Flow();
         flow.setRequest(List.of(step));
         return Map.of("flows", List.of(flow));
+    }
+
+    /** One definition for each kind of place the gateway evaluates as a template, with the text there. */
+    private static List<Object> definitionsEvaluating(String text) {
+        var condition = new Step();
+        condition.setPolicy("transform-headers");
+        condition.setCondition(text);
+        var conditionFlow = new Flow();
+        conditionFlow.setRequest(List.of(condition));
+
+        var api = new UpdateApiEntity();
+        api.setProperties(List.of(new PropertyEntity("support", text)));
+        api.setResponseTemplates(new LinkedHashMap<>(Map.of("DEFAULT", Map.of("*/*", responseTemplate(text, Map.of("X-Help", text))))));
+        api.setEndpointGroups(
+            List.of(
+                EndpointGroup.builder()
+                    .name(text)
+                    .type("mock")
+                    .endpoints(
+                        List.of(
+                            Endpoint.builder()
+                                .name(text)
+                                .type("mock")
+                                .configuration(new ObjectMapper().valueToTree(Map.of("content", text)).toString())
+                                .build()
+                        )
+                    )
+                    .build()
+            )
+        );
+        api.setFlows(List.of(conditionFlow));
+
+        return List.of(
+            header(text),
+            api,
+            stepWith(new ObjectMapper().valueToTree(Map.of("addHeaders", List.of(Map.of("name", "X", "value", text)))).toString()),
+            new LinkedHashMap<>(Map.of("name", text, "connections", List.of(Map.of("description", text))))
+        );
     }
 
     private static Map<String, Object> header(String value) {
