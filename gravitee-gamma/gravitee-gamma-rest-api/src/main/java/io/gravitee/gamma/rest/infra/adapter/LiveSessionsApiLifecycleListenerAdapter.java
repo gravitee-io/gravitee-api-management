@@ -22,11 +22,17 @@ import io.gravitee.gamma.rest.core.live_session.port.repository.LiveSessionRepos
 import lombok.RequiredArgsConstructor;
 
 /**
- * Ends the running live session of a deleted API, then deletes all its sessions. Deleting the rows alone would leave the
- * overlay of a running session published: an API that comes back with the same id, as a Kubernetes or an imported one
- * does, would be traced for a session nobody sees.
+ * Ends the running live session of a stopped API, and of a deleted API, whose sessions it then deletes. Withdrawing the
+ * overlay is what matters: the gateways keep it while the API is undeployed, so an API that is started again, or comes
+ * back with the same id, as a Kubernetes or an imported one does, would be traced for a session nobody sees.
  *
  * <p>Only the latest session is ended: a session starts only once the latest one has ended.
+ *
+ * <p>Two windows stay open, which only a lock on the start of a session would close. On a deletion, a session started
+ * between {@code findLatestByApiId} and {@code deleteByApiId} has its row deleted without its overlay withdrawn: the
+ * gateways keep the overlay until the session expires, at most {@code liveSessions.maxDuration}. On a stop, a session
+ * started while the API stops may be created after this listener ran: it stays running on the stopped API until it
+ * expires or is stopped.
  *
  * @author GraviteeSource Team
  */
@@ -37,8 +43,17 @@ public class LiveSessionsApiLifecycleListenerAdapter implements ApiLifecycleList
     private final EndLiveSessionDomainService endLiveSession;
 
     @Override
+    public void onApiStopped(String apiId, AuditInfo auditInfo) {
+        endTheLatestSession(apiId, auditInfo);
+    }
+
+    @Override
     public void onApiDeleted(String apiId, AuditInfo auditInfo) {
-        liveSessionRepository.findLatestByApiId(apiId).ifPresent(latest -> endLiveSession.end(latest, auditInfo));
+        endTheLatestSession(apiId, auditInfo);
         liveSessionRepository.deleteByApiId(apiId);
+    }
+
+    private void endTheLatestSession(String apiId, AuditInfo auditInfo) {
+        liveSessionRepository.findLatestByApiId(apiId).ifPresent(latest -> endLiveSession.end(latest, auditInfo));
     }
 }
