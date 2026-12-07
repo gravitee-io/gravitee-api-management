@@ -104,4 +104,5 @@ public class UpgraderOrder {
     public static final int CREDENTIAL_PERMISSION_UPGRADER = 967;
     public static final int GAMMA_HITL_PERMISSIONS_UPGRADER = 968;
     public static final int GUARDRAIL_STEPS_UPGRADER = 969;
+    public static final int ENVIRONMENT_USER_DOCUMENTATION_PERMISSION_UPGRADER = 971;
 }

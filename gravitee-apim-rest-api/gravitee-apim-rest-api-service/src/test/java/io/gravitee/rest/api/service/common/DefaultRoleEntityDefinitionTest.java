@@ -36,4 +36,9 @@ class DefaultRoleEntityDefinitionTest {
             EnvironmentPermission.HITL_NOTIFICATIONS.getName()
         );
     }
+
+    @Test
+    void default_environment_user_role_grants_no_documentation_management() {
+        assertThat(DEFAULT_ROLE_ENVIRONMENT_USER.getPermissions()).doesNotContainKey(EnvironmentPermission.DOCUMENTATION.getName());
+    }
 }
