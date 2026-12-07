@@ -71,7 +71,10 @@ public class GammaLiveSessionsConfiguration {
         return new LiveSessionSettingsPortAdapter(parametersQueryService);
     }
 
-    /** Collected by APIM with the other {@link ApiLifecycleListener}s, so deleting an API ends and deletes its sessions. */
+    /**
+     * Collected by APIM with the other {@link ApiLifecycleListener}s, so stopping an API ends its running session, and
+     * deleting an API ends and deletes its sessions.
+     */
     @Bean
     public ApiLifecycleListener gammaLiveSessionsApiLifecycleListener(
         LiveSessionRepository gammaLiveSessionRepositoryPort,
