@@ -16,13 +16,16 @@
 import { IScope } from 'angular';
 
 import { ActivatedRoute, Router } from '@angular/router';
-import { chain, has, now } from 'lodash';
+import { chain, has, now, sortBy } from 'lodash';
 
 import AnalyticsService from '../../../../services/analytics.service';
 import TenantService from '../../../../services/tenant.service';
 import { ApiService, LogsQuery } from '../../../../services/api.service';
 import { Constants } from '../../../../entities/Constants';
 import { ApiPlanV2Service } from '../../../../services-ngx/api-plan-v2.service';
+import { PlanStatus } from '../../../../entities/management-api-v2';
+
+const PLAN_STATUS_DISPLAY_ORDER: PlanStatus[] = ['PUBLISHED', 'DEPRECATED', 'CLOSED'];
 
 class ApiAnalyticsLogsControllerAjs {
   private api: any;
@@ -55,7 +58,7 @@ class ApiAnalyticsLogsControllerAjs {
     this.$q
       .all({
         plans: this.ngApiPlanV2Service
-          .list(this.activatedRoute.snapshot.params.apiId, undefined, ['PUBLISHED', 'CLOSED', 'DEPRECATED'], undefined, ['-flow'], 1)
+          .list(this.activatedRoute.snapshot.params.apiId, undefined, ['PUBLISHED', 'CLOSED', 'DEPRECATED'], undefined, ['-flow'], 1, 9999)
           .toPromise(),
         // plans: this.ApiService.getApiPlans(this.activatedRoute.snapshot.params.apiId, 'published,closed,deprecated'),
         applications: this.ApiService.getSubscribers(this.activatedRoute.snapshot.params.apiId, null, null, null, ['owner']),
@@ -66,7 +69,7 @@ class ApiAnalyticsLogsControllerAjs {
         this.api = resolvedApi.data;
         this.metadata = {
           applications: applications.data,
-          plans: plans.data,
+          plans: sortBy(plans.data, [(plan) => PLAN_STATUS_DISPLAY_ORDER.indexOf(plan.status), (plan) => plan.name.toLowerCase()]),
         };
 
         const hasTenants = chain(this.api.proxy.groups)
