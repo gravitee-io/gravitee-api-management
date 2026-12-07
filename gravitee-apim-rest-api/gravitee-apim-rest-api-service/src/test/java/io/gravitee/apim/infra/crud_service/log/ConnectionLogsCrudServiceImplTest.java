@@ -22,6 +22,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
+import io.gravitee.apim.core.log.model.SearchWindow;
 import io.gravitee.common.http.HttpMethod;
 import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.repository.analytics.AnalyticsException;
@@ -246,6 +247,73 @@ class ConnectionLogsCrudServiceImplTest {
                         .isEmpty();
                 });
             });
+        }
+    }
+
+    @Nested
+    class SearchApiConnectionLogsWithinAWindow {
+
+        private MetricsQuery searchedQuery() throws AnalyticsException {
+            var captor = ArgumentCaptor.forClass(MetricsQuery.class);
+            verify(metricsRepository).searchMetrics(any(QueryContext.class), captor.capture(), eq(List.of(DefinitionVersion.V4)));
+            return captor.getValue();
+        }
+
+        @Test
+        void should_send_the_last_row_and_skip_the_count_of_an_export_window() throws AnalyticsException {
+            when(metricsRepository.searchMetrics(any(QueryContext.class), any(), eq(List.of(DefinitionVersion.V4)))).thenReturn(
+                new LogResponse<>(0, List.of(Metrics.builder().requestId("r-1").build()))
+            );
+
+            var result = logCrudService.searchApiConnectionLogs(
+                GraviteeContext.getExecutionContext(),
+                Set.of("api-1"),
+                SearchLogsFilters.builder().from(0L).to(1L).build(),
+                new PageableImpl(3, 1000),
+                SearchWindow.export(2500),
+                List.of(DefinitionVersion.V4)
+            );
+
+            assertThat(result.logs()).hasSize(1);
+            var query = searchedQuery();
+            assertThat(query.getPage()).isEqualTo(3);
+            assertThat(query.getSize()).isEqualTo(1000);
+            assertThat(query.getMaxRows()).isEqualTo(2500);
+            assertThat(query.isCountTotal()).isFalse();
+        }
+
+        @Test
+        void should_keep_the_search_without_a_window_unbounded_and_counted() throws AnalyticsException {
+            when(metricsRepository.searchMetrics(any(QueryContext.class), any(), eq(List.of(DefinitionVersion.V4)))).thenReturn(
+                new LogResponse<>(0, List.of())
+            );
+
+            logCrudService.searchApiConnectionLogs(
+                GraviteeContext.getExecutionContext(),
+                Set.of("api-1"),
+                SearchLogsFilters.builder().from(0L).to(1L).build(),
+                new PageableImpl(1, 20),
+                List.of(DefinitionVersion.V4)
+            );
+
+            var query = searchedQuery();
+            assertThat(query.getMaxRows()).isNull();
+            assertThat(query.isCountTotal()).isTrue();
+        }
+
+        @Test
+        void should_refuse_a_body_text_search_cut_at_a_last_row() {
+            assertThatThrownBy(() ->
+                logCrudService.searchApiConnectionLogs(
+                    GraviteeContext.getExecutionContext(),
+                    Set.of("api-1"),
+                    SearchLogsFilters.builder().from(0L).to(1L).bodyText("needle").build(),
+                    new PageableImpl(1, 1000),
+                    SearchWindow.export(10_000),
+                    List.of(DefinitionVersion.V4)
+                )
+            ).isInstanceOf(IllegalArgumentException.class);
+            verifyNoInteractions(logRepository, metricsRepository);
         }
     }
 

@@ -16,6 +16,7 @@
 package io.gravitee.apim.infra.crud_service.log;
 
 import io.gravitee.apim.core.log.crud_service.ConnectionLogsCrudService;
+import io.gravitee.apim.core.log.model.SearchWindow;
 import io.gravitee.apim.infra.adapter.ConnectionLogAdapter;
 import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.repository.analytics.AnalyticsException;
@@ -97,6 +98,21 @@ class ConnectionLogsCrudServiceImpl implements ConnectionLogsCrudService {
         Pageable pageable,
         List<DefinitionVersion> definitionVersions
     ) {
+        return searchApiConnectionLogs(executionContext, apiIds, logsFilters, pageable, SearchWindow.UNBOUNDED, definitionVersions);
+    }
+
+    @Override
+    public SearchLogsResponse<BaseConnectionLog> searchApiConnectionLogs(
+        ExecutionContext executionContext,
+        Set<String> apiIds,
+        SearchLogsFilters logsFilters,
+        Pageable pageable,
+        SearchWindow window,
+        List<DefinitionVersion> definitionVersions
+    ) {
+        if (window.maxRows() != null && hasBodyText(logsFilters)) {
+            throw new IllegalArgumentException("A body text search pages the body index: it cannot be cut at a last row");
+        }
         var connectionLogsFilterBuilder = mapToConnectionLogQueryFilterBuilder(logsFilters).apiIds(apiIds);
 
         try {
@@ -107,6 +123,7 @@ class ConnectionLogsCrudServiceImpl implements ConnectionLogsCrudService {
                 executionContext,
                 logsFilters,
                 pageable,
+                window,
                 definitionVersions,
                 connectionLogsFilterBuilder,
                 detailFilterBuilder
@@ -133,6 +150,7 @@ class ConnectionLogsCrudServiceImpl implements ConnectionLogsCrudService {
                 executionContext,
                 logsFilters,
                 pageable,
+                SearchWindow.UNBOUNDED,
                 List.of(DefinitionVersion.V2, DefinitionVersion.V4),
                 connectionLogsFilterBuilder,
                 detailFilterBuilder
@@ -199,11 +217,12 @@ class ConnectionLogsCrudServiceImpl implements ConnectionLogsCrudService {
         ExecutionContext executionContext,
         SearchLogsFilters logsFilters,
         Pageable pageable,
+        SearchWindow window,
         List<DefinitionVersion> definitionVersions,
         MetricsQuery.Filter.FilterBuilder metricsFilterBuilder,
         ConnectionLogDetailQuery.Filter.FilterBuilder detailFilterBuilder
     ) throws AnalyticsException {
-        var hasBodyTextFilter = logsFilters.bodyText() != null && !logsFilters.bodyText().isBlank();
+        var hasBodyTextFilter = hasBodyText(logsFilters);
         long bodySearchTotal = 0L;
 
         if (hasBodyTextFilter) {
@@ -232,13 +251,23 @@ class ConnectionLogsCrudServiceImpl implements ConnectionLogsCrudService {
         }
 
         var metricsPageable = hasBodyTextFilter ? new PageableImpl(1, pageable.getPageSize()) : pageable;
-        var response = getConnectionLogsResponse(executionContext, metricsFilterBuilder.build(), metricsPageable, definitionVersions);
+        var response = getConnectionLogsResponse(
+            executionContext,
+            metricsFilterBuilder.build(),
+            metricsPageable,
+            window,
+            definitionVersions
+        );
 
         if (hasBodyTextFilter && response.total() == pageable.getPageSize()) {
             return mapToConnectionResponse(new LogResponse<>(bodySearchTotal, response.data()));
         }
 
         return mapToConnectionResponse(response);
+    }
+
+    private static boolean hasBodyText(SearchLogsFilters logsFilters) {
+        return logsFilters.bodyText() != null && !logsFilters.bodyText().isBlank();
     }
 
     private SearchLogsResponse<BaseConnectionLog> mapToConnectionResponse(LogResponse<Metrics> logs) {
@@ -311,11 +340,18 @@ class ConnectionLogsCrudServiceImpl implements ConnectionLogsCrudService {
         ExecutionContext executionContext,
         MetricsQuery.Filter connectionLogQueryFilter,
         Pageable pageable,
+        SearchWindow window,
         List<DefinitionVersion> definitionVersions
     ) throws AnalyticsException {
         return metricsRepository.searchMetrics(
             new QueryContext(executionContext.getOrganizationId(), executionContext.getEnvironmentId()),
-            MetricsQuery.builder().filter(connectionLogQueryFilter).page(pageable.getPageNumber()).size(pageable.getPageSize()).build(),
+            MetricsQuery.builder()
+                .filter(connectionLogQueryFilter)
+                .page(pageable.getPageNumber())
+                .size(pageable.getPageSize())
+                .maxRows(window.maxRows())
+                .countTotal(window.countTotal())
+                .build(),
             definitionVersions
         );
     }

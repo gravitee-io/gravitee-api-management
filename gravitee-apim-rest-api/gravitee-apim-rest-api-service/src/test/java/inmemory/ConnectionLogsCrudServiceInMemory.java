@@ -16,6 +16,7 @@
 package inmemory;
 
 import io.gravitee.apim.core.log.crud_service.ConnectionLogsCrudService;
+import io.gravitee.apim.core.log.model.SearchWindow;
 import io.gravitee.apim.core.observability.model.AdditionalMetricField;
 import io.gravitee.common.http.HttpMethod;
 import io.gravitee.definition.model.DefinitionVersion;
@@ -70,21 +71,55 @@ public class ConnectionLogsCrudServiceInMemory implements ConnectionLogsCrudServ
         List<DefinitionVersion> definitionVersions
     ) {
         searchedDefinitionVersions = definitionVersions;
-        var predicate = getBaseConnectionLogPredicate(logsFilters.toBuilder().apiIds(apiIds).build());
-
         var pageNumber = pageable.getPageNumber();
         var pageSize = pageable.getPageSize();
+        var matches = matches(apiIds, logsFilters);
 
-        var matches = connectionLogs
+        var page = matches.size() <= pageSize ? matches : matches.subList((pageNumber - 1) * pageSize, pageNumber * pageSize);
+
+        return new SearchLogsResponse<>(matches.size(), page);
+    }
+
+    /** Cut like the Elasticsearch adapter: the offset follows the requested page size, the size stops at the last row. */
+    @Override
+    public SearchLogsResponse<BaseConnectionLog> searchApiConnectionLogs(
+        ExecutionContext executionContext,
+        Set<String> apiIds,
+        SearchLogsFilters logsFilters,
+        Pageable pageable,
+        SearchWindow window,
+        List<DefinitionVersion> definitionVersions
+    ) {
+        if (window.maxRows() != null && logsFilters.bodyText() != null && !logsFilters.bodyText().isBlank()) {
+            throw new IllegalArgumentException("A body text search pages the body index: it cannot be cut at a last row");
+        }
+        searchedDefinitionVersions = definitionVersions;
+        var matches = matches(apiIds, logsFilters);
+
+        var from = (pageable.getPageNumber() - 1) * pageable.getPageSize();
+        var end = from + pageable.getPageSize();
+        if (window.maxRows() != null) {
+            if (from >= window.maxRows()) {
+                throw new IllegalArgumentException(
+                    "Page starts at row " + from + ", at or past the last row served (" + window.maxRows() + ")"
+                );
+            }
+            end = Math.min(end, window.maxRows());
+        }
+        var page = from >= matches.size() ? List.<BaseConnectionLog>of() : matches.subList(from, Math.min(end, matches.size()));
+
+        return new SearchLogsResponse<>(window.countTotal() ? matches.size() : 0, page);
+    }
+
+    /** The connection logs of the given APIs the filters select, newest first. */
+    private List<BaseConnectionLog> matches(Set<String> apiIds, SearchLogsFilters logsFilters) {
+        var predicate = getBaseConnectionLogPredicate(logsFilters.toBuilder().apiIds(apiIds).build());
+        return connectionLogs
             .storage()
             .stream()
             .filter(predicate)
             .sorted(Comparator.comparing(BaseConnectionLog::getTimestamp).reversed())
             .toList();
-
-        var page = matches.size() <= pageSize ? matches : matches.subList((pageNumber - 1) * pageSize, pageNumber * pageSize);
-
-        return new SearchLogsResponse<>(matches.size(), page);
     }
 
     /** The definition versions whose logs the last API connection logs search read. */
