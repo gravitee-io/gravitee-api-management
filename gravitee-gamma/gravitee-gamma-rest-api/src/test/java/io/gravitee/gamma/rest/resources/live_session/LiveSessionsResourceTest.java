@@ -86,10 +86,12 @@ class LiveSessionsResourceTest extends AbstractLiveSessionResourceTest {
             assertThat(response.readEntity(JsonNode.class)).hasToString(
                 ("{'id':'%s','apiId':'%s','name':'Slow checkout','createdBy':{'id':'%s','displayName':'Jane Doe'}," +
                     "'createdAt':'2026-11-30T10:15:30.123Z','duration':600000,'includeBodies':true,'deploymentId':'%s'," +
-                    "'filters':{'methods':[],'paths':[],'statuses':[]}}").formatted(stored.id(), API_ID, USER_NAME, DEPLOYMENT_ID).replace(
-                    '\'',
-                    '"'
-                )
+                    "'filters':{'methods':[],'paths':[],'statuses':[]},'status':'RUNNING'}").formatted(
+                    stored.id(),
+                    API_ID,
+                    USER_NAME,
+                    DEPLOYMENT_ID
+                ).replace('\'', '"')
             );
         }
 
@@ -683,7 +685,7 @@ class LiveSessionsResourceTest extends AbstractLiveSessionResourceTest {
                 ("{'message':'A live session is already running on API \\u0027api-id\\u0027.','http_status':409,'session':" +
                     "{'id':'session-id','apiId':'api-id','name':'Slow checkout','createdBy':{'id':'user-id','displayName':'Jane Doe'}," +
                     "'createdAt':'2026-11-30T10:15:30.123Z','duration':600000,'includeBodies':true,'deploymentId':'deployment-id'," +
-                    "'filters':{'methods':[],'paths':[],'statuses':[]}}}").replace('\'', '"').replace("\\u0027", "'")
+                    "'filters':{'methods':[],'paths':[],'statuses':[]},'status':'RUNNING'}}").replace('\'', '"').replace("\\u0027", "'")
             );
         }
 

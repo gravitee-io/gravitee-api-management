@@ -23,6 +23,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import io.gravitee.common.http.HttpMethod;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
+import io.gravitee.gamma.rest.core.live_session.model.LiveSessionStatus;
 import io.gravitee.gamma.rest.resources.dto.PaginatedResponseDto;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -72,6 +73,31 @@ class LiveSessionsOpenApiSpecTest {
 
         // Then
         assertThat(documented).containsExactlyElementsOf(properties);
+    }
+
+    @Test
+    void should_document_the_values_of_the_status_of_a_session() {
+        // When
+        var values = texts(SPEC.at("/components/schemas/LiveSession/properties/status/enum"));
+
+        // Then
+        assertThat(values).containsExactlyElementsOf(Arrays.stream(LiveSessionStatus.values()).map(LiveSessionStatus::name).toList());
+    }
+
+    @Test
+    void should_document_the_status_of_a_session_as_always_present_and_computed_by_the_server() {
+        // When
+        var session = SPEC.at("/components/schemas/LiveSession");
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(texts(session.path("required"))).as("always present").contains("status");
+            softly.assertThat(session.at("/properties/status/readOnly").asBoolean()).as("read-only").isTrue();
+            softly
+                .assertThat(session.at("/properties/status/description").asText().replaceAll("\\s+", " "))
+                .as("computed")
+                .contains("Computed by the server", "never stored");
+        });
     }
 
     @Test

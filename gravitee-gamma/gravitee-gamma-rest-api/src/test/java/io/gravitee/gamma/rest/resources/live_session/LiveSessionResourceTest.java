@@ -95,7 +95,7 @@ class LiveSessionResourceTest extends AbstractLiveSessionResourceTest {
             assertThat(response.readEntity(JsonNode.class)).hasToString(
                 ("{'id':'session-id','apiId':'api-id','name':'Slow checkout','createdBy':{'id':'user-id','displayName':'Jane Doe'}," +
                     "'createdAt':'2026-11-30T10:15:30.123Z','duration':600000,'includeBodies':true,'deploymentId':'deployment-id'," +
-                    "'filters':{'methods':[],'paths':[],'statuses':[]}}").replace('\'', '"')
+                    "'filters':{'methods':[],'paths':[],'statuses':[]},'status':'RUNNING'}").replace('\'', '"')
             );
         }
 
@@ -128,6 +128,20 @@ class LiveSessionResourceTest extends AbstractLiveSessionResourceTest {
             // Then
             assertThat(response.getStatus()).isEqualTo(OK_200);
             assertThat(response.readEntity(JsonNode.class).path("id").asText()).isEqualTo(SESSION_ID);
+        }
+
+        @Test
+        void should_answer_a_session_as_expired_from_the_end_of_its_duration_without_storing_anything() {
+            // Given
+            var session = fixture.givenASession(builder -> builder);
+            givenNow(NOW.plusMillis(TEN_MINUTES));
+
+            // When
+            var body = get(SESSION_ID).readEntity(JsonNode.class);
+
+            // Then
+            assertThat(body.path("status").asText()).isEqualTo("EXPIRED");
+            assertThat(fixture.sessions.sessions()).containsExactly(session);
         }
 
         @Test

@@ -389,6 +389,84 @@ class LiveSessionTest {
     }
 
     @Nested
+    class Status {
+
+        private static final Instant END = NOW.plusMillis(TEN_MINUTES);
+
+        @Test
+        void should_be_stopped_once_stopped_before_the_end_of_its_duration() {
+            // Given
+            var session = aLiveSession().stoppedAt(NOW.plusMillis(1)).stoppedBy(USER_ID).build();
+
+            // When
+            var status = session.statusAt(NOW.plusMillis(1));
+
+            // Then
+            assertThat(status).isEqualTo(LiveSessionStatus.STOPPED);
+        }
+
+        @Test
+        void should_stay_stopped_after_the_end_of_its_duration() {
+            // Given
+            var session = aLiveSession().stoppedAt(NOW.plusMillis(1)).stoppedBy(USER_ID).build();
+
+            // When
+            var status = session.statusAt(END.plusMillis(1));
+
+            // Then
+            assertThat(status).isEqualTo(LiveSessionStatus.STOPPED);
+        }
+
+        @Test
+        void should_run_from_its_start() {
+            // Given
+            var session = aLiveSession().build();
+
+            // When
+            var status = session.statusAt(NOW);
+
+            // Then
+            assertThat(status).isEqualTo(LiveSessionStatus.RUNNING);
+        }
+
+        @Test
+        void should_run_until_the_last_millisecond_of_its_duration() {
+            // Given
+            var session = aLiveSession().build();
+
+            // When
+            var status = session.statusAt(END.minusMillis(1));
+
+            // Then
+            assertThat(status).isEqualTo(LiveSessionStatus.RUNNING);
+        }
+
+        @Test
+        void should_be_expired_at_the_exact_end_of_its_duration() {
+            // Given
+            var session = aLiveSession().build();
+
+            // When
+            var status = session.statusAt(END);
+
+            // Then
+            assertThat(status).isEqualTo(LiveSessionStatus.EXPIRED);
+        }
+
+        @Test
+        void should_be_expired_after_the_end_of_its_duration() {
+            // Given
+            var session = aLiveSession().build();
+
+            // When
+            var status = session.statusAt(END.plusMillis(1));
+
+            // Then
+            assertThat(status).isEqualTo(LiveSessionStatus.EXPIRED);
+        }
+    }
+
+    @Nested
     class FiltersOfASession {
 
         @Test
