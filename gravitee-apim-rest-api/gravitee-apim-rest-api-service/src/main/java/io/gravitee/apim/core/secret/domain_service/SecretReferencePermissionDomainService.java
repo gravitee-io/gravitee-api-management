@@ -16,6 +16,8 @@
 package io.gravitee.apim.core.secret.domain_service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.StreamReadFeature;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.POJONode;
@@ -56,7 +58,8 @@ import lombok.RequiredArgsConstructor;
  * Inside the expressions of a text, as {@link ExpressionRegions} delimits them, a definition may not use the
  * {@code #secrets} variable in any other way. A {@code get} call that is not a reference, which older versions accepted,
  * is kept where the definition already had it, unchanged; any other use is refused wherever it is. Text outside the
- * expressions is never evaluated, and the places {@link DescriptivePaths} lists for the kind of definition checked are
+ * expressions is never evaluated, a plugin configuration that is one plain JSON document is checked key by key and value
+ * by value, as its plugin reads it, and the places {@link DescriptivePaths} lists for the kind of definition checked are
  * only checked for references.
  * <p>
  * A reference or a text is kept at the same place with the same {@code enabled} state: a place is a JSON pointer whose list
@@ -312,7 +315,7 @@ public class SecretReferencePermissionDomainService {
     private static void refuseOtherSecretsUses(List<Text> texts, List<Text> storedTexts) {
         Set<Placed> kept = null;
         for (var text : texts) {
-            var use = text.descriptive() ? OtherSecretsUse.NONE : otherSecretsUse(text);
+            var use = text.formChecked() ? otherSecretsUse(text) : OtherSecretsUse.NONE;
             if (use == OtherSecretsUse.NONE) {
                 continue;
             }
@@ -366,7 +369,7 @@ public class SecretReferencePermissionDomainService {
     private static Set<Placed> references(List<Text> texts) {
         return texts
             .stream()
-            .filter(text -> text.value().contains(SECRETS_GET_START))
+            .filter(text -> text.referencesChecked() && text.value().contains(SECRETS_GET_START))
             .flatMap(text ->
                 SECRETS_GET.matcher(text.value())
                     .results()
@@ -384,11 +387,9 @@ public class SecretReferencePermissionDomainService {
     }
 
     private void collect(JsonNode node, Place place, List<Text> texts) {
-        if (node.isTextual()) {
-            collectEmbedded(node.textValue(), place, texts);
-        } else if (node instanceof POJONode pojo && pojo.getPojo() instanceof RawValue raw) {
-            // A plugin configuration is a @JsonRawValue string, which valueToTree keeps unparsed.
-            collectEmbedded(String.valueOf(raw.rawValue()), place, texts);
+        var text = textOf(node);
+        if (text.isPresent()) {
+            collectEmbedded(text.get(), place, texts);
         } else if (node.isArray()) {
             var places = placesOf(node);
             for (var i = 0; i < node.size(); i++) {
@@ -401,12 +402,48 @@ public class SecretReferencePermissionDomainService {
             node
                 .properties()
                 .forEach(field -> {
-                    var fieldPlace = plugin.isPresent() && PLUGIN_CONFIGURATIONS.contains(field.getKey())
+                    var configuration = place.model() && PLUGIN_CONFIGURATIONS.contains(field.getKey());
+                    var fieldPlace = configuration && plugin.isPresent()
                         ? place.pluginConfiguration(plugin.get(), field.getKey(), enabled)
                         : place.field(field.getKey(), enabled);
-                    collect(field.getValue(), fieldPlace, texts);
+                    if (!place.model()) {
+                        // A plugin may read a key of JSON as text, as a header name for instance.
+                        texts.add(new Text(field.getKey(), fieldPlace, false, Checked.FORM_ONLY));
+                    }
+                    if (configuration) {
+                        collectConfiguration(field.getValue(), fieldPlace, texts);
+                    } else {
+                        collect(field.getValue(), fieldPlace, texts);
+                    }
                 });
         }
+    }
+
+    private static Optional<String> textOf(JsonNode node) {
+        if (node.isTextual()) {
+            return Optional.of(node.textValue());
+        }
+        // A plugin configuration is a @JsonRawValue string, which valueToTree keeps unparsed.
+        if (node instanceof POJONode pojo && pojo.getPojo() instanceof RawValue raw) {
+            return Optional.of(String.valueOf(raw.rawValue()));
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * A plugin parses its configuration and evaluates each value on its own, so when the configuration is one plain JSON
+     * document, its keys and values are checked as texts of their own. Its raw text is still searched for references,
+     * as the gateway does before it parses the configuration.
+     */
+    private void collectConfiguration(JsonNode node, Place place, List<Text> texts) {
+        var text = textOf(node);
+        var document = text.flatMap(this::jsonDocument);
+        if (document.isEmpty()) {
+            collect(node, place, texts);
+            return;
+        }
+        collect(document.get(), place.embedded(), texts);
+        texts.add(new Text(unescaped(text.get()), place, false, Checked.REFERENCES_ONLY));
     }
 
     // A step names its policy, and an endpoint, a resource, an entrypoint or a service the type of its plugin.
@@ -420,7 +457,7 @@ public class SecretReferencePermissionDomainService {
     private void collectEmbedded(String text, Place place, List<Text> texts) {
         embeddedJson(text).ifPresent(embedded -> collect(embedded, place.embedded(), texts));
         var bare = place.model() && place.path().endsWith(SELECTION_RULE);
-        texts.add(new Text(unescaped(text), place.pointer(), place.path(), place.enabled(), place.descriptive(), bare));
+        texts.add(new Text(unescaped(text), place, bare, Checked.ALL));
     }
 
     // A plugin configuration is JSON held in a string, so its quotes reach this text escaped.
@@ -440,6 +477,20 @@ public class SecretReferencePermissionDomainService {
         }
         try {
             return Optional.ofNullable(objectMapper.readTree(trimmed)).filter(JsonNode::isContainerNode);
+        } catch (JsonProcessingException e) {
+            return Optional.empty();
+        }
+    }
+
+    // Parsers may differ on a repeated key or on text after the document, so either leaves the text to be checked whole.
+    private Optional<JsonNode> jsonDocument(String text) {
+        try {
+            var document = objectMapper
+                .reader()
+                .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                .with(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+                .readTree(text.trim());
+            return Optional.ofNullable(document).filter(JsonNode::isContainerNode);
         } catch (JsonProcessingException e) {
             return Optional.empty();
         }
@@ -494,10 +545,30 @@ public class SecretReferencePermissionDomainService {
      * @param descriptive whether the text sits in a place the gateway never evaluates
      * @param bare whether the gateway evaluates the whole text as one expression
      */
-    private record Text(String value, String pointer, String path, boolean enabled, boolean descriptive, boolean bare) {
+    private record Text(String value, String pointer, String path, boolean enabled, boolean descriptive, boolean bare, Checked checked) {
+        Text(String value, Place place, boolean bare, Checked checked) {
+            this(value, place.pointer(), place.path(), place.enabled(), place.descriptive(), bare, checked);
+        }
+
+        boolean formChecked() {
+            return !descriptive && checked != Checked.REFERENCES_ONLY;
+        }
+
+        boolean referencesChecked() {
+            return checked != Checked.FORM_ONLY;
+        }
+
         Placed placed() {
             return new Placed(pointer, value, enabled);
         }
+    }
+
+    private enum Checked {
+        ALL,
+        /** The raw text of a configuration whose keys and values are checked on their own. */
+        REFERENCES_ONLY,
+        /** A key of JSON held in a text, whose raw text holds its references. */
+        FORM_ONLY,
     }
 
     /**

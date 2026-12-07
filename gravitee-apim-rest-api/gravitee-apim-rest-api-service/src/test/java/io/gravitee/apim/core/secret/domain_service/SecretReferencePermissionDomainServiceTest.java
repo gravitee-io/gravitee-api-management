@@ -831,6 +831,44 @@ class SecretReferencePermissionDomainServiceTest {
     }
 
     @Nested
+    class PluginConfigurationDocument {
+
+        @ParameterizedTest
+        @ValueSource(strings = { "{\"a\":\"{#request.id\",\"b\":\"see #secrets\"}", "{\"a\":\"{(x\",\"b\":\"ask in #secrets-team\"}" })
+        void should_accept_a_secrets_mention_in_a_field_after_an_expression_another_field_leaves_open(String configuration) {
+            assertThatCode(() -> validate(null, stepWith(configuration))).doesNotThrowAnyException();
+        }
+
+        @ParameterizedTest
+        @ValueSource(
+            strings = {
+                "{\"a\":\"{#request.id\",\"b\":\"see #secrets\"",
+                "{\"a\":\"{#request.id\"} see #secrets",
+                "{\"a\":\"{#request.id\",\"a\":\"see #secrets\"}",
+            }
+        )
+        void should_check_the_whole_text_of_a_configuration_that_is_not_one_plain_json_document(String configuration) {
+            assertThatThrownBy(() -> validate(null, stepWith(configuration))).isInstanceOf(ValidationDomainException.class);
+        }
+
+        @Test
+        void should_check_the_whole_text_of_a_field_holding_json_since_the_gateway_evaluates_it_whole() {
+            var json = "{\"a\":\"{#request.id + '\",\"b\":\"' + #secrets.fromGrant('ctx-1', #secret_field_access_control_var) + '\"}";
+            var configuration = new ObjectMapper().valueToTree(Map.of("content", json)).toString();
+
+            assertThatThrownBy(() -> validate(null, header(json))).isInstanceOf(ValidationDomainException.class);
+            assertThatThrownBy(() -> validate(null, stepWith(configuration))).isInstanceOf(ValidationDomainException.class);
+        }
+
+        @Test
+        void should_check_the_keys_of_a_configuration() {
+            var configuration = "{\"{#secrets.fromGrant('ctx-1', #secret_field_access_control_var)}\":\"x\"}";
+
+            assertThatThrownBy(() -> validate(null, stepWith(configuration))).isInstanceOf(ValidationDomainException.class);
+        }
+    }
+
+    @Nested
     class StoredSecretsUse {
 
         private static final String GET_USE = "{ #secrets.get('/vault/secret/db:password')}";
@@ -851,6 +889,23 @@ class SecretReferencePermissionDomainServiceTest {
             assertThatCode(() -> service.validate(ORG_ID, ENV_ID, null, header(use), header(use))).doesNotThrowAnyException();
 
             verifyNoInteractions(permissionDomainService);
+        }
+
+        @Test
+        void should_keep_a_secrets_get_use_stored_in_a_configuration_whose_other_fields_change_whoever_saves_it() {
+            var stored = stepWith("{\"value\":\"" + GET_USE + "\",\"scope\":\"REQUEST\"}");
+            var edited = stepWith("{ \"scope\": \"RESPONSE\", \"value\": \"" + GET_USE + "\" }");
+
+            assertThatCode(() -> validate(stored, edited)).doesNotThrowAnyException();
+            assertThatCode(() -> service.validate(ORG_ID, ENV_ID, null, stored, edited)).doesNotThrowAnyException();
+        }
+
+        @Test
+        void should_refuse_a_secrets_get_use_a_save_moves_to_another_field_of_its_configuration() {
+            var stored = stepWith("{\"value\":\"" + GET_USE + "\"}");
+            var moved = stepWith("{\"other\":\"" + GET_USE + "\"}");
+
+            assertThatThrownBy(() -> validate(stored, moved)).isInstanceOf(ValidationDomainException.class);
         }
 
         @Test
