@@ -130,6 +130,19 @@ class EnvironmentUserDocumentationPermissionUpgraderTest {
     }
 
     @Test
+    void should_remove_documentation_from_a_user_role_created_after_the_guardrail_upgrade() throws Exception {
+        Map<String, char[]> permissions = currentStockProfile();
+        permissions.remove(EnvironmentPermission.GUARDRAIL.getName());
+        givenOrganizations(ORGANIZATION_ID);
+        givenEnvironmentRoles(ORGANIZATION_ID, role("USER", true, permissions));
+
+        upgrader.upgrade();
+
+        assertThat(actionsByPermission(singleUpdate().getPermissions())).isEqualTo(actionsByPermission(withoutDocumentation(permissions)));
+        assertThat(logLines(Level.WARN)).isEmpty();
+    }
+
+    @Test
     void should_match_a_stock_profile_whatever_the_order_of_its_actions() throws Exception {
         Map<String, char[]> permissions = currentStockProfile();
         permissions.put(EnvironmentPermission.HITL_DECISIONS.getName(), new char[] { UPDATE.getId(), READ.getId() });

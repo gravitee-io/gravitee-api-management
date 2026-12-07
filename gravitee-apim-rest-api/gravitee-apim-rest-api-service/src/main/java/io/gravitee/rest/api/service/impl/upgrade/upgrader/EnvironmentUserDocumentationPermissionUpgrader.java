@@ -61,6 +61,7 @@ public class EnvironmentUserDocumentationPermissionUpgrader implements Upgrader 
      * The environment USER role as shipped, once the earlier role upgraders have run: the definition of the version that
      * created the organization, plus SHARED_POLICY_GROUP, GUARDRAIL and HITL_DECISIONS, which upgraders also grant to
      * existing roles. INTEGRATION and API_PRODUCT were only added to the definition, so older organizations lack them.
+     * GUARDRAIL is granted by its upgrader only, so an organization created after that upgrader ran lacks it.
      */
     private static final Map<String, Set<Character>> PROFILE_BEFORE_INTEGRATIONS = Map.of(
         EnvironmentPermission.API.getName(),
@@ -88,10 +89,15 @@ public class EnvironmentUserDocumentationPermissionUpgrader implements Upgrader 
         EnvironmentPermission.API_PRODUCT.getName(),
         actions(READ)
     );
+    private static final Map<String, Set<Character>> PROFILE_AFTER_GUARDRAIL_UPGRADE = without(
+        CURRENT_PROFILE,
+        EnvironmentPermission.GUARDRAIL.getName()
+    );
     private static final List<Map<String, Set<Character>>> STOCK_PROFILES = List.of(
         PROFILE_BEFORE_INTEGRATIONS,
         PROFILE_BEFORE_API_PRODUCTS,
-        CURRENT_PROFILE
+        CURRENT_PROFILE,
+        PROFILE_AFTER_GUARDRAIL_UPGRADE
     );
 
     private final RoleService roleService;
@@ -176,6 +182,12 @@ public class EnvironmentUserDocumentationPermissionUpgrader implements Upgrader 
         Map<String, Set<Character>> extended = new HashMap<>(profile);
         extended.put(permission, actions);
         return Map.copyOf(extended);
+    }
+
+    private static Map<String, Set<Character>> without(Map<String, Set<Character>> profile, String permission) {
+        Map<String, Set<Character>> reduced = new HashMap<>(profile);
+        reduced.remove(permission);
+        return Map.copyOf(reduced);
     }
 
     @Override
