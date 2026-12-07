@@ -4822,9 +4822,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@gravitee/gamma-lib-observability@npm:6.22.0":
-  version: 6.22.0
-  resolution: "@gravitee/gamma-lib-observability@npm:6.22.0"
+"@gravitee/gamma-lib-observability@npm:6.26.1":
+  version: 6.26.1
+  resolution: "@gravitee/gamma-lib-observability@npm:6.26.1"
   peerDependencies:
     "@gravitee/graphene-charts": ^3.59.4
     "@gravitee/graphene-core": ^3.59.4
@@ -4846,7 +4846,7 @@ __metadata:
       optional: true
     tailwindcss:
       optional: true
-  checksum: 10c0/3647d24cade4f116193bbf6ae8779d6376ed05cdde4b1aaaefd4cb4fa29894119953b710577a7d72b022e9e4146544d87f43634d3ba939cfb3c3a45c9fa50b56
+  checksum: 10c0/55a1b376bde6cee9a721272dc96aa144074bb6367903ccd7d20336ce0787c4a0f80d281145dc6cc80fb10820675f5bacbcbd0f9c008abe03466f0b137ba988e4
   languageName: node
   linkType: hard
 
@@ -4863,16 +4863,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@gravitee/graphene-charts@npm:3.65.1":
-  version: 3.65.1
-  resolution: "@gravitee/graphene-charts@npm:3.65.1"
+"@gravitee/graphene-charts@npm:3.67.0":
+  version: 3.67.0
+  resolution: "@gravitee/graphene-charts@npm:3.67.0"
   dependencies:
     "@dagrejs/dagre": "npm:3.0.0"
     d3-array: "npm:3.2.5"
     d3-scale: "npm:4.0.3"
     d3-shape: "npm:3.2.1"
   peerDependencies:
-    "@gravitee/graphene-core": ^3.65.1
+    "@gravitee/graphene-core": ^3.67.0
     "@xyflow/react": ^12.0.0
     react: ^19.0.0
     react-dom: ^19.0.0
@@ -4885,13 +4885,13 @@ __metadata:
       optional: true
     tailwindcss:
       optional: true
-  checksum: 10c0/d1200310837838f2ae582c3f581176e4b5e006b5e74e2e36dc67daaa8eefd7efbee1ee1000b81d74860a9549757cd9387c5b9543ccd13eed65ee9955e9f7ab27
+  checksum: 10c0/fb79598f3d2623b20bc1c19faf99cad41a28fe7653a5fd44dc245cf7919d75fa4fc6d35356bc269ff14ed06478fffeb7bfd2c761307fc14fd404e580eb385a3d
   languageName: node
   linkType: hard
 
-"@gravitee/graphene-core@npm:3.65.1":
-  version: 3.65.1
-  resolution: "@gravitee/graphene-core@npm:3.65.1"
+"@gravitee/graphene-core@npm:3.67.0":
+  version: 3.67.0
+  resolution: "@gravitee/graphene-core@npm:3.67.0"
   dependencies:
     "@base-ui/react": "npm:1.4.1"
     "@tailwindcss/cli": "npm:4.3.0"
@@ -4963,13 +4963,13 @@ __metadata:
   bin:
     graphene-check-classes: scripts/check-classes.mjs
     graphene-sync-ai-rules: scripts/sync-ai-rules.mjs
-  checksum: 10c0/d664f58d7cdef214a5646f5530556874bdf9b8ae771a2af0c06f09169b1045a043c681541ba73a30e1ed031174efaa6380168dbaa47a8f3b0bdbbcc1f14dc7a5
+  checksum: 10c0/485ccc6a95ef070e00c260239c0268c997030b44737261101c892870a0fb84bb4ace87c88b9f1484001ca32af78e75e467ebd72396c93992d4e0cff966f60fe7
   languageName: node
   linkType: hard
 
-"@gravitee/graphene-policy-studio@npm:3.65.1":
-  version: 3.65.1
-  resolution: "@gravitee/graphene-policy-studio@npm:3.65.1"
+"@gravitee/graphene-policy-studio@npm:3.67.0":
+  version: 3.67.0
+  resolution: "@gravitee/graphene-policy-studio@npm:3.67.0"
   dependencies:
     "@asciidoctor/core": "npm:3.0.4"
     "@dnd-kit/core": "npm:6.3.1"
@@ -4988,14 +4988,14 @@ __metadata:
     unified: "npm:11.0.5"
     zod: "npm:4.4.3"
   peerDependencies:
-    "@gravitee/graphene-core": ^3.65.1
+    "@gravitee/graphene-core": ^3.67.0
     react: ^19.0.0
     react-dom: ^19.0.0
     tailwindcss: ^4.0.0
   peerDependenciesMeta:
     tailwindcss:
       optional: true
-  checksum: 10c0/360a5a0abbf7a4b7ac2e67df7bddd7cbefce502bbb68bee26233554aaa365824e1f436a7d534446385751a7b84b150734f3da86a7191a4404bc17425c35f133d
+  checksum: 10c0/9cba1f4b65b201af013c382bb22d98473e08a4dcc060edaaabf8464f0106297619c81a8eb4c05ab26bd480dd46c497da21194a1ac0cd07939190dc4b299fbaad
   languageName: node
   linkType: hard
 
@@ -21797,11 +21797,11 @@ __metadata:
     "@fontsource/material-icons-two-tone": "npm:5.3.0"
     "@fontsource/montserrat": "npm:5.3.0"
     "@fontsource/roboto": "npm:5.3.0"
-    "@gravitee/gamma-lib-observability": "npm:6.22.0"
+    "@gravitee/gamma-lib-observability": "npm:6.26.1"
     "@gravitee/gamma-modules-sdk": "npm:1.3.0"
-    "@gravitee/graphene-charts": "npm:3.65.1"
-    "@gravitee/graphene-core": "npm:3.65.1"
-    "@gravitee/graphene-policy-studio": "npm:3.65.1"
+    "@gravitee/graphene-charts": "npm:3.67.0"
+    "@gravitee/graphene-core": "npm:3.67.0"
+    "@gravitee/graphene-policy-studio": "npm:3.67.0"
     "@gravitee/ui-analytics": "npm:18.0.0"
     "@gravitee/ui-components": "npm:5.0.2"
     "@gravitee/ui-particles-angular": "npm:18.0.2"
