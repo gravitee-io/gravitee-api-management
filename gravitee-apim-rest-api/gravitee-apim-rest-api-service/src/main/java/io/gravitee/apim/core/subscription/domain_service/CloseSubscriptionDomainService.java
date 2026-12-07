@@ -200,9 +200,7 @@ public class CloseSubscriptionDomainService {
     ) {
         String referenceId = subscriptionEntity.referenceIdOrApiId();
         boolean isApiProduct = SubscriptionReferenceType.API_PRODUCT == subscriptionEntity.getReferenceType();
-        var createdAt = event == SubscriptionAuditEvent.SUBSCRIPTION_CLOSED
-            ? updatedSubscription.getUpdatedAt()
-            : updatedSubscription.getClosedAt();
+        var createdAt = updatedSubscription.getUpdatedAt();
 
         if (referenceId != null && isApiProduct) {
             auditDomainService.createApiProductAuditLog(
