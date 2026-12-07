@@ -55,6 +55,7 @@ import io.gravitee.gamma.rest.infra.adapter.AdditionalMetricGrammarPortAdapter;
 import io.gravitee.gamma.rest.infra.adapter.EntrypointScopeProviderAdapter;
 import io.gravitee.gamma.rest.infra.adapter.ObservabilityLogsDataPortAdapter;
 import io.gravitee.rest.api.model.v4.log.connection.BaseConnectionLog;
+import io.gravitee.rest.api.model.v4.log.connection.ConnectionLogDetail;
 import java.time.Instant;
 import java.util.List;
 import java.util.OptionalLong;
@@ -314,16 +315,75 @@ class SearchObservabilityLogsExportModeTest {
                 .isEqualTo("observability.export.request_logs_only");
             verify(logsDataPort, never()).searchLogs(any(), any(), any());
         }
+    }
+
+    @Nested
+    class Payload {
+
+        /** Every other request carries the needle in its response body, the newest last. */
+        private void givenRequestsWithEveryOtherBodyMatching(int count) {
+            givenMatchingRequests(count);
+            connectionLogs.initWithConnectionLogDetails(
+                IntStream.range(0, count)
+                    .filter(i -> i % 2 == 0)
+                    .mapToObj(i ->
+                        ConnectionLogDetail.builder()
+                            .apiId(API_ID)
+                            .requestId("req-" + i)
+                            .timestamp(FROM.plusSeconds(i).toString())
+                            .entrypointResponse(ConnectionLogDetail.Response.builder().body("needle " + i).build())
+                            .build()
+                    )
+                    .map(ConnectionLogDetail.class::cast)
+                    .toList()
+            );
+        }
 
         @Test
-        void should_refuse_to_export_a_payload_match() {
-            var filter = new FilterCondition("PAYLOAD", FilterOperator.CONTAINS, List.of("needle"));
+        void should_export_the_payload_matches_in_full_pages_newest_first() {
+            givenRequestsWithEveryOtherBodyMatching(3_000);
+            var payload = new FilterCondition("PAYLOAD", FilterOperator.CONTAINS, List.of("needle"));
+            var useCase = useCase(DEFAULT_LIMITS, false);
 
-            assertThatThrownBy(() -> useCase(DEFAULT_LIMITS, false).execute(exportPage(1, 1_000, filter)))
-                .isInstanceOf(InvalidLogsExportException.class)
-                .extracting("technicalCode")
-                .isEqualTo("observability.export.payload_not_supported");
-            verify(logsDataPort, never()).searchLogs(any(), any(), any());
+            var first = useCase.execute(exportPage(1, 1_000, payload));
+            var second = useCase.execute(exportPage(2, 1_000, payload));
+
+            assertThat(requestIds(first)).hasSize(1_000).startsWith("req-2998").endsWith("req-1000");
+            assertThat(requestIds(second)).hasSize(500).startsWith("req-998").endsWith("req-0");
+            assertThat(first.data().totalCount()).isEmpty();
+        }
+
+        @Test
+        void should_flag_an_export_page_whose_body_search_left_older_matches_out() {
+            givenRequestsWithEveryOtherBodyMatching(30);
+            var payload = new FilterCondition("PAYLOAD", FilterOperator.CONTAINS, List.of("needle"));
+
+            var whole = useCase(DEFAULT_LIMITS, false).execute(exportPage(1, 1_000, payload));
+            connectionLogs.withBodyMatchLimit(10);
+            var cut = useCase(DEFAULT_LIMITS, false).execute(exportPage(1, 1_000, payload));
+
+            assertThat(requestIds(whole)).hasSize(15);
+            assertThat(whole.data().totalCountIsLowerBound()).isFalse();
+            assertThat(requestIds(cut)).hasSize(10).startsWith("req-28").endsWith("req-10");
+            assertThat(cut.data().totalCountIsLowerBound()).isTrue();
+            assertThat(cut.data().totalCount()).isEmpty();
+        }
+
+        @Test
+        void should_count_a_search_that_reached_only_the_newest_body_matches_as_a_lower_bound() {
+            givenRequestsWithEveryOtherBodyMatching(30);
+            var payload = new FilterCondition("PAYLOAD", FilterOperator.CONTAINS, List.of("needle"));
+            var search = new SearchObservabilityLogsUseCase.Input(ORG_ID, ENV_ID, List.of(payload), FROM, TO, 1, 5);
+
+            var exact = useCase(DEFAULT_LIMITS, false).execute(search);
+            connectionLogs.withBodyMatchLimit(10);
+            var cut = useCase(DEFAULT_LIMITS, false).execute(search);
+
+            assertThat(exact.data().totalCount()).hasValue(15);
+            assertThat(exact.data().totalCountIsLowerBound()).isFalse();
+            assertThat(cut.data().totalCount()).hasValue(10);
+            assertThat(cut.data().totalCountIsLowerBound()).isTrue();
+            assertThat(requestIds(cut)).containsExactly("req-28", "req-26", "req-24", "req-22", "req-20");
         }
     }
 

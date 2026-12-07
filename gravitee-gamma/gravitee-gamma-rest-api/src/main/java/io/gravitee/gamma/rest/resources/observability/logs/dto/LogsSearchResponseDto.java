@@ -16,6 +16,7 @@
 package io.gravitee.gamma.rest.resources.observability.logs.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import io.gravitee.gamma.rest.core.observability.logs.model.LogsPage;
 import io.gravitee.gamma.rest.core.observability.logs.use_case.SearchObservabilityLogsUseCase;
 import io.gravitee.gamma.rest.resources.dto.PaginatedResponseDto;
 import java.util.List;
@@ -25,13 +26,23 @@ import java.util.List;
  * plus the export limits and the end-user setting the logs explorer reads before it offers an export.
  *
  * <p>An export page is not counted: its {@code pagination.totalCount}, {@code pagination.pageCount} and
- * {@code exportLimits.capReached} are left out rather than sent with a value nobody computed.
+ * {@code exportLimits.capReached} are left out rather than sent with a value nobody computed. Its
+ * {@code pagination.totalCountIsLowerBound} is sent only when true: a payload export that reached only the newest
+ * body matches stops before the older ones, and a short page would otherwise read as the last of them all.
  *
  * @author GraviteeSource Team
  */
 public record LogsSearchResponseDto(List<LogEntryDto> data, Pagination pagination, ExportLimitsDto exportLimits, boolean endUserDisplayed) {
+    /** @param totalCountIsLowerBound whether more logs may match than {@code totalCount} says */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record Pagination(Long totalCount, int page, int perPage, Integer pageCount, int pageItemsCount) {}
+    public record Pagination(
+        Long totalCount,
+        int page,
+        int perPage,
+        Integer pageCount,
+        int pageItemsCount,
+        Boolean totalCountIsLowerBound
+    ) {}
 
     /**
      * @param cap the most rows one export holds
@@ -49,7 +60,8 @@ public record LogsSearchResponseDto(List<LogEntryDto> data, Pagination paginatio
             output.page(),
             output.perPage(),
             totalCount.isPresent() ? PaginatedResponseDto.pageCount(totalCount.getAsLong(), output.perPage()) : null,
-            data.size()
+            data.size(),
+            totalCountIsLowerBound(output.data())
         );
         var limits = output.exportLimits();
         return new LogsSearchResponseDto(
@@ -58,5 +70,12 @@ public record LogsSearchResponseDto(List<LogEntryDto> data, Pagination paginatio
             new ExportLimitsDto(limits.cap(), limits.pageSize(), output.capReached().orElse(null)),
             output.endUserDisplayed()
         );
+    }
+
+    private static Boolean totalCountIsLowerBound(LogsPage page) {
+        if (page.totalCount().isPresent()) {
+            return page.totalCountIsLowerBound();
+        }
+        return page.totalCountIsLowerBound() ? true : null;
     }
 }

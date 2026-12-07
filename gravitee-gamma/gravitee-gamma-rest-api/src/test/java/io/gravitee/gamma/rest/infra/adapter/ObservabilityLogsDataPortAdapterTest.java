@@ -174,6 +174,30 @@ class ObservabilityLogsDataPortAdapterTest {
     }
 
     @Test
+    void should_carry_a_count_the_log_search_calls_a_lower_bound() {
+        when(connectionLogsCrudService.searchApiConnectionLogs(any(), any(SearchLogsFilters.class), any(), any())).thenReturn(
+            new SearchLogsResponse<>(10_000, List.of(BaseConnectionLog.builder().apiId("api-1").build()), null, true)
+        );
+
+        var page = adapter.searchLogs(ORG, ENV, queryWith());
+
+        assertThat(page.totalCount()).hasValue(10_000);
+        assertThat(page.totalCountIsLowerBound()).isTrue();
+    }
+
+    @Test
+    void should_carry_an_exact_count_as_exact() {
+        when(connectionLogsCrudService.searchApiConnectionLogs(any(), any(SearchLogsFilters.class), any(), any())).thenReturn(
+            new SearchLogsResponse<>(1, List.of(BaseConnectionLog.builder().apiId("api-1").build()))
+        );
+
+        var page = adapter.searchLogs(ORG, ENV, queryWith());
+
+        assertThat(page.totalCount()).hasValue(1);
+        assertThat(page.totalCountIsLowerBound()).isFalse();
+    }
+
+    @Test
     void should_carry_the_trace_id_onto_log_rows() {
         // The correlation key is what turns a request row into a jump to its OTel trace, so it has to
         // travel on the light row, not only on the detail the drawer fetches afterwards.
@@ -1400,6 +1424,18 @@ class ObservabilityLogsDataPortAdapterTest {
         }
 
         @Test
+        void should_count_decisions_past_the_result_window_exactly() {
+            when(authzDecisionLogsCrudService.searchDecisionLogs(any(), any(), any())).thenReturn(
+                new SearchLogsResponse<>(25_000, List.of())
+            );
+
+            var page = adapter.searchLogs(ORG, ENV, decisionQuery());
+
+            assertThat(page.totalCount()).hasValue(25_000);
+            assertThat(page.totalCountIsLowerBound()).isFalse();
+        }
+
+        @Test
         void should_leave_absent_decision_details_null() {
             when(authzDecisionLogsCrudService.searchDecisionLogs(any(), any(), any())).thenReturn(
                 new SearchLogsResponse<>(1, List.of(AuthzDecisionLog.builder().eventId("evt-1").apiId("api-1").build()))
@@ -1634,6 +1670,21 @@ class ObservabilityLogsDataPortAdapterTest {
                     .build()
             );
             verifyNoInteractions(connectionLogsCrudService, authzDecisionLogsCrudService);
+        }
+
+        @Test
+        void should_carry_a_guardrail_count_the_store_capped_as_a_lower_bound() {
+            when(guardrailDecisionLogsCrudService.searchDecisionLogs(any(), any(), any()))
+                .thenReturn(new SearchLogsResponse<>(10_000, List.of(), null, true))
+                .thenReturn(new SearchLogsResponse<>(9_999, List.of()));
+
+            var capped = adapter.searchLogs(ORG, ENV, guardrailQueryWith());
+            var exact = adapter.searchLogs(ORG, ENV, guardrailQueryWith());
+
+            assertThat(capped.totalCount()).hasValue(10_000);
+            assertThat(capped.totalCountIsLowerBound()).isTrue();
+            assertThat(exact.totalCount()).hasValue(9_999);
+            assertThat(exact.totalCountIsLowerBound()).isFalse();
         }
 
         @Test
