@@ -21,9 +21,13 @@ import static org.mockito.Mockito.when;
 
 import io.gravitee.node.vertx.ssl.TlsHandshakeInfo;
 import io.gravitee.reporter.api.v4.metric.Metrics;
+import java.security.KeyPairGenerator;
 import java.security.PublicKey;
 import java.security.cert.Certificate;
 import java.security.cert.X509Certificate;
+import java.security.spec.ECGenParameterSpec;
+import java.time.Instant;
+import java.util.Date;
 import java.util.List;
 import javax.net.ssl.SSLPeerUnverifiedException;
 import javax.net.ssl.SSLSession;
@@ -96,6 +100,18 @@ class TlsMetricsTest {
         }
 
         @Test
+        void should_record_the_client_certificate_key_size_expiry_and_fingerprint_under_mtls() throws Exception {
+            final X509Certificate certificate = certificate("SHA256withECDSA", ecKey("secp256r1"), NOT_AFTER, new byte[] { 1, 2, 3 });
+
+            TlsMetrics.inbound(metrics, session(CLASSIC, certificate));
+
+            assertThat(metrics.keywordAdditionalMetrics())
+                .containsEntry("keyword_tls_client-cert-key-size", "256")
+                .containsEntry("keyword_tls_client-cert-not-after", "2027-03-01T12:00:00Z")
+                .containsEntry("keyword_tls_client-cert-fingerprint", "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81");
+        }
+
+        @Test
         void should_report_an_unknown_readiness_when_the_handshake_was_not_captured() throws Exception {
             TlsMetrics.inbound(metrics, session(null, null));
 
@@ -131,6 +147,36 @@ class TlsMetricsTest {
         }
 
         @Test
+        void should_record_the_backend_certificate_key_size_expiry_and_fingerprint() throws Exception {
+            final X509Certificate certificate = certificate("SHA256withRSA", rsaKey(2048), NOT_AFTER, new byte[] { 4, 5, 6 });
+
+            TlsMetrics.endpoint(metrics, session(HYBRID, certificate));
+
+            assertThat(metrics.keywordAdditionalMetrics())
+                .containsEntry("keyword_tls_endpoint_cert-key-size", "2048")
+                .containsEntry("keyword_tls_endpoint_cert-not-after", "2027-03-01T12:00:00Z")
+                .containsKey("keyword_tls_endpoint_cert-fingerprint");
+        }
+
+        @Test
+        void should_record_the_curve_size_of_an_edwards_key() throws Exception {
+            final X509Certificate certificate = certificate("Ed25519", edKey(), NOT_AFTER, new byte[] { 7 });
+
+            TlsMetrics.endpoint(metrics, session(HYBRID, certificate));
+
+            assertThat(metrics.keywordAdditionalMetrics()).containsEntry("keyword_tls_endpoint_cert-key-size", "255");
+        }
+
+        @Test
+        void should_leave_out_a_key_size_it_cannot_tell() throws Exception {
+            TlsMetrics.endpoint(metrics, session(HYBRID, certificate("RSA", "SHA256withRSA")));
+
+            assertThat(metrics.keywordAdditionalMetrics())
+                .doesNotContainKey("keyword_tls_endpoint_cert-key-size")
+                .containsEntry("keyword_tls_endpoint_cert-key-alg", "RSA");
+        }
+
+        @Test
         void should_flag_a_backend_that_picked_a_classic_group_despite_the_offer_as_not_ready() throws Exception {
             TlsMetrics.endpoint(metrics, session(HYBRID_OFFERED_CLASSIC_PICKED, null));
 
@@ -158,12 +204,40 @@ class TlsMetricsTest {
         return session;
     }
 
-    private static X509Certificate certificate(String keyAlgorithm, String signatureAlgorithm) {
+    private static final Date NOT_AFTER = Date.from(Instant.parse("2027-03-01T12:00:00Z"));
+
+    private static PublicKey rsaKey(int size) throws Exception {
+        final KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+        generator.initialize(size);
+        return generator.generateKeyPair().getPublic();
+    }
+
+    private static PublicKey ecKey(String curve) throws Exception {
+        final KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
+        generator.initialize(new ECGenParameterSpec(curve));
+        return generator.generateKeyPair().getPublic();
+    }
+
+    private static PublicKey edKey() throws Exception {
+        return KeyPairGenerator.getInstance("Ed25519").generateKeyPair().getPublic();
+    }
+
+    private static X509Certificate certificate(String signatureAlgorithm, PublicKey key, Date notAfter, byte[] encoded) throws Exception {
+        final X509Certificate certificate = mock(X509Certificate.class);
+        when(certificate.getPublicKey()).thenReturn(key);
+        when(certificate.getSigAlgName()).thenReturn(signatureAlgorithm);
+        when(certificate.getNotAfter()).thenReturn(notAfter);
+        when(certificate.getEncoded()).thenReturn(encoded);
+        return certificate;
+    }
+
+    private static X509Certificate certificate(String keyAlgorithm, String signatureAlgorithm) throws Exception {
         final PublicKey key = mock(PublicKey.class);
         when(key.getAlgorithm()).thenReturn(keyAlgorithm);
         final X509Certificate certificate = mock(X509Certificate.class);
         when(certificate.getPublicKey()).thenReturn(key);
         when(certificate.getSigAlgName()).thenReturn(signatureAlgorithm);
+        when(certificate.getEncoded()).thenReturn(new byte[] { 0 });
         return certificate;
     }
 }

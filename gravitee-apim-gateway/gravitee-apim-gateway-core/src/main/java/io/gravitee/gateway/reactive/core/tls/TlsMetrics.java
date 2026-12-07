@@ -17,8 +17,17 @@ package io.gravitee.gateway.reactive.core.tls;
 
 import io.gravitee.node.vertx.ssl.TlsHandshakeInfo;
 import io.gravitee.reporter.api.v4.metric.Metrics;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.PublicKey;
 import java.security.cert.Certificate;
+import java.security.cert.CertificateEncodingException;
 import java.security.cert.X509Certificate;
+import java.security.interfaces.ECKey;
+import java.security.interfaces.EdECKey;
+import java.security.interfaces.RSAKey;
+import java.security.spec.NamedParameterSpec;
+import java.util.HexFormat;
 import java.util.Optional;
 import javax.net.ssl.SSLPeerUnverifiedException;
 import javax.net.ssl.SSLSession;
@@ -91,6 +100,11 @@ public final class TlsMetrics {
         peerCertificate(session).ifPresent(certificate -> {
             putKeyword(metrics, prefix + certificatePrefix + "key-alg", certificate.getPublicKey().getAlgorithm());
             putKeyword(metrics, prefix + certificatePrefix + "sig-alg", certificate.getSigAlgName());
+            keySize(certificate.getPublicKey()).ifPresent(size -> putKeyword(metrics, prefix + certificatePrefix + "key-size", size));
+            if (certificate.getNotAfter() != null) {
+                putKeyword(metrics, prefix + certificatePrefix + "not-after", certificate.getNotAfter().toInstant().toString());
+            }
+            fingerprint(certificate).ifPresent(fingerprint -> putKeyword(metrics, prefix + certificatePrefix + "fingerprint", fingerprint));
         });
     }
 
@@ -106,6 +120,26 @@ public final class TlsMetrics {
             return PqcReadiness.UNKNOWN;
         }
         return info.negotiatedPostQuantum() ? PqcReadiness.READY : PqcReadiness.NOT_READY;
+    }
+
+    /** The key size in bits, as a keyword: the RSA modulus, the EC field, the Edwards curve. Empty for any other key. */
+    private static Optional<String> keySize(PublicKey key) {
+        return switch (key) {
+            case RSAKey rsa -> Optional.of(String.valueOf(rsa.getModulus().bitLength()));
+            case ECKey ec -> Optional.of(String.valueOf(ec.getParams().getCurve().getField().getFieldSize()));
+            case EdECKey edwards -> Optional.of(NamedParameterSpec.ED448.getName().equals(edwards.getParams().getName()) ? "448" : "255");
+            default -> Optional.empty();
+        };
+    }
+
+    /** The SHA-256 of the DER encoding: tells certificates apart without recording who they name. */
+    private static Optional<String> fingerprint(X509Certificate certificate) {
+        try {
+            return Optional.of(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(certificate.getEncoded())));
+        } catch (CertificateEncodingException | NoSuchAlgorithmException unreadable) {
+            // A certificate that cannot be encoded cannot be told apart: its other facts are still recorded.
+            return Optional.empty();
+        }
     }
 
     private static Optional<X509Certificate> peerCertificate(SSLSession session) {
