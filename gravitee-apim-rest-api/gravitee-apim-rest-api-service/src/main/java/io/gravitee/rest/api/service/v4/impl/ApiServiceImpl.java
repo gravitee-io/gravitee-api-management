@@ -29,8 +29,10 @@ import io.gravitee.apim.core.api.domain_service.property.PropertyDomainService;
 import io.gravitee.apim.core.api.model.ApiMetadata;
 import io.gravitee.apim.core.api.model.property.EncryptableProperty;
 import io.gravitee.apim.core.api.query_service.ApiMetadataQueryService;
+import io.gravitee.apim.core.api.service_provider.ApiLifecycleNotifier;
 import io.gravitee.apim.core.api_product.domain_service.RemoveApiFromApiProductsDomainService;
 import io.gravitee.apim.core.api_product.model.ApiProductComposition;
+import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.flow.crud_service.FlowCrudService;
 import io.gravitee.apim.core.portal_page.domain_service.ApiDocumentationCleanupDomainService;
 import io.gravitee.apim.core.subscription_form.domain_service.RemoveApiFromSubscriptionFormDomainService;
@@ -183,6 +185,7 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
     private final RemoveApiFromSubscriptionFormDomainService removeApiFromSubscriptionFormDomainService;
     private final ApiMetadataQueryService apiMetadataQueryService;
     private final PropertyDomainService propertyDomainService;
+    private final ApiLifecycleNotifier apiLifecycleNotifier;
 
     private static final String EMAIL_METADATA_VALUE = "${(api.primaryOwner.email)!''}";
     private static final String EXPAND_PRIMARY_OWNER = "primaryOwner";
@@ -222,7 +225,8 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
         RemoveApiFromApiProductsDomainService removeApiFromApiProductsDomainService,
         RemoveApiFromSubscriptionFormDomainService removeApiFromSubscriptionFormDomainService,
         ApiMetadataQueryService apiMetadataQueryService,
-        PropertyDomainService propertyDomainService
+        PropertyDomainService propertyDomainService,
+        ApiLifecycleNotifier apiLifecycleNotifier
     ) {
         this.apiRepository = apiRepository;
         this.apiMapper = apiMapper;
@@ -259,6 +263,7 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
         this.removeApiFromSubscriptionFormDomainService = removeApiFromSubscriptionFormDomainService;
         this.apiMetadataQueryService = apiMetadataQueryService;
         this.propertyDomainService = propertyDomainService;
+        this.apiLifecycleNotifier = apiLifecycleNotifier;
     }
 
     @Override
@@ -737,6 +742,15 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
             topApiService.delete(executionContext, apiId);
             // Remove API from the subscription form dedicated to it, while the API still exists to retry on failure
             removeApiFromSubscriptionFormDomainService.removeApi(api.getEnvironmentId(), apiId);
+            // While the API still exists, so a module that fails to clean what it keeps for it leaves the deletion retryable
+            apiLifecycleNotifier.onApiDeleted(
+                apiId,
+                AuditInfo.builder()
+                    .organizationId(executionContext.getOrganizationId())
+                    .environmentId(executionContext.getEnvironmentId())
+                    .actor(getAuthenticatedUserAsAuditActor())
+                    .build()
+            );
             // Delete API
             apiRepository.delete(apiId);
             // Delete memberships
