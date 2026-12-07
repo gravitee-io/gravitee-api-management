@@ -319,10 +319,12 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
             return alertTriggerConverter
                 .toReadableAlertTriggerEntities(triggers.stream())
                 .map(entity -> {
-                    getLastEvent(entity.getId()).ifPresent(alertEvent -> {
-                        entity.setLastAlertAt(alertEvent.getCreatedAt());
-                        entity.setLastAlertMessage(alertEvent.getMessage());
-                    });
+                    alertEventRepository
+                        .findLastByAlert(entity.getId())
+                        .ifPresent(alertEvent -> {
+                            entity.setLastAlertAt(alertEvent.getCreatedAt());
+                            entity.setLastAlertMessage(alertEvent.getMessage());
+                        });
 
                     final Date from = new Date(System.currentTimeMillis());
 
@@ -848,15 +850,6 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
     private int countEvents(final String triggerId, final long from, final long to) {
         AlertEventCriteria criteria = new AlertEventCriteria.Builder().alert(triggerId).from(from).to(to).build();
         return Math.toIntExact(alertEventRepository.count(criteria));
-    }
-
-    private Optional<AlertEvent> getLastEvent(final String triggerId) {
-        Page<AlertEvent> alertEventsRepo = alertEventRepository.search(
-            new AlertEventCriteria.Builder().alert(triggerId).from(0).to(0).build(),
-            new PageableBuilder().pageNumber(0).pageSize(1).build()
-        );
-
-        return (alertEventsRepo.getPageElements() == 0) ? Optional.empty() : Optional.of(alertEventsRepo.getContent().get(0));
     }
 
     private StringCondition stringMatchesCondition(ReferenceContext.Type key, String value) {
