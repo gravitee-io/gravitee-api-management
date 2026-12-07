@@ -3,6 +3,9 @@
 
 This file documents all notable changes to [Gravitee.io API Management 3.x](https://github.com/gravitee-io/helm-charts/tree/master/apim/3.x) Helm Chart. The release numbering uses [semantic versioning](http://semver.org).
 
+### 4.12.38
+- Bump the Gravitee node Hazelcast cache and cluster plugins to 9.23.2, to stay consistent with `gravitee-node.version` in the APIM `pom.xml`.
+
 ### 4.12.37
 - Add `gateway.kafka.credentialRevalidationInterval` and `gateway.kafka.oauthbearer.maxTokenLifetime`, rendered as `kafka.credentialRevalidationInterval` and `kafka.oauthbearer.maxTokenLifetime` in the gateway `gravitee.yml`. The chart only renders the Kafka keys it knows, so they could not be set from the values. `credentialRevalidationInterval` is how often, in milliseconds, the gateway checks the credential of each open Kafka client connection and closes the ones whose API key was revoked or expired, or whose subscription was closed, paused or has ended (default 10000; 0 or less turns the check off). It is read only by a gateway whose native Kafka reactor includes that check; an earlier reactor ignores it. `oauthbearer.maxTokenLifetime` is the longest time, in milliseconds, a connection on an OAuth2 or JWT plan stays authenticated with one token before the client must re-authenticate (default 3600000, 1 hour); the OAuth2 and JWT policies already read it. Both are unset by default, so the gateway keeps its defaults and nothing changes.
 
