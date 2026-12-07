@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.service.impl;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.Mockito.when;
@@ -23,12 +24,15 @@ import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.ApplicationRepository;
 import io.gravitee.repository.management.model.Application;
 import io.gravitee.repository.management.model.ApplicationStatus;
+import io.gravitee.repository.management.model.ApplicationType;
 import io.gravitee.rest.api.model.EnvironmentEntity;
 import io.gravitee.rest.api.service.EnvironmentService;
 import io.gravitee.rest.api.service.MembershipService;
 import io.gravitee.rest.api.service.UserService;
+import io.gravitee.rest.api.service.configuration.application.ClientRegistrationService;
 import java.util.Map;
 import java.util.Optional;
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -64,6 +68,9 @@ public class ApplicationService_FindByIdAsMapTest {
     @Mock
     private io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateCrudService clientCertificateCrudService;
 
+    @Mock
+    private ClientRegistrationService clientRegistrationService;
+
     @Test
     public void shouldFindByIdAsMap() throws TechnicalException {
         Application application = new Application();
@@ -90,5 +97,33 @@ public class ApplicationService_FindByIdAsMapTest {
 
         // picture has been explicitly removed from map data
         assertFalse(resultMap.containsKey("picture"));
+    }
+
+    @Test
+    public void should_map_an_oauth_application_with_its_client_id_only() throws TechnicalException {
+        Application application = new Application();
+        application.setId(APPLICATION_ID);
+        application.setEnvironmentId("env-id");
+        application.setStatus(ApplicationStatus.ACTIVE);
+        application.setType(ApplicationType.BACKEND_TO_BACKEND);
+        application.setMetadata(
+            Map.of(Application.METADATA_REGISTRATION_PAYLOAD, "{\"client_id\":\"my-client-id\",\"client_secret\":\"my-secret\"}")
+        );
+
+        EnvironmentEntity environment = new EnvironmentEntity();
+        environment.setId("env-id");
+        environment.setOrganizationId("org-id");
+
+        when(applicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.of(application));
+        when(environmentService.findById("env-id")).thenReturn(environment);
+
+        Map<String, Object> resultMap = applicationService.findByIdAsMap(APPLICATION_ID);
+
+        assertThat(resultMap)
+            .extractingByKey("settings", InstanceOfAssertFactories.MAP)
+            .extractingByKey("oauth", InstanceOfAssertFactories.MAP)
+            .containsEntry("client_id", "my-client-id")
+            .extractingByKey("client_secret")
+            .isNull();
     }
 }
