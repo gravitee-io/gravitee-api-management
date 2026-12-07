@@ -173,5 +173,17 @@ export function getReleaseBranch() {
     console.log(chalk.red(`Name the line to release, and only one: 4.14, or hotfix/4.13.0 for a hotfix.`));
     process.exit(1);
   }
-  return branchOfLine(String(argv._[0]));
+  const branch = branchOfLine(String(argv._[0]));
+  if (branch !== AIHUB_BRANCH) {
+    console.log(chalk.red(`These release scripts are the ${AIHUB_BRANCH} branch's: they release ${AIHUB_BRANCH} and nothing else.`));
+    console.log(`Release ${branch} from a checkout of ${branch} itself.`);
+    process.exit(1);
+  }
+  return branch;
 }
+
+/**
+ * The branch the 4.15 pre-releases of AI Hub ship from. Its release scripts release it alone, so the
+ * pre-releases start from here and every other line from its own branch.
+ */
+const AIHUB_BRANCH = 'aihub';
