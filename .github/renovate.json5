@@ -146,6 +146,11 @@
             "matchBaseBranches": ["/^\\d+\\.\\d+\\.x$/"],
             "matchUpdateTypes": ["minor", "major"],
             "enabled": false
+        },
+        {
+            "description": "Renovate has no credentials for the private Azure registry, so it can never look these images up.",
+            "matchPackageNames": ["graviteeio.azurecr.io/**"],
+            "enabled": false
         }
     ]
 }
