@@ -41,6 +41,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.lenient;
@@ -89,6 +90,7 @@ import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.observers.TestObserver;
 import io.reactivex.rxjava3.subscribers.TestSubscriber;
 import io.vertx.core.http.impl.headers.HeadersMultiMap;
+import io.vertx.core.impl.NoStackTraceTimeoutException;
 import io.vertx.rxjava3.core.Vertx;
 import io.vertx.rxjava3.core.http.HttpServer;
 import io.vertx.rxjava3.core.http.HttpServerResponse;
@@ -131,6 +133,7 @@ class HttpConnectorTest {
     protected static final int REQUEST_BODY_LENGTH = REQUEST_BODY.getBytes().length;
     protected static final String BACKEND_RESPONSE_BODY = "response from backend";
     public static final int TIMEOUT_SECONDS = 60;
+    private static final String UPSTREAM_TARGET = "http://backend:8080/team";
     private static final String ERROR_ENDPOINT = "/error";
     /**
      * Path of the stubs that answer late. Their serve outlives the test that started it and re-enters the request
@@ -258,7 +261,7 @@ class HttpConnectorTest {
     void should_record_backend_connection_reset_on_metrics_when_response_stream_fails() {
         when(metrics.getErrorKey()).thenReturn(null);
 
-        cut.recordBackendResponseStreamFailure(ctx, new IOException("Connection reset by peer"));
+        cut.recordBackendResponseStreamFailure(ctx, UPSTREAM_TARGET, new IOException("Connection reset by peer"));
 
         verify(metrics).setErrorKey("GATEWAY_CLIENT_CONNECTION_RESET");
         verify(metrics).setErrorMessage("Connection reset by peer");
@@ -267,10 +270,38 @@ class HttpConnectorTest {
     }
 
     @Test
+    void should_keep_the_query_values_of_a_timeout_out_of_the_stream_failure_log_line_and_metrics() {
+        final Logger logger = mock(Logger.class);
+        when(ctx.withLogger(any())).thenReturn(logger);
+        when(metrics.getErrorKey()).thenReturn(null);
+
+        cut.recordBackendResponseStreamFailure(
+            ctx,
+            "http://backend:8080/team?api-key=secret",
+            new NoStackTraceTimeoutException(
+                "The timeout period of 10000ms has been exceeded while executing GET /team?api-key=secret for server backend:8080"
+            )
+        );
+
+        verify(logger).error(
+            eq("Exception occurred while handling response chunk from upstream [{}]"),
+            argThat((Object uri) -> uri.toString().equals("http://backend:8080/team?api-key=***")),
+            argThat(
+                (Object failure) ->
+                    ((Throwable) failure).getMessage().contains("GET /team?api-key=***") &&
+                    !((Throwable) failure).getMessage().contains("secret")
+            )
+        );
+        verify(metrics).setErrorMessage(
+            "The timeout period of 10000ms has been exceeded while executing GET /team?api-key=*** for server backend:8080"
+        );
+    }
+
+    @Test
     void should_not_overwrite_an_already_recorded_error_on_response_stream_failure() {
         when(metrics.getErrorKey()).thenReturn("CLIENT_ABORTED_DURING_RESPONSE_ERROR");
 
-        cut.recordBackendResponseStreamFailure(ctx, new IOException("Connection reset by peer"));
+        cut.recordBackendResponseStreamFailure(ctx, UPSTREAM_TARGET, new IOException("Connection reset by peer"));
 
         verify(metrics, never()).setErrorKey(anyString());
         verify(metrics, never()).setErrorMessage(anyString());
@@ -860,6 +891,47 @@ class HttpConnectorTest {
         wiremock.verify(1, getRequestedFor(urlPathEqualTo("/error")));
     }
 
+    @Test
+    void should_keep_the_query_values_out_of_the_pooled_connection_retry_warning() throws InterruptedException {
+        final Logger logger = mock(Logger.class);
+        when(ctx.withLogger(any())).thenReturn(logger);
+        when(request.method()).thenReturn(HttpMethod.GET);
+        configuration.setTarget("http://localhost:" + wiremock.port() + "/team?api-key=secret");
+        cut = new HttpConnector(configuration, sharedConfiguration, new HttpClientFactory());
+
+        wiremock.stubFor(
+            get(urlPathEqualTo("/team"))
+                .inScenario(POOLED_CONNECTION_SCENARIO)
+                .whenScenarioStateIs(Scenario.STARTED)
+                .willReturn(ok(BACKEND_RESPONSE_BODY))
+                .willSetStateTo(PEER_CLOSED_THE_POOLED_CONNECTION)
+        );
+        wiremock.stubFor(
+            get(urlPathEqualTo("/team"))
+                .inScenario(POOLED_CONNECTION_SCENARIO)
+                .whenScenarioStateIs(PEER_CLOSED_THE_POOLED_CONNECTION)
+                .willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER))
+                .willSetStateTo(PEER_ACCEPTS_A_FRESH_CONNECTION)
+        );
+        wiremock.stubFor(
+            get(urlPathEqualTo("/team"))
+                .inScenario(POOLED_CONNECTION_SCENARIO)
+                .whenScenarioStateIs(PEER_ACCEPTS_A_FRESH_CONNECTION)
+                .willReturn(ok(BACKEND_RESPONSE_BODY))
+        );
+
+        primePooledConnection();
+
+        final TestObserver<Void> obs = cut.connect(ctx).test();
+        assertNoTimeout(obs);
+        obs.assertComplete();
+
+        verify(logger).warn(
+            eq("Pooled connection to [{}] was closed or reset by the peer, retrying once on a fresh connection"),
+            argThat((Object uri) -> uri.toString().equals("http://localhost:" + wiremock.port() + "/team?api-key=***"))
+        );
+    }
+
     @ParameterizedTest
     @EnumSource(value = Fault.class, names = { "EMPTY_RESPONSE", "CONNECTION_RESET_BY_PEER" })
     void should_retry_on_a_fresh_connection_when_the_pooled_connection_was_closed_or_reset_by_the_peer(final Fault fault)
@@ -1333,6 +1405,25 @@ class HttpConnectorTest {
         consumeResponseChunks();
 
         verify(nativeResponse).reset(Http2Error.INTERNAL_ERROR.code());
+    }
+
+    @Test
+    void should_mask_the_query_values_of_the_backend_uri_when_logging_a_broken_backend_body() throws InterruptedException {
+        final Logger logger = mock(Logger.class);
+        when(ctx.withLogger(any())).thenReturn(logger);
+        mockVertxResponse();
+        when(request.method()).thenReturn(HttpMethod.GET);
+        configuration.setTarget("http://localhost:" + wiremock.port() + "/team?api-key=secret");
+        cut = new HttpConnector(configuration, sharedConfiguration, new HttpClientFactory());
+        wiremock.stubFor(get(urlPathEqualTo("/team")).willReturn(aResponse().withStatus(200).withFault(Fault.MALFORMED_RESPONSE_CHUNK)));
+
+        consumeResponseChunks();
+
+        verify(logger).error(
+            eq("Exception occurred while handling response chunk from upstream [{}]"),
+            argThat((Object uri) -> uri.toString().equals("http://localhost:" + wiremock.port() + "/team?api-key=***")),
+            argThat((Object failure) -> !String.valueOf(((Throwable) failure).getMessage()).contains("secret"))
+        );
     }
 
     @Test

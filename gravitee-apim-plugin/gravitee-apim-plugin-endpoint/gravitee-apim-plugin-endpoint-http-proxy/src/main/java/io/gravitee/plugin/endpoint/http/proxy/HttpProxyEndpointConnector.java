@@ -15,6 +15,7 @@
  */
 package io.gravitee.plugin.endpoint.http.proxy;
 
+import io.gravitee.apim.common.log.LoggableTimeout;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.gateway.api.http.HttpHeaderNames;
 import io.gravitee.gateway.reactive.api.ConnectorMode;
@@ -185,9 +186,12 @@ public class HttpProxyEndpointConnector extends HttpEndpointSyncConnector {
         boolean connectionEstablished = Boolean.TRUE.equals(
             ctx.getInternalAttribute(HttpConnector.ATTR_INTERNAL_UPSTREAM_CONNECTION_ACQUIRED)
         );
+        // Classified before sanitizing: a wrapper around a timeout loses its type once masked.
         ConnectionFailureClassifier.Classification classification = ConnectionFailureClassifier.classify(cause, connectionEstablished);
 
-        ExecutionFailure failure = new ExecutionFailure(classification.statusCode()).key(classification.key()).cause(cause);
+        ExecutionFailure failure = new ExecutionFailure(classification.statusCode())
+            .key(classification.key())
+            .cause(LoggableTimeout.sanitize(cause));
         if (classification.parentKey() != null) {
             failure.parameters(Map.of(ConnectionFailureClassifier.PARENT_ERROR_KEY_PARAMETER, classification.parentKey()));
         }
