@@ -17,6 +17,8 @@ package io.gravitee.rest.api.portal.rest.resource.auth;
 
 import static io.gravitee.rest.api.service.common.JWTHelper.DefaultValues.DEFAULT_JWT_ISSUER;
 
+import com.auth0.jwt.exceptions.JWTDecodeException;
+import com.auth0.jwt.exceptions.JWTVerificationException;
 import com.auth0.jwt.interfaces.DecodedJWT;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
 import io.gravitee.rest.api.idp.api.authentication.UserDetails;
@@ -93,6 +95,12 @@ public class ConsoleAuthenticationResource extends AbstractAuthenticationResourc
             url += versionQueryParam;
             // Redirect the user.
             return Response.temporaryRedirect(new URI(url)).build();
+        } catch (JWTDecodeException e) {
+            log.warn("Console authentication rejected: the token is missing or is not a valid JWT");
+            return Response.status(Response.Status.BAD_REQUEST).build();
+        } catch (JWTVerificationException e) {
+            log.warn("Console authentication rejected: the token failed verification: {}", e.getMessage());
+            return Response.status(Response.Status.UNAUTHORIZED).build();
         } catch (UserNotFoundException e) {
             log.error("Authentication failed", e);
             return Response.status(Response.Status.FORBIDDEN).build();
