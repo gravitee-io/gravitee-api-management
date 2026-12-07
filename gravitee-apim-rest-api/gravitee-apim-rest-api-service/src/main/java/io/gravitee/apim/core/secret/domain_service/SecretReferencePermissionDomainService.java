@@ -32,40 +32,53 @@ import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import jakarta.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
 
 /**
  * The gateway resolves the {@code {#secrets.get(...)}} references of a definition with the rights of whoever deployed it,
  * so a save may only add references to Gravitee's secret store that its user could read: with {@code ENVIRONMENT_SECRET[READ]},
  * in the environment of the definition, and to the secret of a credential only for the owner of that credential or an
- * admin. A reference whose path the gateway works out per request can name any secret, so it needs the read permission too,
- * unless the text the path starts with already names another provider. The path is checked both as SpEL reads it and as
- * the gateway's own parser does, since the gateway resolves what its parser reads whatever the text around it; a path of
- * Gravitee's store that the checks cannot read needs an admin.
- * A definition may not use the {@code #secrets} variable in any other way, except in the places {@link DescriptivePaths}
- * lists for the kind of definition checked, names and descriptions that the gateway never evaluates, which are only
- * checked for references. A static reference the definition already had
- * at the same place with the same {@code enabled} state is kept whoever saves it; list elements are placed by id or name
- * where unique. A per-request reference to Gravitee's store needs the read permission on every save, because the saver
- * can edit the flows or the endpoint around it to make it resolve another secret.
+ * admin. A reference whose path the gateway works out per request cannot be checked, so it needs the read permission on
+ * every save, and an admin to add it. The path is checked both as SpEL reads it and as the gateway's own parser does,
+ * since the gateway resolves what its parser reads whatever the text around it; a path of Gravitee's store that the
+ * checks cannot read needs an admin.
+ * <p>
+ * Inside the expressions of a text, as {@link ExpressionRegions} delimits them, a definition may not use the
+ * {@code #secrets} variable in any other way. A {@code get} call that is not a reference, which older versions accepted,
+ * is kept where the definition already had it, unchanged; any other use is refused wherever it is. Text outside the
+ * expressions is never evaluated, and the places {@link DescriptivePaths} lists for the kind of definition checked are
+ * only checked for references.
+ * <p>
+ * A reference or a text is kept at the same place with the same {@code enabled} state: a place is a JSON pointer whose list
+ * elements go by id, else by name, where unique, and in which a plugin configuration carries the plugin it configures.
  */
 @DomainService
 @RequiredArgsConstructor
 public class SecretReferencePermissionDomainService {
 
     // Mirrors the gateway's RefFinder, which finds a reference anywhere in a string, plugin configurations included.
+    private static final String SECRETS_GET_START = "{#secrets.get(";
     private static final Pattern SECRETS_GET = Pattern.compile("\\{#secrets\\.get\\(.*?\\)}", Pattern.DOTALL);
-    // SpEL's tokenizer skips these characters between # and a variable name, and the gateway's EL takes {( and { # for {#.
-    private static final Pattern SECRETS_VARIABLE = Pattern.compile("#[ \\t\\r\\n\\x00]*secrets(?![\\w$])");
+    // SpEL's tokenizer skips these characters between the tokens of an expression.
+    private static final String SPEL_SPACE = "[ \\t\\r\\n\\x00]*";
+    private static final Pattern SECRETS_VARIABLE = Pattern.compile("#" + SPEL_SPACE + "secrets(?![\\w$])");
+    // At runtime, get only reports that the secrets service is missing, whereas the other members include the internal functions.
+    private static final Pattern SECRETS_GET_CALL = Pattern.compile(
+        "#" + SPEL_SPACE + "secrets" + SPEL_SPACE + "\\??\\." + SPEL_SPACE + "get" + SPEL_SPACE + "\\("
+    );
+    // HttpSecurityPlan evaluates a selection rule starting with # as one expression, without braces.
+    private static final String SELECTION_RULE = "/selectionRule";
+    private static final Set<String> PLUGIN_CONFIGURATIONS = Set.of("configuration", "sharedConfiguration", "sharedConfigurationOverride");
     private static final Pattern PLAIN_PROVIDER = Pattern.compile("[\\w-]+");
     // A plugin configuration is JSON, so the gateway decodes an escape such as \\u0023 into # before it evaluates the expression.
     private static final Pattern JSON_UNICODE_ESCAPE = Pattern.compile("\\\\u([0-9a-fA-F]{4})");
@@ -79,7 +92,8 @@ public class SecretReferencePermissionDomainService {
 
     /**
      * @param previous the definition the save replaces, {@code null} on create
-     * @param userId the user who saves, {@code null} for a system call, which skips the permission checks
+     * @param userId the user who saves, {@code null} for a system call, which skips the permission checks but not the
+     *               check of how the definition uses {@code #secrets}
      */
     public void validate(
         String organizationId,
@@ -89,24 +103,14 @@ public class SecretReferencePermissionDomainService {
         Object definition
     ) {
         var texts = texts(definition);
-        texts
-            .stream()
-            .filter(text -> !text.descriptive() && usesSecretsOtherwise(text.value()))
-            .findFirst()
-            .ifPresent(text -> {
-                throw new InvalidSecretReferenceException(
-                    "This definition uses #secrets at " +
-                        (text.path().isEmpty() ? "/" : text.path()) +
-                        " other than as a {#secrets.get(...)} reference, the only form the gateway resolves. " +
-                        "Reference a secret with {#secrets.get(...)} only, written exactly so."
-                );
-            });
+        var storedTexts = texts(previous);
+        refuseOtherSecretsUses(texts, storedTexts);
         var current = references(texts);
-        var stored = references(texts(previous));
+        var stored = references(storedTexts);
         var added = current
             .stream()
-            .filter(reference -> !stored.contains(reference) && !stored.contains(reference.enabledAgain()))
-            .map(Reference::expression)
+            .filter(reference -> !reference.isIn(stored))
+            .map(Placed::value)
             .collect(Collectors.toCollection(TreeSet::new));
         var needsSecretRead = false;
         var needsAdmin = false;
@@ -130,8 +134,8 @@ public class SecretReferencePermissionDomainService {
         if (!needsSecretRead) {
             needsSecretRead = current
                 .stream()
-                .filter(Reference::enabled)
-                .map(Reference::expression)
+                .filter(Placed::enabled)
+                .map(Placed::value)
                 .distinct()
                 .anyMatch(this::isDynamicStoreReference);
         }
@@ -145,7 +149,8 @@ public class SecretReferencePermissionDomainService {
         }
         if (needsAdmin && !permissionDomainService.isAdmin(organizationId, environmentId, userId)) {
             throw new SecretReferenceNotAllowedException(
-                "Only an admin can save a reference to a secret that Gravitee stores when its path cannot be checked. " +
+                "Only an admin can add a reference to a secret that Gravitee stores when its path cannot be checked, " +
+                    "as when it is worked out per request. " +
                     "Write it as {#secrets.get('/gravitee/{key}:value?envId=" +
                     environmentId +
                     "')}."
@@ -153,7 +158,10 @@ public class SecretReferencePermissionDomainService {
         }
     }
 
-    /** What the reference needs as the gateway reads it, which may resolve a path SpEL does not see in the text. */
+    /**
+     * What the reference a save adds needs as the gateway reads it, which may resolve a path SpEL does not see in the text.
+     * A path the gateway works out per request cannot be checked when saving, so only an admin adds one.
+     */
     private Need gatewayNeed(
         String organizationId,
         String environmentId,
@@ -163,7 +171,7 @@ public class SecretReferencePermissionDomainService {
     ) {
         var reference = GatewaySecretRef.read(expression);
         return switch (reference.kind()) {
-            case EL -> Need.SECRET_READ;
+            case EL -> Need.ADMIN;
             case NAME -> asStoreReference(reference.spec()).isPresent() ? Need.SECRET_READ : Need.NOTHING;
             case URI -> reference
                 .path()
@@ -301,25 +309,68 @@ public class SecretReferencePermissionDomainService {
         }
     }
 
-    // Only the #secrets that opens a {#secrets.get(...)} reference is resolved at deploy time; any other reaches the
-    // gateway's internal secret functions or text the gateway reads otherwise.
-    private static boolean usesSecretsOtherwise(String text) {
-        var openings = SECRETS_GET.matcher(text)
-            .results()
-            .map(reference -> reference.start() + 1)
-            .collect(Collectors.toSet());
-        return SECRETS_VARIABLE.matcher(text)
-            .results()
-            .anyMatch(use -> !openings.contains(use.start()));
+    private static void refuseOtherSecretsUses(List<Text> texts, List<Text> storedTexts) {
+        Set<Placed> kept = null;
+        for (var text : texts) {
+            var use = text.descriptive() ? OtherSecretsUse.NONE : otherSecretsUse(text);
+            if (use == OtherSecretsUse.NONE) {
+                continue;
+            }
+            if (use == OtherSecretsUse.GET_CALL) {
+                if (kept == null) {
+                    kept = storedTexts.stream().map(Text::placed).collect(Collectors.toSet());
+                }
+                if (text.placed().isIn(kept)) {
+                    continue;
+                }
+            }
+            throw new InvalidSecretReferenceException(
+                "This definition uses #secrets at " +
+                    (text.path().isEmpty() ? "/" : text.path()) +
+                    " other than as a {#secrets.get(...)} reference, the only form the gateway resolves. " +
+                    "Reference a secret with {#secrets.get(...)} only, written exactly so."
+            );
+        }
     }
 
-    private static Set<Reference> references(List<Text> texts) {
+    // Only the #secrets that opens a {#secrets.get(...)} reference is resolved at deploy time; any other the gateway
+    // evaluates reaches its internal secret functions.
+    private static OtherSecretsUse otherSecretsUse(Text text) {
+        var value = text.value();
+        if (value.indexOf('#') < 0) {
+            return OtherSecretsUse.NONE;
+        }
+        var uses = SECRETS_VARIABLE.matcher(value);
+        Set<Integer> openings = null;
+        ExpressionRegions regions = null;
+        var found = OtherSecretsUse.NONE;
+        while (uses.find()) {
+            if (openings == null) {
+                openings = SECRETS_GET.matcher(value)
+                    .results()
+                    .map(reference -> reference.start() + 1)
+                    .collect(Collectors.toSet());
+                regions = text.bare() ? ExpressionRegions.whole(value) : ExpressionRegions.of(value);
+            }
+            if (openings.contains(uses.start()) || !regions.covers(uses.start())) {
+                continue;
+            }
+            if (!SECRETS_GET_CALL.matcher(value).region(uses.start(), value.length()).lookingAt()) {
+                return OtherSecretsUse.OTHER;
+            }
+            found = OtherSecretsUse.GET_CALL;
+        }
+        return found;
+    }
+
+    private static Set<Placed> references(List<Text> texts) {
         return texts
             .stream()
+            .filter(text -> text.value().contains(SECRETS_GET_START))
             .flatMap(text ->
                 SECRETS_GET.matcher(text.value())
                     .results()
-                    .map(reference -> new Reference(text.pointer(), reference.group(), text.enabled()))
+                    .map(reference -> new Placed(text.pointer(), reference.group(), text.enabled()))
             )
             .collect(Collectors.toSet());
     }
@@ -346,18 +397,40 @@ public class SecretReferencePermissionDomainService {
         } else {
             // The gateway ignores unknown fields of a plugin configuration, so an enabled field in one disables nothing.
             var enabled = place.model() ? place.enabled() && node.path("enabled").asBoolean(true) : place.enabled();
-            node.properties().forEach(field -> collect(field.getValue(), place.field(field.getKey(), enabled), texts));
+            var plugin = place.model() ? pluginOf(node) : Optional.<String>empty();
+            node
+                .properties()
+                .forEach(field -> {
+                    var fieldPlace = plugin.isPresent() && PLUGIN_CONFIGURATIONS.contains(field.getKey())
+                        ? place.pluginConfiguration(plugin.get(), field.getKey(), enabled)
+                        : place.field(field.getKey(), enabled);
+                    collect(field.getValue(), fieldPlace, texts);
+                });
         }
+    }
+
+    // A step names its policy, and an endpoint, a resource, an entrypoint or a service the type of its plugin.
+    private static Optional<String> pluginOf(JsonNode node) {
+        var policy = node.path("policy");
+        var plugin = policy.isTextual() ? policy : node.path("type");
+        return plugin.isTextual() ? Optional.of(plugin.textValue()) : Optional.empty();
     }
 
     // Jackson stops at the end of the first JSON value, so the raw text is kept too, after the fields it parses into.
     private void collectEmbedded(String text, Place place, List<Text> texts) {
         embeddedJson(text).ifPresent(embedded -> collect(embedded, place.embedded(), texts));
-        // A plugin configuration is JSON held in a string, so its quotes reach this text escaped.
-        var unescaped = JSON_UNICODE_ESCAPE.matcher(text.replace("\\\"", "\"")).replaceAll(escape ->
+        var bare = place.model() && place.path().endsWith(SELECTION_RULE);
+        texts.add(new Text(unescaped(text), place.pointer(), place.path(), place.enabled(), place.descriptive(), bare));
+    }
+
+    // A plugin configuration is JSON held in a string, so its quotes reach this text escaped.
+    private static String unescaped(String text) {
+        if (text.indexOf('\\') < 0) {
+            return text;
+        }
+        return JSON_UNICODE_ESCAPE.matcher(text.replace("\\\"", "\"")).replaceAll(escape ->
             Matcher.quoteReplacement(String.valueOf((char) Integer.parseInt(escape.group(1), 16)))
         );
-        texts.add(new Text(unescaped, place.pointer(), place.path(), place.enabled(), place.descriptive()));
     }
 
     private Optional<JsonNode> embeddedJson(String text) {
@@ -372,29 +445,43 @@ public class SecretReferencePermissionDomainService {
         }
     }
 
+    /**
+     * A field name is escaped as in a JSON pointer, so its {@code ~} is always followed by {@code 0} or {@code 1}: the
+     * {@code ~[...]} of a list element and the {@code ~(...)} of a plugin cannot be spelled by one.
+     */
     private static List<String> placesOf(JsonNode array) {
-        return IntStream.range(0, array.size())
-            .mapToObj(index ->
-                uniqueValue(array, index, "id")
-                    .map(id -> "id:" + id)
-                    .or(() -> uniqueValue(array, index, "name").map(name -> "name:" + name))
-                    .orElse(String.valueOf(index))
-            )
-            .toList();
+        var ids = occurrences(array, "id");
+        var names = occurrences(array, "name");
+        var places = new ArrayList<String>(array.size());
+        for (var index = 0; index < array.size(); index++) {
+            var element = array.get(index);
+            places.add(
+                uniqueValue(element, "id", ids)
+                    .map(id -> "~[id=" + id + "]")
+                    .or(() -> uniqueValue(element, "name", names).map(name -> "~[name=" + name + "]"))
+                    .orElse("~[" + index + "]")
+            );
+        }
+        return places;
     }
 
-    private static Optional<String> uniqueValue(JsonNode array, int index, String field) {
-        var value = array.get(index).path(field);
-        if (!value.isTextual() || value.textValue().isEmpty()) {
-            return Optional.empty();
-        }
-        var count = 0;
+    private static Map<String, Integer> occurrences(JsonNode array, String field) {
+        var occurrences = new HashMap<String, Integer>();
         for (var element : array) {
-            if (value.equals(element.path(field))) {
-                count++;
+            var value = element.path(field);
+            if (value.isTextual()) {
+                occurrences.merge(value.textValue(), 1, Integer::sum);
             }
         }
-        return count == 1 ? Optional.of(jsonPointerSegment(value.textValue())) : Optional.empty();
+        return occurrences;
+    }
+
+    private static Optional<String> uniqueValue(JsonNode element, String field, Map<String, Integer> occurrences) {
+        var value = element.path(field);
+        if (!value.isTextual() || value.textValue().isEmpty() || occurrences.get(value.textValue()) != 1) {
+            return Optional.empty();
+        }
+        return Optional.of(jsonPointerSegment(value.textValue()));
     }
 
     private static String jsonPointerSegment(String segment) {
@@ -402,13 +489,20 @@ public class SecretReferencePermissionDomainService {
     }
 
     /**
-     * @param pointer where the text sits, with list elements placed by id or name, to match a stored reference
+     * @param pointer where the text sits, as {@link Place} describes it, to match what the stored definition had there
      * @param path where the text sits, with list elements placed by index, to tell the user and to find descriptive places
      * @param descriptive whether the text sits in a place the gateway never evaluates
+     * @param bare whether the gateway evaluates the whole text as one expression
      */
-    private record Text(String value, String pointer, String path, boolean enabled, boolean descriptive) {}
+    private record Text(String value, String pointer, String path, boolean enabled, boolean descriptive, boolean bare) {
+        Placed placed() {
+            return new Placed(pointer, value, enabled);
+        }
+    }
 
     /**
+     * @param pointer a JSON pointer whose list elements go by id, else by name, where unique, and in which a plugin
+     *                configuration carries the plugin it configures
      * @param model whether the node belongs to the definition model rather than to JSON parsed out of one of its strings
      * @param descriptive whether the node sits in a place the gateway never evaluates, which holds for all below it
      */
@@ -422,21 +516,39 @@ public class SecretReferencePermissionDomainService {
             return below(pointer + "/" + segment, path + "/" + segment, fieldEnabled);
         }
 
+        // The same text configures another plugin when the step or the endpoint holding it changes plugin.
+        Place pluginConfiguration(String plugin, String name, boolean fieldEnabled) {
+            var segment = jsonPointerSegment(name);
+            return below(pointer + "/~(" + jsonPointerSegment(plugin) + ")/" + segment, path + "/" + segment, fieldEnabled);
+        }
+
         Place embedded() {
             return new Place(pointer, path, enabled, false, descriptive, paths);
         }
 
         private Place below(String childPointer, String childPath, boolean childEnabled) {
-            var childDescriptive = descriptive || (model && paths.matches(childPath));
+            var childDescriptive = descriptive;
+            if (model && !childDescriptive) {
+                childDescriptive = paths.matches(childPath);
+            }
             return new Place(childPointer, childPath, childEnabled, model, childDescriptive, paths);
         }
     }
 
-    private record Reference(String pointer, String expression, boolean enabled) {
-        // The gateway does not resolve a reference in a disabled step or flow, so disabling a stored one needs no check.
-        Reference enabledAgain() {
-            return enabled ? this : new Reference(pointer, expression, true);
+    private record Placed(String pointer, String value, boolean enabled) {
+        // The gateway evaluates nothing in a disabled step or flow, so disabling what the stored definition had needs no check.
+        boolean isIn(Set<Placed> stored) {
+            if (stored.contains(this)) {
+                return true;
+            }
+            return !enabled && stored.contains(new Placed(pointer, value, true));
         }
+    }
+
+    private enum OtherSecretsUse {
+        NONE,
+        GET_CALL,
+        OTHER,
     }
 
     private enum Need {

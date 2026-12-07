@@ -33,7 +33,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
@@ -104,11 +106,21 @@ final class DescriptivePaths {
     private static final Pattern LIST_INDEX = Pattern.compile("[0-9]+");
 
     private final List<String> paths;
-    private final List<String[]> patterns;
+    // Every node of a definition is matched, so a path is only compared with the patterns that can match its first segment.
+    private final Map<String, List<String[]>> patternsByFirstSegment;
+    private final List<String[]> patternsStartingWithAWildcard;
 
     private DescriptivePaths(List<String> paths) {
         this.paths = List.copyOf(paths);
-        this.patterns = this.paths.stream().map(DescriptivePaths::segments).toList();
+        var patterns = this.paths.stream().map(DescriptivePaths::segments).toList();
+        this.patternsByFirstSegment = patterns
+            .stream()
+            .filter(pattern -> pattern.length > 0 && !isWildcard(pattern[0]))
+            .collect(Collectors.groupingBy(pattern -> pattern[0]));
+        this.patternsStartingWithAWildcard = patterns
+            .stream()
+            .filter(pattern -> pattern.length == 0 || isWildcard(pattern[0]))
+            .toList();
     }
 
     /** @param definition what a caller checks; a type not listed here, a raw map among them, has no descriptive place */
@@ -146,7 +158,15 @@ final class DescriptivePaths {
 
     boolean matches(String path) {
         var segments = segments(path);
-        return patterns.stream().anyMatch(pattern -> matches(pattern, segments));
+        var candidates = segments.length == 0 ? List.<String[]>of() : patternsByFirstSegment.getOrDefault(segments[0], List.of());
+        return (
+            candidates.stream().anyMatch(pattern -> matches(pattern, segments)) ||
+            patternsStartingWithAWildcard.stream().anyMatch(pattern -> matches(pattern, segments))
+        );
+    }
+
+    private static boolean isWildcard(String segment) {
+        return segment.equals("*") || segment.equals("**");
     }
 
     private static DescriptivePaths listed(String... paths) {

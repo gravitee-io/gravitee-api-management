@@ -957,11 +957,11 @@ public class ApiValidationServiceImplTest {
     }
 
     @Test
-    public void should_refuse_an_update_that_mentions_secrets_in_an_endpoint_name_naming_the_field() {
+    public void should_refuse_an_update_that_uses_secrets_in_an_endpoint_name_naming_the_field() {
         var service = withARealSecretReferenceCheck();
         givenEndpointGroupsKeptAsSent();
         var updateApiEntity = anUpdate();
-        updateApiEntity.setEndpointGroups(List.of(endpointGroupNamed("Ships the C# secrets client")));
+        updateApiEntity.setEndpointGroups(List.of(endpointGroupNamed(FROM_GRANT)));
 
         assertThatThrownBy(() -> updateAsAUser(service, updateApiEntity, anExistingApi()))
             .isInstanceOf(ValidationDomainException.class)
@@ -969,15 +969,10 @@ public class ApiValidationServiceImplTest {
     }
 
     @Test
-    public void should_refuse_an_update_that_mentions_secrets_in_a_flow_step_condition_naming_the_field() {
+    public void should_refuse_an_update_that_uses_secrets_in_a_flow_step_condition_naming_the_field() {
         var service = withARealSecretReferenceCheck();
-        var step = new Step();
-        step.setPolicy("transform-headers");
-        step.setCondition("ask in #secrets-team");
-        var flow = new Flow();
-        flow.setRequest(List.of(step));
         var updateApiEntity = anUpdate();
-        updateApiEntity.setFlows(List.of(flow));
+        updateApiEntity.setFlows(List.of(flowWhen("{#request.headers['x'][0] == '#secrets-team'}")));
 
         assertThatThrownBy(() -> updateAsAUser(service, updateApiEntity, anExistingApi()))
             .isInstanceOf(ValidationDomainException.class)
@@ -985,15 +980,53 @@ public class ApiValidationServiceImplTest {
     }
 
     @Test
-    public void should_refuse_an_update_that_mentions_secrets_in_a_plugin_configuration_naming_the_field() {
+    public void should_refuse_an_update_that_uses_secrets_in_a_plugin_configuration_naming_the_field() {
         var service = withARealSecretReferenceCheck();
         var updateApiEntity = anUpdate();
-        updateApiEntity.setFlows(List.of(flowReading(PROSE_LOOKUP)));
+        updateApiEntity.setFlows(List.of(flowReading("{ " + PROSE_LOOKUP + "}")));
 
         assertThatThrownBy(() -> updateAsAUser(service, updateApiEntity, anExistingApi()))
             .isInstanceOf(ValidationDomainException.class)
             .hasMessageContaining("/flows/0/request/0/configuration/addHeaders/0/value")
             .hasMessageNotContaining("/vault/");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = { "Ships the C# secrets client", "ask in #secrets-team", "https://docs.example.com/guide#secrets", PROSE_LOOKUP }
+    )
+    public void should_update_an_api_whose_endpoint_names_conditions_and_plugin_configurations_mention_secrets_outside_expressions(
+        String prose
+    ) {
+        var service = withARealSecretReferenceCheck();
+        givenEndpointGroupsKeptAsSent();
+        var updateApiEntity = anUpdate();
+        updateApiEntity.setEndpointGroups(List.of(endpointGroupNamed(prose)));
+        updateApiEntity.setFlows(List.of(flowWhen("{#request.headers['x'] != null} " + prose), flowReading(prose)));
+
+        assertThatCode(() -> updateAsAUser(service, updateApiEntity, anExistingApi())).doesNotThrowAnyException();
+    }
+
+    @Test
+    public void should_update_another_field_of_an_api_whose_flows_keep_a_secrets_use_an_older_version_accepted() {
+        var service = withARealSecretReferenceCheck();
+        var flows = List.of(flowReading("{ #secrets.get('/vault/secret/db:password')}"));
+        var existingApiEntity = anExistingApi();
+        existingApiEntity.setFlows(flows);
+        var updateApiEntity = anUpdate();
+        updateApiEntity.setName("Renamed");
+        updateApiEntity.setFlows(flows);
+
+        assertThatCode(() -> updateAsAUser(service, updateApiEntity, existingApiEntity)).doesNotThrowAnyException();
+    }
+
+    @Test
+    public void should_refuse_an_update_that_adds_a_secrets_use_an_older_version_accepted() {
+        var service = withARealSecretReferenceCheck();
+        var updateApiEntity = anUpdate();
+        updateApiEntity.setFlows(List.of(flowReading("{ #secrets.get('/vault/secret/db:password')}")));
+
+        assertThatThrownBy(() -> updateAsAUser(service, updateApiEntity, anExistingApi())).isInstanceOf(ValidationDomainException.class);
     }
 
     @Test
@@ -1217,6 +1250,15 @@ public class ApiValidationServiceImplTest {
         var step = new Step();
         step.setPolicy("transform-headers");
         step.setConfiguration("{\"addHeaders\":[{\"name\":\"Authorization\",\"value\":\"" + reference + "\"}]}");
+        var flow = new Flow();
+        flow.setRequest(List.of(step));
+        return flow;
+    }
+
+    private static Flow flowWhen(String condition) {
+        var step = new Step();
+        step.setPolicy("transform-headers");
+        step.setCondition(condition);
         var flow = new Flow();
         flow.setRequest(List.of(step));
         return flow;
