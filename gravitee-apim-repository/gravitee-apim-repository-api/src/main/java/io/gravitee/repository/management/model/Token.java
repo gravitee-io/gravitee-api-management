@@ -37,6 +37,13 @@ public class Token {
 
     private String id;
     private String token;
+
+    /**
+     * Deterministic hash of the token value, prefixed by its scheme, which makes the token searchable by one indexed
+     * query. {@code null} on the tokens created before it existed, until they are presented once.
+     */
+    private String tokenHash;
+
     private String referenceType;
     private String referenceId;
     private String name;
@@ -58,6 +65,14 @@ public class Token {
 
     public void setToken(String token) {
         this.token = token;
+    }
+
+    public String getTokenHash() {
+        return tokenHash;
+    }
+
+    public void setTokenHash(String tokenHash) {
+        this.tokenHash = tokenHash;
     }
 
     public String getReferenceType() {
@@ -116,6 +131,7 @@ public class Token {
         return (
             Objects.equals(id, token1.id) &&
             Objects.equals(token, token1.token) &&
+            Objects.equals(tokenHash, token1.tokenHash) &&
             Objects.equals(referenceType, token1.referenceType) &&
             Objects.equals(referenceId, token1.referenceId) &&
             Objects.equals(name, token1.name) &&
@@ -127,7 +143,7 @@ public class Token {
 
     @Override
     public int hashCode() {
-        return Objects.hash(id, token, referenceType, referenceId, name, expiresAt, createdAt, lastUseAt);
+        return Objects.hash(id, token, tokenHash, referenceType, referenceId, name, expiresAt, createdAt, lastUseAt);
     }
 
     @Override
