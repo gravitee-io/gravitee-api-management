@@ -27,6 +27,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.CustomLog;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 
 /**
@@ -61,6 +62,12 @@ public class MongoTokenRepository implements TokenRepository {
         return res;
     }
 
+    /**
+     * Replaces the whole document, so a node whose model predates a field drops it. During a rolling upgrade, or after
+     * a rollback, an older node authenticating a token clears the hash this version wrote and puts the token back among
+     * those matched one by one; a later call served by an up-to-date node writes it again. The JDBC repository does not
+     * have the window: its update names the columns its own version knows.
+     */
     @Override
     public Token update(Token token) throws TechnicalException {
         if (token == null || token.getName() == null) {
@@ -74,6 +81,7 @@ public class MongoTokenRepository implements TokenRepository {
         }
         try {
             tokenMongo.setToken(token.getToken());
+            tokenMongo.setTokenHash(token.getTokenHash());
             tokenMongo.setReferenceId(token.getReferenceId());
             tokenMongo.setReferenceType(token.getReferenceType());
             tokenMongo.setName(token.getName());
@@ -108,6 +116,18 @@ public class MongoTokenRepository implements TokenRepository {
             .stream()
             .map(tokenMongo -> mapper.map(tokenMongo))
             .collect(Collectors.toSet());
+    }
+
+    @Override
+    public Optional<Token> findByTokenHash(String tokenHash) throws TechnicalException {
+        log.debug("Find token by hash");
+        return internalTokenRepo.findByTokenHash(tokenHash).map(mapper::map);
+    }
+
+    @Override
+    public List<Token> findWithoutTokenHash(int limit) throws TechnicalException {
+        log.debug("Find the tokens without hash, at most {}", limit);
+        return internalTokenRepo.findByTokenHashIsNullOrderByLastUseAtDesc(PageRequest.of(0, limit)).stream().map(mapper::map).toList();
     }
 
     @Override

@@ -23,10 +23,14 @@ import java.util.Date;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 public class TokenRepositoryTest extends AbstractManagementRepositoryTest {
+
+    private static final String TOKEN123_HASH = "sha256:" + "1".repeat(64);
+    private static final String TOKEN_MIGRATED_HASH = "sha256:" + "a".repeat(64);
 
     @Override
     protected String getTestCasesPath() {
@@ -63,9 +67,81 @@ public class TokenRepositoryTest extends AbstractManagementRepositoryTest {
         assertEquals("My personal token", tokenProduct.getName());
         assertEquals("USER", tokenProduct.getReferenceType());
         assertEquals("123", tokenProduct.getReferenceId());
+        assertEquals(TOKEN123_HASH, tokenProduct.getTokenHash(), "token hash");
         assertEquals(new Date(1486771200000L), tokenProduct.getCreatedAt(), "created at");
         assertEquals(new Date(1486772200000L), tokenProduct.getExpiresAt(), "expire at");
         assertEquals(new Date(1486773200000L), tokenProduct.getLastUseAt(), "last use at");
+    }
+
+    @Test
+    public void should_find_by_token_hash() throws Exception {
+        final Optional<Token> token = tokenRepository.findByTokenHash(TOKEN123_HASH);
+
+        assertTrue(token.isPresent(), "Token not found by its hash");
+        assertEquals("token123", token.get().getId());
+        assertEquals("token1", token.get().getToken(), "the bcrypt hash is still readable");
+    }
+
+    @Test
+    public void should_not_find_by_an_unknown_token_hash() throws Exception {
+        assertTrue(tokenRepository.findByTokenHash("sha256:" + "0".repeat(64)).isEmpty());
+    }
+
+    @Test
+    public void should_find_the_tokens_without_hash() throws Exception {
+        final Set<Token> all = tokenRepository.findAll();
+
+        final List<Token> tokens = tokenRepository.findWithoutTokenHash(all.size());
+
+        assertEquals(
+            all
+                .stream()
+                .filter(t -> t.getTokenHash() == null)
+                .map(Token::getId)
+                .collect(Collectors.toSet()),
+            tokens.stream().map(Token::getId).collect(Collectors.toSet()),
+            "exactly the tokens of the fixture that have no hash"
+        );
+        assertFalse(tokens.isEmpty(), "the fixture has tokens without hash");
+    }
+
+    @Test
+    public void should_return_no_more_tokens_without_hash_than_asked() throws Exception {
+        assertEquals(1, tokenRepository.findWithoutTokenHash(1).size());
+        assertEquals(2, tokenRepository.findWithoutTokenHash(2).size());
+    }
+
+    @Test
+    public void should_order_the_tokens_without_hash_by_decreasing_use_the_never_used_last() throws Exception {
+        final List<Token> tokens = tokenRepository.findWithoutTokenHash(100);
+
+        // "token_to_delete" is the only unmigrated token of the fixture that carries a usage date.
+        assertEquals("token_to_delete", tokens.getFirst().getId(), "the most recently used comes first");
+        assertTrue(
+            tokens
+                .stream()
+                .skip(1)
+                .allMatch(t -> t.getLastUseAt() == null),
+            "the tokens never used come after the ones that were"
+        );
+    }
+
+    @Test
+    public void should_write_the_token_hash_of_a_token_that_had_none() throws Exception {
+        final Token token = tokenRepository.findById("token").orElseThrow();
+        token.setTokenHash(TOKEN_MIGRATED_HASH);
+
+        tokenRepository.update(token);
+
+        assertEquals(TOKEN_MIGRATED_HASH, tokenRepository.findById("token").orElseThrow().getTokenHash());
+        assertTrue(tokenRepository.findByTokenHash(TOKEN_MIGRATED_HASH).isPresent(), "the migrated token is now searchable");
+        assertFalse(
+            tokenRepository
+                .findWithoutTokenHash(100)
+                .stream()
+                .anyMatch(t -> "token".equals(t.getId())),
+            "the migrated token is no longer scanned"
+        );
     }
 
     @Test
@@ -73,6 +149,7 @@ public class TokenRepositoryTest extends AbstractManagementRepositoryTest {
         final Token token = new Token();
         token.setId("new-token");
         token.setToken("token0");
+        token.setTokenHash(TOKEN_MIGRATED_HASH);
         token.setName("Token name");
         token.setCreatedAt(new Date(1486771200000L));
         token.setExpiresAt(new Date(1486772200000L));
@@ -91,6 +168,7 @@ public class TokenRepositoryTest extends AbstractManagementRepositoryTest {
 
         final Token tokenSaved = optional.get();
         Assertions.assertEquals(token.getToken(), tokenSaved.getToken(), "Invalid saved token.");
+        Assertions.assertEquals(token.getTokenHash(), tokenSaved.getTokenHash(), "Invalid saved token hash.");
         Assertions.assertEquals(token.getName(), tokenSaved.getName(), "Invalid saved token name.");
         Assertions.assertEquals(token.getReferenceType(), tokenSaved.getReferenceType(), "Invalid token ref type.");
         Assertions.assertEquals(token.getReferenceId(), tokenSaved.getReferenceId(), "Invalid token ref id.");
