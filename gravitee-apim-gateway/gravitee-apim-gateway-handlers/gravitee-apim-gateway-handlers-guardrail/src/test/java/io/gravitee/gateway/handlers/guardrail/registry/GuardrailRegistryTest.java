@@ -87,6 +87,19 @@ class GuardrailRegistryTest {
     }
 
     @Test
+    void should_replace_a_reactor_only_while_it_is_the_registered_one() {
+        GuardrailReactor failed = reactor(GUARDRAIL_ID, ENVIRONMENT_ID);
+        GuardrailReactor running = reactor(GUARDRAIL_ID, ENVIRONMENT_ID);
+        GuardrailReactor other = reactor(GUARDRAIL_ID, ENVIRONMENT_ID);
+        cut.register(failed);
+
+        cut.replace(failed, running);
+        cut.replace(failed, other);
+
+        assertThat(cut.get(GUARDRAIL_ID, ENVIRONMENT_ID)).isSameAs(running);
+    }
+
+    @Test
     void should_reject_a_reactor_without_guardrail() {
         GuardrailReactor reactor = reactor(null);
 
