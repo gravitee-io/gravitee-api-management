@@ -274,6 +274,13 @@ repositories:
 #            port: 3128
 #            username: user
 #            password: secret
+#      # The cluster's index.max_terms_count (default 65536). A logs search filtered on the request or response body
+#      # reads the request ids of the newest matching bodies, at most the lower of this value and
+#      # index.max_result_window (default 10000), and filters the requests on them in one terms query. If you lower the
+#      # cluster's index.max_terms_count below the result window, set this value to match: left above it, the indices
+#      # holding the matches refuse that query and payload searches return fewer rows, without an error; they fail
+#      # only when every index refuses. Zero or less reads as 65536.
+#      index.max_terms_count: 65536
 
 # OTel traces repository — feeds the gamma APIM tracing resource. Defaults to "none" so a dev install
 # bootstraps without OTel infra; the NoOpTracingRepository returns empty results so any consumer code

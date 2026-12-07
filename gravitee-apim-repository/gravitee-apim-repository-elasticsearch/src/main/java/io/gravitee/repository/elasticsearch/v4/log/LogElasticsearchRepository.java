@@ -25,6 +25,8 @@ import io.gravitee.repository.elasticsearch.configuration.RepositoryConfiguratio
 import io.gravitee.repository.elasticsearch.utils.ClusterUtils;
 import io.gravitee.repository.elasticsearch.v4.log.adapter.connection.SearchConnectionLogDetailQueryAdapter;
 import io.gravitee.repository.elasticsearch.v4.log.adapter.connection.SearchConnectionLogDetailResponseAdapter;
+import io.gravitee.repository.elasticsearch.v4.log.adapter.connection.SearchConnectionLogRequestIdsQueryAdapter;
+import io.gravitee.repository.elasticsearch.v4.log.adapter.connection.SearchConnectionLogRequestIdsResponseAdapter;
 import io.gravitee.repository.elasticsearch.v4.log.adapter.message.SearchMessageLogQueryAdapter;
 import io.gravitee.repository.elasticsearch.v4.log.adapter.message.SearchMessageLogResponseAdapter;
 import io.gravitee.repository.elasticsearch.v4.shared.ConnectionPhaseClause;
@@ -32,6 +34,7 @@ import io.gravitee.repository.log.v4.api.LogRepository;
 import io.gravitee.repository.log.v4.model.LogResponse;
 import io.gravitee.repository.log.v4.model.connection.ConnectionLogDetail;
 import io.gravitee.repository.log.v4.model.connection.ConnectionLogDetailQuery;
+import io.gravitee.repository.log.v4.model.connection.ConnectionLogRequestIds;
 import io.gravitee.repository.log.v4.model.message.AggregatedMessageLog;
 import io.gravitee.repository.log.v4.model.message.MessageLogQuery;
 import io.reactivex.rxjava3.core.Single;
@@ -77,6 +80,28 @@ public class LogElasticsearchRepository extends AbstractElasticsearchRepository 
                 ConnectionPhaseClause.excludeOpeningsFrom(SearchConnectionLogDetailQueryAdapter.adapt(query))
             )
             .map(SearchConnectionLogDetailResponseAdapter::adapt)
+            .blockingGet();
+    }
+
+    /**
+     * Reads at most as many ids as a from/size search may return and a terms query may hold, so the search that
+     * filters on them is never refused for their number.
+     */
+    @Override
+    public ConnectionLogRequestIds searchConnectionLogRequestIds(
+        QueryContext queryContext,
+        ConnectionLogDetailQuery.Filter filter,
+        List<DefinitionVersion> definitionVersions
+    ) {
+        var indexes = getQueryIndexesFromDefinitionVersions(Type.LOG, Type.V4_LOG, configuration, queryContext, definitionVersions);
+        var limit = Math.min(configuration.getMaxResultWindow(), configuration.getMaxTermsCount());
+
+        return this.client.search(
+                indexes,
+                null,
+                ConnectionPhaseClause.excludeOpeningsFrom(SearchConnectionLogRequestIdsQueryAdapter.adapt(filter, limit))
+            )
+            .map(response -> SearchConnectionLogRequestIdsResponseAdapter.adapt(response, limit))
             .blockingGet();
     }
 

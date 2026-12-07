@@ -52,7 +52,7 @@ public class SearchConnectionLogDetailQueryAdapter {
         return new JsonObject(jsonContent).encode();
     }
 
-    private static JsonObject buildElasticQuery(ConnectionLogDetailQuery.Filter filter) {
+    static JsonObject buildElasticQuery(ConnectionLogDetailQuery.Filter filter) {
         if (filter == null) {
             return null;
         }

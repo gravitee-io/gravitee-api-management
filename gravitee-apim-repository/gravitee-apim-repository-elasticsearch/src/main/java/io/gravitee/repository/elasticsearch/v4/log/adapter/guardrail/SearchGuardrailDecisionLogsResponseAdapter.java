@@ -29,22 +29,24 @@ public final class SearchGuardrailDecisionLogsResponseAdapter {
 
     /**
      * @param maxResultWindow the deepest row Elasticsearch serves: the total is capped to it, so the paginator never
-     *     offers a page it would refuse. The total is exact ({@code track_total_hits}), and a busy proxy passes ten
-     *     thousand decisions in the seven days the screen reads.
+     *     offers a page it would refuse, and a capped total is a lower bound. The total is exact
+     *     ({@code track_total_hits}), and a busy proxy passes ten thousand decisions in the seven days the screen reads.
      */
     public static LogResponse<GuardrailDecisionLog> adapt(SearchResponse response, int maxResultWindow) {
         var hits = response.getSearchHits();
         if (hits == null || hits.getHits() == null) {
             return new LogResponse<>(0, List.of());
         }
-        var total = hits.getTotal() == null ? 0 : Math.min(hits.getTotal().getValue(), maxResultWindow);
+        var counted = hits.getTotal() == null ? 0 : hits.getTotal().getValue();
         return new LogResponse<>(
-            total,
+            Math.min(counted, maxResultWindow),
             hits
                 .getHits()
                 .stream()
                 .map(hit -> GuardrailDecisionLogSourceMapper.from(hit.getSource()))
-                .toList()
+                .toList(),
+            null,
+            counted > maxResultWindow
         );
     }
 }
