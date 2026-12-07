@@ -42,6 +42,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.LoggerContext;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import com.github.tomakehurst.wiremock.http.Fault;
@@ -78,6 +82,7 @@ import io.reactivex.rxjava3.observers.TestObserver;
 import io.reactivex.rxjava3.subscribers.TestSubscriber;
 import io.vertx.core.http.HttpVersion;
 import io.vertx.core.http.impl.headers.HeadersMultiMap;
+import io.vertx.core.impl.NoStackTraceTimeoutException;
 import io.vertx.rxjava3.core.Vertx;
 import io.vertx.rxjava3.core.http.HttpServer;
 import io.vertx.rxjava3.core.http.HttpServerResponse;
@@ -94,6 +99,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 
 /**
  * @author Guillaume LAMIRAND (guillaume.lamirand at graviteesource.com)
@@ -746,6 +752,58 @@ class HttpConnectorTest {
 
     private void assertNoTimeout(TestObserver<Void> obs) throws InterruptedException {
         assertThat(obs.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)).as("Should complete before timeout").isTrue();
+    }
+
+    @Test
+    void should_keep_the_query_values_of_a_timeout_out_of_the_broken_body_warning() {
+        final var logger = ((LoggerContext) LoggerFactory.getILoggerFactory()).getLogger(HttpConnector.class);
+        final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            cut.logBrokenResponseBody(
+                "http://backend:8080/team?api-key=secret",
+                new NoStackTraceTimeoutException(
+                    "The timeout period of 10000ms has been exceeded while executing GET /team?api-key=secret for server backend:8080"
+                )
+            );
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        assertThat(appender.list)
+            .singleElement()
+            .extracting(ILoggingEvent::getFormattedMessage)
+            .asString()
+            .contains("http://backend:8080/team?api-key=***")
+            .contains("GET /team?api-key=***")
+            .doesNotContain("secret");
+    }
+
+    @Test
+    void should_mask_the_query_values_of_the_backend_uri_when_logging_a_broken_backend_body() throws InterruptedException {
+        mockVertxResponse();
+        when(request.method()).thenReturn(HttpMethod.GET);
+        configuration.setTarget("http://localhost:" + wiremock.port() + "/team?api-key=secret");
+        cut = new HttpConnector(configuration, sharedConfiguration, new HttpClientFactory());
+        wiremock.stubFor(get(urlPathEqualTo("/team")).willReturn(aResponse().withStatus(200).withFault(Fault.MALFORMED_RESPONSE_CHUNK)));
+        final var logger = ((LoggerContext) LoggerFactory.getILoggerFactory()).getLogger(HttpConnector.class);
+        final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            consumeResponseChunks();
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        assertThat(appender.list)
+            .filteredOn(event -> event.getLevel() == Level.WARN)
+            .singleElement()
+            .extracting(ILoggingEvent::getFormattedMessage)
+            .asString()
+            .contains("http://localhost:" + wiremock.port() + "/team?api-key=***")
+            .doesNotContain("secret");
     }
 
     @Test

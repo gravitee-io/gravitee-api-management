@@ -29,6 +29,8 @@ import static io.gravitee.gateway.reactive.api.context.ContextAttributes.ATTR_RE
 import static io.gravitee.plugin.endpoint.http.proxy.client.UriHelper.URI_QUERY_DELIMITER_CHAR;
 import static io.gravitee.plugin.endpoint.http.proxy.client.UriHelper.URI_QUERY_DELIMITER_CHAR_SEQUENCE;
 
+import io.gravitee.apim.common.log.LoggableTimeout;
+import io.gravitee.apim.common.log.LoggableUri;
 import io.gravitee.common.http.HttpHeader;
 import io.gravitee.common.http.HttpHeadersValues;
 import io.gravitee.common.util.LinkedMultiValueMap;
@@ -231,12 +233,12 @@ public class HttpConnector implements ProxyConnector {
         final HttpClientRequest upstreamRequest = pendingUpstreamRequest.getAndSet(null);
         if (upstreamRequest != null) {
             try {
-                log.debug("Downstream request has been disposed, releasing upstream request to [{}]", absoluteUri);
+                log.debug("Downstream request has been disposed, releasing upstream request to [{}]", LoggableUri.of(absoluteUri));
                 // Reset closes the upstream connection/stream so its pool slot is released right away instead of
                 // being held until the request timeout; no-op if the request already completed.
                 upstreamRequest.reset();
             } catch (Exception e) {
-                log.debug("Can't properly reset endpoint request to backend [{}]", absoluteUri, e);
+                log.debug("Can't properly reset endpoint request to backend [{}]", LoggableUri.of(absoluteUri), e);
             }
         }
     }
@@ -285,10 +287,10 @@ public class HttpConnector implements ProxyConnector {
                 if (cancelled.get()) {
                     // The reset sent to the backend on cancel (see doOnCancel) can fail the response body right away,
                     // before the subscription is cancelled: the client response is not ours to abort then.
-                    log.debug("Stream reset to the backend [{}]", absoluteUri);
+                    log.debug("Stream reset to the backend [{}]", LoggableUri.of(absoluteUri));
                 } else {
                     // A reset sent by the backend on its HTTP/2 stream lands here too.
-                    log.warn("Response body from upstream [{}] broke, aborting the client response: {}", absoluteUri, throwable.toString());
+                    logBrokenResponseBody(absoluteUri, throwable);
                     abortDownstreamResponse(response, absoluteUri);
                 }
                 return Flowable.empty();
@@ -296,14 +298,26 @@ public class HttpConnector implements ProxyConnector {
             .doOnCancel(() -> {
                 cancelled.set(true);
                 try {
-                    log.debug("Downstream request has been cancelled, cancelling upstream request to [{}]", absoluteUri);
+                    log.debug("Downstream request has been cancelled, cancelling upstream request to [{}]", LoggableUri.of(absoluteUri));
 
                     // Reset forces the upstream connection to be closed and avoid consuming the response while downstream is already gone.
                     endpointResponse.request().reset();
                 } catch (Exception e) {
-                    log.debug("Can't properly reset endpoint request to backend [{}]", absoluteUri, e);
+                    log.debug("Can't properly reset endpoint request to backend [{}]", LoggableUri.of(absoluteUri), e);
                 }
             });
+    }
+
+    /**
+     * Defence in depth: Vert.x cancels the request timeout once the response head arrives, so no request timeout, whose
+     * message embeds the request target, breaks the body today. It is masked anyway, should one ever do.
+     */
+    void logBrokenResponseBody(final String absoluteUri, final Throwable throwable) {
+        log.warn(
+            "Response body from upstream [{}] broke, aborting the client response: {}",
+            LoggableUri.of(absoluteUri),
+            LoggableTimeout.sanitize(throwable).toString()
+        );
     }
 
     /**
@@ -316,7 +330,7 @@ public class HttpConnector implements ProxyConnector {
      */
     private void abortDownstreamResponse(final HttpResponse response, final String absoluteUri) {
         if (response instanceof VertxHttpServerResponse vertxHttpServerResponse) {
-            log.debug("Aborting the client response after the upstream response body from [{}] broke", absoluteUri);
+            log.debug("Aborting the client response after the upstream response body from [{}] broke", LoggableUri.of(absoluteUri));
             vertxHttpServerResponse.getNativeResponse().reset(Http2Error.INTERNAL_ERROR.code());
         }
     }

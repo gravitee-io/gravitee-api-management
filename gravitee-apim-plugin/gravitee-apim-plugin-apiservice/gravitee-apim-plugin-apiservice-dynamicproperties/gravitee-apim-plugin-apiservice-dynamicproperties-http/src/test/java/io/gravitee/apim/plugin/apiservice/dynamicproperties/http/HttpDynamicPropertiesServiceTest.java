@@ -176,7 +176,8 @@ class HttpDynamicPropertiesServiceTest {
         @Test
         void should_not_publish_dynamic_properties_on_invalid_url() {
             Api api = Fixtures.apiWithDynamicPropertiesEnabled();
-            final String badUrl = String.format("h://localhost:%d/propertiesBackend", wiremock.getPort());
+            final String badUrl = String.format("h://localhost:%d/propertiesBackend?api-key=secret", wiremock.getPort());
+            final String loggedUrl = String.format("h://localhost:%d/propertiesBackend?api-key=***", wiremock.getPort());
             final HttpDynamicPropertiesServiceConfiguration configuration = HttpDynamicPropertiesServiceConfiguration.builder()
                 .schedule("*/5 * * * * *")
                 .url(badUrl)
@@ -218,8 +219,13 @@ class HttpDynamicPropertiesServiceTest {
             assertThat(logList)
                 .hasSize(1)
                 .element(0)
-                .extracting(ILoggingEvent::getFormattedMessage)
-                .isEqualTo("Unable to run dynamic properties for api [my-api] on URL [" + badUrl + "].");
+                .satisfies(event -> {
+                    assertThat(event.getFormattedMessage()).isEqualTo(
+                        "Unable to run dynamic properties for api [my-api] on URL [" + loggedUrl + "]."
+                    );
+                    assertThat(event.getThrowableProxy()).isNotNull();
+                    assertThat(event.getThrowableProxy().getMessage()).doesNotContain("secret");
+                });
 
             // Wait for the retry
             testScheduler.advanceTimeBy(5_000, TimeUnit.MILLISECONDS);
@@ -243,7 +249,7 @@ class HttpDynamicPropertiesServiceTest {
                 .extracting(ILoggingEvent::getFormattedMessage)
                 .isEqualTo(
                     "Unable to run dynamic properties for api [my-api] on URL [" +
-                        badUrl +
+                        loggedUrl +
                         "] (times: 2, see previous log report for details)."
                 );
 
