@@ -49,14 +49,18 @@ public class SearchMetricsResponseAdapter {
         );
     }
 
-    /** A search made one row per connection counts connections; any other counts its hits. */
+    /**
+     * A search made one row per connection counts connections; any other counts its hits. A search that did not count
+     * ({@code track_total_hits: false}) carries neither, and reads 0.
+     */
     private static int total(SearchResponse response) {
         var aggregations = response.getAggregations();
         var connections = aggregations != null ? aggregations.get(SearchMetricsQueryAdapter.CONNECTIONS_AGGREGATION) : null;
         if (connections != null && connections.getValue() != null) {
             return connections.getValue().intValue();
         }
-        return (int) response.getSearchHits().getTotal().getValue();
+        var hitsTotal = response.getSearchHits().getTotal();
+        return hitsTotal == null ? 0 : (int) hitsTotal.getValue();
     }
 
     private static Metrics buildFromSource(String index, String id, JsonNode json) {

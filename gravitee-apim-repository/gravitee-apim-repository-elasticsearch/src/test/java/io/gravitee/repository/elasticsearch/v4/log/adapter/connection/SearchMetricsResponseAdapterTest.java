@@ -18,6 +18,7 @@ package io.gravitee.repository.elasticsearch.v4.log.adapter.connection;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.gravitee.elasticsearch.model.Aggregation;
 import io.gravitee.elasticsearch.model.SearchHit;
 import io.gravitee.elasticsearch.model.SearchHits;
 import io.gravitee.elasticsearch.model.SearchResponse;
@@ -59,6 +60,33 @@ class SearchMetricsResponseAdapterTest extends AbstractAdapterTest {
 
         assertThat(result.total()).isEqualTo(0L);
         assertThat(result.data()).isEmpty();
+    }
+
+    @Nested
+    class Total {
+
+        /** Elasticsearch stops {@code hits.total} at 10,000 by default; the count of connections has no such stop. */
+        @Test
+        void should_count_connections_past_the_hits_total_default_bound() {
+            var searchResponse = buildSearchHit("api-proxy-v4-metrics.json");
+            searchResponse.getSearchHits().setTotal(new TotalHits(10_000L));
+            var connections = new Aggregation();
+            connections.setValue(15_000d);
+            searchResponse.setAggregations(Map.of(SearchMetricsQueryAdapter.CONNECTIONS_AGGREGATION, connections));
+
+            assertThat(SearchMetricsResponseAdapter.adapt(searchResponse).total()).isEqualTo(15_000L);
+        }
+
+        @Test
+        void should_read_no_total_from_a_search_that_did_not_count() {
+            var searchResponse = buildSearchHit("api-proxy-v4-metrics.json");
+            searchResponse.getSearchHits().setTotal(null);
+
+            var result = SearchMetricsResponseAdapter.adapt(searchResponse);
+
+            assertThat(result.total()).isZero();
+            assertThat(result.data()).hasSize(1);
+        }
     }
 
     @Nested
