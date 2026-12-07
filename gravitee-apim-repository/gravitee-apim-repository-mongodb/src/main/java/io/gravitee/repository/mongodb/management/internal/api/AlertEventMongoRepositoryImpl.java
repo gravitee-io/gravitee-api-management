@@ -22,6 +22,7 @@ import io.gravitee.repository.management.api.search.Pageable;
 import io.gravitee.repository.mongodb.management.internal.model.AlertEventMongo;
 import java.util.Date;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -65,6 +66,12 @@ public class AlertEventMongoRepositoryImpl implements AlertEventMongoRepositoryC
     public long count(AlertEventCriteria criteria) {
         Query query = buildQueryFromCriteria(criteria);
         return mongoTemplate.count(query, AlertEventMongo.class);
+    }
+
+    @Override
+    public Optional<AlertEventMongo> findLastByAlert(String alertId) {
+        Query query = new Query(Criteria.where("alert").is(alertId)).with(Sort.by(Sort.Direction.DESC, "createdAt")).limit(1);
+        return Optional.ofNullable(mongoTemplate.findOne(query, AlertEventMongo.class));
     }
 
     private static Query buildQueryFromCriteria(AlertEventCriteria criteria) {
