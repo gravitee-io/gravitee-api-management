@@ -1,0 +1,79 @@
+{
+    "id": "my-body-capture-untraced-api-v4",
+    "name": "my-body-capture-untraced-api-v4",
+    "gravitee": "4.0.0",
+    "type": "proxy",
+    "listeners": [
+        {
+            "type": "http",
+            "paths": [
+                {
+                    "path": "/body-capture-untraced"
+                }
+            ],
+            "entrypoints": [
+                {
+                    "type": "http-proxy"
+                }
+            ]
+        }
+    ],
+    "endpointGroups": [
+        {
+            "name": "default-group",
+            "type": "http-proxy",
+            "endpoints": [
+                {
+                    "name": "default",
+                    "type": "http-proxy",
+                    "weight": 1,
+                    "inheritConfiguration": false,
+                    "configuration": {
+                        "target": "http://localhost:8080/endpoint"
+                    }
+                }
+            ]
+        }
+    ],
+    "plans": [
+        {
+            "id": "keyless-plan",
+            "name": "Keyless",
+            "security": {
+                "type": "key-less"
+            },
+            "mode": "STANDARD",
+            "status": "PUBLISHED",
+            "flows": []
+        }
+    ],
+    "flows": [
+        {
+            "name": "flow-1",
+            "enabled": true,
+            "selectors": [
+                {
+                    "type": "http",
+                    "path": "/",
+                    "pathOperator": "START_WITH",
+                    "methods": ["POST"]
+                }
+            ],
+            "request": [
+                {
+                    "name": "Latency",
+                    "description": "",
+                    "enabled": true,
+                    "policy": "latency",
+                    "configuration": {
+                        "delay": 1
+                    }
+                }
+            ],
+            "response": []
+        }
+    ],
+    "analytics": {
+        "enabled": false
+    }
+}

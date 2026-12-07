@@ -1,0 +1,160 @@
+{
+    "id": "my-body-capture-api-v4",
+    "name": "my-body-capture-api-v4",
+    "gravitee": "4.0.0",
+    "type": "proxy",
+    "listeners": [
+        {
+            "type": "http",
+            "paths": [
+                {
+                    "path": "/body-capture"
+                }
+            ],
+            "entrypoints": [
+                {
+                    "type": "http-proxy"
+                }
+            ]
+        }
+    ],
+    "endpointGroups": [
+        {
+            "name": "default-group",
+            "type": "http-proxy",
+            "endpoints": [
+                {
+                    "name": "default",
+                    "type": "http-proxy",
+                    "weight": 1,
+                    "inheritConfiguration": false,
+                    "configuration": {
+                        "target": "http://localhost:8080/endpoint"
+                    }
+                }
+            ]
+        }
+    ],
+    "plans": [
+        {
+            "id": "keyless-plan",
+            "name": "Keyless",
+            "security": {
+                "type": "key-less"
+            },
+            "mode": "STANDARD",
+            "status": "PUBLISHED",
+            "flows": []
+        }
+    ],
+    "flows": [
+        {
+            "name": "rewrite",
+            "enabled": true,
+            "selectors": [
+                {
+                    "type": "http",
+                    "path": "/rewrite",
+                    "pathOperator": "START_WITH",
+                    "methods": ["POST"]
+                }
+            ],
+            "request": [
+                {
+                    "name": "Shared policy group",
+                    "description": "",
+                    "enabled": true,
+                    "policy": "shared-policy-group-policy",
+                    "configuration": {
+                        "sharedPolicyGroupId": "spg-body-capture"
+                    }
+                },
+                {
+                    "name": "Assign content",
+                    "description": "",
+                    "enabled": true,
+                    "policy": "assign-content",
+                    "configuration": {
+                        "scope": "REQUEST",
+                        "body": "rewritten request"
+                    }
+                },
+                {
+                    "name": "Latency",
+                    "description": "",
+                    "enabled": true,
+                    "policy": "latency",
+                    "configuration": {
+                        "delay": 1
+                    }
+                }
+            ],
+            "response": [
+                {
+                    "name": "Assign content",
+                    "description": "",
+                    "enabled": true,
+                    "policy": "assign-content",
+                    "configuration": {
+                        "scope": "RESPONSE",
+                        "body": "rewritten response"
+                    }
+                },
+                {
+                    "name": "Latency",
+                    "description": "",
+                    "enabled": true,
+                    "policy": "latency",
+                    "configuration": {
+                        "delay": 1
+                    }
+                }
+            ]
+        },
+        {
+            "name": "plain",
+            "enabled": true,
+            "selectors": [
+                {
+                    "type": "http",
+                    "path": "/plain",
+                    "pathOperator": "START_WITH",
+                    "methods": ["GET", "POST"]
+                }
+            ],
+            "request": [
+                {
+                    "name": "Latency",
+                    "description": "",
+                    "enabled": true,
+                    "policy": "latency",
+                    "configuration": {
+                        "delay": 1
+                    }
+                }
+            ],
+            "response": []
+        }
+    ],
+    "analytics": {
+        "enabled": true,
+        "tracing": {
+            "enabled": true,
+            "verbose": true
+        },
+        "logging": {
+            "mode": {
+                "entrypoint": true,
+                "endpoint": true
+            },
+            "phase": {
+                "request": true,
+                "response": true
+            },
+            "content": {
+                "headers": true,
+                "payload": true
+            }
+        }
+    }
+}
