@@ -17,6 +17,7 @@ package io.gravitee.gateway.reactive.v4.policy;
 
 import io.gravitee.definition.model.v4.flow.AbstractFlow;
 import io.gravitee.definition.model.v4.flow.step.Step;
+import io.gravitee.gateway.policy.PolicyInitializationException;
 import io.gravitee.gateway.policy.PolicyMetadata;
 import io.gravitee.gateway.reactive.api.ExecutionPhase;
 import io.gravitee.gateway.reactive.api.policy.base.BasePolicy;
@@ -110,7 +111,15 @@ public abstract class AbstractPolicyChainFactory<T extends BasePolicy, F extends
         final Map<T, String> descriptions = new IdentityHashMap<>();
         for (Step step : getSteps(flow, phase)) {
             if (!step.isEnabled()) continue;
-            T policy = policyManager.create(phase, buildPolicyMetadata(step));
+            T policy;
+            try {
+                policy = policyManager.create(phase, buildPolicyMetadata(step));
+            } catch (PolicyInitializationException e) {
+                policy = onPolicyInitializationFailure(flowChainId, step, phase, e);
+                if (policy == null) {
+                    throw e;
+                }
+            }
             if (policy == null) continue;
             policies.add(policy);
             String name = step.getName();
@@ -119,6 +128,14 @@ public abstract class AbstractPolicyChainFactory<T extends BasePolicy, F extends
             if (desc != null && !desc.isBlank()) descriptions.put(policy, desc);
         }
         return buildPolicyChain(flowChainId, flow, phase, policies, names, descriptions);
+    }
+
+    /**
+     * Provides the policy standing in the chain for a step whose policy cannot be initialized.
+     * Rethrows by default, failing the whole chain creation. Returning {@code null} also fails it: the step is never skipped.
+     */
+    protected T onPolicyInitializationFailure(String flowChainId, Step step, ExecutionPhase phase, PolicyInitializationException e) {
+        throw e;
     }
 
     private String getFlowKey(F flow, ExecutionPhase phase) {

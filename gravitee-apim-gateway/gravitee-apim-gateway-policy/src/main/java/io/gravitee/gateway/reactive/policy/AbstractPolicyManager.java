@@ -19,6 +19,7 @@ import io.gravitee.common.component.AbstractLifecycleComponent;
 import io.gravitee.gateway.core.classloader.DefaultClassLoader;
 import io.gravitee.gateway.core.component.ComponentProvider;
 import io.gravitee.gateway.policy.PolicyConfigurationFactory;
+import io.gravitee.gateway.policy.PolicyInitializationException;
 import io.gravitee.gateway.policy.PolicyManifest;
 import io.gravitee.gateway.policy.PolicyMetadata;
 import io.gravitee.gateway.policy.impl.PolicyLoader;
@@ -31,17 +32,20 @@ import io.gravitee.policy.api.PolicyConfiguration;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import lombok.CustomLog;
 
 /**
  * @author Guillaume LAMIRAND (guillaume.lamirand at graviteesource.com)
  * @author GraviteeSource Team
  */
+@CustomLog
 public abstract class AbstractPolicyManager extends AbstractLifecycleComponent<PolicyManager> implements PolicyManager {
 
     protected final Map<String, PolicyManifest> manifests;
     protected final PolicyFactoryManager policyFactoryManager;
     protected final PolicyConfigurationFactory policyConfigurationFactory;
     protected final PolicyLoader policyLoader;
+    private final Map<String, Throwable> initializationFailures = new ConcurrentHashMap<>();
 
     protected AbstractPolicyManager(
         DefaultClassLoader classLoader,
@@ -60,10 +64,10 @@ public abstract class AbstractPolicyManager extends AbstractLifecycleComponent<P
     @Override
     protected void doStart() throws Exception {
         // Load policies
-        manifests.putAll(policyLoader.load(dependencies()));
+        manifests.putAll(policyLoader.load(dependencies(), initializationFailures::put));
 
         // Activate policy context
-        policyLoader.activatePolicyContext(manifests);
+        policyLoader.activatePolicyContext(manifests, initializationFailures::put);
     }
 
     @Override
@@ -73,10 +77,16 @@ public abstract class AbstractPolicyManager extends AbstractLifecycleComponent<P
 
         // Be sure to remove all references to policies.
         manifests.clear();
+        initializationFailures.clear();
     }
 
     @Override
     public <P extends BasePolicy> P create(final ExecutionPhase executionPhase, final PolicyMetadata policyMetadata) {
+        final Throwable loadFailure = initializationFailures.get(policyMetadata.getName());
+        if (loadFailure != null) {
+            throw new PolicyInitializationException(policyMetadata.getName(), loadFailure);
+        }
+
         PolicyManifest manifest = manifests.get(policyMetadata.getName());
         if (manifest != null) {
             PolicyConfiguration policyConfiguration = policyConfigurationFactory.create(
@@ -86,6 +96,8 @@ public abstract class AbstractPolicyManager extends AbstractLifecycleComponent<P
 
             return policyFactoryManager.get(manifest).create(executionPhase, manifest, policyConfiguration, policyMetadata);
         }
+
+        log.error("Policy [{}] is not among the loaded policies, its step is skipped", policyMetadata.getName());
         return null;
     }
 
