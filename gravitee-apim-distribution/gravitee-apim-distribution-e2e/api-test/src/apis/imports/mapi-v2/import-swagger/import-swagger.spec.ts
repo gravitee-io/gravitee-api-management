@@ -19,14 +19,12 @@ import { CategoryEntity, GroupEntity, TagEntity } from '../../../../../../lib/ma
 import * as openapiv3 from '@api-test-resources/openapi-withExtensions.json';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from '@jest/globals';
 import { ShardingTagsApi } from '../../../../../../lib/management-webclient-sdk/src/lib/apis/ShardingTagsApi';
-import { describeIfV4EmulationEngine, created, succeed } from '@lib/jest-utils';
+import { describeIfV4EmulationEngine, created, fail, succeed } from '@lib/jest-utils';
 import { GroupsApi } from '../../../../../../lib/management-webclient-sdk/src/lib/apis/GroupsApi';
 import { CategoriesApi } from '../../../../../../lib/management-webclient-sdk/src/lib/apis/CategoriesApi';
 
 const orgId = 'DEFAULT';
 const envId = 'DEFAULT';
-
-const ENCRYPTED_VALUE_MASK = '•'.repeat(12);
 
 const v2ApisResourceAsAdmin = new APIsApiV2(forManagementV2AsAdminUser());
 const shardingTagsAsAdmin = new ShardingTagsApi(forManagementAsAdminUser());
@@ -55,7 +53,10 @@ describeIfV4EmulationEngine('API - Imports OpenAPI specification', () => {
   });
 
   afterEach(async () => {
-    await v2ApisResourceAsAdmin.deleteApi({ envId, apiId: apiId });
+    if (apiId) {
+      await v2ApisResourceAsAdmin.deleteApi({ envId, apiId: apiId });
+      apiId = undefined;
+    }
   });
 
   test('should import OpenAPI specification', async () => {
@@ -189,8 +190,8 @@ describeIfV4EmulationEngine('API - Imports OpenAPI specification', () => {
     expect(importedApi.properties).toStrictEqual([
       {
         key: 'prop1',
-        value: ENCRYPTED_VALUE_MASK,
-        encrypted: true,
+        value: 'propValue1',
+        encrypted: false,
         encryptable: undefined,
         dynamic: false,
       },
@@ -202,6 +203,20 @@ describeIfV4EmulationEngine('API - Imports OpenAPI specification', () => {
         dynamic: false,
       },
     ]);
+  });
+
+  test('should refuse a property flagged encrypted whose value is not ciphertext', async () => {
+    const withPlainEncryptedProperty = JSON.parse(specification);
+    withPlainEncryptedProperty['x-graviteeio-definition'].properties[0].encrypted = true;
+
+    await fail(
+      v2ApisResourceAsAdmin.createApiFromSwaggerRaw({
+        envId,
+        importSwaggerDescriptor: { payload: JSON.stringify(withPlainEncryptedProperty) },
+      }),
+      400,
+      'Property [prop1] is marked encrypted but its value is not ciphertext this installation can decrypt. Send a new value with encryptable set to true instead.',
+    );
   });
 
   describe('import documentation', () => {
