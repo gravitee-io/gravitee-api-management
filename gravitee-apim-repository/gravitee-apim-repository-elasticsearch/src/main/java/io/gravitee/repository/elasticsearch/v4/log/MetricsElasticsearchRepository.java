@@ -71,6 +71,7 @@ import lombok.CustomLog;
 @CustomLog
 public class MetricsElasticsearchRepository extends AbstractElasticsearchRepository implements MetricsRepository {
 
+    private static final int TERMS_LIMIT_WARNING_FLOOR = 1_024;
     private static final Comparator<Metrics> NEWEST_FIRST = Comparator.comparing((Metrics metrics) ->
         metrics.getTimestamp() == null ? Instant.MIN : OffsetDateTime.parse(metrics.getTimestamp()).toInstant()
     ).reversed();
@@ -102,6 +103,36 @@ public class MetricsElasticsearchRepository extends AbstractElasticsearchReposit
 
     @Override
     public LogResponse<Metrics> searchMetrics(QueryContext queryContext, MetricsQuery query, List<DefinitionVersion> definitionVersions) {
+        try {
+            return searchMetricsOf(queryContext, query, definitionVersions);
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            var requestIds = query.getFilter() == null ? null : query.getFilter().getRequestIds();
+            if (requestIds != null && mayHitTermsLimit(requestIds.size())) {
+                // The client reports a search every index refused without Elasticsearch's reason (and one some indices
+                // refused not at all): name the setting that most often causes it.
+                log.warn(
+                    "Searching the metrics of {} request ids failed. If Elasticsearch refused that many terms, set {} (now {}) to the cluster's index.max_terms_count",
+                    requestIds.size(),
+                    RepositoryConfiguration.MAX_TERMS_COUNT_KEY,
+                    configuration.getMaxTermsCount()
+                );
+            }
+            throw e;
+        }
+    }
+
+    /** Up to 1,024 ids, or the configured terms limit when it is lower, a failure is not blamed on the cluster's terms limit. */
+    private boolean mayHitTermsLimit(int requestIdCount) {
+        return requestIdCount > Math.min(TERMS_LIMIT_WARNING_FLOOR, configuration.getMaxTermsCount());
+    }
+
+    private LogResponse<Metrics> searchMetricsOf(
+        QueryContext queryContext,
+        MetricsQuery query,
+        List<DefinitionVersion> definitionVersions
+    ) {
         var readsV2 = reads(definitionVersions, DefinitionVersion.V2);
         var readsV4 = reads(definitionVersions, DefinitionVersion.V4);
         var clusters = ClusterUtils.extractClusterIndexPrefixes(configuration);
@@ -134,10 +165,14 @@ public class MetricsElasticsearchRepository extends AbstractElasticsearchReposit
 
     /**
      * The paginator offers every page of the total, and Elasticsearch refuses a page past {@code max_result_window}.
-     * The count of connections is not capped as {@code hits.total} is, so it is capped here.
+     * The count of connections is not capped as {@code hits.total} is, so it is capped here, and then says more
+     * connections may match.
      */
     private LogResponse<Metrics> withinResultWindow(LogResponse<Metrics> response) {
-        return new LogResponse<>(Math.min(response.total(), configuration.getMaxResultWindow()), response.data());
+        var window = configuration.getMaxResultWindow();
+        return response.total() > window
+            ? LogResponse.lowerBound(window, response.data())
+            : new LogResponse<>(response.total(), response.data());
     }
 
     /**

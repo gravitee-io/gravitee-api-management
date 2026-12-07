@@ -91,6 +91,7 @@ public final class ElasticsearchDsl {
     public static final class Sort {
 
         public static final String DESC = "desc";
+        public static final String UNMAPPED_TYPE = "unmapped_type";
 
         private Sort() {}
     }

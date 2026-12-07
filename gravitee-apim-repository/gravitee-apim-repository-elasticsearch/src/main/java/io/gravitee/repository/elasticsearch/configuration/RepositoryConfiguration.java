@@ -17,12 +17,14 @@ package io.gravitee.repository.elasticsearch.configuration;
 
 import io.gravitee.common.util.EnvironmentUtils;
 import io.gravitee.elasticsearch.config.Endpoint;
+import jakarta.annotation.PostConstruct;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import lombok.CustomLog;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.ConfigurableEnvironment;
@@ -35,9 +37,12 @@ import org.springframework.util.StringUtils;
  * @author David BRASSELY (david.brassely at graviteesource.com)
  * @author GraviteeSource Team
  */
+@CustomLog
 public class RepositoryConfiguration {
 
     private static final String DEFAULT_ELASTICSEARCH_ENDPOINT = "http://localhost:9200";
+    public static final String MAX_TERMS_COUNT_KEY = "analytics.elasticsearch.index.max_terms_count";
+    private static final int DEFAULT_MAX_TERMS_COUNT = 65_536;
 
     @Autowired
     private Environment environment;
@@ -122,6 +127,18 @@ public class RepositoryConfiguration {
     @Value("${analytics.elasticsearch.index.max_result_window:10000}")
     private int maxResultWindow;
 
+    /**
+     * The cluster's {@code index.max_terms_count}: the most values one terms query may hold. A search that
+     * filters on the request ids another search found sends them all in one terms query.
+     *
+     * <p>Configurable for the reason {@link #maxResultWindow} is; the default is Elasticsearch's own. Set above
+     * the cluster's value, every index holding the matches refuses a search with more ids than that. Elasticsearch
+     * still answers with the other indices, and the client does not report the refused ones: the search shows fewer
+     * logs, and fails only when every index refuses it.
+     */
+    @Value("${" + MAX_TERMS_COUNT_KEY + ":" + DEFAULT_MAX_TERMS_COUNT + "}")
+    private int maxTermsCount = DEFAULT_MAX_TERMS_COUNT;
+
     @Value("${analytics.elasticsearch.http.proxy.type:HTTP}")
     private String proxyType;
 
@@ -158,6 +175,18 @@ public class RepositoryConfiguration {
 
     public int getMaxResultWindow() {
         return maxResultWindow;
+    }
+
+    @PostConstruct
+    void warnOnInvalidMaxTermsCount() {
+        if (maxTermsCount <= 0) {
+            log.warn("{} is {}: it must be above zero, {} is used instead", MAX_TERMS_COUNT_KEY, maxTermsCount, DEFAULT_MAX_TERMS_COUNT);
+        }
+    }
+
+    /** @return {@code index.max_terms_count} as configured, or Elasticsearch's default when it is zero or less */
+    public int getMaxTermsCount() {
+        return maxTermsCount > 0 ? maxTermsCount : DEFAULT_MAX_TERMS_COUNT;
     }
 
     public String getUsername() {

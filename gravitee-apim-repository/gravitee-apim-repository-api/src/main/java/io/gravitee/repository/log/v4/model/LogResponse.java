@@ -19,15 +19,31 @@ import io.gravitee.repository.analytics.query.response.Response;
 import java.util.List;
 
 /**
- * @param total how many documents matched, which is the honest count.
+ * A store can stop short of the rows or of the count a search asks for. It says so in one of two ways:
+ * {@code maxReachableTotal} keeps {@code total} exact and says how far a paginator may go, while
+ * {@code totalIsLowerBound} says the count itself stopped at a limit.
+ *
+ * @param total how many documents matched, or, when {@code totalIsLowerBound}, how many the store counted before it
+ *     stopped.
  * @param maxReachableTotal how many of them a caller can actually page to, or {@code null} when the store
  *     imposes no such limit. Elasticsearch refuses a from/size page past {@code index.max_result_window}, so
  *     on a busy API the two numbers differ and a paginator driven by {@code total} alone offers pages that
  *     come back as an error. Kept separate rather than clamping {@code total}, because the count is useful
  *     even where the rows are out of reach.
+ * @param totalIsLowerBound whether more documents may match than {@code total}: the store counted only up to one of
+ *     its limits, and every row it counts can be paged to.
  */
-public record LogResponse<T>(long total, List<T> data, Long maxReachableTotal) implements Response {
+public record LogResponse<T>(long total, List<T> data, Long maxReachableTotal, boolean totalIsLowerBound) implements Response {
     public LogResponse(long total, List<T> data) {
-        this(total, data, null);
+        this(total, data, null, false);
+    }
+
+    public LogResponse(long total, List<T> data, Long maxReachableTotal) {
+        this(total, data, maxReachableTotal, false);
+    }
+
+    /** @return a response counting {@code total} documents, more of which may match */
+    public static <T> LogResponse<T> lowerBound(long total, List<T> data) {
+        return new LogResponse<>(total, data, null, true);
     }
 }
