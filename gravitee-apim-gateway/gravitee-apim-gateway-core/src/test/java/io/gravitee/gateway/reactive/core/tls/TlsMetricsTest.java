@@ -184,6 +184,35 @@ class TlsMetricsTest {
         }
 
         @Test
+        void should_record_the_endpoint_host_and_port_it_connected_to() throws Exception {
+            final SSLSession session = session(HYBRID, null);
+            when(session.getPeerHost()).thenReturn("Orders.Internal");
+            when(session.getPeerPort()).thenReturn(8443);
+
+            TlsMetrics.endpoint(metrics, session);
+
+            assertThat(metrics.keywordAdditionalMetrics()).containsEntry("keyword_tls_endpoint_host", "orders.internal:8443");
+        }
+
+        @Test
+        void should_record_the_endpoint_host_alone_when_the_port_is_unknown() throws Exception {
+            final SSLSession session = session(HYBRID, null);
+            when(session.getPeerHost()).thenReturn("10.0.0.12");
+            when(session.getPeerPort()).thenReturn(-1);
+
+            TlsMetrics.endpoint(metrics, session);
+
+            assertThat(metrics.keywordAdditionalMetrics()).containsEntry("keyword_tls_endpoint_host", "10.0.0.12");
+        }
+
+        @Test
+        void should_record_no_endpoint_host_when_the_session_has_none() throws Exception {
+            TlsMetrics.endpoint(metrics, session(HYBRID, null));
+
+            assertThat(metrics.keywordAdditionalMetrics()).doesNotContainKey("keyword_tls_endpoint_host");
+        }
+
+        @Test
         void should_report_an_unknown_readiness_when_the_gateway_offered_no_hybrid() throws Exception {
             TlsMetrics.endpoint(metrics, session(CLASSIC, null));
 

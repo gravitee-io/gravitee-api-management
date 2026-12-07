@@ -28,6 +28,7 @@ import java.security.interfaces.EdECKey;
 import java.security.interfaces.RSAKey;
 import java.security.spec.NamedParameterSpec;
 import java.util.HexFormat;
+import java.util.Locale;
 import java.util.Optional;
 import javax.net.ssl.SSLPeerUnverifiedException;
 import javax.net.ssl.SSLSession;
@@ -80,6 +81,20 @@ public final class TlsMetrics {
         }
         final Optional<TlsHandshakeInfo> info = TlsHandshakeInfo.from(session);
         record(metrics, ENDPOINT, "cert-", session, info, info.map(TlsMetrics::backendReadiness).orElse(PqcReadiness.UNKNOWN));
+        endpointHost(session).ifPresent(host -> putKeyword(metrics, ENDPOINT + "host", host));
+    }
+
+    /**
+     * The host and port the gateway connected to, as it named them for SNI and hostname verification: one API can
+     * proxy to several endpoints, each with its own TLS termination and certificate.
+     */
+    private static Optional<String> endpointHost(SSLSession session) {
+        final String host = session.getPeerHost();
+        if (host == null || host.isBlank()) {
+            return Optional.empty();
+        }
+        final String name = host.trim().toLowerCase(Locale.ROOT);
+        return Optional.of(session.getPeerPort() > 0 ? name + ":" + session.getPeerPort() : name);
     }
 
     private static void record(
