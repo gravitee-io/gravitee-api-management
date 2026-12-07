@@ -20,13 +20,17 @@ import io.gravitee.gateway.api.buffer.Buffer;
 import io.gravitee.gateway.core.processor.StreamableProcessor;
 import io.gravitee.gateway.policy.NoOpPolicyChain;
 import io.gravitee.gateway.policy.Policy;
+import io.gravitee.gateway.policy.PolicyInitializationException;
 import io.gravitee.gateway.policy.PolicyManager;
 import io.gravitee.gateway.policy.PolicyMetadata;
 import io.gravitee.gateway.policy.StreamType;
+import io.gravitee.gateway.policy.impl.InitializationFailedLegacyPolicy;
 import io.gravitee.gateway.policy.impl.OrderedPolicyChain;
 import io.gravitee.gateway.policy.impl.ReversedPolicyChain;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -39,6 +43,7 @@ import java.util.stream.Collectors;
 public class PolicyChainFactory {
 
     private final PolicyManager policyManager;
+    private final Set<String> reportedInitializationFailures = ConcurrentHashMap.newKeySet();
 
     public PolicyChainFactory(final PolicyManager policyManager) {
         this.policyManager = policyManager;
@@ -68,10 +73,18 @@ public class PolicyChainFactory {
 
         final List<Policy> policies = resolvedPolicies
             .stream()
-            .map(policyMetadata -> policyManager.create(streamType, policyMetadata))
+            .map(policyMetadata -> createPolicy(streamType, policyMetadata))
             .filter(Objects::nonNull)
             .collect(Collectors.toList());
 
         return mapper.apply(policies);
+    }
+
+    private Policy createPolicy(StreamType streamType, PolicyMetadata policyMetadata) {
+        try {
+            return policyManager.create(streamType, policyMetadata);
+        } catch (PolicyInitializationException e) {
+            return InitializationFailedLegacyPolicy.forStep(policyMetadata.getName(), e, reportedInitializationFailures);
+        }
     }
 }

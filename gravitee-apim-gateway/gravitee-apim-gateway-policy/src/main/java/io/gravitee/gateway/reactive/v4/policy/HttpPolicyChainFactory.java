@@ -20,11 +20,13 @@ import io.gravitee.definition.model.v4.flow.Flow;
 import io.gravitee.definition.model.v4.flow.selector.HttpSelector;
 import io.gravitee.definition.model.v4.flow.selector.SelectorType;
 import io.gravitee.definition.model.v4.flow.step.Step;
+import io.gravitee.gateway.policy.PolicyInitializationException;
 import io.gravitee.gateway.policy.PolicyMetadata;
 import io.gravitee.gateway.reactive.api.ExecutionPhase;
 import io.gravitee.gateway.reactive.api.hook.HttpHook;
 import io.gravitee.gateway.reactive.api.policy.http.HttpPolicy;
 import io.gravitee.gateway.reactive.policy.HttpPolicyChain;
+import io.gravitee.gateway.reactive.policy.InitializationFailedPolicy;
 import io.gravitee.gateway.reactive.policy.PolicyManager;
 import io.gravitee.gateway.reactive.policy.tracing.TracingPolicyHook;
 import io.netty.util.internal.StringUtil;
@@ -96,6 +98,16 @@ public class HttpPolicyChainFactory extends AbstractPolicyChainFactory<HttpPolic
         policyMetadata.metadata().put(PolicyMetadata.MetadataKeys.STEP_NAME, step.getName());
 
         return policyMetadata;
+    }
+
+    @Override
+    protected HttpPolicy onPolicyInitializationFailure(
+        String flowChainId,
+        Step step,
+        ExecutionPhase phase,
+        PolicyInitializationException e
+    ) {
+        return InitializationFailedPolicy.forStep(flowChainId, step.getName(), step.getPolicy(), phase, e);
     }
 
     private String getPolicyChainId(final String flowChainId, final Flow flow) {
