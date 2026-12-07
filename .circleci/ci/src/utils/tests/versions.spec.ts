@@ -393,6 +393,8 @@ describe('isLatestRelease', function () {
       ${'4.13.0-alpha.1'}   | ${'4.13.x'}
       ${'4.12.17-hotfix.2'} | ${'4.12.x'}
       ${'10.2.0'}           | ${'10.2.x'}
+      ${'4.15.0-alpha.1'}   | ${'aihub'}
+      ${'4.15.0-alpha.2'}   | ${'aihub'}
     `('reads $expected from $version', ({ version, expected }) => {
       expect(supportLineOf(version)).toEqual(expected);
     });
@@ -424,6 +426,8 @@ describe('triggersSaasDockerImages', () => {
     ${'4.12.x'}                     | ${[...today, '5.0.0']}                      | ${true}
     ${'4.11.x'}                     | ${[...today, '5.0.0']}                      | ${false}
     ${'APIM-1234-my-custom-branch'} | ${undefined}                                | ${false}
+    ${'aihub'}                      | ${undefined}                                | ${true}
+    ${'aihub'}                      | ${[...today, '4.15.0', '4.16.0', '4.17.0']} | ${true}
   `('$branch with $releasedTags released triggers: $expected', ({ branch, releasedTags, expected }) => {
     expect(triggersSaasDockerImages(branch, releasedTags)).toEqual(expected);
   });
