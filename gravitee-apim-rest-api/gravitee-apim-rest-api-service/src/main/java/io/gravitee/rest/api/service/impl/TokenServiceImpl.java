@@ -16,10 +16,8 @@
 package io.gravitee.rest.api.service.impl;
 
 import static io.gravitee.repository.management.model.Audit.AuditProperties.TOKEN;
-import static io.gravitee.repository.management.model.Token.AuditEvent.*;
-import static java.util.Collections.reverseOrder;
-import static java.util.Comparator.comparing;
-import static java.util.Comparator.nullsLast;
+import static io.gravitee.repository.management.model.Token.AuditEvent.TOKEN_CREATED;
+import static io.gravitee.repository.management.model.Token.AuditEvent.TOKEN_DELETED;
 import static java.util.stream.Collectors.toList;
 
 import io.gravitee.common.utils.UUID;
@@ -35,7 +33,12 @@ import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.exceptions.TokenNameAlreadyExistsException;
 import io.gravitee.rest.api.service.exceptions.TokenNotFoundException;
-import java.util.*;
+import java.util.Collections;
+import java.util.Date;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -52,7 +55,24 @@ import org.springframework.stereotype.Component;
 public class TokenServiceImpl extends AbstractService implements TokenService {
 
     private final Logger LOGGER = LoggerFactory.getLogger(TokenServiceImpl.class);
+
+    /**
+     * How many tokens without a hash one pass may try, which bounds how long that pass holds {@link #legacyScan}. The
+     * set drains on its own: a token left out of one window moves into it as the ones ahead are presented and get
+     * their hash.
+     */
+    static final int LEGACY_SCAN_LIMIT = 100;
+
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+
+    private final Semaphore legacyScan = new Semaphore(1);
+
+    /**
+     * How long an authentication waits for its turn. Waiting rather than refusing straight away is what keeps two
+     * ordinary requests carrying the same unmigrated token from being answered 401; the bound is what keeps a burst
+     * from holding threads for as long as it likes.
+     */
+    private long legacyScanWaitMs = 2_000;
 
     @Lazy
     @Autowired
@@ -84,7 +104,7 @@ public class TokenServiceImpl extends AbstractService implements TokenService {
             }
 
             final String decodedToken = UUID.toString(UUID.random());
-            final Token token = convert(newToken, TokenReferenceType.USER, user, passwordEncoder.encode(decodedToken));
+            final Token token = convert(newToken, TokenReferenceType.USER, user, decodedToken);
             auditService.createOrganizationAuditLog(
                 executionContext,
                 AuditService.AuditLogData.builder()
@@ -92,7 +112,7 @@ public class TokenServiceImpl extends AbstractService implements TokenService {
                     .event(TOKEN_CREATED)
                     .createdAt(token.getCreatedAt())
                     .oldValue(null)
-                    .newValue(token)
+                    .newValue(withoutAuthenticators(token))
                     .build()
             );
             return convert(tokenRepository.create(token), decodedToken);
@@ -122,7 +142,7 @@ public class TokenServiceImpl extends AbstractService implements TokenService {
                         .event(TOKEN_DELETED)
                         .createdAt(new Date())
                         .oldValue(null)
-                        .newValue(tokenOptional.get())
+                        .newValue(withoutAuthenticators(tokenOptional.get()))
                         .build()
                 );
             }
@@ -135,24 +155,95 @@ public class TokenServiceImpl extends AbstractService implements TokenService {
 
     @Override
     public Token findByToken(String token) {
+        LOGGER.debug("Find token entity by token value");
+
+        if (!TokenHash.isTokenValue(token)) {
+            LOGGER.debug("The presented value does not have the shape of a token: refused without being looked up");
+            throw tokenNotFound();
+        }
+        final String tokenHash = TokenHash.of(token);
         try {
-            LOGGER.debug("Find token entity by token value");
-
-            Token matchingToken = tokenRepository
-                .findAll()
-                .stream()
-                .sorted(comparing(Token::getLastUseAt, nullsLast(reverseOrder())))
-                .filter(t -> passwordEncoder.matches(token, t.getToken()))
-                .findFirst()
-                .orElseThrow(() -> new TokenNotFoundException(token));
-
-            matchingToken.setLastUseAt(new Date());
-            return tokenRepository.update(matchingToken);
+            Optional<Token> byHash = tokenRepository.findByTokenHash(tokenHash);
+            if (byHash.isPresent()) {
+                return markAsUsed(byHash.get());
+            }
+            Token matched = matchLegacyToken(token);
+            matched.setTokenHash(tokenHash);
+            Token used = markAsUsed(matched);
+            LOGGER.info("Token [{}] has been given its hash and will be found by the indexed lookup from now on", used.getId());
+            return used;
         } catch (TechnicalException ex) {
             final String error = "An error occurs while trying to find token entity for a given token value";
             LOGGER.error(error, ex);
             throw new TechnicalManagementException(error, ex);
         }
+    }
+
+    /**
+     * Matches the value against the tokens created before {@link Token#getTokenHash()} existed — the only ones whose
+     * hash cannot be derived from what is stored. The caller is the one that writes the hash, together with the usage
+     * date, so a match costs a single update.
+     * <p>
+     * One pass at a time per node, because a pass runs bcrypt once per candidate. Callers wait their turn for a bounded
+     * delay instead of being refused immediately: two ordinary requests carrying the same unmigrated token overlap
+     * routinely, and refusing the second would answer 401 on a valid credential. Past that delay the answer is the same
+     * 401 as an unknown token, so that no caller learns the state of the node from it.
+     */
+    private Token matchLegacyToken(String token) throws TechnicalException {
+        if (!acquireScan()) {
+            LOGGER.warn("Gave up waiting for a turn to match a token against the tokens that have no hash yet");
+            throw tokenNotFound();
+        }
+        try {
+            return tokenRepository
+                .findWithoutTokenHash(LEGACY_SCAN_LIMIT)
+                .stream()
+                .filter(t -> matches(token, t))
+                .findFirst()
+                .orElseThrow(TokenServiceImpl::tokenNotFound);
+        } finally {
+            legacyScan.release();
+        }
+    }
+
+    private boolean acquireScan() {
+        try {
+            return legacyScan.tryAcquire(legacyScanWaitMs, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    private boolean matches(String token, Token candidate) {
+        try {
+            return passwordEncoder.matches(token, candidate.getToken());
+        } catch (Exception e) {
+            LOGGER.error("Failed to match token with password encoder (token id: {})", candidate.getId());
+            LOGGER.debug("Failed to match token with password encoder (token id: {})", candidate.getId(), e);
+            return false;
+        }
+    }
+
+    private Token markAsUsed(Token token) throws TechnicalException {
+        token.setLastUseAt(new Date());
+        return tokenRepository.update(token);
+    }
+
+    /**
+     * No identifier to name, and the presented value must not be the one that stands in for it: this message reaches
+     * the logs through the authentication filter.
+     */
+    private static TokenNotFoundException tokenNotFound() {
+        return TokenNotFoundException.forPresentedValue();
+    }
+
+    /**
+     * {@code AuditLogData.pathsToAnonymize} would mask these fields in the emitted patch, but only after they have been
+     * serialised; dropping them means the value never reaches the serialiser, and the service's own tests can prove it.
+     */
+    private static Token withoutAuthenticators(Token token) {
+        return token.toBuilder().token(null).tokenHash(null).build();
     }
 
     @Override
@@ -174,11 +265,19 @@ public class TokenServiceImpl extends AbstractService implements TokenService {
         final NewTokenEntity tokenEntity,
         final TokenReferenceType referenceType,
         final String referenceId,
-        final String encodedToken
+        final String decodedToken
     ) {
+        if (!TokenHash.isTokenValue(decodedToken)) {
+            // The lookup refuses anything else, so a generator the lookup cannot read would silently make every new
+            // token unusable. Fail here rather than on the holder's first authentication.
+            throw new IllegalStateException("The generated token does not have the shape the token lookup accepts");
+        }
         final Token token = new Token();
         token.setId(UUID.toString(UUID.random()));
-        token.setToken(encodedToken);
+        // Still written next to the hash: a node of a previous version, mid rolling upgrade or after a rollback, only
+        // knows how to match this one.
+        token.setToken(passwordEncoder.encode(decodedToken));
+        token.setTokenHash(TokenHash.of(decodedToken));
         token.setName(tokenEntity.getName());
         token.setCreatedAt(new Date());
         token.setReferenceType(referenceType.name());
