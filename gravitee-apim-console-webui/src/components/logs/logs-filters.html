@@ -70,7 +70,9 @@
     <md-input-container class="md-block" flex-gt-sm flex="20" ng-if="$ctrl.context === 'api'">
       <label>Plans</label>
       <md-select ng-model="$ctrl.filters.plan" placeholder="Plan" multiple>
-        <md-option ng-value="plan.id" ng-repeat="plan in $ctrl.metadata.plans">{{plan.name}}</md-option>
+        <md-option ng-value="plan.id" ng-repeat="plan in $ctrl.metadata.plans" data-testid="logs-filters-plan-option"
+          >{{plan.name}} ({{plan.status | lowercase}})</md-option
+        >
       </md-select>
     </md-input-container>
     <md-input-container class="md-block" flex-gt-sm flex="20" ng-if="$ctrl.metadata.tenants.length > 0">
