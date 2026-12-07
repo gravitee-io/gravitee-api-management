@@ -163,6 +163,13 @@ public interface GraviteeMapper {
 
     GammaDashboardMongo.TimeRange map(GammaDashboard.TimeRange toMap);
 
+    // CustomPlugin mapping
+    CustomPlugin map(CustomPluginMongo toMap);
+
+    CustomPluginMongo map(CustomPlugin toMap);
+
+    Set<CustomPlugin> mapCustomPlugins(Collection<CustomPluginMongo> toMap);
+
     // GammaMetricDefinition mapping
     GammaMetricDefinition map(GammaMetricDefinitionMongo toMap);
 

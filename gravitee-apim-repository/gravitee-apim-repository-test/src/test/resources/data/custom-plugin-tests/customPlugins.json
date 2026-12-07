@@ -1,0 +1,55 @@
+[
+  {
+    "id": "cp-1",
+    "organizationId": "DEFAULT",
+    "type": "POLICY",
+    "pluginId": "my-header-policy",
+    "name": "My header policy",
+    "version": "1.2.0",
+    "description": "Adds a header",
+    "category": "transformation",
+    "feature": "apim-custom-feature",
+    "definition": "{\"properties\":{\"http_proxy\":\"REQUEST\"}}",
+    "icon": "data:image/svg+xml;base64,PHN2Zy8+",
+    "checksum": "abc123",
+    "createdBy": "admin",
+    "createdAt": 1000000000000,
+    "updatedAt": 1111111111111
+  },
+  {
+    "id": "cp-2",
+    "organizationId": "DEFAULT",
+    "type": "POLICY",
+    "pluginId": "another-policy",
+    "name": "Another policy",
+    "version": "1.0.0",
+    "definition": "{}",
+    "checksum": "def456",
+    "createdAt": 1000000000000,
+    "updatedAt": 1000000000000
+  },
+  {
+    "id": "cp-3",
+    "organizationId": "DEFAULT",
+    "type": "RESOURCE",
+    "pluginId": "my-cache-resource",
+    "name": "My cache resource",
+    "version": "2.0.0",
+    "definition": "{}",
+    "checksum": "ghi789",
+    "createdAt": 1000000000000,
+    "updatedAt": 1000000000000
+  },
+  {
+    "id": "cp-4",
+    "organizationId": "OTHER_ORG",
+    "type": "POLICY",
+    "pluginId": "my-header-policy",
+    "name": "Other org header policy",
+    "version": "0.1.0",
+    "definition": "{}",
+    "checksum": "jkl012",
+    "createdAt": 1000000000000,
+    "updatedAt": 1000000000000
+  }
+]

@@ -493,3 +493,5 @@ databaseChangeLog:
         - file: liquibase/changelogs/v4_14_0/23_drop_url_from_portals.yml
     - include:
         - file: liquibase/changelogs/v4_14_0/24_add_command_tags_tag_command_id_index.yml
+    - include:
+        - file: liquibase/changelogs/v4_14_0/25_create_custom_plugins_table.yml
