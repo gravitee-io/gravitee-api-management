@@ -28,6 +28,7 @@ import io.gravitee.alert.api.condition.StringCondition;
 import io.gravitee.alert.api.trigger.Dampening;
 import io.gravitee.alert.api.trigger.Trigger.Severity;
 import io.gravitee.alert.api.trigger.TriggerProvider;
+import io.gravitee.apim.core.installation.domain_service.InstallationTypeDomainService;
 import io.gravitee.node.api.configuration.Configuration;
 import io.gravitee.notifier.api.Notification;
 import io.gravitee.plugin.alert.AlertTriggerProviderManager;
@@ -112,6 +113,12 @@ public class AlertServiceTest {
     @Mock
     protected CloudHosted cloudHosted;
 
+    @Mock
+    protected OrganizationService organizationService;
+
+    @Mock
+    protected InstallationTypeDomainService installationTypeDomainService;
+
     protected AlertServiceImpl alertService;
 
     protected ExecutionContext executionContext = new ExecutionContext("DEFAULT", "DEFAULT");
@@ -152,7 +159,9 @@ public class AlertServiceTest {
             apiRepository,
             alertTriggerConverter,
             environmentService,
-            configService
+            configService,
+            organizationService,
+            installationTypeDomainService
         );
     }
 
