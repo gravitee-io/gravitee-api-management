@@ -37,6 +37,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.CustomLog;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
@@ -168,11 +169,7 @@ public class EnvironmentUserDocumentationPermissionUpgrader implements Upgrader 
     }
 
     private static Set<Character> actions(RolePermissionAction... actions) {
-        Set<Character> set = new HashSet<>();
-        for (RolePermissionAction action : actions) {
-            set.add(action.getId());
-        }
-        return set;
+        return Stream.of(actions).map(RolePermissionAction::getId).collect(Collectors.toSet());
     }
 
     private static Map<String, Set<Character>> with(Map<String, Set<Character>> profile, String permission, Set<Character> actions) {

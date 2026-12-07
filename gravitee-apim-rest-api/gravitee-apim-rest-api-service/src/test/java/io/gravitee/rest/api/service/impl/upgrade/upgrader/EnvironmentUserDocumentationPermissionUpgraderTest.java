@@ -185,7 +185,18 @@ class EnvironmentUserDocumentationPermissionUpgraderTest {
     }
 
     @Test
-    void should_keep_and_report_a_user_role_that_is_no_longer_the_default_role() throws Exception {
+    void should_remove_documentation_from_a_stock_user_role_that_is_no_longer_the_default_role() throws Exception {
+        givenOrganizations(ORGANIZATION_ID);
+        givenEnvironmentRoles(ORGANIZATION_ID, role("USER", false, currentStockProfile()));
+
+        upgrader.upgrade();
+
+        assertThat(singleUpdate().getPermissions()).doesNotContainKey(DOCUMENTATION);
+        assertThat(logLines(Level.WARN)).isEmpty();
+    }
+
+    @Test
+    void should_keep_and_report_a_customized_user_role_that_is_no_longer_the_default_role() throws Exception {
         Map<String, char[]> permissions = currentStockProfile();
         permissions.put(EnvironmentPermission.API.getName(), new char[] { CREATE.getId(), READ.getId() });
         givenOrganizations(ORGANIZATION_ID);
