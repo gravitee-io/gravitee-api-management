@@ -20,6 +20,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyShort;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -301,6 +302,29 @@ class WebSocketConnectorTest {
 
         backendConnectionClosed.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
         verify(callerServerWebSocket, timeout(TIMEOUT_SECONDS * 1000L)).close((short) 1011);
+    }
+
+    @Test
+    void should_keep_the_query_values_out_of_the_backend_failure_log_lines() throws Exception {
+        final Logger logger = mock(Logger.class);
+        when(ctx.withLogger(any())).thenReturn(logger);
+        configuration.setTarget("http://localhost:" + backend.actualPort() + "/ws?ticket=secret");
+        backendBytesAfterHandshake = Buffer.buffer(new byte[] { (byte) 0x83, 0 });
+
+        connect();
+
+        backendConnectionClosed.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        verify(logger, timeout(TIMEOUT_SECONDS * 1000L)).warn(
+            eq("WebSocket to backend {} failed ({}), closing the client WebSocket with status {}"),
+            argThat((Object uri) -> uri.toString().equals("ws://localhost:" + backend.actualPort() + "/ws?ticket=***")),
+            any(),
+            any()
+        );
+        verify(logger, timeout(TIMEOUT_SECONDS * 1000L)).debug(
+            eq("WebSocket to backend {} failure"),
+            argThat((Object uri) -> !uri.toString().contains("secret")),
+            any(Throwable.class)
+        );
     }
 
     @Test

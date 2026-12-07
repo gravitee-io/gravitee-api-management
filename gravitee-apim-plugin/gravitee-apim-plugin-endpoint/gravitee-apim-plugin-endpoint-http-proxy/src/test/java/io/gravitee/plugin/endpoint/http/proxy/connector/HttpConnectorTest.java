@@ -43,6 +43,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.longThat;
 import static org.mockito.Mockito.after;
@@ -55,6 +56,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.LoggerContext;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import com.github.tomakehurst.wiremock.http.Fault;
@@ -98,6 +103,7 @@ import io.reactivex.rxjava3.subscribers.TestSubscriber;
 import io.vertx.core.Context;
 import io.vertx.core.http.HttpClosedException;
 import io.vertx.core.http.HttpConnection;
+import io.vertx.core.impl.NoStackTraceTimeoutException;
 import io.vertx.core.internal.VertxInternal;
 import io.vertx.core.net.NetServerOptions;
 import io.vertx.core.net.NetSocket;
@@ -144,6 +150,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.quality.Strictness;
 import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * @author Guillaume LAMIRAND (guillaume.lamirand at graviteesource.com)
@@ -348,6 +355,67 @@ class HttpConnectorTest {
         // Preserving the recorded key must not make the upstream failure disappear from the logs: it is the only
         // trace left of a body that was cut short.
         verify(ctx).withLogger(any(Logger.class));
+    }
+
+    @Test
+    void should_keep_the_query_values_out_of_the_stream_failure_log_line() {
+        when(metrics.getErrorKey()).thenReturn(null);
+        final var logger = ((LoggerContext) LoggerFactory.getILoggerFactory()).getLogger(HttpConnector.class);
+        final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            cut.recordBackendResponseStreamFailure(
+                ctx,
+                "http://backend:8080/team?api-key=secret",
+                NO_SILENCE_MEASURED,
+                NO_BYTES_COUNTED,
+                NO_CONTENT_LENGTH_ANNOUNCED,
+                new IOException("Connection reset by peer")
+            );
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        assertThat(appender.list)
+            .singleElement()
+            .satisfies(event -> {
+                assertThat(event.getLevel()).isEqualTo(Level.WARN);
+                assertThat(event.getFormattedMessage()).contains("target=http://backend:8080/team?api-key=***").doesNotContain("secret");
+            });
+    }
+
+    @Test
+    void should_keep_the_query_values_of_a_timeout_out_of_the_stream_failure_log_line_and_diagnostic() {
+        when(metrics.getErrorKey()).thenReturn(null);
+        final var logger = ((LoggerContext) LoggerFactory.getILoggerFactory()).getLogger(HttpConnector.class);
+        final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            cut.recordBackendResponseStreamFailure(
+                ctx,
+                "http://backend:8080/team?api-key=secret",
+                NO_SILENCE_MEASURED,
+                NO_BYTES_COUNTED,
+                NO_CONTENT_LENGTH_ANNOUNCED,
+                new NoStackTraceTimeoutException(
+                    "The timeout period of 10000ms has been exceeded while executing GET /team?api-key=secret for server backend:8080"
+                )
+            );
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        assertThat(appender.list)
+            .singleElement()
+            .satisfies(event -> {
+                assertThat(event.getFormattedMessage()).contains("GET /team?api-key=***").doesNotContain("secret");
+                assertThat(event.getThrowableProxy().getClassName()).isEqualTo(NoStackTraceTimeoutException.class.getName());
+                assertThat(event.getThrowableProxy().getMessage()).contains("GET /team?api-key=***").doesNotContain("secret");
+            });
+        verify(metrics).setErrorKey(ConnectionFailureClassifier.READ_TIMEOUT);
+        verify(metrics).setErrorMessage(argThat(message -> message.contains("/team?api-key=***") && !message.contains("secret")));
     }
 
     @Test
@@ -1302,6 +1370,56 @@ class HttpConnectorTest {
             BACKEND_RESPONSE_BODY
         );
         wiremock.verify(3, getRequestedFor(urlPathEqualTo("/team")));
+    }
+
+    @Test
+    void should_keep_the_query_values_out_of_the_pooled_connection_retry_warning() throws InterruptedException {
+        when(request.method()).thenReturn(HttpMethod.GET);
+        configuration.setTarget("http://localhost:" + wiremock.port() + "/team?api-key=secret");
+        cut = new HttpConnector(configuration, sharedConfiguration, new HttpClientFactory());
+
+        wiremock.stubFor(
+            get(urlPathEqualTo("/team"))
+                .inScenario(POOLED_CONNECTION_SCENARIO)
+                .whenScenarioStateIs(Scenario.STARTED)
+                .willReturn(ok(BACKEND_RESPONSE_BODY))
+                .willSetStateTo(PEER_CLOSED_THE_POOLED_CONNECTION)
+        );
+        wiremock.stubFor(
+            get(urlPathEqualTo("/team"))
+                .inScenario(POOLED_CONNECTION_SCENARIO)
+                .whenScenarioStateIs(PEER_CLOSED_THE_POOLED_CONNECTION)
+                .willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER))
+                .willSetStateTo(PEER_ACCEPTS_A_FRESH_CONNECTION)
+        );
+        wiremock.stubFor(
+            get(urlPathEqualTo("/team"))
+                .inScenario(POOLED_CONNECTION_SCENARIO)
+                .whenScenarioStateIs(PEER_ACCEPTS_A_FRESH_CONNECTION)
+                .willReturn(ok(BACKEND_RESPONSE_BODY))
+        );
+
+        primePooledConnection();
+
+        final var logger = ((LoggerContext) LoggerFactory.getILoggerFactory()).getLogger(HttpConnector.class);
+        final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            final TestObserver<Void> obs = cut.connect(ctx).test();
+            assertNoTimeout(obs);
+            obs.assertComplete();
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        assertThat(appender.list)
+            .filteredOn(event -> event.getFormattedMessage().startsWith("Pooled connection to ["))
+            .singleElement()
+            .extracting(ILoggingEvent::getFormattedMessage)
+            .asString()
+            .contains("/team?api-key=***")
+            .doesNotContain("secret");
     }
 
     @ParameterizedTest
