@@ -62,29 +62,27 @@ export class AuthService {
     this.authenticationService = this.injector.get(AuthenticationService);
     this.portalService = this.injector.get(PortalService);
     this.router = this.injector.get(Router);
-    return new Promise(resolve => {
-      if (this.getProviderId()) {
-        this._fetchProviderAndConfigure().then(identityProvider => {
-          this.oauthService
-            .tryLoginCodeFlow({
-              // 📝 The clear of the hash doesn't work correctly and keeps a piece of string which distorts angular routing and
-              // displays a 404. Disabling it solves the problem and the clear will be done with an angular internal redirection.
-              preventClearHashAfterLogin: true,
-            })
-            .catch(error => {
-              if (error instanceof HttpErrorResponse) {
-                this.codeExchangeFailure = {
-                  provider: escapeHtml(identityProvider?.name ?? this.getProviderId()),
-                  error: escapeHtml(describeCodeExchangeError(error)),
-                };
-              }
-            })
-            .finally(() => resolve(true));
-        });
-      } else {
-        resolve(true);
-      }
-    });
+    if (!this.getProviderId()) {
+      return Promise.resolve(true);
+    }
+    return this._fetchProviderAndConfigure()
+      .then(identityProvider =>
+        this.oauthService
+          .tryLoginCodeFlow({
+            // 📝 The clear of the hash doesn't work correctly and keeps a piece of string which distorts angular routing and
+            // displays a 404. Disabling it solves the problem and the clear will be done with an angular internal redirection.
+            preventClearHashAfterLogin: true,
+          })
+          .catch(error => {
+            if (error instanceof HttpErrorResponse) {
+              this.codeExchangeFailure = {
+                provider: escapeHtml(identityProvider?.name ?? this.getProviderId()),
+                error: escapeHtml(describeCodeExchangeError(error)),
+              };
+            }
+          }),
+      )
+      .then(() => true);
   }
 
   // Read once by the sign-in page: load() runs before the first navigation, which would reset a notification raised there.
