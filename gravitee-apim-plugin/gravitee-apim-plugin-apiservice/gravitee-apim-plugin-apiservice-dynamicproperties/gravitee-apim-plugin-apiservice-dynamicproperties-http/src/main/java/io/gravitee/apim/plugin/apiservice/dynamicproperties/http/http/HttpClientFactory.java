@@ -15,6 +15,7 @@
  */
 package io.gravitee.apim.plugin.apiservice.dynamicproperties.http.http;
 
+import io.gravitee.apim.common.log.LoggableUri;
 import io.gravitee.apim.plugin.apiservice.dynamicproperties.http.HttpDynamicPropertiesServiceConfiguration;
 import io.gravitee.apim.rest.api.common.apiservices.ManagementDeploymentContext;
 import io.gravitee.node.api.configuration.Configuration;
@@ -72,7 +73,7 @@ public class HttpClientFactory {
         try {
             return new URL(null, uri, URL_HANDLER);
         } catch (MalformedURLException e) {
-            throw new IllegalArgumentException("Target [" + uri + "] is not valid");
+            throw new IllegalArgumentException("Target [" + LoggableUri.sanitize(uri) + "] is not valid");
         }
     }
 
