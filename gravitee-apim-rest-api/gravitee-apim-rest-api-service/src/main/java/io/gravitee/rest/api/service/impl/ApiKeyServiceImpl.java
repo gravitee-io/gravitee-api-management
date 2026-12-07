@@ -1008,7 +1008,9 @@ public class ApiKeyServiceImpl extends TransactionalService implements ApiKeySer
 
         apiKeyEntity.setSubscriptions(subscriptionService.findByIdIn(apiKey.getSubscriptions()));
 
-        apiKeyEntity.setApplication(applicationService.findById(executionContext, apiKey.getApplication()));
+        ApplicationEntity application = applicationService.findById(executionContext, apiKey.getApplication());
+        application.clearClientSecret();
+        apiKeyEntity.setApplication(application);
 
         apiKeyEntity.setDaysToExpirationOnLastNotification(apiKey.getDaysToExpirationOnLastNotification());
 
