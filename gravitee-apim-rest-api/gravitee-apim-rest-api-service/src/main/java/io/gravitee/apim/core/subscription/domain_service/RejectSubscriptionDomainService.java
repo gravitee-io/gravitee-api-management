@@ -32,6 +32,7 @@ import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
 import io.gravitee.apim.core.user.crud_service.UserCrudService;
 import java.util.Collections;
+import java.util.Map;
 import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
 
@@ -74,23 +75,31 @@ public class RejectSubscriptionDomainService {
             rejectedSubscriptionEntity.getApplicationId()
         );
 
-        String referenceId = rejectedSubscriptionEntity.getReferenceId();
+        String referenceId = rejectedSubscriptionEntity.referenceIdOrApiId();
         var referenceType = rejectedSubscriptionEntity.getReferenceType();
-        var apiContext = new SubscriptionRejectedApiHookContext(
-            referenceType,
-            referenceId,
-            rejectedSubscriptionEntity.getApplicationId(),
-            rejectedSubscriptionEntity.getPlanId(),
-            rejectedSubscriptionEntity.getId(),
-            applicationPrimaryOwner.id()
-        );
-        triggerNotificationDomainService.triggerSubscriptionReferenceNotification(
-            organizationId,
-            environmentId,
-            referenceType,
-            referenceId,
-            apiContext
-        );
+        if (referenceId == null) {
+            log.warn(
+                "Subscription {} of application {} has no API reference: the API is not notified of its rejection",
+                rejectedSubscriptionEntity.getId(),
+                rejectedSubscriptionEntity.getApplicationId()
+            );
+        } else {
+            var apiContext = new SubscriptionRejectedApiHookContext(
+                referenceType,
+                referenceId,
+                rejectedSubscriptionEntity.getApplicationId(),
+                rejectedSubscriptionEntity.getPlanId(),
+                rejectedSubscriptionEntity.getId(),
+                applicationPrimaryOwner.id()
+            );
+            triggerNotificationDomainService.triggerSubscriptionReferenceNotification(
+                organizationId,
+                environmentId,
+                referenceType,
+                referenceId,
+                apiContext
+            );
+        }
         triggerNotificationDomainService.triggerApplicationNotification(
             organizationId,
             environmentId,
@@ -107,11 +116,11 @@ public class RejectSubscriptionDomainService {
     }
 
     private void createAudit(SubscriptionEntity subscriptionEntity, SubscriptionEntity rejectedSubscriptionEntity, AuditInfo auditInfo) {
-        String referenceId = subscriptionEntity.getReferenceId();
+        String referenceId = subscriptionEntity.referenceIdOrApiId();
         boolean isApiProduct = SubscriptionReferenceType.API_PRODUCT == subscriptionEntity.getReferenceType();
         var createdAt = rejectedSubscriptionEntity.getClosedAt();
 
-        if (isApiProduct) {
+        if (referenceId != null && isApiProduct) {
             auditDomainService.createApiProductAuditLog(
                 ApiProductAuditLogEntity.builder()
                     .actor(auditInfo.actor())
@@ -125,7 +134,7 @@ public class RejectSubscriptionDomainService {
                     .properties(Collections.singletonMap(AuditProperties.APPLICATION, subscriptionEntity.getApplicationId()))
                     .build()
             );
-        } else {
+        } else if (referenceId != null) {
             auditDomainService.createApiAuditLog(
                 ApiAuditLogEntity.builder()
                     .actor(auditInfo.actor())
@@ -150,8 +159,15 @@ public class RejectSubscriptionDomainService {
                 .oldValue(subscriptionEntity)
                 .newValue(rejectedSubscriptionEntity)
                 .createdAt(createdAt)
-                .properties(Collections.singletonMap(isApiProduct ? AuditProperties.API_PRODUCT : AuditProperties.API, referenceId))
+                .properties(referenceAuditProperties(referenceId, isApiProduct))
                 .build()
         );
+    }
+
+    private static Map<AuditProperties, String> referenceAuditProperties(String referenceId, boolean isApiProduct) {
+        if (referenceId == null) {
+            return Collections.emptyMap();
+        }
+        return Collections.singletonMap(isApiProduct ? AuditProperties.API_PRODUCT : AuditProperties.API, referenceId);
     }
 }

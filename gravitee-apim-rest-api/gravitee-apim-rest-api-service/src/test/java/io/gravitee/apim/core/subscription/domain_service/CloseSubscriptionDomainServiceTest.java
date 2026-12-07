@@ -19,31 +19,45 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import fixtures.core.model.ApiFixtures;
 import io.gravitee.apim.core.api.crud_service.ApiCrudService;
+import io.gravitee.apim.core.api.exception.ApiNotFoundException;
 import io.gravitee.apim.core.api_key.domain_service.RevokeApiKeyDomainService;
 import io.gravitee.apim.core.application.crud_service.ApplicationCrudService;
 import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
+import io.gravitee.apim.core.audit.model.ApiAuditLogEntity;
+import io.gravitee.apim.core.audit.model.ApplicationAuditLogEntity;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.audit.model.AuditProperties;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.notification.domain_service.TriggerNotificationDomainService;
+import io.gravitee.apim.core.notification.model.hook.ApiHookContext;
+import io.gravitee.apim.core.notification.model.hook.ApplicationHookContext;
+import io.gravitee.apim.core.notification.model.hook.HookContextEntry;
 import io.gravitee.apim.core.subscription.crud_service.SubscriptionCrudService;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity.Status;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
+import io.gravitee.definition.model.federation.FederatedApi;
 import io.gravitee.rest.api.model.ApiKeyMode;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.gravitee.rest.api.service.common.ExecutionContext;
+import io.reactivex.rxjava3.core.Completable;
 import java.util.Collections;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -64,6 +78,7 @@ class CloseSubscriptionDomainServiceTest {
     private static final String APPLICATION_ID = "application-id";
     private static final String PLAN_ID = "plan-id";
     private static final String API_PRODUCT_ID = "c45b8e66-4d2a-47ad-9b8e-664d2a97ad88";
+    private static final String API_ID = "api-id";
 
     @Mock
     SubscriptionCrudService subscriptionCrudService;
@@ -140,6 +155,129 @@ class CloseSubscriptionDomainServiceTest {
             any()
         );
         verify(triggerNotificationDomainService).triggerApplicationNotification(anyString(), anyString(), any());
+    }
+
+    @Test
+    void should_notify_with_api_id_when_api_subscription_has_no_reference_id() {
+        var subscription = acceptedApiSubscription().apiId(API_ID).build();
+        givenCloseSucceeds(subscription);
+
+        var result = service.closeSubscription(subscription, AUDIT_INFO);
+
+        assertThat(result.getStatus()).isEqualTo(Status.CLOSED);
+        var apiContext = ArgumentCaptor.forClass(ApiHookContext.class);
+        verify(triggerNotificationDomainService).triggerSubscriptionReferenceNotification(
+            eq(ORGANIZATION_ID),
+            eq(ENVIRONMENT_ID),
+            eq(SubscriptionReferenceType.API),
+            eq(API_ID),
+            apiContext.capture()
+        );
+        assertThat(apiContext.getValue().getProperties()).containsEntry(HookContextEntry.API_ID, API_ID);
+        var applicationContext = ArgumentCaptor.forClass(ApplicationHookContext.class);
+        verify(triggerNotificationDomainService).triggerApplicationNotification(
+            eq(ORGANIZATION_ID),
+            eq(ENVIRONMENT_ID),
+            applicationContext.capture()
+        );
+        assertThat(applicationContext.getValue().getProperties()).containsEntry(HookContextEntry.API_ID, API_ID);
+        var apiAudit = ArgumentCaptor.forClass(ApiAuditLogEntity.class);
+        verify(auditDomainService).createApiAuditLog(apiAudit.capture());
+        assertThat(apiAudit.getValue().apiId()).isEqualTo(API_ID);
+        var applicationAudit = ArgumentCaptor.forClass(ApplicationAuditLogEntity.class);
+        verify(auditDomainService).createApplicationAuditLog(applicationAudit.capture());
+        assertThat(applicationAudit.getValue().properties()).containsEntry(AuditProperties.API, API_ID);
+    }
+
+    @Test
+    void should_notify_and_audit_with_api_id_when_subscription_has_neither_reference_id_nor_reference_type() {
+        var subscription = acceptedApiSubscription().referenceType(null).apiId(API_ID).build();
+        givenCloseSucceeds(subscription);
+
+        service.closeSubscription(subscription, AUDIT_INFO);
+
+        verify(triggerNotificationDomainService).triggerSubscriptionReferenceNotification(
+            eq(ORGANIZATION_ID),
+            eq(ENVIRONMENT_ID),
+            isNull(),
+            eq(API_ID),
+            any(ApiHookContext.class)
+        );
+        var apiAudit = ArgumentCaptor.forClass(ApiAuditLogEntity.class);
+        verify(auditDomainService).createApiAuditLog(apiAudit.capture());
+        assertThat(apiAudit.getValue().apiId()).isEqualTo(API_ID);
+    }
+
+    @Test
+    void should_unsubscribe_from_the_integration_when_federated_subscription_has_no_reference_id() {
+        var subscription = acceptedApiSubscription().referenceType(null).apiId(API_ID).build();
+        var federatedApi = ApiFixtures.aFederatedApi().toBuilder().id(API_ID).build();
+        when(apiCrudService.findById(API_ID)).thenReturn(Optional.of(federatedApi));
+        when(integrationAgent.unsubscribe(eq("integration-id"), any(FederatedApi.class), eq(subscription))).thenReturn(
+            Completable.complete()
+        );
+        givenCloseSucceeds(subscription);
+
+        service.closeSubscription(subscription, AUDIT_INFO);
+
+        verify(integrationAgent).unsubscribe(eq("integration-id"), any(FederatedApi.class), eq(subscription));
+    }
+
+    @Test
+    void should_close_subscription_when_its_api_no_longer_exists() {
+        var subscription = acceptedApiSubscription().referenceId(API_ID).apiId(API_ID).build();
+        lenient().when(apiCrudService.get(API_ID)).thenThrow(new ApiNotFoundException(API_ID));
+        lenient().when(apiCrudService.findById(API_ID)).thenReturn(Optional.empty());
+        givenCloseSucceeds(subscription);
+
+        var result = service.closeSubscription(subscription, AUDIT_INFO);
+
+        assertThat(result.getStatus()).isEqualTo(Status.CLOSED);
+        verify(integrationAgent, never()).unsubscribe(any(), any(), any());
+    }
+
+    @Test
+    void should_close_and_notify_application_only_when_api_subscription_has_no_api_reference() {
+        var subscription = acceptedApiSubscription().referenceType(null).build();
+        givenCloseSucceeds(subscription);
+
+        var result = service.closeSubscription(subscription, AUDIT_INFO);
+
+        assertThat(result.getStatus()).isEqualTo(Status.CLOSED);
+        verify(triggerNotificationDomainService, never()).triggerSubscriptionReferenceNotification(any(), any(), any(), any(), any());
+        var applicationContext = ArgumentCaptor.forClass(ApplicationHookContext.class);
+        verify(triggerNotificationDomainService).triggerApplicationNotification(
+            eq(ORGANIZATION_ID),
+            eq(ENVIRONMENT_ID),
+            applicationContext.capture()
+        );
+        assertThat(applicationContext.getValue().getProperties())
+            .doesNotContainKey(HookContextEntry.API_ID)
+            .containsEntry(HookContextEntry.SUBSCRIPTION_ID, SUBSCRIPTION_ID);
+        verify(auditDomainService, never()).createApiAuditLog(any());
+        var applicationAudit = ArgumentCaptor.forClass(ApplicationAuditLogEntity.class);
+        verify(auditDomainService).createApplicationAuditLog(applicationAudit.capture());
+        assertThat(applicationAudit.getValue().properties()).doesNotContainKey(AuditProperties.API);
+        verify(revokeApiKeyDomainService).revokeAllSubscriptionsApiKeys(any(SubscriptionEntity.class), eq(AUDIT_INFO));
+    }
+
+    private static SubscriptionEntity.SubscriptionEntityBuilder acceptedApiSubscription() {
+        return SubscriptionEntity.builder()
+            .id(SUBSCRIPTION_ID)
+            .referenceType(SubscriptionReferenceType.API)
+            .applicationId(APPLICATION_ID)
+            .planId(PLAN_ID)
+            .status(Status.ACCEPTED);
+    }
+
+    private void givenCloseSucceeds(SubscriptionEntity subscription) {
+        when(subscriptionCrudService.update(any(SubscriptionEntity.class))).thenReturn(subscription.close());
+        when(applicationCrudService.findById(any(ExecutionContext.class), eq(APPLICATION_ID))).thenReturn(
+            BaseApplicationEntity.builder().id(APPLICATION_ID).apiKeyMode(ApiKeyMode.EXCLUSIVE).build()
+        );
+        when(revokeApiKeyDomainService.revokeAllSubscriptionsApiKeys(any(SubscriptionEntity.class), eq(AUDIT_INFO))).thenReturn(
+            Collections.emptySet()
+        );
     }
 
     @Test

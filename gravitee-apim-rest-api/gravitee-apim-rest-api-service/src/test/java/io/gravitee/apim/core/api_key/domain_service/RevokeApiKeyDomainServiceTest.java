@@ -17,6 +17,7 @@ package io.gravitee.apim.core.api_key.domain_service;
 
 import static fixtures.core.model.AuditInfoFixtures.anAuditInfo;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import fixtures.core.model.ApiKeyFixtures;
 import fixtures.core.model.SubscriptionFixtures;
@@ -232,6 +233,33 @@ class RevokeApiKeyDomainServiceTest {
                         .build()
                 );
         }
+
+        @Test
+        void should_audit_with_reference_id_when_subscription_has_no_api_id() {
+            givenApiKeys(List.of(anActiveApiKey("api-key", "subscription-id")));
+
+            service.revokeAllSubscriptionsApiKeys(
+                SubscriptionEntity.builder().id("subscription-id").referenceId("api-id").applicationId("application-id").build(),
+                AUDIT_INFO
+            );
+
+            assertThat(auditCrudService.storage())
+                .extracting(AuditEntity::getReferenceType, AuditEntity::getReferenceId)
+                .containsExactly(tuple(AuditEntity.AuditReferenceType.API, "api-id"));
+        }
+
+        @Test
+        void should_revoke_without_api_audit_when_subscription_has_no_api_reference() {
+            givenApiKeys(List.of(anActiveApiKey("api-key", "subscription-id")));
+
+            var revoked = service.revokeAllSubscriptionsApiKeys(
+                SubscriptionEntity.builder().id("subscription-id").applicationId("application-id").build(),
+                AUDIT_INFO
+            );
+
+            assertThat(revoked).extracting(ApiKeyEntity::isRevoked).containsExactly(true);
+            assertThat(auditCrudService.storage()).isEmpty();
+        }
     }
 
     @Nested
@@ -373,6 +401,17 @@ class RevokeApiKeyDomainServiceTest {
                 )
             );
         }
+    }
+
+    private static ApiKeyEntity anActiveApiKey(String id, String subscriptionId) {
+        return ApiKeyFixtures.anApiKey()
+            .toBuilder()
+            .id(id)
+            .subscriptions(List.of(subscriptionId))
+            .revoked(false)
+            .expireAt(Instant.now().plus(1, ChronoUnit.DAYS).atZone(ZoneOffset.systemDefault()))
+            .applicationId("application-id")
+            .build();
     }
 
     @SneakyThrows

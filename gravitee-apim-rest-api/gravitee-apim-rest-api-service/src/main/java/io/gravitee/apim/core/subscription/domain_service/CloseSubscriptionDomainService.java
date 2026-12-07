@@ -38,6 +38,7 @@ import io.gravitee.definition.model.federation.FederatedApi;
 import io.gravitee.rest.api.model.context.OriginContext;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import java.util.Collections;
+import java.util.Map;
 import lombok.CustomLog;
 
 @CustomLog
@@ -75,11 +76,7 @@ public class CloseSubscriptionDomainService {
 
     public SubscriptionEntity closeSubscription(String subscriptionId, AuditInfo auditInfo) {
         var subscription = subscriptionCrudService.get(subscriptionId);
-        Api api = null;
-        if (!SubscriptionReferenceType.API_PRODUCT.equals(subscription.getReferenceType()) && subscription.getReferenceId() != null) {
-            api = apiCrudService.get(subscription.getReferenceId());
-        }
-        return closeSubscription(subscription, api, auditInfo);
+        return closeSubscription(subscription, findSubscribedApi(subscription), auditInfo);
     }
 
     public SubscriptionEntity closeSubscription(String subscriptionId, Api api, AuditInfo auditInfo) {
@@ -88,11 +85,15 @@ public class CloseSubscriptionDomainService {
     }
 
     public SubscriptionEntity closeSubscription(SubscriptionEntity subscription, AuditInfo auditInfo) {
-        Api api = null;
-        if (!SubscriptionReferenceType.API_PRODUCT.equals(subscription.getReferenceType()) && subscription.getReferenceId() != null) {
-            api = apiCrudService.get(subscription.getReferenceId());
+        return closeSubscription(subscription, findSubscribedApi(subscription), auditInfo);
+    }
+
+    private Api findSubscribedApi(SubscriptionEntity subscription) {
+        String apiId = subscription.referenceIdOrApiId();
+        if (SubscriptionReferenceType.API_PRODUCT == subscription.getReferenceType() || apiId == null) {
+            return null;
         }
-        return closeSubscription(subscription, api, auditInfo);
+        return apiCrudService.findById(apiId).orElse(null);
     }
 
     public SubscriptionEntity closeSubscription(SubscriptionEntity subscription, Api api, AuditInfo auditInfo) {
@@ -145,22 +146,30 @@ public class CloseSubscriptionDomainService {
     }
 
     private void triggerNotifications(SubscriptionEntity closedSubscriptionEntity, AuditInfo auditInfo) {
-        String referenceId = closedSubscriptionEntity.getReferenceId();
+        String referenceId = closedSubscriptionEntity.referenceIdOrApiId();
         var referenceType = closedSubscriptionEntity.getReferenceType();
-        var apiContext = new SubscriptionClosedApiHookContext(
-            referenceType,
-            referenceId,
-            closedSubscriptionEntity.getApplicationId(),
-            closedSubscriptionEntity.getPlanId(),
-            closedSubscriptionEntity.getId()
-        );
-        triggerNotificationDomainService.triggerSubscriptionReferenceNotification(
-            auditInfo.organizationId(),
-            auditInfo.environmentId(),
-            referenceType,
-            referenceId,
-            apiContext
-        );
+        if (referenceId == null) {
+            log.warn(
+                "Subscription {} of application {} has no API reference: the API is not notified of its closing",
+                closedSubscriptionEntity.getId(),
+                closedSubscriptionEntity.getApplicationId()
+            );
+        } else {
+            var apiContext = new SubscriptionClosedApiHookContext(
+                referenceType,
+                referenceId,
+                closedSubscriptionEntity.getApplicationId(),
+                closedSubscriptionEntity.getPlanId(),
+                closedSubscriptionEntity.getId()
+            );
+            triggerNotificationDomainService.triggerSubscriptionReferenceNotification(
+                auditInfo.organizationId(),
+                auditInfo.environmentId(),
+                referenceType,
+                referenceId,
+                apiContext
+            );
+        }
         triggerNotificationDomainService.triggerApplicationNotification(
             auditInfo.organizationId(),
             auditInfo.environmentId(),
@@ -180,15 +189,13 @@ public class CloseSubscriptionDomainService {
         AuditInfo auditInfo,
         SubscriptionAuditEvent event
     ) {
-        String referenceId = subscriptionEntity.getReferenceId() != null
-            ? subscriptionEntity.getReferenceId()
-            : subscriptionEntity.getApiId();
+        String referenceId = subscriptionEntity.referenceIdOrApiId();
         boolean isApiProduct = SubscriptionReferenceType.API_PRODUCT == subscriptionEntity.getReferenceType();
         var createdAt = event == SubscriptionAuditEvent.SUBSCRIPTION_CLOSED
             ? updatedSubscription.getUpdatedAt()
             : updatedSubscription.getClosedAt();
 
-        if (isApiProduct) {
+        if (referenceId != null && isApiProduct) {
             auditDomainService.createApiProductAuditLog(
                 ApiProductAuditLogEntity.builder()
                     .actor(auditInfo.actor())
@@ -202,7 +209,7 @@ public class CloseSubscriptionDomainService {
                     .properties(Collections.singletonMap(AuditProperties.APPLICATION, subscriptionEntity.getApplicationId()))
                     .build()
             );
-        } else {
+        } else if (referenceId != null) {
             auditDomainService.createApiAuditLog(
                 ApiAuditLogEntity.builder()
                     .actor(auditInfo.actor())
@@ -227,7 +234,7 @@ public class CloseSubscriptionDomainService {
                 .newValue(updatedSubscription)
                 .actor(auditInfo.actor())
                 .createdAt(createdAt)
-                .properties(Collections.singletonMap(isApiProduct ? AuditProperties.API_PRODUCT : AuditProperties.API, referenceId))
+                .properties(referenceAuditProperties(referenceId, isApiProduct))
                 .build()
         );
     }
@@ -240,5 +247,12 @@ public class CloseSubscriptionDomainService {
         if (!application.hasApiKeySharedMode()) {
             revokeApiKeyDomainService.revokeAllSubscriptionsApiKeys(subscriptionEntity, auditInfo);
         }
+    }
+
+    private static Map<AuditProperties, String> referenceAuditProperties(String referenceId, boolean isApiProduct) {
+        if (referenceId == null) {
+            return Collections.emptyMap();
+        }
+        return Collections.singletonMap(isApiProduct ? AuditProperties.API_PRODUCT : AuditProperties.API, referenceId);
     }
 }
