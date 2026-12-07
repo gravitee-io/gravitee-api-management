@@ -107,4 +107,36 @@ describe('Pull requests workflow tests', () => {
       expect(generated).not.toContain('Deploy on NextGen Integration environment');
     });
   });
+
+  describe('a push to aihub', () => {
+    const generated = generatePullRequestsConfig({
+      action: 'pull_requests',
+      apimVersionPath: './src/pipelines/tests/resources/common/pom.xml',
+      baseBranch: 'aihub',
+      branch: 'aihub',
+      sha1: '784ff35ca',
+      changedFiles: ['pom.xml'],
+      buildNum: '1234',
+      buildId: '1234',
+      graviteeioVersion: '',
+      isDryRun: false,
+      supportBranches: ['4.1.x', '4.0.x'],
+      releasedTags: ['4.1.0', '4.0.0'],
+    }).stringify();
+
+    it('should publish its snapshots and images as a support branch does', () => {
+      expect(generated).toContain('Publish snapshot');
+      expect(generated).toContain('graviteeio.azurecr.io/apim-gateway:aihub-latest');
+    });
+
+    it('should trigger the SaaS images for aihub', () => {
+      expect(generated).toContain('Trigger SaaS Chainguard Docker images creation');
+      expect(generated).toContain('"branch-version":"aihub"');
+    });
+
+    it('should roll out nothing', () => {
+      expect(generated).not.toContain('Deploy on Azure cluster');
+      expect(generated).not.toContain('Deploy on NextGen Integration environment');
+    });
+  });
 });

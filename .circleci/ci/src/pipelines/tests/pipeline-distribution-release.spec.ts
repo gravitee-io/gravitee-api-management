@@ -34,6 +34,20 @@ describe('Distribution release tests', () => {
       releasedTags: ['4.13.0', '4.12.0'],
     }).stringify();
 
+  describe('an AI Hub pre-release', () => {
+    const aihub = guardOf('4.15.0-alpha.1');
+
+    it('should trigger the SaaS images for aihub', () => {
+      expect(aihub).toContain('Trigger SaaS Chainguard Docker images creation');
+      expect(aihub).toContain('"branch-version":"aihub"');
+    });
+
+    it('should open no release note pull request', () => {
+      expect(aihub).not.toContain('Create release note pull request');
+      expect(guardOf('4.13.1')).toContain('Create release note pull request');
+    });
+  });
+
   it('should refuse a core pin that is a SNAPSHOT', () => {
     expect(guardOf('4.12.16')).toContain('A release cannot assemble a SNAPSHOT core');
   });

@@ -35,7 +35,7 @@ import {
   TriggerSaasDockerImagesJob,
 } from '../jobs';
 import { CircleCIEnvironment } from '../pipelines';
-import { DISTRIBUTION_TAG_FILTER, triggersSaasDockerImages } from '../utils';
+import { DISTRIBUTION_TAG_FILTER, isAihubBranch, triggersSaasDockerImages } from '../utils';
 import { config } from '../config';
 
 export class DistributionReleaseWorkflow {
@@ -372,15 +372,19 @@ export class DistributionReleaseWorkflow {
         requires: afterImagesPublished,
       }),
 
-      // Create Release note pull request
-      new workflow.WorkflowJob(releaseNoteApimJob, {
-        context: config.jobContext,
-        name: 'Create release note pull request',
-        requires: [
-          'Release Helm Chart',
-          `Build and push RPM packages for APIM ${environment.graviteeioVersion}${environment.isDryRun ? ' - Dry Run' : ''}`,
-        ],
-      }),
+      // Create Release note pull request. The AI Hub pre-releases have no release notes of their own.
+      ...(isAihubBranch(environment.branch)
+        ? []
+        : [
+            new workflow.WorkflowJob(releaseNoteApimJob, {
+              context: config.jobContext,
+              name: 'Create release note pull request',
+              requires: [
+                'Release Helm Chart',
+                `Build and push RPM packages for APIM ${environment.graviteeioVersion}${environment.isDryRun ? ' - Dry Run' : ''}`,
+              ],
+            }),
+          ]),
 
       // Notify APIM team
       new workflow.WorkflowJob(slackAnnouncementJob, {

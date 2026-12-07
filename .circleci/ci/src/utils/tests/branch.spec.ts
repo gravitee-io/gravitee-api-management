@@ -71,6 +71,8 @@ describe('branch', () => {
       ${'APIM-213-1.2.x'}            | ${false}
       ${'1.x'}                       | ${false}
       ${'x'}                         | ${false}
+      ${'aihub'}                     | ${true}
+      ${'feat/aihub'}                | ${false}
     `('returns `$expected` for `$branch`', ({ branch, expected }) => {
       expect(isSupportBranchOrMaster(branch)).toEqual(expected);
     });
