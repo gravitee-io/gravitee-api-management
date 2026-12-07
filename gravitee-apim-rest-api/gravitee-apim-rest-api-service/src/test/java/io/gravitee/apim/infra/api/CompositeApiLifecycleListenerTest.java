@@ -20,6 +20,10 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import fakes.spring.MutableObjectProvider;
 import io.gravitee.apim.core.api.service_provider.ApiLifecycleListener;
 import io.gravitee.apim.core.api.service_provider.ApiLifecycleNotifier;
@@ -33,6 +37,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -67,7 +72,16 @@ class CompositeApiLifecycleListenerTest {
     /** A listener that records its name in the test's own list, after checking what it is told. */
     private record Recording(String name, Called called) implements ApiLifecycleListener {
         @Override
+        public void onApiStopped(String apiId, AuditInfo auditInfo) {
+            record(apiId, auditInfo);
+        }
+
+        @Override
         public void onApiDeleted(String apiId, AuditInfo auditInfo) {
+            record(apiId, auditInfo);
+        }
+
+        private void record(String apiId, AuditInfo auditInfo) {
             assertThat(apiId).as("API handed to a listener").isEqualTo(API_ID);
             assertThat(auditInfo).as("audit info handed to a listener").isSameAs(AUDIT_INFO);
             called.record(name);
@@ -75,6 +89,11 @@ class CompositeApiLifecycleListenerTest {
     }
 
     private record Failing(RuntimeException failure) implements ApiLifecycleListener {
+        @Override
+        public void onApiStopped(String apiId, AuditInfo auditInfo) {
+            throw failure;
+        }
+
         @Override
         public void onApiDeleted(String apiId, AuditInfo auditInfo) {
             throw failure;
@@ -192,6 +211,129 @@ class CompositeApiLifecycleListenerTest {
 
         // When / Then
         assertThatCode(() -> composite.onApiDeleted(API_ID, AUDIT_INFO)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void should_tell_every_listener_the_context_holds_of_a_stop_in_order() {
+        // Given
+        try (var context = contextHoldingTheListeners()) {
+            var notifier = context.getBean(ApiLifecycleNotifier.class);
+
+            // When
+            notifier.onApiStopped(API_ID, AUDIT_INFO);
+
+            // Then
+            assertThat(called.listeners()).containsExactly("records", "live-sessions");
+        }
+    }
+
+    @Test
+    void should_do_nothing_of_a_stop_without_a_listener() {
+        // Given
+        var composite = new CompositeApiLifecycleListener(new MutableObjectProvider<>());
+
+        // When / Then
+        assertThatCode(() -> composite.onApiStopped(API_ID, AUDIT_INFO)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void should_leave_a_stop_to_the_listeners_that_handle_one() {
+        // Given
+        var listeners = new MutableObjectProvider<ApiLifecycleListener>();
+        var composite = new CompositeApiLifecycleListener(listeners);
+        ApiLifecycleListener deletionsOnly = (apiId, auditInfo) -> called.record("deletions-only");
+        listeners.add(deletionsOnly).add(new Recording("live-sessions", called));
+
+        // When
+        composite.onApiStopped(API_ID, AUDIT_INFO);
+
+        // Then
+        assertThat(called.listeners()).containsExactly("live-sessions");
+    }
+
+    @Test
+    void should_tell_the_listeners_after_one_that_fails_on_a_stop_and_not_raise_its_failure() {
+        // Given
+        var listeners = new MutableObjectProvider<ApiLifecycleListener>();
+        var composite = new CompositeApiLifecycleListener(listeners);
+        listeners
+            .add(new Recording("records", called))
+            .add(new Failing(new IllegalStateException("The live session of API 'api-1' could not be stopped")))
+            .add(new Recording("live-sessions", called));
+
+        // When
+        var throwable = catchThrowable(() -> composite.onApiStopped(API_ID, AUDIT_INFO));
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(throwable).as("failure raised").isNull();
+            softly.assertThat(called.listeners()).as("listeners told").containsExactly("records", "live-sessions");
+        });
+    }
+
+    @Test
+    void should_log_the_failure_of_a_listener_on_a_stop_with_the_api() {
+        // Given
+        var failure = new IllegalStateException("The live session of API 'api-1' could not be stopped");
+        var composite = new CompositeApiLifecycleListener(new MutableObjectProvider<ApiLifecycleListener>().add(new Failing(failure)));
+
+        // When
+        var logs = logsOf(() -> composite.onApiStopped(API_ID, AUDIT_INFO));
+
+        // Then
+        assertThat(logs)
+            .singleElement()
+            .satisfies(event -> {
+                assertThat(event.getLevel()).isEqualTo(Level.WARN);
+                assertThat(event.getFormattedMessage()).contains(API_ID, Failing.class.getName());
+                assertThat(event.getThrowableProxy().getMessage()).isEqualTo(failure.getMessage());
+            });
+    }
+
+    /** A listener bean that cannot be created fails the resolution of the listeners, which must not fail the stop. */
+    @Test
+    void should_log_and_not_raise_the_failure_to_resolve_the_listeners_of_a_stop() {
+        // Given
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.register(CompositeApiLifecycleListener.class);
+            context.registerBean(
+                "unconfiguredListener",
+                ApiLifecycleListener.class,
+                () -> {
+                    throw new IllegalStateException("The live sessions repository is not configured");
+                },
+                definition -> definition.setLazyInit(true)
+            );
+            context.refresh();
+            var notifier = context.getBean(ApiLifecycleNotifier.class);
+            var logs = new ArrayList<ILoggingEvent>();
+
+            // When
+            var throwable = catchThrowable(() -> logs.addAll(logsOf(() -> notifier.onApiStopped(API_ID, AUDIT_INFO))));
+
+            // Then
+            assertThat(throwable).as("failure raised").isNull();
+            assertThat(logs)
+                .singleElement()
+                .satisfies(event -> {
+                    assertThat(event.getLevel()).isEqualTo(Level.WARN);
+                    assertThat(event.getFormattedMessage()).contains(API_ID);
+                    assertThat(event.getThrowableProxy()).as("cause").isNotNull();
+                });
+        }
+    }
+
+    private static List<ILoggingEvent> logsOf(Runnable action) {
+        var logger = (Logger) LoggerFactory.getLogger(CompositeApiLifecycleListener.class);
+        var appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            action.run();
+        } finally {
+            logger.detachAppender(appender);
+        }
+        return appender.list;
     }
 
     @Test

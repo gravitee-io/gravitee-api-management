@@ -25,6 +25,14 @@ import io.gravitee.apim.core.audit.model.AuditInfo;
  */
 public interface ApiLifecycleNotifier {
     /**
+     * The failure of a listener is logged and the stop goes on: the listeners after it are still called. Inside a JDBC
+     * transaction, as the v1 stop always is, a failed statement of a listener can still roll the stop back.
+     *
+     * @see ApiLifecycleListener#onApiStopped(String, AuditInfo)
+     */
+    void onApiStopped(String apiId, AuditInfo auditInfo);
+
+    /**
      * @see ApiLifecycleListener#onApiDeleted(String, AuditInfo)
      * @throws RuntimeException the failure of the first listener that fails; the listeners after it are not called.
      */

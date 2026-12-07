@@ -17,6 +17,8 @@ package io.gravitee.rest.api.service.impl;
 
 import static io.gravitee.rest.api.model.EventType.PUBLISH_API;
 import static java.util.Collections.singleton;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -26,6 +28,9 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.ser.PropertyFilter;
 import com.fasterxml.jackson.databind.ser.impl.SimpleFilterProvider;
+import io.gravitee.apim.core.api.service_provider.ApiLifecycleNotifier;
+import io.gravitee.apim.core.audit.model.AuditActor;
+import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.definition.jackson.datatype.GraviteeMapper;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.ApiRepository;
@@ -123,6 +128,9 @@ public class ApiService_StopTest {
     @Mock
     private PrimaryOwnerService primaryOwnerService;
 
+    @Mock
+    private ApiLifecycleNotifier apiLifecycleNotifier;
+
     private ExecutionContext executionContext = GraviteeContext.getExecutionContext();
 
     @BeforeEach
@@ -189,6 +197,54 @@ public class ApiService_StopTest {
             apiService.stop(executionContext, API_ID, USER_NAME);
             verify(notifierService, never()).trigger(eq(executionContext), eq(ApiHook.API_STOPPED), eq(API_ID), any());
         });
+    }
+
+    @Test
+    void should_tell_the_listeners_once_with_the_user_of_the_stop_after_the_stop_api_event() throws Exception {
+        // Given
+        var context = new ExecutionContext("organization-1", "environment-1");
+        when(userService.findById(eq(context), any())).thenReturn(new UserEntity());
+        objectMapper.addMixIn(Api.class, ApiMixin.class);
+        when(apiRepository.findById(API_ID)).thenReturn(Optional.of(api));
+        when(apiRepository.update(api)).thenReturn(api);
+        final EventEntity event = mockEvent(PUBLISH_API);
+        when(eventService.search(eq(context), any(EventQuery.class))).thenReturn(singleton(event));
+        when(apiMetadataService.fetchMetadataForApi(any(ExecutionContext.class), any(ApiEntity.class))).thenAnswer(invocation ->
+            invocation.getArgument(1)
+        );
+
+        // When
+        apiService.stop(context, API_ID, USER_NAME);
+
+        // Then
+        var inOrder = inOrder(apiRepository, eventService, apiLifecycleNotifier, apiMetadataService);
+        inOrder.verify(apiRepository).update(api);
+        inOrder.verify(eventService).createApiEvent(eq(context), any(), any(), eq(EventType.STOP_API), any(Api.class), any());
+        inOrder
+            .verify(apiLifecycleNotifier)
+            .onApiStopped(
+                API_ID,
+                AuditInfo.builder()
+                    .organizationId("organization-1")
+                    .environmentId("environment-1")
+                    .actor(AuditActor.builder().userId(USER_NAME).build())
+                    .build()
+            );
+        inOrder.verify(apiMetadataService).fetchMetadataForApi(eq(context), any(ApiEntity.class));
+        verifyNoMoreInteractions(apiLifecycleNotifier);
+    }
+
+    @Test
+    void should_not_tell_the_listeners_of_the_stop_of_an_api_not_found() throws TechnicalException {
+        // Given
+        when(apiRepository.findById(API_ID)).thenReturn(Optional.empty());
+
+        // When
+        var throwable = catchThrowable(() -> apiService.stop(executionContext, API_ID, USER_NAME));
+
+        // Then
+        assertThat(throwable).isInstanceOf(ApiNotFoundException.class);
+        verifyNoInteractions(apiLifecycleNotifier);
     }
 
     private EventEntity mockEvent(EventType eventType) throws Exception {

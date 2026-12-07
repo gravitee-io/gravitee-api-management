@@ -464,7 +464,8 @@ public class ApiServiceImplTest {
             synchronizationService,
             eventManager,
             searchEngineService,
-            mock(io.gravitee.apim.core.deployment.service_provider.ApiDeploymentGate.class)
+            mock(io.gravitee.apim.core.deployment.service_provider.ApiDeploymentGate.class),
+            apiLifecycleNotifier
         );
         //        when(virtualHostService.sanitizeAndValidate(any(), any())).thenAnswer(invocation -> invocation.getArgument(1));
         reset(searchEngineService);
