@@ -23,14 +23,14 @@ import java.util.Optional;
 
 /**
  * A {@code {#secrets.get(...)}} reference as the gateway reads it when it deploys a definition, ported from
- * {@code com.graviteesource.service.secrets.discovery.RefParser} of gravitee-service-secrets 4.1.2, the version the
- * distribution ships ({@code gravitee-service-secrets.version}). The gateway does not evaluate the text: it cuts the first
- * argument at the first comma and the query at the last {@code ?} or comma, strips the spaces and quotes around them, and
+ * {@code com.graviteesource.service.secrets.discovery.RefParser} of gravitee-service-secrets 4.1.3 (unchanged since
+ * 4.1.2), the version the distribution ships ({@code gravitee-service-secrets.version}). The gateway does not evaluate the
+ * text: it cuts the first argument at the first comma and the query at the last {@code ?} or comma, strips the spaces and quotes around them, and
  * resolves a path with a key once, whatever SpEL would make of the rest.
  * <p>
  * That plugin is not on this module's classpath, so {@code GatewaySecretRefTest} pins the parser's own cases instead.
  * When the distribution moves to another version, diff its {@code RefParser}, {@code Ref} and {@code RefFinder} against
- * 4.1.2 (the separators, the trimming, the {@code #} that makes a part an expression, what a {@code Ref} refuses) and
+ * 4.1.3 (the separators, the trimming, the {@code #} that makes a part an expression, what a {@code Ref} refuses) and
  * port any change here and to that test.
  *
  * @param spec the first argument as the gateway reads it, without its key and query for a URI; for an unreadable
