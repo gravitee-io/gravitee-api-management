@@ -18,6 +18,7 @@ package io.gravitee.repository.management.api;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.model.Token;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * @author Azize ELAMRANI (azize.elamrani at graviteesource.com)
@@ -25,6 +26,27 @@ import java.util.List;
  */
 public interface TokenRepository extends CrudRepository<Token, String> {
     List<Token> findByReference(String referenceType, String referenceId) throws TechnicalException;
+
+    /**
+     * Looks a token up by the deterministic hash of its value. Implementations must serve this on an index: every
+     * request that carries a token reaches it.
+     *
+     * @param tokenHash the hash, scheme prefix included, as {@link Token#getTokenHash()} stores it
+     */
+    Optional<Token> findByTokenHash(String tokenHash) throws TechnicalException;
+
+    /**
+     * The tokens created before {@link Token#getTokenHash()} existed, the only ones a token value has to be matched
+     * against one by one. Empty once every token has been presented at least once.
+     * <p>
+     * Ordered by decreasing usage date, those never used last, so that the most likely candidates come first and the
+     * caller can stop early. The order is the implementation's job, not the caller's: matching is costly enough that
+     * sorting the whole set in memory first would defeat the limit.
+     *
+     * @param limit how many to return at most, so that a caller holding a lock does not hold it for the whole set. At
+     *              least one: the implementations do not agree on what a smaller one means.
+     */
+    List<Token> findWithoutTokenHash(int limit) throws TechnicalException;
 
     /**
      * Delete tokens by reference
