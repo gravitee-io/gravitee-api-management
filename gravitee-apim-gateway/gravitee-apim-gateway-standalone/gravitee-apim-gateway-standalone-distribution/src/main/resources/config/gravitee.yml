@@ -236,6 +236,18 @@ secrets:
 #  api-key:
 #    securityMechanisms: PLAIN, SCRAM-SHA-256, SCRAM-SHA-512
 
+#  # How often, in milliseconds, the gateway checks the credential of each open client connection and closes the ones
+#  # whose API key was revoked or expired, or whose subscription was closed, paused or has ended. Clients only
+#  # authenticate when they connect, and API key plans never re-authenticate, so without this check an open
+#  # connection outlives its credential. 0 or less turns the check off.
+#  credentialRevalidationInterval: 10_000 # default is 10_000 ms
+
+#  # OAuth2 and JWT plans: the longest time, in milliseconds, a client connection stays authenticated with one token.
+#  # The client must re-authenticate before the token expires or this lifetime ends, whichever comes first, or the
+#  # gateway closes the connection.
+#  oauthbearer:
+#    maxTokenLifetime: 3_600_000 # default is 3_600_000 ms (1 hour)
+
 #  # Kafka Network settings
 #  port: 9092
 #  host: 0.0.0.0
