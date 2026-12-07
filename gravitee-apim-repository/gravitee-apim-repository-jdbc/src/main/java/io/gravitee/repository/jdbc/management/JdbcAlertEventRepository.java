@@ -15,6 +15,7 @@
  */
 package io.gravitee.repository.jdbc.management;
 
+import static io.gravitee.repository.jdbc.common.AbstractJdbcRepositoryConfiguration.createPagingClause;
 import static io.gravitee.repository.jdbc.management.JdbcHelper.AND_CLAUSE;
 import static io.gravitee.repository.jdbc.management.JdbcHelper.WHERE_CLAUSE;
 
@@ -31,6 +32,7 @@ import java.sql.Types;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -94,7 +96,10 @@ public class JdbcAlertEventRepository extends JdbcAbstractCrudRepository<AlertEv
             args.add(criteria.getAlert());
         }
 
-        builder.append(" order by created_at desc ");
+        builder.append(" order by created_at desc, id desc ");
+        if (pageable != null) {
+            builder.append(createPagingClause(pageable.pageSize(), pageable.from()));
+        }
         String sql = builder.toString();
         LOGGER.debug("SQL: {}", sql);
         LOGGER.debug("Args: {}", args);
@@ -118,7 +123,10 @@ public class JdbcAlertEventRepository extends JdbcAbstractCrudRepository<AlertEv
 
         LOGGER.debug("Alert events found: {}", events);
 
-        return getResultAsPage(pageable, events);
+        if (pageable == null) {
+            return new Page<>(events, 0, events.size(), events.size());
+        }
+        return new Page<>(events, pageable.pageNumber(), events.size(), count(criteria));
     }
 
     @Override
@@ -150,6 +158,13 @@ public class JdbcAlertEventRepository extends JdbcAbstractCrudRepository<AlertEv
         LOGGER.debug("SQL: {}", sql);
         LOGGER.debug("Args: {}", args);
         return jdbcTemplate.queryForObject(sql, args.toArray(), Long.class);
+    }
+
+    @Override
+    public Optional<AlertEvent> findLastByAlert(String alertId) {
+        String sql =
+            "select ev.* from " + this.tableName + " ev where alert = ? order by created_at desc, id desc " + createPagingClause(1, 0);
+        return jdbcTemplate.query(sql, getOrm().getRowMapper(), alertId).stream().findFirst();
     }
 
     @Override

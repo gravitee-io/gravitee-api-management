@@ -18,11 +18,13 @@ package io.gravitee.rest.api.service.impl;
 import static org.junit.Assert.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
-import io.gravitee.common.data.domain.Page;
 import io.gravitee.repository.exceptions.TechnicalException;
+import io.gravitee.repository.management.model.AlertEvent;
 import io.gravitee.repository.management.model.AlertTrigger;
 import io.gravitee.rest.api.model.alert.AlertReferenceType;
 import io.gravitee.rest.api.model.alert.AlertTriggerEntity;
@@ -30,6 +32,7 @@ import io.gravitee.rest.api.model.alert.NewAlertTriggerEntity;
 import io.gravitee.rest.api.model.alert.UpdateAlertTriggerEntity;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import java.util.List;
+import java.util.Optional;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.junit.MockitoJUnitRunner;
@@ -105,11 +108,27 @@ public class AlertService_FindByReferenceTest extends AlertServiceTest {
         when(alertTriggerRepository.findByReferenceAndReferenceId(REFERENCE_TYPE.name(), REFERENCE_ID)).thenReturn(
             List.of(unreadable, getAlertTriggerFromNew(readable))
         );
-        when(alertEventRepository.search(any(), any())).thenReturn(new Page<>(List.of(), 0, 0, 0));
 
         List<AlertTriggerEntity> results = alertService.findByReferenceWithEventCounts(REFERENCE_TYPE, REFERENCE_ID);
 
         assertEquals(1, results.size());
         assertEquals(readable.getId(), results.get(0).getId());
+    }
+
+    @Test
+    public void findByReferenceWithEventCounts_should_expose_last_event_of_each_alert() throws TechnicalException, JsonProcessingException {
+        NewAlertTriggerEntity trigger = getNewAlertTriggerEntity();
+        AlertEvent lastEvent = newAlertEvent();
+
+        when(alertTriggerRepository.findByReferenceAndReferenceId(REFERENCE_TYPE.name(), REFERENCE_ID)).thenReturn(
+            List.of(getAlertTriggerFromNew(trigger))
+        );
+        when(alertEventRepository.findLastByAlert(trigger.getId())).thenReturn(Optional.of(lastEvent));
+
+        List<AlertTriggerEntity> results = alertService.findByReferenceWithEventCounts(REFERENCE_TYPE, REFERENCE_ID);
+
+        assertEquals(lastEvent.getCreatedAt(), results.get(0).getLastAlertAt());
+        assertEquals(lastEvent.getMessage(), results.get(0).getLastAlertMessage());
+        verify(alertEventRepository, never()).search(any(), any());
     }
 }
