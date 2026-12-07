@@ -53,6 +53,8 @@ import io.gravitee.rest.api.model.PlanEntity;
 import io.gravitee.rest.api.model.PlanSecurityType;
 import io.gravitee.rest.api.model.SubscriptionEntity;
 import io.gravitee.rest.api.model.SubscriptionStatus;
+import io.gravitee.rest.api.model.application.ApplicationSettings;
+import io.gravitee.rest.api.model.application.OAuthClientSettings;
 import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import io.gravitee.rest.api.model.subscription.SubscriptionQuery;
@@ -85,6 +87,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
@@ -156,6 +159,11 @@ public class ApiKeyServiceTest {
 
     @Mock
     private ApiProductsRepository apiProductsRepository;
+
+    @Before
+    public void findAnyApplication() {
+        when(applicationService.findById(any(), any())).thenReturn(new ApplicationEntity());
+    }
 
     @Test
     public void shouldGenerate() throws TechnicalException {
@@ -1218,6 +1226,7 @@ public class ApiKeyServiceTest {
         List<ApiKey> allApiKeys = List.of(oldApiKey2, newApiKey, buildTestApiKey("apiKey-3"), oldApiKey4);
         when(apiKeyRepository.findByApplication("my-test-app")).thenReturn(allApiKeys);
         when(apiKeyRepository.create(any())).thenReturn(newApiKey);
+        when(applicationService.findById(any(), any())).thenReturn(application);
 
         oldApiKey2.setSubscriptions(List.of("sub1", "sub2"));
         oldApiKey4.setSubscriptions(List.of("sub3"));
@@ -1277,6 +1286,7 @@ public class ApiKeyServiceTest {
         allowCustomApiKeys();
         ApiKey current = buildTestApiKey("current-key");
         current.setKey("current-key1");
+        current.setApplication(application.getId());
         current.setSubscriptions(List.of("sub1"));
         when(apiKeyRepository.findByKeyAndEnvironmentId(eq("custom-key-1"), anyString())).thenReturn(List.of());
         when(apiKeyRepository.findByApplication(application.getId())).thenReturn(List.of(current));
@@ -1767,6 +1777,25 @@ public class ApiKeyServiceTest {
             eq(apiProductId),
             any()
         );
+    }
+
+    @Test
+    public void should_return_the_application_of_an_api_key_with_its_client_id_only() throws TechnicalException {
+        ApplicationEntity oauthApplication = new ApplicationEntity();
+        oauthApplication.setSettings(
+            ApplicationSettings.builder()
+                .oauth(OAuthClientSettings.builder().clientId("my-client-id").clientSecret("my-secret").build())
+                .build()
+        );
+        ApiKey storedApiKey = new ApiKey();
+        storedApiKey.setApplication(APPLICATION_ID);
+        when(apiKeyRepository.findById("api-key-id")).thenReturn(Optional.of(storedApiKey));
+        when(applicationService.findById(GraviteeContext.getExecutionContext(), APPLICATION_ID)).thenReturn(oauthApplication);
+
+        ApiKeyEntity found = apiKeyService.findById(GraviteeContext.getExecutionContext(), "api-key-id");
+
+        assertEquals("my-client-id", found.getApplication().getSettings().getOauth().getClientId());
+        assertNull(found.getApplication().getSettings().getOauth().getClientSecret());
     }
 
     /**
