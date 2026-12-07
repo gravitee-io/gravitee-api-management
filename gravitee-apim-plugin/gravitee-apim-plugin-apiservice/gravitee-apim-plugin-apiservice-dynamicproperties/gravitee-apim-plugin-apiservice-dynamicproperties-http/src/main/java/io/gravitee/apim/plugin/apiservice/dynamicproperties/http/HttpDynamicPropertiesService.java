@@ -16,6 +16,8 @@
 package io.gravitee.apim.plugin.apiservice.dynamicproperties.http;
 
 import com.google.common.annotations.VisibleForTesting;
+import io.gravitee.apim.common.log.LoggableTimeout;
+import io.gravitee.apim.common.log.LoggableUri;
 import io.gravitee.apim.plugin.apiservice.dynamicproperties.http.http.HttpClientFactory;
 import io.gravitee.apim.plugin.apiservice.dynamicproperties.http.jolt.JoltMapper;
 import io.gravitee.apim.rest.api.common.apiservices.ManagementApiService;
@@ -174,7 +176,9 @@ public class HttpDynamicPropertiesService implements ManagementApiService {
         if (!URIUtils.isAbsolute(configuration.getUrl())) {
             return Completable.error(
                 new IllegalArgumentException(
-                    "Target url [" + configuration.getUrl() + "] must be absolute to perform dynamic properties fetching against."
+                    "Target url [" +
+                        LoggableUri.sanitize(configuration.getUrl()) +
+                        "] must be absolute to perform dynamic properties fetching against."
                 )
             );
         }
@@ -208,12 +212,17 @@ public class HttpDynamicPropertiesService implements ManagementApiService {
 
     private Completable logOnError(AtomicLong errorCount, Throwable throwable) {
         if (errorCount.incrementAndGet() == 1) {
-            log.warn("Unable to run dynamic properties for api [{}] on URL [{}].", api.getId(), configuration.getUrl(), throwable);
+            log.warn(
+                "Unable to run dynamic properties for api [{}] on URL [{}].",
+                api.getId(),
+                LoggableUri.of(configuration.getUrl()),
+                LoggableTimeout.sanitize(throwable)
+            );
         } else if ((errorCount.get() % LOG_ERROR_COUNT == 0)) {
             log.warn(
                 "Unable to run dynamic properties for api [{}] on URL [{}] (times: {}, see previous log report for details).",
                 api.getId(),
-                configuration.getUrl(),
+                LoggableUri.of(configuration.getUrl()),
                 errorCount.get()
             );
         }
