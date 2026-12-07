@@ -99,6 +99,7 @@ public class UserTokensResource extends AbstractResource {
         description = "A new personal token",
         content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = TokenEntity.class))
     )
+    @ApiResponse(responseCode = "400", description = "The name is already taken, or the user already holds the maximum number of tokens")
     @ApiResponse(responseCode = "500", description = "Internal server error")
     @Permissions(@Permission(value = RolePermission.ORGANIZATION_USERS_TOKEN, acls = { RolePermissionAction.CREATE }))
     public Response createToken(@Valid @NotNull final NewTokenEntity token) {
