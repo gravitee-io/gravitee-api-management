@@ -42,6 +42,7 @@ import inmemory.EventLatestQueryServiceInMemory;
 import inmemory.ParametersQueryServiceInMemory;
 import inmemory.UserCrudServiceInMemory;
 import io.gravitee.apim.core.api.crud_service.ApiCrudService;
+import io.gravitee.apim.core.api.service_provider.ApiLifecycleNotifier;
 import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
 import io.gravitee.apim.core.event.model.Event;
 import io.gravitee.apim.core.event.query_service.EventLatestQueryService;
@@ -52,6 +53,7 @@ import io.gravitee.apim.core.json.JsonSerializer;
 import io.gravitee.apim.core.parameters.query_service.ParametersQueryService;
 import io.gravitee.apim.core.user.crud_service.UserCrudService;
 import io.gravitee.apim.infra.adapter.GraviteeJacksonMapper;
+import io.gravitee.apim.infra.api.CompositeApiLifecycleListener;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonSerializer;
 import io.gravitee.common.http.HttpMethod;
@@ -346,6 +348,28 @@ class GammaLiveSessionsConfigurationTest {
             // Then
             assertThat(spi.findById(SESSION_ID)).isEmpty();
             assertThat(latestEvents.storage()).containsExactly(stopEvent);
+        }
+    }
+
+    /**
+     * How the deletion of an API reaches the live sessions: the services of the rest-api tell the composite, which finds
+     * the bean of this configuration among its listeners, the repository plugin registering its SPI after the refresh.
+     */
+    @Test
+    void should_end_and_delete_the_sessions_of_an_api_the_rest_api_deletes() throws Exception {
+        try (var context = parentContext()) {
+            // Given
+            context.register(CompositeApiLifecycleListener.class, GammaLiveSessionsConfiguration.class);
+            context.refresh();
+            context.getBeanFactory().registerSingleton("liveSessionRepository", spi);
+            context.getBean(StartLiveSessionUseCase.class).execute(new StartLiveSessionUseCase.Input(anAuditInfo(), aCommand()));
+
+            // When
+            context.getBean(ApiLifecycleNotifier.class).onApiDeleted(API_ID, anAuditInfo());
+
+            // Then
+            assertThat(spi.findAll()).isEmpty();
+            assertThat(latestEvents.storage()).singleElement().extracting(Event::getType).isEqualTo(EventType.UNPUBLISH_GENERIC_EVENT);
         }
     }
 

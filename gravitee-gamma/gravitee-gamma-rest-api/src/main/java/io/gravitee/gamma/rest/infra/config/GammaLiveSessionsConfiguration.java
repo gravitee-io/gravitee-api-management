@@ -17,15 +17,18 @@ package io.gravitee.gamma.rest.infra.config;
 
 import io.gravitee.apim.core.DomainService;
 import io.gravitee.apim.core.UseCase;
+import io.gravitee.apim.core.api.service_provider.ApiLifecycleListener;
 import io.gravitee.apim.core.generic_event.domain_service.GenericEventPublicationDomainService;
 import io.gravitee.apim.core.json.JsonSerializer;
 import io.gravitee.apim.core.parameters.query_service.ParametersQueryService;
+import io.gravitee.gamma.rest.core.live_session.domain_service.EndLiveSessionDomainService;
 import io.gravitee.gamma.rest.core.live_session.port.repository.LiveSessionRepository;
 import io.gravitee.gamma.rest.core.live_session.port.service_provider.LiveSessionOverlayPort;
 import io.gravitee.gamma.rest.core.live_session.port.service_provider.LiveSessionSettingsPort;
 import io.gravitee.gamma.rest.infra.adapter.GammaLiveSessionRepositoryAdapter;
 import io.gravitee.gamma.rest.infra.adapter.LiveSessionOverlayPortAdapter;
 import io.gravitee.gamma.rest.infra.adapter.LiveSessionSettingsPortAdapter;
+import io.gravitee.gamma.rest.infra.adapter.LiveSessionsApiLifecycleListenerAdapter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
@@ -66,5 +69,14 @@ public class GammaLiveSessionsConfiguration {
     @Bean
     public LiveSessionSettingsPort gammaLiveSessionSettingsPort(ParametersQueryService parametersQueryService) {
         return new LiveSessionSettingsPortAdapter(parametersQueryService);
+    }
+
+    /** Collected by APIM with the other {@link ApiLifecycleListener}s, so deleting an API ends and deletes its sessions. */
+    @Bean
+    public ApiLifecycleListener gammaLiveSessionsApiLifecycleListener(
+        LiveSessionRepository gammaLiveSessionRepositoryPort,
+        EndLiveSessionDomainService endLiveSessionDomainService
+    ) {
+        return new LiveSessionsApiLifecycleListenerAdapter(gammaLiveSessionRepositoryPort, endLiveSessionDomainService);
     }
 }

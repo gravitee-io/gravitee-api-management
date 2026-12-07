@@ -254,6 +254,40 @@ public abstract class LiveSessionRepositoryContractTest {
     }
 
     @Test
+    void should_delete_every_session_of_that_api_and_no_other() {
+        // Given
+        repository().create(aLiveSession().id("running").createdAt(NOW).build());
+        repository().create(aLiveSession().id("stopped").createdAt(NOW.minusMillis(1)).stoppedAt(NOW).stoppedBy(USER_ID).build());
+        repository().create(aLiveSession().id("of-another-api").apiId("another-api").build());
+
+        // When
+        repository().deleteByApiId(API_ID);
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(repository().findByApiId(API_ID, 1, 10).getContent()).as("sessions of the API").isEmpty();
+            softly
+                .assertThat(repository().findByApiId("another-api", 1, 10).getContent())
+                .as("sessions of another API")
+                .extracting(LiveSession::id)
+                .containsExactly("of-another-api");
+        });
+    }
+
+    @Test
+    void should_accept_the_deletion_of_the_sessions_of_an_api_that_has_none() {
+        // Given
+        repository().create(aLiveSession().id("of-another-api").apiId("another-api").build());
+
+        // When
+        var failure = catchThrowable(() -> repository().deleteByApiId(API_ID));
+
+        // Then
+        assertThat(failure).isNull();
+        assertThat(repository().findLatestByApiId("another-api")).isPresent();
+    }
+
+    @Test
     void should_save_the_stop_of_that_session_and_no_other() {
         // Given
         var other = repository().create(aLiveSession().id("other-session").build());
