@@ -46,4 +46,10 @@ public class ApplicationEntity extends BaseApplicationEntity {
 
     @JsonProperty("settings")
     private ApplicationSettings settings;
+
+    public void clearClientSecret() {
+        if (settings != null) {
+            settings.clearClientSecret();
+        }
+    }
 }
