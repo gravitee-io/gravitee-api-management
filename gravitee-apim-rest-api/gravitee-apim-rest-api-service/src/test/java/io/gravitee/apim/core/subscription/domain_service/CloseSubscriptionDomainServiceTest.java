@@ -31,10 +31,12 @@ import io.gravitee.apim.core.api_key.domain_service.RevokeApiKeyDomainService;
 import io.gravitee.apim.core.application.crud_service.ApplicationCrudService;
 import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
 import io.gravitee.apim.core.audit.model.ApiAuditLogEntity;
+import io.gravitee.apim.core.audit.model.ApiProductAuditLogEntity;
 import io.gravitee.apim.core.audit.model.ApplicationAuditLogEntity;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.audit.model.AuditProperties;
+import io.gravitee.apim.core.audit.model.event.SubscriptionAuditEvent;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.notification.domain_service.TriggerNotificationDomainService;
 import io.gravitee.apim.core.notification.model.hook.ApiHookContext;
@@ -49,13 +51,18 @@ import io.gravitee.rest.api.model.ApiKeyMode;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.reactivex.rxjava3.core.Completable;
+import java.time.ZonedDateTime;
 import java.util.Collections;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -78,6 +85,7 @@ class CloseSubscriptionDomainServiceTest {
     private static final String PLAN_ID = "plan-id";
     private static final String API_PRODUCT_ID = "c45b8e66-4d2a-47ad-9b8e-664d2a97ad88";
     private static final String API_ID = "api-id";
+    private static final ZonedDateTime REJECTED_AT = ZonedDateTime.parse("2024-03-15T10:15:30Z");
 
     @Mock
     SubscriptionCrudService subscriptionCrudService;
@@ -121,14 +129,7 @@ class CloseSubscriptionDomainServiceTest {
 
     @Test
     void closeSubscriptionForApiProduct_should_close_accepted_subscription_and_create_audit_and_revoke_keys() {
-        var subscription = SubscriptionEntity.builder()
-            .id(SUBSCRIPTION_ID)
-            .referenceId(API_PRODUCT_ID)
-            .referenceType(SubscriptionReferenceType.API_PRODUCT)
-            .applicationId(APPLICATION_ID)
-            .planId(PLAN_ID)
-            .status(Status.ACCEPTED)
-            .build();
+        var subscription = apiProductSubscription(Status.ACCEPTED);
         var closedSubscription = subscription.close();
 
         when(subscriptionCrudService.update(any(SubscriptionEntity.class))).thenReturn(closedSubscription);
@@ -261,6 +262,17 @@ class CloseSubscriptionDomainServiceTest {
             .status(Status.ACCEPTED);
     }
 
+    private static SubscriptionEntity apiProductSubscription(Status status) {
+        return SubscriptionEntity.builder()
+            .id(SUBSCRIPTION_ID)
+            .referenceId(API_PRODUCT_ID)
+            .referenceType(SubscriptionReferenceType.API_PRODUCT)
+            .applicationId(APPLICATION_ID)
+            .planId(PLAN_ID)
+            .status(status)
+            .build();
+    }
+
     private void givenCloseSucceeds(SubscriptionEntity subscription) {
         when(subscriptionCrudService.update(any(SubscriptionEntity.class))).thenReturn(subscription.close());
         when(applicationCrudService.findById(any(ExecutionContext.class), eq(APPLICATION_ID))).thenReturn(
@@ -273,14 +285,7 @@ class CloseSubscriptionDomainServiceTest {
 
     @Test
     void closeSubscriptionForApiProduct_should_reject_pending_subscription() {
-        var subscription = SubscriptionEntity.builder()
-            .id(SUBSCRIPTION_ID)
-            .referenceId(API_PRODUCT_ID)
-            .referenceType(SubscriptionReferenceType.API_PRODUCT)
-            .applicationId(APPLICATION_ID)
-            .planId(PLAN_ID)
-            .status(Status.PENDING)
-            .build();
+        var subscription = apiProductSubscription(Status.PENDING);
 
         var rejectedSubscription = subscription.rejectBy(USER_ID, "Subscription has been closed.");
         when(subscriptionCrudService.update(any(SubscriptionEntity.class))).thenReturn(rejectedSubscription);
@@ -293,16 +298,71 @@ class CloseSubscriptionDomainServiceTest {
         verify(auditDomainService).createApplicationAuditLog(any());
     }
 
+    @ParameterizedTest
+    @MethodSource("closedAtReturnedByRepository")
+    void closeSubscriptionForApiProduct_should_audit_rejection_at_updated_at(ZonedDateTime closedAt) {
+        var subscription = apiProductSubscription(Status.PENDING);
+        var rejectedSubscription = subscription
+            .toBuilder()
+            .status(Status.REJECTED)
+            .processedBy(USER_ID)
+            .processedAt(REJECTED_AT)
+            .updatedAt(REJECTED_AT)
+            .closedAt(closedAt)
+            .reasonMessage("Subscription has been closed.")
+            .build();
+        when(subscriptionCrudService.update(any(SubscriptionEntity.class))).thenReturn(rejectedSubscription);
+
+        service.closeSubscription(subscription, AUDIT_INFO);
+
+        var apiProductAuditCaptor = ArgumentCaptor.forClass(ApiProductAuditLogEntity.class);
+        var applicationAuditCaptor = ArgumentCaptor.forClass(ApplicationAuditLogEntity.class);
+        verify(auditDomainService).createApiProductAuditLog(apiProductAuditCaptor.capture());
+        verify(auditDomainService).createApplicationAuditLog(applicationAuditCaptor.capture());
+        assertThat(apiProductAuditCaptor.getValue()).isEqualTo(
+            expectedApiProductAudit(SubscriptionAuditEvent.SUBSCRIPTION_UPDATED, subscription, rejectedSubscription, REJECTED_AT)
+        );
+        assertThat(applicationAuditCaptor.getValue()).isEqualTo(
+            expectedApplicationAudit(SubscriptionAuditEvent.SUBSCRIPTION_UPDATED, subscription, rejectedSubscription, REJECTED_AT)
+        );
+    }
+
+    static Stream<ZonedDateTime> closedAtReturnedByRepository() {
+        return Stream.of(null, REJECTED_AT.plusHours(1));
+    }
+
+    @Test
+    void closeSubscriptionForApiProduct_should_audit_closing_at_updated_at() {
+        var subscription = apiProductSubscription(Status.ACCEPTED);
+        var updatedAt = REJECTED_AT;
+        var closedSubscription = subscription
+            .toBuilder()
+            .status(Status.CLOSED)
+            .updatedAt(updatedAt)
+            .closedAt(updatedAt.plusHours(1))
+            .build();
+        when(subscriptionCrudService.update(any(SubscriptionEntity.class))).thenReturn(closedSubscription);
+        when(applicationCrudService.findById(any(ExecutionContext.class), eq(APPLICATION_ID))).thenReturn(
+            BaseApplicationEntity.builder().id(APPLICATION_ID).apiKeyMode(ApiKeyMode.EXCLUSIVE).build()
+        );
+
+        service.closeSubscription(subscription, AUDIT_INFO);
+
+        var apiProductAuditCaptor = ArgumentCaptor.forClass(ApiProductAuditLogEntity.class);
+        var applicationAuditCaptor = ArgumentCaptor.forClass(ApplicationAuditLogEntity.class);
+        verify(auditDomainService).createApiProductAuditLog(apiProductAuditCaptor.capture());
+        verify(auditDomainService).createApplicationAuditLog(applicationAuditCaptor.capture());
+        assertThat(apiProductAuditCaptor.getValue()).isEqualTo(
+            expectedApiProductAudit(SubscriptionAuditEvent.SUBSCRIPTION_CLOSED, subscription, closedSubscription, updatedAt)
+        );
+        assertThat(applicationAuditCaptor.getValue()).isEqualTo(
+            expectedApplicationAudit(SubscriptionAuditEvent.SUBSCRIPTION_CLOSED, subscription, closedSubscription, updatedAt)
+        );
+    }
+
     @Test
     void closeSubscriptionForApiProduct_by_id_should_load_subscription_then_close() {
-        var subscription = SubscriptionEntity.builder()
-            .id(SUBSCRIPTION_ID)
-            .referenceId(API_PRODUCT_ID)
-            .referenceType(SubscriptionReferenceType.API_PRODUCT)
-            .applicationId(APPLICATION_ID)
-            .planId(PLAN_ID)
-            .status(Status.ACCEPTED)
-            .build();
+        var subscription = apiProductSubscription(Status.ACCEPTED);
 
         when(subscriptionCrudService.get(eq(SUBSCRIPTION_ID))).thenReturn(subscription);
         when(subscriptionCrudService.update(any(SubscriptionEntity.class))).thenReturn(subscription.close());
@@ -314,5 +374,43 @@ class CloseSubscriptionDomainServiceTest {
 
         assertThat(result.getStatus()).isEqualTo(Status.CLOSED);
         verify(subscriptionCrudService).get(eq(SUBSCRIPTION_ID));
+    }
+
+    private static ApiProductAuditLogEntity expectedApiProductAudit(
+        SubscriptionAuditEvent event,
+        SubscriptionEntity oldValue,
+        SubscriptionEntity newValue,
+        ZonedDateTime createdAt
+    ) {
+        return ApiProductAuditLogEntity.builder()
+            .actor(AuditActor.builder().userId(USER_ID).build())
+            .organizationId(ORGANIZATION_ID)
+            .environmentId(ENVIRONMENT_ID)
+            .apiProductId(API_PRODUCT_ID)
+            .event(event)
+            .oldValue(oldValue)
+            .newValue(newValue)
+            .createdAt(createdAt)
+            .properties(Map.of(AuditProperties.APPLICATION, APPLICATION_ID))
+            .build();
+    }
+
+    private static ApplicationAuditLogEntity expectedApplicationAudit(
+        SubscriptionAuditEvent event,
+        SubscriptionEntity oldValue,
+        SubscriptionEntity newValue,
+        ZonedDateTime createdAt
+    ) {
+        return ApplicationAuditLogEntity.builder()
+            .actor(AuditActor.builder().userId(USER_ID).build())
+            .organizationId(ORGANIZATION_ID)
+            .environmentId(ENVIRONMENT_ID)
+            .applicationId(APPLICATION_ID)
+            .event(event)
+            .oldValue(oldValue)
+            .newValue(newValue)
+            .createdAt(createdAt)
+            .properties(Map.of(AuditProperties.API_PRODUCT, API_PRODUCT_ID))
+            .build();
     }
 }
