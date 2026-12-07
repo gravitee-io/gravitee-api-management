@@ -151,6 +151,7 @@ public class GammaLiveSessionRepositoryAdapter implements LiveSessionRepository 
             .createdBy(source.createdBy())
             .createdAt(toDate(source.createdAt()))
             .duration(source.duration())
+            .endsAt(toDate(source.expiresAt()))
             .includeBodies(source.includeBodies())
             .deploymentId(source.deploymentId())
             .filters(toRepository(source.filters()))

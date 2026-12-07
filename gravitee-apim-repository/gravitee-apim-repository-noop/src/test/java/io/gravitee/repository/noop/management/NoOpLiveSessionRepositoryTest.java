@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.LiveSessionRepository;
+import io.gravitee.repository.management.api.search.LiveSessionCriteria;
 import io.gravitee.repository.management.api.search.builder.PageableBuilder;
 import io.gravitee.repository.noop.AbstractNoOpRepositoryTest;
 import java.util.Date;
@@ -65,6 +66,19 @@ class NoOpLiveSessionRepositoryTest extends AbstractNoOpRepositoryTest {
     void should_list_no_live_session() throws TechnicalException {
         // When
         var page = cut.findByApiId("api-1", new PageableBuilder().pageNumber(0).pageSize(10).build());
+
+        // Then
+        assertThat(page.getContent()).isEmpty();
+        assertThat(page.getTotalElements()).isZero();
+    }
+
+    @Test
+    void should_search_no_live_session() throws TechnicalException {
+        // When
+        var page = cut.search(
+            LiveSessionCriteria.builder().apiId("api-1").build(),
+            new PageableBuilder().pageNumber(0).pageSize(10).build()
+        );
 
         // Then
         assertThat(page.getContent()).isEmpty();

@@ -2,6 +2,7 @@ databaseChangeLog:
   - changeSet:
       id: 4.15.0_01_create_live_sessions_table
       author: GraviteeSource Team
+      validCheckSum: ANY
       changes:
         - createTable:
             tableName: ${gravitee_prefix}live_sessions
@@ -13,6 +14,7 @@ databaseChangeLog:
               - column: {name: created_by, type: nvarchar(64), constraints: { nullable: false } }
               - column: {name: created_at, type: timestamp(6), constraints: { nullable: false } }
               - column: {name: duration, type: bigint, constraints: { nullable: false } }
+              - column: {name: ends_at, type: timestamp(6), constraints: { nullable: false } }
               - column: {name: include_bodies, type: boolean, constraints: { nullable: false } }
               - column: {name: deployment_id, type: nvarchar(64), constraints: { nullable: false } }
               - column: {name: filters, type: nclob, constraints: { nullable: true } }

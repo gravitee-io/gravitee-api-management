@@ -43,6 +43,12 @@ public class LiveSession {
     /** In milliseconds. */
     private long duration;
 
+    /**
+     * {@code createdAt} plus {@code duration}, written once at the start and never changed: the search compares it with
+     * the instant of its criteria.
+     */
+    private Date endsAt;
+
     private boolean includeBodies;
 
     /**
