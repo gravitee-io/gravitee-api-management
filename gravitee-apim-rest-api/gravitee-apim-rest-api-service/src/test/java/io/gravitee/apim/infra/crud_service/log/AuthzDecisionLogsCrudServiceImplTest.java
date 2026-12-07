@@ -177,6 +177,16 @@ class AuthzDecisionLogsCrudServiceImplTest {
     }
 
     @Test
+    void keeps_a_total_past_the_result_window_exact() throws Exception {
+        when(metricsRepository.searchAuthzDecisionLogs(any(), any())).thenReturn(new LogResponse<>(25_000L, List.of()));
+
+        var response = service.searchDecisionLogs(CONTEXT, filters(Set.of("api-1"), null, null), new PageableImpl(1, 20));
+
+        assertThat(response.total()).isEqualTo(25_000L);
+        assertThat(response.totalIsLowerBound()).isFalse();
+    }
+
+    @Test
     void turns_a_repository_failure_into_a_technical_management_exception() throws Exception {
         when(metricsRepository.searchAuthzDecisionLogs(any(), any())).thenThrow(new AnalyticsException("index unavailable"));
 

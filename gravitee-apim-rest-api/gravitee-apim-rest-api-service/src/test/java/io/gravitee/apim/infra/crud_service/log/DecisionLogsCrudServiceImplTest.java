@@ -75,6 +75,19 @@ class DecisionLogsCrudServiceImplTest {
     }
 
     @Test
+    void keeps_a_total_the_store_counted_as_a_lower_bound() throws Exception {
+        when(metricsRepository.searchDecisionLogs(any(), any())).thenReturn(LogResponse.lowerBound(10_000L, List.of()));
+
+        var response = service.searchDecisionLogs(
+            CONTEXT,
+            DecisionLogFilters.builder().decisionPointType("routing").apiIds(Set.of("api-1")).build(),
+            new PageableImpl(1, 20)
+        );
+
+        assertThat(response.totalIsLowerBound()).isTrue();
+    }
+
+    @Test
     void carries_the_kind_the_scope_the_filters_and_the_page_into_the_query() throws Exception {
         when(metricsRepository.searchDecisionLogs(any(), any())).thenReturn(new LogResponse<>(0L, List.of()));
 
