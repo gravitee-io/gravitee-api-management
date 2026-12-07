@@ -6785,6 +6785,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@module-federation/bridge-react-webpack-plugin@npm:2.9.7":
+  version: 2.9.7
+  resolution: "@module-federation/bridge-react-webpack-plugin@npm:2.9.7"
+  dependencies:
+    "@module-federation/sdk": "npm:2.9.7"
+  checksum: 10c0/d838cf69c8b15380bcbcc5e958b6df1925a75b9174b4e37178ef6e11bcf89e1fc8543528daabe27247c0e2492f1d8a0287fe1a2292341793b3fb67db1ece92a1
+  languageName: node
+  linkType: hard
+
 "@module-federation/cli@npm:2.9.0":
   version: 2.9.0
   resolution: "@module-federation/cli@npm:2.9.0"
@@ -6796,6 +6805,20 @@ __metadata:
   bin:
     mf: bin/mf.js
   checksum: 10c0/71e2892eb9a70aaad6d30fccb2005049d56239471044c4745aa3330f893f1a45c100050523a2bd5d3f42fc2ee517e16e59c17f1e44e6ac371b120d1867e91dd5
+  languageName: node
+  linkType: hard
+
+"@module-federation/cli@npm:2.9.7":
+  version: 2.9.7
+  resolution: "@module-federation/cli@npm:2.9.7"
+  dependencies:
+    "@module-federation/dts-plugin": "npm:2.9.7"
+    "@module-federation/sdk": "npm:2.9.7"
+    commander: "npm:11.1.0"
+    jiti: "npm:2.4.2"
+  bin:
+    mf: bin/mf.js
+  checksum: 10c0/9949f3b6373b8c3d1feccc820b470eb6d292fe459507ead45f539431ad5a1093c706b1d5f4717481cbec0a445d740450102b9de46059e372fee9e9b9cdcd8175
   languageName: node
   linkType: hard
 
@@ -6818,6 +6841,28 @@ __metadata:
     vue-tsc:
       optional: true
   checksum: 10c0/df44731e7176f483bc807ed9fe2f4c79b8ca51f1ed7b30317f9b497e65da1a79e8f9a899d66eff5e0893ffc86dd8cbc8e23a0fc3148f5f0e965ebcf5a1f43736
+  languageName: node
+  linkType: hard
+
+"@module-federation/dts-plugin@npm:2.9.7":
+  version: 2.9.7
+  resolution: "@module-federation/dts-plugin@npm:2.9.7"
+  dependencies:
+    "@module-federation/error-codes": "npm:2.9.7"
+    "@module-federation/managers": "npm:2.9.7"
+    "@module-federation/sdk": "npm:2.9.7"
+    "@module-federation/third-party-dts-extractor": "npm:2.9.7"
+    adm-zip: "npm:^0.6.1"
+    isomorphic-ws: "npm:5.0.0"
+    undici: "npm:7.30.1"
+    ws: "npm:8.23.1"
+  peerDependencies:
+    typescript: ^4.9.0 || ^5.0.0 || ^6.0.0 || ^7.0.0
+    vue-tsc: ">=1.0.24"
+  peerDependenciesMeta:
+    vue-tsc:
+      optional: true
+  checksum: 10c0/a4ff5068bc70efe1d215e78a001509a6e759742720011516f539a61e61e189edc4211f8d98bcad5f82d55d96899f43d30969d2b63f7e1acec433a7a3cf6acaf8
   languageName: node
   linkType: hard
 
@@ -6855,6 +6900,40 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@module-federation/enhanced@npm:2.9.7":
+  version: 2.9.7
+  resolution: "@module-federation/enhanced@npm:2.9.7"
+  dependencies:
+    "@module-federation/bridge-react-webpack-plugin": "npm:2.9.7"
+    "@module-federation/cli": "npm:2.9.7"
+    "@module-federation/dts-plugin": "npm:2.9.7"
+    "@module-federation/error-codes": "npm:2.9.7"
+    "@module-federation/inject-external-runtime-core-plugin": "npm:2.9.7"
+    "@module-federation/managers": "npm:2.9.7"
+    "@module-federation/manifest": "npm:2.9.7"
+    "@module-federation/rspack": "npm:2.9.7"
+    "@module-federation/runtime-tools": "npm:2.9.7"
+    "@module-federation/sdk": "npm:2.9.7"
+    "@module-federation/webpack-bundler-runtime": "npm:2.9.7"
+    schema-utils: "npm:4.5.0"
+    tapable: "npm:2.3.0"
+  peerDependencies:
+    typescript: ^4.9.0 || ^5.0.0 || ^6.0.0 || ^7.0.0
+    vue-tsc: ">=1.0.24"
+    webpack: ^5.64.4
+  peerDependenciesMeta:
+    typescript:
+      optional: true
+    vue-tsc:
+      optional: true
+    webpack:
+      optional: true
+  bin:
+    mf: bin/mf.js
+  checksum: 10c0/a473335a03d22300b797679a27081d15401f26d24f21347965e7a7de0551bf4eb3c437cd40af767ba04d40b9c3f1bdc958cd13ed0e6968b52a6db9969db094bf
+  languageName: node
+  linkType: hard
+
 "@module-federation/error-codes@npm:0.18.0":
   version: 0.18.0
   resolution: "@module-federation/error-codes@npm:0.18.0"
@@ -6876,12 +6955,28 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@module-federation/error-codes@npm:2.9.7":
+  version: 2.9.7
+  resolution: "@module-federation/error-codes@npm:2.9.7"
+  checksum: 10c0/7d53d288b95c88bfb1fcf4a1e4405cfd9865be09270a9bc870d7c2643624c40ed31f9921eb1f55a2499527aa332afc70fdab5e5ccefff19450cc09683d147d40
+  languageName: node
+  linkType: hard
+
 "@module-federation/inject-external-runtime-core-plugin@npm:2.9.0":
   version: 2.9.0
   resolution: "@module-federation/inject-external-runtime-core-plugin@npm:2.9.0"
   peerDependencies:
     "@module-federation/runtime-tools": 2.9.0
   checksum: 10c0/84872d29c12265e16c95db7ec4ae271440f8674cd9c56d4253719d0bd3778ab14eac1d6dc913502c37e2e37cb098a9ca65b8ff5b4ba41f3d97a24ad75c67f8f0
+  languageName: node
+  linkType: hard
+
+"@module-federation/inject-external-runtime-core-plugin@npm:2.9.7":
+  version: 2.9.7
+  resolution: "@module-federation/inject-external-runtime-core-plugin@npm:2.9.7"
+  peerDependencies:
+    "@module-federation/runtime-tools": 2.9.7
+  checksum: 10c0/643e04008c5b7fac708eb4c663e2942d7c0b1bc5722496591bb597f2a78a6e7512026ad0d81e1d8ee41f3a71ed68b7b8b87e060a27809b3bdb08d92646c268b1
   languageName: node
   linkType: hard
 
@@ -6894,6 +6989,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@module-federation/managers@npm:2.9.7":
+  version: 2.9.7
+  resolution: "@module-federation/managers@npm:2.9.7"
+  dependencies:
+    "@module-federation/sdk": "npm:2.9.7"
+  checksum: 10c0/b35d7018929e3b446b0b1c42aed2ee917dcf8f69a806fe49fae6ac6ae8761c48b1b16664e7a8fc63e7bc32583ab6884739aeb4e3ace6ca7fb93803b185136ed9
+  languageName: node
+  linkType: hard
+
 "@module-federation/manifest@npm:2.9.0":
   version: 2.9.0
   resolution: "@module-federation/manifest@npm:2.9.0"
@@ -6902,6 +7006,17 @@ __metadata:
     "@module-federation/managers": "npm:2.9.0"
     "@module-federation/sdk": "npm:2.9.0"
   checksum: 10c0/059afdb4a0ef377f93a3f4993c8f29a4ea20f5ca17ef2a4db61c97477d92f83a54efe145a7c999ae3c1731d72b5b27f03c6967ca875b35db09f9112d81c75179
+  languageName: node
+  linkType: hard
+
+"@module-federation/manifest@npm:2.9.7":
+  version: 2.9.7
+  resolution: "@module-federation/manifest@npm:2.9.7"
+  dependencies:
+    "@module-federation/dts-plugin": "npm:2.9.7"
+    "@module-federation/managers": "npm:2.9.7"
+    "@module-federation/sdk": "npm:2.9.7"
+  checksum: 10c0/5a9d3362f41c63de746029511f7601cc24b7a7918171131852d4ee46503c5b35a5a0ad347b38fba3dc084543076086388ac87f17b870d7ec1be012b7e5fb6426
   languageName: node
   linkType: hard
 
@@ -6948,6 +7063,30 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@module-federation/rspack@npm:2.9.7":
+  version: 2.9.7
+  resolution: "@module-federation/rspack@npm:2.9.7"
+  dependencies:
+    "@module-federation/bridge-react-webpack-plugin": "npm:2.9.7"
+    "@module-federation/dts-plugin": "npm:2.9.7"
+    "@module-federation/inject-external-runtime-core-plugin": "npm:2.9.7"
+    "@module-federation/managers": "npm:2.9.7"
+    "@module-federation/manifest": "npm:2.9.7"
+    "@module-federation/runtime-tools": "npm:2.9.7"
+    "@module-federation/sdk": "npm:2.9.7"
+  peerDependencies:
+    "@rspack/core": ^0.7.0 || ^1.0.0 || ^2.0.0-0
+    typescript: ^4.9.0 || ^5.0.0 || ^6.0.0 || ^7.0.0
+    vue-tsc: ">=1.0.24"
+  peerDependenciesMeta:
+    typescript:
+      optional: true
+    vue-tsc:
+      optional: true
+  checksum: 10c0/ea3fed90b78c45fa4a1b86f788c403026f6d5690ed4aa7665bdbac9cc0dbe70dc9e7f8d034bd6fb0bb8f3d9e3e8c4462f7b196e0c4af86b6e2a6d3b3b1ef7e07
+  languageName: node
+  linkType: hard
+
 "@module-federation/runtime-core@npm:0.18.0":
   version: 0.18.0
   resolution: "@module-federation/runtime-core@npm:0.18.0"
@@ -6978,6 +7117,16 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@module-federation/runtime-core@npm:2.9.7":
+  version: 2.9.7
+  resolution: "@module-federation/runtime-core@npm:2.9.7"
+  dependencies:
+    "@module-federation/error-codes": "npm:2.9.7"
+    "@module-federation/sdk": "npm:2.9.7"
+  checksum: 10c0/2f00502a2c4df7348f8f58869cbc0062ea5b04358803340fb7d83a35e3a869ef85cc93195a226ff5ed42aa5d7ef0cb2e156a63ea27183dc31d4b7a750d5be0de
+  languageName: node
+  linkType: hard
+
 "@module-federation/runtime-tools@npm:0.18.0":
   version: 0.18.0
   resolution: "@module-federation/runtime-tools@npm:0.18.0"
@@ -7005,6 +7154,16 @@ __metadata:
     "@module-federation/runtime": "npm:2.9.0"
     "@module-federation/webpack-bundler-runtime": "npm:2.9.0"
   checksum: 10c0/e008d59068e3e3393b84a6c217e89087632caf4216d598235ee6a04e8c6736edcd603f11b73cd3d10844208ddd9afa731e1f2095765688de2ea9aae3573c3867
+  languageName: node
+  linkType: hard
+
+"@module-federation/runtime-tools@npm:2.9.7":
+  version: 2.9.7
+  resolution: "@module-federation/runtime-tools@npm:2.9.7"
+  dependencies:
+    "@module-federation/runtime": "npm:2.9.7"
+    "@module-federation/webpack-bundler-runtime": "npm:2.9.7"
+  checksum: 10c0/d8bb34a7b69f55664710bbbc6f78f4643f1f0bab2663357dc44bb557c47aa3386ca8e783a0cbffb48d1b3aa4589f43500815387d410a267b21d8a86752f06648
   languageName: node
   linkType: hard
 
@@ -7041,6 +7200,17 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@module-federation/runtime@npm:2.9.7":
+  version: 2.9.7
+  resolution: "@module-federation/runtime@npm:2.9.7"
+  dependencies:
+    "@module-federation/error-codes": "npm:2.9.7"
+    "@module-federation/runtime-core": "npm:2.9.7"
+    "@module-federation/sdk": "npm:2.9.7"
+  checksum: 10c0/fea0cc79f2d36f16820f6d96c94fdd9fc677f38a1cf73c8d39100b83fb88be8f43acf39c54aaeee4fc7682dc9ec97be3a6cf4e1ae7786b12bc9a54d12702f365
+  languageName: node
+  linkType: hard
+
 "@module-federation/sdk@npm:0.18.0":
   version: 0.18.0
   resolution: "@module-federation/sdk@npm:0.18.0"
@@ -7062,10 +7232,24 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@module-federation/sdk@npm:2.9.7":
+  version: 2.9.7
+  resolution: "@module-federation/sdk@npm:2.9.7"
+  checksum: 10c0/8da1f2b00056923b13580e6b2aa43e50503b8fd785ecf55004fb0fa6e09b3654d3d4201ab3dd6f5e2a90cf8165f67c344e0fb4c16cabfe51b4cd56452525cd01
+  languageName: node
+  linkType: hard
+
 "@module-federation/third-party-dts-extractor@npm:2.9.0":
   version: 2.9.0
   resolution: "@module-federation/third-party-dts-extractor@npm:2.9.0"
   checksum: 10c0/19a8d87a993bb339817548b39cd88593e4d90e72f97793f9db6ae0e8da242069421f24e3961a53949f6e027fa5a86a275f72566cff8edcb93264c384f3b94abb
+  languageName: node
+  linkType: hard
+
+"@module-federation/third-party-dts-extractor@npm:2.9.7":
+  version: 2.9.7
+  resolution: "@module-federation/third-party-dts-extractor@npm:2.9.7"
+  checksum: 10c0/47b6fb610aa28bd09e21edccf4b1197a2d62cbb70f12f722bf09de24786531ca0868af02f45c6ad8829c019252f941095223ac2f62e951cfa4422af5d77d33cd
   languageName: node
   linkType: hard
 
@@ -7097,6 +7281,17 @@ __metadata:
     "@module-federation/runtime": "npm:2.9.0"
     "@module-federation/sdk": "npm:2.9.0"
   checksum: 10c0/ac7ffcce74998ee42fa9d86425e8f57f6258afb9c07f88e7a57173ee480cdd091268cf2afa0f9a4a24a302c61dcbd5865994820fecd98a73fa60ea05f8d6b0a5
+  languageName: node
+  linkType: hard
+
+"@module-federation/webpack-bundler-runtime@npm:2.9.7":
+  version: 2.9.7
+  resolution: "@module-federation/webpack-bundler-runtime@npm:2.9.7"
+  dependencies:
+    "@module-federation/error-codes": "npm:2.9.7"
+    "@module-federation/runtime": "npm:2.9.7"
+    "@module-federation/sdk": "npm:2.9.7"
+  checksum: 10c0/f806a8b48c6080ae24436ce067dfdb1de9e070829f4f1a30dd6d8622e3d92235efa6bb482a3c802825bfab7f8efcf3b9b8d1beb10e31f5c18685e52302cf3a41
   languageName: node
   linkType: hard
 
@@ -15109,6 +15304,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"adm-zip@npm:^0.6.1":
+  version: 0.6.1
+  resolution: "adm-zip@npm:0.6.1"
+  checksum: 10c0/78233c6fbfd418dd605ef3c4c6a656406a49f81f716f2850d565f5e55915f18b99f4fdaf15436d77c73536da0915eeca33adab8055872a983b0ac7d07664cd25
+  languageName: node
+  linkType: hard
+
 "agent-base@npm:6, agent-base@npm:6.0.2":
   version: 6.0.2
   resolution: "agent-base@npm:6.0.2"
@@ -21497,7 +21699,7 @@ __metadata:
     "@gravitee/ui-policy-studio-angular": "npm:18.0.0"
     "@gravitee/ui-schematics": "npm:18.0.0"
     "@highcharts/map-collection": "npm:2.3.3"
-    "@module-federation/enhanced": "npm:2.9.0"
+    "@module-federation/enhanced": "npm:2.9.7"
     "@monaco-editor/react": "npm:4.7.0"
     "@ngx-formly/core": "npm:8.0.0"
     "@ngx-formly/material": "npm:8.0.0"
@@ -31356,6 +31558,18 @@ __metadata:
   languageName: node
   linkType: hard
 
+"schema-utils@npm:4.5.0":
+  version: 4.5.0
+  resolution: "schema-utils@npm:4.5.0"
+  dependencies:
+    "@types/json-schema": "npm:^7.0.15"
+    ajv: "npm:^8.20.0"
+    ajv-formats: "npm:^3.0.1"
+    ajv-keywords: "npm:^5.1.0"
+  checksum: 10c0/b2b8e6fc1b1f2abb30741a04e9d309879fd09afcea8c8aa163bdb380d8836ab4102f60a750cb1116c5e299f597cc8d59ee8f2bbee87dd7606d45e748ce901794
+  languageName: node
+  linkType: hard
+
 "schema-utils@npm:^3.1.1":
   version: 3.3.0
   resolution: "schema-utils@npm:3.3.0"
@@ -33923,6 +34137,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"undici@npm:7.30.1":
+  version: 7.30.1
+  resolution: "undici@npm:7.30.1"
+  checksum: 10c0/c838089b010e8e28a9a5358d4bf4621e0c8d7bb70058b23e819667349c4c0b6791a7c8bc9bbe94ff0923db132faae0d9d9592b9743eda4f2b49466fa57482213
+  languageName: node
+  linkType: hard
+
 "undici@npm:^6.25.0":
   version: 6.26.0
   resolution: "undici@npm:6.26.0"
@@ -35299,6 +35520,21 @@ __metadata:
     utf-8-validate:
       optional: true
   checksum: 10c0/ef4a243476283fc49bc7550966c4af4aa0eef56273837211e700de3b664e08604a760cdddcb5ba43c049140e74ccfec5b0ee0bb439e08c2adf9138902fdde5f9
+  languageName: node
+  linkType: hard
+
+"ws@npm:8.23.1":
+  version: 8.23.1
+  resolution: "ws@npm:8.23.1"
+  peerDependencies:
+    bufferutil: ^4.0.1
+    utf-8-validate: ">=5.0.2"
+  peerDependenciesMeta:
+    bufferutil:
+      optional: true
+    utf-8-validate:
+      optional: true
+  checksum: 10c0/32af99bf5f81d55a76446de997d4335e4a2597f2d70ed6e1955fad2df397f48ed076ccc26595980890b71da68e72bfa87f7a99f7a8d2e8f65f2a998ea32b8c68
   languageName: node
   linkType: hard
 
