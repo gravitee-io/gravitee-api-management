@@ -30,12 +30,17 @@ import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
 import io.gravitee.apim.core.user.domain_service.UserContextLoader;
 import io.gravitee.gamma.rest.core.observability.catalog.port.service_provider.AdditionalMetricGrammarPort;
 import io.gravitee.gamma.rest.core.observability.filter.port.service_provider.EndUserDisplayPort;
+import io.gravitee.gamma.rest.core.observability.logs.port.service_provider.ExportLimitsPort;
 import io.gravitee.gamma.rest.core.observability.logs.port.service_provider.ObservabilityLogsDataPort;
+import io.gravitee.gamma.rest.infra.adapter.ExportLimitsPortAdapter;
 import io.gravitee.gamma.rest.infra.adapter.ObservabilityLogsDataPortAdapter;
+import io.gravitee.repository.log.v4.api.MetricsRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.FilterType;
+import org.springframework.context.annotation.Lazy;
 
 /**
  * Spring wiring for the observability logs search domain. Picks up the use case via
@@ -52,6 +57,19 @@ import org.springframework.context.annotation.FilterType;
     }
 )
 public class GammaLogsConfiguration {
+
+    /**
+     * The logs export limits. Both settings are provisional defaults, sized by measurement per installation; the
+     * result window comes from the logs store ({@code analytics.elasticsearch.index.max_result_window}).
+     */
+    @Bean
+    public ExportLimitsPort exportLimitsPort(
+        @Value("${gamma.observability.export.max-rows:10000}") int maxRows,
+        @Value("${gamma.observability.export.page-size:1000}") int pageSize,
+        @Lazy MetricsRepository metricsRepository
+    ) {
+        return new ExportLimitsPortAdapter(maxRows, pageSize, metricsRepository);
+    }
 
     @Bean
     public ObservabilityLogsDataPort observabilityLogsDataPort(

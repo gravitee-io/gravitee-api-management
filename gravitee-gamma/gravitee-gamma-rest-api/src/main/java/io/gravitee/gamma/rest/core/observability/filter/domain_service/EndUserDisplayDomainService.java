@@ -19,6 +19,7 @@ import io.gravitee.apim.core.DomainService;
 import io.gravitee.gamma.rest.core.observability.filter.exception.UnsupportedObservabilityFilterException;
 import io.gravitee.gamma.rest.core.observability.filter.model.StaticFilters;
 import io.gravitee.gamma.rest.core.observability.filter.port.service_provider.EndUserDisplayPort;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 
@@ -38,8 +39,18 @@ public class EndUserDisplayDomainService {
         return endUserDisplay.displaysEndUser(organizationId);
     }
 
+    /** Reads the setting only when a field names the end user. */
     public void requireDisplayedIfNamed(String organizationId, Stream<String> fieldNames) {
-        if (fieldNames.anyMatch(StaticFilters::isEndUser) && !displaysEndUser(organizationId)) {
+        require(() -> displaysEndUser(organizationId), fieldNames);
+    }
+
+    /** The same check, for a caller that already read the setting and passes it on. */
+    public void requireDisplayedIfNamed(boolean displaysEndUser, Stream<String> fieldNames) {
+        require(() -> displaysEndUser, fieldNames);
+    }
+
+    private static void require(BooleanSupplier displaysEndUser, Stream<String> fieldNames) {
+        if (fieldNames.anyMatch(StaticFilters::isEndUser) && !displaysEndUser.getAsBoolean()) {
             throw UnsupportedObservabilityFilterException.endUserNotDisplayed();
         }
     }

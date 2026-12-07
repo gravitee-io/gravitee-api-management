@@ -21,12 +21,14 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import io.gravitee.apim.core.observability.model.AdditionalMetricField;
 import io.gravitee.common.http.HttpStatusCode;
 import io.gravitee.gamma.rest.core.observability.filter.domain_service.EndUserDisplayDomainService;
@@ -34,7 +36,9 @@ import io.gravitee.gamma.rest.core.observability.filter.domain_service.Observabi
 import io.gravitee.gamma.rest.core.observability.filter.model.ApiType;
 import io.gravitee.gamma.rest.core.observability.filter.model.FilterCondition;
 import io.gravitee.gamma.rest.core.observability.logs.domain_service.AccessibleApiScopeDomainService;
+import io.gravitee.gamma.rest.core.observability.logs.exception.InvalidLogsExportException;
 import io.gravitee.gamma.rest.core.observability.logs.model.AuthzDecision;
+import io.gravitee.gamma.rest.core.observability.logs.model.ExportLimits;
 import io.gravitee.gamma.rest.core.observability.logs.model.GuardrailDecision;
 import io.gravitee.gamma.rest.core.observability.logs.model.HttpPayload;
 import io.gravitee.gamma.rest.core.observability.logs.model.LogDetail;
@@ -101,6 +105,13 @@ class LogsResourceTest extends AbstractResourceTest {
     @Inject
     private SearchObservabilityLogMessagesUseCase searchLogMessagesUseCase;
 
+    /** The default limits: 10,000 rows of 1,000 per page, within a 10,000-row result window. */
+    private static final ExportLimits DEFAULT_EXPORT_LIMITS = new ExportLimits(10_000, 1_000, 10_000);
+
+    private static SearchObservabilityLogsUseCase.Output searchOutput(LogsPage page, int pageNumber, int perPage) {
+        return new SearchObservabilityLogsUseCase.Output(page, pageNumber, perPage, DEFAULT_EXPORT_LIMITS, false);
+    }
+
     @Override
     protected String contextPath() {
         return "/organizations/" + ORGANIZATION + "/environments/" + ENVIRONMENT + "/observability/logs";
@@ -134,9 +145,7 @@ class LogsResourceTest extends AbstractResourceTest {
                 .uri("/pets")
                 .gatewayResponseTime(42)
                 .build();
-            when(searchLogsUseCase.execute(any())).thenReturn(
-                new SearchObservabilityLogsUseCase.Output(new LogsPage(List.of(entry), 1), 1, 20)
-            );
+            when(searchLogsUseCase.execute(any())).thenReturn(searchOutput(new LogsPage(List.of(entry), 1), 1, 20));
 
             Response response = rootTarget("search").request().post(Entity.entity(Map.of(), MediaType.APPLICATION_JSON_TYPE));
 
@@ -178,9 +187,7 @@ class LogsResourceTest extends AbstractResourceTest {
                         .build()
                 )
                 .build();
-            when(searchLogsUseCase.execute(any())).thenReturn(
-                new SearchObservabilityLogsUseCase.Output(new LogsPage(List.of(entry), 1), 1, 20)
-            );
+            when(searchLogsUseCase.execute(any())).thenReturn(searchOutput(new LogsPage(List.of(entry), 1), 1, 20));
 
             Response response = rootTarget("search").request().post(Entity.entity(Map.of(), MediaType.APPLICATION_JSON_TYPE));
 
@@ -215,9 +222,7 @@ class LogsResourceTest extends AbstractResourceTest {
             // absence as "no trace to open" rather than having to treat an empty string as a special case.
             var traced = LogEntry.builder().apiId("api-1").requestId("req-1").traceId("4bf92f3577b34da6a3ce929d0e0e4736").build();
             var untraced = LogEntry.builder().apiId("api-1").requestId("req-2").build();
-            when(searchLogsUseCase.execute(any())).thenReturn(
-                new SearchObservabilityLogsUseCase.Output(new LogsPage(List.of(traced, untraced), 2), 1, 20)
-            );
+            when(searchLogsUseCase.execute(any())).thenReturn(searchOutput(new LogsPage(List.of(traced, untraced), 2), 1, 20));
 
             Response response = rootTarget("search").request().post(Entity.entity(Map.of(), MediaType.APPLICATION_JSON_TYPE));
 
@@ -234,9 +239,7 @@ class LogsResourceTest extends AbstractResourceTest {
             inDocumentOrder.put("apple", "a");
             var withCustom = LogEntry.builder().apiId("api-1").requestId("req-1").customMetrics(inDocumentOrder).build();
             var withoutCustom = LogEntry.builder().apiId("api-1").requestId("req-2").build();
-            when(searchLogsUseCase.execute(any())).thenReturn(
-                new SearchObservabilityLogsUseCase.Output(new LogsPage(List.of(withCustom, withoutCustom), 2), 1, 20)
-            );
+            when(searchLogsUseCase.execute(any())).thenReturn(searchOutput(new LogsPage(List.of(withCustom, withoutCustom), 2), 1, 20));
 
             Response response = rootTarget("search").request().post(Entity.entity(Map.of(), MediaType.APPLICATION_JSON_TYPE));
 
@@ -253,7 +256,7 @@ class LogsResourceTest extends AbstractResourceTest {
 
         @Test
         void should_forward_page_and_perPage_to_use_case() {
-            when(searchLogsUseCase.execute(any())).thenReturn(new SearchObservabilityLogsUseCase.Output(LogsPage.EMPTY, 2, 5));
+            when(searchLogsUseCase.execute(any())).thenReturn(searchOutput(LogsPage.EMPTY, 2, 5));
 
             rootTarget("search")
                 .queryParam("page", 2)
@@ -269,7 +272,7 @@ class LogsResourceTest extends AbstractResourceTest {
 
         @Test
         void should_forward_filters_and_time_range_to_use_case() {
-            when(searchLogsUseCase.execute(any())).thenReturn(new SearchObservabilityLogsUseCase.Output(LogsPage.EMPTY, 1, 20));
+            when(searchLogsUseCase.execute(any())).thenReturn(searchOutput(LogsPage.EMPTY, 1, 20));
 
             var body = Map.of(
                 "timeRange",
@@ -290,7 +293,7 @@ class LogsResourceTest extends AbstractResourceTest {
 
         @Test
         void should_return_200_with_empty_body() {
-            when(searchLogsUseCase.execute(any())).thenReturn(new SearchObservabilityLogsUseCase.Output(LogsPage.EMPTY, 1, 20));
+            when(searchLogsUseCase.execute(any())).thenReturn(searchOutput(LogsPage.EMPTY, 1, 20));
 
             Response response = rootTarget("search").request().post(Entity.entity("", MediaType.APPLICATION_JSON_TYPE));
 
@@ -324,7 +327,7 @@ class LogsResourceTest extends AbstractResourceTest {
 
         @Test
         void should_return_200_to_the_library_search_payload() {
-            when(searchLogsUseCase.execute(any())).thenReturn(new SearchObservabilityLogsUseCase.Output(LogsPage.EMPTY, 1, 20));
+            when(searchLogsUseCase.execute(any())).thenReturn(searchOutput(LogsPage.EMPTY, 1, 20));
             var body = Map.of(
                 "timeRange",
                 Map.of("from", "2026-10-11T12:00:00.000Z", "to", "2026-10-12T12:00:00.000Z"),
@@ -360,7 +363,7 @@ class LogsResourceTest extends AbstractResourceTest {
         @Test
         void should_search_without_any_environment_permission() {
             when(permissionService.hasPermission(any(), any(), any(), any())).thenReturn(false);
-            when(searchLogsUseCase.execute(any())).thenReturn(new SearchObservabilityLogsUseCase.Output(LogsPage.EMPTY, 1, 20));
+            when(searchLogsUseCase.execute(any())).thenReturn(searchOutput(LogsPage.EMPTY, 1, 20));
 
             Response response = rootTarget("search").request().post(Entity.entity(Map.of(), MediaType.APPLICATION_JSON_TYPE));
 
@@ -371,7 +374,7 @@ class LogsResourceTest extends AbstractResourceTest {
         @Test
         void should_search_the_rows_when_caller_only_holds_environment_api_read() {
             givenOnlyReadPermission(RolePermission.ENVIRONMENT_API, ENVIRONMENT);
-            when(searchLogsUseCase.execute(any())).thenReturn(new SearchObservabilityLogsUseCase.Output(LogsPage.EMPTY, 1, 20));
+            when(searchLogsUseCase.execute(any())).thenReturn(searchOutput(LogsPage.EMPTY, 1, 20));
 
             Response response = rootTarget("search").request().post(Entity.entity(Map.of(), MediaType.APPLICATION_JSON_TYPE));
 
@@ -382,7 +385,7 @@ class LogsResourceTest extends AbstractResourceTest {
         @Test
         void should_search_the_rows_when_environment_platform_read_is_held_on_another_environment() {
             givenOnlyReadPermission(RolePermission.ENVIRONMENT_PLATFORM, OTHER_ENVIRONMENT);
-            when(searchLogsUseCase.execute(any())).thenReturn(new SearchObservabilityLogsUseCase.Output(LogsPage.EMPTY, 1, 20));
+            when(searchLogsUseCase.execute(any())).thenReturn(searchOutput(LogsPage.EMPTY, 1, 20));
 
             Response response = rootTarget("search").request().post(Entity.entity(Map.of(), MediaType.APPLICATION_JSON_TYPE));
 
@@ -393,7 +396,7 @@ class LogsResourceTest extends AbstractResourceTest {
         @Test
         void should_search_the_rows_when_caller_only_holds_environment_dashboard_read() {
             givenOnlyReadPermission(RolePermission.ENVIRONMENT_DASHBOARD, ENVIRONMENT);
-            when(searchLogsUseCase.execute(any())).thenReturn(new SearchObservabilityLogsUseCase.Output(LogsPage.EMPTY, 1, 20));
+            when(searchLogsUseCase.execute(any())).thenReturn(searchOutput(LogsPage.EMPTY, 1, 20));
 
             Response response = rootTarget("search").request().post(Entity.entity(Map.of(), MediaType.APPLICATION_JSON_TYPE));
 
@@ -404,7 +407,7 @@ class LogsResourceTest extends AbstractResourceTest {
         @Test
         void should_search_when_caller_holds_environment_platform_read() {
             givenOnlyReadPermission(RolePermission.ENVIRONMENT_PLATFORM, ENVIRONMENT);
-            when(searchLogsUseCase.execute(any())).thenReturn(new SearchObservabilityLogsUseCase.Output(new LogsPage(List.of(), 0), 1, 20));
+            when(searchLogsUseCase.execute(any())).thenReturn(searchOutput(new LogsPage(List.of(), 0), 1, 20));
 
             Response response = rootTarget("search").request().post(Entity.entity(Map.of(), MediaType.APPLICATION_JSON_TYPE));
 
@@ -490,6 +493,233 @@ class LogsResourceTest extends AbstractResourceTest {
         );
     }
 
+    @Nested
+    class ExportMode {
+
+        private Response search(Map<String, Object> body) {
+            return rootTarget("search").request().post(Entity.json(body));
+        }
+
+        private Response search(int page, int perPage, Map<String, Object> body) {
+            return rootTarget("search").queryParam("page", page).queryParam("perPage", perPage).request().post(Entity.json(body));
+        }
+
+        private static Map<String, Object> body(Boolean export) {
+            var body = new java.util.LinkedHashMap<String, Object>();
+            body.put("timeRange", Map.of("from", "2026-06-10T00:00:00Z", "to", "2026-06-11T00:00:00Z"));
+            if (export != null) {
+                body.put("export", export);
+            }
+            return body;
+        }
+
+        @Test
+        void should_serve_the_export_limits_and_the_end_user_setting_on_a_search_page() {
+            when(searchLogsUseCase.execute(any())).thenReturn(
+                new SearchObservabilityLogsUseCase.Output(
+                    new LogsPage(List.of(), 12_345),
+                    1,
+                    20,
+                    new ExportLimits(10_000, 1_000, 10_000),
+                    true
+                )
+            );
+
+            var response = search(body(null));
+
+            assertThat(response.getStatus()).isEqualTo(200);
+            var json = response.readEntity(JsonNode.class);
+            assertThat(json.get("exportLimits")).isEqualTo(
+                JsonNodeFactory.instance.objectNode().put("cap", 10_000).put("pageSize", 1_000).put("capReached", true)
+            );
+            assertThat(json.get("endUserDisplayed").asBoolean()).isTrue();
+            assertThat(json.get("pagination").get("totalCount").asLong()).isEqualTo(12_345);
+            assertThat(json.get("pagination").get("pageCount").asInt()).isEqualTo(618);
+        }
+
+        @Test
+        void should_tell_a_search_page_the_cap_is_not_reached_below_it() {
+            when(searchLogsUseCase.execute(any())).thenReturn(
+                new SearchObservabilityLogsUseCase.Output(
+                    new LogsPage(List.of(), 1_500),
+                    1,
+                    20,
+                    new ExportLimits(10_000, 1_000, 10_000),
+                    false
+                )
+            );
+
+            var json = search(body(false)).readEntity(JsonNode.class);
+
+            assertThat(json.get("exportLimits").get("capReached").asBoolean()).isFalse();
+            assertThat(json.get("endUserDisplayed").asBoolean()).isFalse();
+        }
+
+        @Test
+        void should_report_the_page_size_bounded_by_the_cap() {
+            when(searchLogsUseCase.execute(any())).thenReturn(
+                new SearchObservabilityLogsUseCase.Output(LogsPage.EMPTY, 1, 20, new ExportLimits(400, 1_000, 10_000), false)
+            );
+
+            var limits = search(body(null)).readEntity(JsonNode.class).get("exportLimits");
+
+            assertThat(limits.get("cap").asInt()).isEqualTo(400);
+            assertThat(limits.get("pageSize").asInt()).isEqualTo(400);
+        }
+
+        @Test
+        void should_forward_the_export_flag_to_the_use_case() {
+            when(searchLogsUseCase.execute(any())).thenReturn(
+                new SearchObservabilityLogsUseCase.Output(
+                    LogsPage.uncounted(List.of()),
+                    3,
+                    1_000,
+                    new ExportLimits(10_000, 1_000, 10_000),
+                    false
+                )
+            );
+
+            search(3, 1_000, body(true));
+
+            var captor = ArgumentCaptor.forClass(SearchObservabilityLogsUseCase.Input.class);
+            verify(searchLogsUseCase).execute(captor.capture());
+            assertThat(captor.getValue().export()).isTrue();
+            assertThat(captor.getValue().page()).isEqualTo(3);
+            assertThat(captor.getValue().perPage()).isEqualTo(1_000);
+        }
+
+        @Test
+        void should_search_the_screen_page_when_the_flag_is_absent() {
+            when(searchLogsUseCase.execute(any())).thenReturn(searchOutput(LogsPage.EMPTY, 1, 20));
+
+            search(body(null));
+
+            var captor = ArgumentCaptor.forClass(SearchObservabilityLogsUseCase.Input.class);
+            verify(searchLogsUseCase).execute(captor.capture());
+            assertThat(captor.getValue().export()).isFalse();
+        }
+
+        @Test
+        void should_leave_out_every_count_on_an_export_page() {
+            when(searchLogsUseCase.execute(any())).thenReturn(
+                new SearchObservabilityLogsUseCase.Output(
+                    LogsPage.uncounted(List.of()),
+                    3,
+                    1_000,
+                    new ExportLimits(10_000, 1_000, 10_000),
+                    false
+                )
+            );
+
+            var json = search(3, 1_000, body(true)).readEntity(JsonNode.class);
+
+            assertThat(json.get("pagination").has("totalCount")).isFalse();
+            assertThat(json.get("pagination").has("pageCount")).isFalse();
+            assertThat(json.get("pagination").get("page").asInt()).isEqualTo(3);
+            assertThat(json.get("pagination").get("perPage").asInt()).isEqualTo(1_000);
+            assertThat(json.get("pagination").get("pageItemsCount").asInt()).isZero();
+            assertThat(json.get("exportLimits").has("capReached")).isFalse();
+            assertThat(json.get("exportLimits").get("cap").asInt()).isEqualTo(10_000);
+        }
+
+        @ParameterizedTest
+        @MethodSource("refusals")
+        void should_answer_400_naming_the_export_rule(InvalidLogsExportException refusal, String code) {
+            when(searchLogsUseCase.execute(any())).thenThrow(refusal);
+
+            var response = search(11, 1_000, body(true));
+
+            assertThat(response.getStatus()).isEqualTo(400);
+            var json = response.readEntity(JsonNode.class);
+            assertThat(json.get("technicalCode").asText()).isEqualTo(code);
+            assertThat(json.get("message").asText()).isEqualTo(refusal.getMessage());
+        }
+
+        static Stream<Arguments> refusals() {
+            return Stream.of(
+                Arguments.of(InvalidLogsExportException.invalidPage("page", 0), "observability.export.invalid_page"),
+                Arguments.of(InvalidLogsExportException.pageSizeExceeded(1_001, 1_000), "observability.export.page_size_exceeded"),
+                Arguments.of(InvalidLogsExportException.pastCap(11, 1_000, 10_000), "observability.export.past_cap"),
+                Arguments.of(InvalidLogsExportException.requestLogsOnly("AUTHZ_DECISION"), "observability.export.request_logs_only"),
+                Arguments.of(InvalidLogsExportException.payloadNotSupported(), "observability.export.payload_not_supported")
+            );
+        }
+
+        @Test
+        void should_answer_400_to_the_eleventh_export_page_of_a_thousand_rows_through_the_real_rules() {
+            when(searchLogsUseCase.execute(any())).thenAnswer(invocation -> realUseCase().execute(invocation.getArgument(0)));
+
+            var response = search(11, 1_000, body(true));
+
+            assertThat(response.getStatus()).isEqualTo(400);
+            var json = response.readEntity(JsonNode.class);
+            assertThat(json.get("technicalCode").asText()).isEqualTo("observability.export.past_cap");
+            assertThat(json.get("message").asText()).isEqualTo(
+                "Page 11 of 1000 rows starts at row 10001, past the 10000 rows an export can hold"
+            );
+        }
+
+        @Test
+        void should_answer_400_to_an_export_page_of_a_thousand_and_one_rows_through_the_real_rules() {
+            when(searchLogsUseCase.execute(any())).thenAnswer(invocation -> realUseCase().execute(invocation.getArgument(0)));
+
+            var response = search(1, 1_001, body(true));
+
+            assertThat(response.getStatus()).isEqualTo(400);
+            assertThat(response.readEntity(JsonNode.class).get("technicalCode").asText()).isEqualTo(
+                "observability.export.page_size_exceeded"
+            );
+        }
+
+        @Test
+        void should_answer_400_to_export_page_zero_through_the_real_rules() {
+            when(searchLogsUseCase.execute(any())).thenAnswer(invocation -> realUseCase().execute(invocation.getArgument(0)));
+
+            var response = search(0, 1_000, body(true));
+
+            assertThat(response.getStatus()).isEqualTo(400);
+            var json = response.readEntity(JsonNode.class);
+            assertThat(json.get("technicalCode").asText()).isEqualTo("observability.export.invalid_page");
+            assertThat(json.get("message").asText()).isEqualTo("'page' must be a positive number in export mode, was 0");
+        }
+
+        @Test
+        void should_still_read_search_page_zero_as_the_first_page() {
+            when(searchLogsUseCase.execute(any())).thenAnswer(invocation -> realUseCase().execute(invocation.getArgument(0)));
+
+            var response = search(0, 20, body(null));
+
+            assertThat(response.getStatus()).isEqualTo(200);
+            assertThat(response.readEntity(JsonNode.class).get("pagination").get("page").asInt()).isEqualTo(1);
+        }
+
+        /**
+         * The real page rules on a mocked data port. Export refusals come before the logs are read; a search page passes
+         * them and reaches the data port, which lists no API, so it answers an empty page.
+         */
+        private SearchObservabilityLogsUseCase realUseCase() {
+            return new SearchObservabilityLogsUseCase(
+                mock(ObservabilityLogsDataPort.class),
+                new ObservabilityFilterValidator(new SpiFilterRegistry(List.of())),
+                new AccessibleApiScopeDomainService(),
+                new EntrypointScopeProviderAdapter(),
+                new EndUserDisplayDomainService(organizationId -> false),
+                () -> DEFAULT_EXPORT_LIMITS
+            );
+        }
+
+        @Test
+        void should_answer_400_to_an_export_flag_that_is_not_a_boolean() {
+            var body = body(null);
+            body.put("export", Map.of("enabled", true));
+
+            var response = search(body);
+
+            assertThat(response.getStatus()).isEqualTo(400);
+            verify(searchLogsUseCase, never()).execute(any());
+        }
+    }
+
     /**
      * Dynamic names through the real use case and registry behind the resource: every 400 names the field so the caller
      * can attach it to its condition, and a value reaches the search as written.
@@ -504,7 +734,8 @@ class LogsResourceTest extends AbstractResourceTest {
             new ObservabilityFilterValidator(new SpiFilterRegistry(List.of())),
             new AccessibleApiScopeDomainService(),
             new EntrypointScopeProviderAdapter(),
-            new EndUserDisplayDomainService(organizationId -> false)
+            new EndUserDisplayDomainService(organizationId -> false),
+            () -> DEFAULT_EXPORT_LIMITS
         );
 
         @ParameterizedTest(name = "{0}")
@@ -586,7 +817,7 @@ class LogsResourceTest extends AbstractResourceTest {
 
         @Test
         void should_forward_a_dynamic_name_as_written() {
-            when(searchLogsUseCase.execute(any())).thenReturn(new SearchObservabilityLogsUseCase.Output(LogsPage.EMPTY, 1, 20));
+            when(searchLogsUseCase.execute(any())).thenReturn(searchOutput(LogsPage.EMPTY, 1, 20));
             var body = Map.of(
                 "filters",
                 List.of(Map.of("name", "additional-metrics.keyword_fraud-check_tier", "operator", "IN", "value", List.of("high", "low")))

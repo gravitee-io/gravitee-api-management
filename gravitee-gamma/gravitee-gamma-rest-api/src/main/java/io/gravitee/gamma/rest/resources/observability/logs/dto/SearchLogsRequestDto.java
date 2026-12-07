@@ -28,7 +28,12 @@ import java.util.List;
  * environment-wide with server-side RBAC scoping.
  */
 @RejectUnknownProperties
-public record SearchLogsRequestDto(TimeRangeDto timeRange, List<FilterConditionDto> filters) {
+public record SearchLogsRequestDto(TimeRangeDto timeRange, List<FilterConditionDto> filters, Boolean export) {
+    /** One page of an export rather than a page of the screen; absent means a page of the screen. */
+    public boolean exportMode() {
+        return Boolean.TRUE.equals(export);
+    }
+
     /**
      * ISO-8601 time window. Both bounds are required; the use case refuses a missing one.
      */

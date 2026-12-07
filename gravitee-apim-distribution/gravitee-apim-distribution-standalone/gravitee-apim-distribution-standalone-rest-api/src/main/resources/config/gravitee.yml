@@ -1046,6 +1046,17 @@ scoring:
 
 gamma:
   enabled: false
+#  observability:
+#    # Export of the logs explorers (CSV, page by page in the browser). Each export page is one logs search.
+#    # As environment variables, drop the hyphens: GRAVITEE_GAMMA_OBSERVABILITY_EXPORT_MAXROWS and
+#    # GRAVITEE_GAMMA_OBSERVABILITY_EXPORT_PAGESIZE (..._MAX_ROWS and ..._PAGE_SIZE are not read).
+#    export:
+#      # Most rows one export can hold (default 10000). The effective cap is the lower of this value and
+#      # analytics.elasticsearch.index.max_result_window: a value above the window is logged as a warning on the
+#      # first logs search after startup (none if no logs search runs). Zero or less stops the startup.
+#      max-rows: 10000
+#      # Rows per export page (default 1000), never above the cap. Zero or less stops the startup.
+#      page-size: 1000
 
 # Live sessions of the APIs
 #liveSessions:

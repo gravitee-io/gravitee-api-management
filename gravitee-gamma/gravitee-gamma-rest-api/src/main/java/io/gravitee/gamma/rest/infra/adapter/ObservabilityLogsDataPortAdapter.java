@@ -34,6 +34,7 @@ import io.gravitee.apim.core.log.model.AuthzDecisionLog;
 import io.gravitee.apim.core.log.model.AuthzDecisionLogFilters;
 import io.gravitee.apim.core.log.model.GuardrailDecisionLog;
 import io.gravitee.apim.core.log.model.GuardrailDecisionLogFilters;
+import io.gravitee.apim.core.log.model.SearchWindow;
 import io.gravitee.apim.core.log.model.SecurityTokenProjection;
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
 import io.gravitee.apim.core.plan.model.Plan;
@@ -177,23 +178,27 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
         }
 
         var searchFilters = buildSearchFilters(query);
-        var displaysEndUser = endUserDisplay.displaysEndUser(organizationId);
-        var result = connectionLogsCrudService.searchApiConnectionLogs(
-            executionContext,
-            searchFilters,
-            pageable,
-            List.of(DefinitionVersion.V4)
-        );
+        var exportPage = query.maxRows() != null;
+        var result = exportPage
+            ? connectionLogsCrudService.searchApiConnectionLogs(
+                executionContext,
+                searchFilters.apiIds(),
+                searchFilters,
+                pageable,
+                SearchWindow.export(query.maxRows()),
+                List.of(DefinitionVersion.V4)
+            )
+            : connectionLogsCrudService.searchApiConnectionLogs(executionContext, searchFilters, pageable, List.of(DefinitionVersion.V4));
 
         var rawEntries = result.logs() == null ? List.<BaseConnectionLog>of() : result.logs();
 
         var entries = rawEntries
             .stream()
-            .map(log -> mapToLogEntry(log, query.apisById(), displaysEndUser))
+            .map(log -> mapToLogEntry(log, query.apisById(), query.displaysEndUser()))
             .toList();
         var enriched = enrichWithNames(executionContext, entries);
 
-        return new LogsPage(enriched, result.total());
+        return exportPage ? LogsPage.uncounted(enriched) : new LogsPage(enriched, result.total());
     }
 
     @Override

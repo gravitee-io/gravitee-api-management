@@ -29,6 +29,7 @@ import io.gravitee.gamma.rest.resources.observability.dto.RequestEntries;
 import io.gravitee.gamma.rest.resources.observability.logs.dto.FilterConditionDto;
 import io.gravitee.gamma.rest.resources.observability.logs.dto.LogDetailDto;
 import io.gravitee.gamma.rest.resources.observability.logs.dto.LogEntryDto;
+import io.gravitee.gamma.rest.resources.observability.logs.dto.LogsSearchResponseDto;
 import io.gravitee.gamma.rest.resources.observability.logs.dto.MessageLogDto;
 import io.gravitee.gamma.rest.resources.observability.logs.dto.SearchLogsRequestDto;
 import io.gravitee.rest.api.service.PermissionService;
@@ -52,9 +53,10 @@ import java.util.List;
  * <h2>Endpoints</h2>
  * <ul>
  *   <li>{@code POST /search?page=&perPage=} — paginated logs listing. Body carries an optional
- *       {@code timeRange} and optional filter conditions. Pagination is 1-based in the query
- *       string. Response uses the shared paginated envelope
- *       {@code { data, pagination: { totalCount, page, pageCount } }}.</li>
+ *       {@code timeRange}, optional filter conditions and an optional {@code export} flag (one page
+ *       of an export: uncounted, refused rather than clamped). Pagination is 1-based in the query
+ *       string. Response is the shared paginated envelope plus the export limits and the end-user
+ *       setting: {@code { data, pagination, exportLimits, endUserDisplayed }}.</li>
  *   <li>{@code GET /{requestId}?apiId=} — single merged log detail. {@code apiId} is required as a
  *       security defense (same pattern as the trace detail endpoint): prevents cross-API existence
  *       probing. Merges enriched metadata from {@code v4-metrics} with HTTP payloads from
@@ -92,7 +94,7 @@ public class LogsResource {
     @Path("/search")
     @Consumes(MediaType.APPLICATION_JSON)
     @Produces(MediaType.APPLICATION_JSON)
-    public PaginatedResponseDto<LogEntryDto> searchLogs(
+    public LogsSearchResponseDto searchLogs(
         @QueryParam("page") Integer page,
         @QueryParam("perPage") Integer perPage,
         SearchLogsRequestDto request
@@ -112,12 +114,12 @@ public class LogsResource {
                 request != null && request.timeRange() != null ? request.timeRange().from() : null,
                 request != null && request.timeRange() != null ? request.timeRange().to() : null,
                 page,
-                perPage
+                perPage,
+                request != null && request.exportMode()
             )
         );
 
-        List<LogEntryDto> data = output.data().data().stream().map(LogEntryDto::from).toList();
-        return PaginatedResponseDto.of(data, output.data().totalCount(), output.page(), output.perPage());
+        return LogsSearchResponseDto.from(output);
     }
 
     /**

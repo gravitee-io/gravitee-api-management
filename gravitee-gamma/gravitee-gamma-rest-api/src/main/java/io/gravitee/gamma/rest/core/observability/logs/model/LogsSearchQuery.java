@@ -40,6 +40,10 @@ public record LogsSearchQuery(
     Long to,
     int page,
     int perPage,
+    /** The row past which the page is cut, uncounted: an export page. Absent for a search page, counted. */
+    Integer maxRows,
+    /** Whether the organization shows the end user of a call, read once by the use case. */
+    boolean displaysEndUser,
     RecordType recordType,
     /** Absent for decision rows, which carry no entrypoint. */
     EntrypointScope entrypointScope,

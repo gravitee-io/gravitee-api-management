@@ -27,7 +27,11 @@ public record PaginatedResponseDto<T>(List<T> data, Pagination pagination) {
     public record Pagination(long totalCount, int page, int perPage, int pageCount, int pageItemsCount) {}
 
     public static <T> PaginatedResponseDto<T> of(List<T> data, long totalCount, int page, int perPage) {
-        int pageCount = totalCount == 0 || perPage <= 0 ? 0 : (int) Math.ceil((double) totalCount / perPage);
-        return new PaginatedResponseDto<>(data, new Pagination(totalCount, page, perPage, pageCount, data.size()));
+        return new PaginatedResponseDto<>(data, new Pagination(totalCount, page, perPage, pageCount(totalCount, perPage), data.size()));
+    }
+
+    /** How many pages of {@code perPage} items hold {@code totalCount} items. */
+    public static int pageCount(long totalCount, int perPage) {
+        return totalCount == 0 || perPage <= 0 ? 0 : (int) Math.ceil((double) totalCount / perPage);
     }
 }
