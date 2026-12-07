@@ -46,6 +46,18 @@ describe('Core release workflow tests', () => {
     expect(generated).toContain('git push origin 4.13.x');
   });
 
+  it('should commit the pin of an AI Hub pre-release on aihub', function () {
+    const generated = generateCoreReleaseConfig({
+      ...environment,
+      graviteeioVersion: '4.15.0-alpha.1',
+      tag: 'core_4.15.0-alpha.1',
+    }).stringify();
+
+    expect(generated).toContain('git checkout -B aihub --no-track origin/aihub');
+    expect(generated).toContain('git push origin aihub');
+    expect(generated).not.toContain('4.15.x');
+  });
+
   it('should keep the pin commit out of CI', function () {
     const generated = generateCoreReleaseConfig(environment).stringify();
 
