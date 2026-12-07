@@ -16,7 +16,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { isBlank } from './string';
-import { isMasterBranch, isSupportBranch } from './branch';
+import { AIHUB_BRANCH, isAihubBranch, isMasterBranch, isSupportBranch } from './branch';
 import { CircleCIEnvironment } from '../pipelines';
 
 export interface GraviteeioVersion {
@@ -243,7 +243,7 @@ const SAAS_SUPPORT_LINES = 3;
  * @param releasedTags every tag the repository carries, which `index.ts` reads for support branches only
  */
 export function triggersSaasDockerImages(branch: string, releasedTags: string[] | undefined): boolean {
-  if (isMasterBranch(branch)) {
+  if (isMasterBranch(branch) || isAihubBranch(branch)) {
     return true;
   }
   if (!isSupportBranch(branch)) {
@@ -336,5 +336,18 @@ export function isLatestRelease(version: string, tags: string[]): boolean {
  */
 export function supportLineOf(version: string): string {
   const { version: parsed } = parse(version);
-  return `${parsed.major}.${parsed.minor}.x`;
+  const line = `${parsed.major}.${parsed.minor}`;
+  return RELEASE_BRANCH_OVERRIDES[line] ?? `${line}.x`;
 }
+
+/**
+ * Lines released from a branch that is not named after them.
+ *
+ * The 4.15 pre-releases ship AI Hub from `aihub`, cut off `4.14.x`, while master keeps 4.15 for the
+ * real line. The pin, the distribution tag and the release lanes must all land on `aihub`, never on a
+ * `4.15.x` that does not exist yet — or, once it does, belongs to the other line. This lives on
+ * `aihub` only and goes away with the branch.
+ */
+const RELEASE_BRANCH_OVERRIDES: Record<string, string> = {
+  '4.15': AIHUB_BRANCH,
+};
