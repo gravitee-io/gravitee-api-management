@@ -701,6 +701,7 @@ node:
 reporters:
 # logging configuration
 #  logging:
+#    # max_size, excluded_response_types and memory_pressure_guard also apply to the bodies captured by a live session, where a max_size of -1 means 1MB
 #    max_size: -1 # max size per API log content respectively : client-request, client-response, proxy-request and proxy-response in MB (-1 means no limit)
 #    excluded_response_types: video.*|audio.*|image.*|application\/octet-stream|application\/pdf # Response content types to exclude in logging (must be a regular expression)
 #    memory_pressure_guard:
