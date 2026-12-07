@@ -51,6 +51,13 @@ public class GuardrailRegistry {
         reactors.remove(keyOf(reactor), reactor);
     }
 
+    /**
+     * Replaces {@code current} with {@code replacement} of the same Guardrail, only while {@code current} is the registered one.
+     */
+    public void replace(GuardrailReactor current, GuardrailReactor replacement) {
+        reactors.replace(keyOf(current), current, replacement);
+    }
+
     private static GuardrailKey keyOf(GuardrailReactor reactor) {
         ReactableGuardrail reactable = reactor.reactableGuardrail();
         if (reactable == null) {
