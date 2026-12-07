@@ -535,6 +535,26 @@ class LogsResourceTest extends AbstractResourceTest {
             assertThat(json.get("endUserDisplayed").asBoolean()).isTrue();
             assertThat(json.get("pagination").get("totalCount").asLong()).isEqualTo(12_345);
             assertThat(json.get("pagination").get("pageCount").asInt()).isEqualTo(618);
+            assertThat(json.get("pagination").get("totalCountIsLowerBound").asBoolean()).isFalse();
+        }
+
+        @Test
+        void should_tell_a_search_page_its_count_is_a_lower_bound() {
+            when(searchLogsUseCase.execute(any())).thenReturn(
+                new SearchObservabilityLogsUseCase.Output(
+                    LogsPage.lowerBound(List.of(), 10_000),
+                    1,
+                    20,
+                    new ExportLimits(10_000, 1_000, 10_000),
+                    false
+                )
+            );
+
+            var json = search(body(null)).readEntity(JsonNode.class);
+
+            assertThat(json.get("pagination").get("totalCount").asLong()).isEqualTo(10_000);
+            assertThat(json.get("pagination").get("totalCountIsLowerBound").asBoolean()).isTrue();
+            assertThat(json.get("exportLimits").get("capReached").asBoolean()).isTrue();
         }
 
         @Test
@@ -615,11 +635,32 @@ class LogsResourceTest extends AbstractResourceTest {
 
             assertThat(json.get("pagination").has("totalCount")).isFalse();
             assertThat(json.get("pagination").has("pageCount")).isFalse();
+            assertThat(json.get("pagination").has("totalCountIsLowerBound")).isFalse();
             assertThat(json.get("pagination").get("page").asInt()).isEqualTo(3);
             assertThat(json.get("pagination").get("perPage").asInt()).isEqualTo(1_000);
             assertThat(json.get("pagination").get("pageItemsCount").asInt()).isZero();
             assertThat(json.get("exportLimits").has("capReached")).isFalse();
             assertThat(json.get("exportLimits").get("cap").asInt()).isEqualTo(10_000);
+        }
+
+        @Test
+        void should_tell_an_export_page_that_older_matches_are_out_of_reach() {
+            when(searchLogsUseCase.execute(any())).thenReturn(
+                new SearchObservabilityLogsUseCase.Output(
+                    LogsPage.uncounted(List.of(), true),
+                    1,
+                    1_000,
+                    new ExportLimits(10_000, 1_000, 10_000),
+                    false
+                )
+            );
+
+            var json = search(1, 1_000, body(true)).readEntity(JsonNode.class);
+
+            assertThat(json.get("pagination").get("totalCountIsLowerBound").asBoolean()).isTrue();
+            assertThat(json.get("pagination").has("totalCount")).isFalse();
+            assertThat(json.get("pagination").has("pageCount")).isFalse();
+            assertThat(json.get("exportLimits").has("capReached")).isFalse();
         }
 
         @ParameterizedTest
@@ -640,8 +681,7 @@ class LogsResourceTest extends AbstractResourceTest {
                 Arguments.of(InvalidLogsExportException.invalidPage("page", 0), "observability.export.invalid_page"),
                 Arguments.of(InvalidLogsExportException.pageSizeExceeded(1_001, 1_000), "observability.export.page_size_exceeded"),
                 Arguments.of(InvalidLogsExportException.pastCap(11, 1_000, 10_000), "observability.export.past_cap"),
-                Arguments.of(InvalidLogsExportException.requestLogsOnly("AUTHZ_DECISION"), "observability.export.request_logs_only"),
-                Arguments.of(InvalidLogsExportException.payloadNotSupported(), "observability.export.payload_not_supported")
+                Arguments.of(InvalidLogsExportException.requestLogsOnly("AUTHZ_DECISION"), "observability.export.request_logs_only")
             );
         }
 

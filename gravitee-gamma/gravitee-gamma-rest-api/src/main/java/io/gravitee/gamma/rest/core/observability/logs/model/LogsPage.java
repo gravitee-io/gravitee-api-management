@@ -22,17 +22,28 @@ import java.util.OptionalLong;
  * Paginated search result for log entries.
  *
  * @param totalCount how many entries match, absent when the search did not count them (an export page)
+ * @param totalCountIsLowerBound whether more entries may match than {@code totalCount} says: a body text search
+ *     reached only the newest body matches, or the count stopped at the result window. On an uncounted page, whether
+ *     the body text search left older matches out of reach.
  * @author GraviteeSource Team
  */
-public record LogsPage(List<LogEntry> data, OptionalLong totalCount) {
+public record LogsPage(List<LogEntry> data, OptionalLong totalCount, boolean totalCountIsLowerBound) {
     public static final LogsPage EMPTY = new LogsPage(List.of(), 0);
     public static final LogsPage EMPTY_UNCOUNTED = uncounted(List.of());
 
     public LogsPage(List<LogEntry> data, long totalCount) {
-        this(data, OptionalLong.of(totalCount));
+        this(data, OptionalLong.of(totalCount), false);
+    }
+
+    public static LogsPage lowerBound(List<LogEntry> data, long totalCount) {
+        return new LogsPage(data, OptionalLong.of(totalCount), true);
     }
 
     public static LogsPage uncounted(List<LogEntry> data) {
-        return new LogsPage(data, OptionalLong.empty());
+        return uncounted(data, false);
+    }
+
+    public static LogsPage uncounted(List<LogEntry> data, boolean olderMatchesOutOfReach) {
+        return new LogsPage(data, OptionalLong.empty(), olderMatchesOutOfReach);
     }
 }

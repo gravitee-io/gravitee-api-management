@@ -62,13 +62,6 @@ public class InvalidLogsExportException extends ValidationDomainException {
         );
     }
 
-    public static InvalidLogsExportException payloadNotSupported() {
-        return new InvalidLogsExportException(
-            "Export mode does not take the 'PAYLOAD' filter: remove it to export the matching logs",
-            "observability.export.payload_not_supported"
-        );
-    }
-
     private InvalidLogsExportException(String message, String technicalCode) {
         super(message, technicalCode);
     }

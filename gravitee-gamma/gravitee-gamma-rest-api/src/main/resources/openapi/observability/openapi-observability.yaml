@@ -1114,11 +1114,11 @@ paths:
                 - A page starting at or past `exportLimits.cap` is refused with 400 before the logs are read
                   (`observability.export.past_cap`); a page running past the cap is cut at it.
                 - The matches are not counted: `pagination.totalCount`, `pagination.pageCount` and
-                  `exportLimits.capReached` are left out.
+                  `exportLimits.capReached` are left out. `pagination.totalCountIsLowerBound` is sent, as `true`,
+                  only when a `PAYLOAD` search reached only the newest body matches: the export then holds the
+                  newest matches within reach, and older ones are out of it. It is left out otherwise.
                 - Request logs only: `RECORD_TYPE` other than `REQUEST` is refused
-                  (`observability.export.request_logs_only`), and so is the `PAYLOAD` filter
-                  (`observability.export.payload_not_supported`) until OBS-266 makes a payload search
-                  serve full pages, newest first.
+                  (`observability.export.request_logs_only`).
                 - The last page is the one with fewer rows than `perPage`, or the one reaching the row count the
                   caller asked for. A page cut at the cap and the true end of the matches look the same; when the
                   matches end on a multiple of `perPage`, the next page is empty, or refused as past the cap.
@@ -1258,6 +1258,7 @@ paths:
                                             perPage: 20
                                             pageCount: 1
                                             pageItemsCount: 1
+                                            totalCountIsLowerBound: false
                                         exportLimits:
                                             cap: 10000
                                             pageSize: 1000
@@ -1288,6 +1289,7 @@ paths:
                                             perPage: 20
                                             pageCount: 1
                                             pageItemsCount: 1
+                                            totalCountIsLowerBound: false
                                         exportLimits:
                                             cap: 10000
                                             pageSize: 1000
@@ -1303,6 +1305,7 @@ paths:
                                             perPage: 20
                                             pageCount: 0
                                             pageItemsCount: 0
+                                            totalCountIsLowerBound: false
                                         exportLimits:
                                             cap: 10000
                                             pageSize: 1000
@@ -1332,7 +1335,7 @@ paths:
                         - A time-range bound is missing, or `from` is after `to` (`observability.query.time_range_required`, `observability.query.invalid_time_range`)
                         - An array of the body holds a null entry (`observability.query.null_entry`)
                         - A key the schema does not declare, at any depth: the message names it (no technical code)
-                        - Export mode: `page` or `perPage` of zero or less (`observability.export.invalid_page`), `perPage` above `exportLimits.pageSize` (`observability.export.page_size_exceeded`), a page starting at or past `exportLimits.cap` (`observability.export.past_cap`), a `RECORD_TYPE` other than `REQUEST` (`observability.export.request_logs_only`), the `PAYLOAD` filter (`observability.export.payload_not_supported`, lifted by OBS-266)
+                        - Export mode: `page` or `perPage` of zero or less (`observability.export.invalid_page`), `perPage` above `exportLimits.pageSize` (`observability.export.page_size_exceeded`), a page starting at or past `exportLimits.cap` (`observability.export.past_cap`), a `RECORD_TYPE` other than `REQUEST` (`observability.export.request_logs_only`)
                     content:
                         application/json:
                             schema:
@@ -4044,8 +4047,8 @@ components:
         LogsPagination:
             type: object
             description: |
-                The `Pagination` of a logs search. An export page is not counted: `totalCount` and `pageCount` are
-                left out.
+                The `Pagination` of a logs search. An export page is not counted: `totalCount` and `pageCount`
+                are left out, and so is `totalCountIsLowerBound` unless it is `true`.
             required: [page, perPage, pageItemsCount]
             properties:
                 totalCount:
@@ -4064,6 +4067,17 @@ components:
                 pageItemsCount:
                     type: integer
                     description: Number of items in the current page.
+                totalCountIsLowerBound:
+                    type: boolean
+                    description: |
+                        Whether more logs may match than `totalCount` says. True when the count stopped at the
+                        result window (`analytics.elasticsearch.index.max_result_window`), a Guardrail decision
+                        search included (an AuthZ decision count is exact), and when a `PAYLOAD` search reached
+                        only the newest body matches: it takes the request ids of the newest matches, up to the
+                        lower of the result window and `analytics.elasticsearch.index.max_terms_count`, and older
+                        matches are out of reach.
+                        On an export page, which is not counted, only the last case applies: `true` when the
+                        `PAYLOAD` search left older matches out, absent otherwise.
 
         LogsExportLimits:
             type: object
