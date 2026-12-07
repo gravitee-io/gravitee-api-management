@@ -27,9 +27,21 @@ public class TokenNotFoundException extends AbstractNotFoundException {
         this.tokenId = tokenId;
     }
 
+    private TokenNotFoundException() {
+        this.tokenId = null;
+    }
+
+    /**
+     * No token matches a value a client presented. The value itself is never carried: this message reaches the logs,
+     * and it is not an identifier anyway.
+     */
+    public static TokenNotFoundException forPresentedValue() {
+        return new TokenNotFoundException();
+    }
+
     @Override
     public String getMessage() {
-        return "Token [" + tokenId + "] cannot be found.";
+        return tokenId == null ? "Token cannot be found." : "Token [" + tokenId + "] cannot be found.";
     }
 
     @Override
@@ -39,6 +51,6 @@ public class TokenNotFoundException extends AbstractNotFoundException {
 
     @Override
     public Map<String, String> getParameters() {
-        return singletonMap("tokenId", tokenId);
+        return tokenId == null ? Map.of() : singletonMap("tokenId", tokenId);
     }
 }
