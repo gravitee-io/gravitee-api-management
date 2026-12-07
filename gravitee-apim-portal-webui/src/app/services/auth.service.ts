@@ -13,12 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-<<<<<<< HEAD
-import { Injectable, Injector } from '@angular/core';
-=======
 import { HttpErrorResponse } from '@angular/common/http';
-import { Injectable, Injector, inject } from '@angular/core';
->>>>>>> a4d9cac (fix(portal): show the identity provider code exchange error on the sign-in page (#22687))
+import { Injectable, Injector } from '@angular/core';
 import { OAuthService } from 'angular-oauth2-oidc';
 import { Router } from '@angular/router';
 

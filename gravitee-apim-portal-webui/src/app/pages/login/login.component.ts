@@ -34,17 +34,6 @@ import { ReCaptchaService } from '../../services/recaptcha.service';
   standalone: false,
 })
 export class LoginComponent implements OnInit, AfterViewInit, OnDestroy {
-<<<<<<< HEAD
-=======
-  private portalService = inject(PortalService);
-  private formBuilder = inject(FormBuilder);
-  private config = inject(ConfigurationService);
-  private authService = inject(AuthService);
-  private activatedRoute = inject(ActivatedRoute);
-  private reCaptchaService = inject(ReCaptchaService);
-  private notificationService = inject(NotificationService);
-
->>>>>>> a4d9cac (fix(portal): show the identity provider code exchange error on the sign-in page (#22687))
   loginForm: FormGroup<{ username: FormControl<string>; password: FormControl<string> }>;
   registrationEnabled: boolean;
   loginEnabled: boolean;
@@ -59,6 +48,7 @@ export class LoginComponent implements OnInit, AfterViewInit, OnDestroy {
     private authService: AuthService,
     private activatedRoute: ActivatedRoute,
     private reCaptchaService: ReCaptchaService,
+    private notificationService: NotificationService,
   ) {}
 
   ngOnInit() {
