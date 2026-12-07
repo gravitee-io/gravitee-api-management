@@ -438,7 +438,8 @@ public class JdbcObjectMapper<T> {
                 } else {
                     stmt.setObject(idx, value);
                 }
-                if (value != null) {
+                // A serialized column is logged above without its value.
+                if (value != null && column.serializer == null) {
                     log.debug("Setting {}/{} to {} for the type {}", idx, getDBName(column.name), value, column.jdbcType);
                 }
             } catch (Exception ex) {
