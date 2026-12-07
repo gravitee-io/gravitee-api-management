@@ -66,7 +66,12 @@ class DecisionLogsCrudServiceImpl implements DecisionLogsCrudService {
                 DecisionLogAdapter.INSTANCE.toRepository(filters, pageable)
             )
         );
-        return new SearchLogsResponse<>(response.total(), response.data().stream().map(DecisionLogAdapter.INSTANCE::toEntity).toList());
+        return new SearchLogsResponse<>(
+            response.total(),
+            response.data().stream().map(DecisionLogAdapter.INSTANCE::toEntity).toList(),
+            null,
+            response.totalIsLowerBound()
+        );
     }
 
     @Override

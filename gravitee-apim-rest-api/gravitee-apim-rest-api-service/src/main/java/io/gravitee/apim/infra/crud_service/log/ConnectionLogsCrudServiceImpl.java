@@ -32,7 +32,6 @@ import io.gravitee.repository.log.v4.model.connection.Metrics;
 import io.gravitee.repository.log.v4.model.connection.MetricsQuery;
 import io.gravitee.rest.api.model.analytics.SearchLogsFilters;
 import io.gravitee.rest.api.model.common.Pageable;
-import io.gravitee.rest.api.model.common.PageableImpl;
 import io.gravitee.rest.api.model.v4.log.SearchLogsResponse;
 import io.gravitee.rest.api.model.v4.log.connection.BaseConnectionLog;
 import io.gravitee.rest.api.model.v4.log.connection.ConnectionLogDetail;
@@ -41,6 +40,7 @@ import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -110,15 +110,15 @@ class ConnectionLogsCrudServiceImpl implements ConnectionLogsCrudService {
         SearchWindow window,
         List<DefinitionVersion> definitionVersions
     ) {
-        if (window.maxRows() != null && hasBodyText(logsFilters)) {
-            throw new IllegalArgumentException("A body text search pages the body index: it cannot be cut at a last row");
-        }
         var connectionLogsFilterBuilder = mapToConnectionLogQueryFilterBuilder(logsFilters).apiIds(apiIds);
 
         try {
-            var detailFilterBuilder = mapToConnectionLogDetailQueryFilterBuilder(logsFilters).apiIds(
-                bodySearchApiIds(executionContext, apiIds, logsFilters)
-            );
+            var bodySearchApiIds = bodySearchApiIds(executionContext, apiIds, logsFilters);
+            if (hasBodyText(logsFilters) && bodySearchApiIds != null && bodySearchApiIds.isEmpty()) {
+                // No API to search. An empty set would read every API's bodies; null stays "no API filter".
+                return new SearchLogsResponse<>(0, List.of());
+            }
+            var detailFilterBuilder = mapToConnectionLogDetailQueryFilterBuilder(logsFilters).apiIds(bodySearchApiIds);
             return searchConnectionLogsWithOptionalBodyText(
                 executionContext,
                 logsFilters,
@@ -179,8 +179,8 @@ class ConnectionLogsCrudServiceImpl implements ConnectionLogsCrudService {
 
     /**
      * Request bodies carry no entrypoint, so a body match cannot apply a traffic scope. It searches the APIs the scope
-     * keeps whole, and those with calls through one of its entrypoints in the period. The metrics phase then drops
-     * those APIs' other calls, so a page of body matches can come back short and its total counts them (known limit).
+     * keeps whole, and those with calls through one of its entrypoints in the period; the metrics search then drops
+     * those APIs' other calls.
      */
     private Set<String> bodySearchApiIds(ExecutionContext executionContext, Set<String> apiIds, SearchLogsFilters logsFilters) {
         var scope = logsFilters.trafficScope();
@@ -213,6 +213,12 @@ class ConnectionLogsCrudServiceImpl implements ConnectionLogsCrudService {
         return searched;
     }
 
+    /**
+     * Bodies live in the log index and every other field in the metrics index, so a body text search reads the
+     * request ids of the newest body matches first, then searches the metrics of those requests with every other
+     * filter, paged and counted as a search without body text. Past the most ids one search can take back, the older
+     * matches are out of reach and the count is a lower bound.
+     */
     private SearchLogsResponse<BaseConnectionLog> searchConnectionLogsWithOptionalBodyText(
         ExecutionContext executionContext,
         SearchLogsFilters logsFilters,
@@ -222,59 +228,40 @@ class ConnectionLogsCrudServiceImpl implements ConnectionLogsCrudService {
         MetricsQuery.Filter.FilterBuilder metricsFilterBuilder,
         ConnectionLogDetailQuery.Filter.FilterBuilder detailFilterBuilder
     ) throws AnalyticsException {
-        var hasBodyTextFilter = hasBodyText(logsFilters);
-        long bodySearchTotal = 0L;
-
-        if (hasBodyTextFilter) {
-            var bodySearchResponse = searchConnectionLogDetails(
-                executionContext,
-                ConnectionLogDetailQuery.builder()
-                    .projectionFields(List.of("_id", "request-id"))
-                    .filter(detailFilterBuilder.build())
-                    .page(pageable.getPageNumber())
-                    .size(pageable.getPageSize())
-                    .build()
+        if (!hasBodyText(logsFilters)) {
+            return mapToConnectionResponse(
+                getConnectionLogsResponse(executionContext, metricsFilterBuilder.build(), pageable, window, definitionVersions),
+                false
             );
-
-            if (bodySearchResponse.total() == 0L) {
-                return new SearchLogsResponse<>(0, new ArrayList<>());
-            }
-
-            bodySearchTotal = bodySearchResponse.total();
-
-            var matchedRequestIds = bodySearchResponse
-                .data()
-                .stream()
-                .map(io.gravitee.repository.log.v4.model.connection.ConnectionLogDetail::getRequestId)
-                .collect(Collectors.toSet());
-            metricsFilterBuilder.requestIds(matchedRequestIds);
         }
 
-        var metricsPageable = hasBodyTextFilter ? new PageableImpl(1, pageable.getPageSize()) : pageable;
-        var response = getConnectionLogsResponse(
-            executionContext,
-            metricsFilterBuilder.build(),
-            metricsPageable,
-            window,
+        var bodyMatches = logRepository.searchConnectionLogRequestIds(
+            new QueryContext(executionContext.getOrganizationId(), executionContext.getEnvironmentId()),
+            detailFilterBuilder.build(),
             definitionVersions
         );
-
-        if (hasBodyTextFilter && response.total() == pageable.getPageSize()) {
-            return mapToConnectionResponse(new LogResponse<>(bodySearchTotal, response.data()));
+        if (bodyMatches.requestIds().isEmpty()) {
+            return new SearchLogsResponse<>(0, new ArrayList<>());
         }
 
-        return mapToConnectionResponse(response);
+        metricsFilterBuilder.requestIds(new LinkedHashSet<>(bodyMatches.requestIds()));
+        var response = getConnectionLogsResponse(executionContext, metricsFilterBuilder.build(), pageable, window, definitionVersions);
+        return mapToConnectionResponse(response, !bodyMatches.complete());
     }
 
     private static boolean hasBodyText(SearchLogsFilters logsFilters) {
         return logsFilters.bodyText() != null && !logsFilters.bodyText().isBlank();
     }
 
-    private SearchLogsResponse<BaseConnectionLog> mapToConnectionResponse(LogResponse<Metrics> logs) {
-        var total = logs != null ? logs.total() : 0L;
-        var data = ConnectionLogAdapter.INSTANCE.toEntitiesList(logs != null ? logs.data() : new ArrayList<>());
-
-        return new SearchLogsResponse<>(total, data);
+    /**
+     * @param fromNewestBodyMatches whether the search only reached the newest body matches, so more logs may match
+     */
+    private SearchLogsResponse<BaseConnectionLog> mapToConnectionResponse(LogResponse<Metrics> logs, boolean fromNewestBodyMatches) {
+        if (logs == null) {
+            return new SearchLogsResponse<>(0, new ArrayList<>());
+        }
+        var data = ConnectionLogAdapter.INSTANCE.toEntitiesList(logs.data());
+        return new SearchLogsResponse<>(logs.total(), data, logs.maxReachableTotal(), logs.totalIsLowerBound() || fromNewestBodyMatches);
     }
 
     private ConnectionLogDetail mapToConnectionLogDetail(
@@ -353,16 +340,6 @@ class ConnectionLogsCrudServiceImpl implements ConnectionLogsCrudService {
                 .countTotal(window.countTotal())
                 .build(),
             definitionVersions
-        );
-    }
-
-    private LogResponse<io.gravitee.repository.log.v4.model.connection.ConnectionLogDetail> searchConnectionLogDetails(
-        ExecutionContext executionContext,
-        ConnectionLogDetailQuery connectionLogDetailQuery
-    ) throws AnalyticsException {
-        return logRepository.searchConnectionLogDetails(
-            new QueryContext(executionContext.getOrganizationId(), executionContext.getEnvironmentId()),
-            connectionLogDetailQuery
         );
     }
 

@@ -81,7 +81,9 @@ class AuthzDecisionLogsCrudServiceImpl implements AuthzDecisionLogsCrudService {
             );
             return new SearchLogsResponse<>(
                 response.total(),
-                response.data().stream().map(AuthzDecisionLogsCrudServiceImpl::toDomain).toList()
+                response.data().stream().map(AuthzDecisionLogsCrudServiceImpl::toDomain).toList(),
+                null,
+                response.totalIsLowerBound()
             );
         } catch (AnalyticsException e) {
             log.error("An error occurs while trying to search authz decision logs [apiIds={}]", apiIds, e);

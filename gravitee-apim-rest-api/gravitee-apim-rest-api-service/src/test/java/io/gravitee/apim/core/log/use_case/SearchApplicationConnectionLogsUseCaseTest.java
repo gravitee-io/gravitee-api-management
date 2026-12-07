@@ -32,6 +32,7 @@ import io.gravitee.common.http.HttpMethod;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.gravitee.rest.api.model.analytics.SearchLogsFilters;
 import io.gravitee.rest.api.model.common.PageableImpl;
+import io.gravitee.rest.api.model.v4.log.connection.ConnectionLogDetail;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import java.time.Instant;
 import java.util.List;
@@ -201,6 +202,46 @@ class SearchApplicationConnectionLogsUseCaseTest {
         SoftAssertions.assertSoftly(soft -> {
             soft.assertThat(result.total()).isEqualTo(expectedTotal);
             soft.assertThat(result.data()).extracting(ConnectionLog::getRequestId).containsExactly("5", "6", "7", "8", "9");
+        });
+    }
+
+    @Test
+    void should_return_full_later_pages_of_the_logs_whose_body_holds_the_text() {
+        var logs = IntStream.range(0, 15)
+            .mapToObj(i -> connectionLogFixtures.aConnectionLog(String.valueOf(i)))
+            .toList();
+        logStorageService.initWithConnectionLogs(logs);
+        logStorageService.initWithConnectionLogDetails(
+            logs
+                .stream()
+                .<ConnectionLogDetail>map(log ->
+                    ConnectionLogDetail.builder()
+                        .requestId(log.getRequestId())
+                        .apiId(log.getApiId())
+                        .timestamp(log.getTimestamp())
+                        .entrypointRequest(
+                            ConnectionLogDetail.Request.builder()
+                                .body(Integer.parseInt(log.getRequestId()) % 2 == 0 ? "a needle body" : "a plain body")
+                                .build()
+                        )
+                        .build()
+                )
+                .toList()
+        );
+
+        var result = cut.execute(
+            new SearchApplicationConnectionLogsUseCase.Input(
+                APPLICATION_ID,
+                ORG_ID,
+                ENV_ID,
+                SearchLogsFilters.builder().from(FIRST_FEBRUARY_2020).to(SECOND_FEBRUARY_2020).bodyText("needle").build(),
+                new PageableImpl(2, 3)
+            )
+        );
+
+        SoftAssertions.assertSoftly(soft -> {
+            soft.assertThat(result.total()).isEqualTo(8);
+            soft.assertThat(result.data()).extracting(ConnectionLog::getRequestId).containsExactly("6", "8", "10");
         });
     }
 
