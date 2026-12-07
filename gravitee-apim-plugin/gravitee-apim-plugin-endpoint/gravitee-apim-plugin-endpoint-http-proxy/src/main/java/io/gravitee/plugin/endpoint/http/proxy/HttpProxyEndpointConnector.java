@@ -15,6 +15,7 @@
  */
 package io.gravitee.plugin.endpoint.http.proxy;
 
+import io.gravitee.apim.common.log.LoggableTimeout;
 import io.gravitee.common.http.HttpStatusCode;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.gateway.api.http.HttpHeaderNames;
@@ -157,25 +158,29 @@ public class HttpProxyEndpointConnector extends HttpEndpointSyncConnector {
         return switch (throwable) {
             case InterruptionFailureException e -> Completable.error(e);
             case TimeoutException e -> ctx.interruptWith(
-                new ExecutionFailure(HttpStatusCode.GATEWAY_TIMEOUT_504).key(REQUEST_TIMEOUT).cause(throwable)
+                new ExecutionFailure(HttpStatusCode.GATEWAY_TIMEOUT_504).key(REQUEST_TIMEOUT).cause(LoggableTimeout.sanitize(throwable))
             );
             case NoStackTraceTimeoutException e -> ctx.interruptWith(
-                new ExecutionFailure(HttpStatusCode.GATEWAY_TIMEOUT_504).key(REQUEST_TIMEOUT).cause(rewriteServerNull(e, ctx))
+                new ExecutionFailure(HttpStatusCode.GATEWAY_TIMEOUT_504)
+                    .key(REQUEST_TIMEOUT)
+                    .cause(LoggableTimeout.sanitize(rewriteServerNull(e, ctx)))
             );
             case ReadTimeoutException e -> ctx.interruptWith(
-                new ExecutionFailure(HttpStatusCode.GATEWAY_TIMEOUT_504).key(REQUEST_TIMEOUT).cause(throwable)
+                new ExecutionFailure(HttpStatusCode.GATEWAY_TIMEOUT_504).key(REQUEST_TIMEOUT).cause(LoggableTimeout.sanitize(throwable))
             );
             case ConnectTimeoutException e -> ctx.interruptWith(
-                new ExecutionFailure(HttpStatusCode.GATEWAY_TIMEOUT_504).key(REQUEST_TIMEOUT).cause(throwable)
+                new ExecutionFailure(HttpStatusCode.GATEWAY_TIMEOUT_504).key(REQUEST_TIMEOUT).cause(LoggableTimeout.sanitize(throwable))
             );
             case ConnectionPoolTooBusyException e -> ctx.interruptWith(
                 new ExecutionFailure(HttpStatusCode.SERVICE_UNAVAILABLE_503)
                     .key(GATEWAY_CLIENT_CONNECTION_POOL_EXHAUSTED)
                     .message(CONNECTION_POOL_EXHAUSTED_MESSAGE)
-                    .cause(throwable)
+                    .cause(LoggableTimeout.sanitize(throwable))
             );
             default -> ctx.interruptWith(
-                new ExecutionFailure(HttpStatusCode.BAD_GATEWAY_502).key(GATEWAY_CLIENT_CONNECTION_ERROR).cause(throwable)
+                new ExecutionFailure(HttpStatusCode.BAD_GATEWAY_502)
+                    .key(GATEWAY_CLIENT_CONNECTION_ERROR)
+                    .cause(LoggableTimeout.sanitize(throwable))
             );
         };
     }

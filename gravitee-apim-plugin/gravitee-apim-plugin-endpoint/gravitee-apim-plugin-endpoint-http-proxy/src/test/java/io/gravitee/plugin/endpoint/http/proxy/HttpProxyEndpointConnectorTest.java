@@ -278,6 +278,32 @@ class HttpProxyEndpointConnectorTest {
         testObserver.assertNoErrors();
     }
 
+    @Test
+    void should_mask_the_query_values_in_timeout_error_message() {
+        Map<String, ProxyConnector> mockConnectors = new ConcurrentHashMap<>();
+        mockConnectors.put("http", proxyConnector);
+        ReflectionTestUtils.setField(cut, "connectors", mockConnectors);
+
+        NoStackTraceTimeoutException timeoutException = new NoStackTraceTimeoutException(
+            "The timeout period of 10000ms has been exceeded while executing GET /late?api-key=secret for server null"
+        );
+        when(proxyConnector.connect(ctx)).thenReturn(Completable.error(timeoutException));
+        when(ctx.interruptWith(any(ExecutionFailure.class))).thenReturn(Completable.complete());
+        when(metrics.getEndpoint()).thenReturn("https://backend.example.com/late?api-key=secret");
+
+        cut.connect(ctx).test().assertComplete();
+
+        verify(ctx).interruptWith(failureCaptor.capture());
+        ExecutionFailure capturedFailure = failureCaptor.getValue();
+        assertThat(capturedFailure.statusCode()).isEqualTo(HttpStatusCode.GATEWAY_TIMEOUT_504);
+        assertThat(capturedFailure.key()).isEqualTo(REQUEST_TIMEOUT);
+        assertThat(capturedFailure.cause())
+            .isInstanceOf(NoStackTraceTimeoutException.class)
+            .hasMessage(
+                "The timeout period of 10000ms has been exceeded while executing GET /late?api-key=*** for endpoint https://backend.example.com/late?api-key=***"
+            );
+    }
+
     @Nested
     class ConnectTest {
 
