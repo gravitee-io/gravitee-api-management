@@ -339,10 +339,38 @@ public class AuditServiceImpl extends AbstractService implements AuditService {
             return mapper.createObjectNode();
         }
         try {
-            return (ObjectNode) mapper.readTree(mapper.writeValueAsString(value));
+            ObjectNode node = (ObjectNode) mapper.readTree(mapper.writeValueAsString(value));
+            if (value instanceof Application) {
+                redactRegistrationPayload(node);
+            }
+            return node;
         } catch (JsonProcessingException e) {
             log.warn("Failed to serialize value for audit log diff, using empty node", e);
             return mapper.createObjectNode();
+        }
+    }
+
+    private void redactRegistrationPayload(ObjectNode application) {
+        if (!(application.get("metadata") instanceof ObjectNode metadata)) {
+            return;
+        }
+        JsonNode payload = metadata.path(Application.METADATA_REGISTRATION_PAYLOAD);
+        if (!payload.isTextual()) {
+            return;
+        }
+        try {
+            if (!(mapper.readTree(payload.textValue()) instanceof ObjectNode registration)) {
+                metadata.remove(Application.METADATA_REGISTRATION_PAYLOAD);
+                return;
+            }
+            registration.remove(List.of("client_secret", "registration_access_token"));
+            metadata.put(Application.METADATA_REGISTRATION_PAYLOAD, registration.toString());
+        } catch (JsonProcessingException e) {
+            log.debug(
+                "Failed to parse the client registration of application [{}], leaving it out of the audit log diff",
+                application.path("id").asText()
+            );
+            metadata.remove(Application.METADATA_REGISTRATION_PAYLOAD);
         }
     }
 
