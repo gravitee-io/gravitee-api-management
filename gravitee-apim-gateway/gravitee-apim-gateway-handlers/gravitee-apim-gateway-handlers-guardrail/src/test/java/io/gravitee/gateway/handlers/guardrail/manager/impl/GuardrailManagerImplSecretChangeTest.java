@@ -27,14 +27,19 @@ import ch.qos.logback.core.read.ListAppender;
 import io.gravitee.common.component.AbstractLifecycleComponent;
 import io.gravitee.common.event.EventManager;
 import io.gravitee.common.event.impl.EventManagerImpl;
+import io.gravitee.definition.jackson.datatype.GraviteeMapper;
 import io.gravitee.definition.model.v4.flow.step.Step;
 import io.gravitee.definition.model.v4.guardrail.Guardrail;
 import io.gravitee.gateway.api.ExecutionContext;
+import io.gravitee.gateway.api.genericevent.GenericEvent;
+import io.gravitee.gateway.api.genericevent.GenericEventSubscriber;
 import io.gravitee.gateway.api.handler.Handler;
+import io.gravitee.gateway.genericevent.DefaultGenericEventManager;
 import io.gravitee.gateway.handlers.guardrail.ReactableGuardrail;
 import io.gravitee.gateway.handlers.guardrail.decision.GuardrailVerdicts;
 import io.gravitee.gateway.handlers.guardrail.reactor.GuardrailReactor;
 import io.gravitee.gateway.handlers.guardrail.registry.GuardrailRegistry;
+import io.gravitee.gateway.handlers.guardrail.sync.GuardrailGenericEventSubscriber;
 import io.gravitee.gateway.reactive.api.context.http.HttpPlainExecutionContext;
 import io.gravitee.gateway.reactive.api.policy.base.BasePolicy;
 import io.gravitee.gateway.reactive.reactor.v4.reactor.ReactorFactory;
@@ -69,6 +74,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -84,30 +90,41 @@ import org.junit.jupiter.api.Timeout;
 import org.slf4j.LoggerFactory;
 
 /**
- * Restarts of deployed Guardrails on secret changes, with the gateway's event manager, reactor handler registry and Vert.x
- * schedulers. A fake handler stands for the Guardrail reactor plugin: starting, it resolves the secret its revision
- * references and waits for it, as plugins evaluating their configuration do. An in-memory store stands for the secret provider.
+ * Restarts of deployed Guardrails on secret changes, with the gateway's event manager, generic event manager, reactor handler
+ * registry and Vert.x schedulers. The sync deployer is a single thread, as the gateway's is: one core thread, an unbounded
+ * queue. A fake handler stands
+ * for the Guardrail reactor plugin: starting, it resolves the secret its revision references and waits for it, as plugins
+ * evaluating their configuration do. An in-memory store stands for the secret provider.
  */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 @Timeout(60)
 class GuardrailManagerImplSecretChangeTest {
 
     private static final Duration TIMEOUT = Duration.ofSeconds(5);
+    /** How long a restart that should not happen is waited for. */
+    private static final Duration QUIET_PERIOD = Duration.ofMillis(500);
     private static final Duration RESTART_STALL_WARNING = Duration.ofMillis(300);
     private static final String ENVIRONMENT_ID = "env-a";
+    private static final String API_KIND = "api-like.definition";
     private static final Instant NOW = Instant.now();
 
     private final EventManager eventManager = new EventManagerImpl();
+    private final DefaultGenericEventManager genericEventManager = new DefaultGenericEventManager();
     private final GuardrailRegistry guardrailRegistry = new GuardrailRegistry();
     private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
     private final ListAppender<ILoggingEvent> managerLogs = new ListAppender<>();
     private final FakeSecretProvider secretProvider = new FakeSecretProvider();
     private final Map<String, String> secretOfRevision = new ConcurrentHashMap<>();
     private final List<ReactableGuardrail> starts = new CopyOnWriteArrayList<>();
+    /** The handlers started and not stopped since. */
+    private final Set<FakeGuardrailHandler> runningHandlers = ConcurrentHashMap.newKeySet();
     private final BlockingQueue<ReactableGuardrail> startFailures = new LinkedBlockingQueue<>();
+    private final List<GenericEvent> apiEvents = new CopyOnWriteArrayList<>();
     private final ExecutorService syncDeployer = Executors.newSingleThreadExecutor();
     /** Thrown by the next reactor start, as a plugin whose classloader is closed does. */
     private volatile Error nextStartError;
+    /** Thrown by the next reactor start once registered, as a plugin registering before the end of its start could. */
+    private volatile RuntimeException nextStartFailureOnceRegistered;
 
     private Vertx vertx;
     private DefaultReactorHandlerRegistry reactorHandlerRegistry;
@@ -120,14 +137,12 @@ class GuardrailManagerImplSecretChangeTest {
             new ReactorFactoryManager(List.<ReactorFactory>of(new FakeGuardrailReactorFactory()))
         );
         new ReactorEventListener(eventManager, reactorHandlerRegistry).start();
-        manager = new GuardrailManagerImpl(
-            eventManager,
-            mock(LicenseManager.class),
-            guardrailRegistry,
-            meterRegistry,
-            GuardrailManagerImpl.secretChangeRestartExecutor(),
-            RESTART_STALL_WARNING
+        manager = newManager(GuardrailManagerImpl.restartExecutor(GuardrailManagerImpl.RESTART_THREADS));
+        genericEventManager.subscribe(
+            GuardrailGenericEventSubscriber.GUARDRAIL_KIND,
+            new GuardrailGenericEventSubscriber(manager, new GraviteeMapper(false), meterRegistry)
         );
+        genericEventManager.subscribe(API_KIND, new RecordingSubscriber(apiEvents));
         managerLogs.start();
         managerLogger().addAppender(managerLogs);
     }
@@ -315,6 +330,194 @@ class GuardrailManagerImplSecretChangeTest {
         assertThat(guardrailRegistry.get("guardrail", ENVIRONMENT_ID)).as("no reactor runs the undeployed Guardrail").isNull();
     }
 
+    @Test
+    void should_keep_synchronizing_while_a_restart_waits_for_its_secret_provider_and_deploy_the_newer_revision_once_it_answers()
+        throws Exception {
+        secretProvider.put("credential-a", "value-1");
+        assertThat(onSyncDeployer(() -> genericEventManager.upsert(guardrailEvent("guardrail", NOW, "credential-a"))))
+            .as("initial deployment")
+            .isTrue();
+        secretProvider.holdReadsOf("credential-a");
+        notifySecretValueChanged(manager.get("guardrail", ENVIRONMENT_ID));
+        assertThat(secretProvider.awaitHeldRead()).as("the restart waits for the secret provider").isTrue();
+
+        Instant later = NOW.plus(Duration.ofHours(1));
+        var apiEvent = new GenericEvent(API_KIND, "api", ENVIRONMENT_ID, "org-id", null, later, "{}");
+        boolean synced = onSyncDeployer(() -> {
+            genericEventManager.upsert(guardrailEvent("guardrail", later, null));
+            genericEventManager.upsert(guardrailEvent("other", later, null));
+            genericEventManager.upsert(apiEvent);
+            genericEventManager.commit();
+        });
+
+        SoftAssertions.assertSoftly(softly -> {
+            softly.assertThat(synced).as("the sync cycle completes without waiting for the restart").isTrue();
+            softly.assertThat(guardrailRegistry.get("other", ENVIRONMENT_ID)).as("another Guardrail is deployed").isNotNull();
+            softly.assertThat(apiEvents).as("the events of other kinds are delivered").containsExactly(apiEvent);
+        });
+        secretProvider.releaseReads();
+        eventually(() ->
+            SoftAssertions.assertSoftly(softly -> {
+                softly
+                    .assertThat(manager.get("guardrail", ENVIRONMENT_ID).getRevision())
+                    .as("deployed revision")
+                    .isEqualTo(revision(later));
+                softly.assertThat(runningRevisionsOf("guardrail")).as("running revisions").containsExactly(revision(later));
+            })
+        );
+    }
+
+    @Test
+    void should_stop_a_guardrail_undeployed_while_it_restarts_and_deploy_the_revision_published_after() throws Exception {
+        secretProvider.put("credential-a", "value-1");
+        assertThat(onSyncDeployer(() -> genericEventManager.upsert(guardrailEvent("guardrail", NOW, "credential-a"))))
+            .as("initial deployment")
+            .isTrue();
+        secretProvider.holdReadsOf("credential-a");
+        notifySecretValueChanged(manager.get("guardrail", ENVIRONMENT_ID));
+        assertThat(secretProvider.awaitHeldRead()).as("the restart waits for the secret provider").isTrue();
+
+        boolean undeployed = onSyncDeployer(() ->
+            genericEventManager.remove(ENVIRONMENT_ID, GuardrailGenericEventSubscriber.GUARDRAIL_KIND, "guardrail")
+        );
+        GuardrailReactor runningOnceUndeployed = guardrailRegistry.get("guardrail", ENVIRONMENT_ID);
+        Instant later = NOW.plus(Duration.ofHours(1));
+        boolean redeployed = onSyncDeployer(() -> genericEventManager.upsert(guardrailEvent("guardrail", later, null)));
+
+        SoftAssertions.assertSoftly(softly -> {
+            softly.assertThat(undeployed).as("the undeployment returns").isTrue();
+            softly.assertThat(runningOnceUndeployed).as("the Guardrail stops running at once").isNull();
+            softly.assertThat(redeployed).as("the redeployment returns without waiting for the restart").isTrue();
+        });
+        secretProvider.releaseReads();
+        eventually(() ->
+            SoftAssertions.assertSoftly(softly -> {
+                softly
+                    .assertThat(manager.get("guardrail", ENVIRONMENT_ID).getRevision())
+                    .as("deployed revision")
+                    .isEqualTo(revision(later));
+                softly
+                    .assertThat(runningRevisionsOf("guardrail"))
+                    .as("running revisions: nothing the restart started is left")
+                    .containsExactly(revision(later));
+            })
+        );
+    }
+
+    @Test
+    void should_restart_another_guardrail_while_a_restart_waits_for_its_secret_provider() throws Exception {
+        secretProvider.put("credential-a", "value-1");
+        secretProvider.put("credential-b", "value-1");
+        ReactableGuardrail stalled = guardrail("stalled", "credential-a", NOW);
+        ReactableGuardrail other = guardrail("other", "credential-b", NOW);
+        assertThat(
+            onSyncDeployer(() -> {
+                manager.register(stalled);
+                manager.register(other);
+            })
+        )
+            .as("initial deployment")
+            .isTrue();
+        secretProvider.holdReadsOf("credential-a");
+        notifySecretValueChanged(stalled);
+        assertThat(secretProvider.awaitHeldRead()).as("the restart waits for the secret provider").isTrue();
+
+        notifySecretValueChanged(other);
+
+        eventually(() ->
+            assertThat(starts.stream().filter(start -> start == other))
+                .as("the other Guardrail restarts without waiting for the stalled restart")
+                .hasSize(2)
+        );
+    }
+
+    @Test
+    void should_restart_once_more_for_all_the_changes_arriving_while_a_guardrail_restarts() throws Exception {
+        secretProvider.put("credential-a", "value-1");
+        ReactableGuardrail guardrail = guardrail("guardrail", "credential-a", NOW);
+        assertThat(onSyncDeployer(() -> manager.register(guardrail))).as("initial deployment").isTrue();
+        secretProvider.holdReadsOf("credential-a");
+        notifySecretValueChanged(guardrail);
+        assertThat(secretProvider.awaitHeldRead()).as("the first restart waits for the secret provider").isTrue();
+
+        for (int change = 2; change <= 5; change++) {
+            notifySecretValueChanged(guardrail);
+        }
+        secretProvider.releaseHeldReadsAndHoldTheNextOnes();
+        boolean restartedAgain = secretProvider.awaitHeldRead();
+        secretProvider.releaseHeldReadsAndHoldTheNextOnes();
+        boolean restartedAThirdTime = secretProvider.awaitHeldRead(QUIET_PERIOD);
+        secretProvider.releaseReads();
+
+        SoftAssertions.assertSoftly(softly -> {
+            softly.assertThat(restartedAgain).as("the changes arriving during the first restart restart it again").isTrue();
+            softly.assertThat(restartedAThirdTime).as("once").isFalse();
+        });
+        eventually(() -> assertThat(starts.stream().filter(start -> start == guardrail)).as("deployment and restarts").hasSize(3));
+    }
+
+    @Test
+    void should_warn_about_a_restart_waiting_behind_another_one_longer_than_the_threshold() throws Exception {
+        GuardrailManagerImpl queueingManager = newManager(GuardrailManagerImpl.restartExecutor(1));
+        secretProvider.put("credential-a", "value-1");
+        ReactableGuardrail stalled = guardrail("stalled", "credential-a", NOW);
+        ReactableGuardrail queued = guardrail("queued", null, NOW);
+        assertThat(
+            onSyncDeployer(() -> {
+                queueingManager.register(stalled);
+                queueingManager.register(queued);
+            })
+        )
+            .as("initial deployment")
+            .isTrue();
+        secretProvider.holdReadsOf("credential-a");
+        notifySecretValueChanged(stalled);
+        assertThat(secretProvider.awaitHeldRead()).as("the restart takes the only restart thread").isTrue();
+
+        notifySecretValueChanged(queued);
+
+        eventually(() ->
+            assertThat(managerLogs(Level.WARN))
+                .as("the restart waiting behind the stalled one is reported")
+                .filteredOn(warning -> warning.contains("[queued]"))
+                .singleElement()
+                .satisfies(warning -> assertThat(warning).contains(ENVIRONMENT_ID, queued.getRevision()))
+        );
+        secretProvider.releaseReads();
+        eventually(() -> assertThat(starts.stream().filter(start -> start == queued)).as("the queued restart is done").hasSize(2));
+        assertThat(managerLogs(Level.WARN))
+            .as("reported once")
+            .filteredOn(warning -> warning.contains("[queued]"))
+            .hasSize(1);
+    }
+
+    @Test
+    void should_report_and_count_a_restart_whose_reactor_registers_itself_then_fails_to_start() throws Exception {
+        secretProvider.put("credential-a", "value-1");
+        ReactableGuardrail guardrail = guardrail("guardrail", "credential-a", NOW);
+        assertThat(onSyncDeployer(() -> manager.register(guardrail))).as("initial deployment").isTrue();
+        nextStartFailureOnceRegistered = new IllegalStateException("a failure after the reactor registered itself");
+
+        notifySecretValueChanged(guardrail);
+
+        eventually(() -> assertThat(count("guardrail_deployment_failures")).as("failed restarts").isEqualTo(1.0));
+        assertThat(managerLogs(Level.ERROR))
+            .as("the failed restart names the Guardrail and its revision")
+            .singleElement()
+            .satisfies(error -> assertThat(error).contains("guardrail", ENVIRONMENT_ID, guardrail.getRevision()));
+    }
+
+    private GuardrailManagerImpl newManager(Executor restarts) {
+        return new GuardrailManagerImpl(
+            eventManager,
+            mock(LicenseManager.class),
+            guardrailRegistry,
+            meterRegistry,
+            restarts,
+            RESTART_STALL_WARNING
+        );
+    }
+
     /**
      * Publishes the change as the secret renewal does: on the worker running the provider call, an ordered task of a
      * Vert.x context.
@@ -341,6 +544,36 @@ class GuardrailManagerImplSecretChangeTest {
         } catch (TimeoutException e) {
             return false;
         }
+    }
+
+    /** A Guardrail published as the control plane publishes it; its revision resolves {@code secret} when it starts. */
+    private GenericEvent guardrailEvent(String id, Instant updatedAt, String secret) {
+        if (secret != null) {
+            secretOfRevision.put(id + "@" + revision(updatedAt), secret);
+        }
+        return new GenericEvent(
+            GuardrailGenericEventSubscriber.GUARDRAIL_KIND,
+            id,
+            ENVIRONMENT_ID,
+            "org-id",
+            null,
+            updatedAt,
+            """
+            {"name":"%s","phase":"REQUEST","policies":[{"name":"a step","policy":"a-policy","enabled":true}]}""".formatted(id)
+        );
+    }
+
+    private static String revision(Instant updatedAt) {
+        return String.valueOf(updatedAt.toEpochMilli());
+    }
+
+    private List<String> runningRevisionsOf(String guardrailId) {
+        return runningHandlers
+            .stream()
+            .map(FakeGuardrailHandler::reactableGuardrail)
+            .filter(guardrail -> guardrail.getId().equals(guardrailId))
+            .map(ReactableGuardrail::getRevision)
+            .toList();
     }
 
     /**
@@ -429,9 +662,8 @@ class GuardrailManagerImplSecretChangeTest {
     private static final class FakeSecretProvider {
 
         private final Map<String, String> values = new ConcurrentHashMap<>();
-        private final CountDownLatch readHeld = new CountDownLatch(1);
-        private final CountDownLatch readsReleased = new CountDownLatch(1);
-        private volatile String heldSecret;
+        private final List<Hold> holds = new CopyOnWriteArrayList<>();
+        private volatile Hold hold = new Hold(null);
 
         void put(String secret, String value) {
             values.put(secret, value);
@@ -443,26 +675,62 @@ class GuardrailManagerImplSecretChangeTest {
 
         /** Holds the next reads of the secret until {@link #releaseReads()}, as a slow provider would. */
         void holdReadsOf(String secret) {
-            heldSecret = secret;
+            hold = new Hold(secret);
+            holds.add(hold);
+        }
+
+        /** Answers the reads held so far, and holds the next reads of the same secret. */
+        void releaseHeldReadsAndHoldTheNextOnes() {
+            Hold released = hold;
+            holdReadsOf(released.secret());
+            released.released().countDown();
         }
 
         boolean awaitHeldRead() throws InterruptedException {
-            return readHeld.await(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+            return awaitHeldRead(TIMEOUT);
+        }
+
+        boolean awaitHeldRead(Duration timeout) throws InterruptedException {
+            return hold.read().await(timeout.toMillis(), TimeUnit.MILLISECONDS);
         }
 
         void releaseReads() {
-            readsReleased.countDown();
+            holds.forEach(released -> released.released().countDown());
         }
 
         Maybe<String> read(String secret) {
             return Maybe.fromCallable(() -> {
-                if (secret.equals(heldSecret)) {
-                    readHeld.countDown();
-                    readsReleased.await();
+                Hold current = hold;
+                if (secret.equals(current.secret())) {
+                    current.read().countDown();
+                    current.released().await();
                 }
                 return values.get(secret);
             });
         }
+
+        private record Hold(String secret, CountDownLatch read, CountDownLatch released) {
+            Hold(String secret) {
+                this(secret, new CountDownLatch(1), new CountDownLatch(1));
+            }
+        }
+    }
+
+    private static final class RecordingSubscriber implements GenericEventSubscriber {
+
+        private final List<GenericEvent> upserts;
+
+        private RecordingSubscriber(List<GenericEvent> upserts) {
+            this.upserts = upserts;
+        }
+
+        @Override
+        public void onUpsert(GenericEvent event) {
+            upserts.add(event);
+        }
+
+        @Override
+        public void onRemove(GenericEvent event) {}
     }
 
     private final class FakeGuardrailReactorFactory implements ReactorFactory<ReactableGuardrail> {
@@ -510,12 +778,19 @@ class GuardrailManagerImplSecretChangeTest {
                 }
             }
             guardrailRegistry.register(this);
+            RuntimeException failureOnceRegistered = nextStartFailureOnceRegistered;
+            if (failureOnceRegistered != null) {
+                nextStartFailureOnceRegistered = null;
+                throw failureOnceRegistered;
+            }
             starts.add(reactableGuardrail);
+            runningHandlers.add(this);
         }
 
         @Override
         protected void doStop() {
             guardrailRegistry.unregister(this);
+            runningHandlers.remove(this);
         }
 
         @Override
