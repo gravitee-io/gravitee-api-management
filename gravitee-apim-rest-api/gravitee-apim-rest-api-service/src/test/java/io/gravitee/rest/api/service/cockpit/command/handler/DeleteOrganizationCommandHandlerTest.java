@@ -37,6 +37,7 @@ import io.gravitee.repository.management.api.AmConnectionRepository;
 import io.gravitee.repository.management.api.AuditRepository;
 import io.gravitee.repository.management.api.ClusterRepository;
 import io.gravitee.repository.management.api.CommandRepository;
+import io.gravitee.repository.management.api.CustomPluginRepository;
 import io.gravitee.repository.management.api.CustomUserFieldsRepository;
 import io.gravitee.repository.management.api.DashboardRepository;
 import io.gravitee.repository.management.api.EntrypointRepository;
@@ -190,6 +191,9 @@ public class DeleteOrganizationCommandHandlerTest {
     private OrganizationKeyRepository organizationKeyRepository;
 
     @Mock
+    private CustomPluginRepository customPluginRepository;
+
+    @Mock
     private DeleteEnvironmentCommandHandler deleteEnvironmentCommandHandler;
 
     private DeleteOrganizationCommandHandler cut;
@@ -234,6 +238,7 @@ public class DeleteOrganizationCommandHandlerTest {
             dashboardRepository,
             portalListingRepository,
             organizationKeyRepository,
+            customPluginRepository,
             accessPointService,
             environmentService,
             identityProviderActivationService,
@@ -387,6 +392,7 @@ public class DeleteOrganizationCommandHandlerTest {
         verify(clusterRepository).deleteByOrganizationId(executionContext.getOrganizationId());
         verify(portalListingRepository).deleteByOrganizationId(executionContext.getOrganizationId());
         verify(organizationKeyRepository).deleteByOrganizationId(executionContext.getOrganizationId());
+        verify(customPluginRepository).deleteByOrganizationId(executionContext.getOrganizationId());
         verify(amConnectionRepository).delete(executionContext.getOrganizationId());
     }
 
