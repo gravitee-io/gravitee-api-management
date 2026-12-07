@@ -19,6 +19,7 @@ import io.gravitee.common.data.domain.Page;
 import io.gravitee.repository.management.api.search.AlertEventCriteria;
 import io.gravitee.repository.management.api.search.Pageable;
 import io.gravitee.repository.mongodb.management.internal.model.AlertEventMongo;
+import java.util.Optional;
 
 /**
  * @author David BRASSELY (david.brassely at graviteesource.com)
@@ -30,4 +31,6 @@ public interface AlertEventMongoRepositoryCustom {
     void deleteAll(String alertId);
 
     long count(AlertEventCriteria criteria);
+
+    Optional<AlertEventMongo> findLastByAlert(String alertId);
 }

@@ -19,6 +19,7 @@ import io.gravitee.common.data.domain.Page;
 import io.gravitee.repository.management.api.search.AlertEventCriteria;
 import io.gravitee.repository.management.api.search.Pageable;
 import io.gravitee.repository.management.model.AlertEvent;
+import java.util.Optional;
 
 /**
  * @author David BRASSELY (david.brassely at graviteesource.com)
@@ -45,6 +46,14 @@ public interface AlertEventRepository extends CrudRepository<AlertEvent, String>
      * @return The number of {@link AlertEvent}s that match the given criteria.
      */
     long count(AlertEventCriteria criteria);
+
+    /**
+     * Finds the most recent {@link AlertEvent} of an alert, without counting its other events.
+     *
+     * @param alertId The alert whose last event is wanted.
+     * @return The most recent event, or empty when the alert has none.
+     */
+    Optional<AlertEvent> findLastByAlert(String alertId);
 
     /**
      * delete all events of the provided alert
