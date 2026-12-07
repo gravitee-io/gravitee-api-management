@@ -2343,7 +2343,7 @@ paths:
                 Stores a PEM-encoded PKCS#10 certificate signing request (CSR) on the application, for the signing service to read.
                 It replaces the request the application may already have. Only the format is checked.
 
-                Refused when CSR upload is not enabled on the environment, and on applications managed by Kubernetes.
+                Refused when CSR upload is not enabled on the environment, on applications managed by Kubernetes, and on archived applications.
 
                 User must have the APPLICATION_DEFINITION[UPDATE] permission.
             operationId: submitApplicationCertificateRequest

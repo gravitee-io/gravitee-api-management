@@ -32,4 +32,10 @@ public class ClientCertificateRequestNotAllowedException extends NotAllowedDomai
             "Application " + applicationId + " is managed by Kubernetes: a certificate signing request cannot be submitted on it."
         );
     }
+
+    public static ClientCertificateRequestNotAllowedException archived(String applicationId) {
+        return new ClientCertificateRequestNotAllowedException(
+            "Application " + applicationId + " is archived: a certificate signing request cannot be submitted on it."
+        );
+    }
 }

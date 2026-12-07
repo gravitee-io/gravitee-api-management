@@ -31,6 +31,8 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class SubmitClientCertificateRequestUseCase {
 
+    private static final String ARCHIVED = "ARCHIVED";
+
     private final ParameterGuards parameterGuards;
     private final ApplicationCrudService applicationCrudService;
     private final CertificateSigningRequestValidationDomainService certificateSigningRequestValidationDomainService;
@@ -42,6 +44,9 @@ public class SubmitClientCertificateRequestUseCase {
         var application = applicationCrudService.findById(input.applicationId(), auditInfo.environmentId());
         if (application.getOrigin() == Origin.KUBERNETES) {
             throw ClientCertificateRequestNotAllowedException.managedByKubernetes(input.applicationId());
+        }
+        if (ARCHIVED.equals(application.getStatus())) {
+            throw ClientCertificateRequestNotAllowedException.archived(input.applicationId());
         }
         var csr = new CertificateSigningRequest(input.csr());
         certificateSigningRequestValidationDomainService.validate(csr);

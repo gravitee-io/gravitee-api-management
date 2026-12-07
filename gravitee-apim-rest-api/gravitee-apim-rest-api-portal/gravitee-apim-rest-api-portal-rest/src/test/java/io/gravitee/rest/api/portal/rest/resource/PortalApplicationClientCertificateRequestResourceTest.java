@@ -204,6 +204,16 @@ class PortalApplicationClientCertificateRequestResourceTest extends AbstractReso
         }
 
         @Test
+        void should_answer_403_on_an_archived_application() {
+            applicationCrudService.initWith(List.of(anApplication(Origin.MANAGEMENT, "ARCHIVED")));
+
+            var response = target().request().post(json(new SubmitClientCertificateRequestInput().csr(anRsaCsr())));
+
+            assertThat(response.getStatus()).isEqualTo(HttpStatusCode.FORBIDDEN_403);
+            assertThat(clientCertificateRequestCrudService.storage()).isEmpty();
+        }
+
+        @Test
         void should_answer_403_without_the_application_definition_update_permission() {
             when(permissionService.hasPermission(any(), any(), any(), any())).thenReturn(false);
 
@@ -228,7 +238,17 @@ class PortalApplicationClientCertificateRequestResourceTest extends AbstractReso
     }
 
     private static BaseApplicationEntity anApplication(Origin origin) {
-        return BaseApplicationEntity.builder().id(APPLICATION_ID).environmentId("DEFAULT").name("Payments").origin(origin).build();
+        return anApplication(origin, "ACTIVE");
+    }
+
+    private static BaseApplicationEntity anApplication(Origin origin, String status) {
+        return BaseApplicationEntity.builder()
+            .id(APPLICATION_ID)
+            .environmentId("DEFAULT")
+            .name("Payments")
+            .origin(origin)
+            .status(status)
+            .build();
     }
 
     private static ClientCertificateRequest aPreviousRequest() {

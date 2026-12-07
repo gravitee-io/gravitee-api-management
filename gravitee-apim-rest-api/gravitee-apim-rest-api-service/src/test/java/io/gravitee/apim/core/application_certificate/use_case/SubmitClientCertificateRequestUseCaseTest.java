@@ -185,6 +185,17 @@ class SubmitClientCertificateRequestUseCaseTest {
         }
 
         @Test
+        void should_refuse_an_archived_application_and_keep_the_previous_request() {
+            applicationCrudService.initWith(List.of(anApplication(Origin.MANAGEMENT, "ARCHIVED")));
+            clientCertificateRequestCrudService.initWith(List.of(aPreviousRequest()));
+
+            assertThatThrownBy(() -> cut.execute(new SubmitClientCertificateRequestUseCase.Input(APPLICATION_ID, anRsaCsr(), AUDIT_INFO)))
+                .isInstanceOf(ClientCertificateRequestNotAllowedException.class)
+                .hasMessage("Application " + APPLICATION_ID + " is archived: a certificate signing request cannot be submitted on it.");
+            assertThat(clientCertificateRequestCrudService.storage()).containsExactly(aPreviousRequest());
+        }
+
+        @Test
         void should_refuse_an_unknown_application() {
             assertThatThrownBy(() ->
                 cut.execute(new SubmitClientCertificateRequestUseCase.Input("unknown", anRsaCsr(), AUDIT_INFO))
@@ -225,7 +236,17 @@ class SubmitClientCertificateRequestUseCaseTest {
     }
 
     private static BaseApplicationEntity anApplication(Origin origin) {
-        return BaseApplicationEntity.builder().id(APPLICATION_ID).environmentId(ENVIRONMENT_ID).name("Payments").origin(origin).build();
+        return anApplication(origin, "ACTIVE");
+    }
+
+    private static BaseApplicationEntity anApplication(Origin origin, String status) {
+        return BaseApplicationEntity.builder()
+            .id(APPLICATION_ID)
+            .environmentId(ENVIRONMENT_ID)
+            .name("Payments")
+            .origin(origin)
+            .status(status)
+            .build();
     }
 
     private static ClientCertificateRequest aPreviousRequest() {
