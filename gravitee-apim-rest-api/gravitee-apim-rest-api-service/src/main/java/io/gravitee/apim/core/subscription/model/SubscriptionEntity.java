@@ -191,6 +191,14 @@ public class SubscriptionEntity {
         return this.status == Status.CLOSED;
     }
 
+    /**
+     * Subscriptions created before API Products were introduced may only carry the API id.
+     * Not named as a getter, so it is not serialized with the entity.
+     */
+    public String referenceIdOrApiId() {
+        return referenceId != null ? referenceId : apiId;
+    }
+
     public enum Status {
         /** Waiting for validation */
         PENDING,
