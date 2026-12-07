@@ -41,8 +41,17 @@ public class TokenMongo {
     @EqualsAndHashCode.Include
     private String id;
 
+    @ToString.Exclude
     @ExplicitEncrypted(algorithm = AEAD_AES_256_CBC_HMAC_SHA_512_Deterministic)
     private String token;
+
+    /**
+     * Left unencrypted: encrypting a value that cannot be reversed buys nothing on its own. Deterministic client-side
+     * encryption would serve the equality lookup just as well — it is what {@link #token} uses — so this is a choice,
+     * not a constraint, and the choice rests on the token value being drawn by the server.
+     */
+    @ToString.Exclude
+    private String tokenHash;
 
     private String referenceType;
     private String referenceId;
