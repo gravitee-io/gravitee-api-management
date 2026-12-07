@@ -22,6 +22,8 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import inmemory.CustomPluginQueryServiceInMemory;
+import io.gravitee.apim.core.plugin.model.CustomPlugin;
 import io.gravitee.definition.model.Policy;
 import io.gravitee.definition.model.flow.Step;
 import io.gravitee.plugin.core.api.ConfigurablePluginManager;
@@ -32,17 +34,22 @@ import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.rest.api.model.PolicyEntity;
 import io.gravitee.rest.api.model.platform.plugin.SchemaDisplayFormat;
 import io.gravitee.rest.api.service.JsonSchemaService;
+import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.InvalidDataException;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
@@ -67,6 +74,13 @@ public class PolicyServiceTest {
 
     @Mock
     private JsonSchemaService jsonSchemaService;
+
+    private final CustomPluginQueryServiceInMemory customPluginQueryService = new CustomPluginQueryServiceInMemory();
+
+    @Spy
+    private CurrentOrganizationCustomPlugins currentOrganizationCustomPlugins = new CurrentOrganizationCustomPlugins(
+        customPluginQueryService
+    );
 
     class PolicyMock {
 
@@ -241,5 +255,67 @@ public class PolicyServiceTest {
 
         String schema = policyService.getSchema("my-policy", SchemaDisplayFormat.GV_SCHEMA_FORM);
         assertEquals("default-configuration", schema);
+    }
+
+    @Nested
+    class CustomPolicies {
+
+        @AfterEach
+        void tearDown() {
+            GraviteeContext.cleanContext();
+        }
+
+        @Test
+        void should_list_the_custom_proxy_policies_of_the_current_organization_without_code_information() {
+            customPluginQueryService.initWith(
+                List.of(
+                    aCustomPolicy("DEFAULT", "custom-proxy", Map.of("proxy", "REQUEST")),
+                    aCustomPolicy("DEFAULT", "custom-message-only", Map.of("message", "PUBLISH")),
+                    aCustomPolicy("OTHER_ORG", "other-proxy", Map.of())
+                )
+            );
+
+            var policies = policyService.findAll(false);
+
+            assertThat(policies)
+                .singleElement()
+                .satisfies(policy -> {
+                    assertThat(policy.getId()).isEqualTo("custom-proxy");
+                    assertThat(policy.getPlugin()).isNull();
+                    assertThat(policy.getDevelopment()).isNull();
+                });
+        }
+
+        @Test
+        void should_find_a_custom_policy_by_id() {
+            customPluginQueryService.initWith(List.of(aCustomPolicy("DEFAULT", "custom-proxy", Map.of())));
+
+            var policy = policyService.findById("custom-proxy");
+
+            assertThat(policy.getName()).isEqualTo("Custom custom-proxy");
+            assertThat(policy.getPlugin()).isNull();
+        }
+
+        @Test
+        void should_return_the_gv_schema_form_of_a_custom_policy() {
+            customPluginQueryService.initWith(List.of(aCustomPolicy("DEFAULT", "custom-proxy", Map.of())));
+
+            assertThat(policyService.getSchema("custom-proxy", SchemaDisplayFormat.GV_SCHEMA_FORM)).isEqualTo("{\"gv\":true}");
+            assertThat(policyService.getSchema("custom-proxy", SchemaDisplayFormat.GIO_FORM_JSON_SCHEMA)).isEqualTo("{\"default\":true}");
+        }
+
+        private static CustomPlugin aCustomPolicy(String organizationId, String pluginId, Map<String, String> properties) {
+            return CustomPlugin.builder()
+                .id("id-" + pluginId)
+                .organizationId(organizationId)
+                .type(CustomPlugin.Type.POLICY)
+                .pluginId(pluginId)
+                .name("Custom " + pluginId)
+                .version("1.0.0")
+                .properties(properties)
+                .schemas(Map.of("schema-form.json", "{\"default\":true}", "display-gv-schema-form/schema-form.json", "{\"gv\":true}"))
+                .documentation(Map.of())
+                .build();
+        }
     }
 }

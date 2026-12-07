@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.service.impl;
 
+import io.gravitee.apim.core.plugin.model.CustomPlugin;
 import io.gravitee.definition.model.plugins.resources.Resource;
 import io.gravitee.plugin.core.api.ConfigurablePluginManager;
 import io.gravitee.plugin.core.api.Plugin;
@@ -22,8 +23,11 @@ import io.gravitee.plugin.resource.ResourcePlugin;
 import io.gravitee.rest.api.model.platform.plugin.PlatformPluginEntity;
 import io.gravitee.rest.api.service.JsonSchemaService;
 import io.gravitee.rest.api.service.ResourceService;
+import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.stereotype.Component;
 
 /**
@@ -33,18 +37,35 @@ import org.springframework.stereotype.Component;
 @Component
 public class ResourceServiceImpl extends AbstractPluginService<ResourcePlugin<?>, PlatformPluginEntity> implements ResourceService {
 
-    public ResourceServiceImpl(JsonSchemaService jsonSchemaService, ConfigurablePluginManager<ResourcePlugin<?>> pluginManager) {
+    private final CurrentOrganizationCustomPlugins customPlugins;
+
+    public ResourceServiceImpl(
+        JsonSchemaService jsonSchemaService,
+        ConfigurablePluginManager<ResourcePlugin<?>> pluginManager,
+        CurrentOrganizationCustomPlugins customPlugins
+    ) {
         super(jsonSchemaService, pluginManager);
+        this.customPlugins = customPlugins;
+    }
+
+    @Override
+    protected Optional<CustomPlugin> findCustomPlugin(String pluginId) {
+        return customPlugins.find(CustomPlugin.Type.RESOURCE, pluginId);
+    }
+
+    @Override
+    protected List<CustomPlugin> listCustomPlugins() {
+        return customPlugins.findAll(CustomPlugin.Type.RESOURCE);
     }
 
     @Override
     public Set<PlatformPluginEntity> findAll() {
-        return super.list().stream().map(this::convert).collect(Collectors.toSet());
+        return Stream.<Plugin>concat(super.list().stream(), listCustom()).map(this::convert).collect(Collectors.toSet());
     }
 
     @Override
     public PlatformPluginEntity findById(String resource) {
-        return convert(super.get(resource));
+        return convert(getInstalledOrCustom(resource));
     }
 
     @Override
