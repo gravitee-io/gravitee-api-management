@@ -81,7 +81,7 @@
         "asciidoctor-highlight.js": "0.4.0",
         "chart.js": "4.3.0",
         "chartjs-adapter-date-fns": "3.0.0",
-        "codemirror": "5.65.20",
+        "codemirror": "5.65.21",
         "codemirror-asciidoc": "1.0.4",
         "date-fns": "4.1.0",
         "diff": "3.5.0",
