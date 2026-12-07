@@ -38,8 +38,7 @@
     "properties": [
       {
         "key": "prop1",
-        "value": "propValue1",
-        "encrypted": true
+        "value": "propValue1"
       },
       {
         "key": "prop2",
