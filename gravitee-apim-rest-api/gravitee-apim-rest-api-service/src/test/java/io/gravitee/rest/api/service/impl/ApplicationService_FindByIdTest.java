@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.service.impl;
 
+import static io.gravitee.repository.management.model.Application.METADATA_REGISTRATION_PAYLOAD;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.Assert.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
@@ -32,12 +33,14 @@ import io.gravitee.rest.api.model.ApplicationEntity;
 import io.gravitee.rest.api.service.MembershipService;
 import io.gravitee.rest.api.service.UserService;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import io.gravitee.rest.api.service.configuration.application.ClientRegistrationService;
 import io.gravitee.rest.api.service.exceptions.ApplicationNotFoundException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.After;
 import org.junit.Before;
@@ -75,6 +78,9 @@ public class ApplicationService_FindByIdTest {
 
     @Mock
     private ClientCertificateCrudService clientCertificateCrudService;
+
+    @Mock
+    private ClientRegistrationService clientRegistrationService;
 
     @Before
     public void setUp() {
@@ -126,6 +132,21 @@ public class ApplicationService_FindByIdTest {
         assertNotNull(applicationEntity);
         assertThat(applicationEntity.getSettings().getTls().getClientCertificate()).isEqualTo("certificate");
         assertThat(applicationEntity.getSettings().getTls().getClientCertificates()).isNull();
+    }
+
+    @Test
+    public void should_find_by_id_with_oauth_client_settings() throws TechnicalException {
+        when(applicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.of(application));
+        when(application.getStatus()).thenReturn(ApplicationStatus.ACTIVE);
+        when(application.getType()).thenReturn(ApplicationType.BACKEND_TO_BACKEND);
+        when(application.getApiKeyMode()).thenReturn(ApiKeyMode.UNSPECIFIED);
+        when(application.getMetadata()).thenReturn(
+            Map.of(METADATA_REGISTRATION_PAYLOAD, "{\"client_id\":\"my-client-id\",\"client_secret\":\"my-client-secret\"}")
+        );
+
+        final ApplicationEntity applicationEntity = applicationService.findById(GraviteeContext.getExecutionContext(), APPLICATION_ID);
+
+        assertThat(applicationEntity.getSettings().getOauth().getClientSecret()).isEqualTo("my-client-secret");
     }
 
     private static ClientCertificate clientCertificate(String cert, Date createdAt) {
