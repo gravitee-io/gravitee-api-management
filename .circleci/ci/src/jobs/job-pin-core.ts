@@ -17,7 +17,7 @@ import { Command, Config, Job, commands, reusable } from '../circleci-config';
 import { BaseExecutor } from '../executors';
 import { config } from '../config';
 import { orbs } from '../orbs';
-import { parse } from '../utils';
+import { supportLineOf } from '../utils';
 import { CircleCIEnvironment } from '../pipelines';
 
 /**
@@ -39,10 +39,9 @@ export class PinCoreJob {
     dynamicConfig.importOrb(orbs.keeper);
 
     const version = environment.graviteeioVersion;
-    const parsed = parse(version);
     // The lane runs on a tag, where CIRCLE_BRANCH is empty, so the branch is derived from the
     // version the way every release command already derives it: 4.13.0-alpha.1 comes from 4.13.x.
-    const branch = `${parsed.version.major}.${parsed.version.minor}.x`;
+    const branch = supportLineOf(version);
 
     const steps: Command[] = [
       new commands.Checkout(),
