@@ -567,6 +567,30 @@ class LiveSessionRepositoryTest extends AbstractManagementRepositoryTest {
         assertThat(liveSessionRepository.findAll()).extracting(LiveSession::getId).containsExactly("session-other-environment");
     }
 
+    @Test
+    void should_delete_the_sessions_of_one_api_only() throws Exception {
+        // When
+        liveSessionRepository.deleteByApiId("api-1");
+
+        // Then
+        assertThat(liveSessionRepository.findAll())
+            .extracting(LiveSession::getId)
+            .containsExactlyInAnyOrder("session-other-api", "session-other-environment");
+    }
+
+    @Test
+    void should_delete_the_sessions_of_an_api_without_sessions_without_failing() throws Exception {
+        // Given
+        var stored = liveSessionRepository.findAll();
+
+        // When
+        var failure = catchThrowable(() -> liveSessionRepository.deleteByApiId("api-without-sessions"));
+
+        // Then
+        assertThat(failure).isNull();
+        assertThat(liveSessionRepository.findAll()).containsExactlyInAnyOrderElementsOf(stored);
+    }
+
     private void createSessionNewerThanTheFixture(String apiId) throws TechnicalException {
         liveSessionRepository.create(aSession().toBuilder().apiId(apiId).createdAt(new Date(1900000000000L)).build());
     }

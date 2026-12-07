@@ -175,6 +175,16 @@ public class JdbcLiveSessionRepository extends JdbcAbstractCrudRepository<LiveSe
         }
     }
 
+    @Override
+    public void deleteByApiId(String apiId) throws TechnicalException {
+        log.debug("JdbcLiveSessionRepository.deleteByApiId({})", apiId);
+        try {
+            jdbcTemplate.update("delete from " + this.tableName + " where api_id = ?", apiId);
+        } catch (Exception ex) {
+            throw new TechnicalException("Failed to delete live sessions of API " + apiId, ex);
+        }
+    }
+
     private static String serializeFilters(LiveSession.Filters filters) {
         try {
             return JSON_MAPPER.writeValueAsString(filters);

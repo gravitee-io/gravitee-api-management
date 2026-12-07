@@ -196,4 +196,14 @@ public class MongoLiveSessionRepository implements LiveSessionRepository {
             throw new TechnicalException("Failed to delete live sessions of environment " + environmentId, e);
         }
     }
+
+    @Override
+    public void deleteByApiId(String apiId) throws TechnicalException {
+        log.debug("MongoLiveSessionRepository.deleteByApiId({})", apiId);
+        try {
+            internalRepository.deleteByApiId(apiId);
+        } catch (Exception e) {
+            throw new TechnicalException("Failed to delete live sessions of API " + apiId, e);
+        }
+    }
 }

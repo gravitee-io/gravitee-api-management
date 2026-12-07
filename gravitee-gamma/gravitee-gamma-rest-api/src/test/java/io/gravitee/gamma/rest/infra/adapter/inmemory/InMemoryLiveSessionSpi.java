@@ -67,6 +67,13 @@ public class InMemoryLiveSessionSpi implements LiveSessionRepository {
     }
 
     @Override
+    public void deleteByApiId(String apiId) throws TechnicalException {
+        rows()
+            .values()
+            .removeIf(row -> row.getApiId().equals(apiId));
+    }
+
+    @Override
     public Optional<LiveSession> findById(String id) throws TechnicalException {
         return Optional.ofNullable(rows().get(id));
     }
