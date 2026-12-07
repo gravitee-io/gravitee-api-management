@@ -31,6 +31,7 @@ import io.gravitee.repository.management.api.AuditRepository;
 import io.gravitee.repository.management.api.DashboardRepository;
 import io.gravitee.repository.management.api.search.AuditCriteria;
 import io.gravitee.repository.management.model.Api;
+import io.gravitee.repository.management.model.Application;
 import io.gravitee.repository.management.model.Audit;
 import io.gravitee.repository.management.model.Dashboard;
 import io.gravitee.rest.api.model.UserEntity;
@@ -50,6 +51,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -184,6 +188,98 @@ class AuditServiceImplTest {
                 .findFirst()
                 .orElseThrow();
             return mapper.readTree(definitionOperation.get("value").textValue());
+        }
+    }
+
+    @Nested
+    class ApplicationRegistrationPayload {
+
+        private static final ExecutionContext EXECUTION_CONTEXT = new ExecutionContext("DEFAULT", "DEFAULT");
+
+        @Test
+        void should_audit_a_created_application_with_its_client_id_only() throws Exception {
+            var created = anApplication(registration("my-client-id", "my-secret", "my-token"));
+
+            auditService.createAuditLog(EXECUTION_CONTEXT, anApplicationAudit(null, created));
+
+            assertThat(capturedPatch()).contains("my-client-id").doesNotContain("my-secret").doesNotContain("my-token");
+        }
+
+        @Test
+        void should_audit_an_updated_application_with_its_client_id_only() throws Exception {
+            var before = anApplication(registration("old-client-id", "old-secret", "old-token"));
+            var after = anApplication(registration("new-client-id", "new-secret", "new-token"));
+
+            auditService.createAuditLog(EXECUTION_CONTEXT, anApplicationAudit(before, after));
+
+            assertThat(capturedPatch())
+                .contains("new-client-id")
+                .doesNotContain("new-secret")
+                .doesNotContain("new-token")
+                .doesNotContain("old-secret")
+                .doesNotContain("old-token");
+        }
+
+        @Test
+        void should_keep_the_registration_payload_of_the_audited_application() throws Exception {
+            var created = anApplication(registration("my-client-id", "my-secret", "my-token"));
+
+            auditService.createAuditLog(EXECUTION_CONTEXT, anApplicationAudit(null, created));
+
+            assertThat(created.getMetadata().get(Application.METADATA_REGISTRATION_PAYLOAD)).contains("my-secret", "my-token");
+        }
+
+        @Test
+        void should_leave_out_a_registration_payload_that_cannot_be_parsed() throws Exception {
+            var created = anApplication("not-json{\"client_secret\":\"my-secret\"");
+
+            auditService.createAuditLog(EXECUTION_CONTEXT, anApplicationAudit(null, created));
+
+            assertThat(capturedPatch()).contains("application-id").doesNotContain("my-secret");
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = { "[]", "null", "", "\"text\"" })
+        void should_leave_out_a_registration_payload_that_is_not_an_object(String payload) throws Exception {
+            var created = anApplication(payload);
+
+            auditService.createAuditLog(EXECUTION_CONTEXT, anApplicationAudit(null, created));
+
+            assertThat(capturedPatch()).contains("application-id").doesNotContain("registration_payload");
+        }
+
+        @ParameterizedTest
+        @NullAndEmptySource
+        void should_audit_an_application_without_a_registration_payload(Map<String, String> metadata) throws Exception {
+            var created = new Application();
+            created.setId("application-id");
+            created.setMetadata(metadata);
+
+            auditService.createAuditLog(EXECUTION_CONTEXT, anApplicationAudit(null, created));
+
+            assertThat(capturedPatch()).contains("application-id");
+        }
+
+        private static String registration(String clientId, String clientSecret, String accessToken) {
+            return """
+            {"client_id":"%s","client_secret":"%s","registration_access_token":"%s"}""".formatted(clientId, clientSecret, accessToken);
+        }
+
+        private static Application anApplication(String registrationPayload) {
+            var application = new Application();
+            application.setId("application-id");
+            application.setMetadata(Map.of(Application.METADATA_REGISTRATION_PAYLOAD, registrationPayload));
+            return application;
+        }
+
+        private static AuditService.AuditLogData anApplicationAudit(Object oldValue, Object newValue) {
+            return AuditService.AuditLogData.builder()
+                .referenceType(Audit.AuditReferenceType.APPLICATION)
+                .referenceId("application-id")
+                .event(Application.AuditEvent.APPLICATION_UPDATED)
+                .oldValue(oldValue)
+                .newValue(newValue)
+                .build();
         }
     }
 
