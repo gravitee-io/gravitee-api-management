@@ -18,6 +18,7 @@ package io.gravitee.repository.mongodb.management.internal.api;
 import io.gravitee.repository.mongodb.management.internal.model.TokenMongo;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.mongodb.repository.MongoRepository;
 import org.springframework.data.mongodb.repository.Query;
 import org.springframework.stereotype.Repository;
@@ -29,6 +30,17 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface TokenMongoRepository extends MongoRepository<TokenMongo, String> {
     Optional<TokenMongo> findByToken(String token);
+    Optional<TokenMongo> findByTokenHash(String tokenHash);
+
+    /**
+     * Spring Data does not write {@code null} fields, so the hash is absent from the tokens that have none, and the
+     * {@code null} criterion matches a missing field as well as a null one.
+     * <p>
+     * Sorted by decreasing usage date, which puts the never-used last on MongoDB: a missing or null field sorts before
+     * any value ascending, hence after any value descending.
+     */
+    List<TokenMongo> findByTokenHashIsNullOrderByLastUseAtDesc(Pageable pageable);
+
     List<TokenMongo> findByReferenceTypeAndReferenceId(String referenceType, String referenceId);
 
     @Query(value = "{ 'referenceId': ?0, 'referenceType': ?1 }", fields = "{ _id : 1 }", delete = true)
