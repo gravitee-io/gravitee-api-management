@@ -53,13 +53,16 @@ public class TracingPolicyHook extends AbstractTracingHook implements PolicyHook
 
     @Override
     public Completable pre(final String id, final HttpExecutionContext ctx, final ExecutionPhase executionPhase) {
-        return super
-            .pre(id, ctx, executionPhase)
-            .doOnComplete(() -> {
-                if (isVerboseEnabled(ctx)) {
-                    addPreExecutionEvent(id, ctx, executionPhase);
-                }
-            });
+        return Completable.defer(() -> {
+            clearTriggerAttributes(id, ctx);
+            return super
+                .pre(id, ctx, executionPhase)
+                .doOnComplete(() -> {
+                    if (isVerboseEnabled(ctx)) {
+                        addPreExecutionEvent(id, ctx, executionPhase);
+                    }
+                });
+        });
     }
 
     @Override
@@ -72,6 +75,16 @@ public class TracingPolicyHook extends AbstractTracingHook implements PolicyHook
             }
             endSpan(id, ctx);
         });
+    }
+
+    /**
+     * The trigger attributes are keyed by policy id and only a conditioned policy writes them: without this, an instance
+     * without condition would report the values left by a previous instance sharing its id (every shared policy group
+     * step shares one).
+     */
+    private static void clearTriggerAttributes(final String id, final HttpExecutionContext ctx) {
+        ctx.removeInternalAttribute(ATTR_POLICY_TRIGGER_CONDITION_PREFIX + id);
+        ctx.removeInternalAttribute(ATTR_POLICY_TRIGGER_EXECUTED_PREFIX + id);
     }
 
     private void addTriggerAttributes(final String id, final HttpExecutionContext ctx) {
