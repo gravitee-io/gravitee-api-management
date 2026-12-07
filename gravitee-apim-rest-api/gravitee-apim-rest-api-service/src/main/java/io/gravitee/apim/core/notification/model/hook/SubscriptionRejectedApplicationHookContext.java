@@ -17,6 +17,7 @@ package io.gravitee.apim.core.notification.model.hook;
 
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
 import io.gravitee.rest.api.service.notification.ApplicationHook;
+import java.util.HashMap;
 import java.util.Map;
 
 public class SubscriptionRejectedApplicationHookContext extends ApplicationHookContext {
@@ -45,18 +46,16 @@ public class SubscriptionRejectedApplicationHookContext extends ApplicationHookC
 
     @Override
     protected Map<HookContextEntry, String> getChildProperties() {
-        var referenceKey = referenceType == SubscriptionReferenceType.API_PRODUCT
-            ? HookContextEntry.API_PRODUCT_ID
-            : HookContextEntry.API_ID;
-        return Map.of(
-            referenceKey,
-            referenceId,
-            HookContextEntry.PLAN_ID,
-            planId,
-            HookContextEntry.SUBSCRIPTION_ID,
-            subscriptionId,
-            HookContextEntry.OWNER,
-            applicationPrimaryOwner
-        );
+        var properties = new HashMap<HookContextEntry, String>();
+        properties.put(HookContextEntry.PLAN_ID, planId);
+        properties.put(HookContextEntry.SUBSCRIPTION_ID, subscriptionId);
+        properties.put(HookContextEntry.OWNER, applicationPrimaryOwner);
+        if (referenceId != null) {
+            var referenceKey = referenceType == SubscriptionReferenceType.API_PRODUCT
+                ? HookContextEntry.API_PRODUCT_ID
+                : HookContextEntry.API_ID;
+            properties.put(referenceKey, referenceId);
+        }
+        return properties;
     }
 }
