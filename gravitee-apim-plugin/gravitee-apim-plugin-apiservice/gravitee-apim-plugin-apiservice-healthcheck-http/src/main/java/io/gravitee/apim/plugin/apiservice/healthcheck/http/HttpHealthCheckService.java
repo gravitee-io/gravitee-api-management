@@ -19,6 +19,8 @@ import static io.reactivex.rxjava3.core.Completable.defer;
 import static java.util.Optional.ofNullable;
 
 import com.google.common.base.Strings;
+import io.gravitee.apim.common.log.LoggableTimeout;
+import io.gravitee.apim.common.log.LoggableUri;
 import io.gravitee.apim.plugin.apiservice.healthcheck.http.context.HttpHealthCheckExecutionContext;
 import io.gravitee.apim.plugin.apiservice.healthcheck.http.helper.HttpHealthCheckHelper;
 import io.gravitee.common.cron.CronTrigger;
@@ -252,7 +254,9 @@ public class HttpHealthCheckService implements ApiService {
         if (!URIUtils.isAbsolute(hcConfiguration.getTarget())) {
             return Completable.error(
                 new IllegalArgumentException(
-                    "Target url [" + hcConfiguration.getTarget() + "] must be absolute to perform health check against non http endpoint."
+                    "Target url [" +
+                        LoggableUri.sanitize(hcConfiguration.getTarget()) +
+                        "] must be absolute to perform health check against non http endpoint."
                 )
             );
         }
@@ -286,6 +290,8 @@ public class HttpHealthCheckService implements ApiService {
     private CompletableSource handleConnectError(HttpHealthCheckExecutionContext ctx, String endpointName, Throwable err) {
         final Response response = ctx.response();
         final int statusCode;
+        // A Vert.x request timeout embeds the request target, query string included, in its message.
+        final Throwable loggableErr = LoggableTimeout.sanitize(err);
 
         // Order matters: ConnectTimeoutException extends SocketException, so we check timeouts first.
         // Netty's read/write timeouts share a single io.netty.handler.timeout.TimeoutException superclass.
@@ -294,12 +300,19 @@ public class HttpHealthCheckService implements ApiService {
             err instanceof ConnectTimeoutException ||
             err instanceof io.netty.handler.timeout.TimeoutException
         ) {
-            ctx.withLogger(log).debug("HealthCheck failed for API [{}] endpoint [{}], request timed out", api.getId(), endpointName, err);
+            ctx
+                .withLogger(log)
+                .debug("HealthCheck failed for API [{}] endpoint [{}], request timed out", api.getId(), endpointName, loggableErr);
             statusCode = HttpStatusCode.GATEWAY_TIMEOUT_504;
         } else if (err instanceof UnknownHostException || err instanceof SocketException) {
             ctx
                 .withLogger(log)
-                .debug("HealthCheck failed for API [{}] endpoint [{}], unable to connect to the service", api.getId(), endpointName, err);
+                .debug(
+                    "HealthCheck failed for API [{}] endpoint [{}], unable to connect to the service",
+                    api.getId(),
+                    endpointName,
+                    loggableErr
+                );
             statusCode = UNREACHABLE_SERVICE;
         } else if (err instanceof InterruptionFailureException ife && ife.getExecutionFailure() != null) {
             ctx
@@ -308,17 +321,19 @@ public class HttpHealthCheckService implements ApiService {
                     "HealthCheck failed for API [{}] endpoint [{}], connector raised an execution failure",
                     api.getId(),
                     endpointName,
-                    err
+                    loggableErr
                 );
             statusCode = ife.getExecutionFailure().statusCode();
         } else {
-            ctx.withLogger(log).debug("HealthCheck failed for API [{}] endpoint [{}], unexpected error", api.getId(), endpointName, err);
+            ctx
+                .withLogger(log)
+                .debug("HealthCheck failed for API [{}] endpoint [{}], unexpected error", api.getId(), endpointName, loggableErr);
             statusCode = HttpStatusCode.BAD_GATEWAY_502;
         }
 
         response.status(statusCode);
         if (!Strings.isNullOrEmpty(err.getMessage())) {
-            response.body(Buffer.buffer(err.getMessage()));
+            response.body(Buffer.buffer(LoggableUri.sanitizeUrisIn(err.getMessage())));
         }
         return Completable.complete();
     }
@@ -334,7 +349,7 @@ public class HttpHealthCheckService implements ApiService {
                 "Unable to run health check for api [{}] and endpoint [{}].",
                 api.getId(),
                 endpoint.getDefinition().getName(),
-                throwable
+                LoggableTimeout.sanitize(throwable)
             );
         } else if ((errorCount.get() % LOG_ERROR_COUNT == 0)) {
             logFromNullableExecutionContext(ctxRef).warn(

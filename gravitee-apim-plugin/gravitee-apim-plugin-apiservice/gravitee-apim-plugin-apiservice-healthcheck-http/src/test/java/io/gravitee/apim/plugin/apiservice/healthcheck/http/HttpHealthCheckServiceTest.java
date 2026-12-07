@@ -28,6 +28,10 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.LoggerContext;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.AppenderBase;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import io.gravitee.apim.plugin.apiservice.healthcheck.http.context.HttpHealthCheckExecutionContext;
@@ -55,10 +59,12 @@ import io.gravitee.plugin.alert.AlertEventProducer;
 import io.gravitee.reporter.api.health.EndpointStatus;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
+import io.vertx.core.impl.NoStackTraceTimeoutException;
 import io.vertx.rxjava3.core.Vertx;
 import java.net.SocketException;
 import java.net.UnknownHostException;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -72,6 +78,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 
 /**
  * @author Eric LELEU (eric.leleu at graviteesource.com)
@@ -396,6 +403,50 @@ public class HttpHealthCheckServiceTest {
         }
 
         @Test
+        public void should_keep_the_query_values_of_a_vertx_timeout_out_of_the_report() throws Exception {
+            final Service healthCheck = new Service();
+            healthCheck.setEnabled(true);
+            healthCheck.setOverrideConfiguration(true);
+            healthCheck.setType(HTTP_HEALTH_CHECK_TYPE);
+            services.setHealthCheck(healthCheck);
+
+            when(managedEndpointGroup.getDefinition()).thenReturn(new EndpointGroup());
+
+            CountDownLatch countDownLatch = new CountDownLatch(hcConfig.getFailureThreshold());
+
+            doAnswer(invoker -> {
+                countDownLatch.countDown();
+                return null;
+            })
+                .when(reporterService)
+                .report(any());
+
+            when(endpointConnector.connect(any())).thenAnswer(invokable ->
+                Completable.error(
+                    new NoStackTraceTimeoutException(
+                        "The timeout period of 500ms has been exceeded while executing GET /health?api-key=secret for server h:443"
+                    )
+                )
+            );
+
+            final var cut = new HttpHealthCheckService(api, deploymentContext, gatewayConfig);
+            cut.start();
+
+            Assertions.assertThat(cut.getJobs()).isNotNull().hasSize(1);
+            Assertions.assertThat(countDownLatch.await(10, TimeUnit.SECONDS)).isTrue();
+            cut.stop();
+
+            verify(reporterService, times(hcConfig.getFailureThreshold())).report(
+                argThat(
+                    (EndpointStatus reportable) ->
+                        !reportable.isSuccess() &&
+                        reportable.getSteps().get(0).getResponse().getBody().contains("GET /health?api-key=***") &&
+                        !reportable.getSteps().get(0).getResponse().getBody().contains("secret")
+                )
+            );
+        }
+
+        @Test
         public void should_report_failure_on_unexpected_connector_error() throws Exception {
             final Service healthCheck = new Service();
             healthCheck.setEnabled(true);
@@ -640,6 +691,74 @@ public class HttpHealthCheckServiceTest {
                         reportable.isSuccess()
                 )
             );
+        }
+
+        @Test
+        public void should_keep_the_query_values_of_an_invalid_target_out_of_the_warning() throws Exception {
+            when(deploymentContext.getComponent(Api.class)).thenReturn(api);
+            when(deploymentContext.getComponent(Node.class)).thenReturn(node);
+            when(deploymentContext.getComponent(ReporterService.class)).thenReturn(reporterService);
+            when(deploymentContext.getComponent(AlertEventProducer.class)).thenReturn(alertEventProducer);
+            lenient().when(deploymentContext.getComponent(Configuration.class)).thenReturn(configuration);
+            lenient()
+                .when(
+                    configuration.getProperty(
+                        HttpHealthCheckService.BODY_READ_TIMEOUT_PROPERTY,
+                        Long.class,
+                        HttpHealthCheckService.DEFAULT_BODY_READ_TIMEOUT_MS
+                    )
+                )
+                .thenReturn(HttpHealthCheckService.DEFAULT_BODY_READ_TIMEOUT_MS);
+
+            hcConfig.setTarget("/health?api-key=secret");
+            hcConfig.setSchedule("* * * * * *");
+            hcConfig.setAssertion("{#response.status == 200}");
+            hcConfig.setMethod(HttpMethod.GET);
+
+            when(pluginConfigurationHelper.readConfiguration(any(), any())).thenReturn(hcConfig);
+
+            final var services = new EndpointServices();
+            when(endpoint.getServices()).thenReturn(services);
+            when(endpoint.getType()).thenReturn(ENDPOINT_TYPE);
+            when(endpoint.getName()).thenReturn(ENDPOINT_NAME);
+
+            final var managedEndpoint = new DefaultManagedEndpoint(endpoint, managedEndpointGroup, endpointConnector);
+            when(endpointManager.all()).thenReturn(List.of(managedEndpoint));
+
+            final Service healthCheck = new Service();
+            healthCheck.setEnabled(true);
+            healthCheck.setOverrideConfiguration(true);
+            healthCheck.setType(HTTP_HEALTH_CHECK_TYPE);
+            services.setHealthCheck(healthCheck);
+            lenient().when(managedEndpointGroup.getDefinition()).thenReturn(new EndpointGroup());
+
+            final CountDownLatch warned = new CountDownLatch(1);
+            final List<ILoggingEvent> warnings = new CopyOnWriteArrayList<>();
+            final AppenderBase<ILoggingEvent> appender = new AppenderBase<>() {
+                @Override
+                protected void append(ILoggingEvent event) {
+                    if (event.getLevel() == Level.WARN) {
+                        warnings.add(event);
+                        warned.countDown();
+                    }
+                }
+            };
+            appender.start();
+            final var logger = ((LoggerContext) LoggerFactory.getILoggerFactory()).getLogger(HttpHealthCheckService.class);
+            logger.addAppender(appender);
+
+            final var cut = new HttpHealthCheckService(api, deploymentContext, gatewayConfig);
+            try {
+                cut.start();
+                Assertions.assertThat(warned.await(10, TimeUnit.SECONDS)).isTrue();
+            } finally {
+                cut.stop();
+                logger.detachAppender(appender);
+            }
+
+            Assertions.assertThat(warnings.get(0).getThrowableProxy().getMessage())
+                .contains("/health?api-key=***")
+                .doesNotContain("secret");
         }
 
         @Test
