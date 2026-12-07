@@ -3361,7 +3361,7 @@ __metadata:
     "@fontsource/ibm-plex-sans": "npm:5.2.5"
     "@fontsource/montserrat": "npm:5.2.5"
     "@gravitee/ui-components": "npm:5.0.1"
-    "@highcharts/map-collection": "npm:2.3.0"
+    "@highcharts/map-collection": "npm:2.3.3"
     "@messageformat/core": "npm:3.4.0"
     "@ngneat/spectator": "npm:19.4.1"
     "@ngx-translate/core": "npm:14.0.0"
@@ -3460,10 +3460,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@highcharts/map-collection@npm:2.3.0":
-  version: 2.3.0
-  resolution: "@highcharts/map-collection@npm:2.3.0"
-  checksum: 10c0/b811dcf623fdd1e1ab7c9a2bf1e30519217a54e83769d6f4fa28ed63bf7e45f0ab2f240c10f1a4bafd9aab5ff05744e5c4f82458870c35d34c0ff2bc57f49663
+"@highcharts/map-collection@npm:2.3.3":
+  version: 2.3.3
+  resolution: "@highcharts/map-collection@npm:2.3.3"
+  checksum: 10c0/ef45ae8920628e408c34be2a01cbeb19567cd2b06415fbdfb9d66798fbf76ddabd5d2d5db7d4787614f707b39b226638a7ffca55f0d075dd93c0d14c9c0f8d23
   languageName: node
   linkType: hard
 
