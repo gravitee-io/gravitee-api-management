@@ -84,7 +84,7 @@
     "@angular/compiler-cli": "20.3.31",
     "@angular/language-service": "20.3.31",
     "@babel/preset-env": "7.26.9",
-    "@messageformat/core": "3.4.0",
+    "@messageformat/core": "3.4.1",
     "@ngneat/spectator": "19.4.1",
     "@types/jest": "29.5.14",
     "@types/js-yaml": "4.0.9",
