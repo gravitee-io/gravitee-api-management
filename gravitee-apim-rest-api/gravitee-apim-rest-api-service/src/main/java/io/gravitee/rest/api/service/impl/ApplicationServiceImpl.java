@@ -1619,6 +1619,7 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
 
         ExecutionContext executionContext = new ExecutionContext(environmentService.findById(application.getEnvironmentId()));
         ApplicationEntity applicationEntity = convertAndFillPrimaryOwner(executionContext, application);
+        applicationEntity.clearClientSecret();
 
         Map<String, Object> dataAsMap = mapper.convertValue(applicationEntity, Map.class);
         dataAsMap.remove("picture");
