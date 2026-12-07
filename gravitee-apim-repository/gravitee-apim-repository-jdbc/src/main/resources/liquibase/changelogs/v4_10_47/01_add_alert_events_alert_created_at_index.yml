@@ -1,0 +1,19 @@
+databaseChangeLog:
+  - changeSet:
+      id: 4.10.47_01_add_alert_events_alert_created_at_index
+      author: GraviteeSource Team
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                indexName: idx_${gravitee_prefix}alert_events_alert_created_at
+                tableName: ${gravitee_prefix}alert_events
+      changes:
+        - createIndex:
+            indexName: idx_${gravitee_prefix}alert_events_alert_created_at
+            tableName: ${gravitee_prefix}alert_events
+            columns:
+              - column:
+                  name: alert
+              - column:
+                  name: created_at
