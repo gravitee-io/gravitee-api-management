@@ -104,4 +104,9 @@ public class UpgraderOrder {
     public static final int CREDENTIAL_PERMISSION_UPGRADER = 967;
     public static final int GAMMA_HITL_PERMISSIONS_UPGRADER = 968;
     public static final int GUARDRAIL_STEPS_UPGRADER = 969;
+<<<<<<< HEAD
+=======
+    public static final int LIVE_SESSION_PERMISSION_UPGRADER = 970;
+    public static final int ENVIRONMENT_USER_DOCUMENTATION_PERMISSION_UPGRADER = 971;
+>>>>>>> c7a3596 (fix(rest-api): remove documentation read from the default environment user role (#22648))
 }

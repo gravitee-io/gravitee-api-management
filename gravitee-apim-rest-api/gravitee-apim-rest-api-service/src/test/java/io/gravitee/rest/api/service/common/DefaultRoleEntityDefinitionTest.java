@@ -36,4 +36,36 @@ class DefaultRoleEntityDefinitionTest {
             EnvironmentPermission.HITL_NOTIFICATIONS.getName()
         );
     }
+<<<<<<< HEAD
+=======
+
+    @Test
+    void default_environment_user_role_grants_no_documentation_management() {
+        assertThat(DEFAULT_ROLE_ENVIRONMENT_USER.getPermissions()).doesNotContainKey(EnvironmentPermission.DOCUMENTATION.getName());
+    }
+
+    @Test
+    void only_the_api_owner_role_grants_crud_on_live_sessions() {
+        String liveSession = ApiPermission.LIVE_SESSION.getName();
+
+        assertThat(ROLE_API_OWNER.getPermissions().get(liveSession)).containsExactlyInAnyOrder(
+            CREATE.getId(),
+            READ.getId(),
+            UPDATE.getId(),
+            DELETE.getId()
+        );
+        assertThat(DEFAULT_ROLE_API_USER.getPermissions()).doesNotContainKey(liveSession);
+        assertThat(ROLE_API_REVIEWER.getPermissions()).doesNotContainKey(liveSession);
+    }
+
+    @Test
+    void api_primary_owner_holds_every_api_permission_but_reviews() {
+        Permission[] expected = EnumSet.complementOf(EnumSet.of(ApiPermission.REVIEWS)).toArray(Permission[]::new);
+
+        assertThat(apiPrimaryOwnerPermissions())
+            .containsExactlyInAnyOrder(expected)
+            .contains(ApiPermission.LIVE_SESSION)
+            .isNotSameAs(apiPrimaryOwnerPermissions());
+    }
+>>>>>>> c7a3596 (fix(rest-api): remove documentation read from the default environment user role (#22648))
 }
