@@ -283,3 +283,87 @@ tests:
       - notMatchRegex:
           path: data["gravitee.yml"]
           pattern: "backendLogin"
+  - it: Enable Kafka with credential revalidation interval and OAUTHBEARER max token lifetime
+    template: gateway/gateway-configmap.yaml
+    set:
+      gateway:
+        kafka:
+          enabled: true
+          requestTimeout: 42
+          credentialRevalidationInterval: 0
+          oauthbearer:
+            maxTokenLifetime: 600000
+    asserts:
+      - matchRegex:
+          path: data["gravitee.yml"]
+          pattern: |
+            kafka:
+              enabled: true
+              requestTimeout: 42
+              credentialRevalidationInterval: 0
+              oauthbearer:
+                maxTokenLifetime: 600000
+  - it: Enable Kafka with only the credential revalidation interval, rendered as an integer
+    template: gateway/gateway-configmap.yaml
+    set:
+      gateway:
+        kafka:
+          enabled: true
+          credentialRevalidationInterval: 1000000
+    asserts:
+      - matchRegex:
+          path: data["gravitee.yml"]
+          pattern: "credentialRevalidationInterval: 1000000\\n"
+      - notMatchRegex:
+          path: data["gravitee.yml"]
+          pattern: "oauthbearer|maxTokenLifetime"
+  - it: Enable Kafka with only the OAUTHBEARER max token lifetime, rendered as an integer
+    template: gateway/gateway-configmap.yaml
+    set:
+      gateway:
+        kafka:
+          enabled: true
+          oauthbearer:
+            maxTokenLifetime: 3600000
+    asserts:
+      - matchRegex:
+          path: data["gravitee.yml"]
+          pattern: "oauthbearer:\\n\\s+maxTokenLifetime: 3600000\\n"
+      - notMatchRegex:
+          path: data["gravitee.yml"]
+          pattern: "credentialRevalidationInterval"
+  - it: Enable Kafka and keep a credential revalidation interval placeholder, never rendered as 0
+    template: gateway/gateway-configmap.yaml
+    set:
+      gateway:
+        kafka:
+          enabled: true
+          credentialRevalidationInterval: ${REVALIDATION_INTERVAL}
+    asserts:
+      - matchRegex:
+          path: data["gravitee.yml"]
+          pattern: 'credentialRevalidationInterval: "\$\{REVALIDATION_INTERVAL\}"'
+      - notMatchRegex:
+          path: data["gravitee.yml"]
+          pattern: "credentialRevalidationInterval: 0"
+  - it: Enable Kafka and keep credential revalidation interval and OAUTHBEARER unset by default
+    template: gateway/gateway-configmap.yaml
+    set:
+      gateway:
+        kafka:
+          enabled: true
+    asserts:
+      - notMatchRegex:
+          path: data["gravitee.yml"]
+          pattern: "credentialRevalidationInterval|oauthbearer|maxTokenLifetime"
+  - it: Render no OAUTHBEARER block when it is empty
+    template: gateway/gateway-configmap.yaml
+    set:
+      gateway:
+        kafka:
+          enabled: true
+          oauthbearer: {}
+    asserts:
+      - notMatchRegex:
+          path: data["gravitee.yml"]
+          pattern: "oauthbearer"
