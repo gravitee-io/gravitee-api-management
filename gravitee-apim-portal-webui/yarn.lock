@@ -3398,7 +3398,7 @@ __metadata:
     marked-emoji: "npm:1.4.3"
     marked-extended-tables: "npm:1.1.1"
     marked-gfm-heading-id: "npm:3.2.0"
-    marked-highlight: "npm:2.2.1"
+    marked-highlight: "npm:2.2.4"
     ng-packagr: "npm:20.3.2"
     ngx-cookie-service: "npm:19.1.2"
     ngx-translate-messageformat-compiler: "npm:6.5.1"
@@ -13000,12 +13000,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"marked-highlight@npm:2.2.1":
-  version: 2.2.1
-  resolution: "marked-highlight@npm:2.2.1"
+"marked-highlight@npm:2.2.4":
+  version: 2.2.4
+  resolution: "marked-highlight@npm:2.2.4"
   peerDependencies:
-    marked: ">=4 <16"
-  checksum: 10c0/cc3240750e05a184576a991b3b23e5a84c90356d70b850a51f08a2144e2febce7332f957813d42645698ef24356d37c42825bb178a417d4ae9c8cc5ca37c6b45
+    marked: ">=4 <19"
+  checksum: 10c0/27a1f017bc48c14ec2b5838439d819a7efb5d487459900a57119f178f9e8b27bdb5e8f934ae682a053a4c66b0b71f6b6209ec8c1e520a040fadb8f3b6703f9c8
   languageName: node
   linkType: hard
 
