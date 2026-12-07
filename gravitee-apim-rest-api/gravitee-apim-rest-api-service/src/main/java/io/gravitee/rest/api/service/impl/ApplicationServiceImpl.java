@@ -1488,7 +1488,9 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
                     .filter(application -> application.getId().equals(applicationEntity.getId()))
                     .findFirst()
                     .get();
-                item.setSettings(getSettings(executionContext, app, false));
+                final ApplicationSettings settings = getSettings(executionContext, app, false);
+                settings.clearClientSecret();
+                item.setSettings(settings);
                 return item;
             })
             .collect(Collectors.toCollection(LinkedHashSet::new));
