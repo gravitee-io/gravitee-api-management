@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 
 /**
  * @author Guillaume LAMIRAND (guillaume.lamirand at graviteesource.com)
@@ -76,6 +77,16 @@ public class BufferFlow implements OnBuffersInterceptor {
             return chunks.firstElement();
         }
         return Maybe.empty();
+    }
+
+    /**
+     * Gives the body already buffered, without consuming it nor resetting the cache.
+     *
+     * @return {@code null} when the body is not buffered, {@link Maybe#empty()} when an empty body is buffered, the
+     * buffered body otherwise.
+     */
+    public @Nullable Maybe<Buffer> cachedBody() {
+        return cachedBuffer;
     }
 
     public void body(Buffer buffer) {
