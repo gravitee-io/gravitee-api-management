@@ -1,0 +1,28 @@
+{
+    "id": "organization-body-capture",
+    "hrids": ["organization-body-capture"],
+    "name": "organization-body-capture",
+    "description": "organization-body-capture",
+    "flowMode": "DEFAULT",
+    "flows": [
+        {
+            "name": "",
+            "path-operator": {
+                "path": "/",
+                "operator": "STARTS_WITH"
+            },
+            "condition": "",
+            "pre": [
+                {
+                    "name": "Add Request Header",
+                    "description": "",
+                    "enabled": true,
+                    "policy": "add-header",
+                    "configuration": {}
+                }
+            ],
+            "post": [],
+            "enabled": true
+        }
+    ]
+}
