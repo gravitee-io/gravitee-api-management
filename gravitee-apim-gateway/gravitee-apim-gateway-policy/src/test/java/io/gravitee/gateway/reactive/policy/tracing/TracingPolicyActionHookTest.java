@@ -24,6 +24,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.gravitee.gateway.api.buffer.Buffer;
 import io.gravitee.gateway.reactive.api.ExecutionFailure;
 import io.gravitee.gateway.reactive.api.ExecutionPhase;
 import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
@@ -123,5 +124,21 @@ class TracingPolicyActionHookTest {
         verify(span).withAttribute("gravitee.execution-failure.key", "BLOCKED");
         verify(span).withAttribute("gravitee.execution-failure.status-code", 403);
         verify(tracer).endOnError(span, "blocked");
+    }
+
+    @Test
+    void should_capture_the_body_like_the_policy_hook() {
+        // Given
+        LiveSessionFixture fixture = new LiveSessionFixture().withBodyCapture(1024);
+        fixture.request.withBody("application/json", LiveSessionFixture.chunks("original"), 8);
+
+        // When
+        fixture.runPolicy(hook, "guardrail", ExecutionPhase.REQUEST, () ->
+            fixture.request.onBody(body -> body.map(buffer -> Buffer.buffer("rewritten")))
+        );
+
+        // Then
+        assertThat(fixture.event(0).attributes()).containsEntry(LiveSessionBodyCapture.ATTR_HTTP_REQUEST_BODY, "original");
+        assertThat(fixture.event(1).attributes()).containsEntry(LiveSessionBodyCapture.ATTR_HTTP_REQUEST_BODY, "rewritten");
     }
 }

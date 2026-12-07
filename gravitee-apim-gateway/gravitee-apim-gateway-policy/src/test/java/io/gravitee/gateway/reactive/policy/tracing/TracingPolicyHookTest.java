@@ -58,6 +58,7 @@ class TracingPolicyHookTest {
     void setUp() {
         hook = new TracingPolicyHook();
         lenient().when(ctx.getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED)).thenReturn(null);
+        lenient().when(ctx.getInternalAttribute(TracingPolicyHook.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE)).thenReturn(null);
     }
 
     @Test
