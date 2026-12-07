@@ -15,6 +15,7 @@
  */
 package io.gravitee.apim.core.log.crud_service;
 
+import io.gravitee.apim.core.log.model.SearchWindow;
 import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.rest.api.model.analytics.SearchLogsFilters;
 import io.gravitee.rest.api.model.common.Pageable;
@@ -57,6 +58,22 @@ public interface ConnectionLogsCrudService {
         Pageable pageable,
         List<DefinitionVersion> definitionVersions
     );
+    /**
+     * The same search, within a {@link SearchWindow}: a page cut at its last row, counted or not. The rows are those
+     * the unbounded search serves for the same filters and page.
+     *
+     * @throws IllegalArgumentException when the page starts at or past the window's last row, or when a bounded window
+     *     is combined with a body text filter (its pages are read from the body index, not cut there)
+     */
+    SearchLogsResponse<BaseConnectionLog> searchApiConnectionLogs(
+        ExecutionContext executionContext,
+        Set<String> apiIds,
+        SearchLogsFilters logsFilters,
+        Pageable pageable,
+        SearchWindow window,
+        List<DefinitionVersion> definitionVersions
+    );
+
     SearchLogsResponse<BaseConnectionLog> searchApplicationConnectionLogs(
         ExecutionContext executionContext,
         String applicationId,
