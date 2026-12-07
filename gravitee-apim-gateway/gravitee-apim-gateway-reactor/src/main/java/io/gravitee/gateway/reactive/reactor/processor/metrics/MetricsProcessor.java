@@ -22,9 +22,11 @@ import io.gravitee.gateway.api.buffer.Buffer;
 import io.gravitee.gateway.api.http.HttpHeaderNames;
 import io.gravitee.gateway.env.GatewayConfiguration;
 import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
+import io.gravitee.gateway.reactive.api.context.TlsSession;
 import io.gravitee.gateway.reactive.core.context.HttpExecutionContextInternal;
 import io.gravitee.gateway.reactive.core.context.HttpRequestInternal;
 import io.gravitee.gateway.reactive.core.processor.Processor;
+import io.gravitee.gateway.reactive.core.tls.TlsMetrics;
 import io.gravitee.gateway.reactor.ReactableApi;
 import io.gravitee.reporter.api.v4.metric.Metrics;
 import io.gravitee.reporter.api.v4.metric.NoopMetrics;
@@ -110,7 +112,14 @@ public class MetricsProcessor implements Processor {
 
             // Set gateway zone
             gatewayConfiguration.zone().ifPresent(metricsBuilder::zone);
-            ctx.metrics(metricsBuilder.enabled(true).build());
+            final Metrics metrics = metricsBuilder.enabled(true).build();
+            if (request != null) {
+                final TlsSession tlsSession = request.tlsSession();
+                if (tlsSession != null && tlsSession.isSSLConnection()) {
+                    TlsMetrics.inbound(metrics, tlsSession);
+                }
+            }
+            ctx.metrics(metrics);
         } else {
             ctx.metrics(new NoopMetrics());
         }

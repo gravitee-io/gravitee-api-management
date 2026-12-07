@@ -281,6 +281,37 @@ class HttpConnectorTest {
     }
 
     @Test
+    void should_record_the_tls_key_exchange_of_the_backend_connection() throws InterruptedException {
+        when(request.method()).thenReturn(HttpMethod.GET);
+        configuration.setTarget("https://localhost:" + wiremock.httpsPort() + "/team");
+        sharedConfiguration.getSslOptions().setTrustAll(true);
+        sharedConfiguration.getSslOptions().setHostnameVerifier(false);
+        cut = new HttpConnector(configuration, sharedConfiguration, new HttpClientFactory());
+        wiremock.stubFor(get("/team").willReturn(ok(BACKEND_RESPONSE_BODY)));
+
+        final TestObserver<Void> obs = cut.connect(ctx).test();
+
+        assertNoTimeout(obs);
+        obs.assertComplete();
+        // Values depend on the groups of the JVM running the test; their presence is what the connector owns.
+        verify(metrics).putAdditionalKeywordMetric(eq("keyword_tls_endpoint_protocol"), anyString());
+        verify(metrics).putAdditionalKeywordMetric(eq("keyword_tls_endpoint_pqc-readiness"), anyString());
+        verify(metrics).putAdditionalKeywordMetric(eq("keyword_tls_endpoint_cert-key-alg"), anyString());
+    }
+
+    @Test
+    void should_record_no_tls_metric_for_a_plain_http_backend() throws InterruptedException {
+        when(request.method()).thenReturn(HttpMethod.GET);
+        wiremock.stubFor(get("/team").willReturn(ok(BACKEND_RESPONSE_BODY)));
+
+        final TestObserver<Void> obs = cut.connect(ctx).test();
+
+        assertNoTimeout(obs);
+        obs.assertComplete();
+        verify(metrics, never()).putAdditionalKeywordMetric(eq("keyword_tls_endpoint_protocol"), anyString());
+    }
+
+    @Test
     void should_record_backend_connection_reset_on_metrics_when_response_stream_fails() {
         when(metrics.getErrorKey()).thenReturn(null);
 

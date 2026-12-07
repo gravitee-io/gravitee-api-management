@@ -40,6 +40,7 @@ import io.gravitee.gateway.http.vertx.VertxHttpHeaders;
 import io.gravitee.gateway.reactive.api.context.http.HttpExecutionContext;
 import io.gravitee.gateway.reactive.api.context.http.HttpRequest;
 import io.gravitee.gateway.reactive.api.context.http.HttpResponse;
+import io.gravitee.gateway.reactive.core.tls.TlsMetrics;
 import io.gravitee.gateway.reactive.http.vertx.VertxHttpServerResponse;
 import io.gravitee.node.api.opentelemetry.Span;
 import io.gravitee.node.api.opentelemetry.http.ObservableHttpClientRequest;
@@ -324,6 +325,7 @@ public class HttpConnector implements ProxyConnector {
                 .onComplete(asyncRequest -> {
                     if (asyncRequest.succeeded()) {
                         recordEndpointConnectTime(ctx, connectStartNs);
+                        recordEndpointTls(ctx, asyncRequest.result().connection());
                         final HttpClientRequest upstreamRequest = HttpClientRequest.newInstance(asyncRequest.result());
                         // Publish the request before checking for disposal so a concurrent disposal either sees it
                         // (doOnDispose resets it) or is detected right below; getAndSet(null) makes the double reset
@@ -577,6 +579,16 @@ public class HttpConnector implements ProxyConnector {
         final var metrics = ctx.metrics();
         if (metrics != null) {
             metrics.setEndpointConnectTimeNs(System.nanoTime() - connectStartNs);
+        }
+    }
+
+    /**
+     * Records the TLS facts of the pooled connection the request got: they describe the handshake that opened it.
+     * Under failover or retry, the last endpoint tried wins.
+     */
+    private void recordEndpointTls(final HttpExecutionContext ctx, final HttpConnection connection) {
+        if (connection != null && connection.isSsl()) {
+            TlsMetrics.endpoint(ctx.metrics(), connection.sslSession());
         }
     }
 

@@ -15,7 +15,7 @@
  */
 package io.gravitee.gateway.reactive.reactor.processor.metrics;
 
-import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -23,12 +23,16 @@ import io.gravitee.definition.model.v4.Api;
 import io.gravitee.definition.model.v4.analytics.Analytics;
 import io.gravitee.gateway.env.GatewayConfiguration;
 import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
+import io.gravitee.gateway.reactive.api.context.TlsSession;
 import io.gravitee.gateway.reactive.api.tracing.Tracer;
 import io.gravitee.gateway.reactive.reactor.processor.AbstractProcessorTest;
 import io.gravitee.gateway.reactor.ReactableApi;
+import io.gravitee.node.vertx.ssl.TlsHandshakeInfo;
 import io.gravitee.reporter.api.v4.metric.Metrics;
 import io.gravitee.reporter.api.v4.metric.NoopMetrics;
+import java.util.List;
 import java.util.Optional;
+import javax.net.ssl.SSLPeerUnverifiedException;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
@@ -72,6 +76,54 @@ class MetricsProcessorTest extends AbstractProcessorTest {
             // Then
             Metrics metrics = ctx.metrics();
             assertThat(metrics.isEnabled()).isTrue();
+        }
+
+        @Test
+        void should_record_the_tls_key_exchange_of_the_client_connection() throws Exception {
+            // Given
+            Api api = new Api();
+            api.setAnalytics(new Analytics());
+            when(reactableApi.getDefinitionVersion()).thenReturn(api.getDefinitionVersion());
+            when(reactableApi.getDefinition()).thenReturn(api);
+            ctx.setInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_REACTABLE_API, reactableApi);
+            final TlsSession tlsSession = mock(TlsSession.class);
+            when(tlsSession.isSSLConnection()).thenReturn(true);
+            when(tlsSession.getProtocol()).thenReturn("TLSv1.3");
+            when(tlsSession.getPeerCertificates()).thenThrow(new SSLPeerUnverifiedException("no client certificate"));
+            when(tlsSession.getValue(TlsHandshakeInfo.SESSION_KEY)).thenReturn(
+                new TlsHandshakeInfo(List.of("X25519MLKEM768", "x25519"), List.of("X25519MLKEM768"), "X25519MLKEM768", false, null)
+            );
+            when(mockRequest.tlsSession()).thenReturn(tlsSession);
+            metricsProcessor = new MetricsProcessor(gatewayConfiguration, true);
+
+            // When
+            metricsProcessor.execute(ctx).test().assertComplete();
+
+            // Then
+            assertThat(ctx.metrics().keywordAdditionalMetrics())
+                .containsEntry("keyword_tls_protocol", "TLSv1.3")
+                .containsEntry("keyword_tls_group", "X25519MLKEM768")
+                .containsEntry("keyword_tls_pqc-readiness", "ready");
+        }
+
+        @Test
+        void should_record_no_tls_metric_on_a_plain_http_connection() {
+            // Given
+            Api api = new Api();
+            api.setAnalytics(new Analytics());
+            when(reactableApi.getDefinitionVersion()).thenReturn(api.getDefinitionVersion());
+            when(reactableApi.getDefinition()).thenReturn(api);
+            ctx.setInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_REACTABLE_API, reactableApi);
+            final TlsSession tlsSession = mock(TlsSession.class);
+            when(tlsSession.isSSLConnection()).thenReturn(false);
+            when(mockRequest.tlsSession()).thenReturn(tlsSession);
+            metricsProcessor = new MetricsProcessor(gatewayConfiguration, true);
+
+            // When
+            metricsProcessor.execute(ctx).test().assertComplete();
+
+            // Then
+            assertThat(ctx.metrics().keywordAdditionalMetrics()).isNullOrEmpty();
         }
 
         @Test
