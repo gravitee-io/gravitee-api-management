@@ -6,6 +6,7 @@
 # Checks out the default branch, never the pull request head, so a pull request
 # cannot change the gate and a fork never receives the Jira credentials.
 # A commit on a support branch cannot change the script either.
+# Renovate pull requests skip the check.
 name: Jira link
 
 on:
@@ -16,12 +17,15 @@ permissions:
     contents: read
 
 concurrency:
-    group: jira-link-${{ github.event.pull_request.number }}
+    # Renovate pull requests get a group per run: the run of the opened event, cancelled by the
+    # labeled event that follows, would stay on the commit and hold Renovate's automerge forever.
+    group: jira-link-${{ github.event.pull_request.number }}${{ github.event.pull_request.user.login == 'renovate[bot]' && format('-{0}', github.run_id) || '' }}
     cancel-in-progress: true
 
 jobs:
     check:
         name: Jira link
+        if: github.event.pull_request.user.login != 'renovate[bot]'
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@v6.1.0
