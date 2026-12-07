@@ -146,15 +146,16 @@ public class Token {
         return Objects.hash(id, token, tokenHash, referenceType, referenceId, name, expiresAt, createdAt, lastUseAt);
     }
 
+    /**
+     * Prints no hash: {@code JdbcAbstractCrudRepository} logs the whole item on create and update, and
+     * {@code JdbcObjectMapper} on each statement, so whatever authenticates a token would land in the logs.
+     */
     @Override
     public String toString() {
         return (
             "Token{" +
             "id='" +
             id +
-            '\'' +
-            ", token='" +
-            token +
             '\'' +
             ", referenceType='" +
             referenceType +
