@@ -33,6 +33,7 @@ import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.exceptions.TokenNameAlreadyExistsException;
 import io.gravitee.rest.api.service.exceptions.TokenNotFoundException;
+import io.gravitee.rest.api.service.exceptions.TooManyTokensException;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
@@ -71,6 +72,13 @@ public class TokenServiceImpl extends AbstractService implements TokenService {
 
     private final Semaphore legacyScan = new Semaphore(1);
 
+    /**
+     * How long an authentication waits for its turn. Waiting rather than refusing straight away is what keeps two
+     * ordinary requests carrying the same unmigrated token from being answered 401; the bound is what keeps a burst
+     * from holding threads for as long as it likes.
+     */
+    private long legacyScanWaitMs = 2_000;
+
     @Lazy
     @Autowired
     private TokenRepository tokenRepository;
@@ -92,8 +100,11 @@ public class TokenServiceImpl extends AbstractService implements TokenService {
     @Override
     public TokenEntity create(final ExecutionContext executionContext, NewTokenEntity newToken, String user) {
         try {
-            // check if name already exists
             final List<TokenEntity> tokens = findByUser(user);
+            if (tokens.size() >= MAX_TOKENS_PER_USER) {
+                throw new TooManyTokensException(MAX_TOKENS_PER_USER);
+            }
+            // check if name already exists
             final boolean nameAlreadyExists = tokens.stream().anyMatch(token -> newToken.getName().equalsIgnoreCase(token.getName()));
             if (nameAlreadyExists) {
                 throw new TokenNameAlreadyExistsException(newToken.getName());
