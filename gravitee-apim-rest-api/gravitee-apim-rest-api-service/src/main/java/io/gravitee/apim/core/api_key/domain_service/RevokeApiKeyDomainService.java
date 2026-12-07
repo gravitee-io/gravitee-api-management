@@ -103,16 +103,17 @@ public class RevokeApiKeyDomainService {
         SubscriptionEntity subscription,
         AuditInfo auditInfo
     ) {
+        String referenceId = subscription.referenceIdOrApiId();
+        if (referenceId == null) {
+            return;
+        }
         boolean isApiProduct = SubscriptionReferenceType.API_PRODUCT.equals(subscription.getReferenceType());
-        String referenceId = isApiProduct ? subscription.getReferenceId() : subscription.getApiId();
 
         Map<AuditProperties, String> properties = new HashMap<>();
         // Audit records are readable by anyone holding the audit permission, so they identify the API key by its
         // id: the key value itself is a credential that can be replayed against the gateway.
         properties.put(AuditProperties.API_KEY, apiKeyEntity.getId());
-        if (referenceId != null) {
-            properties.put(isApiProduct ? AuditProperties.API_PRODUCT : AuditProperties.API, referenceId);
-        }
+        properties.put(isApiProduct ? AuditProperties.API_PRODUCT : AuditProperties.API, referenceId);
         properties.put(AuditProperties.APPLICATION, subscription.getApplicationId());
 
         var auditedApiKey = apiKeyEntity.toBuilder().key(null).build();
