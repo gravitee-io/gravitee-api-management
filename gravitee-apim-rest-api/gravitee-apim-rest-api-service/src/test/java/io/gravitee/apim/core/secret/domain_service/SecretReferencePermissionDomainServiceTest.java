@@ -866,6 +866,55 @@ class SecretReferencePermissionDomainServiceTest {
 
             assertThatThrownBy(() -> validate(null, stepWith(configuration))).isInstanceOf(ValidationDomainException.class);
         }
+
+        @Test
+        void should_refuse_a_secrets_get_use_newly_written_as_the_value_of_a_stored_key_holding_it() {
+            var key = "{ #secrets.get('/vault/secret/db:password')}";
+            var stored = stepWith("{\"" + key + "\":\"x\"}");
+
+            assertThatCode(() -> validate(stored, stepWith("{\"" + key + "\":\"x\"}"))).doesNotThrowAnyException();
+            assertThatThrownBy(() -> validate(stored, stepWith("{\"" + key + "\":\"" + key + "\"}"))).isInstanceOf(
+                ValidationDomainException.class
+            );
+        }
+    }
+
+    @Nested
+    class EscapedText {
+
+        // Literal ' text: SpEL reads it as four characters of a quoted literal, not as a quote.
+        private static final String ESCAPED_QUOTE_IN_A_LITERAL =
+            "{#request.id + '\\u0027}' + #secrets.fromGrant('ctx-1', #secret_field_access_control_var)}";
+
+        @Test
+        void should_check_a_text_of_the_definition_as_the_gateway_reads_it_without_decoding_its_escapes() {
+            var condition = new Step();
+            condition.setPolicy("transform-headers");
+            condition.setCondition(ESCAPED_QUOTE_IN_A_LITERAL);
+            var flow = new Flow();
+            flow.setRequest(List.of(condition));
+
+            assertThatThrownBy(() -> validate(null, Map.of("flows", List.of(flow))))
+                .isInstanceOf(ValidationDomainException.class)
+                .hasMessageContaining("/flows/0/request/0/condition");
+            assertThatThrownBy(() -> validate(null, header(ESCAPED_QUOTE_IN_A_LITERAL))).isInstanceOf(ValidationDomainException.class);
+        }
+
+        @Test
+        void should_check_a_configuration_value_as_its_plugin_reads_it_once_decoded() {
+            var configuration = new ObjectMapper().valueToTree(Map.of("value", ESCAPED_QUOTE_IN_A_LITERAL)).toString();
+
+            assertThatThrownBy(() -> validate(null, stepWith(configuration)))
+                .isInstanceOf(ValidationDomainException.class)
+                .hasMessageContaining("/flows/0/request/0/configuration/value");
+        }
+
+        @Test
+        void should_check_the_decoded_text_of_a_configuration_that_is_not_one_plain_json_document() {
+            var configuration = "{\"value\":\"{\\u0023secrets.fromGrant('ctx-1', #secret_field_access_control_var)}\"";
+
+            assertThatThrownBy(() -> validate(null, stepWith(configuration))).isInstanceOf(ValidationDomainException.class);
+        }
     }
 
     @Nested
@@ -1032,6 +1081,53 @@ class SecretReferencePermissionDomainServiceTest {
             var moved = stepWith("{\"headers\":{\"0\":{\"value\":\"" + STORE_REFERENCE + "\"}}}");
 
             assertThatThrownBy(() -> validate(stored, moved)).isInstanceOf(NotAllowedDomainException.class);
+        }
+
+        @Test
+        void should_keep_a_stored_reference_of_a_step_when_a_save_adds_a_step_of_the_same_name_after_it_whoever_saves_it() {
+            var stored = flowOf(namedStep("Transform Headers", STORE_REFERENCE));
+            var added = flowOf(namedStep("Transform Headers", STORE_REFERENCE), namedStep("Transform Headers", "static"));
+
+            assertThatCode(() -> validate(stored, added)).doesNotThrowAnyException();
+
+            verifyNoInteractions(permissionDomainService);
+        }
+
+        @Test
+        void should_keep_a_stored_reference_of_a_step_when_a_save_inserts_a_step_of_another_name_before_it_whoever_saves_it() {
+            var stored = flowOf(namedStep("Transform Headers", "static"), namedStep("Transform Headers", STORE_REFERENCE));
+            var inserted = flowOf(
+                namedStep("Rate Limit", "static"),
+                namedStep("Transform Headers", "static"),
+                namedStep("Transform Headers", STORE_REFERENCE)
+            );
+
+            assertThatCode(() -> validate(stored, inserted)).doesNotThrowAnyException();
+
+            verifyNoInteractions(permissionDomainService);
+        }
+
+        @Test
+        void should_refuse_a_stored_reference_when_a_save_inserts_a_step_of_the_same_name_before_it_without_the_secret_read_permission() {
+            var stored = flowOf(namedStep("Transform Headers", STORE_REFERENCE));
+            var inserted = flowOf(namedStep("Transform Headers", "static"), namedStep("Transform Headers", STORE_REFERENCE));
+
+            assertThatThrownBy(() -> validate(stored, inserted)).isInstanceOf(NotAllowedDomainException.class);
+        }
+
+        private static Step namedStep(String name, String headerValue) {
+            var step = new Step();
+            step.setName(name);
+            step.setPolicy("transform-headers");
+            step.setConfiguration("{\"addHeaders\":[{\"name\":\"Authorization\",\"value\":\"" + headerValue + "\"}]}");
+            return step;
+        }
+
+        private static Map<String, Object> flowOf(Step... steps) {
+            var flow = new Flow();
+            flow.setId("flow-1");
+            flow.setRequest(List.of(steps));
+            return Map.of("flows", List.of(flow));
         }
 
         private static Map<String, Object> endpointOfType(String type) {

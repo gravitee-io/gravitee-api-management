@@ -32,7 +32,7 @@ import io.gravitee.definition.model.v4.flow.AbstractFlow;
 import io.gravitee.definition.model.v4.plan.AbstractPlan;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import io.gravitee.rest.api.service.exceptions.PlanNotFoundException;
-import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -79,9 +79,19 @@ public class UpdatePlanUseCase {
         return new Output(new PlanWithFlows(updated, flows));
     }
 
-    private static List<String> referenceSources(AbstractPlan definition) {
+    // Under the names a plan gives them, so that the check reads the selection rule as one expression and the security
+    // configuration with the plugin it configures.
+    private static Map<String, Object> referenceSources(AbstractPlan definition) {
+        var sources = new LinkedHashMap<String, Object>();
+        sources.put("selectionRule", definition.getSelectionRule());
         var security = definition.getSecurity();
-        return Arrays.asList(definition.getSelectionRule(), security == null ? null : security.getConfiguration());
+        if (security != null) {
+            var securitySources = new LinkedHashMap<String, Object>();
+            securitySources.put("type", security.getType());
+            securitySources.put("configuration", security.getConfiguration());
+            sources.put("security", securitySources);
+        }
+        return sources;
     }
 
     private List<? extends AbstractFlow> storedFlows(Api api, String planId) {

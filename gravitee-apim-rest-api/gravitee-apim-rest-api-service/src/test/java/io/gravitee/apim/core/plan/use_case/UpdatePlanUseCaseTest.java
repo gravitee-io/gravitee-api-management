@@ -63,6 +63,7 @@ import io.gravitee.apim.infra.domain_service.plan.PlanSynchronizationLegacyWrapp
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
 import io.gravitee.definition.model.v4.flow.Flow;
 import io.gravitee.definition.model.v4.plan.PlanMode;
+import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import io.gravitee.definition.model.v4.plan.PlanStatus;
 import io.gravitee.repository.management.model.Parameter;
 import io.gravitee.rest.api.model.parameters.Key;
@@ -81,6 +82,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class UpdatePlanUseCaseTest {
@@ -654,6 +656,52 @@ class UpdatePlanUseCaseTest {
             );
 
             assertThatThrownBy(() -> updatePlanUseCase.execute(input)).isInstanceOf(SecretReferenceNotAllowedException.class);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = { "#secrets.fromGrant('ctx-1', #secret_field_access_control_var) != null", "ask in #secrets-team" })
+        void should_check_a_selection_rule_as_the_one_expression_the_gateway_evaluates(String selectionRule) {
+            var input = new UpdatePlanUseCase.Input(
+                planMinimal().toBuilder().selectionRule(selectionRule).build(),
+                _api -> List.of(),
+                API_ID,
+                A_USER
+            );
+
+            assertThatThrownBy(() -> updatePlanUseCase.execute(input))
+                .isInstanceOf(ValidationDomainException.class)
+                .hasMessageContaining("selectionRule");
+        }
+
+        @Test
+        void should_keep_the_store_secret_reference_the_stored_security_configuration_had_without_the_secret_read_permission() {
+            var configuration = "{\"key\":\"" + REFERENCE + "\"}";
+            givenTheStoredSecurity(PlanSecurity.builder().type("key-less").configuration(configuration).build());
+            var input = new UpdatePlanUseCase.Input(
+                planMinimal().toBuilder().securityConfiguration(configuration).build(),
+                _api -> List.of(),
+                API_ID,
+                A_USER
+            );
+
+            assertThatCode(() -> updatePlanUseCase.execute(input)).doesNotThrowAnyException();
+        }
+
+        private void givenTheStoredSecurity(PlanSecurity security) {
+            var stored = PlanFixtures.aPlanHttpV4();
+            var plan = stored
+                .toBuilder()
+                .id(PLAN_ID)
+                .apiId(API_ID)
+                .referenceId(API_ID)
+                .referenceType(GenericPlanEntity.ReferenceType.API)
+                .order(1)
+                .planDefinitionHttpV4(stored.getPlanDefinitionHttpV4().toBuilder().security(security).build())
+                .build();
+            planCrudService.reset();
+            planQueryService.reset();
+            planCrudService.initWith(List.of(plan));
+            planQueryService.initWith(List.of(plan));
         }
     }
 
