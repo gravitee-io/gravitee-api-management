@@ -155,6 +155,57 @@ public class AlertEventRepositoryTest extends AbstractManagementRepositoryTest {
     }
 
     @Test
+    public void should_return_latest_event_when_page_size_is_one() {
+        Page<AlertEvent> result = alertEventRepository.search(
+            new AlertEventCriteria.Builder().alert("alert-parent-id").build(),
+            new PageableBuilder().pageNumber(0).pageSize(1).build()
+        );
+
+        assertEquals(0, result.getPageNumber());
+        assertEquals(1, result.getPageElements());
+        assertEquals(2, result.getTotalElements());
+        assertEquals("an-alert-to-update", result.getContent().get(0).getId());
+    }
+
+    @Test
+    public void should_return_second_page_of_events() {
+        Page<AlertEvent> result = alertEventRepository.search(
+            new AlertEventCriteria.Builder().alert("alert-parent-id").build(),
+            new PageableBuilder().pageNumber(1).pageSize(1).build()
+        );
+
+        assertEquals(1, result.getPageNumber());
+        assertEquals(1, result.getPageElements());
+        assertEquals(2, result.getTotalElements());
+        assertEquals("an-alert-event", result.getContent().get(0).getId());
+    }
+
+    @Test
+    public void should_return_empty_page_when_page_is_beyond_last_event() {
+        Page<AlertEvent> result = alertEventRepository.search(
+            new AlertEventCriteria.Builder().alert("alert-parent-id").build(),
+            new PageableBuilder().pageNumber(5).pageSize(1).build()
+        );
+
+        assertEquals(0, result.getPageElements());
+        assertEquals(2, result.getTotalElements());
+        assertTrue(result.getContent().isEmpty());
+    }
+
+    @Test
+    public void should_find_last_event_of_alert() {
+        Optional<AlertEvent> last = alertEventRepository.findLastByAlert("alert-parent-id");
+
+        assertTrue(last.isPresent());
+        assertEquals("an-alert-to-update", last.get().getId());
+    }
+
+    @Test
+    public void should_find_no_last_event_when_alert_has_no_event() {
+        assertTrue(alertEventRepository.findLastByAlert("unknown-alert").isEmpty());
+    }
+
+    @Test
     public void shouldSearchWithCriteria() {
         Page<AlertEvent> result = alertEventRepository.search(
             new AlertEventCriteria.Builder().alert("alert-parent-id").from(1439022010900L).to(1439022010999L).build(),

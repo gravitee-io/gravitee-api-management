@@ -123,6 +123,11 @@ public class MongoAlertEventRepository implements AlertEventRepository {
     }
 
     @Override
+    public Optional<AlertEvent> findLastByAlert(String alertId) {
+        return internalAlertEventRepo.findLastByAlert(alertId).map(mapper::map);
+    }
+
+    @Override
     public Set<AlertEvent> findAll() throws TechnicalException {
         return internalAlertEventRepo
             .findAll()
