@@ -429,6 +429,7 @@ components:
                 - includeBodies
                 - deploymentId
                 - filters
+                - status
             properties:
                 id:
                     type: string
@@ -460,6 +461,21 @@ components:
                     description: Absent until a manual stop.
                 stoppedBy:
                     $ref: "#/components/schemas/LiveSessionUser"
+                status:
+                    type: string
+                    readOnly: true
+                    enum:
+                        - RUNNING
+                        - STOPPED
+                        - EXPIRED
+                    description: |
+                        Computed by the server at the instant it answers, and never stored: a session expires without any
+                        write, so the same session can be `RUNNING` in one answer and `EXPIRED` in the next.
+
+                        - `RUNNING`: not stopped, and within its duration.
+                        - `STOPPED`: stopped by a user.
+                        - `EXPIRED`: not stopped, and past its duration, from the instant `createdAt` plus `duration`
+                          included.
 
         LiveSessionFilters:
             type: object

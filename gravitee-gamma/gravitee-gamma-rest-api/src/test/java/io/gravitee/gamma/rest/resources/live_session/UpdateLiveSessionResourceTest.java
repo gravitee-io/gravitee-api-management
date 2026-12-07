@@ -133,7 +133,7 @@ class UpdateLiveSessionResourceTest extends AbstractLiveSessionResourceTest {
             assertThat(response.readEntity(JsonNode.class)).hasToString(
                 ("{'id':'session-id','apiId':'api-id','name':'Bug du header','createdBy':{'id':'user-id','displayName':'Jane Doe'}," +
                     "'createdAt':'2026-11-30T10:15:30.123Z','duration':600000,'includeBodies':true,'deploymentId':'deployment-id'," +
-                    "'filters':{'methods':[],'paths':[],'statuses':[]}}").replace('\'', '"')
+                    "'filters':{'methods':[],'paths':[],'statuses':[]},'status':'RUNNING'}").replace('\'', '"')
             );
         }
 

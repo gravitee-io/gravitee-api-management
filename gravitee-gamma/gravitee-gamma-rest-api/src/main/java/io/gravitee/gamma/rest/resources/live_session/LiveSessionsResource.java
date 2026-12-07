@@ -18,6 +18,7 @@ package io.gravitee.gamma.rest.resources.live_session;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.gamma.rest.core.live_session.exception.MissingLiveSessionApiException;
 import io.gravitee.gamma.rest.core.live_session.exception.MissingLiveSessionFieldException;
+import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.gamma.rest.core.live_session.use_case.ListLiveSessionsUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.StartLiveSessionUseCase;
 import io.gravitee.gamma.rest.resources.CurrentAuditInfo;
@@ -93,7 +94,7 @@ public class LiveSessionsResource {
             .execute(new StartLiveSessionUseCase.Input(auditInfo, request.toCommand(UuidString.generateRandom())))
             .session();
         return Response.created(uriInfo.getAbsolutePathBuilder().path(session.session().id()).build())
-            .entity(LiveSessionDto.from(session))
+            .entity(LiveSessionDto.from(session, LiveSession.now()))
             .build();
     }
 
@@ -124,8 +125,13 @@ public class LiveSessionsResource {
             throw new ForbiddenAccessException();
         }
         var sessions = listLiveSessionsUseCase.execute(new ListLiveSessionsUseCase.Input(environmentId, apiId, page, perPage)).page();
+        var now = LiveSession.now();
         return PaginatedResponseDto.of(
-            sessions.getContent().stream().map(LiveSessionDto::from).toList(),
+            sessions
+                .getContent()
+                .stream()
+                .map(session -> LiveSessionDto.from(session, now))
+                .toList(),
             sessions.getTotalElements(),
             page,
             perPage

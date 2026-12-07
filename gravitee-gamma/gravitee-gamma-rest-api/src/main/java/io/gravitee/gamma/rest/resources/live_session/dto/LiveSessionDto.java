@@ -19,6 +19,7 @@ import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
+import io.gravitee.gamma.rest.core.live_session.model.LiveSessionStatus;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSessionWithUsers;
 import java.time.Instant;
 import java.util.List;
@@ -30,6 +31,7 @@ import java.util.List;
  * which would otherwise write them as epoch numbers.
  *
  * @param duration in milliseconds
+ * @param status at the instant the answer is built, never stored
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record LiveSessionDto(
@@ -43,7 +45,8 @@ public record LiveSessionDto(
     String deploymentId,
     Filters filters,
     @JsonFormat(shape = JsonFormat.Shape.STRING) Instant stoppedAt,
-    User stoppedBy
+    User stoppedBy,
+    LiveSessionStatus status
 ) {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record User(String id, String displayName) {
@@ -59,7 +62,8 @@ public record LiveSessionDto(
         }
     }
 
-    public static LiveSessionDto from(LiveSessionWithUsers source) {
+    /** @param now from {@link LiveSession#now()}, the instant the status is read at */
+    public static LiveSessionDto from(LiveSessionWithUsers source, Instant now) {
         var session = source.session();
         return new LiveSessionDto(
             session.id(),
@@ -72,7 +76,8 @@ public record LiveSessionDto(
             session.deploymentId(),
             Filters.from(session.filters()),
             session.stoppedAt(),
-            User.from(source.stoppedBy())
+            User.from(source.stoppedBy()),
+            session.statusAt(now)
         );
     }
 }

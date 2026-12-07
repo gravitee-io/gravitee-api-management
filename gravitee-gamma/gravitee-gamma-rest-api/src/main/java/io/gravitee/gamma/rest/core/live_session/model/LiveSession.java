@@ -142,6 +142,14 @@ public record LiveSession(
         return stoppedAt == null && expiresAt().isAfter(instant);
     }
 
+    /** A session not stopped is expired from the exact end of its duration, when {@link #isRunningAt} turns false. */
+    public LiveSessionStatus statusAt(Instant instant) {
+        if (stoppedAt != null) {
+            return LiveSessionStatus.STOPPED;
+        }
+        return isRunningAt(instant) ? LiveSessionStatus.RUNNING : LiveSessionStatus.EXPIRED;
+    }
+
     /**
      * What a session captures. An empty set does not filter. Each set iterates in the natural order of its values, so that
      * every reader, the answers and the gateways included, gets the same order whatever order the values came in.
