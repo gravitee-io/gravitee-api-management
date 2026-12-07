@@ -27,6 +27,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.gravitee.apim.core.api.model.property.EncryptedPropertyAuditMarker;
+import io.gravitee.apim.core.api.service_provider.ApiLifecycleNotifier;
+import io.gravitee.apim.core.audit.model.AuditActor;
+import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.deployment.service_provider.ApiDeploymentGate;
 import io.gravitee.apim.core.event.model.DeploymentNumber;
 import io.gravitee.apim.core.utils.CollectionUtils;
@@ -114,6 +117,7 @@ public class ApiStateServiceImpl implements ApiStateService {
     private final EventManager eventManager;
     private final SearchEngineService searchEngineService;
     private final ApiDeploymentGate deploymentValidator;
+    private final ApiLifecycleNotifier apiLifecycleNotifier;
 
     public ApiStateServiceImpl(
         @Lazy final ApiSearchService apiSearchService,
@@ -133,7 +137,8 @@ public class ApiStateServiceImpl implements ApiStateService {
         final SynchronizationService synchronizationService,
         final EventManager eventManager,
         final SearchEngineService searchEngineService,
-        final ApiDeploymentGate deploymentValidator
+        final ApiDeploymentGate deploymentValidator,
+        final ApiLifecycleNotifier apiLifecycleNotifier
     ) {
         this.apiSearchService = apiSearchService;
         this.apiRepository = apiRepository;
@@ -153,6 +158,7 @@ public class ApiStateServiceImpl implements ApiStateService {
         this.eventManager = eventManager;
         this.searchEngineService = searchEngineService;
         this.deploymentValidator = deploymentValidator;
+        this.apiLifecycleNotifier = apiLifecycleNotifier;
     }
 
     @Override
@@ -447,6 +453,14 @@ public class ApiStateServiceImpl implements ApiStateService {
         try {
             log.debug("Stop API {}", apiId);
             GenericApiEntity apiEntity = updateLifecycle(executionContext, apiId, LifecycleState.STOPPED, userId);
+            apiLifecycleNotifier.onApiStopped(
+                apiId,
+                AuditInfo.builder()
+                    .organizationId(executionContext.getOrganizationId())
+                    .environmentId(executionContext.getEnvironmentId())
+                    .actor(AuditActor.builder().userId(userId).build())
+                    .build()
+            );
             GenericApiEntity genericApiEntity = apiMetadataService.fetchMetadataForApi(executionContext, apiEntity);
             if (sendNotification) {
                 apiNotificationService.triggerStopNotification(executionContext, genericApiEntity);

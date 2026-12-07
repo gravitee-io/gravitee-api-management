@@ -23,6 +23,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ser.PropertyFilter;
 import com.fasterxml.jackson.databind.ser.impl.SimpleFilterProvider;
+import io.gravitee.apim.core.api.service_provider.ApiLifecycleNotifier;
 import io.gravitee.common.event.EventManager;
 import io.gravitee.common.http.HttpMethod;
 import io.gravitee.definition.jackson.datatype.GraviteeMapper;
@@ -210,7 +211,8 @@ public class ApiStateServiceImpl_IsSynchronizedTest {
             synchronizationService,
             eventManager,
             searchEngineService,
-            mock(io.gravitee.apim.core.deployment.service_provider.ApiDeploymentGate.class)
+            mock(io.gravitee.apim.core.deployment.service_provider.ApiDeploymentGate.class),
+            mock(ApiLifecycleNotifier.class)
         );
         reset(searchEngineService);
     }

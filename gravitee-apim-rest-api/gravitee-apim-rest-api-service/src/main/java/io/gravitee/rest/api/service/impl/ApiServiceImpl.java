@@ -53,6 +53,7 @@ import io.gravitee.apim.core.api.exception.InvalidPathsException;
 import io.gravitee.apim.core.api.exception.MaskedApiPropertyValueException;
 import io.gravitee.apim.core.api.model.Path;
 import io.gravitee.apim.core.api.service_provider.ApiLifecycleNotifier;
+import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.event.model.DeploymentNumber;
 import io.gravitee.apim.core.flow.domain_service.XmlValidationPolicyChecker;
@@ -1803,6 +1804,14 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
         try {
             log.debug("Stop API {}", apiId);
             ApiEntity apiEntity = updateLifecycle(executionContext, apiId, LifecycleState.STOPPED, userId);
+            apiLifecycleNotifier.onApiStopped(
+                apiId,
+                AuditInfo.builder()
+                    .organizationId(executionContext.getOrganizationId())
+                    .environmentId(executionContext.getEnvironmentId())
+                    .actor(AuditActor.builder().userId(userId).build())
+                    .build()
+            );
             GenericApiEntity apiWithMetadata = apiMetadataService.fetchMetadataForApi(executionContext, apiEntity);
             notifierService.trigger(
                 executionContext,

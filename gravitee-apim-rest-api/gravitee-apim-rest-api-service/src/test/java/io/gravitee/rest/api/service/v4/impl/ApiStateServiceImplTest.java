@@ -20,20 +20,27 @@ import static java.util.Collections.emptyList;
 import static java.util.Collections.singleton;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.gravitee.apim.core.api.service_provider.ApiLifecycleNotifier;
+import io.gravitee.apim.core.audit.model.AuditActor;
+import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.deployment.service_provider.ApiDeploymentGate;
 import io.gravitee.common.event.EventManager;
 import io.gravitee.definition.jackson.datatype.GraviteeMapper;
@@ -157,6 +164,9 @@ public class ApiStateServiceImplTest {
     private ApiDeploymentGate deploymentValidator;
 
     @Mock
+    private ApiLifecycleNotifier apiLifecycleNotifier;
+
+    @Mock
     private ApiConverter apiConverter;
 
     @Mock
@@ -219,7 +229,8 @@ public class ApiStateServiceImplTest {
             synchronizationService,
             eventManager,
             searchEngineService,
-            deploymentValidator
+            deploymentValidator,
+            apiLifecycleNotifier
         );
         reset(searchEngineService);
         UserEntity admin = new UserEntity();
@@ -727,6 +738,106 @@ public class ApiStateServiceImplTest {
         apiStateService.stop(executionContext, API_ID, USER_NAME);
 
         verify(eventService).createApiEvent(eq(executionContext), any(), any(), eq(EventType.STOP_API), any(Api.class), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void should_tell_the_listeners_once_with_the_user_of_the_stop_after_the_stop_api_event(boolean sendNotification)
+        throws TechnicalException {
+        // Given
+        var context = new ExecutionContext("organization-1", "environment-1");
+        api.setLifecycleState(LifecycleState.STARTED);
+        when(apiRepository.findById(API_ID)).thenReturn(Optional.of(api));
+        when(eventService.search(eq(context), any(EventQuery.class))).thenReturn(singleton(aPublishApiEvent()));
+        updatedApi.setLifecycleState(LifecycleState.STOPPED);
+        when(apiRepository.update(any())).thenReturn(updatedApi);
+
+        // When
+        if (sendNotification) {
+            apiStateService.stop(context, API_ID, USER_NAME);
+        } else {
+            apiStateService.stopWithoutNotification(context, API_ID, USER_NAME);
+        }
+
+        // Then
+        var inOrder = inOrder(apiRepository, eventService, apiLifecycleNotifier, apiMetadataService);
+        inOrder.verify(apiRepository).update(argThat(stored -> stored.getLifecycleState() == LifecycleState.STOPPED));
+        inOrder.verify(eventService).createApiEvent(eq(context), any(), any(), eq(EventType.STOP_API), any(Api.class), any());
+        inOrder.verify(apiLifecycleNotifier).onApiStopped(API_ID, auditInfoOfTheStop());
+        inOrder.verify(apiMetadataService).fetchMetadataForApi(eq(context), any(GenericApiEntity.class));
+        verifyNoMoreInteractions(apiLifecycleNotifier);
+    }
+
+    /** The gateways of an API synced from Kubernetes stop it from its ConfigMap: its live session must end all the same. */
+    @Test
+    void should_tell_the_listeners_of_the_stop_of_an_api_synced_from_kubernetes_without_a_stop_api_event() throws TechnicalException {
+        // Given
+        var context = new ExecutionContext("organization-1", "environment-1");
+        api.setLifecycleState(LifecycleState.STARTED);
+        api.setSyncFrom(Api.ORIGIN_KUBERNETES);
+        when(apiRepository.findById(API_ID)).thenReturn(Optional.of(api));
+        when(eventService.isApiPublishedToGateways(API_ID)).thenReturn(false);
+        updatedApi.setLifecycleState(LifecycleState.STOPPED);
+        when(apiRepository.update(any())).thenReturn(updatedApi);
+
+        // When
+        apiStateService.stop(context, API_ID, USER_NAME);
+
+        // Then
+        verify(eventService, never()).createApiEvent(any(), any(), any(), any(), any(Api.class), any());
+        verify(apiLifecycleNotifier).onApiStopped(API_ID, auditInfoOfTheStop());
+        verifyNoMoreInteractions(apiLifecycleNotifier);
+    }
+
+    @Test
+    void should_not_tell_the_listeners_of_the_stop_of_an_api_not_found() throws TechnicalException {
+        // Given
+        when(apiRepository.findById(API_ID)).thenReturn(Optional.empty());
+
+        // When
+        var throwable = catchThrowable(() -> apiStateService.stop(executionContext, API_ID, USER_NAME));
+
+        // Then
+        assertThat(throwable).isInstanceOf(ApiNotFoundException.class);
+        verifyNoInteractions(apiLifecycleNotifier);
+    }
+
+    @Test
+    void should_not_tell_the_listeners_of_a_stop_when_the_api_starts() throws TechnicalException {
+        // Given
+        when(apiValidationService.canDeploy(executionContext, API_ID)).thenReturn(true);
+        api.setLifecycleState(LifecycleState.STOPPED);
+        when(apiRepository.findById(API_ID)).thenReturn(Optional.of(api));
+        when(eventService.search(eq(executionContext), any(EventQuery.class))).thenReturn(singleton(aPublishApiEvent()));
+        updatedApi.setLifecycleState(LifecycleState.STARTED);
+        when(apiRepository.update(any())).thenReturn(updatedApi);
+
+        // When
+        apiStateService.start(executionContext, API_ID, USER_NAME);
+
+        // Then
+        verifyNoInteractions(apiLifecycleNotifier);
+    }
+
+    @Test
+    void should_not_tell_the_listeners_of_a_stop_when_the_api_is_deployed() throws TechnicalException {
+        // Given
+        when(apiSearchService.findRepositoryApiById(executionContext, API_ID)).thenReturn(api);
+        when(apiValidationService.canDeploy(executionContext, API_ID)).thenReturn(true);
+
+        // When
+        apiStateService.deploy(executionContext, API_ID, USER_NAME, new ApiDeploymentEntity());
+
+        // Then
+        verifyNoInteractions(apiLifecycleNotifier);
+    }
+
+    private static AuditInfo auditInfoOfTheStop() {
+        return AuditInfo.builder()
+            .organizationId("organization-1")
+            .environmentId("environment-1")
+            .actor(AuditActor.builder().userId(USER_NAME).build())
+            .build();
     }
 
     @Test
