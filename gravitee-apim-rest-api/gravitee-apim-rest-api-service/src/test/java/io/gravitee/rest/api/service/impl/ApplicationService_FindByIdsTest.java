@@ -15,6 +15,9 @@
  */
 package io.gravitee.rest.api.service.impl;
 
+import static io.gravitee.repository.management.model.Application.METADATA_REGISTRATION_PAYLOAD;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.Assert.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -27,9 +30,11 @@ import io.gravitee.repository.management.api.search.ApplicationCriteria;
 import io.gravitee.repository.management.model.ApiKeyMode;
 import io.gravitee.repository.management.model.Application;
 import io.gravitee.repository.management.model.ApplicationStatus;
+import io.gravitee.repository.management.model.ApplicationType;
 import io.gravitee.rest.api.model.MembershipEntity;
 import io.gravitee.rest.api.model.RoleEntity;
 import io.gravitee.rest.api.model.application.ApplicationListItem;
+import io.gravitee.rest.api.model.application.OAuthClientSettings;
 import io.gravitee.rest.api.model.permissions.RoleScope;
 import io.gravitee.rest.api.service.MembershipService;
 import io.gravitee.rest.api.service.RoleService;
@@ -41,6 +46,7 @@ import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.After;
@@ -152,6 +158,23 @@ public class ApplicationService_FindByIdsTest {
 
         assertNotNull(applications);
         assertEquals(APPLICATION_IDS, applications.stream().map(ApplicationListItem::getId).collect(Collectors.toList()));
+    }
+
+    @Test
+    public void should_list_an_oauth_application_with_its_client_id_only() throws TechnicalException {
+        when(app1.getType()).thenReturn(ApplicationType.BACKEND_TO_BACKEND);
+        when(app1.getMetadata()).thenReturn(
+            Map.of(METADATA_REGISTRATION_PAYLOAD, "{\"client_id\":\"my-client-id\",\"client_secret\":\"my-client-secret\"}")
+        );
+        doReturn(new Page<>(List.of(app1), 1, 1, 1)).when(applicationRepository).search(any(), any());
+        doReturn(1).when(primaryOwners).size();
+
+        final Set<ApplicationListItem> applications = applicationService.findByIds(GraviteeContext.getExecutionContext(), APPLICATION_IDS);
+
+        assertThat(applications)
+            .extracting(application -> application.getSettings().getOauth())
+            .extracting(OAuthClientSettings::getClientId, OAuthClientSettings::getClientSecret)
+            .containsExactly(tuple("my-client-id", null));
     }
 
     @Test
