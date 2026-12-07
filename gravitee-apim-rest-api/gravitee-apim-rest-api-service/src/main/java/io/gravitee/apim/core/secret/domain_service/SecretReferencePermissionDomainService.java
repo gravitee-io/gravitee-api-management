@@ -37,13 +37,13 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 
 /**
@@ -62,8 +62,9 @@ import lombok.RequiredArgsConstructor;
  * by value, as its plugin reads it, and the places {@link DescriptivePaths} lists for the kind of definition checked are
  * only checked for references.
  * <p>
- * A reference or a text is kept at the same place with the same {@code enabled} state: a place is a JSON pointer whose list
- * elements go by id, else by name, where unique, and in which a plugin configuration carries the plugin it configures.
+ * On an update, a reference or a text is kept at the same place with the same {@code enabled} state: a place is a JSON
+ * pointer whose list elements go by unique id, else by name and rank among the elements of that name, and in which a
+ * plugin configuration carries the plugin it configures.
  */
 @DomainService
 @RequiredArgsConstructor
@@ -336,10 +337,24 @@ public class SecretReferencePermissionDomainService {
         }
     }
 
+    /**
+     * The gateway evaluates a text of the definition, and a value its plugin parses out of a configuration, as it is. Only
+     * the raw text of a configuration reaches a plugin with its JSON escapes decoded, so a text is checked both as it is
+     * and decoded: a use that either form puts inside an expression counts.
+     */
+    private static OtherSecretsUse otherSecretsUse(Text text) {
+        var asIs = otherSecretsUse(text.value(), text.bare());
+        var decoded = unescaped(text.value());
+        if (asIs == OtherSecretsUse.OTHER || decoded.equals(text.value())) {
+            return asIs;
+        }
+        var whenDecoded = otherSecretsUse(decoded, text.bare());
+        return asIs.compareTo(whenDecoded) >= 0 ? asIs : whenDecoded;
+    }
+
     // Only the #secrets that opens a {#secrets.get(...)} reference is resolved at deploy time; any other the gateway
     // evaluates reaches its internal secret functions.
-    private static OtherSecretsUse otherSecretsUse(Text text) {
-        var value = text.value();
+    private static OtherSecretsUse otherSecretsUse(String value, boolean bare) {
         if (value.indexOf('#') < 0) {
             return OtherSecretsUse.NONE;
         }
@@ -353,7 +368,7 @@ public class SecretReferencePermissionDomainService {
                     .results()
                     .map(reference -> reference.start() + 1)
                     .collect(Collectors.toSet());
-                regions = text.bare() ? ExpressionRegions.whole(value) : ExpressionRegions.of(value);
+                regions = bare ? ExpressionRegions.whole(value) : ExpressionRegions.of(value);
             }
             if (openings.contains(uses.start()) || !regions.covers(uses.start())) {
                 continue;
@@ -366,15 +381,20 @@ public class SecretReferencePermissionDomainService {
         return found;
     }
 
+    // Decoded, so that a reference a plugin would only see once its configuration is parsed is checked too.
     private static Set<Placed> references(List<Text> texts) {
         return texts
             .stream()
-            .filter(text -> text.referencesChecked() && text.value().contains(SECRETS_GET_START))
-            .flatMap(text ->
-                SECRETS_GET.matcher(text.value())
+            .filter(Text::referencesChecked)
+            .flatMap(text -> {
+                var decoded = unescaped(text.value());
+                if (!decoded.contains(SECRETS_GET_START)) {
+                    return Stream.empty();
+                }
+                return SECRETS_GET.matcher(decoded)
                     .results()
-                    .map(reference -> new Placed(text.pointer(), reference.group(), text.enabled()))
-            )
+                    .map(reference -> new Placed(text.pointer(), reference.group(), text.enabled()));
+            })
             .collect(Collectors.toSet());
     }
 
@@ -408,7 +428,7 @@ public class SecretReferencePermissionDomainService {
                         : place.field(field.getKey(), enabled);
                     if (!place.model()) {
                         // A plugin may read a key of JSON as text, as a header name for instance.
-                        texts.add(new Text(field.getKey(), fieldPlace, false, Checked.FORM_ONLY));
+                        texts.add(new Text(field.getKey(), fieldPlace.key(), false, Checked.FORM_ONLY));
                     }
                     if (configuration) {
                         collectConfiguration(field.getValue(), fieldPlace, texts);
@@ -443,7 +463,7 @@ public class SecretReferencePermissionDomainService {
             return;
         }
         collect(document.get(), place.embedded(), texts);
-        texts.add(new Text(unescaped(text.get()), place, false, Checked.REFERENCES_ONLY));
+        texts.add(new Text(text.get(), place, false, Checked.REFERENCES_ONLY));
     }
 
     // A step names its policy, and an endpoint, a resource, an entrypoint or a service the type of its plugin.
@@ -457,7 +477,7 @@ public class SecretReferencePermissionDomainService {
     private void collectEmbedded(String text, Place place, List<Text> texts) {
         embeddedJson(text).ifPresent(embedded -> collect(embedded, place.embedded(), texts));
         var bare = place.model() && place.path().endsWith(SELECTION_RULE);
-        texts.add(new Text(unescaped(text), place, bare, Checked.ALL));
+        texts.add(new Text(text, place, bare, Checked.ALL));
     }
 
     // A plugin configuration is JSON held in a string, so its quotes reach this text escaped.
@@ -497,42 +517,39 @@ public class SecretReferencePermissionDomainService {
     }
 
     /**
+     * A list element goes by its id where unique, else by its name and its rank among the elements placed by that name,
+     * else by its index. Adding or removing an element of another name, or one of the same name after it, leaves its place
+     * as it was; one of the same name before it changes its rank, so what it holds is checked again.
+     * <p>
      * A field name is escaped as in a JSON pointer, so its {@code ~} is always followed by {@code 0} or {@code 1}: the
-     * {@code ~[...]} of a list element and the {@code ~(...)} of a plugin cannot be spelled by one.
+     * {@code ~[...]} of a list element, the {@code ~(...)} of a plugin and the {@code ~key} of a key cannot be spelled by one.
      */
     private static List<String> placesOf(JsonNode array) {
-        var ids = occurrences(array, "id");
-        var names = occurrences(array, "name");
+        var ids = new HashMap<String, Integer>();
+        for (var element : array) {
+            nonEmptyText(element, "id").ifPresent(id -> ids.merge(id, 1, Integer::sum));
+        }
+        var ranks = new HashMap<String, Integer>();
         var places = new ArrayList<String>(array.size());
         for (var index = 0; index < array.size(); index++) {
             var element = array.get(index);
-            places.add(
-                uniqueValue(element, "id", ids)
-                    .map(id -> "~[id=" + id + "]")
-                    .or(() -> uniqueValue(element, "name", names).map(name -> "~[name=" + name + "]"))
-                    .orElse("~[" + index + "]")
-            );
+            var id = nonEmptyText(element, "id").filter(value -> ids.get(value) == 1);
+            var name = nonEmptyText(element, "name");
+            if (id.isPresent()) {
+                places.add("~[id=" + jsonPointerSegment(id.get()) + "]");
+            } else if (name.isPresent()) {
+                var rank = ranks.merge(name.get(), 1, Integer::sum) - 1;
+                places.add("~[name=" + jsonPointerSegment(name.get()) + "#" + rank + "]");
+            } else {
+                places.add("~[" + index + "]");
+            }
         }
         return places;
     }
 
-    private static Map<String, Integer> occurrences(JsonNode array, String field) {
-        var occurrences = new HashMap<String, Integer>();
-        for (var element : array) {
-            var value = element.path(field);
-            if (value.isTextual()) {
-                occurrences.merge(value.textValue(), 1, Integer::sum);
-            }
-        }
-        return occurrences;
-    }
-
-    private static Optional<String> uniqueValue(JsonNode element, String field, Map<String, Integer> occurrences) {
+    private static Optional<String> nonEmptyText(JsonNode element, String field) {
         var value = element.path(field);
-        if (!value.isTextual() || value.textValue().isEmpty() || occurrences.get(value.textValue()) != 1) {
-            return Optional.empty();
-        }
-        return Optional.of(jsonPointerSegment(value.textValue()));
+        return value.isTextual() && !value.textValue().isEmpty() ? Optional.of(value.textValue()) : Optional.empty();
     }
 
     private static String jsonPointerSegment(String segment) {
@@ -572,7 +589,7 @@ public class SecretReferencePermissionDomainService {
     }
 
     /**
-     * @param pointer a JSON pointer whose list elements go by id, else by name, where unique, and in which a plugin
+     * @param pointer a JSON pointer whose list elements go as {@code placesOf} places them, and in which a plugin
      *                configuration carries the plugin it configures
      * @param model whether the node belongs to the definition model rather than to JSON parsed out of one of its strings
      * @param descriptive whether the node sits in a place the gateway never evaluates, which holds for all below it
@@ -595,6 +612,11 @@ public class SecretReferencePermissionDomainService {
 
         Place embedded() {
             return new Place(pointer, path, enabled, false, descriptive, paths);
+        }
+
+        // Its own place, so that a key and the value it names never stand for one another.
+        Place key() {
+            return new Place(pointer + "/~key", path, enabled, model, descriptive, paths);
         }
 
         private Place below(String childPointer, String childPath, boolean childEnabled) {
