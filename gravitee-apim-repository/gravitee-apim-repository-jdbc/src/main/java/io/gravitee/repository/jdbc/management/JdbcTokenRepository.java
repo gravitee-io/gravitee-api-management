@@ -15,6 +15,8 @@
  */
 package io.gravitee.repository.jdbc.management;
 
+import static io.gravitee.repository.jdbc.common.AbstractJdbcRepositoryConfiguration.createPagingClause;
+
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.jdbc.orm.JdbcObjectMapper;
 import io.gravitee.repository.management.api.TokenRepository;
@@ -22,6 +24,7 @@ import io.gravitee.repository.management.model.Token;
 import java.sql.Types;
 import java.util.Date;
 import java.util.List;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -46,6 +49,7 @@ public class JdbcTokenRepository extends JdbcAbstractCrudRepository<Token, Strin
             .addColumn("id", Types.NVARCHAR, String.class)
             .addColumn("name", Types.NVARCHAR, String.class)
             .addColumn("token", Types.NVARCHAR, String.class)
+            .addColumn("token_hash", Types.NVARCHAR, String.class)
             .addColumn("reference_type", Types.NVARCHAR, String.class)
             .addColumn("reference_id", Types.NVARCHAR, String.class)
             .addColumn("created_at", Types.TIMESTAMP, Date.class)
@@ -71,6 +75,40 @@ public class JdbcTokenRepository extends JdbcAbstractCrudRepository<Token, Strin
             );
         } catch (final Exception ex) {
             final String message = "Failed to find tokens by reference";
+            LOGGER.error(message, ex);
+            throw new TechnicalException(message, ex);
+        }
+    }
+
+    @Override
+    public Optional<Token> findByTokenHash(final String tokenHash) throws TechnicalException {
+        LOGGER.debug("JdbcTokenRepository.findByTokenHash()");
+        try {
+            return jdbcTemplate
+                .query(getOrm().getSelectAllSql() + " where token_hash = ?", getOrm().getRowMapper(), tokenHash)
+                .stream()
+                .findFirst();
+        } catch (final Exception ex) {
+            final String message = "Failed to find a token by its hash";
+            LOGGER.error(message, ex);
+            throw new TechnicalException(message, ex);
+        }
+    }
+
+    @Override
+    public List<Token> findWithoutTokenHash(final int limit) throws TechnicalException {
+        LOGGER.debug("JdbcTokenRepository.findWithoutTokenHash({})", limit);
+        try {
+            // "nulls last" is not portable: the case expression orders the never-used last on every supported engine.
+            return jdbcTemplate.query(
+                getOrm().getSelectAllSql() +
+                    " where token_hash is null" +
+                    " order by case when last_use_at is null then 1 else 0 end, last_use_at desc " +
+                    createPagingClause(limit, 0),
+                getOrm().getRowMapper()
+            );
+        } catch (final Exception ex) {
+            final String message = "Failed to find the tokens without hash";
             LOGGER.error(message, ex);
             throw new TechnicalException(message, ex);
         }
