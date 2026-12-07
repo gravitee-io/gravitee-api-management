@@ -44,6 +44,8 @@ $borderColor: mat.m2-get-color-from-palette(gio.$mat-space-palette, 'lighter20')
 
   &__content {
     grid-area: content;
+    // Lets long unbreakable lines (e.g. minified functions) scroll inside their own preview instead of widening the page
+    min-width: 0;
     display: flex;
     flex-direction: column;
     flex: 1 1 auto;
