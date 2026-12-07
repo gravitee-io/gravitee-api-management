@@ -48,4 +48,10 @@ public class ApplicationSettings {
         this.oauth = oauth;
         this.tls = null;
     }
+
+    public void clearClientSecret() {
+        if (oauth != null) {
+            oauth.setClientSecret(null);
+        }
+    }
 }
