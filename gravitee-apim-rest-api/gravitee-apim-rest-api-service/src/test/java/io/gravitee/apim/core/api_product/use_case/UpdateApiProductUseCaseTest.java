@@ -160,6 +160,24 @@ class UpdateApiProductUseCaseTest extends AbstractUseCaseTest {
     }
 
     @Test
+    void should_update_an_api_product_whose_name_and_description_mention_secrets() {
+        ApiProduct existing = ApiProduct.builder()
+            .id("api-product-id")
+            .name("API Product")
+            .version("1.0.0")
+            .description("desc")
+            .environmentId(ENV_ID)
+            .build();
+        apiProductCrudService.initWith(List.of(existing));
+        apiProductQueryService.initWith(List.of(existing));
+        var toUpdate = UpdateApiProduct.builder().name("C# secrets").description("Ships the C# secrets client").build();
+
+        var output = updateApiProductUseCase.execute(new UpdateApiProductUseCase.Input("api-product-id", toUpdate, AUDIT_INFO));
+
+        assertThat(output.apiProduct().getDescription()).isEqualTo("Ships the C# secrets client");
+    }
+
+    @Test
     void should_update_api_product() {
         givenPublishedApiProductPlan();
         ApiProduct existing = ApiProduct.builder()

@@ -55,8 +55,11 @@ import io.gravitee.apim.core.secret.domain_service.SecretReferencePermissionDoma
 import io.gravitee.apim.infra.credential.SpelSecretExpressionParser;
 import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.v4.ApiType;
+import io.gravitee.definition.model.v4.analytics.Analytics;
+import io.gravitee.definition.model.v4.analytics.logging.Logging;
 import io.gravitee.definition.model.v4.endpointgroup.Endpoint;
 import io.gravitee.definition.model.v4.endpointgroup.EndpointGroup;
+import io.gravitee.definition.model.v4.failover.Failover;
 import io.gravitee.definition.model.v4.flow.Flow;
 import io.gravitee.definition.model.v4.flow.selector.HttpSelector;
 import io.gravitee.definition.model.v4.flow.selector.Selector;
@@ -64,9 +67,11 @@ import io.gravitee.definition.model.v4.flow.step.Step;
 import io.gravitee.definition.model.v4.listener.Listener;
 import io.gravitee.definition.model.v4.listener.http.HttpListener;
 import io.gravitee.definition.model.v4.plan.PlanStatus;
+import io.gravitee.definition.model.v4.resource.Resource;
 import io.gravitee.definition.model.v4.service.Service;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.rest.api.idp.api.authentication.UserDetails;
+import io.gravitee.rest.api.model.ApiMetadataEntity;
 import io.gravitee.rest.api.model.PrimaryOwnerEntity;
 import io.gravitee.rest.api.model.api.ApiLifecycleState;
 import io.gravitee.rest.api.model.v4.api.ApiEntity;
@@ -100,6 +105,8 @@ import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -115,6 +122,10 @@ import org.springframework.security.core.context.SecurityContextImpl;
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.WARN)
 public class ApiValidationServiceImplTest {
+
+    private static final String STORE_REFERENCE = "{#secrets.get('/gravitee/db-password:value?envId=DEFAULT')}";
+    private static final String FROM_GRANT = "{#secrets.fromGrant('ctx-1', #secret_field_access_control_var)}";
+    private static final String PROSE_LOOKUP = "#secrets.get('/vault/secret/db:password')";
 
     @Mock
     private TagsValidationService tagsValidationService;
@@ -678,8 +689,8 @@ public class ApiValidationServiceImplTest {
                 GraviteeContext.getExecutionContext().getOrganizationId(),
                 GraviteeContext.getExecutionContext().getEnvironmentId(),
                 "user-id",
-                existingFlows,
-                updatedFlows
+                existingApiEntity,
+                updateApiEntity
             );
         } finally {
             SecurityContextHolder.clearContext();
@@ -769,6 +780,220 @@ public class ApiValidationServiceImplTest {
         } finally {
             SecurityContextHolder.clearContext();
         }
+    }
+
+    @Test
+    public void should_refuse_an_update_that_adds_a_store_reference_to_the_logging_condition_without_the_secret_read_permission() {
+        var service = withARealSecretReferenceCheck();
+        var updateApiEntity = anUpdate();
+        updateApiEntity.setAnalytics(loggingWhen(STORE_REFERENCE));
+
+        assertThatThrownBy(() -> updateAsAUser(service, updateApiEntity, anExistingApi())).isInstanceOf(NotAllowedDomainException.class);
+    }
+
+    @Test
+    public void should_refuse_an_update_that_calls_the_internal_secret_functions_in_the_message_logging_condition() {
+        var service = withARealSecretReferenceCheck();
+        var updateApiEntity = anUpdate();
+        var analytics = new Analytics();
+        analytics.setLogging(Logging.builder().messageCondition(FROM_GRANT).build());
+        updateApiEntity.setAnalytics(analytics);
+
+        assertThatThrownBy(() -> updateAsAUser(service, updateApiEntity, anExistingApi())).isInstanceOf(ValidationDomainException.class);
+    }
+
+    @Test
+    public void should_refuse_an_update_that_calls_the_internal_secret_functions_in_the_failover_condition() {
+        var service = withARealSecretReferenceCheck();
+        var updateApiEntity = anUpdate();
+        updateApiEntity.setFailover(Failover.builder().enabled(true).failureCondition(FROM_GRANT).build());
+
+        assertThatThrownBy(() -> updateAsAUser(service, updateApiEntity, anExistingApi())).isInstanceOf(ValidationDomainException.class);
+    }
+
+    @Test
+    public void should_refuse_an_update_that_adds_a_store_reference_to_the_api_name_without_the_secret_read_permission() {
+        var service = withARealSecretReferenceCheck();
+        var updateApiEntity = anUpdate();
+        updateApiEntity.setName(STORE_REFERENCE);
+
+        assertThatThrownBy(() -> updateAsAUser(service, updateApiEntity, anExistingApi())).isInstanceOf(NotAllowedDomainException.class);
+    }
+
+    @Test
+    public void should_refuse_a_store_reference_an_update_moves_from_the_api_name_into_the_logging_condition_without_the_secret_read_permission() {
+        var service = withARealSecretReferenceCheck();
+        var existingApiEntity = anExistingApi();
+        existingApiEntity.setName(STORE_REFERENCE);
+        var updateApiEntity = anUpdate();
+        updateApiEntity.setAnalytics(loggingWhen(STORE_REFERENCE));
+
+        assertThatThrownBy(() -> updateAsAUser(service, updateApiEntity, existingApiEntity)).isInstanceOf(NotAllowedDomainException.class);
+    }
+
+    @Test
+    public void should_keep_a_store_reference_an_update_leaves_in_the_logging_condition_without_the_secret_read_permission() {
+        var service = withARealSecretReferenceCheck();
+        var existingApiEntity = anExistingApi();
+        existingApiEntity.setAnalytics(loggingWhen(STORE_REFERENCE));
+        var updateApiEntity = anUpdate();
+        updateApiEntity.setAnalytics(loggingWhen(STORE_REFERENCE));
+
+        assertThatCode(() -> updateAsAUser(service, updateApiEntity, existingApiEntity)).doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "Ships the C# secrets client", "## How to\n# secrets\n", "ask in #secrets-team", PROSE_LOOKUP })
+    public void should_update_an_api_whose_description_labels_and_metadata_newly_mention_secrets(String prose) {
+        var service = withARealSecretReferenceCheck();
+        var updateApiEntity = anUpdate();
+        updateApiEntity.setDescription(prose);
+        updateApiEntity.setLabels(List.of(prose));
+        updateApiEntity.setMetadata(List.of(metadataOf(prose)));
+
+        assertThatCode(() -> updateAsAUser(service, updateApiEntity, anExistingApi())).doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "Ships the C# secrets client", "## How to\n# secrets\n", "ask in #secrets-team", PROSE_LOOKUP })
+    public void should_update_another_field_of_an_api_whose_description_labels_and_metadata_mention_secrets(String prose) {
+        var service = withARealSecretReferenceCheck();
+        var existingApiEntity = anExistingApi();
+        existingApiEntity.setDescription(prose);
+        existingApiEntity.setLabels(List.of(prose));
+        var updateApiEntity = anUpdate();
+        updateApiEntity.setName("Renamed");
+        updateApiEntity.setDescription(prose);
+        updateApiEntity.setLabels(List.of(prose));
+        updateApiEntity.setMetadata(List.of(metadataOf(prose)));
+
+        assertThatCode(() -> updateAsAUser(service, updateApiEntity, existingApiEntity)).doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "Ships the C# secrets client", "## How to\n# secrets\n", "ask in #secrets-team", PROSE_LOOKUP })
+    public void should_create_an_api_whose_description_mentions_secrets(String prose) {
+        var service = withARealSecretReferenceCheck();
+        var newApiEntity = new NewApiEntity();
+        newApiEntity.setType(ApiType.PROXY);
+        newApiEntity.setDescription(prose);
+        authenticateAs("user-id");
+        try {
+            assertThatCode(() ->
+                service.validateAndSanitizeNewApi(GraviteeContext.getExecutionContext(), newApiEntity, new PrimaryOwnerEntity())
+            ).doesNotThrowAnyException();
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "Ships the C# secrets client", "## How to\n# secrets\n", "ask in #secrets-team", PROSE_LOOKUP })
+    public void should_import_an_api_whose_description_and_labels_mention_secrets(String prose) {
+        var service = withARealSecretReferenceCheck();
+        var apiEntity = anExistingApi();
+        apiEntity.setListeners(List.of(new HttpListener()));
+        apiEntity.setDescription(prose);
+        apiEntity.setLabels(List.of(prose));
+        authenticateAs("user-id");
+        try {
+            assertThatCode(() ->
+                service.validateAndSanitizeImportApiForCreation(GraviteeContext.getExecutionContext(), apiEntity, new PrimaryOwnerEntity())
+            ).doesNotThrowAnyException();
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "Ships the C# secrets client", "## How to\n# secrets\n", "ask in #secrets-team", PROSE_LOOKUP })
+    public void should_update_an_api_whose_plans_flows_and_resources_mention_secrets_in_names_and_descriptions(String prose) {
+        var service = withARealSecretReferenceCheck();
+        var existingApiEntity = anExistingApi();
+        existingApiEntity.setFlows(List.of(flowDescribedAs(prose)));
+        var updateApiEntity = anUpdate();
+        updateApiEntity.setPlans(Set.of(planDescribedAs(prose)));
+        updateApiEntity.setFlows(List.of(flowDescribedAs(prose)));
+        updateApiEntity.setResources(List.of(resourceNamed(prose)));
+
+        assertThatCode(() -> updateAsAUser(service, updateApiEntity, existingApiEntity)).doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "Ships the C# secrets client", "## How to\n# secrets\n", "ask in #secrets-team", PROSE_LOOKUP })
+    public void should_import_an_api_whose_plans_flows_and_resources_mention_secrets_in_names_and_descriptions(String prose) {
+        var service = withARealSecretReferenceCheck();
+        var apiEntity = anExistingApi();
+        apiEntity.setListeners(List.of(new HttpListener()));
+        apiEntity.setPlans(Set.of(planDescribedAs(prose)));
+        apiEntity.setFlows(List.of(flowDescribedAs(prose)));
+        apiEntity.setResources(List.of(resourceNamed(prose)));
+        authenticateAs("user-id");
+        try {
+            assertThatCode(() ->
+                service.validateAndSanitizeImportApiForCreation(GraviteeContext.getExecutionContext(), apiEntity, new PrimaryOwnerEntity())
+            ).doesNotThrowAnyException();
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "Ships the C# secrets client", "## How to\n# secrets\n", "ask in #secrets-team", PROSE_LOOKUP })
+    public void should_create_an_api_whose_flows_mention_secrets_in_names_and_descriptions(String prose) {
+        var service = withARealSecretReferenceCheck();
+        var newApiEntity = new NewApiEntity();
+        newApiEntity.setType(ApiType.PROXY);
+        newApiEntity.setName(prose);
+        newApiEntity.setFlows(List.of(flowDescribedAs(prose)));
+        authenticateAs("user-id");
+        try {
+            assertThatCode(() ->
+                service.validateAndSanitizeNewApi(GraviteeContext.getExecutionContext(), newApiEntity, new PrimaryOwnerEntity())
+            ).doesNotThrowAnyException();
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
+    public void should_refuse_an_update_that_mentions_secrets_in_an_endpoint_name_naming_the_field() {
+        var service = withARealSecretReferenceCheck();
+        givenEndpointGroupsKeptAsSent();
+        var updateApiEntity = anUpdate();
+        updateApiEntity.setEndpointGroups(List.of(endpointGroupNamed("Ships the C# secrets client")));
+
+        assertThatThrownBy(() -> updateAsAUser(service, updateApiEntity, anExistingApi()))
+            .isInstanceOf(ValidationDomainException.class)
+            .hasMessageContaining("/endpointGroups/0/name");
+    }
+
+    @Test
+    public void should_refuse_an_update_that_mentions_secrets_in_a_flow_step_condition_naming_the_field() {
+        var service = withARealSecretReferenceCheck();
+        var step = new Step();
+        step.setPolicy("transform-headers");
+        step.setCondition("ask in #secrets-team");
+        var flow = new Flow();
+        flow.setRequest(List.of(step));
+        var updateApiEntity = anUpdate();
+        updateApiEntity.setFlows(List.of(flow));
+
+        assertThatThrownBy(() -> updateAsAUser(service, updateApiEntity, anExistingApi()))
+            .isInstanceOf(ValidationDomainException.class)
+            .hasMessageContaining("/flows/0/request/0/condition");
+    }
+
+    @Test
+    public void should_refuse_an_update_that_mentions_secrets_in_a_plugin_configuration_naming_the_field() {
+        var service = withARealSecretReferenceCheck();
+        var updateApiEntity = anUpdate();
+        updateApiEntity.setFlows(List.of(flowReading(PROSE_LOOKUP)));
+
+        assertThatThrownBy(() -> updateAsAUser(service, updateApiEntity, anExistingApi()))
+            .isInstanceOf(ValidationDomainException.class)
+            .hasMessageContaining("/flows/0/request/0/configuration/addHeaders/0/value")
+            .hasMessageNotContaining("/vault/");
     }
 
     @Test
@@ -905,6 +1130,87 @@ public class ApiValidationServiceImplTest {
             ),
             new ObjectMapper()
         );
+    }
+
+    private static ApiEntity anExistingApi() {
+        var existingApiEntity = new ApiEntity();
+        existingApiEntity.setDefinitionVersion(DefinitionVersion.V4);
+        existingApiEntity.setType(ApiType.PROXY);
+        return existingApiEntity;
+    }
+
+    private static UpdateApiEntity anUpdate() {
+        var updateApiEntity = new UpdateApiEntity();
+        updateApiEntity.setDefinitionVersion(DefinitionVersion.V4);
+        updateApiEntity.setType(ApiType.PROXY);
+        updateApiEntity.setListeners(List.of(new HttpListener()));
+        return updateApiEntity;
+    }
+
+    private static void updateAsAUser(ApiValidationServiceImpl service, UpdateApiEntity updateApiEntity, ApiEntity existingApiEntity) {
+        authenticateAs("user-id");
+        try {
+            service.validateAndSanitizeUpdateApi(
+                GraviteeContext.getExecutionContext(),
+                updateApiEntity,
+                new PrimaryOwnerEntity(),
+                existingApiEntity
+            );
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    private void givenEndpointGroupsKeptAsSent() {
+        when(endpointGroupsValidationService.validateAndSanitizeHttpV4(any(), any())).thenAnswer(invocation -> invocation.getArgument(1));
+    }
+
+    private static PlanEntity planDescribedAs(String prose) {
+        return PlanEntity.builder()
+            .id("plan-1")
+            .name(prose)
+            .description(prose)
+            .characteristics(List.of(prose))
+            .commentMessage(prose)
+            .flows(List.of(flowDescribedAs(prose)))
+            .build();
+    }
+
+    private static Flow flowDescribedAs(String prose) {
+        var step = new Step();
+        step.setPolicy("transform-headers");
+        step.setName(prose);
+        step.setDescription(prose);
+        var flow = new Flow();
+        flow.setName(prose);
+        flow.setRequest(List.of(step));
+        return flow;
+    }
+
+    private static EndpointGroup endpointGroupNamed(String prose) {
+        return EndpointGroup.builder()
+            .name(prose)
+            .type("http-proxy")
+            .endpoints(List.of(Endpoint.builder().name(prose).type("http-proxy").build()))
+            .build();
+    }
+
+    private static Resource resourceNamed(String prose) {
+        return Resource.builder().name(prose).type("cache").build();
+    }
+
+    private static ApiMetadataEntity metadataOf(String value) {
+        var metadata = new ApiMetadataEntity();
+        metadata.setKey("support");
+        metadata.setName("Support");
+        metadata.setValue(value);
+        return metadata;
+    }
+
+    private static Analytics loggingWhen(String condition) {
+        var analytics = new Analytics();
+        analytics.setLogging(Logging.builder().condition(condition).build());
+        return analytics;
     }
 
     private static Flow flowReading(String reference) {
