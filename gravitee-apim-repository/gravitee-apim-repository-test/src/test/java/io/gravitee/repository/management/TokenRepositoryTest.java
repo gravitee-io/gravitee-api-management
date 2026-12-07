@@ -23,10 +23,14 @@ import java.util.Date;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.Assert;
 import org.junit.Test;
 
 public class TokenRepositoryTest extends AbstractManagementRepositoryTest {
+
+    private static final String TOKEN123_HASH = "sha256:" + "1".repeat(64);
+    private static final String TOKEN_MIGRATED_HASH = "sha256:" + "a".repeat(64);
 
     @Override
     protected String getTestCasesPath() {
@@ -63,9 +67,81 @@ public class TokenRepositoryTest extends AbstractManagementRepositoryTest {
         assertEquals("My personal token", tokenProduct.getName());
         assertEquals("USER", tokenProduct.getReferenceType());
         assertEquals("123", tokenProduct.getReferenceId());
+        assertEquals("token hash", TOKEN123_HASH, tokenProduct.getTokenHash());
         assertEquals("created at", new Date(1486771200000L), tokenProduct.getCreatedAt());
         assertEquals("expire at", new Date(1486772200000L), tokenProduct.getExpiresAt());
         assertEquals("last use at", new Date(1486773200000L), tokenProduct.getLastUseAt());
+    }
+
+    @Test
+    public void should_find_by_token_hash() throws Exception {
+        final Optional<Token> token = tokenRepository.findByTokenHash(TOKEN123_HASH);
+
+        assertTrue("Token not found by its hash", token.isPresent());
+        assertEquals("token123", token.get().getId());
+        assertEquals("the bcrypt hash is still readable", "token1", token.get().getToken());
+    }
+
+    @Test
+    public void should_not_find_by_an_unknown_token_hash() throws Exception {
+        assertTrue(tokenRepository.findByTokenHash("sha256:" + "0".repeat(64)).isEmpty());
+    }
+
+    @Test
+    public void should_find_the_tokens_without_hash() throws Exception {
+        final Set<Token> all = tokenRepository.findAll();
+
+        final List<Token> tokens = tokenRepository.findWithoutTokenHash(all.size());
+
+        assertEquals(
+            "exactly the tokens of the fixture that have no hash",
+            all
+                .stream()
+                .filter(t -> t.getTokenHash() == null)
+                .map(Token::getId)
+                .collect(Collectors.toSet()),
+            tokens.stream().map(Token::getId).collect(Collectors.toSet())
+        );
+        assertFalse("the fixture has tokens without hash", tokens.isEmpty());
+    }
+
+    @Test
+    public void should_return_no_more_tokens_without_hash_than_asked() throws Exception {
+        assertEquals(1, tokenRepository.findWithoutTokenHash(1).size());
+        assertEquals(2, tokenRepository.findWithoutTokenHash(2).size());
+    }
+
+    @Test
+    public void should_order_the_tokens_without_hash_by_decreasing_use_the_never_used_last() throws Exception {
+        final List<Token> tokens = tokenRepository.findWithoutTokenHash(100);
+
+        // "token_to_delete" is the only unmigrated token of the fixture that carries a usage date.
+        assertEquals("the most recently used comes first", "token_to_delete", tokens.get(0).getId());
+        assertTrue(
+            "the tokens never used come after the ones that were",
+            tokens
+                .stream()
+                .skip(1)
+                .allMatch(t -> t.getLastUseAt() == null)
+        );
+    }
+
+    @Test
+    public void should_write_the_token_hash_of_a_token_that_had_none() throws Exception {
+        final Token token = tokenRepository.findById("token").orElseThrow();
+        token.setTokenHash(TOKEN_MIGRATED_HASH);
+
+        tokenRepository.update(token);
+
+        assertEquals(TOKEN_MIGRATED_HASH, tokenRepository.findById("token").orElseThrow().getTokenHash());
+        assertTrue("the migrated token is now searchable", tokenRepository.findByTokenHash(TOKEN_MIGRATED_HASH).isPresent());
+        assertFalse(
+            "the migrated token is no longer scanned",
+            tokenRepository
+                .findWithoutTokenHash(100)
+                .stream()
+                .anyMatch(t -> "token".equals(t.getId()))
+        );
     }
 
     @Test
