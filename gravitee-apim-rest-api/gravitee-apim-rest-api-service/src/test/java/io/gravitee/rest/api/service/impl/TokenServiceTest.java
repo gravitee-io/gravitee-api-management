@@ -43,12 +43,14 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import org.assertj.core.api.Condition;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -319,9 +321,12 @@ public class TokenServiceTest {
 
         final TokenEntity created = tokenService.create(GraviteeContext.getExecutionContext(), newToken, USER_ID);
 
-        verify(auditService).createOrganizationAuditLog(
-            eq(GraviteeContext.getExecutionContext()),
-            argThat(auditLogData -> auditLogData.getEvent().equals(TOKEN_CREATED) && auditLogData.getOldValue() == null)
+        final ArgumentCaptor<AuditService.AuditLogData> auditLog = ArgumentCaptor.forClass(AuditService.AuditLogData.class);
+        verify(auditService).createOrganizationAuditLog(eq(GraviteeContext.getExecutionContext()), auditLog.capture());
+        assertThat(auditLog.getValue()).satisfies(
+            data -> assertThat(data.getEvent()).isEqualTo(TOKEN_CREATED),
+            data -> assertThat(data.getOldValue()).isNull(),
+            data -> assertThat((Token) data.getNewValue()).satisfies(withoutAuthenticators())
         );
 
         final ArgumentCaptor<Token> stored = ArgumentCaptor.forClass(Token.class);
@@ -363,14 +368,12 @@ public class TokenServiceTest {
     public void should_revoke() throws TechnicalException {
         tokenService.revoke(GraviteeContext.getExecutionContext(), TOKEN_ID);
 
-        verify(auditService).createOrganizationAuditLog(
-            eq(GraviteeContext.getExecutionContext()),
-            argThat(
-                auditLogData ->
-                    auditLogData.getEvent().equals(TOKEN_DELETED) &&
-                    auditLogData.getOldValue() == null &&
-                    auditLogData.getNewValue().equals(token)
-            )
+        final ArgumentCaptor<AuditService.AuditLogData> auditLog = ArgumentCaptor.forClass(AuditService.AuditLogData.class);
+        verify(auditService).createOrganizationAuditLog(eq(GraviteeContext.getExecutionContext()), auditLog.capture());
+        assertThat(auditLog.getValue()).satisfies(
+            data -> assertThat(data.getEvent()).isEqualTo(TOKEN_DELETED),
+            data -> assertThat(data.getOldValue()).isNull(),
+            data -> assertThat((Token) data.getNewValue()).satisfies(withoutAuthenticators())
         );
         verify(tokenRepository).delete(TOKEN_ID);
     }
@@ -381,18 +384,55 @@ public class TokenServiceTest {
 
         tokenService.revokeByUser(GraviteeContext.getExecutionContext(), USER_ID);
 
-        verify(auditService).createOrganizationAuditLog(
-            eq(GraviteeContext.getExecutionContext()),
-            argThat(
-                auditLogData ->
-                    auditLogData.getEvent().equals(TOKEN_DELETED) &&
-                    auditLogData.getOldValue() == null &&
-                    auditLogData.getNewValue().equals(token)
-            )
+        final ArgumentCaptor<AuditService.AuditLogData> auditLog = ArgumentCaptor.forClass(AuditService.AuditLogData.class);
+        verify(auditService).createOrganizationAuditLog(eq(GraviteeContext.getExecutionContext()), auditLog.capture());
+        assertThat(auditLog.getValue()).satisfies(
+            data -> assertThat(data.getEvent()).isEqualTo(TOKEN_DELETED),
+            data -> assertThat(data.getOldValue()).isNull(),
+            data -> assertThat((Token) data.getNewValue()).satisfies(withoutAuthenticators())
         );
         verify(tokenRepository).delete(TOKEN_ID);
     }
 
+    @Test
+    public void should_audit_the_token_without_its_authenticators() throws TechnicalException {
+        final Token audited = Token.builder()
+            .id(TOKEN_ID)
+            .name("name")
+            .token("bcrypt-hash")
+            .tokenHash(TOKEN_VALUE_HASH)
+            .referenceId(USER_ID)
+            .build();
+        when(tokenRepository.findById(TOKEN_ID)).thenReturn(of(audited));
+
+        tokenService.revoke(GraviteeContext.getExecutionContext(), TOKEN_ID);
+
+        final ArgumentCaptor<AuditService.AuditLogData> auditLog = ArgumentCaptor.forClass(AuditService.AuditLogData.class);
+        verify(auditService).createOrganizationAuditLog(eq(GraviteeContext.getExecutionContext()), auditLog.capture());
+
+        assertThat((Token) auditLog.getValue().getNewValue())
+            .as("an audit log reader learns what was revoked, not what authenticated it")
+            .satisfies(
+                t -> assertThat(t.getId()).isEqualTo(TOKEN_ID),
+                t -> assertThat(t.getName()).isEqualTo("name"),
+                t -> assertThat(t.getReferenceId()).isEqualTo(USER_ID),
+                t -> assertThat(t.getToken()).as("bcrypt hash").isNull(),
+                t -> assertThat(t.getTokenHash()).as("searchable hash").isNull()
+            );
+    }
+
+    private static Condition<Token> withoutAuthenticators() {
+        return new Condition<>(
+            t -> t.getToken() == null && t.getTokenHash() == null,
+            "a token carrying neither its bcrypt hash nor its searchable hash"
+        );
+    }
+
+    /**
+     * Which candidate comes first is the repository's job — it pushes the order into the query, and its own tests pin
+     * it. What this one pins is that the service tries them in the order it was given and stops at the first match,
+     * since every candidate costs a bcrypt call.
+     */
     @Test
     public void findByToken_should_prioritize_last_used_token() throws TechnicalException {
         List<Token> tokens = List.of(
