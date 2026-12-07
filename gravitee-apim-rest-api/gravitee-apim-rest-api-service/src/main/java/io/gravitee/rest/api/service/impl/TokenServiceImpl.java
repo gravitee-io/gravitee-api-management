@@ -109,7 +109,7 @@ public class TokenServiceImpl extends AbstractService implements TokenService {
                     .event(TOKEN_CREATED)
                     .createdAt(token.getCreatedAt())
                     .oldValue(null)
-                    .newValue(token)
+                    .newValue(withoutAuthenticators(token))
                     .build()
             );
             return convert(tokenRepository.create(token), decodedToken);
@@ -138,7 +138,7 @@ public class TokenServiceImpl extends AbstractService implements TokenService {
                         .event(TOKEN_DELETED)
                         .createdAt(new Date())
                         .oldValue(null)
-                        .newValue(tokenOptional.get())
+                        .newValue(withoutAuthenticators(tokenOptional.get()))
                         .build()
                 );
             }
@@ -230,6 +230,14 @@ public class TokenServiceImpl extends AbstractService implements TokenService {
      */
     private static TokenNotFoundException tokenNotFound() {
         return TokenNotFoundException.forPresentedValue();
+    }
+
+    /**
+     * {@code AuditLogData.pathsToAnonymize} would mask these fields in the emitted patch, but only after they have been
+     * serialised; dropping them means the value never reaches the serialiser, and the service's own tests can prove it.
+     */
+    private static Token withoutAuthenticators(Token token) {
+        return token.toBuilder().token(null).tokenHash(null).build();
     }
 
     @Override
