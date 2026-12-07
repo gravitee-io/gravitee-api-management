@@ -13441,10 +13441,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"codemirror@npm:5.65.20":
-  version: 5.65.20
-  resolution: "codemirror@npm:5.65.20"
-  checksum: 10c0/a1efc27d6c550f65b8ebe9c4229b7c4bb99e3856595779573597773f72aa576750f67765a598cb881d9238128d7b43be287f26e8a83bb2d42c2b2f0c0decb190
+"codemirror@npm:5.65.21":
+  version: 5.65.21
+  resolution: "codemirror@npm:5.65.21"
+  checksum: 10c0/0884fc54ad32cbfa7605b23c8e9c0085d71856178f88448e6912335dddce321edab1326202b3778647658e7debdff07329f30e30b32f8fb4ba501582f798495a
   languageName: node
   linkType: hard
 
@@ -17669,7 +17669,7 @@ __metadata:
     asciidoctor-highlight.js: "npm:0.4.0"
     chart.js: "npm:4.3.0"
     chartjs-adapter-date-fns: "npm:3.0.0"
-    codemirror: "npm:5.65.20"
+    codemirror: "npm:5.65.21"
     codemirror-asciidoc: "npm:1.0.4"
     date-fns: "npm:4.1.0"
     diff: "npm:3.5.0"
