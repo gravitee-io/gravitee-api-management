@@ -2822,7 +2822,7 @@ paths:
         get:
             parameters:
                 - $ref: "#/components/parameters/pageParam"
-                - $ref: "#/components/parameters/perPageParam"
+                - $ref: "#/components/parameters/logsPerPageParam"
                 - $ref: "#/components/parameters/from"
                 - $ref: "#/components/parameters/to"
                 - $ref: "#/components/parameters/applicationIds"
@@ -2906,7 +2906,7 @@ paths:
         get:
             parameters:
                 - $ref: "#/components/parameters/pageParam"
-                - $ref: "#/components/parameters/perPageParam"
+                - $ref: "#/components/parameters/logsPerPageParam"
             tags:
                 - API Analytics
             summary: Get API Aggregated Messages logs (with endpoint and entrypoint messages)
@@ -2927,7 +2927,7 @@ paths:
         get:
             parameters:
                 - $ref: "#/components/parameters/pageParam"
-                - $ref: "#/components/parameters/perPageParam"
+                - $ref: "#/components/parameters/logsPerPageParam"
                 - $ref: "#/components/parameters/messageLogsConnectorType"
                 - $ref: "#/components/parameters/messageLogsConnectorId"
                 - $ref: "#/components/parameters/messageLogsOperation"
@@ -2962,7 +2962,7 @@ paths:
             operationId: getNativeApiLogs
             parameters:
                 - $ref: "#/components/parameters/pageParam"
-                - $ref: "#/components/parameters/perPageParam"
+                - $ref: "#/components/parameters/logsPerPageParam"
                 - name: from
                   in: query
                   required: true
@@ -10408,6 +10408,17 @@ components:
             schema:
                 type: integer
                 default: 10
+        logsPerPageParam:
+            name: perPage
+            in: query
+            required: false
+            description: |
+                The number of log entries per page for pagination, from 1 to 100. A value above 100 is rejected with a 400.
+            schema:
+                type: integer
+                default: 10
+                minimum: 1
+                maximum: 100
         ###############################
         # Other Query Parameters      #
         ###############################

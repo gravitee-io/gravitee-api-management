@@ -16,6 +16,7 @@
 package assertions;
 
 import io.gravitee.rest.api.management.v2.rest.model.Error;
+import java.util.Map;
 import java.util.Objects;
 import org.assertj.core.api.AbstractObjectAssert;
 
@@ -39,6 +40,24 @@ public class ErrorAssert extends AbstractObjectAssert<ErrorAssert, Error> {
 
         if (!Objects.equals(actual.getMessage(), message)) {
             failWithMessage("Expected error message to be <%s> but was <%s>", message, actual.getMessage());
+        }
+        return this;
+    }
+
+    public ErrorAssert hasTechnicalCode(String technicalCode) {
+        isNotNull();
+
+        if (!Objects.equals(actual.getTechnicalCode(), technicalCode)) {
+            failWithMessage("Expected error technical code to be <%s> but was <%s>", technicalCode, actual.getTechnicalCode());
+        }
+        return this;
+    }
+
+    public ErrorAssert hasParameters(Map<String, String> parameters) {
+        isNotNull();
+
+        if (!Objects.equals(actual.getParameters(), parameters)) {
+            failWithMessage("Expected error parameters to be <%s> but were <%s>", parameters, actual.getParameters());
         }
         return this;
     }

@@ -36,6 +36,7 @@ import jakarta.ws.rs.core.Response;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
@@ -330,6 +331,36 @@ class ApiMessageLogsResourceTest extends ApiResourceTest {
                     .first()
                     .satisfies(m -> assertThat(m.getCorrelationId()).isEqualTo(expectedCorrelationId));
             });
+    }
+
+    @Test
+    void should_return_a_full_page_when_per_page_is_100() {
+        messageMetricsCrudServiceInMemory.initWith(
+            LongStream.range(0, 150)
+                .mapToObj(i -> MessageLog.builder().timestamp("2025-11-11T06:57:44.893Z").apiId(API).build())
+                .toList()
+        );
+
+        final Response response = messageMetricsTarget.queryParam(PaginationParam.PER_PAGE_QUERY_PARAM_NAME, 100).request().get();
+
+        assertThat(response)
+            .hasStatus(OK_200)
+            .asEntity(ApiMessageLogsResponse.class)
+            .extracting(ApiMessageLogsResponse::getPagination)
+            .isEqualTo(new Pagination().page(1).perPage(100).pageCount(2).pageItemsCount(100).totalCount(150L));
+    }
+
+    @Test
+    void should_return_400_when_per_page_is_above_100() {
+        final Response response = messageMetricsTarget.queryParam(PaginationParam.PER_PAGE_QUERY_PARAM_NAME, 101).request().get();
+
+        assertThat(response)
+            .hasStatus(BAD_REQUEST_400)
+            .asError()
+            .hasHttpStatus(BAD_REQUEST_400)
+            .hasMessage("Pagination perPage param must be <= 100")
+            .hasTechnicalCode("pagination.perPage.tooLarge")
+            .hasParameters(Map.of("perPage", "101", "maxPerPage", "100"));
     }
 
     @Test

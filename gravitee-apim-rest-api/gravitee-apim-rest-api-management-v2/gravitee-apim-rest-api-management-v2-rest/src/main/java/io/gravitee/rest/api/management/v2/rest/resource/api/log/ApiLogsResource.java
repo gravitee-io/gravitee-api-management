@@ -27,6 +27,7 @@ import io.gravitee.rest.api.management.v2.rest.model.ApiLogResponse;
 import io.gravitee.rest.api.management.v2.rest.model.ApiLogsResponse;
 import io.gravitee.rest.api.management.v2.rest.model.ApiMessageLogsResponse;
 import io.gravitee.rest.api.management.v2.rest.resource.AbstractResource;
+import io.gravitee.rest.api.management.v2.rest.resource.api.log.param.LogsPagination;
 import io.gravitee.rest.api.management.v2.rest.resource.api.log.param.SearchLogsParam;
 import io.gravitee.rest.api.management.v2.rest.resource.api.log.param.SearchMessageLogsParam;
 import io.gravitee.rest.api.management.v2.rest.resource.param.PaginationParam;
@@ -74,6 +75,7 @@ public class ApiLogsResource extends AbstractResource {
     @Produces(MediaType.APPLICATION_JSON)
     @Permissions({ @Permission(value = RolePermission.API_LOG, acls = { RolePermissionAction.READ }) })
     public ApiLogsResponse getApiLogs(@BeanParam @Valid PaginationParam paginationParam, @BeanParam @Valid SearchLogsParam logsParam) {
+        LogsPagination.requireWithinMaxPerPage(paginationParam);
         var request = new SearchApiV4ConnectionLogsUseCase.Input(
             apiId,
             ApiLogsMapper.INSTANCE.toSearchLogsFilters(logsParam),
@@ -108,6 +110,7 @@ public class ApiLogsResource extends AbstractResource {
         @BeanParam @Valid PaginationParam paginationParam,
         @PathParam("requestId") String requestId
     ) {
+        LogsPagination.requireWithinMaxPerPage(paginationParam);
         var request = new SearchApiAggregatedMessageLogsUseCase.Input(
             apiId,
             requestId,
@@ -150,6 +153,7 @@ public class ApiLogsResource extends AbstractResource {
         @BeanParam @Valid PaginationParam paginationParam,
         @BeanParam @Valid SearchMessageLogsParam searchMessageMetricsParam
     ) {
+        LogsPagination.requireWithinMaxPerPage(paginationParam);
         var input = new SearchApiMessageLogsUseCase.Input(
             apiId,
             ApiMessageLogsMapper.INSTANCE.map(searchMessageMetricsParam),

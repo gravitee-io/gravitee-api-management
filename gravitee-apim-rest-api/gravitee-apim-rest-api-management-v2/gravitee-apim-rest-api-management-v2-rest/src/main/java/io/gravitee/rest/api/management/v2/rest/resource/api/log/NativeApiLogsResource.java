@@ -25,6 +25,7 @@ import io.gravitee.rest.api.management.v2.rest.model.NativeApiLog;
 import io.gravitee.rest.api.management.v2.rest.model.NativeApiLogsResponse;
 import io.gravitee.rest.api.management.v2.rest.model.NativeApiLogsSummary;
 import io.gravitee.rest.api.management.v2.rest.resource.AbstractResource;
+import io.gravitee.rest.api.management.v2.rest.resource.api.log.param.LogsPagination;
 import io.gravitee.rest.api.management.v2.rest.resource.api.log.param.SearchNativeLogsParam;
 import io.gravitee.rest.api.management.v2.rest.resource.param.PaginationParam;
 import io.gravitee.rest.api.model.permissions.RolePermission;
@@ -62,6 +63,7 @@ public class NativeApiLogsResource extends AbstractResource {
         @BeanParam @Valid SearchNativeLogsParam searchParam,
         @BeanParam @Valid PaginationParam paginationParam
     ) {
+        LogsPagination.requireWithinMaxPerPage(paginationParam);
         var output = searchUseCase.execute(
             new NativeApiLogSearchUseCase.Input(
                 GraviteeContext.getExecutionContext(),

@@ -21,6 +21,7 @@ import static io.gravitee.common.http.HttpStatusCode.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.gravitee.apim.core.log.crud_service.NativeApiLogCrudService;
@@ -320,6 +321,45 @@ class NativeApiLogsResourceTest extends ApiResourceTest {
             NativeConnectionStatus.CONNECTED,
             NativeConnectionStatus.CONNECTION_ERROR
         );
+    }
+
+    @Test
+    void getFilteredLogs_accepts_a_page_of_100() {
+        givenPermission(RolePermission.API_NATIVE_LOG, true);
+        when(nativeApiLogCrudService.searchLogs(any(ExecutionContext.class), eq(API), any(), eq(1), eq(100))).thenReturn(
+            new SearchLogsResponse<>(2L, filteredLogs())
+        );
+
+        Response response = rootTarget()
+            .queryParam("from", FROM_MILLIS)
+            .queryParam("to", TO_MILLIS)
+            .queryParam("perPage", 100)
+            .request()
+            .get();
+
+        assertThat(response).hasStatus(OK_200);
+        assertThat(response.readEntity(NativeApiLogsResponse.class).getPagination().getPerPage()).isEqualTo(100);
+    }
+
+    @Test
+    void getFilteredLogs_returns_400_when_per_page_is_above_100() {
+        givenPermission(RolePermission.API_NATIVE_LOG, true);
+
+        Response response = rootTarget()
+            .queryParam("from", FROM_MILLIS)
+            .queryParam("to", TO_MILLIS)
+            .queryParam("perPage", 101)
+            .request()
+            .get();
+
+        assertThat(response)
+            .hasStatus(BAD_REQUEST_400)
+            .asError()
+            .hasHttpStatus(BAD_REQUEST_400)
+            .hasMessage("Pagination perPage param must be <= 100")
+            .hasTechnicalCode("pagination.perPage.tooLarge")
+            .hasParameters(Map.of("perPage", "101", "maxPerPage", "100"));
+        verifyNoInteractions(nativeApiLogCrudService);
     }
 
     @Test

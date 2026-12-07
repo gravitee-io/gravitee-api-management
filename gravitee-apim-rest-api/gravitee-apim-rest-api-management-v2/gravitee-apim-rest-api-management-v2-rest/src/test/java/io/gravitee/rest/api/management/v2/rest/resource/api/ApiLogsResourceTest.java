@@ -231,6 +231,48 @@ class ApiLogsResourceTest extends ApiResourceTest {
         }
 
         @Test
+        void should_return_a_full_page_when_per_page_is_100() {
+            connectionLogStorageService.initWithConnectionLogs(
+                LongStream.range(0, 150)
+                    .mapToObj(i -> connectionLogFixtures.aConnectionLog())
+                    .toList()
+            );
+
+            final Response response = connectionLogsTarget.queryParam(PaginationParam.PER_PAGE_QUERY_PARAM_NAME, 100).request().get();
+
+            assertThat(response)
+                .hasStatus(OK_200)
+                .asEntity(ApiLogsResponse.class)
+                .extracting(ApiLogsResponse::getPagination)
+                .isEqualTo(new Pagination().page(1).perPage(100).pageCount(2).pageItemsCount(100).totalCount(150L));
+        }
+
+        @Test
+        void should_return_400_when_per_page_is_above_100() {
+            final Response response = connectionLogsTarget.queryParam(PaginationParam.PER_PAGE_QUERY_PARAM_NAME, 101).request().get();
+
+            assertThat(response)
+                .hasStatus(BAD_REQUEST_400)
+                .asError()
+                .hasHttpStatus(BAD_REQUEST_400)
+                .hasMessage("Pagination perPage param must be <= 100")
+                .hasTechnicalCode("pagination.perPage.tooLarge")
+                .hasParameters(Map.of("perPage", "101", "maxPerPage", "100"));
+        }
+
+        @Test
+        void should_return_the_generic_validation_error_when_per_page_is_0() {
+            final Response response = connectionLogsTarget.queryParam(PaginationParam.PER_PAGE_QUERY_PARAM_NAME, 0).request().get();
+
+            assertThat(response)
+                .hasStatus(BAD_REQUEST_400)
+                .asError()
+                .hasHttpStatus(BAD_REQUEST_400)
+                .hasMessage("Validation error")
+                .hasTechnicalCode(null);
+        }
+
+        @Test
         void should_return_400_if_negative_interval_params() {
             when(
                 permissionService.hasPermission(
@@ -659,6 +701,36 @@ class ApiLogsResourceTest extends ApiResourceTest {
                         .previous(messageLogsTarget.queryParam("page", 1).queryParam("perPage", pageSize).getUri().toString())
                         .next(messageLogsTarget.queryParam("page", 3).queryParam("perPage", pageSize).getUri().toString())
                 );
+        }
+
+        @Test
+        void should_return_a_full_page_when_per_page_is_100() {
+            messageLogStorageService.initWith(
+                LongStream.range(0, 150)
+                    .mapToObj(i -> MessageLogFixtures.aMessageLog(API, REQUEST_ID).toBuilder().correlationId(String.valueOf(i)).build())
+                    .toList()
+            );
+
+            final Response response = messageLogsTarget.queryParam(PaginationParam.PER_PAGE_QUERY_PARAM_NAME, 100).request().get();
+
+            assertThat(response)
+                .hasStatus(OK_200)
+                .asEntity(ApiAggregatedMessageLogsResponse.class)
+                .extracting(ApiAggregatedMessageLogsResponse::getPagination)
+                .isEqualTo(new Pagination().page(1).perPage(100).pageCount(2).pageItemsCount(100).totalCount(150L));
+        }
+
+        @Test
+        void should_return_400_when_per_page_is_above_100() {
+            final Response response = messageLogsTarget.queryParam(PaginationParam.PER_PAGE_QUERY_PARAM_NAME, 101).request().get();
+
+            assertThat(response)
+                .hasStatus(BAD_REQUEST_400)
+                .asError()
+                .hasHttpStatus(BAD_REQUEST_400)
+                .hasMessage("Pagination perPage param must be <= 100")
+                .hasTechnicalCode("pagination.perPage.tooLarge")
+                .hasParameters(Map.of("perPage", "101", "maxPerPage", "100"));
         }
     }
 
