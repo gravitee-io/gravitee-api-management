@@ -17,7 +17,7 @@ import { Config, Workflow, workflow } from '../circleci-config';
 import { PinCoreJob, PrepareDistributionReleaseJob, PublishReleaseJob, SetupJob } from '../jobs';
 import { CircleCIEnvironment } from '../pipelines';
 import { config } from '../config';
-import { CORE_TAG_FILTER, distributionReleaseVersion, parse } from '../utils';
+import { CORE_TAG_FILTER, distributionReleaseVersion, supportLineOf } from '../utils';
 
 /**
  * Publishes the core reactor from the tag that started the pipeline.
@@ -70,10 +70,13 @@ export class WorkflowCoreRelease {
     ];
 
     if (environment.releaseDistributionAfter) {
-      const { major, minor } = parse(environment.graviteeioVersion).version;
       const prepareDistributionReleaseJob = PrepareDistributionReleaseJob.create(
         dynamicConfig,
-        { ...environment, graviteeioVersion: distributionReleaseVersion(environment), branch: `${major}.${minor}.x` },
+        {
+          ...environment,
+          graviteeioVersion: distributionReleaseVersion(environment),
+          branch: supportLineOf(environment.graviteeioVersion),
+        },
         { afterCorePin: true },
       );
       dynamicConfig.addJob(prepareDistributionReleaseJob);

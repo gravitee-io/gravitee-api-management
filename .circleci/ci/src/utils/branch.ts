@@ -36,6 +36,17 @@ export function isSupportBranch(branch: string): boolean {
   return regex.test(branch);
 }
 
+/**
+ * The branch the 4.15 pre-releases of AI Hub ship from, cut off `4.14.x`. A push there refreshes its
+ * images and snapshots and triggers the SaaS images, as on a support branch, but it is not a line:
+ * the predicates that read a version out of a support branch's name never see it.
+ */
+export const AIHUB_BRANCH = 'aihub';
+
+export function isAihubBranch(branch: string): boolean {
+  return branch === AIHUB_BRANCH;
+}
+
 export function isSupportBranchOrMaster(branch: string): boolean {
-  return isMasterBranch(branch) || isSupportBranch(branch);
+  return isMasterBranch(branch) || isSupportBranch(branch) || isAihubBranch(branch);
 }
