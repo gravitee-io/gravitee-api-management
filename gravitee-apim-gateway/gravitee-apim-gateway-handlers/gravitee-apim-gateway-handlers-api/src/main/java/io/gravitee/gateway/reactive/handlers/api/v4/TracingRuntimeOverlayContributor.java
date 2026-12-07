@@ -16,13 +16,17 @@
 package io.gravitee.gateway.reactive.handlers.api.v4;
 
 import io.gravitee.common.http.GraviteeHttpHeader;
+import io.gravitee.common.utils.SizeUtils;
 import io.gravitee.gateway.api.runtimeoverlay.RuntimeOverlay;
 import io.gravitee.gateway.api.runtimeoverlay.RuntimeOverlayKind;
+import io.gravitee.gateway.core.logging.LoggableContentType;
 import io.gravitee.gateway.handlers.api.runtimeoverlay.RuntimeOverlayContribution;
 import io.gravitee.gateway.handlers.api.runtimeoverlay.RuntimeOverlayContributor;
 import io.gravitee.gateway.handlers.api.runtimeoverlay.RuntimeOverlayKinds;
 import io.gravitee.gateway.opentelemetry.TracingContext;
 import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
+import io.gravitee.gateway.reactive.policy.tracing.LiveSessionBodyCaptureSettings;
+import io.gravitee.gateway.reactive.policy.tracing.TracingPolicyHook;
 import io.gravitee.node.api.Node;
 import io.gravitee.node.api.opentelemetry.InstrumenterTracerFactory;
 import io.gravitee.node.api.opentelemetry.redaction.MaskingStrategy;
@@ -31,9 +35,11 @@ import io.gravitee.node.api.opentelemetry.redaction.RedactionRule;
 import io.gravitee.node.opentelemetry.OpenTelemetryFactory;
 import io.gravitee.node.opentelemetry.configuration.OpenTelemetryConfiguration;
 import io.gravitee.runtime.overlay.definition.tracing.TracingPayload;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
 
 /**
@@ -50,6 +56,9 @@ import java.util.stream.Stream;
  *     ahead: a broad partial gateway rule wins over the session rules;</li>
  *     <li>other credentials stay in clear: an API key sent as a query parameter, API key headers declared by plans,
  *     other custom headers, and context attributes other than the policy tokens;</li>
+ *     <li>the request and response bodies, captured around each policy when the session includes them, are not masked: credentials they carry (a login
+ *     form, the {@code client_secret} sent to a proxied token endpoint) are exported in clear, unless a gateway or API
+ *     redaction rule masks {@code http.request.body} or {@code http.response.body};</li>
  *     <li>the API processor chain spans are not added, as they are wired only for APIs deployed verbose;</li>
  *     <li>gravitee-node also applies the redaction rules to the resource attributes, so a rule with a short name such
  *     as {@code id} masks the session id, and the traces of the session can no longer be found by it.</li>
@@ -66,21 +75,47 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
     private static final String REQUEST_HEADER = "http.request.header.";
     private static final String RESPONSE_HEADER = "http.response.header.";
     private static final List<String> POLICY_TOKEN_ATTRIBUTES = List.of("jwt.token", "oauth.token", "oauth.access_token");
+    static final int DEFAULT_BODY_MAX_SIZE = 1024 * 1024;
 
     private final ApiTracerCreator apiTracerCreator;
     private final OpenTelemetryConfiguration openTelemetryConfiguration;
     private final RedactionConfig sessionRedaction;
+    private final LiveSessionBodyCaptureSettings bodyCaptureSettings;
 
     public TracingRuntimeOverlayContributor(
         final Node node,
         final OpenTelemetryFactory openTelemetryFactory,
         final List<InstrumenterTracerFactory> instrumenterTracerFactories,
         final OpenTelemetryConfiguration openTelemetryConfiguration,
-        final String apiKeyHeader
+        final String apiKeyHeader,
+        final String reportersLoggingMaxSize,
+        final String reportersLoggingExcludedResponseTypes,
+        final BooleanSupplier memoryPressureGuardActive
     ) {
         this.apiTracerCreator = new ApiTracerCreator(node, openTelemetryFactory, instrumenterTracerFactories);
         this.openTelemetryConfiguration = openTelemetryConfiguration;
         this.sessionRedaction = sessionRedaction(apiKeyHeader);
+        var loggableContentType = new LoggableContentType();
+        loggableContentType.setExcludedResponseTypes(reportersLoggingExcludedResponseTypes);
+        this.bodyCaptureSettings = new LiveSessionBodyCaptureSettings(
+            bodyMaxSize(reportersLoggingMaxSize),
+            loggableContentType,
+            memoryPressureGuardActive
+        );
+    }
+
+    /**
+     * Same rules as the payload logging max size, except that no limit falls back to a default rather than exporting
+     * a body of any size. The size bounds each body, not an export batch: a few large bodies in one batch can still exceed
+     * the gRPC limit of the collector, which then rejects every span of the batch.
+     */
+    private static int bodyMaxSize(final String reportersLoggingMaxSize) {
+        try {
+            int maxSize = Math.toIntExact(SizeUtils.toBytes(reportersLoggingMaxSize));
+            return maxSize < 0 ? DEFAULT_BODY_MAX_SIZE : maxSize;
+        } catch (ArithmeticException | NumberFormatException e) {
+            return DEFAULT_BODY_MAX_SIZE;
+        }
     }
 
     private static RedactionConfig sessionRedaction(final String apiKeyHeader) {
@@ -135,17 +170,22 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
             }
             throw failure;
         }
-        return Optional.of(
-            new RuntimeOverlayContribution(
-                tracingContext,
-                Map.of(
-                    InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED,
-                    true,
-                    InternalContextAttributes.ATTR_INTERNAL_TRACING_VERBOSE_ENABLED,
-                    true
-                )
-            )
+        return Optional.of(new RuntimeOverlayContribution(tracingContext, internalAttributes(overlay.payload())));
+    }
+
+    private Map<String, Object> internalAttributes(final TracingPayload payload) {
+        var tracing = Map.<String, Object>of(
+            InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED,
+            true,
+            InternalContextAttributes.ATTR_INTERNAL_TRACING_VERBOSE_ENABLED,
+            true
         );
+        if (!payload.includeBodies()) {
+            return tracing;
+        }
+        var attributes = new HashMap<>(tracing);
+        attributes.put(TracingPolicyHook.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE, bodyCaptureSettings);
+        return Map.copyOf(attributes);
     }
 
     @Override

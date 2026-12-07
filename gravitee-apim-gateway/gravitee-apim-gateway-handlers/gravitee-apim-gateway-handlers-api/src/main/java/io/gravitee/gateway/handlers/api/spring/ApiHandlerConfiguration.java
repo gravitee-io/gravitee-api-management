@@ -314,14 +314,18 @@ public class ApiHandlerConfiguration {
         OpenTelemetryConfiguration openTelemetryConfiguration,
         OpenTelemetryFactory openTelemetryFactory,
         @Autowired(required = false) List<InstrumenterTracerFactory> instrumenterTracerFactories,
-        Environment environment
+        Environment environment,
+        LogGuardService logGuardService
     ) {
         return new TracingRuntimeOverlayContributor(
             node,
             openTelemetryFactory,
             instrumenterTracerFactories,
             openTelemetryConfiguration,
-            environment.getProperty("policy.api-key.header", GraviteeHttpHeader.X_GRAVITEE_API_KEY)
+            environment.getProperty("policy.api-key.header", GraviteeHttpHeader.X_GRAVITEE_API_KEY),
+            environment.getProperty(ApiReactorHandlerFactory.REPORTERS_LOGGING_MAX_SIZE_PROPERTY),
+            environment.getProperty(ApiReactorHandlerFactory.REPORTERS_LOGGING_EXCLUDED_RESPONSE_TYPES_PROPERTY),
+            logGuardService::isLogGuardActive
         );
     }
 
