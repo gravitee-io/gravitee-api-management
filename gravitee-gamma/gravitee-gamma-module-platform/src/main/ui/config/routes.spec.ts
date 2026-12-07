@@ -57,4 +57,9 @@ describe('platform routes', () => {
         );
         expect(ROUTES['environment-metrics-configuration'].label).toBe('Metrics configuration');
     });
+
+    it('resolves Custom plugins on organization/custom-plugins paths', () => {
+        expect(resolveActiveNavKey('/environments/dev/platform/organization/custom-plugins')).toBe('custom-plugins');
+        expect(ROUTES['custom-plugins'].label).toBe('Custom plugins');
+    });
 });

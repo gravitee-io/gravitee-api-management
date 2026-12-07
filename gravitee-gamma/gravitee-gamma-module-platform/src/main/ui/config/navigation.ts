@@ -32,6 +32,7 @@ import {
     LayersIcon,
     MailIcon,
     MessageSquareIcon,
+    PuzzleIcon,
     RadioIcon,
     ScrollTextIcon,
     ServerIcon,
@@ -80,7 +81,10 @@ export const NAV_SECTIONS: PlatformNavSection[] = [
             },
             {
                 label: 'Design',
-                items: [{ key: 'policy-studio', title: ROUTES['policy-studio'].label, icon: WorkflowIcon }],
+                items: [
+                    { key: 'policy-studio', title: ROUTES['policy-studio'].label, icon: WorkflowIcon },
+                    { key: 'custom-plugins', title: ROUTES['custom-plugins'].label, icon: PuzzleIcon },
+                ],
             },
             {
                 label: 'System & Security',

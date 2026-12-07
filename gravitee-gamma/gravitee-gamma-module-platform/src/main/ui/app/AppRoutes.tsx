@@ -93,6 +93,7 @@ import { ClientRegistrationProviderPage } from '../pages/ClientRegistrationProvi
 import { CorsSettingsPage } from '../pages/CorsSettingsPage';
 import { CreateIdentityProviderPage } from '../pages/CreateIdentityProviderPage';
 import { CreateIntegrationPage } from '../pages/CreateIntegrationPage';
+import { CustomPluginsPage } from '../pages/CustomPluginsPage';
 import { DictionariesPage } from '../pages/DictionariesPage';
 import { DictionaryDetailPage } from '../pages/DictionaryDetailPage';
 import { EditIdentityProviderPage } from '../pages/EditIdentityProviderPage';
@@ -841,6 +842,14 @@ export function AppRoutes() {
                                 element={
                                     <NavPermissionGuard itemKey="policy-studio">
                                         <OrganizationPolicyStudioPage />
+                                    </NavPermissionGuard>
+                                }
+                            />
+                            <Route
+                                path="organization/custom-plugins"
+                                element={
+                                    <NavPermissionGuard itemKey="custom-plugins">
+                                        <CustomPluginsPage />
                                     </NavPermissionGuard>
                                 }
                             />

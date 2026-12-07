@@ -24,7 +24,10 @@ import { ENVIRONMENT_AUDIT_READ_PERMISSION, ORGANIZATION_AUDIT_READ_PERMISSION }
 import { ENVIRONMENT_CREDENTIAL_READ_PERMISSION } from '../features/credentials/utils/credentialPermissions';
 import { ENVIRONMENT_GROUP_READ_PERMISSION } from '../features/groups/utils/groupPermissions';
 import { ORGANIZATION_NOTIFICATION_TEMPLATES_READ } from '../features/notification-templates/utils/permissions';
-import { ORGANIZATION_POLICIES_ACCESS_PERMISSIONS } from '../features/platform-policies/utils/platformPolicyPermissions';
+import {
+    ORGANIZATION_POLICIES_ACCESS_PERMISSIONS,
+    ORGANIZATION_POLICIES_READ_PERMISSION,
+} from '../features/platform-policies/utils/platformPolicyPermissions';
 import { ORGANIZATION_ROLE_READ_PERMISSION } from '../features/roles/utils/rolePermissionConstants';
 import { ENVIRONMENT_SHARED_POLICY_GROUP_READ_PERMISSION } from '../features/shared-policy-groups/utils/sharedPolicyGroupPermissions';
 import { ORGANIZATION_CUSTOM_USER_FIELD_READ_PERMISSION } from '../features/user-fields/utils/userFieldPermissions';
@@ -47,6 +50,7 @@ const ORGANIZATION_SETTINGS_GATED_ITEMS: ReadonlySet<string> = new Set([
     'tenants',
     'entrypoints-and-sharding-tags',
     'policy-studio',
+    'custom-plugins',
     'authentication',
     'management-and-schedulers',
     'cors',
@@ -75,6 +79,7 @@ export const NAV_ITEM_PERMISSIONS: Readonly<Record<string, readonly string[]>> =
     tenants: [ORGANIZATION_TENANT_READ_PERMISSION],
     'entrypoints-and-sharding-tags': [ORGANIZATION_TAG_READ_PERMISSION],
     'policy-studio': ORGANIZATION_POLICIES_ACCESS_PERMISSIONS,
+    'custom-plugins': [ORGANIZATION_POLICIES_READ_PERMISSION],
     'access-management': [ENVIRONMENT_AM_CONFIGURATION_READ_PERMISSION],
     credentials: [ENVIRONMENT_CREDENTIAL_READ_PERMISSION],
     authentication: [ORGANIZATION_IDENTITY_PROVIDER_READ_PERMISSION],

@@ -269,6 +269,10 @@ jest.mock('../pages/RegisterApplicationPage', () => ({
     RegisterApplicationPage: () => <div data-testid="register-application-page" />,
 }));
 
+jest.mock('../pages/CustomPluginsPage', () => ({
+    CustomPluginsPage: () => <div data-testid="custom-plugins-page" />,
+}));
+
 jest.mock('../pages/OrganizationPolicyStudioPage', () => ({
     OrganizationPolicyStudioPage: () => <div data-testid="organization-policy-studio-page" />,
 }));
@@ -2170,6 +2174,36 @@ describe('AppRoutes', () => {
         expect(visibleNavKeys()).not.toContain('policy-studio');
     });
 
+    it('routes to the organization Custom plugins page', () => {
+        renderPlatform('/organization/custom-plugins');
+        expect(screen.getByTestId('custom-plugins-page')).not.toBeNull();
+    });
+
+    it('blocks Custom plugins without the organization settings gate', () => {
+        denyPermissions('organization-settings-r', 'organization-settings-u');
+        renderPlatform('/organization/custom-plugins');
+        expect(screen.queryByTestId('custom-plugins-page')).toBeNull();
+    });
+
+    it('blocks Custom plugins without organization-policies-r', () => {
+        denyPermissions('organization-policies-r');
+        renderPlatform('/organization/custom-plugins');
+        expect(screen.queryByTestId('custom-plugins-page')).toBeNull();
+        expect(screen.getByTestId('applications-page')).not.toBeNull();
+    });
+
+    it('shows Custom plugins in the Organization Design group, after Policy Studio', () => {
+        mockUseModuleRouting.mockReturnValue({
+            activeNavKey: 'custom-plugins',
+            navigateToKey: jest.fn(),
+            rootPath: '/platform',
+        });
+        renderPlatform('/organization/custom-plugins');
+
+        const keys = navGroupItemKeys('Design');
+        expect(keys).toEqual(['policy-studio', 'custom-plugins']);
+    });
+
     it('routes to the Organization Audit page under the platform module', () => {
         mockUseModuleRouting.mockReturnValue({
             activeNavKey: 'organization-audit',
@@ -2469,6 +2503,7 @@ describe('AppRoutes', () => {
         expect(visibleNavKeys()).not.toContain('tenants');
         expect(visibleNavKeys()).not.toContain('users');
         expect(visibleNavKeys()).not.toContain('policy-studio');
+        expect(visibleNavKeys()).not.toContain('custom-plugins');
     });
 
     it('hides Management, CORS, and SMTP when the user has organization-settings-u without -r', () => {
