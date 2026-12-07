@@ -160,7 +160,7 @@ public class GuardrailManagerImpl implements GuardrailManager {
         while (true) {
             Lane lane = lanes.computeIfAbsent(key, k -> new Lane());
             boolean schedule;
-            synchronized (lane) {
+            synchronized (lane.monitor) {
                 if (lane.retired) {
                     continue;
                 }
@@ -181,7 +181,7 @@ public class GuardrailManagerImpl implements GuardrailManager {
         try {
             restarts.execute(() -> drain(key, lane));
         } catch (RejectedExecutionException e) {
-            synchronized (lane) {
+            synchronized (lane.monitor) {
                 lane.scheduled = false;
             }
             log.error(
@@ -195,7 +195,7 @@ public class GuardrailManagerImpl implements GuardrailManager {
 
     /** Applies, on a restart thread, the operations left to the lane, until none is left. */
     private void drain(GuardrailKey key, Lane lane) {
-        synchronized (lane) {
+        synchronized (lane.monitor) {
             lane.scheduled = false;
             if (lane.held) {
                 // The thread holding it schedules it again when it releases it.
@@ -224,7 +224,7 @@ public class GuardrailManagerImpl implements GuardrailManager {
      * is left, the lane released.
      */
     private Runnable next(GuardrailKey key, Lane lane) {
-        synchronized (lane) {
+        synchronized (lane.monitor) {
             Wanted wanted = lane.wanted;
             if (wanted != null) {
                 lane.wanted = null;
@@ -237,7 +237,7 @@ public class GuardrailManagerImpl implements GuardrailManager {
             }
             lane.held = false;
             retireIfIdle(key, lane);
-            lane.notifyAll();
+            lane.monitor.notifyAll();
             return null;
         }
     }
@@ -498,7 +498,7 @@ public class GuardrailManagerImpl implements GuardrailManager {
         while (true) {
             Lane lane = lanes.computeIfAbsent(key, k -> new Lane());
             boolean schedule;
-            synchronized (lane) {
+            synchronized (lane.monitor) {
                 // An operation left to the lane already waits for the same restart: waiting again only delays the caller.
                 if (lane.wanted == null) {
                     awaitRelease(lane, deadline);
@@ -529,7 +529,7 @@ public class GuardrailManagerImpl implements GuardrailManager {
                 return;
             }
             try {
-                TimeUnit.NANOSECONDS.timedWait(lane, remaining);
+                TimeUnit.NANOSECONDS.timedWait(lane.monitor, remaining);
             } catch (InterruptedException e) {
                 // Leaves the operation to the thread holding the lane rather than waiting for it.
                 Thread.currentThread().interrupt();
@@ -540,11 +540,11 @@ public class GuardrailManagerImpl implements GuardrailManager {
 
     private void release(GuardrailKey key, Lane lane) {
         boolean schedule;
-        synchronized (lane) {
+        synchronized (lane.monitor) {
             lane.held = false;
             schedule = schedule(lane);
             retireIfIdle(key, lane);
-            lane.notifyAll();
+            lane.monitor.notifyAll();
         }
         if (schedule) {
             handOver(key, lane);
@@ -574,7 +574,7 @@ public class GuardrailManagerImpl implements GuardrailManager {
         if (lane == null) {
             return false;
         }
-        synchronized (lane) {
+        synchronized (lane.monitor) {
             return lane.wanted != null && lane.wanted.undeploy();
         }
     }
@@ -667,6 +667,7 @@ public class GuardrailManagerImpl implements GuardrailManager {
      */
     private static final class Lane {
 
+        private final Object monitor = new Object();
         /** A thread is operating on the Guardrail. */
         private boolean held;
         /** A restart thread is asked to take the lane. */
