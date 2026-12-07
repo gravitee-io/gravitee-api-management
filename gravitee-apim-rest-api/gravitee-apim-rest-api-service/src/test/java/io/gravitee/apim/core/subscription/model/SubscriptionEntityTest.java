@@ -169,4 +169,29 @@ class SubscriptionEntityTest {
             assertThat(acceptedSubscription.getMetadata()).isEqualTo(newMetadata);
         }
     }
+
+    @Nested
+    class ReferenceIdOrApiId {
+
+        @Test
+        void should_return_reference_id_when_set() {
+            var subscription = SubscriptionEntity.builder().referenceId("reference-id").apiId("api-id").build();
+
+            assertThat(subscription.referenceIdOrApiId()).isEqualTo("reference-id");
+        }
+
+        @Test
+        void should_fall_back_to_api_id_when_reference_id_is_missing() {
+            var subscription = SubscriptionEntity.builder().apiId("api-id").build();
+
+            assertThat(subscription.referenceIdOrApiId()).isEqualTo("api-id");
+        }
+
+        @Test
+        void should_return_null_when_subscription_has_no_api_reference() {
+            var subscription = SubscriptionEntity.builder().build();
+
+            assertThat(subscription.referenceIdOrApiId()).isNull();
+        }
+    }
 }

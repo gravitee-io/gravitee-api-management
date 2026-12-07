@@ -18,6 +18,7 @@ package io.gravitee.apim.core.subscription.domain_service;
 import static fixtures.core.model.MembershipFixtures.anApplicationPrimaryOwnerUserMembership;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import fixtures.ApplicationModelFixtures;
 import fixtures.core.model.AuditInfoFixtures;
@@ -41,6 +42,7 @@ import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.audit.model.event.SubscriptionAuditEvent;
 import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
 import io.gravitee.apim.core.notification.model.Recipient;
+import io.gravitee.apim.core.notification.model.hook.HookContextEntry;
 import io.gravitee.apim.core.notification.model.hook.SubscriptionRejectedApiHookContext;
 import io.gravitee.apim.core.notification.model.hook.SubscriptionRejectedApiProductHookContext;
 import io.gravitee.apim.core.notification.model.hook.SubscriptionRejectedApplicationHookContext;
@@ -253,6 +255,75 @@ public class RejectSubscriptionDomainServiceTest {
                         ""
                     )
                 );
+        }
+    }
+
+    @Nested
+    class RejectLegacySubscription {
+
+        @Test
+        void should_notify_and_audit_with_api_id_when_subscription_has_no_reference_id() {
+            SubscriptionEntity subscription = pendingSubscription().referenceId(null).build();
+            givenExistingSubscription(subscription);
+
+            reject(subscription);
+
+            assertThat(triggerNotificationDomainService.getHookNotifications()).containsExactly(
+                new SubscriptionRejectedApiHookContext("api-id", "application-id", "plan-published", "subscription-id", USER_ID)
+            );
+            assertThat(triggerNotificationDomainService.getApplicationNotifications())
+                .extracting(notification -> notification.context().getProperties())
+                .allSatisfy(properties -> assertThat(properties).containsEntry(HookContextEntry.API_ID, "api-id"));
+            assertThat(auditCrudServiceInMemory.storage())
+                .extracting(AuditEntity::getReferenceType, AuditEntity::getReferenceId, AuditEntity::getProperties)
+                .containsExactly(
+                    tuple(AuditEntity.AuditReferenceType.API, "api-id", Map.of("APPLICATION", "application-id")),
+                    tuple(AuditEntity.AuditReferenceType.APPLICATION, "application-id", Map.of("API", "api-id"))
+                );
+        }
+
+        @Test
+        void should_notify_and_audit_with_api_id_when_subscription_has_neither_reference_id_nor_reference_type() {
+            SubscriptionEntity subscription = pendingSubscription().referenceId(null).referenceType(null).build();
+            givenExistingSubscription(subscription);
+
+            reject(subscription);
+
+            assertThat(triggerNotificationDomainService.getHookNotifications()).containsExactly(
+                new SubscriptionRejectedApiHookContext("api-id", "application-id", "plan-published", "subscription-id", USER_ID)
+            );
+            assertThat(auditCrudServiceInMemory.storage())
+                .extracting(AuditEntity::getReferenceType, AuditEntity::getReferenceId)
+                .containsExactly(
+                    tuple(AuditEntity.AuditReferenceType.API, "api-id"),
+                    tuple(AuditEntity.AuditReferenceType.APPLICATION, "application-id")
+                );
+        }
+
+        @Test
+        void should_reject_and_notify_application_only_when_subscription_has_no_api_reference() {
+            SubscriptionEntity subscription = pendingSubscription().referenceId(null).referenceType(null).apiId(null).build();
+            givenExistingSubscription(subscription);
+
+            var result = reject(subscription);
+
+            assertThat(result.getStatus()).isEqualTo(SubscriptionEntity.Status.REJECTED);
+            assertThat(triggerNotificationDomainService.getHookNotifications()).isEmpty();
+            assertThat(triggerNotificationDomainService.getApplicationNotifications())
+                .extracting(notification -> notification.context().getProperties())
+                .singleElement()
+                .satisfies(properties ->
+                    assertThat(properties)
+                        .doesNotContainKey(HookContextEntry.API_ID)
+                        .containsEntry(HookContextEntry.SUBSCRIPTION_ID, "subscription-id")
+                );
+            assertThat(auditCrudServiceInMemory.storage())
+                .extracting(AuditEntity::getReferenceType, AuditEntity::getReferenceId, AuditEntity::getProperties)
+                .containsExactly(tuple(AuditEntity.AuditReferenceType.APPLICATION, "application-id", Map.of()));
+        }
+
+        private SubscriptionEntity.SubscriptionEntityBuilder pendingSubscription() {
+            return SubscriptionFixtures.aSubscription().toBuilder().planId(PLAN_PUBLISHED).status(SubscriptionEntity.Status.PENDING);
         }
     }
 
