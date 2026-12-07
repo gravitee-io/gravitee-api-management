@@ -22,6 +22,7 @@ import static io.gravitee.gateway.api.http.HttpHeaderNames.PROXY_CONNECTION;
 import static io.gravitee.gateway.api.http.HttpHeaderNames.TE;
 import static io.gravitee.gateway.api.http.HttpHeaderNames.TRAILER;
 
+import io.gravitee.apim.common.log.LoggableUri;
 import io.gravitee.common.http.HttpStatusCode;
 import io.gravitee.gateway.reactive.api.ExecutionFailure;
 import io.gravitee.gateway.reactive.api.context.http.HttpExecutionContext;
@@ -152,11 +153,11 @@ public class WebSocketConnector extends HttpConnector {
                                     .withLogger(log)
                                     .warn(
                                         "WebSocket to backend {} failed ({}), closing the client WebSocket with status {}",
-                                        endpointUri,
+                                        LoggableUri.of(endpointUri),
                                         throwable.toString(),
                                         closeStatus.code()
                                     );
-                                ctx.withLogger(log).debug("WebSocket to backend {} failure", endpointUri, throwable);
+                                ctx.withLogger(log).debug("WebSocket to backend {} failure", LoggableUri.of(endpointUri), throwable);
                                 serverWebSocket.close((short) closeStatus.code());
                             });
                             endpointWebSocket.resume();

@@ -24,11 +24,15 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.LoggerContext;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import io.gravitee.gateway.reactive.api.ExecutionWarn;
 import io.gravitee.gateway.reactive.api.context.http.HttpPlainExecutionContext;
 import io.gravitee.gateway.reactive.api.context.http.HttpPlainResponse;
 import io.gravitee.reporter.api.v4.metric.Diagnostic;
 import io.gravitee.reporter.api.v4.metric.Metrics;
+import io.vertx.core.impl.NoStackTraceTimeoutException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -101,6 +105,80 @@ class UnexpectedErrorReporterTest {
         assertThat(warn.getValue().key()).isEqualTo(UnexpectedErrorReporter.UNEXPECTED_ERROR_KEY);
         assertThat(warn.getValue().message()).contains("replacing status 502");
         assertThat(warn.getValue().cause()).hasMessage("policy chain already stopped");
+    }
+
+    @Test
+    void should_keep_the_query_values_of_the_endpoint_out_of_the_log_line() {
+        metrics.setEndpoint("https://backend.example.com/orders?api-key=secret");
+        final var logger = ((LoggerContext) LoggerFactory.getILoggerFactory()).getLogger(UnexpectedErrorReporterTest.class);
+        final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            UnexpectedErrorReporter.recordAndAnswer(ctx, 500, "Internal Server Error", new IllegalStateException("boom"), LOG);
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        assertThat(appender.list)
+            .singleElement()
+            .extracting(ILoggingEvent::getFormattedMessage)
+            .asString()
+            .contains("endpoint=https://backend.example.com/orders?api-key=***")
+            .doesNotContain("secret");
+    }
+
+    @Test
+    void should_keep_the_query_values_of_a_vertx_timeout_out_of_the_log_line_and_analytics() {
+        final var logger = ((LoggerContext) LoggerFactory.getILoggerFactory()).getLogger(UnexpectedErrorReporterTest.class);
+        final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            UnexpectedErrorReporter.recordAndAnswer(
+                ctx,
+                500,
+                "Internal Server Error",
+                new NoStackTraceTimeoutException(
+                    "The timeout period of 500ms has been exceeded while executing GET /late?api-key=secret for server h:443"
+                ),
+                LOG
+            );
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        assertThat(appender.list)
+            .singleElement()
+            .satisfies(event -> {
+                assertThat(event.getFormattedMessage()).contains("GET /late?api-key=***").doesNotContain("secret");
+                assertThat(event.getThrowableProxy().getMessage()).contains("GET /late?api-key=***").doesNotContain("secret");
+            });
+        assertThat(metrics.getErrorMessage()).contains("GET /late?api-key=***").doesNotContain("secret");
+    }
+
+    @Test
+    void should_keep_the_query_values_of_a_wrapped_vertx_timeout_out_of_the_warning_cause() {
+        metrics.setErrorKey("GATEWAY_CLIENT_CONNECTION_CLOSED");
+        final NoStackTraceTimeoutException timeout = new NoStackTraceTimeoutException(
+            "The timeout period of 500ms has been exceeded while executing GET /late?api-key=secret for server h:443"
+        );
+
+        UnexpectedErrorReporter.recordAndAnswer(
+            ctx,
+            500,
+            "Internal Server Error",
+            new IllegalStateException("handling failed", timeout),
+            LOG
+        );
+
+        final ArgumentCaptor<ExecutionWarn> warn = ArgumentCaptor.forClass(ExecutionWarn.class);
+        verify(ctx).warnWith(warn.capture());
+        assertThat(warn.getValue().cause()).hasMessageNotContaining("secret");
+        assertThat(warn.getValue().cause().getCause())
+            .isInstanceOf(NoStackTraceTimeoutException.class)
+            .hasMessageContaining("GET /late?api-key=***")
+            .hasMessageNotContaining("secret");
     }
 
     @Test
