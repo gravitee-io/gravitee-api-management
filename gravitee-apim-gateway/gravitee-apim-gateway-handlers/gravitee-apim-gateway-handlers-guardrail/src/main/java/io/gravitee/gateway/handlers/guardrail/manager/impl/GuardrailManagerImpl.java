@@ -23,6 +23,7 @@ import io.gravitee.common.event.EventManager;
 import io.gravitee.gateway.handlers.guardrail.GuardrailKey;
 import io.gravitee.gateway.handlers.guardrail.ReactableGuardrail;
 import io.gravitee.gateway.handlers.guardrail.manager.GuardrailManager;
+import io.gravitee.gateway.handlers.guardrail.policy.GuardrailRunPolicy;
 import io.gravitee.gateway.handlers.guardrail.reactor.GuardrailReactor;
 import io.gravitee.gateway.handlers.guardrail.registry.GuardrailRegistry;
 import io.gravitee.gateway.reactor.ReactorEvent;
@@ -43,6 +44,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -59,7 +61,8 @@ import lombok.CustomLog;
  * wait for a secret provider that does not answer, while the sync deployer runs inside the monitor of the generic event
  * manager, which every later sync cycle needs, APIs included. So the sync deployer waits at most
  * {@code BUSY_GUARDRAIL_WAIT} for a restarting Guardrail, then leaves its deployment to the restart thread, which applies it
- * once the restart ends; an undeployment does not wait, and stops the running reactor at once.
+ * once the restart ends; later deployments of the Guardrail are left to it without waiting, the latest one applied. An
+ * undeployment does not wait, and stops the running reactor at once.
  * <p>
  * Restarts of different Guardrails run in parallel on {@code RESTART_THREADS} threads. The changes arriving for a Guardrail
  * while it restarts make it restart once more. A deployment the sync deployer runs itself still waits for the secrets of
@@ -167,9 +170,26 @@ public class GuardrailManagerImpl implements GuardrailManager {
                 schedule = !lane.held && schedule(lane);
             }
             if (schedule) {
-                restarts.execute(() -> drain(key, lane));
+                handOver(key, lane);
             }
             return;
+        }
+    }
+
+    /** A refused hand-over is retried with the next operation asked for the Guardrail. */
+    private void handOver(GuardrailKey key, Lane lane) {
+        try {
+            restarts.execute(() -> drain(key, lane));
+        } catch (RejectedExecutionException e) {
+            synchronized (lane) {
+                lane.scheduled = false;
+            }
+            log.error(
+                "Guardrail [{}] of environment [{}] could not be handed to a restart thread: its restart, or the deployment deferred while it restarted, waits for the next change or deployment of the Guardrail",
+                key.guardrailId(),
+                key.environmentId(),
+                e
+            );
         }
     }
 
@@ -190,7 +210,7 @@ public class GuardrailManagerImpl implements GuardrailManager {
                 // Throwable, as for generic event subscribers: a plugin whose classloader is closed throws a LinkageError,
                 // which would otherwise leave the Guardrail held for good.
                 log.error(
-                    "Guardrail [{}] of environment [{}] could not apply the deployment or undeployment deferred while it restarted",
+                    "Guardrail [{}] of environment [{}] could not restart after a change of its secrets, or apply the deployment or undeployment deferred while it restarted",
                     key.guardrailId(),
                     key.environmentId(),
                     t
@@ -241,18 +261,21 @@ public class GuardrailManagerImpl implements GuardrailManager {
             } catch (Throwable t) {
                 failure = t;
             }
-            // The reactor handler registry logs a reactor failing to start, without the Guardrail, and keeps the running one.
-            GuardrailReactor reactor = guardrailRegistry.get(key.guardrailId(), key.environmentId());
-            if (failure == null && reactor != runningReactor && hasStarted(reactor)) {
+            if (started(guardrail, runningReactor) && failure == null) {
                 return;
             }
             if (!undeployedMeanwhile(key)) {
                 countFailure(guardrail);
                 log.error(
-                    "Guardrail [{}] of environment [{}] could not restart revision [{}] after a change of its secrets: it keeps running with its previous secret values",
+                    "Guardrail [{}] of environment [{}] could not restart revision [{}] after a change of its secrets: {}",
                     guardrail.getId(),
                     guardrail.getEnvironmentId(),
                     guardrail.getRevision(),
+                    hasStarted(guardrailRegistry.get(key.guardrailId(), key.environmentId()))
+                        ? "it keeps running with its previous secret values"
+                        : "no reactor runs it, so the API calls executing it fail with " +
+                        GuardrailRunPolicy.NOT_DEPLOYED_KEY +
+                        " until it is deployed again",
                     failure
                 );
             } else if (failure != null) {
@@ -295,11 +318,10 @@ public class GuardrailManagerImpl implements GuardrailManager {
         Lane lane = hold(guardrail.key(), BUSY_GUARDRAIL_WAIT, wanted -> Wanted.deployment(wanted, guardrail));
         if (lane == null) {
             log.warn(
-                "Deployment of revision [{}] of Guardrail [{}] of environment [{}] deferred: the Guardrail has been restarting after a change of its secrets for more than {} ms, and deploys it once restarted",
+                "Deployment of revision [{}] of Guardrail [{}] of environment [{}] deferred until the Guardrail has restarted after a change of its secrets",
                 guardrail.getRevision(),
                 guardrail.getId(),
-                guardrail.getEnvironmentId(),
-                BUSY_GUARDRAIL_WAIT.toMillis()
+                guardrail.getEnvironmentId()
             );
             return false;
         }
@@ -359,6 +381,7 @@ public class GuardrailManagerImpl implements GuardrailManager {
     private void stopWhileHeld(GuardrailKey key) {
         ReactableGuardrail running = guardrails.get(key);
         if (running == null) {
+            log.warn("Guardrail [{}] of environment [{}] is not deployed", key.guardrailId(), key.environmentId());
             return;
         }
         log.info(
@@ -369,9 +392,12 @@ public class GuardrailManagerImpl implements GuardrailManager {
         eventManager.publishEvent(ReactorEvent.UNDEPLOY, running);
     }
 
-    /** Applies what the sync deployer asked while the Guardrail was held. */
+    /**
+     * Applies what the sync deployer asked while the Guardrail was held. An undeployment of a Guardrail no longer deployed is
+     * done: unregister reported it if it was not, and a start it stopped removed it.
+     */
     private void apply(GuardrailKey key, Wanted wanted) {
-        if (wanted.undeploy()) {
+        if (wanted.undeploy() && guardrails.containsKey(key)) {
             undeploy(key.guardrailId(), key.environmentId());
         }
         if (wanted.revision() != null) {
@@ -416,6 +442,7 @@ public class GuardrailManagerImpl implements GuardrailManager {
             guardrails.remove(guardrail.key());
             revokeSecrets(guardrail);
             if (undeployedMeanwhile(guardrail.key())) {
+                logStoppedMeanwhile(guardrail, startup);
                 return false;
             }
             countFailure(guardrail);
@@ -443,6 +470,7 @@ public class GuardrailManagerImpl implements GuardrailManager {
             guardrails.put(previousGuardrail.key(), previousGuardrail);
             revokeSecrets(guardrail);
             if (undeployedMeanwhile(guardrail.key())) {
+                logStoppedMeanwhile(guardrail, startup);
                 return false;
             }
             countFailure(guardrail);
@@ -469,8 +497,12 @@ public class GuardrailManagerImpl implements GuardrailManager {
         long deadline = System.nanoTime() + patience.toNanos();
         while (true) {
             Lane lane = lanes.computeIfAbsent(key, k -> new Lane());
+            boolean schedule;
             synchronized (lane) {
-                awaitRelease(lane, deadline);
+                // An operation left to the lane already waits for the same restart: waiting again only delays the caller.
+                if (lane.wanted == null) {
+                    awaitRelease(lane, deadline);
+                }
                 if (lane.retired) {
                     continue;
                 }
@@ -480,8 +512,12 @@ public class GuardrailManagerImpl implements GuardrailManager {
                     return lane;
                 }
                 lane.wanted = wanted.apply(lane.wanted);
-                return null;
+                schedule = !lane.held && schedule(lane);
             }
+            if (schedule) {
+                handOver(key, lane);
+            }
+            return null;
         }
     }
 
@@ -511,7 +547,7 @@ public class GuardrailManagerImpl implements GuardrailManager {
             lane.notifyAll();
         }
         if (schedule) {
-            restarts.execute(() -> drain(key, lane));
+            handOver(key, lane);
         }
     }
 
@@ -544,12 +580,49 @@ public class GuardrailManagerImpl implements GuardrailManager {
     }
 
     private ReactorStartup startReactor(ReactorEvent event, ReactableGuardrail guardrail) {
+        GuardrailReactor previous = guardrailRegistry.get(guardrail.getId(), guardrail.getEnvironmentId());
+        RuntimeException failure = null;
         try {
             eventManager.publishEvent(event, guardrail);
-            return new ReactorStartup(isRunning(guardrail), null);
         } catch (RuntimeException e) {
-            return new ReactorStartup(false, e);
+            failure = e;
         }
+        return new ReactorStartup(started(guardrail, previous) && failure == null, failure);
+    }
+
+    /**
+     * @return whether a reactor of {@code guardrail} other than {@code previous} started and is registered. The reactor
+     * handler registry neither stops nor reports a reactor failing to start, and keeps running the previous one: a reactor
+     * registering itself before the end of its start, which then fails, is replaced with {@code previous} in the registry.
+     */
+    private boolean started(ReactableGuardrail guardrail, GuardrailReactor previous) {
+        GuardrailReactor reactor = guardrailRegistry.get(guardrail.getId(), guardrail.getEnvironmentId());
+        if (reactor == null || reactor == previous) {
+            return false;
+        }
+        if (hasStarted(reactor)) {
+            return reactor.reactableGuardrail() == guardrail;
+        }
+        if (previous == null) {
+            guardrailRegistry.unregister(reactor);
+            return false;
+        }
+        guardrailRegistry.replace(reactor, previous);
+        if (!hasStarted(previous)) {
+            // Stopped meanwhile by an undeployment, which could not unregister it while the failed reactor held its place.
+            guardrailRegistry.unregister(previous);
+        }
+        return false;
+    }
+
+    private void logStoppedMeanwhile(ReactableGuardrail guardrail, ReactorStartup startup) {
+        log.debug(
+            "Guardrail [{}] of environment [{}], undeployed meanwhile, did not start revision [{}]",
+            guardrail.getId(),
+            guardrail.getEnvironmentId(),
+            guardrail.getRevision(),
+            startup.failure()
+        );
     }
 
     private void countFailure(ReactableGuardrail guardrail) {
@@ -565,15 +638,6 @@ public class GuardrailManagerImpl implements GuardrailManager {
 
     private record ReactorStartup(boolean running, RuntimeException failure) {}
 
-    private boolean isRunning(ReactableGuardrail guardrail) {
-        GuardrailReactor reactor = guardrailRegistry.get(guardrail.getId(), guardrail.getEnvironmentId());
-        return reactor != null && reactor.reactableGuardrail() == guardrail && hasStarted(reactor);
-    }
-
-    /**
-     * The reactor handler registry neither stops nor reports a reactor failing to start: one registering itself before the
-     * end of its start stays registered, not started.
-     */
     private static boolean hasStarted(GuardrailReactor reactor) {
         if (reactor instanceof LifecycleComponent<?> component) {
             return component.lifecycleState() == Lifecycle.State.STARTED;

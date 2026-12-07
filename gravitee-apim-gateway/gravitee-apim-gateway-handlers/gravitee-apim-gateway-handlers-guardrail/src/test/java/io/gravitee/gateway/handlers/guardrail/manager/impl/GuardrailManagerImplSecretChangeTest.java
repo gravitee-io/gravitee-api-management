@@ -78,8 +78,10 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -247,17 +249,21 @@ class GuardrailManagerImplSecretChangeTest {
         awaitParkedOrTerminated(deployer);
         secretProvider.releaseReads();
 
-        assertThat(registered.get(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)).as("the newer revision is deployed").isTrue();
+        // Deployed by the call, or by the restart thread once the restart is done, depending on which ends first.
+        registered.get(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
         eventually(() ->
             assertThat(starts.stream().filter(start -> start == revision1)).as("the restart of the running revision is done").hasSize(2)
         );
-        SoftAssertions.assertSoftly(softly -> {
-            softly.assertThat(manager.get("guardrail", ENVIRONMENT_ID)).as("deployed revision").isSameAs(revision2);
-            softly
-                .assertThat(guardrailRegistry.get("guardrail", ENVIRONMENT_ID).reactableGuardrail())
-                .as("running revision")
-                .isSameAs(revision2);
-        });
+        eventually(() ->
+            SoftAssertions.assertSoftly(softly -> {
+                softly.assertThat(manager.get("guardrail", ENVIRONMENT_ID)).as("deployed revision").isSameAs(revision2);
+                softly
+                    .assertThat(guardrailRegistry.get("guardrail", ENVIRONMENT_ID))
+                    .as("running revision")
+                    .extracting(GuardrailReactor::reactableGuardrail)
+                    .isSameAs(revision2);
+            })
+        );
     }
 
     @Test
@@ -358,10 +364,7 @@ class GuardrailManagerImplSecretChangeTest {
         secretProvider.releaseReads();
         eventually(() ->
             SoftAssertions.assertSoftly(softly -> {
-                softly
-                    .assertThat(manager.get("guardrail", ENVIRONMENT_ID).getRevision())
-                    .as("deployed revision")
-                    .isEqualTo(revision(later));
+                softly.assertThat(deployedRevisionOf("guardrail")).as("deployed revision").isEqualTo(revision(later));
                 softly.assertThat(runningRevisionsOf("guardrail")).as("running revisions").containsExactly(revision(later));
             })
         );
@@ -392,10 +395,7 @@ class GuardrailManagerImplSecretChangeTest {
         secretProvider.releaseReads();
         eventually(() ->
             SoftAssertions.assertSoftly(softly -> {
-                softly
-                    .assertThat(manager.get("guardrail", ENVIRONMENT_ID).getRevision())
-                    .as("deployed revision")
-                    .isEqualTo(revision(later));
+                softly.assertThat(deployedRevisionOf("guardrail")).as("deployed revision").isEqualTo(revision(later));
                 softly
                     .assertThat(runningRevisionsOf("guardrail"))
                     .as("running revisions: nothing the restart started is left")
@@ -492,19 +492,107 @@ class GuardrailManagerImplSecretChangeTest {
     }
 
     @Test
-    void should_report_and_count_a_restart_whose_reactor_registers_itself_then_fails_to_start() throws Exception {
+    void should_keep_the_running_reactor_and_report_a_restart_whose_reactor_registers_itself_then_fails_to_start() throws Exception {
         secretProvider.put("credential-a", "value-1");
         ReactableGuardrail guardrail = guardrail("guardrail", "credential-a", NOW);
         assertThat(onSyncDeployer(() -> manager.register(guardrail))).as("initial deployment").isTrue();
+        GuardrailReactor runningReactor = guardrailRegistry.get("guardrail", ENVIRONMENT_ID);
         nextStartFailureOnceRegistered = new IllegalStateException("a failure after the reactor registered itself");
 
         notifySecretValueChanged(guardrail);
 
         eventually(() -> assertThat(count("guardrail_deployment_failures")).as("failed restarts").isEqualTo(1.0));
-        assertThat(managerLogs(Level.ERROR))
-            .as("the failed restart names the Guardrail and its revision")
-            .singleElement()
-            .satisfies(error -> assertThat(error).contains("guardrail", ENVIRONMENT_ID, guardrail.getRevision()));
+        SoftAssertions.assertSoftly(softly -> {
+            softly
+                .assertThat(managerLogs(Level.ERROR))
+                .as("the failed restart names the Guardrail and its revision")
+                .singleElement()
+                .satisfies(error -> assertThat(error).contains("guardrail", ENVIRONMENT_ID, guardrail.getRevision(), "keeps running"));
+            softly
+                .assertThat(guardrailRegistry.get("guardrail", ENVIRONMENT_ID))
+                .as("the running reactor, registered again")
+                .isSameAs(runningReactor);
+        });
+    }
+
+    @Test
+    void should_keep_the_running_reactor_when_the_reactor_of_a_newer_revision_registers_itself_then_fails_to_start() throws Exception {
+        ReactableGuardrail revision1 = guardrail("guardrail", null, NOW);
+        ReactableGuardrail revision2 = guardrail("guardrail", null, NOW.plus(Duration.ofHours(1)));
+        assertThat(onSyncDeployer(() -> manager.register(revision1))).as("initial deployment").isTrue();
+        GuardrailReactor runningReactor = guardrailRegistry.get("guardrail", ENVIRONMENT_ID);
+        nextStartFailureOnceRegistered = new IllegalStateException("a failure after the reactor registered itself");
+
+        var updated = new CompletableFuture<Boolean>();
+        assertThat(onSyncDeployer(() -> updated.complete(manager.register(revision2)))).as("update").isTrue();
+
+        SoftAssertions.assertSoftly(softly -> {
+            softly.assertThat(updated).as("the update is reported failed").isCompletedWithValue(false);
+            softly.assertThat(manager.get("guardrail", ENVIRONMENT_ID)).as("deployed revision").isSameAs(revision1);
+            softly
+                .assertThat(guardrailRegistry.get("guardrail", ENVIRONMENT_ID))
+                .as("the running reactor, registered again")
+                .isSameAs(runningReactor);
+        });
+    }
+
+    @Test
+    void should_defer_a_further_revision_of_a_restarting_guardrail_without_waiting_for_the_restart_again() throws Exception {
+        secretProvider.put("credential-a", "value-1");
+        assertThat(onSyncDeployer(() -> genericEventManager.upsert(guardrailEvent("guardrail", NOW, "credential-a"))))
+            .as("initial deployment")
+            .isTrue();
+        secretProvider.holdReadsOf("credential-a");
+        notifySecretValueChanged(manager.get("guardrail", ENVIRONMENT_ID));
+        assertThat(secretProvider.awaitHeldRead()).as("the restart waits for the secret provider").isTrue();
+        Instant later = NOW.plus(Duration.ofHours(1));
+        Instant latest = NOW.plus(Duration.ofHours(2));
+        assertThat(onSyncDeployer(() -> genericEventManager.upsert(guardrailEvent("guardrail", later, null))))
+            .as("a first revision deferred")
+            .isTrue();
+
+        long start = System.nanoTime();
+        boolean deferredAgain = onSyncDeployer(() -> genericEventManager.upsert(guardrailEvent("guardrail", latest, null)));
+        Duration deferral = Duration.ofNanos(System.nanoTime() - start);
+
+        SoftAssertions.assertSoftly(softly -> {
+            softly.assertThat(deferredAgain).as("a further revision deferred").isTrue();
+            softly.assertThat(deferral).as("without waiting for the restart again").isLessThan(Duration.ofMillis(500));
+        });
+        secretProvider.releaseReads();
+        eventually(() ->
+            SoftAssertions.assertSoftly(softly -> {
+                softly.assertThat(deployedRevisionOf("guardrail")).as("deployed revision").isEqualTo(revision(latest));
+                softly.assertThat(runningRevisionsOf("guardrail")).as("running revisions").containsExactly(revision(latest));
+            })
+        );
+    }
+
+    @Test
+    void should_restart_on_the_next_change_a_guardrail_whose_restart_no_restart_thread_took() throws Exception {
+        Executor restarts = GuardrailManagerImpl.restartExecutor(GuardrailManagerImpl.RESTART_THREADS);
+        var refusals = new AtomicInteger(1);
+        GuardrailManagerImpl refusingManager = newManager(task -> {
+            if (refusals.getAndDecrement() > 0) {
+                throw new RejectedExecutionException("a restart thread pool shutting down");
+            }
+            restarts.execute(task);
+        });
+        ReactableGuardrail guardrail = guardrail("guardrail", null, NOW);
+        assertThat(onSyncDeployer(() -> refusingManager.register(guardrail))).as("initial deployment").isTrue();
+
+        boolean refusedNotified = notifySecretValueChanged(guardrail);
+        boolean notified = notifySecretValueChanged(guardrail);
+
+        SoftAssertions.assertSoftly(softly -> {
+            softly.assertThat(refusedNotified).as("the change whose restart is refused is notified").isTrue();
+            softly.assertThat(notified).as("the next change is notified").isTrue();
+            softly
+                .assertThat(managerLogs(Level.ERROR))
+                .as("the refused restart is reported")
+                .anySatisfy(error -> assertThat(error).contains("guardrail", ENVIRONMENT_ID));
+        });
+        eventually(() -> assertThat(starts.stream().filter(start -> start == guardrail)).as("restarted").hasSize(2));
     }
 
     private GuardrailManagerImpl newManager(Executor restarts) {
@@ -565,6 +653,12 @@ class GuardrailManagerImplSecretChangeTest {
 
     private static String revision(Instant updatedAt) {
         return String.valueOf(updatedAt.toEpochMilli());
+    }
+
+    /** {@code null} in between the undeployment and the redeployment of a Guardrail. */
+    private String deployedRevisionOf(String guardrailId) {
+        ReactableGuardrail deployed = manager.get(guardrailId, ENVIRONMENT_ID);
+        return deployed == null ? null : deployed.getRevision();
     }
 
     private List<String> runningRevisionsOf(String guardrailId) {
