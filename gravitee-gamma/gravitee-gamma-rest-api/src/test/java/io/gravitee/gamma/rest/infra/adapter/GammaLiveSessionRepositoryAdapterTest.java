@@ -50,6 +50,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class GammaLiveSessionRepositoryAdapterTest extends LiveSessionRepositoryContractTest {
 
+    private static final long ONE_HOUR = 3_600_000;
+
     private final InMemoryLiveSessionSpi spi = new InMemoryLiveSessionSpi();
     private final LiveSessionRepository adapter = new GammaLiveSessionRepositoryAdapter(spi);
 
@@ -81,11 +83,24 @@ class GammaLiveSessionRepositoryAdapterTest extends LiveSessionRepositoryContrac
                 .createdBy(USER_ID)
                 .createdAt(Date.from(NOW))
                 .duration(TEN_MINUTES)
+                .endsAt(Date.from(NOW.plusMillis(TEN_MINUTES)))
                 .includeBodies(true)
                 .deploymentId(DEPLOYMENT_ID)
                 .filters(LiveSession.Filters.builder().methods(Set.of()).paths(Set.of()).statuses(Set.of()).build())
                 .build()
         );
+    }
+
+    @Test
+    void should_store_the_end_of_a_new_session_as_its_start_plus_its_duration() throws Exception {
+        // Given
+        var session = aLiveSession().createdAt(NOW).duration(ONE_HOUR).build();
+
+        // When
+        adapter.create(session);
+
+        // Then
+        assertThat(spi.findById(SESSION_ID)).get().extracting(LiveSession::getEndsAt).isEqualTo(Date.from(NOW.plusMillis(ONE_HOUR)));
     }
 
     @Test

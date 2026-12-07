@@ -122,6 +122,7 @@ class GammaLiveSessionsConfigurationTest {
                     .createdBy(USER_ID)
                     .createdAt(Date.from(started.createdAt()))
                     .duration(TEN_MINUTES)
+                    .endsAt(Date.from(started.createdAt().plusMillis(TEN_MINUTES)))
                     .includeBodies(true)
                     .deploymentId(DEPLOYMENT_ID)
                     .filters(LiveSession.Filters.builder().methods(Set.of()).paths(Set.of()).statuses(Set.of()).build())

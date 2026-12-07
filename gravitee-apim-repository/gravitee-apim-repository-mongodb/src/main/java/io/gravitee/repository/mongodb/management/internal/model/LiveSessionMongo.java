@@ -43,6 +43,7 @@ public class LiveSessionMongo {
     private String createdBy;
     private Date createdAt;
     private long duration;
+    private Date endsAt;
     private boolean includeBodies;
     private String deploymentId;
     private Filters filters;

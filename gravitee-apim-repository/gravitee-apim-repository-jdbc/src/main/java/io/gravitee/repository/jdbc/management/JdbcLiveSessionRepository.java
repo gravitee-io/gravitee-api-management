@@ -17,6 +17,7 @@ package io.gravitee.repository.jdbc.management;
 
 import static io.gravitee.repository.jdbc.common.AbstractJdbcRepositoryConfiguration.createPagingClause;
 import static io.gravitee.repository.jdbc.common.AbstractJdbcRepositoryConfiguration.escapeReservedWord;
+import static org.springframework.util.StringUtils.hasLength;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -25,12 +26,18 @@ import io.gravitee.common.data.domain.Page;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.jdbc.orm.JdbcObjectMapper;
 import io.gravitee.repository.management.api.LiveSessionRepository;
+import io.gravitee.repository.management.api.search.LiveSessionCriteria;
 import io.gravitee.repository.management.api.search.Pageable;
 import io.gravitee.repository.management.model.LiveSession;
 import java.sql.Types;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.StringJoiner;
 import lombok.CustomLog;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Repository;
@@ -44,6 +51,12 @@ public class JdbcLiveSessionRepository extends JdbcAbstractCrudRepository<LiveSe
 
     // The ORM only logs a failed read: one unknown property would leave all the filters null, and the next update would store that null.
     private static final ObjectMapper JSON_MAPPER = new ObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+
+    /**
+     * The LIKE escape character, not a backslash: MySQL and MariaDB read a backslash as an escape inside the string
+     * literal as well, so {@code escape '\'} is a syntax error there.
+     */
+    private static final String LIKE_ESCAPE = "!";
 
     JdbcLiveSessionRepository(@Value("${management.jdbc.prefix:}") String tablePrefix) {
         super(tablePrefix, "live_sessions");
@@ -59,6 +72,7 @@ public class JdbcLiveSessionRepository extends JdbcAbstractCrudRepository<LiveSe
             .addColumn("created_by", Types.NVARCHAR, String.class)
             .addColumn("created_at", Types.TIMESTAMP, Date.class)
             .addColumn("duration", Types.BIGINT, long.class)
+            .addColumn("ends_at", Types.TIMESTAMP, Date.class)
             .addColumn("include_bodies", Types.BOOLEAN, boolean.class)
             .addColumn("deployment_id", Types.NVARCHAR, String.class)
             .addColumn(
@@ -114,6 +128,85 @@ public class JdbcLiveSessionRepository extends JdbcAbstractCrudRepository<LiveSe
         } catch (Exception ex) {
             throw new TechnicalException("Failed to find the live sessions of API " + apiId, ex);
         }
+    }
+
+    @Override
+    public Page<LiveSession> search(LiveSessionCriteria criteria, Pageable pageable) throws TechnicalException {
+        log.debug("JdbcLiveSessionRepository.search({}, {})", criteria, pageable);
+        var where = new StringJoiner(" and ");
+        var params = new ArrayList<Object>();
+        where.add("api_id = ?");
+        params.add(criteria.getApiId());
+        where.add("environment_id = ?");
+        params.add(criteria.getEnvironmentId());
+        if (criteria.getStatuses() != null && !criteria.getStatuses().isEmpty()) {
+            var now = Objects.requireNonNull(criteria.getNow(), "The instant to decide the statuses at is required");
+            where.add("(" + String.join(" or ", anyStatus(criteria.getStatuses(), now, params)) + ")");
+        }
+        if (hasLength(criteria.getCreatedBy())) {
+            where.add("created_by = ?");
+            params.add(criteria.getCreatedBy());
+        }
+        if (hasLength(criteria.getStoppedBy())) {
+            where.add("stopped_by = ?");
+            params.add(criteria.getStoppedBy());
+        }
+        if (hasLength(criteria.getQuery())) {
+            // lower() on both sides rather than a collation: the four flavours this module supports do not agree on a
+            // case-insensitive one. Locale.ROOT, or a Turkish locale lowercases "I" to a dotless "i".
+            where.add("lower(name) like ? escape '" + LIKE_ESCAPE + "'");
+            params.add("%" + escapeLikePattern(criteria.getQuery().toLowerCase(Locale.ROOT)) + "%");
+        }
+        try {
+            var total = jdbcTemplate.queryForObject(
+                "select count(*) from " + this.tableName + " where " + where,
+                Long.class,
+                params.toArray()
+            );
+            if (total == null || total == 0) {
+                return new Page<>(List.of(), pageable.pageNumber(), 0, 0);
+            }
+            var sessions = jdbcTemplate.query(
+                getOrm().getSelectAllSql() +
+                    " where " +
+                    where +
+                    " order by created_at desc, id desc " +
+                    createPagingClause(pageable.pageSize(), pageable.from()),
+                getRowMapper(),
+                params.toArray()
+            );
+            return new Page<>(sessions, pageable.pageNumber(), sessions.size(), total);
+        } catch (Exception ex) {
+            throw new TechnicalException("Failed to search the live sessions of API " + criteria.getApiId(), ex);
+        }
+    }
+
+    /** One predicate per status, adding their parameters in the same order. */
+    private static List<String> anyStatus(Set<LiveSessionCriteria.Status> statuses, Date now, List<Object> params) {
+        var anyStatus = new ArrayList<String>();
+        if (statuses.contains(LiveSessionCriteria.Status.RUNNING)) {
+            anyStatus.add("(stopped_at is null and ends_at > ?)");
+            params.add(now);
+        }
+        if (statuses.contains(LiveSessionCriteria.Status.STOPPED)) {
+            anyStatus.add("stopped_at is not null");
+        }
+        if (statuses.contains(LiveSessionCriteria.Status.EXPIRED)) {
+            anyStatus.add("(stopped_at is null and ends_at <= ?)");
+            params.add(now);
+        }
+        return anyStatus;
+    }
+
+    /** Escapes the LIKE wildcards so the query is matched as literal text. */
+    private static String escapeLikePattern(String value) {
+        // The escape character first, or the escapes added below would be escaped again. SQL Server alone reads [...] as
+        // a character class; the other flavours take an escaped '[' as a plain '['.
+        return value
+            .replace(LIKE_ESCAPE, LIKE_ESCAPE + LIKE_ESCAPE)
+            .replace("%", LIKE_ESCAPE + "%")
+            .replace("_", LIKE_ESCAPE + "_")
+            .replace("[", LIKE_ESCAPE + "[");
     }
 
     @Override

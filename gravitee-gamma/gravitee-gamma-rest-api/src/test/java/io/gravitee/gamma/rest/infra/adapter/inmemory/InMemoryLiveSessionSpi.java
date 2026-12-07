@@ -18,13 +18,16 @@ package io.gravitee.gamma.rest.infra.adapter.inmemory;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.LiveSessionRepository;
+import io.gravitee.repository.management.api.search.LiveSessionCriteria;
 import io.gravitee.repository.management.api.search.Pageable;
 import io.gravitee.repository.management.model.LiveSession;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -57,6 +60,49 @@ public class InMemoryLiveSessionSpi implements LiveSessionRepository {
             .toList();
         var content = sessions.stream().skip(pageable.from()).limit(pageable.pageSize()).toList();
         return new Page<>(content, pageable.pageNumber(), content.size(), sessions.size());
+    }
+
+    /** The rules of the JDBC and MongoDB implementations, the statuses decided on each row at the instant of the criteria. */
+    @Override
+    public Page<LiveSession> search(LiveSessionCriteria criteria, Pageable pageable) throws TechnicalException {
+        var sessions = rows()
+            .values()
+            .stream()
+            .filter(row -> row.getApiId().equals(criteria.getApiId()))
+            .filter(row -> criteria.getEnvironmentId().equals(row.getEnvironmentId()))
+            .filter(row -> hasAnyStatus(row, criteria))
+            .filter(row -> !hasLength(criteria.getCreatedBy()) || criteria.getCreatedBy().equals(row.getCreatedBy()))
+            .filter(row -> !hasLength(criteria.getStoppedBy()) || criteria.getStoppedBy().equals(row.getStoppedBy()))
+            .filter(
+                row ->
+                    !hasLength(criteria.getQuery()) ||
+                    row.getName().toLowerCase(Locale.ROOT).contains(criteria.getQuery().toLowerCase(Locale.ROOT))
+            )
+            .sorted(Comparator.comparing(LiveSession::getCreatedAt).thenComparing(LiveSession::getId).reversed())
+            .toList();
+        var content = sessions.stream().skip(pageable.from()).limit(pageable.pageSize()).toList();
+        return new Page<>(content, pageable.pageNumber(), content.size(), sessions.size());
+    }
+
+    private static boolean hasAnyStatus(LiveSession row, LiveSessionCriteria criteria) {
+        var statuses = criteria.getStatuses();
+        if (statuses == null || statuses.isEmpty()) {
+            return true;
+        }
+        var now = Objects.requireNonNull(criteria.getNow(), "The instant to decide the statuses at is required");
+        // like MongoDB, a row without its end is neither running nor expired
+        var stopped = row.getStoppedAt() != null;
+        var beforeItsEnd = row.getEndsAt() != null && row.getEndsAt().after(now);
+        var fromItsEnd = row.getEndsAt() != null && !row.getEndsAt().after(now);
+        return (
+            (statuses.contains(LiveSessionCriteria.Status.RUNNING) && !stopped && beforeItsEnd) ||
+            (statuses.contains(LiveSessionCriteria.Status.STOPPED) && stopped) ||
+            (statuses.contains(LiveSessionCriteria.Status.EXPIRED) && !stopped && fromItsEnd)
+        );
+    }
+
+    private static boolean hasLength(String value) {
+        return value != null && !value.isEmpty();
     }
 
     @Override
