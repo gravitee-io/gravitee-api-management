@@ -62,10 +62,10 @@ if ! response=$(curl -sS -X POST https://slack.com/api/chat.postMessage \
   echo "⚠️  Could not reach Slack"
   exit 0
 fi
-if [ "$(jq -r '.ok' <<< "$response" 2> /dev/null)" = "true" ]; then
-  jq -r '.ts' <<< "$response" > ${SlackAnnouncementJob.threadFile}
+if [ "$(printf '%s' "$response" | jq -r '.ok' 2> /dev/null)" = "true" ]; then
+  printf '%s' "$response" | jq -r '.ts' > ${SlackAnnouncementJob.threadFile}
 else
-  echo "⚠️  Could not post to Slack: $(jq -r '.error // "unreadable answer"' <<< "$response" 2> /dev/null || echo "unreadable answer")"
+  echo "⚠️  Could not post to Slack: $(printf '%s' "$response" | jq -r '.error // "unreadable answer"' 2> /dev/null || echo "unreadable answer")"
 fi`,
       }),
       new commands.cache.Save({
