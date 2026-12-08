@@ -179,12 +179,16 @@ public class MongoPlanRepository implements PlanRepository {
     }
 
     @Override
-    public Set<Plan> findByCrossIds(Collection<String> crossIds) throws TechnicalException {
+    public Set<Plan> findByCrossIds(String environmentId, Collection<String> crossIds) throws TechnicalException {
         if (crossIds == null || crossIds.isEmpty()) {
             return Set.of();
         }
         try {
-            return internalPlanRepository.findByCrossIdIn(crossIds).stream().map(this::map).collect(Collectors.toSet());
+            return internalPlanRepository
+                .findByEnvironmentIdAndCrossIdIn(environmentId, crossIds)
+                .stream()
+                .map(this::map)
+                .collect(Collectors.toSet());
         } catch (Exception ex) {
             throw new TechnicalException("Failed to find plans by crossId list", ex);
         }
