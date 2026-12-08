@@ -96,17 +96,19 @@ public class JdbcTokenRepository extends JdbcAbstractCrudRepository<Token, Strin
     }
 
     @Override
-    public List<Token> findWithoutTokenHash(final int limit) throws TechnicalException {
-        LOGGER.debug("JdbcTokenRepository.findWithoutTokenHash({})", limit);
+    public List<Token> findWithoutTokenHash(final String afterId, final int limit) throws TechnicalException {
+        LOGGER.debug("JdbcTokenRepository.findWithoutTokenHash({}, {})", afterId, limit);
         try {
-            // "nulls last" is not portable: the case expression orders the never-used last on every supported engine.
-            return jdbcTemplate.query(
+            // The id bound is left out of the first page rather than written "? is null or id > ?": PostgreSQL cannot
+            // type a parameter that is only compared to null.
+            final String sql =
                 getOrm().getSelectAllSql() +
-                    " where token_hash is null" +
-                    " order by case when last_use_at is null then 1 else 0 end, last_use_at desc " +
-                    createPagingClause(limit, 0),
-                getOrm().getRowMapper()
-            );
+                " where token_hash is null" +
+                (afterId == null ? "" : " and id > ?") +
+                " order by id " +
+                createPagingClause(limit, 0);
+            final Object[] args = afterId == null ? new Object[0] : new Object[] { afterId };
+            return jdbcTemplate.query(sql, getOrm().getRowMapper(), args);
         } catch (final Exception ex) {
             final String message = "Failed to find the tokens without hash";
             LOGGER.error(message, ex);
