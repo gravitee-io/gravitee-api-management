@@ -310,6 +310,9 @@ class WebSocketConnectorTest {
         connect();
 
         backendConnectionClosed.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        // The backend failure is handled on the event loop, possibly after the backend connection is seen closed:
+        // wait for the connector to check the caller state before asserting it took no action.
+        verify(callerServerWebSocket, timeout(TIMEOUT_SECONDS * 1000L).atLeastOnce()).isClosed();
         verify(callerServerWebSocket, never()).close(anyShort());
     }
 
