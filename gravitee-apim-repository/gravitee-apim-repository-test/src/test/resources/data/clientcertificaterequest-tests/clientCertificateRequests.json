@@ -1,0 +1,21 @@
+[
+  {
+    "id": "0b44df92-f7c2-4c26-968c-b5d9a97dffe4",
+    "applicationId": "e4a51f6b-bc82-451a-b088-627405d113b1",
+    "environmentId": "DEFAULT",
+    "csr": "-----BEGIN CERTIFICATE REQUEST-----\nMIIBhDCB7gIBADBFMQswCQYDVQQGEwJDSDEUMBIGA1UECgwLUG9zdGZpbmFuY2Ux\n-----END CERTIFICATE REQUEST-----\n",
+    "status": "PENDING",
+    "createdBy": "addb3147-47c7-4d84-992d-6cd7d6b7e9f0",
+    "createdAt": 1764633600000
+  },
+  {
+    "id": "c6d79b77-e210-4b31-b3fe-2ecdd16a834b",
+    "applicationId": "6a97d46b-3ab0-4fc1-94bb-e7cdacdb1a9c",
+    "environmentId": "DEFAULT",
+    "csr": "-----BEGIN CERTIFICATE REQUEST-----\nMIIBgzCB7QIBADBEMQswCQYDVQQGEwJDSDETMBEGA1UECgwKR3Jhdml0ZWUxIDAe\n-----END CERTIFICATE REQUEST-----\n",
+    "status": "ISSUED",
+    "createdBy": "addb3147-47c7-4d84-992d-6cd7d6b7e9f0",
+    "createdAt": 1764547200000,
+    "updatedAt": 1764633600000
+  }
+]

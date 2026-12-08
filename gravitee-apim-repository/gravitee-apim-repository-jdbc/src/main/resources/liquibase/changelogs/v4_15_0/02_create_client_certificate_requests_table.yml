@@ -1,0 +1,20 @@
+databaseChangeLog:
+  - changeSet:
+      id: 4.15.0_02_create_client_certificate_requests_table
+      author: GraviteeSource Team
+      changes:
+        - createTable:
+            tableName: ${gravitee_prefix}client_certificate_requests
+            columns:
+              - column: {name: id, type: nvarchar(64), constraints: { nullable: false, primaryKey: true, primaryKeyName: "pk_${gravitee_prefix}client_certificate_requests" } }
+              - column: {name: application_id, type: nvarchar(64), constraints: { nullable: false } }
+              - column: {name: environment_id, type: nvarchar(64), constraints: { nullable: false } }
+              - column: {name: csr, type: nclob, constraints: { nullable: false } }
+              - column: {name: status, type: nvarchar(32), constraints: { nullable: false } }
+              - column: {name: created_by, type: nvarchar(64), constraints: { nullable: false } }
+              - column: {name: created_at, type: timestamp(6), constraints: { nullable: false } }
+              - column: {name: updated_at, type: timestamp(6), constraints: { nullable: true } }
+        - addUniqueConstraint:
+            constraintName: uc_${gravitee_prefix}client_certificate_requests_application_id
+            columnNames: application_id
+            tableName: ${gravitee_prefix}client_certificate_requests

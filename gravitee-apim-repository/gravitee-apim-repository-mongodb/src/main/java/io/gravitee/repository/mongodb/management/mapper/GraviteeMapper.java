@@ -444,6 +444,9 @@ public interface GraviteeMapper {
     LiveSession map(LiveSessionMongo toMap);
     LiveSessionMongo map(LiveSession toMap);
 
+    ClientCertificateRequest map(ClientCertificateRequestMongo toMap);
+    ClientCertificateRequestMongo map(ClientCertificateRequest toMap);
+
     // SubscriptionForm mapping
     SubscriptionForm map(SubscriptionFormMongo toMap);
     SubscriptionFormMongo map(SubscriptionForm toMap);

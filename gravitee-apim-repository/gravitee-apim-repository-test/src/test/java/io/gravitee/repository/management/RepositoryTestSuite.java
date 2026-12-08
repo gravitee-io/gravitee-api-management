@@ -41,6 +41,7 @@ import org.junit.platform.suite.api.Suite;
         AuditRepositoryTest.class,
         CategoryRepositoryTest.class,
         ClientCertificateRepositoryTest.class,
+        ClientCertificateRequestRepositoryTest.class,
         ClientRegistrationProviderRepositoryTest.class,
         CommandRepositoryTest.class,
         CustomUserFieldsRepositoryTest.class,

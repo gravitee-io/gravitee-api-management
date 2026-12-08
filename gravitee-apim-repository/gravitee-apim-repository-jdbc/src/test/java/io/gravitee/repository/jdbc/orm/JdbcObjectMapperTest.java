@@ -18,13 +18,19 @@ package io.gravitee.repository.jdbc.orm;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.Types;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.LoggerFactory;
 
 class JdbcObjectMapperTest {
 
@@ -73,6 +79,11 @@ class JdbcObjectMapperTest {
 
         public String getValue() {
             return value;
+        }
+
+        @Override
+        public String toString() {
+            return "Nested(value=" + value + ")";
         }
     }
 
@@ -164,6 +175,23 @@ class JdbcObjectMapperTest {
         verify(ps).setNull(4, Types.VARCHAR);
     }
 
+    // ─── Logging ──────────────────────────────────────────────────────────────
+
+    @Test
+    void serialized_column_value_is_not_logged_on_insert() throws Exception {
+        var messages = debugMessagesDuring(() -> mockInsert(itemWithNested("secret-value")));
+
+        assertTrue(messages.stream().anyMatch(m -> m.contains("nested") && m.contains("custom serializer")), messages.toString());
+        assertTrue(messages.stream().noneMatch(m -> m.contains("secret-value")), messages.toString());
+    }
+
+    @Test
+    void plain_column_value_is_still_logged_on_insert() throws Exception {
+        var messages = debugMessagesDuring(() -> mockInsert(itemWithNested("hello")));
+
+        assertTrue(messages.stream().anyMatch(m -> m.contains("name") && m.contains("test")), messages.toString());
+    }
+
     // ─── Read behaviour ───────────────────────────────────────────────────────
 
     @Test
@@ -209,6 +237,26 @@ class JdbcObjectMapperTest {
     }
 
     // ─── Helpers ──────────────────────────────────────────────────────────────
+
+    private interface ThrowingRunnable {
+        void run() throws Exception;
+    }
+
+    private List<String> debugMessagesDuring(ThrowingRunnable action) throws Exception {
+        var logger = (Logger) LoggerFactory.getLogger(JdbcObjectMapper.class);
+        var previousLevel = logger.getLevel();
+        var appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        logger.setLevel(Level.DEBUG);
+        try {
+            action.run();
+            return appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+        } finally {
+            logger.detachAppender(appender);
+            logger.setLevel(previousLevel);
+        }
+    }
 
     private Item itemWithNested(String value) {
         var item = new Item();
