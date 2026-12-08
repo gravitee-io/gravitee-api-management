@@ -50,6 +50,7 @@ import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import io.gravitee.rest.api.portal.rest.model.ApiKeyModeEnum;
+import io.gravitee.rest.api.portal.rest.model.ErrorResponse;
 import io.gravitee.rest.api.portal.rest.model.Key;
 import io.gravitee.rest.api.portal.rest.model.Links;
 import io.gravitee.rest.api.portal.rest.model.Subscription;
@@ -82,6 +83,7 @@ public class SubscriptionsResourceTest extends AbstractResourceTest {
     private static final String API = "my-api";
     private static final String APPLICATION = "my-application";
     private static final String PLAN = "my-plan";
+    private static final String API_PRODUCT = "my-api-product";
 
     @Override
     protected String contextPath() {
@@ -231,7 +233,17 @@ public class SubscriptionsResourceTest extends AbstractResourceTest {
 
         Response response = target().request().post(Entity.json(new SubscriptionInput().application(APPLICATION).plan(PLAN)));
 
-        assertEquals(HttpStatusCode.NOT_FOUND_404, response.getStatus());
+        assertPlanNotFound(response);
+        verify(createSubscriptionUseCase, never()).execute(any());
+    }
+
+    @Test
+    void should_return_404_and_not_subscribe_to_an_api_product() {
+        givenPlanOfApiProduct();
+
+        Response response = target().request().post(Entity.json(new SubscriptionInput().application(APPLICATION).plan(PLAN)));
+
+        assertPlanNotFound(response);
         verify(createSubscriptionUseCase, never()).execute(any());
     }
 
@@ -408,5 +420,20 @@ public class SubscriptionsResourceTest extends AbstractResourceTest {
     private class SubscriptionConfiguration {
 
         private String url;
+    }
+
+    private void givenPlanOfApiProduct() {
+        PlanEntity planEntity = new PlanEntity();
+        planEntity.setReferenceId(API_PRODUCT);
+        planEntity.setReferenceType(GenericPlanEntity.ReferenceType.API_PRODUCT);
+        doReturn(planEntity).when(planSearchService).findById(GraviteeContext.getExecutionContext(), PLAN);
+    }
+
+    private static void assertPlanNotFound(Response response) {
+        assertEquals(HttpStatusCode.NOT_FOUND_404, response.getStatus());
+        var error = response.readEntity(ErrorResponse.class).getErrors().get(0);
+        assertEquals("errors.plan.notFound", error.getCode());
+        assertEquals("Plan [" + PLAN + "] cannot be found.", error.getMessage());
+        assertEquals(Map.of("plan", PLAN), error.getParameters());
     }
 }

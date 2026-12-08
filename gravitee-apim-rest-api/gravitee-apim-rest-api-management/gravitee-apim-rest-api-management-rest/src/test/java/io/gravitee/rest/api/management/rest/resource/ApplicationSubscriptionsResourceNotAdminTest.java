@@ -28,6 +28,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.gravitee.definition.model.v4.plan.PlanSecurity;
+import io.gravitee.rest.api.management.rest.model.ErrorEntity;
 import io.gravitee.rest.api.model.MembershipReferenceType;
 import io.gravitee.rest.api.model.NewSubscriptionEntity;
 import io.gravitee.rest.api.model.PrimaryOwnerEntity;
@@ -49,6 +50,7 @@ class ApplicationSubscriptionsResourceNotAdminTest extends AbstractResourceTest 
     private static final String APPLICATION = "my-application";
     private static final String PLAN = "my-plan";
     private static final String API = "my-api";
+    private static final String API_PRODUCT = "my-api-product";
     private static final String SUBSCRIPTION = "my-subscription";
 
     @Override
@@ -88,8 +90,31 @@ class ApplicationSubscriptionsResourceNotAdminTest extends AbstractResourceTest 
 
         final Response response = subscribe();
 
-        assertThat(response.getStatus()).isEqualTo(NOT_FOUND_404);
+        assertPlanNotFound(response);
         verify(subscriptionService, never()).create(any(), any());
+    }
+
+    @Test
+    void should_return_404_and_not_subscribe_when_user_cannot_access_api_product_of_plan() {
+        givenPlanOfApiProduct();
+
+        final Response response = subscribe();
+
+        assertPlanNotFound(response);
+        verify(subscriptionService, never()).create(any(), any());
+    }
+
+    @Test
+    void should_subscribe_when_user_is_a_member_of_api_product_of_plan() {
+        givenPlanOfApiProduct();
+        when(
+            membershipService.getUserMemberPermissions(any(), eq(MembershipReferenceType.API_PRODUCT), eq(API_PRODUCT), eq(USER_NAME))
+        ).thenReturn(Map.of("DEFINITION", new char[] { 'R' }));
+        givenSubscriptionIsCreated();
+
+        final Response response = subscribe();
+
+        assertThat(response.getStatus()).isEqualTo(CREATED_201);
     }
 
     @Test
@@ -113,6 +138,24 @@ class ApplicationSubscriptionsResourceNotAdminTest extends AbstractResourceTest 
         final Response response = subscribe();
 
         assertThat(response.getStatus()).isEqualTo(CREATED_201);
+    }
+
+    private void givenPlanOfApiProduct() {
+        PlanEntity plan = new PlanEntity();
+        plan.setId(PLAN);
+        plan.setReferenceId(API_PRODUCT);
+        plan.setReferenceType(GenericPlanEntity.ReferenceType.API_PRODUCT);
+        PlanSecurity planSecurity = new PlanSecurity();
+        planSecurity.setType("api-key");
+        plan.setSecurity(planSecurity);
+        when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN)).thenReturn(plan);
+    }
+
+    private static void assertPlanNotFound(Response response) {
+        assertThat(response.getStatus()).isEqualTo(NOT_FOUND_404);
+        ErrorEntity error = response.readEntity(ErrorEntity.class);
+        assertThat(error.getTechnicalCode()).isEqualTo("plan.notFound");
+        assertThat(error.getMessage()).isEqualTo("Plan [" + PLAN + "] cannot be found.");
     }
 
     private void givenSubscriptionIsCreated() {
