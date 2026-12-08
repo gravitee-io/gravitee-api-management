@@ -79,7 +79,10 @@ public class ApiProductPlanResource extends AbstractResource {
             .map(p -> {
                 log.debug("Plan {} found for API Product {}", planId, apiProductId);
                 var plan = planMapper.mapGenericPlan(p);
-                return Response.ok(canUpdateApiProductPlans(apiProductId) ? plan : planMapper.withoutSecurityConfiguration(plan)).build();
+                if (!canUpdateApiProductPlans(apiProductId)) {
+                    planMapper.removeSecurityConfiguration(plan);
+                }
+                return Response.ok(plan).build();
             })
             .orElseGet(() -> {
                 log.debug("Plan {} not found for API Product {}", planId, apiProductId);
