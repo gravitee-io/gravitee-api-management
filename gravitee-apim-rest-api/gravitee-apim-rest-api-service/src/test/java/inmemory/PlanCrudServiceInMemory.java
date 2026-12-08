@@ -97,9 +97,10 @@ public class PlanCrudServiceInMemory implements PlanCrudService, InMemoryAlterna
     }
 
     @Override
-    public Set<Plan> findByCrossIds(Collection<String> crossIds) {
+    public Set<Plan> findByCrossIds(String environmentId, Collection<String> crossIds) {
         return storage
             .stream()
+            .filter(plan -> environmentId.equals(plan.getEnvironmentId()))
             .filter(plan -> plan.getCrossId() != null && crossIds.contains(plan.getCrossId()))
             .collect(Collectors.toSet());
     }

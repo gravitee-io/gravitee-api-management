@@ -36,7 +36,7 @@ public interface PlanCrudService {
 
     List<Plan> findByIds(List<String> planIds);
 
-    Set<Plan> findByCrossIds(Collection<String> crossIds);
+    Set<Plan> findByCrossIds(String environmentId, Collection<String> crossIds);
 
     void updateCrossIds(List<Plan> plans);
 

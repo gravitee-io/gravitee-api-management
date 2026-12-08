@@ -38,6 +38,6 @@ public interface PlanMongoRepository extends MongoRepository<PlanMongo, String>,
     @Query(value = "{ 'id': ?0, 'referenceId': ?1, 'referenceType': ?2 }")
     Optional<PlanMongo> findByIdAndReferenceIdAndReferenceType(String id, String referenceId, String referenceType);
 
-    @Query(value = "{ 'crossId': { $in: ?0 } }")
-    List<PlanMongo> findByCrossIdIn(Collection<String> crossIds);
+    @Query(value = "{ 'environmentId': ?0, 'crossId': { $in: ?1 } }")
+    List<PlanMongo> findByEnvironmentIdAndCrossIdIn(String environmentId, Collection<String> crossIds);
 }

@@ -78,13 +78,20 @@ public class PlanCrudServiceImpl implements PlanCrudService {
     }
 
     @Override
-    public Set<Plan> findByCrossIds(Collection<String> crossIds) {
-        log.debug("Find all plans by crossIds : {}", crossIds);
+    public Set<Plan> findByCrossIds(String environmentId, Collection<String> crossIds) {
+        log.debug("Find all plans of environment {} by crossIds : {}", environmentId, crossIds);
 
         try {
-            return planRepository.findByCrossIds(crossIds).stream().map(PlanAdapter.INSTANCE::fromRepository).collect(Collectors.toSet());
+            return planRepository
+                .findByCrossIds(environmentId, crossIds)
+                .stream()
+                .map(PlanAdapter.INSTANCE::fromRepository)
+                .collect(Collectors.toSet());
         } catch (TechnicalException e) {
-            throw new TechnicalDomainException(String.format("An error occurred while trying to find plans by crossIds %s", crossIds), e);
+            throw new TechnicalDomainException(
+                String.format("An error occurred while trying to find plans of environment %s by crossIds %s", environmentId, crossIds),
+                e
+            );
         }
     }
 
