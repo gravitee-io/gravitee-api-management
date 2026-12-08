@@ -673,13 +673,15 @@ public class ApiResource extends AbstractResource {
     @Path("crd")
     @Operation(
         summary = "Export the API definition in a GKO CRD format",
-        description = "User must have the MANAGE_API permission to use this service"
+        description = "User must have the MANAGE_API permission to use this service, and both API_PLAN[READ] and" +
+            " API_GATEWAY_DEFINITION[READ]: the CRD is applied as exported, so it holds the full plans."
     )
     @ApiResponse(responseCode = "200", description = "API definition", content = @Content(mediaType = "application/yaml"))
     @ApiResponse(responseCode = "500", description = "Internal server error")
     @Permissions({ @Permission(value = RolePermission.API_DEFINITION, acls = RolePermissionAction.READ) })
     public Response exportApiCRD(@Parameter @BeanParam ApiExportParam exportParams) {
         final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+        checkCanReadFullPlan(executionContext, api);
         final ApiEntity apiEntity = apiService.findById(executionContext, api);
 
         final ApiExportQuery exportQuery = ApiExportQuery.builder()
