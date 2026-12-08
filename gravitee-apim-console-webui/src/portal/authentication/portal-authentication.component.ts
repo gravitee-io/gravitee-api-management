@@ -146,7 +146,7 @@ export class PortalAuthenticationComponent implements HasUnsavedChanges {
     );
   });
   private readonly activePortalIdentityProviderCount = computed(() => this.rows().filter(row => row.isActiveOnPortal).length);
-  readonly isSkipLoginToggleVisible = computed(() => this.activePortalIdentityProviderCount() === 1);
+  private readonly hasSinglePortalLoginProvider = computed(() => this.activePortalIdentityProviderCount() === 1);
   private readonly filteredRows = computed(() =>
     gioTableFilterCollection(this.rows(), this.filters(), {
       searchTermIgnoreKeys: ['logo', 'isActivated', 'isActiveOnPortal', 'isActivationDisabled', 'activationTooltip'],
@@ -277,8 +277,8 @@ export class PortalAuthenticationComponent implements HasUnsavedChanges {
   }
 
   private toPortalNextToSave(settings: PortalSettings, formValue: AuthenticationFormValue): PortalSettingsPortalNext {
-    // Hidden, the toggle offers no choice: keep the value stored now, not the one loaded with the page
-    if (!this.isSkipLoginToggleVisible()) {
+    // Disabled, the toggle offers no choice: keep the value stored now, not the one loaded with the page
+    if (!this.hasSinglePortalLoginProvider()) {
       return settings.portalNext;
     }
     return {
@@ -298,7 +298,10 @@ export class PortalAuthenticationComponent implements HasUnsavedChanges {
       localLogin,
       !this.canUpdateSettings || PortalSettingsService.isReadonly(settings, LOCAL_LOGIN_PROPERTY) || !hasPortalLoginProvider,
     );
-    setDisabled(skipLoginWithSingleIdp, !this.canUpdateSettings || PortalSettingsService.isReadonly(settings, SKIP_LOGIN_PROPERTY));
+    setDisabled(
+      skipLoginWithSingleIdp,
+      !this.canUpdateSettings || PortalSettingsService.isReadonly(settings, SKIP_LOGIN_PROPERTY) || !this.hasSinglePortalLoginProvider(),
+    );
     this.authenticationForm.reset({
       forceLogin: settings.authentication?.forceLogin?.enabled ?? false,
       localLogin: settings.authentication?.localLogin?.enabled ?? true,

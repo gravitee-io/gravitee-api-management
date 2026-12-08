@@ -34,7 +34,7 @@ export class PortalAuthenticationHarness extends ComponentHarness {
 
   private readonly forceLoginToggle = this.locatorFor(MatSlideToggleHarness.with({ selector: '[data-testid="force-login-toggle"]' }));
   private readonly localLoginToggle = this.locatorFor(MatSlideToggleHarness.with({ selector: '[data-testid="local-login-toggle"]' }));
-  private readonly skipLoginToggle = this.locatorForOptional(
+  private readonly skipLoginToggle = this.locatorFor(
     MatSlideToggleHarness.with({ selector: '[data-testid="skip-login-single-idp-toggle"]' }),
   );
   private readonly skipLoginSwitch = this.locatorForOptional('[data-testid="skip-login-single-idp-toggle"] button');
@@ -51,7 +51,7 @@ export class PortalAuthenticationHarness extends ComponentHarness {
     return this.localLoginToggle();
   }
 
-  async getSkipLoginToggle(): Promise<MatSlideToggleHarness | null> {
+  async getSkipLoginToggle(): Promise<MatSlideToggleHarness> {
     return this.skipLoginToggle();
   }
 
@@ -74,6 +74,11 @@ export class PortalAuthenticationHarness extends ComponentHarness {
   // gio-form-slide-toggle has no harness: its label is greyed out through this class
   async isLocalLoginLabelDisabled(): Promise<boolean> {
     const label = await this.locatorFor('[data-testid="local-login-field"] .form-slide-toggle__field__text')();
+    return label.hasClass('disabled');
+  }
+
+  async isSkipLoginLabelDisabled(): Promise<boolean> {
+    const label = await this.locatorFor('[data-testid="skip-login-single-idp-field"] .form-slide-toggle__field__text')();
     return label.hasClass('disabled');
   }
 
