@@ -34,12 +34,15 @@ public interface TokenMongoRepository extends MongoRepository<TokenMongo, String
 
     /**
      * Spring Data does not write {@code null} fields, so the hash is absent from the tokens that have none, and the
-     * {@code null} criterion matches a missing field as well as a null one.
-     * <p>
-     * Sorted by decreasing usage date, which puts the never-used last on MongoDB: a missing or null field sorts before
-     * any value ascending, hence after any value descending.
+     * {@code null} criterion matches a missing field as well as a null one. The first page of them by {@code _id}.
      */
-    List<TokenMongo> findByTokenHashIsNullOrderByLastUseAtDesc(Pageable pageable);
+    List<TokenMongo> findByTokenHashIsNullOrderByIdAsc(Pageable pageable);
+
+    /**
+     * The page of tokens without hash that follows {@code afterId}, by {@code _id}. See
+     * {@link #findByTokenHashIsNullOrderByIdAsc(Pageable)} for the {@code null} criterion.
+     */
+    List<TokenMongo> findByTokenHashIsNullAndIdGreaterThanOrderByIdAsc(String afterId, Pageable pageable);
 
     List<TokenMongo> findByReferenceTypeAndReferenceId(String referenceType, String referenceId);
 
