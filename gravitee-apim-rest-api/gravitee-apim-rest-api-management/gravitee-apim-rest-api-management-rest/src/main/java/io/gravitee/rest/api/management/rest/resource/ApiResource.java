@@ -179,6 +179,9 @@ public class ApiResource extends AbstractResource {
     public Response getApi() {
         final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
         final ApiEntity apiEntity = findManageableApi(executionContext);
+        if (hasPermission(executionContext, RolePermission.API_DEFINITION, api, RolePermissionAction.READ)) {
+            setPictures(apiEntity);
+        }
         filterForResponse(executionContext, apiEntity);
         return Response.ok(apiEntity).tag(Long.toString(apiEntity.getUpdatedAt().getTime())).lastModified(apiEntity.getUpdatedAt()).build();
     }
@@ -341,6 +344,7 @@ public class ApiResource extends AbstractResource {
 
         final ApiEntity updatedApi = apiService.update(GraviteeContext.getExecutionContext(), api, apiToUpdate, true);
         setPictures(updatedApi);
+        filterForResponse(GraviteeContext.getExecutionContext(), updatedApi);
 
         return Response.ok(updatedApi)
             .tag(Long.toString(updatedApi.getUpdatedAt().getTime()))
@@ -382,6 +386,7 @@ public class ApiResource extends AbstractResource {
                 EventType.PUBLISH_API,
                 apiDeploymentEntity
             );
+            filterForResponse(GraviteeContext.getExecutionContext(), apiEntity);
             return Response.ok(apiEntity)
                 .tag(Long.toString(apiEntity.getUpdatedAt().getTime()))
                 .lastModified(apiEntity.getUpdatedAt())
@@ -454,6 +459,7 @@ public class ApiResource extends AbstractResource {
     public Response rollbackApi(@Parameter(name = "api", required = true) @Valid @NotNull final RollbackApiEntity apiEntity) {
         try {
             ApiEntity rollbackedApi = apiService.rollback(GraviteeContext.getExecutionContext(), api, apiEntity);
+            filterForResponse(GraviteeContext.getExecutionContext(), rollbackedApi);
             return Response.ok(rollbackedApi)
                 .tag(Long.toString(rollbackedApi.getUpdatedAt().getTime()))
                 .lastModified(rollbackedApi.getUpdatedAt())
@@ -557,6 +563,7 @@ public class ApiResource extends AbstractResource {
             apiEntity.getId(),
             sanitizedPayload
         );
+        filterForResponse(GraviteeContext.getExecutionContext(), updatedApi);
         return Response.ok(updatedApi)
             .tag(Long.toString(updatedApi.getUpdatedAt().getTime()))
             .lastModified(updatedApi.getUpdatedAt())
@@ -585,6 +592,7 @@ public class ApiResource extends AbstractResource {
         final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
         SwaggerApiEntity swaggerApiEntity = swaggerService.createAPI(executionContext, swaggerDescriptor);
         final ApiEntity updatedApi = apiService.updateFromSwagger(executionContext, api, swaggerApiEntity, swaggerDescriptor);
+        filterForResponse(executionContext, updatedApi);
         return Response.ok(updatedApi)
             .tag(Long.toString(updatedApi.getUpdatedAt().getTime()))
             .lastModified(updatedApi.getUpdatedAt())
@@ -617,6 +625,7 @@ public class ApiResource extends AbstractResource {
             DefinitionVersion.valueOfLabel(definitionVersion)
         );
         final ApiEntity updatedApi = apiService.updateFromSwagger(executionContext, api, swaggerApiEntity, swaggerDescriptor);
+        filterForResponse(executionContext, updatedApi);
         return Response.ok(updatedApi)
             .tag(Long.toString(updatedApi.getUpdatedAt().getTime()))
             .lastModified(updatedApi.getUpdatedAt())
@@ -717,6 +726,7 @@ public class ApiResource extends AbstractResource {
             page,
             DefinitionVersion.valueOfLabel(definitionVersion)
         );
+        filterForResponse(GraviteeContext.getExecutionContext(), updatedApi);
         return Response.ok(updatedApi)
             .tag(Long.toString(updatedApi.getUpdatedAt().getTime()))
             .lastModified(updatedApi.getUpdatedAt())
@@ -1062,11 +1072,11 @@ public class ApiResource extends AbstractResource {
     }
 
     /**
-     * Removes from an API returned in a response what the caller cannot read.
+     * Removes from an API returned in a response what the caller cannot read: without the definition read permission, the proxy
+     * details, paths, flows, properties, services, resources, path mappings and response templates.
      */
     private void filterForResponse(final ExecutionContext executionContext, final ApiEntity apiEntity) {
         if (hasPermission(executionContext, RolePermission.API_DEFINITION, api, RolePermissionAction.READ)) {
-            setPictures(apiEntity);
             if (!canUpdateApiDefinition(executionContext, api)) {
                 apiEntity.setProperties(EncryptedPropertyMask.mask(apiEntity.getProperties()));
             }
@@ -1087,6 +1097,7 @@ public class ApiResource extends AbstractResource {
         entity.setResources(null);
         entity.setPathMappings(null);
         entity.setResponseTemplates(null);
+        entity.setFlows(null);
     }
 
     private Object sanitizeInlineImages(Object apiDefinitionOrUrl) {
