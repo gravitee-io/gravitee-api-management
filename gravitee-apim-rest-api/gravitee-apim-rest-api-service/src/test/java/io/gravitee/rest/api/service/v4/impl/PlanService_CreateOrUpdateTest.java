@@ -277,6 +277,55 @@ public class PlanService_CreateOrUpdateTest {
         assertThat(planCaptor.getValue().getEnvironmentId()).isEqualTo(ENV_ID);
     }
 
+    @Test
+    public void should_keep_stored_hrid_on_update() throws TechnicalException {
+        mockStoredPlanWithHrid("plan-test", 0);
+        when(planEntity.getOrder()).thenReturn(0);
+
+        planService.createOrUpdatePlan(GraviteeContext.getExecutionContext(), planEntity);
+
+        ArgumentCaptor<Plan> planCaptor = ArgumentCaptor.forClass(Plan.class);
+        verify(planRepository).update(planCaptor.capture());
+        assertThat(planCaptor.getValue().getHrid()).isEqualTo("plan-test");
+    }
+
+    @Test
+    public void should_keep_stored_hrid_when_update_reorders_plan() throws TechnicalException {
+        mockStoredPlanWithHrid("plan-test", 1);
+        when(planEntity.getOrder()).thenReturn(0);
+
+        planService.createOrUpdatePlan(GraviteeContext.getExecutionContext(), planEntity);
+
+        ArgumentCaptor<Plan> planCaptor = ArgumentCaptor.forClass(Plan.class);
+        verify(planRepository).update(planCaptor.capture());
+        assertThat(planCaptor.getValue().getHrid()).isEqualTo("plan-test");
+    }
+
+    private void mockStoredPlanWithHrid(String hrid, int order) throws TechnicalException {
+        when(planEntity.getId()).thenReturn(PLAN_ID);
+        when(planEntity.getSecurity()).thenReturn(new PlanSecurity("api_key", "{}"));
+        when(planEntity.getValidation()).thenReturn(PlanValidationType.AUTO);
+        doReturn(new PlanEntity()).when(planSearchService).findById(GraviteeContext.getExecutionContext(), PLAN_ID);
+
+        Plan storedPlan = Plan.builder()
+            .id(PLAN_ID)
+            .hrid(hrid)
+            .order(order)
+            .status(Plan.Status.PUBLISHED)
+            .security(Plan.PlanSecurityType.API_KEY)
+            .referenceId(API_ID)
+            .referenceType(Plan.PlanReferenceType.API)
+            .validation(Plan.PlanValidationType.AUTO)
+            .mode(Plan.PlanMode.STANDARD)
+            .build();
+
+        when(planRepository.findById(PLAN_ID)).thenReturn(Optional.of(storedPlan));
+        when(
+            parameterService.findAsBoolean(eq(GraviteeContext.getExecutionContext()), any(), eq(ParameterReferenceType.ENVIRONMENT))
+        ).thenReturn(true);
+        when(planRepository.update(any())).thenAnswer(returnsFirstArg());
+    }
+
     private void mockPrivateUpdate(PlanEntity expected) throws TechnicalException {
         Plan plan = mock(Plan.class);
         when(plan.getStatus()).thenReturn(Plan.Status.STAGING);
