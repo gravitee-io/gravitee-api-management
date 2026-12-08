@@ -15,6 +15,7 @@
  */
 package io.gravitee.gateway.reactive.policy;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -27,17 +28,25 @@ import static org.mockito.Mockito.when;
 
 import io.gravitee.gateway.reactive.api.context.base.BaseExecutionContext;
 import io.gravitee.gateway.reactive.api.context.http.HttpExecutionContext;
+import io.gravitee.gateway.reactive.api.context.http.HttpPlainExecutionContext;
 import io.gravitee.gateway.reactive.api.context.http.HttpRequest;
 import io.gravitee.gateway.reactive.api.context.http.HttpResponse;
 import io.gravitee.gateway.reactive.api.policy.Policy;
+import io.gravitee.gateway.reactive.api.policy.http.HttpPolicy;
 import io.gravitee.gateway.reactive.core.condition.ConditionFilter;
 import io.gravitee.gateway.reactive.core.context.HttpExecutionContextInternal;
 import io.gravitee.gateway.reactive.core.context.HttpRequestInternal;
 import io.gravitee.gateway.reactive.core.context.HttpResponseInternal;
+import io.gravitee.gateway.reactive.policy.tracing.SpanIdentityPolicy;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.CompletableObserver;
 import io.reactivex.rxjava3.core.Maybe;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -327,5 +336,80 @@ class HttpConditionalPolicyTest {
 
         verify((HttpExecutionContextInternal) ctx).setInternalAttribute("gravitee.policy.trigger.executed." + POLICY_ID, false);
         verify(policy, never()).onMessageResponse(ctx);
+    }
+
+    @Nested
+    @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+    class When_the_policy_has_a_span_identity {
+
+        private final IdentifiedPolicy identifiedPolicy = new IdentifiedPolicy();
+
+        @Test
+        void should_expose_the_span_identity_when_the_condition_skips_the_request() {
+            // Given
+            final HttpConditionalPolicy cut = new HttpConditionalPolicy(identifiedPolicy, CONDITION, conditionFilter);
+            when(conditionFilter.filter(ctx, cut)).thenReturn(Maybe.empty());
+
+            // When
+            cut.onRequest(ctx).test().assertComplete();
+
+            // Then
+            assertThat(identifiedPolicy.exposedContexts).containsExactly(ctx);
+            assertThat(identifiedPolicy.executions).isZero();
+        }
+
+        @Test
+        void should_expose_the_span_identity_when_the_condition_skips_the_response() {
+            // Given
+            final HttpConditionalPolicy cut = new HttpConditionalPolicy(identifiedPolicy, CONDITION, conditionFilter);
+            when(conditionFilter.filter(ctx, cut)).thenReturn(Maybe.empty());
+
+            // When
+            cut.onResponse(ctx).test().assertComplete();
+
+            // Then
+            assertThat(identifiedPolicy.exposedContexts).containsExactly(ctx);
+            assertThat(identifiedPolicy.executions).isZero();
+        }
+
+        @Test
+        void should_leave_the_span_identity_to_the_policy_when_the_condition_is_met() {
+            // Given
+            final HttpConditionalPolicy cut = new HttpConditionalPolicy(identifiedPolicy, CONDITION, conditionFilter);
+            when(conditionFilter.filter(ctx, cut)).thenReturn(Maybe.just(cut));
+
+            // When
+            cut.onRequest(ctx).test().assertComplete();
+
+            // Then
+            assertThat(identifiedPolicy.exposedContexts).isEmpty();
+            assertThat(identifiedPolicy.executions).isEqualTo(1);
+        }
+    }
+
+    private static class IdentifiedPolicy implements HttpPolicy, SpanIdentityPolicy {
+
+        private final List<BaseExecutionContext> exposedContexts = new ArrayList<>();
+        private int executions;
+
+        @Override
+        public String id() {
+            return POLICY_ID;
+        }
+
+        @Override
+        public Completable onRequest(HttpPlainExecutionContext ctx) {
+            return Completable.fromAction(() -> executions++);
+        }
+
+        @Override
+        public Completable onResponse(HttpPlainExecutionContext ctx) {
+            return Completable.fromAction(() -> executions++);
+        }
+
+        @Override
+        public void exposeSpanIdentity(BaseExecutionContext ctx) {
+            exposedContexts.add(ctx);
+        }
     }
 }

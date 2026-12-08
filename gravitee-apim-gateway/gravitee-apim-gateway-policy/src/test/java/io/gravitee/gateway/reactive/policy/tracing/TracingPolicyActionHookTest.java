@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -61,6 +62,7 @@ class TracingPolicyActionHookTest {
         hook = new TracingPolicyActionHook(PolicyActionType.ENDPOINT_REQUEST);
         lenient().when(ctx.getTracer()).thenReturn(tracer);
         lenient().when(ctx.getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED)).thenReturn(null);
+        lenient().when(ctx.getInternalAttribute(startsWith("tracing.shared-policy-group."))).thenReturn(null);
     }
 
     @Test

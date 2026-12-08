@@ -24,6 +24,7 @@ import io.gravitee.gateway.reactive.api.context.http.HttpMessageExecutionContext
 import io.gravitee.gateway.reactive.api.context.http.HttpPlainExecutionContext;
 import io.gravitee.gateway.reactive.api.policy.http.HttpPolicy;
 import io.gravitee.gateway.reactive.core.condition.ConditionFilter;
+import io.gravitee.gateway.reactive.policy.tracing.SpanIdentityPolicy;
 import io.reactivex.rxjava3.core.Completable;
 import lombok.CustomLog;
 
@@ -65,7 +66,7 @@ public class HttpConditionalPolicy implements HttpPolicy, ConditionSupplier {
         return conditionFilter
             .filter(ctx, this)
             .doOnSuccess(ignored -> ctx.setInternalAttribute(ATTR_POLICY_TRIGGER_EXECUTED_PREFIX + policyId, true))
-            .doOnComplete(() -> ctx.setInternalAttribute(ATTR_POLICY_TRIGGER_EXECUTED_PREFIX + policyId, false))
+            .doOnComplete(() -> skip(ctx, policyId))
             .flatMapCompletable(conditionalPolicy -> Completable.defer(() -> policy.onRequest(ctx)));
     }
 
@@ -79,7 +80,7 @@ public class HttpConditionalPolicy implements HttpPolicy, ConditionSupplier {
         return conditionFilter
             .filter(ctx, this)
             .doOnSuccess(ignored -> ctx.setInternalAttribute(ATTR_POLICY_TRIGGER_EXECUTED_PREFIX + policyId, true))
-            .doOnComplete(() -> ctx.setInternalAttribute(ATTR_POLICY_TRIGGER_EXECUTED_PREFIX + policyId, false))
+            .doOnComplete(() -> skip(ctx, policyId))
             .flatMapCompletable(conditionalPolicy -> policy.onResponse(ctx));
     }
 
@@ -108,6 +109,13 @@ public class HttpConditionalPolicy implements HttpPolicy, ConditionSupplier {
     @Override
     public String getCondition() {
         return condition;
+    }
+
+    private void skip(final BaseExecutionContext ctx, final String policyId) {
+        ctx.setInternalAttribute(ATTR_POLICY_TRIGGER_EXECUTED_PREFIX + policyId, false);
+        if (policy instanceof SpanIdentityPolicy spanIdentityPolicy) {
+            spanIdentityPolicy.exposeSpanIdentity(ctx);
+        }
     }
 
     private void storeTriggerCondition(final BaseExecutionContext ctx, final String policyId) {
