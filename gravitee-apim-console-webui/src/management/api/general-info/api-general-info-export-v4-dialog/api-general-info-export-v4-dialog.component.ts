@@ -25,6 +25,8 @@ import { catchError, map, takeUntil, tap } from 'rxjs/operators';
 import { Api } from '../../../../entities/management-api-v2';
 import { SnackBarService } from '../../../../services-ngx/snack-bar.service';
 import { ApiV2Service } from '../../../../services-ngx/api-v2.service';
+import { GioPermissionService } from '../../../../shared/components/gio-permission/gio-permission.service';
+import { PLAN_GATEWAY_DETAILS_READ_PERMISSIONS } from '../../plan-gateway-details-read';
 
 export type ApiGeneralDetailsExportV4DialogData = {
   api: Api;
@@ -61,6 +63,8 @@ export class ApiGeneralInfoExportV4DialogComponent implements OnDestroy {
 
   public selectedTabIndex = 0; // 0: Json ; 1: CRD ; 2: Terraform HCL
 
+  public readonly canReadPlanGatewayDetails: boolean;
+
   constructor(
     private readonly dialogRef: MatDialogRef<ApiGeneralDetailsExportV4DialogData, ApiGeneralDetailsExportV4DialogResult>,
     @Inject(MAT_DIALOG_DATA) dialogData: ApiGeneralDetailsExportV4DialogData,
@@ -68,9 +72,11 @@ export class ApiGeneralInfoExportV4DialogComponent implements OnDestroy {
     private readonly snackBarService: SnackBarService,
     private readonly iconRegistry: MatIconRegistry,
     private readonly sanitizer: DomSanitizer,
+    permissionService: GioPermissionService,
   ) {
     this.iconRegistry.addSvgIcon('terraform', this.sanitizer.bypassSecurityTrustResourceUrl('assets/terraform-svgrepo-com.svg'));
     this.apiId = dialogData.api.id;
+    this.canReadPlanGatewayDetails = permissionService.hasAllMatching(PLAN_GATEWAY_DETAILS_READ_PERMISSIONS);
 
     this.fileName = buildFileName(dialogData.api);
 

@@ -30,7 +30,7 @@ import { PolicyStudioService } from './policy-studio.service';
 
 import { CONSTANTS_TESTING, GioTestingModule } from '../../../shared/testing';
 import { fakeApiV2, fakePlanV2 } from '../../../entities/management-api-v2';
-import { GioTestingPermissionProvider } from '../../../shared/components/gio-permission/gio-permission.service';
+import { GioPermissionService, GioTestingPermissionProvider } from '../../../shared/components/gio-permission/gio-permission.service';
 
 describe('GioPolicyStudioLayoutComponent', () => {
   let fixture: ComponentFixture<GioPolicyStudioLayoutComponent>;
@@ -58,7 +58,7 @@ describe('GioPolicyStudioLayoutComponent', () => {
         { provide: ActivatedRoute, useValue: { snapshot: { params: { apiId: api.id } } } },
         {
           provide: GioTestingPermissionProvider,
-          useValue: ['api-plan-r', 'api-plan-u'],
+          useValue: ['api-plan-r', 'api-plan-u', 'api-gateway_definition-r'],
         },
         {
           provide: 'LicenseConfiguration',
@@ -121,6 +121,34 @@ describe('GioPolicyStudioLayoutComponent', () => {
     });
   });
 
+  describe('plans', () => {
+    const reload = () => {
+      component.ngOnInit();
+      httpTestingController.match(LICENSE_CONFIGURATION_TESTING.resourceURL);
+      httpTestingController.expectOne(`${CONSTANTS_TESTING.env.v2BaseURL}/apis/${api.id}`).flush(api);
+      httpTestingController
+        .expectOne(`${CONSTANTS_TESTING.env.v2BaseURL}/apis/${api.id}/plans?page=1&perPage=9999&statuses=PUBLISHED,DEPRECATED`)
+        .flush({ data: plans });
+    };
+
+    it('should show the plan flows to a user who can read the plan gateway details', () => {
+      const setApiDefinition = jest.spyOn(TestBed.inject(PolicyStudioService), 'setApiDefinition');
+
+      reload();
+
+      expect(setApiDefinition).toHaveBeenLastCalledWith(expect.objectContaining({ plans: toApiPlansDefinition(plans) }));
+    });
+
+    it('should show the API flows only to a user who cannot read the plan gateway details', () => {
+      jest.spyOn(TestBed.inject(GioPermissionService), 'hasAllMatching').mockReturnValue(false);
+      const setApiDefinition = jest.spyOn(TestBed.inject(PolicyStudioService), 'setApiDefinition');
+
+      reload();
+
+      expect(setApiDefinition).toHaveBeenLastCalledWith(expect.objectContaining({ plans: [] }));
+    });
+  });
+
   describe('onDefinitionChange', () => {
     it('should mark as dirty and update api definition', async () => {
       const apiDefinition = toApiDefinition(api);
@@ -134,5 +162,13 @@ describe('GioPolicyStudioLayoutComponent', () => {
 
   afterEach(() => {
     httpTestingController.verify();
+  });
+});
+
+describe('toApiPlansDefinition', () => {
+  it('should give no flows to a plan summary returned without its flows', () => {
+    const planSummary = fakePlanV2({ flows: undefined });
+
+    expect(toApiPlansDefinition([planSummary])[0].flows).toEqual([]);
   });
 });
