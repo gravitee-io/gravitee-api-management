@@ -15,6 +15,11 @@
  */
 package io.gravitee.rest.api.service.sanitizer;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNoException;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import fixtures.ImageFixtures;
 import io.gravitee.rest.api.exception.InvalidImageException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -55,5 +60,20 @@ public class ImageUtilsTest {
         InputStream inputStream = this.getClass().getResourceAsStream("/images/4086_jpeg.b64");
         String picture = IOUtils.toString(inputStream, StandardCharsets.UTF_8);
         ImageUtils.verify(picture);
+    }
+
+    @Test
+    public void should_verify_and_rescale_an_image_that_decodes_to_a_custom_type() {
+        assertThatNoException().isThrownBy(() -> ImageUtils.verify(ImageFixtures.greyAndAlphaPng()));
+        assertThatNoException().isThrownBy(() -> ImageUtils.verifyAndRescale(ImageFixtures.greyAndAlphaPng()));
+    }
+
+    @Test
+    public void should_refuse_an_image_with_too_many_pixels() {
+        var picture = ImageFixtures.pngDeclaring(50_000, 50_000);
+
+        assertThat(assertThrows(InvalidImageException.class, () -> ImageUtils.verify(picture))).hasMessage(
+            "Image dimensions are too large"
+        );
     }
 }
