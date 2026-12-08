@@ -49,7 +49,6 @@ import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.audit.model.Excludable;
 import io.gravitee.apim.core.documentation.domain_service.PageSourceDomainService;
-import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.promotion.use_case.CreatePromotionUseCase;
 import io.gravitee.apim.infra.adapter.ApiAdapter;
 import io.gravitee.common.component.Lifecycle;
@@ -116,7 +115,6 @@ import io.gravitee.rest.api.model.application.ApplicationListItem;
 import io.gravitee.rest.api.model.application.ApplicationQuery;
 import io.gravitee.rest.api.model.common.Sortable;
 import io.gravitee.rest.api.model.common.SortableImpl;
-import io.gravitee.rest.api.model.context.OriginContext;
 import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import io.gravitee.rest.api.model.permissions.RolePermission;
@@ -685,14 +683,6 @@ public class ApiResource extends AbstractResource {
     private void keepStoredListenersExceptPathMappings(UpdateApiEntity apiToUpdate, ApiEntity currentEntity) {
         var storedListeners = currentEntity.getListeners();
         var requestedMappings = HttpListenerPathMappings.firstHttpListenerMappings(apiToUpdate.getListeners());
-        if (currentEntity.getOriginContext() instanceof OriginContext.Kubernetes) {
-            var storedMappings = HttpListenerPathMappings.firstHttpListenerMappings(storedListeners).orElseGet(Set::of);
-            if (requestedMappings.isPresent() && !requestedMappings.get().equals(storedMappings)) {
-                throw new ValidationDomainException("Cannot update path mappings of a Kubernetes-managed API");
-            }
-            apiToUpdate.setListeners(storedListeners);
-            return;
-        }
         if (requestedMappings.isPresent()) {
             apiToUpdate.setListeners(HttpListenerPathMappings.withFirstHttpListenerMappings(storedListeners, requestedMappings.get()));
         } else {

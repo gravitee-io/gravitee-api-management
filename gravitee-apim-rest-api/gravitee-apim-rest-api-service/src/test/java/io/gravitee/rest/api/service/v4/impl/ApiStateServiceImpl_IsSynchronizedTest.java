@@ -41,6 +41,7 @@ import io.gravitee.repository.management.api.EventLatestRepository;
 import io.gravitee.repository.management.api.search.EventCriteria;
 import io.gravitee.repository.management.model.Api;
 import io.gravitee.repository.management.model.Event;
+import io.gravitee.rest.api.model.context.OriginContext;
 import io.gravitee.rest.api.model.v4.api.ApiEntity;
 import io.gravitee.rest.api.model.v4.api.GenericApiEntity;
 import io.gravitee.rest.api.model.v4.plan.PlanEntity;
@@ -1066,6 +1067,57 @@ public class ApiStateServiceImpl_IsSynchronizedTest {
             api.setName("Api name");
             api.setDefinitionVersion(DefinitionVersion.V4);
             api.setDefinition(objectMapper.writeValueAsString(definition));
+            return api;
+        }
+    }
+
+    @Nested
+    class KubernetesOrigin {
+
+        private final io.gravitee.definition.model.v4.Api deployed = io.gravitee.definition.model.v4.Api.builder()
+            .id("apiId")
+            .name("Api name")
+            .definitionVersion(DefinitionVersion.V4)
+            .build();
+
+        @Test
+        void should_return_false_when_an_api_deployed_through_management_was_edited_since_its_deployment() throws JsonProcessingException {
+            givenDeployed();
+
+            var isSynchronized = isSynchronizedAfterAddingFlows(OriginContext.Origin.MANAGEMENT.name());
+
+            assertThat(isSynchronized).as("Kubernetes API deployed through management, edited since").isFalse();
+        }
+
+        @Test
+        void should_return_true_when_an_api_is_deployed_from_a_kubernetes_config_map() throws JsonProcessingException {
+            var isSynchronized = isSynchronizedAfterAddingFlows(OriginContext.Origin.KUBERNETES.name());
+
+            assertThat(isSynchronized).as("Kubernetes API deployed from a ConfigMap").isTrue();
+            verifyNoInteractions(eventLatestRepository);
+        }
+
+        private void givenDeployed() throws JsonProcessingException {
+            Event event = new Event();
+            event.setType(io.gravitee.repository.management.model.EventType.PUBLISH_API);
+            event.setPayload(objectMapper.writeValueAsString(repositoryApi()));
+            when(eventLatestRepository.search(any(), eq(Event.EventProperties.API_ID), eq(0L), eq(1L))).thenReturn(List.of(event));
+        }
+
+        private boolean isSynchronizedAfterAddingFlows(String syncFrom) throws JsonProcessingException {
+            ApiEntity apiEntity = apiMapper.toEntity(GraviteeContext.getExecutionContext(), repositoryApi(), false, false, false);
+            apiEntity.setDefinitionVersion(DefinitionVersion.V4);
+            apiEntity.setFlows(List.of(mock(Flow.class), mock(Flow.class)));
+            apiEntity.setOriginContext(new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, syncFrom));
+            return apiStateService.isSynchronized(GraviteeContext.getExecutionContext(), apiEntity);
+        }
+
+        private Api repositoryApi() throws JsonProcessingException {
+            Api api = new Api();
+            api.setId("apiId");
+            api.setName("Api name");
+            api.setDefinitionVersion(DefinitionVersion.V4);
+            api.setDefinition(objectMapper.writeValueAsString(deployed));
             return api;
         }
     }

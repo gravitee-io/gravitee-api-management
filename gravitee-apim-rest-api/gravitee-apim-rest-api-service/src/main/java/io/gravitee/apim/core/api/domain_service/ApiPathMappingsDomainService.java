@@ -29,7 +29,6 @@ import io.gravitee.apim.core.audit.model.event.ApiAuditEvent;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.definition.model.v4.listener.http.HttpListener;
-import io.gravitee.rest.api.model.context.OriginContext;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -51,9 +50,6 @@ public class ApiPathMappingsDomainService {
         var definition = api.getApiDefinitionHttpV4();
         if (definition == null) {
             throw new ValidationDomainException("API must be a V4 HTTP API");
-        }
-        if (api.getOriginContext() instanceof OriginContext.Kubernetes) {
-            throw new ValidationDomainException("Cannot update path mappings of a Kubernetes-managed API");
         }
         boolean hasHttpListener =
             definition.getListeners() != null && definition.getListeners().stream().anyMatch(HttpListener.class::isInstance);

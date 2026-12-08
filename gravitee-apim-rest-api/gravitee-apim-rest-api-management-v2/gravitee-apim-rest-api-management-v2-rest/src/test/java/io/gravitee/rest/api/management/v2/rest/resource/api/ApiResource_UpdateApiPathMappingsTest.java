@@ -20,10 +20,8 @@ import static io.gravitee.common.http.HttpStatusCode.OK_200;
 import static io.gravitee.rest.api.model.MembershipMemberType.USER;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.argThat;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -216,19 +214,30 @@ public class ApiResource_UpdateApiPathMappingsTest extends AbstractNonAdminApiRe
     }
 
     @Test
-    public void should_reject_path_mapping_change_on_kubernetes_api_when_user_lacks_gateway_definition_update() {
+    public void should_apply_path_mapping_change_on_kubernetes_api_when_user_lacks_gateway_definition_update() {
         ApiEntity apiEntity = storedHttpApiWithPathMappings(Set.of("/kept"));
         apiEntity.setOriginContext(
             new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, OriginContext.Origin.KUBERNETES.name())
         );
         stubLacksGatewayDefinitionUpdate(apiEntity);
+        var storedPaths = ((HttpListener) apiEntity.getListeners().getFirst()).getPaths();
 
         var updateApiV4 = updateApiWithPathMappings(List.of("/charges/:chargeId"));
         final Response response = rootTarget(API).request().put(Entity.json(updateApiV4));
-        assertEquals(BAD_REQUEST_400, response.getStatus());
-        assertEquals("Cannot update path mappings of a Kubernetes-managed API", response.readEntity(Error.class).getMessage());
+        assertEquals(OK_200, response.getStatus());
 
-        verify(apiServiceV4, never()).update(any(), any(), any(), anyBoolean(), any());
+        verify(apiServiceV4).update(
+            eq(GraviteeContext.getExecutionContext()),
+            eq(API),
+            argThat(updateApiEntity -> {
+                var httpListener = firstHttpListener(updateApiEntity);
+                assertEquals(Set.of("/charges/:chargeId"), httpListener.getPathMappings());
+                assertEquals(storedPaths, httpListener.getPaths());
+                return true;
+            }),
+            eq(false),
+            eq(USER_NAME)
+        );
     }
 
     @Test

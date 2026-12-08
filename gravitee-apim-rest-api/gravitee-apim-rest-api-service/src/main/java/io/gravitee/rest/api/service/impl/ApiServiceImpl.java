@@ -1822,8 +1822,8 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
             // 1_ First, check the API state
             ApiEntity api = findById(executionContext, apiId);
 
-            // The state of the api is managed by kubernetes. There is no synchronization allowed from management.
-            if (api.getDefinitionContext().isOriginKubernetes()) {
+            // Gateways load an API synced from Kubernetes from its ConfigMap, so no management deployment can bring it in sync.
+            if (api.getDefinitionContext().isOriginKubernetes() && api.getDefinitionContext().isSyncFromKubernetes()) {
                 return true;
             }
 

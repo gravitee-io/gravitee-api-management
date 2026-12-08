@@ -24,7 +24,6 @@ import io.gravitee.apim.core.audit.model.ApiAuditLogEntity;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.audit.model.AuditProperties;
 import io.gravitee.apim.core.audit.model.event.ApiAuditEvent;
-import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.group.domain_service.ValidateGroupsDomainService;
 import io.gravitee.apim.core.group.model.Group;
 import io.gravitee.apim.core.group.query_service.GroupQueryService;
@@ -35,7 +34,6 @@ import io.gravitee.apim.core.membership.model.PrimaryOwnerEntity;
 import io.gravitee.apim.core.membership.query_service.MembershipQueryService;
 import io.gravitee.apim.core.permission.domain_service.PermissionDomainService;
 import io.gravitee.common.utils.TimeProvider;
-import io.gravitee.rest.api.model.context.OriginContext;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import java.util.HashSet;
@@ -66,10 +64,6 @@ public class UpdateApiGroupsUseCase {
 
         if (!api.getEnvironmentId().equals(input.auditInfo().environmentId())) {
             throw new ApiNotFoundException(input.apiId());
-        }
-
-        if (api.getOriginContext() instanceof OriginContext.Kubernetes) {
-            throw new ValidationDomainException("Cannot update groups of a Kubernetes-managed API");
         }
 
         Set<String> requestedGroups = groupsTheCallerMayAssign(input, api.getGroups());

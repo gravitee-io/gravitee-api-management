@@ -175,6 +175,47 @@ public class ApiServiceImplTest {
         setupIsSynchronizedTest(EventType.STOP_API);
     }
 
+    @Test
+    public void isSynchronized_should_compare_an_api_from_kubernetes_deployed_through_management_with_its_last_event() throws Exception {
+        ApiEntity currentApi = givenCurrentApi(
+            new DefinitionContext(DefinitionContext.ORIGIN_KUBERNETES, DefinitionContext.MODE_FULLY_MANAGED, "MANAGEMENT")
+        );
+        Event event = new Event();
+        event.setType(EventType.PUBLISH_API);
+        Api api = new Api();
+        api.setId("api-id");
+        event.setPayload(objectMapper.writeValueAsString(api));
+        when(eventLatestRepository.search(any(), any(), anyLong(), anyLong())).thenReturn(List.of(event));
+        when(apiConverter.toApiEntity(executionContext, null, null, false, false, false)).thenReturn(currentApi);
+        when(apiEntrypointService.getApiEntrypoints(executionContext, currentApi)).thenReturn(new ArrayList<>());
+        when(synchronizationService.checkSynchronization(any(), any(), any())).thenReturn(false);
+
+        assertFalse(apiService.isSynchronized(executionContext, "api-id"));
+    }
+
+    @Test
+    public void isSynchronized_should_return_true_for_an_api_deployed_from_a_kubernetes_config_map() throws Exception {
+        givenCurrentApi(new DefinitionContext(DefinitionContext.ORIGIN_KUBERNETES, DefinitionContext.MODE_FULLY_MANAGED, "KUBERNETES"));
+
+        assertTrue(apiService.isSynchronized(executionContext, "api-id"));
+        verifyNoMoreInteractions(eventLatestRepository);
+    }
+
+    private ApiEntity givenCurrentApi(DefinitionContext definitionContext) throws Exception {
+        ApiEntity currentApi = mock(ApiEntity.class);
+        PrimaryOwnerEntity primaryOwnerEntity = mock(PrimaryOwnerEntity.class);
+        Api api = new Api();
+        api.setId("api-id");
+        api.setEnvironmentId("DEFAULT");
+        when(apiRepository.findById("api-id")).thenReturn(Optional.of(api));
+        when(primaryOwnerService.getPrimaryOwner(executionContext.getOrganizationId(), api.getId())).thenReturn(primaryOwnerEntity);
+        when(apiConverter.toApiEntity(executionContext, api, primaryOwnerEntity, true, true, true)).thenReturn(currentApi);
+        when(currentApi.getDefinitionContext()).thenReturn(definitionContext);
+        when(currentApi.getId()).thenReturn("api-id");
+        when(planService.findByApi(executionContext, "api-id")).thenReturn(Set.of());
+        return currentApi;
+    }
+
     private void setupIsSynchronizedTest(EventType eventType) throws Exception {
         ApiEntity currentApi = mock(ApiEntity.class);
         PrimaryOwnerEntity primaryOwnerEntity = mock(PrimaryOwnerEntity.class);
