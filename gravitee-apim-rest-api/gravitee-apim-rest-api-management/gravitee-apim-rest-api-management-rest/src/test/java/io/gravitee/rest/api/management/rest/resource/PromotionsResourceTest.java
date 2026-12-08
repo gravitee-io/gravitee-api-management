@@ -88,6 +88,44 @@ class PromotionsResourceTest extends AbstractResourceTest {
     }
 
     @Test
+    void should_return_the_promoted_plan_gateway_details_to_a_caller_who_can_read_them() {
+        givenAPromotedDefinitionWithPlans();
+
+        Response response = search();
+
+        assertThat(response.getStatus()).isEqualTo(HttpStatusCode.OK_200);
+        assertThat(response.readEntity(PromotionEntity[].class)[0].getApiDefinition()).contains("stored-config");
+    }
+
+    @Test
+    void should_leave_the_promoted_plan_gateway_details_out_for_a_caller_who_cannot_read_them() {
+        givenAPromotedDefinitionWithPlans();
+        when(
+            permissionService.hasPermission(
+                any(ExecutionContext.class),
+                eq(RolePermission.API_GATEWAY_DEFINITION),
+                eq(API_ID),
+                eq(RolePermissionAction.READ)
+            )
+        ).thenReturn(false);
+
+        Response response = search();
+
+        assertThat(response.getStatus()).isEqualTo(HttpStatusCode.OK_200);
+        assertThat(response.readEntity(PromotionEntity[].class)[0].getApiDefinition()).contains("API_KEY").doesNotContain("stored-config");
+    }
+
+    private void givenAPromotedDefinitionWithPlans() {
+        var promotion = new PromotionEntity();
+        promotion.setId("promotion-id");
+        promotion.setApiId(API_ID);
+        promotion.setApiDefinition(
+            "{\"id\":\"api-id\",\"plans\":[{\"id\":\"plan\",\"security\":\"API_KEY\",\"securityDefinition\":\"stored-config\"}]}"
+        );
+        when(promotionService.search(any(), any(), any())).thenReturn(new Page<>(List.of(promotion), 1, 1, 1));
+    }
+
+    @Test
     void should_return_403_without_read_access_to_the_api() {
         when(
             permissionService.hasPermission(
