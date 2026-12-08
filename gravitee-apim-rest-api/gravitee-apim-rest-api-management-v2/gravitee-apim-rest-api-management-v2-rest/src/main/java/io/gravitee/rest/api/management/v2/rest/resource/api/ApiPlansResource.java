@@ -268,7 +268,7 @@ public class ApiPlansResource extends AbstractResource {
                     validateExcludedGroups(updatePlanV4.getExcludedGroups(), executionContext.getEnvironmentId());
                     var updatePlanEntity = planMapper.mapToPlanUpdates(updatePlanV4);
                     updatePlanEntity.setId(planId);
-                    boolean readsFullPlan = canReadFullPlan(apiId);
+                    boolean readsFullPlan = canReadFullApiPlan(apiId);
                     if (!readsFullPlan) {
                         keepFieldsLeftOutOfSummary(updatePlanEntity, storedPlan);
                     }
@@ -309,7 +309,7 @@ public class ApiPlansResource extends AbstractResource {
                 if (planEntity instanceof io.gravitee.rest.api.model.PlanEntity storedPlan) {
                     final io.gravitee.rest.api.model.UpdatePlanEntity updatePlanEntity = planMapper.map((UpdatePlanV2) updatePlan);
                     updatePlanEntity.setId(planId);
-                    if (!canReadFullPlan(apiId)) {
+                    if (!canReadFullApiPlan(apiId)) {
                         keepFieldsLeftOutOfSummary(updatePlanEntity, storedPlan);
                     }
                     io.gravitee.rest.api.model.PlanEntity responseEntity = planServiceV2.update(executionContext, updatePlanEntity);
@@ -392,19 +392,12 @@ public class ApiPlansResource extends AbstractResource {
         return Response.ok(responseBody(planServiceV2.deprecate(executionContext, planId), planMapper::map)).build();
     }
 
-    private boolean canReadFullPlan(String apiId) {
-        return (
-            hasPermission(GraviteeContext.getExecutionContext(), RolePermission.API_GATEWAY_DEFINITION, apiId, RolePermissionAction.READ) &&
-            hasPermission(GraviteeContext.getExecutionContext(), RolePermission.API_PLAN, apiId, RolePermissionAction.READ)
-        );
-    }
-
     private GenericPlanEntity filterSensitiveData(GenericPlanEntity entity) {
-        return canReadFullPlan(apiId) ? entity : planSummary(entity);
+        return canReadFullApiPlan(apiId) ? entity : planSummary(entity);
     }
 
     private <T extends GenericPlanEntity> Object responseBody(T plan, Function<T, ?> fullPlanMapping) {
-        return canReadFullPlan(apiId) ? fullPlanMapping.apply(plan) : planMapper.mapGenericPlan(planSummary(plan));
+        return canReadFullApiPlan(apiId) ? fullPlanMapping.apply(plan) : planMapper.mapGenericPlan(planSummary(plan));
     }
 
     private static GenericPlanEntity planSummary(GenericPlanEntity entity) {
