@@ -15,15 +15,17 @@
  */
 package io.gravitee.repository.management;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.Assert.*;
 
 import io.gravitee.repository.management.model.TagReferenceType;
 import io.gravitee.repository.management.model.Token;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.stream.Collectors;
+import org.assertj.core.api.SoftAssertions;
 import org.junit.Assert;
 import org.junit.Test;
 
@@ -31,6 +33,11 @@ public class TokenRepositoryTest extends AbstractManagementRepositoryTest {
 
     private static final String TOKEN123_HASH = "sha256:" + "1".repeat(64);
     private static final String TOKEN_MIGRATED_HASH = "sha256:" + "a".repeat(64);
+    /**
+     * The tokens of the fixture without hash, by increasing id. Lowercase, and ordered the same whether or not the
+     * collation of the database ignores the underscores, so that the order holds on every engine.
+     */
+    private static final String[] TOKENS_WITHOUT_HASH = { "to_be_deleted_1", "to_be_deleted_2", "token", "token_to_delete" };
 
     @Override
     protected String getTestCasesPath() {
@@ -88,42 +95,66 @@ public class TokenRepositoryTest extends AbstractManagementRepositoryTest {
     }
 
     @Test
-    public void should_find_the_tokens_without_hash() throws Exception {
-        final Set<Token> all = tokenRepository.findAll();
+    public void should_find_every_token_without_hash_in_id_order() throws Exception {
+        assertThat(tokenRepository.findWithoutTokenHash(null, 100))
+            .as("the tokens of the fixture that have no hash, by increasing id")
+            .extracting(Token::getId)
+            .containsExactly(TOKENS_WITHOUT_HASH);
+    }
 
-        final List<Token> tokens = tokenRepository.findWithoutTokenHash(all.size());
+    @Test
+    public void should_return_the_first_page_of_tokens_without_hash() throws Exception {
+        assertThat(tokenRepository.findWithoutTokenHash(null, 2))
+            .as("the first page starts at the lowest id")
+            .extracting(Token::getId)
+            .containsExactly("to_be_deleted_1", "to_be_deleted_2");
+    }
 
-        assertEquals(
-            "exactly the tokens of the fixture that have no hash",
-            all
-                .stream()
-                .filter(t -> t.getTokenHash() == null)
-                .map(Token::getId)
-                .collect(Collectors.toSet()),
-            tokens.stream().map(Token::getId).collect(Collectors.toSet())
-        );
-        assertFalse("the fixture has tokens without hash", tokens.isEmpty());
+    @Test
+    public void should_return_the_page_after_an_id() throws Exception {
+        assertThat(tokenRepository.findWithoutTokenHash("to_be_deleted_2", 2))
+            .as("the page resumes after the given id")
+            .extracting(Token::getId)
+            .containsExactly("token", "token_to_delete");
+    }
+
+    @Test
+    public void should_skip_the_hashed_tokens_between_the_ids_of_a_page() throws Exception {
+        // "token123" and "token_group" carry a hash and sort after "token", like "token_to_delete".
+        assertThat(tokenRepository.findWithoutTokenHash("token", 100))
+            .as("only the tokens without hash after the given id")
+            .extracting(Token::getId)
+            .containsExactly("token_to_delete");
+    }
+
+    @Test
+    public void should_return_an_empty_page_after_the_last_token_without_hash() throws Exception {
+        assertThat(tokenRepository.findWithoutTokenHash("token_to_delete", 2)).as("the page after the last one").isEmpty();
     }
 
     @Test
     public void should_return_no_more_tokens_without_hash_than_asked() throws Exception {
-        assertEquals(1, tokenRepository.findWithoutTokenHash(1).size());
-        assertEquals(2, tokenRepository.findWithoutTokenHash(2).size());
+        final List<Token> pageOfOne = tokenRepository.findWithoutTokenHash(null, 1);
+        final List<Token> pageOfThree = tokenRepository.findWithoutTokenHash(null, 3);
+
+        SoftAssertions.assertSoftly(softly -> {
+            softly.assertThat(pageOfOne).as("a page of one").hasSize(1);
+            softly.assertThat(pageOfThree).as("a page of three").hasSize(3);
+        });
     }
 
     @Test
-    public void should_order_the_tokens_without_hash_by_decreasing_use_the_never_used_last() throws Exception {
-        final List<Token> tokens = tokenRepository.findWithoutTokenHash(100);
+    public void should_reach_every_token_without_hash_page_by_page() throws Exception {
+        final List<String> ids = new ArrayList<>();
+        String afterId = null;
+        List<Token> page;
+        while (!(page = tokenRepository.findWithoutTokenHash(afterId, 1)).isEmpty()) {
+            assertThat(ids).as("pages read so far").hasSizeLessThan(TOKENS_WITHOUT_HASH.length);
+            afterId = page.getLast().getId();
+            ids.add(afterId);
+        }
 
-        // "token_to_delete" is the only unmigrated token of the fixture that carries a usage date.
-        assertEquals("the most recently used comes first", "token_to_delete", tokens.get(0).getId());
-        assertTrue(
-            "the tokens never used come after the ones that were",
-            tokens
-                .stream()
-                .skip(1)
-                .allMatch(t -> t.getLastUseAt() == null)
-        );
+        assertThat(ids).as("every token without hash, once, by increasing id").containsExactly(TOKENS_WITHOUT_HASH);
     }
 
     @Test
@@ -135,13 +166,10 @@ public class TokenRepositoryTest extends AbstractManagementRepositoryTest {
 
         assertEquals(TOKEN_MIGRATED_HASH, tokenRepository.findById("token").orElseThrow().getTokenHash());
         assertTrue("the migrated token is now searchable", tokenRepository.findByTokenHash(TOKEN_MIGRATED_HASH).isPresent());
-        assertFalse(
-            "the migrated token is no longer scanned",
-            tokenRepository
-                .findWithoutTokenHash(100)
-                .stream()
-                .anyMatch(t -> "token".equals(t.getId()))
-        );
+        assertThat(tokenRepository.findWithoutTokenHash(null, 100))
+            .as("the migrated token is no longer scanned")
+            .extracting(Token::getId)
+            .doesNotContain("token");
     }
 
     @Test

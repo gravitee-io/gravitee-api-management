@@ -202,13 +202,13 @@ public class TokenServiceTest {
 
         assertThat(t.getId()).isEqualTo(TOKEN_ID);
         verify(passwordEncoder, never()).matches(any(), any());
-        verify(tokenRepository, never()).findWithoutTokenHash(anyInt());
+        verify(tokenRepository, never()).findWithoutTokenHash(any(), anyInt());
     }
 
     @Test
     public void should_write_the_hash_of_a_legacy_token_on_first_use() throws TechnicalException {
         when(tokenRepository.findByTokenHash(TOKEN_VALUE_HASH)).thenReturn(Optional.empty());
-        when(tokenRepository.findWithoutTokenHash(anyInt())).thenReturn(List.of(token));
+        when(tokenRepository.findWithoutTokenHash(any(), anyInt())).thenReturn(List.of(token));
         when(tokenRepository.update(any())).thenAnswer(returnsFirstArg());
 
         final Token t = tokenService.findByToken(TOKEN_VALUE);
@@ -229,7 +229,7 @@ public class TokenServiceTest {
     @Test
     public void should_not_run_bcrypt_when_every_token_is_migrated() throws TechnicalException {
         when(tokenRepository.findByTokenHash(TOKEN_VALUE_HASH)).thenReturn(Optional.empty());
-        when(tokenRepository.findWithoutTokenHash(anyInt())).thenReturn(List.of());
+        when(tokenRepository.findWithoutTokenHash(any(), anyInt())).thenReturn(List.of());
 
         final Throwable throwable = catchThrowable(() -> tokenService.findByToken(TOKEN_VALUE));
 
@@ -243,7 +243,7 @@ public class TokenServiceTest {
         final CountDownLatch firstScanMayFinish = new CountDownLatch(1);
 
         when(tokenRepository.findByTokenHash(TOKEN_VALUE_HASH)).thenReturn(Optional.empty());
-        when(tokenRepository.findWithoutTokenHash(anyInt())).thenAnswer(invocation -> {
+        when(tokenRepository.findWithoutTokenHash(any(), anyInt())).thenAnswer(invocation -> {
             if (firstScanStarted.getCount() > 0) {
                 firstScanStarted.countDown();
                 firstScanMayFinish.await(10, TimeUnit.SECONDS);
@@ -262,7 +262,7 @@ public class TokenServiceTest {
 
             assertThat(second.getId()).as("a valid token is not refused because another pass was running").isEqualTo(TOKEN_ID);
             assertThat(held.get(10, TimeUnit.SECONDS).getId()).isEqualTo(TOKEN_ID);
-            verify(tokenRepository, times(2)).findWithoutTokenHash(anyInt());
+            verify(tokenRepository, times(2)).findWithoutTokenHash(any(), anyInt());
         } finally {
             executor.shutdownNow();
         }
@@ -275,7 +275,7 @@ public class TokenServiceTest {
         final CountDownLatch scanMayFinish = new CountDownLatch(1);
 
         when(tokenRepository.findByTokenHash(TOKEN_VALUE_HASH)).thenReturn(Optional.empty());
-        when(tokenRepository.findWithoutTokenHash(anyInt())).thenAnswer(invocation -> {
+        when(tokenRepository.findWithoutTokenHash(any(), anyInt())).thenAnswer(invocation -> {
             scanStarted.countDown();
             scanMayFinish.await(10, TimeUnit.SECONDS);
             return List.of(token);
@@ -292,7 +292,7 @@ public class TokenServiceTest {
 
             assertThat(refused).as("refused with the same answer as an unknown token").isInstanceOf(TokenNotFoundException.class);
             assertThat(held.get(10, TimeUnit.SECONDS).getId()).as("the running pass still answers").isEqualTo(TOKEN_ID);
-            verify(tokenRepository, times(1)).findWithoutTokenHash(anyInt());
+            verify(tokenRepository, times(1)).findWithoutTokenHash(any(), anyInt());
         } finally {
             executor.shutdownNow();
         }
@@ -301,7 +301,7 @@ public class TokenServiceTest {
     @Test
     public void should_release_its_turn_when_no_token_matches() throws TechnicalException {
         when(tokenRepository.findByTokenHash(TOKEN_VALUE_HASH)).thenReturn(Optional.empty());
-        when(tokenRepository.findWithoutTokenHash(anyInt())).thenReturn(List.of(), List.of(token));
+        when(tokenRepository.findWithoutTokenHash(any(), anyInt())).thenReturn(List.of(), List.of(token));
         when(tokenRepository.update(any())).thenAnswer(returnsFirstArg());
 
         assertThat(catchThrowable(() -> tokenService.findByToken(TOKEN_VALUE))).isInstanceOf(TokenNotFoundException.class);
@@ -434,15 +434,14 @@ public class TokenServiceTest {
      * since every candidate costs a bcrypt call.
      */
     @Test
-    public void findByToken_should_prioritize_last_used_token() throws TechnicalException {
+    public void findByToken_should_try_the_candidates_in_order_and_stop_at_the_first_match() throws TechnicalException {
         List<Token> tokens = List.of(
-            Token.builder().lastUseAt(null).build(),
-            Token.builder().lastUseAt(new Date(1486772200000L)).token("encodedToken1").build(),
-            Token.builder().lastUseAt(new Date(1486772200999L)).token("encodedToken2").build(),
-            Token.builder().lastUseAt(null).build()
+            Token.builder().id("a").token("encodedToken2").build(),
+            Token.builder().id("next").token("encodedToken1").build(),
+            Token.builder().id("z").token("encodedToken0").build()
         );
 
-        when(tokenRepository.findWithoutTokenHash(anyInt())).thenReturn(tokens);
+        when(tokenRepository.findWithoutTokenHash(any(), anyInt())).thenReturn(tokens);
         doAnswer(returnsFirstArg()).when(tokenRepository).update(any());
 
         when(passwordEncoder.matches(TOKEN_VALUE, "encodedToken2")).thenReturn(false);
@@ -450,13 +449,8 @@ public class TokenServiceTest {
 
         Token resultToken = tokenService.findByToken(TOKEN_VALUE);
 
-        // Assert that token1 has been returned cause it's the one matching input token
-        assertThat(resultToken).isEqualTo(tokens.get(1));
+        assertThat(resultToken.getId()).isEqualTo("next");
 
-        // Assert that there was only 2 interactions with the passwordEncoder check, in this order :
-        //   - first, token2 cause it's the most recently used
-        //   - then, token1 cause it's the next most recently used
-        // Token0 and token3 has not been checked
         InOrder inOrder = inOrder(passwordEncoder);
         inOrder.verify(passwordEncoder, times(1)).matches(TOKEN_VALUE, "encodedToken2");
         inOrder.verify(passwordEncoder, times(1)).matches(TOKEN_VALUE, "encodedToken1");
@@ -466,7 +460,7 @@ public class TokenServiceTest {
     @Test
     public void findByToken_should_not_failed_if_matcher_failed() throws TechnicalException {
         // Given
-        when(tokenRepository.findWithoutTokenHash(anyInt())).thenReturn(
+        when(tokenRepository.findWithoutTokenHash(any(), anyInt())).thenReturn(
             List.of(Token.builder().id("failed").lastUseAt(new Date()).token("a").build(), Token.builder().token("b").build())
         );
         doAnswer(returnsFirstArg()).when(tokenRepository).update(any());
@@ -489,7 +483,7 @@ public class TokenServiceTest {
             Token.builder().id(UUID.randomUUID().toString()).build(),
             Token.builder().id(UUID.randomUUID().toString()).build()
         );
-        when(tokenRepository.findWithoutTokenHash(anyInt())).thenReturn(tokens);
+        when(tokenRepository.findWithoutTokenHash(any(), anyInt())).thenReturn(tokens);
         when(passwordEncoder.matches(any(), any())).thenReturn(false);
 
         Throwable throwable = catchThrowable(() -> tokenService.findByToken(TOKEN_VALUE));
