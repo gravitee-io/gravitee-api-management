@@ -90,6 +90,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
@@ -574,6 +575,13 @@ public class ApiSubscriptionsResource extends AbstractResource {
                 .map(subscription -> (subscription.getPlan()).getId())
                 .collect(Collectors.toSet());
             final Collection<BasePlan> plans = planMapper.mapToBasePlans(planSearchService.findByIdIn(executionContext, planIds));
+            if (!canReadFullApiPlan(apiId)) {
+                plans
+                    .stream()
+                    .map(BasePlan::getSecurity)
+                    .filter(Objects::nonNull)
+                    .forEach(security -> security.setConfiguration(null));
+            }
             plans.forEach(plan ->
                 subscriptions
                     .stream()

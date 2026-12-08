@@ -20,6 +20,7 @@ import static io.gravitee.common.http.HttpStatusCode.NOT_FOUND_404;
 import static io.gravitee.common.http.HttpStatusCode.OK_200;
 import static org.junit.Assert.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.any;
@@ -169,5 +170,38 @@ public class ApiSubscriptionsResource_GetTest extends AbstractApiSubscriptionsRe
         assertNotNull(subscription.getApplication().getDescription());
 
         verify(userService, times(1)).findByIds(any(), any());
+    }
+
+    @Test
+    public void should_return_expanded_plan_with_security_configuration_when_user_can_read_gateway_definition() {
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(aSubscriptionToPlan());
+        when(planSearchService.findByIdIn(GraviteeContext.getExecutionContext(), Set.of(PLAN))).thenReturn(
+            Set.of(PlanFixtures.aPlanEntityV4().toBuilder().id(PLAN).build())
+        );
+
+        final Response response = rootTarget().queryParam("expands", "plan").request().get();
+
+        assertEquals(OK_200, response.getStatus());
+        assertNotNull(response.readEntity(Subscription.class).getPlan().getSecurity().getConfiguration());
+    }
+
+    @Test
+    public void should_return_expanded_plan_without_security_configuration_when_user_cannot_read_gateway_definition() {
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(aSubscriptionToPlan());
+        when(planSearchService.findByIdIn(GraviteeContext.getExecutionContext(), Set.of(PLAN))).thenReturn(
+            Set.of(PlanFixtures.aPlanEntityV4().toBuilder().id(PLAN).build())
+        );
+        denyGatewayDefinitionRead();
+
+        final Response response = rootTarget().queryParam("expands", "plan").request().get();
+
+        assertEquals(OK_200, response.getStatus());
+        var plan = response.readEntity(Subscription.class).getPlan();
+        assertNotNull(plan.getSecurity().getType());
+        assertNull(plan.getSecurity().getConfiguration());
+    }
+
+    private static SubscriptionEntity aSubscriptionToPlan() {
+        return SubscriptionFixtures.aSubscriptionEntity().toBuilder().id(SUBSCRIPTION).api(API).plan(PLAN).build();
     }
 }
