@@ -36,6 +36,5 @@ export function buildNewEnvironmentNotificationRow(environmentId: string, notifi
             hooks: [],
         },
         notifier: defaultNotifier,
-        isReadonly: false,
     };
 }

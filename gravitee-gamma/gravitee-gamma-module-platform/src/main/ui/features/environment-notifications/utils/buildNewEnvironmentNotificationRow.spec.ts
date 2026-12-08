@@ -33,7 +33,6 @@ describe('buildNewEnvironmentNotificationRow', () => {
             config_type: 'GENERIC',
             hooks: [],
         });
-        expect(row.isReadonly).toBe(false);
     });
 
     it('defaults the notifier to the first notifier with an id', () => {

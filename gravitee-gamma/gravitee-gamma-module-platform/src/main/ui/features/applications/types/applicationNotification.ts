@@ -85,7 +85,6 @@ export interface ApplicationNotificationRow {
     readonly notifierName: string;
     readonly notification: ApplicationNotificationSettings;
     readonly notifier: ApplicationNotifier | undefined;
-    readonly isReadonly: boolean;
 }
 
 export interface ApplicationNotificationHookCategory {

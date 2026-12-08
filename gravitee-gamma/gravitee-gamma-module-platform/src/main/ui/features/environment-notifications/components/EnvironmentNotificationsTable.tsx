@@ -84,7 +84,7 @@ function rowActionVisibility(
     canDelete: boolean,
 ): { showEdit: boolean; showDelete: boolean } {
     return {
-        showEdit: canUpdate(row) && !row.isReadonly,
+        showEdit: canUpdate(row),
         showDelete: canDelete && canDeleteNotificationRow(row),
     };
 }

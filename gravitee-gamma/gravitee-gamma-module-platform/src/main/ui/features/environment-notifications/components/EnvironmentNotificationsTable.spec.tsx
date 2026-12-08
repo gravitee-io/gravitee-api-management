@@ -16,6 +16,7 @@
 import { render, screen } from '@testing-library/react';
 
 import { EnvironmentNotificationsTable } from './EnvironmentNotificationsTable';
+import { mapApplicationNotificationsToRows } from '../../applications/components/notifications/notificationHelpers';
 import type { ApplicationNotificationRow } from '../../applications/types/applicationNotification';
 
 function buildRow(overrides: Partial<ApplicationNotificationRow> = {}): ApplicationNotificationRow {
@@ -35,7 +36,6 @@ function buildRow(overrides: Partial<ApplicationNotificationRow> = {}): Applicat
             hooks: ['USER_REGISTERED', 'USER_CREATED'],
         },
         notifier: { id: 'default-email', type: 'EMAIL' },
-        isReadonly: false,
         ...overrides,
     };
 }
@@ -131,18 +131,13 @@ describe('EnvironmentNotificationsTable', () => {
         expect(screen.queryByLabelText('Actions for Email alerts')).toBeNull();
     });
 
-    it('omits the Actions column when every row is Kubernetes-origin readonly', () => {
-        render(
-            <EnvironmentNotificationsTable
-                {...baseProps}
-                rows={[buildRow({ isReadonly: true })]}
-                canUpdate={() => true}
-                canDelete={true}
-            />,
-        );
+    it('offers the actions menu on a notification created by the Kubernetes Operator', () => {
+        const { notification, notifier } = buildRow();
+        const rows = mapApplicationNotificationsToRows([{ ...notification, origin: 'KUBERNETES' }], notifier ? [notifier] : []);
 
-        expect(screen.queryByRole('columnheader', { name: 'Actions' })).toBeNull();
-        expect(screen.queryByLabelText('Actions for Email alerts')).toBeNull();
+        render(<EnvironmentNotificationsTable {...baseProps} rows={rows} canUpdate={() => true} canDelete={true} />);
+
+        expect(screen.getByLabelText('Actions for Email alerts')).not.toBeNull();
     });
 
     it('shows an empty state when there are no configured notifications', () => {

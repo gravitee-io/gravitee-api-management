@@ -125,10 +125,6 @@ export function EditNotificationSheet({
 
     function handleSubmit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        if (row?.isReadonly) {
-            return;
-        }
-
         const hooks = [...selectedHooks].filter(hookId => !groupHookIds.has(hookId));
 
         if (isCreate) {
@@ -162,7 +158,6 @@ export function EditNotificationSheet({
         activeNotifier?.type === 'EMAIL'
             ? "Use space, ',' or ';' to separate emails. EL supported."
             : 'URL (Gravitee will POST datas to this url)';
-    const disabled = isSaving || Boolean(row?.isReadonly);
     const canSubmit = isCreate ? Boolean(name.trim() && notifierId) : Boolean(notification);
     const sheetSubject = isCreate ? name.trim() || 'this notification' : row?.name || 'this notification';
 
@@ -198,7 +193,7 @@ export function EditNotificationSheet({
                                             value={name}
                                             onChange={event => setName(event.target.value)}
                                             placeholder="Notification name"
-                                            disabled={disabled}
+                                            disabled={isSaving}
                                             required
                                             aria-required="true"
                                         />
@@ -208,7 +203,7 @@ export function EditNotificationSheet({
                                         <Select
                                             value={notifierId}
                                             onValueChange={setNotifierId}
-                                            disabled={disabled || notifierOptions.length === 0}
+                                            disabled={isSaving || notifierOptions.length === 0}
                                             required
                                         >
                                             <SelectTrigger id="notification-notifier" className="w-full" aria-required="true">
@@ -232,7 +227,7 @@ export function EditNotificationSheet({
                                         id="notification-config"
                                         value={config}
                                         onChange={event => setConfig(event.target.value)}
-                                        disabled={disabled}
+                                        disabled={isSaving}
                                     />
                                     <p className="text-xs text-muted-foreground">{configHelp}</p>
                                 </div>
@@ -244,7 +239,7 @@ export function EditNotificationSheet({
                                         id="notification-system-proxy"
                                         checked={useSystemProxy}
                                         onCheckedChange={setUseSystemProxy}
-                                        disabled={disabled}
+                                        disabled={isSaving}
                                     />
                                 </div>
                             ) : null}
@@ -263,7 +258,7 @@ export function EditNotificationSheet({
                                             category={category}
                                             selectedHooks={selectedHooks}
                                             groupHookIds={groupHookIds}
-                                            disabled={disabled}
+                                            disabled={isSaving}
                                             onToggle={toggleHook}
                                             gridClassName={hookGridClassName}
                                         />
@@ -278,7 +273,7 @@ export function EditNotificationSheet({
                     <Button type="button" variant="outline" onClick={onCancel} disabled={isSaving}>
                         Cancel
                     </Button>
-                    <Button type="submit" form="edit-notification-form" disabled={disabled || isLoadingHooks || !canSubmit}>
+                    <Button type="submit" form="edit-notification-form" disabled={isSaving || isLoadingHooks || !canSubmit}>
                         {isSaving ? 'Saving…' : isCreate ? 'Add notification' : 'Save'}
                     </Button>
                 </SheetFooter>
