@@ -271,6 +271,19 @@ public class PlanService_CreateOrUpdateTest {
     }
 
     @Test
+    public void should_keep_general_conditions_hrid_on_update() throws TechnicalException {
+        mockStoredPlanWithHrid("plan-test", 0);
+        when(planEntity.getOrder()).thenReturn(0);
+        when(planEntity.getGeneralConditionsHrid()).thenReturn("docs");
+
+        planService.createOrUpdatePlan(GraviteeContext.getExecutionContext(), planEntity);
+
+        ArgumentCaptor<Plan> planCaptor = ArgumentCaptor.forClass(Plan.class);
+        verify(planRepository).update(planCaptor.capture());
+        assertThat(planCaptor.getValue().getGeneralConditionsHrid()).isEqualTo("docs");
+    }
+
+    @Test
     public void should_create_plan_with_its_hrid() throws TechnicalException {
         mockPrivateCreate(initPlanEntity("created"));
         when(planEntity.getId()).thenReturn(PLAN_ID);
