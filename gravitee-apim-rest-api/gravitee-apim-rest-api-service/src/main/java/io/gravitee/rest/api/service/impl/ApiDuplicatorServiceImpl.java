@@ -385,7 +385,7 @@ public class ApiDuplicatorServiceImpl extends AbstractService implements ApiDupl
 
         if (!duplicateApiEntity.getFilteredFields().contains(API_DEFINITION_FIELD_PAGES)) {
             pagesIdsMap.putAll(
-                pageDuplicateService.duplicatePages(executionContext, apiId, duplicatedApi.getId(), getAuthenticatedUsername())
+                pageDuplicateService.duplicatePages(executionContext, apiId, duplicatedApi.getId(), getAuthenticatedUsername(), true)
             );
         }
 
