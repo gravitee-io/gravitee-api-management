@@ -22,9 +22,7 @@ import inmemory.ApplicationCrudServiceInMemory;
 import inmemory.InstanceQueryServiceInMemory;
 import inmemory.PlanCrudServiceInMemory;
 import io.gravitee.apim.core.gateway.model.Instance;
-import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.common.http.HttpMethod;
-import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.gravitee.rest.api.model.v4.analytics.ApiMetricsDetail;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
@@ -97,13 +95,29 @@ class FindApiMetricsDetailUseCaseTest {
     }
 
     @Test
+    void should_describe_the_plan_without_its_gateway_details() {
+        var plan = fixtures.core.model.PlanFixtures.HttpV4.anApiKey().toBuilder().id(PLAN_ID).build();
+        plan.getPlanDefinitionHttpV4().getSecurity().setConfiguration("{\"propagateApiKey\":true}");
+        planCrudServiceInMemory.initWith(List.of(plan));
+        fakeAnalyticsQueryService.apiMetricsDetail = ApiMetricsDetail.builder().apiId(API_ID).requestId(REQUEST_ID).planId(PLAN_ID).build();
+
+        var result = useCase.execute(GraviteeContext.getExecutionContext(), new FindApiMetricsDetailUseCase.Input(API_ID, REQUEST_ID));
+
+        assertThat(result.apiMetricsDetail()).hasValueSatisfying(apiMetricsDetail -> {
+            assertThat(apiMetricsDetail.getPlan().getName()).isEqualTo(plan.getName());
+            assertThat(apiMetricsDetail.getPlan().getPlanSecurity().getType()).isEqualTo(plan.getPlanSecurity().getType());
+            assertThat(apiMetricsDetail.getPlan().getPlanSecurity().getConfiguration()).isNull();
+        });
+    }
+
+    @Test
     void should_return_an_api_analytic() {
         var appName = "app-name";
         applicationCrudServiceInMemory.initWith(List.of(BaseApplicationEntity.builder().id(APP_ID).name(appName).build()));
 
         var planName = "plan-name";
         planCrudServiceInMemory.initWith(
-            List.of(Plan.builder().id(PLAN_ID).definitionVersion(DefinitionVersion.V4).name(planName).build())
+            List.of(fixtures.core.model.PlanFixtures.aPlanHttpV4().toBuilder().id(PLAN_ID).name(planName).build())
         );
 
         var transactionId = "transaction-id";
@@ -176,7 +190,7 @@ class FindApiMetricsDetailUseCaseTest {
 
         var planName = "plan-name";
         planCrudServiceInMemory.initWith(
-            List.of(Plan.builder().id(PLAN_ID).definitionVersion(DefinitionVersion.V4).name(planName).build())
+            List.of(fixtures.core.model.PlanFixtures.aPlanHttpV4().toBuilder().id(PLAN_ID).name(planName).build())
         );
 
         var instanceId = "instance-id";
@@ -218,7 +232,7 @@ class FindApiMetricsDetailUseCaseTest {
 
         var planName = "plan-name";
         planCrudServiceInMemory.initWith(
-            List.of(Plan.builder().id(PLAN_ID).definitionVersion(DefinitionVersion.V4).name(planName).build())
+            List.of(fixtures.core.model.PlanFixtures.aPlanHttpV4().toBuilder().id(PLAN_ID).name(planName).build())
         );
 
         var instanceId = "non-existent-instance-id";
