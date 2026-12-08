@@ -40,6 +40,7 @@ import io.gravitee.rest.api.model.UserEntity;
 import io.gravitee.rest.api.model.api.ApiEntity;
 import io.gravitee.rest.api.model.pagedresult.Metadata;
 import io.gravitee.rest.api.model.subscription.SubscriptionQuery;
+import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import jakarta.ws.rs.client.Entity;
@@ -273,5 +274,27 @@ public class ApplicationSubscriptionsResourceTest extends AbstractResourceTest {
         assertThat(subscriptionQuery)
             .extracting(SubscriptionQuery::getStatuses)
             .isEqualTo(List.of(SubscriptionStatus.PENDING, SubscriptionStatus.REJECTED, SubscriptionStatus.ACCEPTED));
+    }
+
+    @Test
+    void should_subscribe_admin_to_a_plan_of_an_api_product_they_do_not_belong_to() {
+        reset(planSearchService, subscriptionService, userService);
+        GenericPlanEntity plan = mock(GenericPlanEntity.class);
+        when(plan.getReferenceType()).thenReturn(GenericPlanEntity.ReferenceType.API_PRODUCT);
+        when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN)).thenReturn(plan);
+        SubscriptionEntity createdSubscription = new SubscriptionEntity();
+        createdSubscription.setPlan(PLAN);
+        createdSubscription.setId(SUBSCRIPTION);
+        when(subscriptionService.create(eq(GraviteeContext.getExecutionContext()), any())).thenReturn(createdSubscription);
+        when(userService.findById(eq(GraviteeContext.getExecutionContext()), any(), anyBoolean())).thenReturn(mock(UserEntity.class));
+
+        final Response response = envTarget()
+            .path(APPLICATION)
+            .path("subscriptions")
+            .queryParam("plan", PLAN)
+            .request()
+            .post(Entity.json(new NewSubscriptionEntity()));
+
+        assertEquals(CREATED_201, response.getStatus());
     }
 }
