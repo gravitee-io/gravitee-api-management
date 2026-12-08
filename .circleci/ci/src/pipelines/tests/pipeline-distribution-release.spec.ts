@@ -34,6 +34,11 @@ describe('Distribution release tests', () => {
       releasedTags: ['4.13.0', '4.12.0'],
     }).stringify();
 
+  it('should only use << for config parameters', () => {
+    // CircleCI rejects the whole config on any other `<<`, such as a bash here-string, before a job runs.
+    expect(guardOf('4.12.16')).not.toMatch(/(?<!\\)<<(?!\s*(parameters|pipeline)\.)/);
+  });
+
   it('should refuse a core pin that is a SNAPSHOT', () => {
     expect(guardOf('4.12.16')).toContain('A release cannot assemble a SNAPSHOT core');
   });
