@@ -140,7 +140,13 @@ public class ApiProductSubscriptionsResource extends AbstractResource {
             sub.setApiProduct(new BaseApiProduct().id(apiProductId));
         });
         subscriptions = subscriptions.stream().map(this::filterSensitiveData).collect(Collectors.toList());
-        subscriptionExpandHelper.expandForApiProduct(executionContext, apiProductId, subscriptions, expands);
+        subscriptionExpandHelper.expandForApiProduct(
+            executionContext,
+            apiProductId,
+            subscriptions,
+            expands,
+            canUpdateApiProductPlans(apiProductId)
+        );
 
         long totalCount = subscriptionPage.getTotalElements();
         int pageItemsCount = Math.toIntExact(subscriptionPage.getPageElements());

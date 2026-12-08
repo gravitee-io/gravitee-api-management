@@ -131,7 +131,7 @@ public class ApiProductPlansResource extends AbstractResource {
         log.debug("Returning {} Plans for API Product {} (after pagination)", paginationData.size(), apiProductId);
         var plans = planMapper.convert(paginationData);
         if (!canUpdateApiProductPlans(apiProductId)) {
-            plans.forEach(planMapper::withoutSecurityConfiguration);
+            plans.forEach(planMapper::removeSecurityConfiguration);
         }
         return new ApiProductPlansResponse()
             .data(plans)
