@@ -18,6 +18,7 @@ package io.gravitee.rest.api.management.rest.resource;
 import static io.gravitee.common.http.HttpStatusCode.OK_200;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
@@ -35,6 +36,8 @@ import io.gravitee.rest.api.model.api.ApiLifecycleState;
 import io.gravitee.rest.api.model.api.UpdateApiEntity;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
+import io.gravitee.rest.api.model.promotion.PromotionEntity;
+import io.gravitee.rest.api.model.promotion.PromotionRequestEntity;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.Response;
@@ -54,6 +57,8 @@ public class ApiResourcePlanAndFlowReadTest extends AbstractResourceTest {
     private static final String API = "my-api";
 
     private static final List<Flow> STORED_FLOWS = List.of(aFlow("stored"));
+    private static final String EXPORTED_API = """
+        {"id":"my-api","plans":[{"id":"stored-plan","security":"API_KEY","securityDefinition":"stored-config","flows":[]}]}""";
 
     @Override
     protected String contextPath() {
@@ -64,11 +69,12 @@ public class ApiResourcePlanAndFlowReadTest extends AbstractResourceTest {
     public void init() {
         doReturn(aStoredApi()).when(apiService).findById(GraviteeContext.getExecutionContext(), API);
         doReturn(aStoredApi()).when(apiService).update(eq(GraviteeContext.getExecutionContext()), eq(API), any(), eq(true));
+        when(apiExportService.exportAsJson(any(), eq(API), anyString(), any(String[].class))).thenReturn(EXPORTED_API);
     }
 
     @After
     public void cleanUp() {
-        reset(apiService);
+        reset(apiService, apiExportService, jsonPatchService, promotionService);
     }
 
     @Test
@@ -199,6 +205,86 @@ public class ApiResourcePlanAndFlowReadTest extends AbstractResourceTest {
 
         assertThat(response.getStatus()).isEqualTo(OK_200);
         assertThat(response.readEntity(ApiEntity.class).getPlans()).isNullOrEmpty();
+    }
+
+    @Test
+    public void export_should_return_plan_gateway_details_to_a_caller_who_can_read_them() {
+        Response response = envTarget(API).path("export").request().get();
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(String.class)).contains("stored-config");
+    }
+
+    @Test
+    public void export_should_leave_plan_gateway_details_out_for_a_caller_who_cannot_read_them() {
+        deny(RolePermission.API_GATEWAY_DEFINITION);
+
+        Response response = envTarget(API).path("export").request().get();
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(String.class)).contains("stored-plan", "API_KEY").doesNotContain("stored-config", "flows");
+    }
+
+    @Test
+    public void definition_should_leave_plan_gateway_details_out_for_a_caller_who_cannot_read_them() {
+        deny(RolePermission.API_PLAN);
+
+        Response response = envTarget(API).path("definition").request().get();
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(String.class)).contains("stored-plan").doesNotContain("stored-config");
+    }
+
+    @Test
+    public void definition_patch_should_apply_to_the_definition_the_caller_can_read() {
+        deny(RolePermission.API_GATEWAY_DEFINITION);
+        when(jsonPatchService.execute(anyString(), any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        Response response = envTarget(API).path("definition").queryParam("dryRun", true).request().method("PATCH", Entity.json(List.of()));
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(String.class)).contains("stored-plan").doesNotContain("stored-config");
+        verify(jsonPatchService).execute(argThat(definition -> !definition.contains("stored-config")), any());
+    }
+
+    @Test
+    public void definition_patch_should_apply_to_the_full_definition_for_a_caller_who_can_read_it() {
+        when(jsonPatchService.execute(anyString(), any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        Response response = envTarget(API).path("definition").queryParam("dryRun", true).request().method("PATCH", Entity.json(List.of()));
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(String.class)).contains("stored-config");
+    }
+
+    @Test
+    public void promote_should_leave_the_plan_gateway_details_out_of_the_promoted_definition_for_a_caller_who_cannot_read_them()
+        throws Exception {
+        givenAPromotion();
+        deny(RolePermission.API_GATEWAY_DEFINITION);
+
+        Response response = envTarget(API).path("_promote").request().post(Entity.json(new PromotionRequestEntity()));
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(PromotionEntity.class).getApiDefinition()).contains("stored-plan").doesNotContain("stored-config");
+    }
+
+    @Test
+    public void promote_should_return_the_promoted_definition_in_full_to_a_caller_who_can_read_it() throws Exception {
+        givenAPromotion();
+
+        Response response = envTarget(API).path("_promote").request().post(Entity.json(new PromotionRequestEntity()));
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(PromotionEntity.class).getApiDefinition()).contains("stored-config");
+    }
+
+    private void givenAPromotion() throws Exception {
+        var promotion = new PromotionEntity();
+        promotion.setId("promotion");
+        promotion.setApiDefinition(EXPORTED_API);
+        when(promotionService.create(any(), any(), eq(API), any(), any())).thenReturn(promotion);
+        when(promotionService.promote(any(), eq("promotion"))).thenReturn(promotion);
     }
 
     private UpdateApiEntity anUpdate() {
