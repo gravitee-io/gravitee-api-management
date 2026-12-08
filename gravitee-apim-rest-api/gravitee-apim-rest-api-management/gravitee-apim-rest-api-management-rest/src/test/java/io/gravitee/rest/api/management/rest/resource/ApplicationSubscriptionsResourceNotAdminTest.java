@@ -20,6 +20,7 @@ import static io.gravitee.common.http.HttpStatusCode.NOT_FOUND_404;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -27,7 +28,10 @@ import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.gravitee.apim.core.api_product.domain_service.ApiProductAccessibleIdsDomainService;
+import io.gravitee.apim.core.portal_page.domain_service.PortalApiProductAccessDomainService;
 import io.gravitee.definition.model.v4.plan.PlanSecurity;
+import io.gravitee.rest.api.management.rest.model.ErrorEntity;
 import io.gravitee.rest.api.model.MembershipReferenceType;
 import io.gravitee.rest.api.model.NewSubscriptionEntity;
 import io.gravitee.rest.api.model.PrimaryOwnerEntity;
@@ -40,16 +44,26 @@ import io.gravitee.rest.api.service.common.GraviteeContext;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.Response;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import org.glassfish.jersey.server.ResourceConfig;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 
 class ApplicationSubscriptionsResourceNotAdminTest extends AbstractResourceTest {
 
     private static final String APPLICATION = "my-application";
     private static final String PLAN = "my-plan";
     private static final String API = "my-api";
+    private static final String API_PRODUCT = "my-api-product";
     private static final String SUBSCRIPTION = "my-subscription";
+
+    @Autowired
+    private ApiProductAccessibleIdsDomainService apiProductAccessibleIdsDomainService;
+
+    @Autowired
+    private PortalApiProductAccessDomainService portalApiProductAccessDomainService;
 
     @Override
     protected String contextPath() {
@@ -63,7 +77,16 @@ class ApplicationSubscriptionsResourceNotAdminTest extends AbstractResourceTest 
 
     @BeforeEach
     void init() {
-        reset(apiSearchServiceV4, membershipService, accessControlService, planSearchService, subscriptionService, userService);
+        reset(
+            apiSearchServiceV4,
+            membershipService,
+            accessControlService,
+            planSearchService,
+            subscriptionService,
+            userService,
+            apiProductAccessibleIdsDomainService,
+            portalApiProductAccessDomainService
+        );
 
         PlanEntity plan = new PlanEntity();
         plan.setId(PLAN);
@@ -88,8 +111,49 @@ class ApplicationSubscriptionsResourceNotAdminTest extends AbstractResourceTest 
 
         final Response response = subscribe();
 
-        assertThat(response.getStatus()).isEqualTo(NOT_FOUND_404);
+        assertPlanNotFound(response);
         verify(subscriptionService, never()).create(any(), any());
+    }
+
+    @Test
+    void should_return_404_and_not_subscribe_when_user_cannot_access_api_product_of_plan() {
+        givenPlanOfApiProduct();
+
+        final Response response = subscribe();
+
+        assertPlanNotFound(response);
+        verify(subscriptionService, never()).create(any(), any());
+    }
+
+    @Test
+    void should_subscribe_when_user_is_a_member_of_api_product_of_plan() {
+        givenPlanOfApiProduct();
+        when(
+            apiProductAccessibleIdsDomainService.findAccessibleApiProductIds(GraviteeContext.getCurrentEnvironment(), USER_NAME)
+        ).thenReturn(Set.of(API_PRODUCT));
+        givenSubscriptionIsCreated();
+
+        final Response response = subscribe();
+
+        assertThat(response.getStatus()).isEqualTo(CREATED_201);
+    }
+
+    @Test
+    void should_subscribe_when_api_product_of_plan_is_accessible_from_a_portal() {
+        givenPlanOfApiProduct();
+        when(
+            portalApiProductAccessDomainService.isAccessible(
+                eq(GraviteeContext.getCurrentEnvironment()),
+                eq(API_PRODUCT),
+                argThat(viewer -> viewer.isPortalMode() && viewer.userId().equals(Optional.of(USER_NAME))),
+                eq(Optional.empty())
+            )
+        ).thenReturn(true);
+        givenSubscriptionIsCreated();
+
+        final Response response = subscribe();
+
+        assertThat(response.getStatus()).isEqualTo(CREATED_201);
     }
 
     @Test
@@ -113,6 +177,24 @@ class ApplicationSubscriptionsResourceNotAdminTest extends AbstractResourceTest 
         final Response response = subscribe();
 
         assertThat(response.getStatus()).isEqualTo(CREATED_201);
+    }
+
+    private void givenPlanOfApiProduct() {
+        PlanEntity plan = new PlanEntity();
+        plan.setId(PLAN);
+        plan.setReferenceId(API_PRODUCT);
+        plan.setReferenceType(GenericPlanEntity.ReferenceType.API_PRODUCT);
+        PlanSecurity planSecurity = new PlanSecurity();
+        planSecurity.setType("api-key");
+        plan.setSecurity(planSecurity);
+        when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN)).thenReturn(plan);
+    }
+
+    private static void assertPlanNotFound(Response response) {
+        assertThat(response.getStatus()).isEqualTo(NOT_FOUND_404);
+        ErrorEntity error = response.readEntity(ErrorEntity.class);
+        assertThat(error.getTechnicalCode()).isEqualTo("plan.notFound");
+        assertThat(error.getMessage()).isEqualTo("Plan [" + PLAN + "] cannot be found.");
     }
 
     private void givenSubscriptionIsCreated() {
