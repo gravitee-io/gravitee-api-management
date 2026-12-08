@@ -145,6 +145,17 @@ class ApiProductSubscriptionsResourceTest extends AbstractResourceTest {
         doThrow(new ApiProductNotFoundException(API_PRODUCT_ID)).when(verifyApiProductExistsUseCase).execute(any());
     }
 
+    private void denyPlanUpdate() {
+        when(
+            permissionService.hasPermission(
+                GraviteeContext.getExecutionContext(),
+                RolePermission.API_PRODUCT_PLAN,
+                API_PRODUCT_ID,
+                RolePermissionAction.UPDATE
+            )
+        ).thenReturn(false);
+    }
+
     @Nested
     class GetApiProductSubscriptionsTest {
 
@@ -441,6 +452,87 @@ class ApiProductSubscriptionsResourceTest extends AbstractResourceTest {
             assertThat(subscription.getPlan().getId()).isEqualTo(planId);
             assertThat(subscription.getPlan().getApiId()).isNull();
             assertThat(subscription.getPlan().getApiProductId()).isEqualTo(API_PRODUCT_ID);
+        }
+
+        @Test
+        void should_return_expanded_plan_with_security_configuration_when_user_can_update_plans() {
+            String planId = "plan-1";
+            SubscriptionEntity sub = SubscriptionFixtures.aSubscriptionEntity()
+                .toBuilder()
+                .id("sub-1")
+                .referenceId(API_PRODUCT_ID)
+                .referenceType("API_PRODUCT")
+                .plan(planId)
+                .application("app-1")
+                .build();
+            when(
+                subscriptionService.search(
+                    eq(GraviteeContext.getExecutionContext()),
+                    argThat(
+                        (SubscriptionQuery q) ->
+                            API_PRODUCT_ID.equals(q.getReferenceId()) && q.getReferenceType() == GenericPlanEntity.ReferenceType.API_PRODUCT
+                    ),
+                    any(),
+                    eq(false),
+                    eq(false)
+                )
+            ).thenReturn(new Page<>(List.of(sub), 1, 10, 1));
+
+            var planEntity = PlanFixtures.aPlanEntityV4().toBuilder().id(planId).referenceId(API_PRODUCT_ID).build();
+            when(planSearchService.findByIdIn(eq(GraviteeContext.getExecutionContext()), eq(Set.of(planId)))).thenReturn(
+                Set.of(planEntity)
+            );
+
+            Response response = rootTarget().queryParam("expands", "plan").request().get();
+
+            assertThat(response.getStatus()).isEqualTo(OK_200);
+            var subscription = response
+                .readEntity(io.gravitee.rest.api.management.v2.rest.model.SubscriptionsResponse.class)
+                .getData()
+                .get(0);
+            assertThat(subscription.getPlan().getSecurity().getConfiguration()).isNotNull();
+        }
+
+        @Test
+        void should_return_expanded_plan_without_security_configuration_when_user_cannot_update_plans() {
+            String planId = "plan-1";
+            SubscriptionEntity sub = SubscriptionFixtures.aSubscriptionEntity()
+                .toBuilder()
+                .id("sub-1")
+                .referenceId(API_PRODUCT_ID)
+                .referenceType("API_PRODUCT")
+                .plan(planId)
+                .application("app-1")
+                .build();
+            when(
+                subscriptionService.search(
+                    eq(GraviteeContext.getExecutionContext()),
+                    argThat(
+                        (SubscriptionQuery q) ->
+                            API_PRODUCT_ID.equals(q.getReferenceId()) && q.getReferenceType() == GenericPlanEntity.ReferenceType.API_PRODUCT
+                    ),
+                    any(),
+                    eq(false),
+                    eq(false)
+                )
+            ).thenReturn(new Page<>(List.of(sub), 1, 10, 1));
+
+            var planEntity = PlanFixtures.aPlanEntityV4().toBuilder().id(planId).referenceId(API_PRODUCT_ID).build();
+            when(planSearchService.findByIdIn(eq(GraviteeContext.getExecutionContext()), eq(Set.of(planId)))).thenReturn(
+                Set.of(planEntity)
+            );
+
+            denyPlanUpdate();
+
+            Response response = rootTarget().queryParam("expands", "plan").request().get();
+
+            assertThat(response.getStatus()).isEqualTo(OK_200);
+            var subscription = response
+                .readEntity(io.gravitee.rest.api.management.v2.rest.model.SubscriptionsResponse.class)
+                .getData()
+                .get(0);
+            assertThat(subscription.getPlan().getSecurity().getType()).isNotNull();
+            assertThat(subscription.getPlan().getSecurity().getConfiguration()).isNull();
         }
 
         @Test

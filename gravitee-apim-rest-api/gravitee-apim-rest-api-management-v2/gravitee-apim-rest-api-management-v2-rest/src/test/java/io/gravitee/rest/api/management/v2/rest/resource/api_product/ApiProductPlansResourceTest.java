@@ -43,10 +43,12 @@ import io.gravitee.rest.api.management.v2.rest.model.ApiProductPlansResponse;
 import io.gravitee.rest.api.management.v2.rest.model.CreateApiProductPlan;
 import io.gravitee.rest.api.management.v2.rest.model.Error;
 import io.gravitee.rest.api.management.v2.rest.model.PlanSecurityType;
+import io.gravitee.rest.api.management.v2.rest.model.ProductPlanValidation;
 import io.gravitee.rest.api.management.v2.rest.resource.AbstractResourceTest;
 import io.gravitee.rest.api.model.EnvironmentEntity;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
+import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.InvalidDataException;
 import jakarta.inject.Inject;
@@ -189,14 +191,7 @@ class ApiProductPlansResourceTest extends AbstractResourceTest {
         @Test
         void should_return_plans_without_security_configuration_when_user_cannot_update_plans() {
             when(getPlansUseCase.execute(any())).thenReturn(GetPlansUseCase.Output.multiple(List.of(aJwtPlan())));
-            when(
-                permissionService.hasPermission(
-                    GraviteeContext.getExecutionContext(),
-                    RolePermission.API_PRODUCT_PLAN,
-                    API_PRODUCT_ID,
-                    RolePermissionAction.UPDATE
-                )
-            ).thenReturn(false);
+            denyPlanUpdate();
 
             final Response response = rootTarget().request().get();
 
@@ -208,8 +203,19 @@ class ApiProductPlansResourceTest extends AbstractResourceTest {
                 () -> assertThat(plan.getName()).isEqualTo("My plan"),
                 () -> assertThat(plan.getStatus()).isEqualTo(io.gravitee.rest.api.management.v2.rest.model.PlanStatus.PUBLISHED),
                 () -> assertThat(plan.getMode()).isEqualTo(io.gravitee.rest.api.management.v2.rest.model.PlanMode.STANDARD),
-                () -> assertThat(plan.getValidation()).isEqualTo(io.gravitee.rest.api.management.v2.rest.model.ProductPlanValidation.AUTO)
+                () -> assertThat(plan.getValidation()).isEqualTo(ProductPlanValidation.AUTO)
             );
+        }
+
+        private void denyPlanUpdate() {
+            when(
+                permissionService.hasPermission(
+                    GraviteeContext.getExecutionContext(),
+                    RolePermission.API_PRODUCT_PLAN,
+                    API_PRODUCT_ID,
+                    RolePermissionAction.UPDATE
+                )
+            ).thenReturn(false);
         }
 
         private static Plan aJwtPlan() {
@@ -217,7 +223,7 @@ class ApiProductPlansResourceTest extends AbstractResourceTest {
                 .id("plan-1")
                 .name("My plan")
                 .validation(Plan.PlanValidationType.AUTO)
-                .referenceType(io.gravitee.rest.api.model.v4.plan.GenericPlanEntity.ReferenceType.API_PRODUCT)
+                .referenceType(GenericPlanEntity.ReferenceType.API_PRODUCT)
                 .referenceId(API_PRODUCT_ID)
                 .definitionVersion(DefinitionVersion.V4)
                 .planDefinitionHttpV4(
