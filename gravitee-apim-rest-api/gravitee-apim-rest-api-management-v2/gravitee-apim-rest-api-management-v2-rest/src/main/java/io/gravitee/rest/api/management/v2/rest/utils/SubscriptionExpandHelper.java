@@ -55,7 +55,8 @@ public class SubscriptionExpandHelper {
         ExecutionContext executionContext,
         String apiProductId,
         List<Subscription> subscriptions,
-        Set<String> expands
+        Set<String> expands,
+        boolean withPlanSecurityConfiguration
     ) {
         if (expands == null || expands.isEmpty()) {
             return;
@@ -69,6 +70,9 @@ public class SubscriptionExpandHelper {
             plans.forEach(plan -> {
                 plan.setApiId(null);
                 plan.setApiProductId(apiProductId);
+                if (!withPlanSecurityConfiguration && plan.getSecurity() != null) {
+                    plan.getSecurity().setConfiguration(null);
+                }
                 subscriptions
                     .stream()
                     .filter(sub -> sub.getPlan().getId().equals(plan.getId()))
