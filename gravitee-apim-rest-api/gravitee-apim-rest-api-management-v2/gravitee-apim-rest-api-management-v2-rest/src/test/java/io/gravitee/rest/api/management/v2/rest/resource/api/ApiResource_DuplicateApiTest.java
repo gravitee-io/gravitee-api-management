@@ -194,6 +194,56 @@ class ApiResource_DuplicateApiTest extends ApiResourceTest {
     }
 
     @Nested
+    class PlanGatewayDetails {
+
+        @Test
+        void should_return_403_when_a_caller_who_cannot_read_the_plan_gateway_details_copies_the_plans() {
+            denyPlanGatewayDetailsRead();
+            var apiEntity = ApiFixtures.aModelHttpApiV4().toBuilder().id(API).build();
+            when(apiSearchServiceV4.findGenericById(GraviteeContext.getExecutionContext(), API, true, true, true)).thenReturn(apiEntity);
+
+            final Response response = rootTarget().request().post(Entity.json(aDuplicateApiOptions()));
+
+            assertThat(response.getStatus()).isEqualTo(FORBIDDEN_403);
+            assertThat(response.readEntity(Error.class).getTechnicalCode()).isEqualTo("permission.missing");
+            verifyNoInteractions(apiDuplicateService);
+        }
+
+        @Test
+        void should_duplicate_without_the_plans_when_caller_cannot_read_their_gateway_details() {
+            denyPlanGatewayDetailsRead();
+            var apiEntity = ApiFixtures.aModelHttpApiV4().toBuilder().id(API).build();
+            when(apiSearchServiceV4.findGenericById(GraviteeContext.getExecutionContext(), API, true, true, true)).thenReturn(apiEntity);
+            when(apiDuplicateService.duplicate(any(), any(), any())).thenReturn(
+                ApiFixtures.aModelHttpApiV4().toBuilder().id("duplicate").build()
+            );
+
+            final Response response = rootTarget()
+                .request()
+                .post(
+                    Entity.json(
+                        aDuplicateApiOptions().filteredFields(
+                            Set.of(DuplicateApiOptions.FilteredFieldsEnum.GROUPS, DuplicateApiOptions.FilteredFieldsEnum.PLANS)
+                        )
+                    )
+                );
+
+            assertThat(response.getStatus()).isEqualTo(OK_200);
+        }
+
+        private void denyPlanGatewayDetailsRead() {
+            when(
+                permissionService.hasPermission(
+                    eq(GraviteeContext.getExecutionContext()),
+                    eq(RolePermission.API_GATEWAY_DEFINITION),
+                    eq(API),
+                    eq(RolePermissionAction.READ)
+                )
+            ).thenReturn(false);
+        }
+    }
+
+    @Nested
     class EncryptedProperties {
 
         private static final Property ENCRYPTED = new Property("secret", "ciphertext", true, false);
