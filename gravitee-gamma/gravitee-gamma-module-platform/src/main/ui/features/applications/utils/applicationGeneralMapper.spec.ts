@@ -19,7 +19,7 @@ import {
     hasApplicationGeneralValidationErrors,
     isApplicationDetailsSectionDirty,
     isApplicationGeneralFormDirty,
-    isApplicationGeneralReadOnly,
+    isApplicationArchived,
     isApplicationOAuthSectionDirty,
     validateApplicationDetailsSection,
     validateApplicationGeneralForm,
@@ -273,13 +273,13 @@ describe('applicationGeneralMapper', () => {
         expect(payload.settings?.oauth?.additional_client_metadata).toEqual({});
     });
 
-    describe('isApplicationGeneralReadOnly', () => {
-        it('locks an archived application', () => {
-            expect(isApplicationGeneralReadOnly({ ...baseApplication, status: 'ARCHIVED' })).toBe(true);
+    describe('isApplicationArchived', () => {
+        it('reports an archived application', () => {
+            expect(isApplicationArchived({ ...baseApplication, status: 'ARCHIVED' })).toBe(true);
         });
 
-        it('leaves an application published by the Kubernetes Operator editable', () => {
-            expect(isApplicationGeneralReadOnly({ ...baseApplication, origin: 'KUBERNETES' })).toBe(false);
+        it('does not treat an application published by the Kubernetes Operator as archived', () => {
+            expect(isApplicationArchived({ ...baseApplication, origin: 'KUBERNETES' })).toBe(false);
         });
     });
 });

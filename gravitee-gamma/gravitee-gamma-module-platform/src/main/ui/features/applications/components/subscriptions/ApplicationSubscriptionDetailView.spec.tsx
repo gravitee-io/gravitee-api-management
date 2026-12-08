@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { TooltipProvider } from '@gravitee/graphene-core';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -69,9 +70,11 @@ function givenSubscription(detail: ApplicationSubscriptionDetail) {
 
 function renderView(application: ApplicationListItem = APPLICATION) {
     render(
-        <MemoryRouter initialEntries={['/applications/app-1/subscriptions/sub-1']}>
-            <ApplicationSubscriptionDetailView application={application} subscriptionId="sub-1" />
-        </MemoryRouter>,
+        <TooltipProvider>
+            <MemoryRouter initialEntries={['/applications/app-1/subscriptions/sub-1']}>
+                <ApplicationSubscriptionDetailView application={application} subscriptionId="sub-1" />
+            </MemoryRouter>
+        </TooltipProvider>,
     );
 }
 
@@ -104,6 +107,18 @@ describe('ApplicationSubscriptionDetailView', () => {
         expect(screen.getByRole('button', { name: 'Edit subscription message' })).not.toBeNull();
         expect(screen.getByRole('button', { name: 'Close' })).not.toBeNull();
         expect(screen.queryByText(/created by the Kubernetes Operator/)).toBeNull();
+    });
+
+    it('lets a user with full permissions manage the API keys of a subscription created by the Kubernetes Operator', () => {
+        givenSubscription({ ...DETAIL, securityType: 'API Key', status: 'ACCEPTED' });
+        jest.mocked(useApplicationSubscriptionApiKeys).mockReturnValue({
+            data: [{ id: 'key-1', key: 'abc123', maskedKey: '••••c123', isValid: true }],
+            isLoading: false,
+        } as never);
+        renderView();
+
+        expect(screen.getByRole('button', { name: 'Renew' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'API key actions' })).not.toBeNull();
     });
 
     it('keeps a subscription of an archived application read-only', () => {

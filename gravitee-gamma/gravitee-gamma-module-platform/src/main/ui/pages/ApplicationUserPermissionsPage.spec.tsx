@@ -139,6 +139,22 @@ describe('ApplicationUserPermissionsPage', () => {
         expect(screen.getByRole('switch', { name: 'Toggle membership notifications' })).toBeEnabled();
     });
 
+    it('lets a user with full permissions edit and remove a member of an application published by the Kubernetes Operator', async () => {
+        givenApplicationWithNoDirectMembers('KUBERNETES');
+        jest.mocked(useApplicationMembers).mockReturnValue({
+            data: [{ id: BOB.id, displayName: BOB.displayName, roles: [{ name: 'USER', scope: 'APPLICATION' }] }],
+            isLoading: false,
+            isError: false,
+        } as unknown as ReturnType<typeof useApplicationMembers>);
+        const user = userEvent.setup();
+        renderPage();
+
+        await user.click(screen.getByRole('button', { name: 'Member actions' }));
+
+        expect(await screen.findByRole('menuitem', { name: 'Edit role' })).not.toBeNull();
+        expect(screen.getByRole('menuitem', { name: 'Remove member' })).not.toBeNull();
+    });
+
     describe('adding members', () => {
         it('confirms the save, refreshes the member list and closes the sheet when every user is added', async () => {
             givenAddingMemberResolvesFor([ALICE.id!, BOB.id!]);
