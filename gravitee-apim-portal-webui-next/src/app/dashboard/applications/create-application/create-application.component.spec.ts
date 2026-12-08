@@ -629,13 +629,23 @@ describe('CreateApplicationComponent', () => {
 
     /** Selects a file through the file input, as the browser does, and waits for it to be read. */
     async function selectCsrFile(file: File): Promise<void> {
+      const fileRead = waitForNextFileRead();
       const input: HTMLInputElement = fixture.nativeElement.querySelector('[data-testid="csr-file-input"]');
       Object.defineProperty(input, 'files', { value: [file], configurable: true });
       input.dispatchEvent(new Event('change'));
-      for (let tick = 0; tick < 5; tick++) {
-        await new Promise(resolve => setTimeout(resolve, 0));
-      }
+      await fileRead;
       fixture.detectChanges();
+    }
+
+    /** Resolves one task after the next file read ends, once the component's handling of the read content has settled. */
+    function waitForNextFileRead(): Promise<void> {
+      const readAsArrayBuffer = FileReader.prototype.readAsArrayBuffer;
+      return new Promise(resolve => {
+        jest.spyOn(FileReader.prototype, 'readAsArrayBuffer').mockImplementationOnce(function (this: FileReader, blob: Blob) {
+          this.addEventListener('loadend', () => setTimeout(resolve, 0));
+          readAsArrayBuffer.call(this, blob);
+        });
+      });
     }
 
     function flushCreateWithError(error: { code: string; message: string }): void {
@@ -807,6 +817,48 @@ describe('CreateApplicationComponent', () => {
 
         httpTestingController.expectNone(`${TESTING_BASE_URL}/applications`);
         expect(fixture.nativeElement.querySelector('[data-testid="csr-error"]').textContent).toContain('too long');
+      });
+
+      it('should send a request of exactly 16384 characters', async () => {
+        const derOf16384Base64Characters = new Uint8Array(12_288).fill(0x30);
+        await setName('Payments');
+        await selectCsrFile(new File([derOf16384Base64Characters], 'largest.req'));
+        await clickCreate();
+
+        const req = httpTestingController.expectOne(`${TESTING_BASE_URL}/applications`);
+        expect(req.request.body.settings.tls.csr).toHaveLength(16_384);
+        expect(fixture.nativeElement.querySelector('[data-testid="csr-error"]')).toBeNull();
+        req.flush(fakeApplication({ id: 'new-app-id' }));
+      });
+
+      describe('after the server refused the CSR', () => {
+        beforeEach(async () => {
+          await setName('Payments');
+          await selectCsrFile(new File(['just some text'], 'notes.req'));
+          await clickCreate();
+          flushCreateWithError({ code: 'errors.clientCertificateRequest.invalid', message: 'Refused by the server' });
+          expect(fixture.nativeElement.querySelector('[data-testid="csr-error"]')).toBeTruthy();
+        });
+
+        it('should clear the error when another file is chosen', async () => {
+          await selectCsrFile(new File([PEM_CSR], 'payments.csr'));
+
+          expect(fixture.nativeElement.querySelector('[data-testid="csr-error"]')).toBeNull();
+        });
+
+        it('should clear the error when the binary file is removed', () => {
+          fixture.nativeElement.querySelector('[data-testid="csr-remove-file"]').click();
+          fixture.detectChanges();
+
+          expect(fixture.nativeElement.querySelector('[data-testid="csr-error"]')).toBeNull();
+        });
+
+        it('should clear the error when the form is sent again', async () => {
+          await clickCreate();
+
+          expect(fixture.nativeElement.querySelector('[data-testid="csr-error"]')).toBeNull();
+          httpTestingController.expectOne(`${TESTING_BASE_URL}/applications`).flush(fakeApplication({ id: 'new-app-id' }));
+        });
       });
 
       it('should show the too long error when the server refuses the CSR for its length', async () => {
