@@ -56,14 +56,10 @@ public interface ApiProductPlanMapper {
         return entities.stream().map(this::map).collect(Collectors.toList());
     }
 
-    /**
-     * The plan as shown to callers who cannot update plans: the security type stays, its configuration is left out.
-     */
-    default ApiProductPlan withoutSecurityConfiguration(ApiProductPlan plan) {
+    default void removeSecurityConfiguration(ApiProductPlan plan) {
         if (plan.getSecurity() != null) {
             plan.getSecurity().setConfiguration(null);
         }
-        return plan;
     }
 
     default ApiProductPlan mapGenericPlan(GenericPlanEntity entity) {
