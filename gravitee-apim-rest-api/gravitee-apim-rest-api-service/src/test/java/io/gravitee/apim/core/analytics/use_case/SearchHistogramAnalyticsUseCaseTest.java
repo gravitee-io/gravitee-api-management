@@ -417,6 +417,38 @@ class SearchHistogramAnalyticsUseCaseTest {
         }
 
         @Test
+        void should_name_the_native_principal_in_the_refusal_of_an_aggregation_on_it() {
+            var input = histogram(
+                List.of(new Aggregation("additional-metrics.keyword_native-kafka_principal", Aggregation.AggregationType.FIELD)),
+                null
+            );
+
+            assertThatThrownBy(() -> useCase.execute(GraviteeContext.getExecutionContext(), input))
+                .isInstanceOfSatisfying(InvalidQueryException.class, refusal ->
+                    assertThat(refusal.getTechnicalCode()).isEqualTo(END_USER_NOT_DISPLAYED)
+                )
+                .hasMessage("Filter 'NATIVE_PRINCIPAL' needs the organization setting 'logging.user.displayed'");
+        }
+
+        @Test
+        void should_name_the_native_principal_in_the_refusal_of_a_term_on_it() {
+            var input = histogram(List.of(), Optional.of(List.of(new Term("additional-metrics.keyword_native-kafka_principal", "alice"))));
+
+            assertThatThrownBy(() -> useCase.execute(GraviteeContext.getExecutionContext(), input)).hasMessage(
+                "Filter 'NATIVE_PRINCIPAL' needs the organization setting 'logging.user.displayed'"
+            );
+        }
+
+        @Test
+        void should_name_the_end_user_in_the_refusal_of_an_aggregation_on_it() {
+            var input = histogram(List.of(new Aggregation("user", Aggregation.AggregationType.FIELD)), null);
+
+            assertThatThrownBy(() -> useCase.execute(GraviteeContext.getExecutionContext(), input)).hasMessage(
+                "Filter 'USER' needs the organization setting 'logging.user.displayed'"
+            );
+        }
+
+        @Test
         void should_aggregate_on_the_end_user_while_the_organization_displays_it() {
             apiCrudService.initWith(List.of(ApiFixtures.aProxyApiV4()));
             when(

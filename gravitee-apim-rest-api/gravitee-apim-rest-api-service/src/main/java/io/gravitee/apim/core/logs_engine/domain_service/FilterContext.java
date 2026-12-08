@@ -43,6 +43,7 @@ public final class FilterContext {
     private Set<String> nativeClientIds;
     private Set<String> nativeClientSoftwareNames;
     private Set<String> nativeClientSoftwareVersions;
+    private Set<String> nativePrincipals;
     private Set<String> apiProductIds;
     private Set<String> tenants;
     private String bodyText;
@@ -126,6 +127,10 @@ public final class FilterContext {
 
     public void limitByNativeClientSoftwareVersions(Set<String> nativeClientSoftwareVersions) {
         this.nativeClientSoftwareVersions = limitBy(this.nativeClientSoftwareVersions, nativeClientSoftwareVersions);
+    }
+
+    public void limitByNativePrincipals(Set<String> nativePrincipals) {
+        this.nativePrincipals = limitBy(this.nativePrincipals, nativePrincipals);
     }
 
     public void limitByApiProductIds(Set<String> apiProductIds) {
@@ -238,6 +243,10 @@ public final class FilterContext {
 
     public Optional<Set<String>> nativeClientSoftwareVersions() {
         return Optional.ofNullable(nativeClientSoftwareVersions);
+    }
+
+    public Optional<Set<String>> nativePrincipals() {
+        return Optional.ofNullable(nativePrincipals);
     }
 
     public Optional<Set<String>> apiProductIds() {

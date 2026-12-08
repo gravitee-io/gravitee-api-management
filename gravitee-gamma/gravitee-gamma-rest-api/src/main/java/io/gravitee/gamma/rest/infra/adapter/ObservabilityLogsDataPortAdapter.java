@@ -233,6 +233,7 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
         var builder = LogDetail.builder().requestId(requestId).apiId(apiId).apiName(api.map(Api::getName).orElse(null)).apiType(apiType);
 
         metricsOpt.ifPresent(metrics -> {
+            var displaysEndUser = endUserDisplay.displaysEndUser(organizationId);
             builder
                 .timestamp(parseTimestamp(metrics.getTimestamp()))
                 .transactionId(metrics.getTransactionId())
@@ -251,7 +252,7 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
                 .applicationId(metrics.getApplicationId())
                 .gateway(metrics.getGateway())
                 .remoteAddress(metrics.getRemoteAddress())
-                .user(endUserDisplay.displaysEndUser(organizationId) ? metrics.getUser() : null)
+                .user(displaysEndUser ? metrics.getUser() : null)
                 .requestContentLength(metrics.getRequestContentLength())
                 .responseContentLength(metrics.getResponseContentLength())
                 .gatewayLatency(metrics.getGatewayLatency())
@@ -262,7 +263,7 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
                 .errorComponentName(metrics.getErrorComponentName())
                 .errorComponentType(metrics.getErrorComponentType())
                 .warnings(mapWarnings(metrics.getWarnings()))
-                .additionalMetrics(metrics.getAdditionalMetrics())
+                .additionalMetrics(shownAdditionalMetrics(metrics.getAdditionalMetrics(), displaysEndUser))
                 .customMetrics(metrics.getCustomMetrics());
 
             var nativeMetrics = NativeMetrics.from(metrics.getAdditionalMetrics());
@@ -272,6 +273,7 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
                 .clientId(nativeMetrics.clientId())
                 .clientSoftwareName(nativeMetrics.clientSoftwareName())
                 .clientSoftwareVersion(nativeMetrics.clientSoftwareVersion())
+                .principal(displaysEndUser ? nativeMetrics.principal() : null)
                 .brokerId(nativeMetrics.brokerId())
                 .connectionDurationMs(nativeMetrics.connectionDurationMs());
 
@@ -442,6 +444,7 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
         Set<String> nativeClientIds = new HashSet<>();
         Set<String> nativeClientSoftwareNames = new HashSet<>();
         Set<String> nativeClientSoftwareVersions = new HashSet<>();
+        Set<String> nativePrincipals = new HashSet<>();
         String uri = null;
         List<Range> responseTimeRanges = new ArrayList<>();
         var responseTimeAccumulator = new NumericRangeAccumulator<Long>("HTTP_GATEWAY_RESPONSE_TIME");
@@ -482,6 +485,7 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
                 case "NATIVE_CLIENT_ID" -> nativeClientIds.addAll(values);
                 case "NATIVE_CLIENT_SOFTWARE_NAME" -> nativeClientSoftwareNames.addAll(values);
                 case "NATIVE_CLIENT_SOFTWARE_VERSION" -> nativeClientSoftwareVersions.addAll(values);
+                case "NATIVE_PRINCIPAL" -> nativePrincipals.addAll(values);
                 case "FAILURE_ORIGIN" -> failureOrigins.addAll(values);
                 case "REQUEST_ID" -> requestIds.addAll(values);
                 case "TRANSACTION_ID" -> transactionIds.addAll(values);
@@ -537,6 +541,7 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
         builder.nativeClientIds(nativeClientIds);
         builder.nativeClientSoftwareNames(nativeClientSoftwareNames);
         builder.nativeClientSoftwareVersions(nativeClientSoftwareVersions);
+        builder.nativePrincipals(nativePrincipals);
         builder.failureOrigins(failureOrigins);
         builder.tenants(tenants);
         builder.uri(uri);
@@ -779,7 +784,7 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
             .errorComponentName(log.getErrorComponentName())
             .errorComponentType(log.getErrorComponentType())
             .warnings(mapWarnings(log.getWarnings()))
-            .additionalMetrics(log.getAdditionalMetrics())
+            .additionalMetrics(shownAdditionalMetrics(log.getAdditionalMetrics(), displaysEndUser))
             .customMetrics(log.getCustomMetrics())
             .mcpMethod(log.getMcpMethod())
             .apiProductId(log.getApiProductId())
@@ -788,9 +793,20 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
             .clientId(nativeMetrics.clientId())
             .clientSoftwareName(nativeMetrics.clientSoftwareName())
             .clientSoftwareVersion(nativeMetrics.clientSoftwareVersion())
+            .principal(displaysEndUser ? nativeMetrics.principal() : null)
             .brokerId(nativeMetrics.brokerId())
             .connectionDurationMs(nativeMetrics.connectionDurationMs())
             .build();
+    }
+
+    /** The raw map carries the Kafka principal too: it leaves with the {@code principal} field while the end user is hidden. */
+    private static Map<String, Object> shownAdditionalMetrics(Map<String, Object> additionalMetrics, boolean displaysEndUser) {
+        if (displaysEndUser || additionalMetrics == null || !additionalMetrics.containsKey(NativeApiMetricKeys.PRINCIPAL)) {
+            return additionalMetrics;
+        }
+        var shown = new LinkedHashMap<>(additionalMetrics);
+        shown.remove(NativeApiMetricKeys.PRINCIPAL);
+        return shown;
     }
 
     /**
@@ -811,13 +827,14 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
         String clientId,
         String clientSoftwareName,
         String clientSoftwareVersion,
+        String principal,
         String brokerId,
         Long connectionDurationMs,
         String failureSide
     ) {
         static NativeMetrics from(Map<String, Object> additionalMetrics) {
             if (additionalMetrics == null || additionalMetrics.isEmpty()) {
-                return new NativeMetrics(null, null, null, null, null, null, null);
+                return new NativeMetrics(null, null, null, null, null, null, null, null);
             }
             var duration = additionalMetrics.get(NativeApiMetricKeys.CONNECTION_DURATION_MS);
             if (duration == null) {
@@ -828,6 +845,7 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
                 asStringOrNull(additionalMetrics.get(NativeApiMetricKeys.CLIENT_ID)),
                 asStringOrNull(additionalMetrics.get(NativeApiMetricKeys.CLIENT_SOFTWARE_NAME)),
                 asStringOrNull(additionalMetrics.get(NativeApiMetricKeys.CLIENT_SOFTWARE_VERSION)),
+                asStringOrNull(additionalMetrics.get(NativeApiMetricKeys.PRINCIPAL)),
                 asStringOrNull(additionalMetrics.get(NativeApiMetricKeys.BROKER_ID)),
                 asLongOrNull(duration),
                 asStringOrNull(additionalMetrics.get(NativeApiMetricKeys.FAILURE_SIDE))

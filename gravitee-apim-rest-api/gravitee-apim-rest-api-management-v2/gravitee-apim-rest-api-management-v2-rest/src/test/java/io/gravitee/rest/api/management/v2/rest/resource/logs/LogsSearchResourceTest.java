@@ -38,6 +38,8 @@ import io.gravitee.apim.core.user.model.UserContext;
 import io.gravitee.apim.infra.adapter.ApiAdapter;
 import io.gravitee.apim.infra.domain_service.user.UserContextLoaderImpl;
 import io.gravitee.repository.management.model.Api;
+import io.gravitee.repository.management.model.Parameter;
+import io.gravitee.repository.management.model.ParameterReferenceType;
 import io.gravitee.rest.api.management.v2.rest.model.logs.engine.ArrayFilter;
 import io.gravitee.rest.api.management.v2.rest.model.logs.engine.EnvironmentApiLog;
 import io.gravitee.rest.api.management.v2.rest.model.logs.engine.Filter;
@@ -51,6 +53,7 @@ import io.gravitee.rest.api.management.v2.rest.model.logs.engine.TimeRange;
 import io.gravitee.rest.api.management.v2.rest.resource.AbstractResourceTest;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.gravitee.rest.api.model.EnvironmentEntity;
+import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.service.common.GraviteeContext;
@@ -316,6 +319,42 @@ class LogsSearchResourceTest extends AbstractResourceTest {
                 .asError()
                 .hasHttpStatus(BAD_REQUEST_400)
                 .hasMessage("Filter URI does not support operator CONTAINS.");
+        }
+
+        @Test
+        void should_return_400_on_a_native_principal_filter_while_the_organization_does_not_display_end_users() {
+            var response = searchTarget.request().post(Entity.json(nativePrincipalSearch()));
+
+            assertThat(response)
+                .hasStatus(BAD_REQUEST_400)
+                .asError()
+                .hasHttpStatus(BAD_REQUEST_400)
+                .hasMessage("Filter 'NATIVE_PRINCIPAL' needs the organization setting 'logging.user.displayed'")
+                .extracting(error -> error.getTechnicalCode())
+                .isEqualTo("observability.filter.end_user_not_displayed");
+        }
+
+        @Test
+        void should_accept_a_native_principal_filter_while_the_organization_displays_end_users() {
+            parametersQueryService.initWith(
+                List.of(new Parameter(Key.LOGGING_USER_DISPLAYED.key(), ORGANIZATION, ParameterReferenceType.ORGANIZATION, "true"))
+            );
+
+            var response = searchTarget.request().post(Entity.json(nativePrincipalSearch()));
+
+            assertThat(response).hasStatus(OK_200);
+        }
+
+        private SearchLogsRequest nativePrincipalSearch() {
+            return new SearchLogsRequest()
+                .timeRange(
+                    new TimeRange()
+                        .from(OffsetDateTime.parse("2020-01-01T00:00:00.00Z"))
+                        .to(OffsetDateTime.parse("2020-12-31T23:59:59.00Z"))
+                )
+                .addFiltersItem(
+                    new Filter(new StringFilter().name(FilterName.NATIVE_PRINCIPAL).operator(Operator.EQ).value("orders-service"))
+                );
         }
 
         @Test

@@ -16,6 +16,7 @@
 package io.gravitee.apim.core.log.use_case;
 
 import io.gravitee.apim.core.UseCase;
+import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
 import io.gravitee.apim.core.api.crud_service.ApiCrudService;
 import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.api_product.model.ApiProduct;
@@ -43,6 +44,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 
 @UseCase
@@ -54,19 +56,22 @@ public class SearchApiV4ConnectionLogsUseCase {
     private final ApplicationCrudService applicationCrudService;
     private final ApiCrudService apiCrudService;
     private final ApiProductQueryService apiProductQueryService;
+    private final EndUserDisplaySettingDomainService endUserDisplaySetting;
 
     public SearchApiV4ConnectionLogsUseCase(
         ConnectionLogsCrudService connectionLogsCrudService,
         PlanCrudService planCrudService,
         ApplicationCrudService applicationCrudService,
         ApiCrudService apiCrudService,
-        ApiProductQueryService apiProductQueryService
+        ApiProductQueryService apiProductQueryService,
+        EndUserDisplaySettingDomainService endUserDisplaySetting
     ) {
         this.connectionLogsCrudService = connectionLogsCrudService;
         this.planCrudService = planCrudService;
         this.applicationCrudService = applicationCrudService;
         this.apiCrudService = apiCrudService;
         this.apiProductQueryService = apiProductQueryService;
+        this.endUserDisplaySetting = endUserDisplaySetting;
     }
 
     public Output execute(ExecutionContext executionContext, Input input) {
@@ -96,9 +101,10 @@ public class SearchApiV4ConnectionLogsUseCase {
         var total = logs.total();
         var logList = logs.logs();
         var apiProductNames = prefetchApiProductNames(executionContext, logList);
+        var shownAdditionalMetrics = endUserDisplaySetting.additionalMetricsShownTo(executionContext.getOrganizationId());
         var data = logList
             .stream()
-            .map(log -> mapToModel(executionContext, log, apiProductNames))
+            .map(log -> mapToModel(executionContext, log, apiProductNames, shownAdditionalMetrics))
             .toList();
 
         return new Output(total, data);
@@ -119,7 +125,8 @@ public class SearchApiV4ConnectionLogsUseCase {
     private ConnectionLogModel mapToModel(
         ExecutionContext executionContext,
         BaseConnectionLog connectionLog,
-        Map<String, String> apiProductNames
+        Map<String, String> apiProductNames,
+        UnaryOperator<Map<String, Object>> shownAdditionalMetrics
     ) {
         return ConnectionLogModel.builder()
             .apiId(connectionLog.getApiId())
@@ -140,7 +147,9 @@ public class SearchApiV4ConnectionLogsUseCase {
             .errorKey(connectionLog.getErrorKey())
             .message(connectionLog.getMessage())
             .warnings(connectionLog.getWarnings() != null ? connectionLog.getWarnings() : List.of())
-            .additionalMetrics(connectionLog.getAdditionalMetrics() != null ? connectionLog.getAdditionalMetrics() : Map.of())
+            .additionalMetrics(
+                connectionLog.getAdditionalMetrics() != null ? shownAdditionalMetrics.apply(connectionLog.getAdditionalMetrics()) : Map.of()
+            )
             .apiProductId(connectionLog.getApiProductId())
             .apiProductName(connectionLog.getApiProductId() != null ? apiProductNames.get(connectionLog.getApiProductId()) : null)
             .build();

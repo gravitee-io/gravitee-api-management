@@ -415,6 +415,7 @@ class FilterValuesQueryServiceImplTest {
             Arguments.of(FilterSpec.Name.EDGE_VERSION, "additional-metrics.keyword_edge_version"),
             Arguments.of(FilterSpec.Name.MESSAGE_CONNECTOR_TYPE, "connector-type"),
             Arguments.of(FilterSpec.Name.MESSAGE_CONNECTOR_ID, "connector-id"),
+            Arguments.of(FilterSpec.Name.NATIVE_PRINCIPAL, "additional-metrics.keyword_native-kafka_principal"),
             Arguments.of(FilterSpec.Name.ENTRYPOINT, "entrypoint-id"),
             Arguments.of(FilterSpec.Name.ERROR_KEY, "error-key"),
             Arguments.of(FilterSpec.Name.REQUEST_ID, "request-id"),

@@ -52,8 +52,8 @@ class GetObservabilityFilterDefinitionsUseCaseTest {
     private static final String ENVIRONMENT = MetricDefinitionFixture.ENVIRONMENT;
     private static final Set<ApiType> HTTP_FAMILY = Set.of(ApiType.HTTP_PROXY, ApiType.LLM, ApiType.MESSAGE, ApiType.MCP, ApiType.A2A);
     private static final Set<ApiType> AI_KINDS = Set.of(ApiType.LLM, ApiType.MCP, ApiType.A2A);
-    /** Every built-in but USER, which the organizations of these tests do not display. */
-    private static final int SERVED_BUILT_INS = StaticFilters.values().length - 1 + ExtensibleFilters.values().length;
+    /** Every built-in but USER and NATIVE_PRINCIPAL, which the organizations of these tests do not display. */
+    private static final int SERVED_BUILT_INS = StaticFilters.values().length - 2 + ExtensibleFilters.values().length;
 
     private final MetricDefinitionFixture metricDefinitions = new MetricDefinitionFixture();
 
@@ -180,6 +180,37 @@ class GetObservabilityFilterDefinitionsUseCaseTest {
                 );
 
                 assertThat(output.filters()).as("filters of %s", signal).extracting(FilterSpec::name).contains("USER");
+            }
+        }
+
+        @Test
+        void should_leave_out_the_kafka_principal_while_the_organization_does_not_display_the_end_user() {
+            var output = useCase.execute(
+                new GetObservabilityFilterDefinitionsUseCase.Input(ORGANIZATION, ENVIRONMENT, Set.of(Signal.LOGS), Set.of(ApiType.NATIVE))
+            );
+
+            assertThat(output.filters()).extracting(FilterSpec::name).doesNotContain("NATIVE_PRINCIPAL").contains("NATIVE_CLIENT_ID");
+        }
+
+        @Test
+        void should_serve_the_kafka_principal_for_logs_and_analytics_once_the_organization_displays_the_end_user() {
+            var displaying = new GetObservabilityFilterDefinitionsUseCase(
+                new SpiFilterRegistry(),
+                metricDefinitions.repository,
+                metricDefinitions.ports,
+                metricDefinitions.ports,
+                metricDefinitions.ports,
+                metricDefinitions.ports,
+                metricDefinitions.catalog,
+                new EndUserDisplayDomainService(ORGANIZATION::equals)
+            );
+
+            for (var signal : List.of(Signal.LOGS, Signal.ANALYTICS)) {
+                var output = displaying.execute(
+                    new GetObservabilityFilterDefinitionsUseCase.Input(ORGANIZATION, ENVIRONMENT, Set.of(signal), Set.of(ApiType.NATIVE))
+                );
+
+                assertThat(output.filters()).as("filters of %s", signal).extracting(FilterSpec::name).contains("NATIVE_PRINCIPAL");
             }
         }
     }

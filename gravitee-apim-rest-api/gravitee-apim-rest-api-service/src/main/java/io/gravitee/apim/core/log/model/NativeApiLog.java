@@ -49,6 +49,7 @@ public class NativeApiLog {
     private String clientId;
     private String clientSoftwareName;
     private String clientSoftwareVersion;
+    private String principal;
     private String securityType;
     private String securityToken;
     private String brokerId;

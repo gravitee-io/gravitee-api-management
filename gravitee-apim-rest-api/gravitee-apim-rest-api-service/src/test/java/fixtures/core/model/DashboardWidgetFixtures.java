@@ -26,42 +26,40 @@ public final class DashboardWidgetFixtures {
         .to(Instant.parse("2025-12-07T11:35:30Z"))
         .build();
 
-    private static final DashboardWidget.Filter END_USER_CONDITION = DashboardWidget.Filter.builder()
-        .name("USER")
-        .operator("EQ")
-        .value("alice")
-        .build();
-
     private DashboardWidgetFixtures() {}
 
     /** One widget per way a request names the end user: a condition, a per-metric condition, a facet, a time-series facet. */
     public static List<DashboardWidget> namingTheEndUser() {
-        return List.of(
-            widget(
-                DashboardWidget.Request.builder().type("measures").filters(List.of(END_USER_CONDITION)).metrics(List.of(httpRequests()))
-            ),
-            widget(DashboardWidget.Request.builder().type("measures").metrics(List.of(httpRequests(List.of(END_USER_CONDITION))))),
-            widget(DashboardWidget.Request.builder().type("facets").by(List.of("USER")).metrics(List.of(httpRequests()))),
-            widget(
-                DashboardWidget.Request.builder()
-                    .type("time-series")
-                    .interval(3_600_000L)
-                    .by(List.of("USER"))
-                    .metrics(List.of(httpRequests()))
-            )
-        );
+        return naming("USER", "alice", "HTTP_REQUESTS");
+    }
+
+    /** The same four ways, naming the Kafka principal of a native connection, hidden with the end user. */
+    public static List<DashboardWidget> namingTheKafkaPrincipal() {
+        return naming("NATIVE_PRINCIPAL", "orders-service", "NATIVE_CONNECTIONS_SUMMARY");
     }
 
     public static DashboardWidget measuresFilteringOnTheEndUser() {
         return namingTheEndUser().getFirst();
     }
 
-    private static DashboardWidget.MetricRequest httpRequests() {
-        return httpRequests(null);
+    private static List<DashboardWidget> naming(String field, String value, String metric) {
+        var condition = DashboardWidget.Filter.builder().name(field).operator("EQ").value(value).build();
+        return List.of(
+            widget(DashboardWidget.Request.builder().type("measures").filters(List.of(condition)).metrics(List.of(count(metric, null)))),
+            widget(DashboardWidget.Request.builder().type("measures").metrics(List.of(count(metric, List.of(condition))))),
+            widget(DashboardWidget.Request.builder().type("facets").by(List.of(field)).metrics(List.of(count(metric, null)))),
+            widget(
+                DashboardWidget.Request.builder()
+                    .type("time-series")
+                    .interval(3_600_000L)
+                    .by(List.of(field))
+                    .metrics(List.of(count(metric, null)))
+            )
+        );
     }
 
-    private static DashboardWidget.MetricRequest httpRequests(List<DashboardWidget.Filter> filters) {
-        return DashboardWidget.MetricRequest.builder().name("HTTP_REQUESTS").measures(List.of("COUNT")).filters(filters).build();
+    private static DashboardWidget.MetricRequest count(String metric, List<DashboardWidget.Filter> filters) {
+        return DashboardWidget.MetricRequest.builder().name(metric).measures(List.of("COUNT")).filters(filters).build();
     }
 
     private static DashboardWidget widget(DashboardWidget.Request.RequestBuilder request) {
