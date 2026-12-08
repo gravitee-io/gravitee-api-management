@@ -161,6 +161,19 @@ class PortalApiProductAccessDomainServiceTest {
         );
     }
 
+    @Test
+    void should_tell_whether_a_product_is_accessible() {
+        var navigationItem = apiProductNavigation();
+        navigationItem.setVisibility(PortalVisibility.PRIVATE);
+        givenProductAndNavigation(apiProduct(), navigationItem);
+
+        assertThat(service.isAccessible(ENVIRONMENT_ID, API_PRODUCT_ID, viewer(null))).isFalse();
+
+        membershipQueryService.initWith(List.of(apiProductMembership()));
+
+        assertThat(service.isAccessible(ENVIRONMENT_ID, API_PRODUCT_ID, viewer(USER_ID))).isTrue();
+    }
+
     private void givenProductAndNavigation(ApiProduct apiProduct, PortalNavigationApiProduct navigationItem) {
         apiProductQueryService.initWith(List.of(apiProduct));
         navigationItemsQueryService.initWith(List.of(navigationItem));

@@ -56,6 +56,7 @@ import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.model.subscription.SubscriptionMetadataQuery;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import io.gravitee.rest.api.portal.rest.model.ApiKeyModeEnum;
+import io.gravitee.rest.api.portal.rest.model.ErrorResponse;
 import io.gravitee.rest.api.portal.rest.model.Key;
 import io.gravitee.rest.api.portal.rest.model.Links;
 import io.gravitee.rest.api.portal.rest.model.Subscription;
@@ -302,7 +303,7 @@ public class SubscriptionsResourceTest extends AbstractResourceTest {
 
         Response response = target().request().post(Entity.json(new SubscriptionInput().application(APPLICATION).plan(PLAN)));
 
-        assertEquals(HttpStatusCode.NOT_FOUND_404, response.getStatus());
+        assertPlanNotFound(response);
         verify(createSubscriptionUseCase, never()).execute(any());
     }
 
@@ -312,7 +313,7 @@ public class SubscriptionsResourceTest extends AbstractResourceTest {
 
         Response response = target().request().post(Entity.json(new SubscriptionInput().application(APPLICATION).plan(PLAN)));
 
-        assertEquals(HttpStatusCode.NOT_FOUND_404, response.getStatus());
+        assertPlanNotFound(response);
         verify(createSubscriptionUseCase, never()).execute(any());
     }
 
@@ -581,6 +582,14 @@ public class SubscriptionsResourceTest extends AbstractResourceTest {
         assertEquals(FORBIDDEN_403, target().queryParam("applicationId", APPLICATION).request().get().getStatus());
         assertEquals(OK_200, target().queryParam("apiId", API).request().get().getStatus());
         assertEquals(FORBIDDEN_403, target().queryParam("apiId", API).queryParam("applicationId", APPLICATION).request().get().getStatus());
+    }
+
+    private static void assertPlanNotFound(Response response) {
+        assertEquals(HttpStatusCode.NOT_FOUND_404, response.getStatus());
+        var error = response.readEntity(ErrorResponse.class).getErrors().get(0);
+        assertEquals("errors.plan.notFound", error.getCode());
+        assertEquals("Plan [" + PLAN + "] cannot be found.", error.getMessage());
+        assertEquals(Map.of("plan", PLAN), error.getParameters());
     }
 
     private void mockApiProductPlan() {

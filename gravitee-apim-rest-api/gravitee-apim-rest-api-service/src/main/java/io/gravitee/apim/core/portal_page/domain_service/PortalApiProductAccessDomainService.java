@@ -24,6 +24,7 @@ import io.gravitee.apim.core.portal_page.model.PortalNavigationItemQueryCriteria
 import io.gravitee.apim.core.portal_page.model.PortalNavigationItemType;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationItemViewerContext;
 import io.gravitee.apim.core.portal_page.query_service.PortalNavigationItemsQueryService;
+import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 
@@ -37,17 +38,31 @@ public class PortalApiProductAccessDomainService {
     private final PortalNavigationApiVisibilityDomainService apiVisibilityDomainService;
 
     public AccessibleApiProduct findAccessible(String environmentId, String apiProductId, PortalNavigationItemViewerContext viewerContext) {
-        var apiProduct = apiProductQueryService
-            .findById(apiProductId)
-            .filter(product -> environmentId.equals(product.getEnvironmentId()))
-            .orElseThrow(() -> new ApiProductNotFoundException(apiProductId));
+        return searchAccessible(environmentId, apiProductId, viewerContext).orElseThrow(() ->
+            new ApiProductNotFoundException(apiProductId)
+        );
+    }
+
+    public boolean isAccessible(String environmentId, String apiProductId, PortalNavigationItemViewerContext viewerContext) {
+        return searchAccessible(environmentId, apiProductId, viewerContext).isPresent();
+    }
+
+    private Optional<AccessibleApiProduct> searchAccessible(
+        String environmentId,
+        String apiProductId,
+        PortalNavigationItemViewerContext viewerContext
+    ) {
+        var apiProduct = apiProductQueryService.findById(apiProductId).filter(product -> environmentId.equals(product.getEnvironmentId()));
+        if (apiProduct.isEmpty()) {
+            return Optional.empty();
+        }
 
         Set<String> accessibleApiProductIds = apiProductVisibilityDomainService.resolveAccessibleApiProductIds(
             environmentId,
             viewerContext
         );
 
-        var navigationItem = portalNavigationItemsQueryService
+        return portalNavigationItemsQueryService
             .search(
                 PortalNavigationItemQueryCriteria.builder()
                     .environmentId(environmentId)
@@ -66,9 +81,7 @@ public class PortalApiProductAccessDomainService {
             )
             .filter(item -> !apiVisibilityDomainService.hasHiddenApiAncestor(environmentId, item, viewerContext))
             .findFirst()
-            .orElseThrow(() -> new ApiProductNotFoundException(apiProductId));
-
-        return new AccessibleApiProduct(apiProduct, navigationItem);
+            .map(navigationItem -> new AccessibleApiProduct(apiProduct.get(), navigationItem));
     }
 
     public record AccessibleApiProduct(ApiProduct apiProduct, PortalNavigationApiProduct navigationItem) {}

@@ -52,8 +52,8 @@ import io.gravitee.rest.api.service.ApplicationService;
 import io.gravitee.rest.api.service.SubscriptionService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
-import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
+import io.gravitee.rest.api.service.exceptions.PlanNotFoundException;
 import io.gravitee.rest.api.service.v4.PlanSearchService;
 import jakarta.inject.Inject;
 import jakarta.validation.Valid;
@@ -125,13 +125,17 @@ public class SubscriptionsResource extends AbstractResource {
             boolean isApiProductPlan = GenericPlanEntity.ReferenceType.API_PRODUCT == plan.getReferenceType();
 
             if (isApiProductPlan) {
-                portalApiProductAccessDomainService.findAccessible(
-                    executionContext.getEnvironmentId(),
-                    plan.getReferenceId(),
-                    PortalNavigationItemViewerContext.forPortal(getAuthenticatedUserOrNull())
-                );
+                if (
+                    !portalApiProductAccessDomainService.isAccessible(
+                        executionContext.getEnvironmentId(),
+                        plan.getReferenceId(),
+                        PortalNavigationItemViewerContext.forPortal(getAuthenticatedUserOrNull())
+                    )
+                ) {
+                    throw new PlanNotFoundException(subscriptionInput.getPlan());
+                }
             } else if (!accessControlService.canConsumeApiFromPortal(executionContext, plan.getReferenceId())) {
-                throw new ApiNotFoundException(plan.getReferenceId());
+                throw new PlanNotFoundException(subscriptionInput.getPlan());
             }
 
             var auditInfo = getAuditInfo();
