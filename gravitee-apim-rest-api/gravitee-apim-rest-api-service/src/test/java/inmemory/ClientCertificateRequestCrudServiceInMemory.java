@@ -21,6 +21,7 @@ import io.gravitee.apim.core.exception.TechnicalDomainException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 
 public class ClientCertificateRequestCrudServiceInMemory
     implements ClientCertificateRequestCrudService, InMemoryAlternative<ClientCertificateRequest> {
@@ -35,6 +36,14 @@ public class ClientCertificateRequestCrudServiceInMemory
         }
         storage.add(request);
         return request;
+    }
+
+    @Override
+    public Optional<ClientCertificateRequest> findByApplicationId(String applicationId) {
+        return storage
+            .stream()
+            .filter(request -> applicationId.equals(request.getApplicationId()))
+            .findFirst();
     }
 
     @Override

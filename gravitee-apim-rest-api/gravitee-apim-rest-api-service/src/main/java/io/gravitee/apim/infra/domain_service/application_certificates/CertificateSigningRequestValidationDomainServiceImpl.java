@@ -21,6 +21,7 @@ import io.gravitee.apim.core.application_certificate.model.CertificateSigningReq
 import java.io.IOException;
 import java.io.StringReader;
 import java.util.Set;
+import javax.security.auth.x500.X500Principal;
 import lombok.CustomLog;
 import org.bouncycastle.pkcs.PKCS10CertificationRequest;
 import org.bouncycastle.util.io.pem.PemObject;
@@ -42,6 +43,21 @@ public class CertificateSigningRequestValidationDomainServiceImpl implements Cer
         }
         if (!isOnlyOneRequest(pem.strip())) {
             throw InvalidCertificateSigningRequestException.notAValidRequest();
+        }
+    }
+
+    @Override
+    public String subject(CertificateSigningRequest csr) {
+        try (var reader = new PemReader(new StringReader(csr.pem().strip()))) {
+            var pemObject = reader.readPemObject();
+            if (!isHeaderlessRequest(pemObject)) {
+                return null;
+            }
+            var request = new PKCS10CertificationRequest(pemObject.getContent());
+            return new X500Principal(request.getSubject().getEncoded()).getName(X500Principal.RFC2253);
+        } catch (IOException | RuntimeException e) {
+            log.debug("Could not read the subject of a certificate signing request: {}", e.getMessage());
+            return null;
         }
     }
 

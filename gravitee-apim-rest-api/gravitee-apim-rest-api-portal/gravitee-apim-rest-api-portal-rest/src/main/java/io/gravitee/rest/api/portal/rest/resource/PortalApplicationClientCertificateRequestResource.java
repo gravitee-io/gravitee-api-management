@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.portal.rest.resource;
 
+import io.gravitee.apim.core.application_certificate.use_case.GetClientCertificateRequestUseCase;
 import io.gravitee.apim.core.application_certificate.use_case.SubmitClientCertificateRequestUseCase;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.model.permissions.RolePermission;
@@ -24,6 +25,7 @@ import io.gravitee.rest.api.portal.rest.model.PortalClientCertificateRequest;
 import io.gravitee.rest.api.portal.rest.model.SubmitClientCertificateRequestInput;
 import io.gravitee.rest.api.rest.annotation.Permission;
 import io.gravitee.rest.api.rest.annotation.Permissions;
+import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -34,6 +36,7 @@ import jakarta.inject.Inject;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
@@ -45,9 +48,36 @@ public class PortalApplicationClientCertificateRequestResource extends AbstractR
     @Inject
     private SubmitClientCertificateRequestUseCase submitClientCertificateRequestUseCase;
 
+    @Inject
+    private GetClientCertificateRequestUseCase getClientCertificateRequestUseCase;
+
     @PathParam("applicationId")
     @Parameter(name = "applicationId", hidden = true)
     private String applicationId;
+
+    @GET
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(
+        summary = "Get the certificate signing request of an application",
+        description = "PENDING until the signing service posts the certificate, then ISSUED. User must have the APPLICATION_DEFINITION[READ] permission to use this service"
+    )
+    @ApiResponse(
+        responseCode = "200",
+        description = "The certificate signing request of the application",
+        content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = PortalClientCertificateRequest.class))
+    )
+    @ApiResponse(responseCode = "403", description = "Forbidden")
+    @ApiResponse(responseCode = "404", description = "Application not found, or the application has no certificate signing request")
+    @ApiResponse(responseCode = "500", description = "Internal server error")
+    @Permissions({ @Permission(value = RolePermission.APPLICATION_DEFINITION, acls = RolePermissionAction.READ) })
+    public Response getCertificateRequest() {
+        var output = getClientCertificateRequestUseCase.execute(
+            new GetClientCertificateRequestUseCase.Input(applicationId, GraviteeContext.getExecutionContext().getEnvironmentId())
+        );
+        return Response.ok(
+            PortalClientCertificateMapper.INSTANCE.toDto(output.clientCertificateRequest()).subject(output.subject())
+        ).build();
+    }
 
     @POST
     @Consumes(MediaType.APPLICATION_JSON)
