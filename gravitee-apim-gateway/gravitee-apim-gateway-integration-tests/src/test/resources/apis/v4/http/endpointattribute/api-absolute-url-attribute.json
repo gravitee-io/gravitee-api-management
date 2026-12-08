@@ -1,0 +1,66 @@
+{
+  "id": "absolute-url-attribute",
+  "name": "absolute-url-attribute",
+  "gravitee": "4.0.0",
+  "type": "proxy",
+  "listeners": [
+    {
+      "type": "http",
+      "paths": [
+        {
+          "path": "/absolute"
+        }
+      ],
+      "entrypoints": [
+        {
+          "type": "http-proxy"
+        }
+      ]
+    }
+  ],
+  "endpointGroups": [
+    {
+      "name": "default-group",
+      "type": "http-proxy",
+      "endpoints": [
+        {
+          "name": "default",
+          "type": "http-proxy",
+          "weight": 1,
+          "inheritConfiguration": false,
+          "configuration": {
+            "target": "http://localhost:8080/unused"
+          }
+        }
+      ]
+    }
+  ],
+  "flows": [
+    {
+      "name": "route with the request path",
+      "enabled": true,
+      "selectors": [
+        {
+          "type": "http",
+          "path": "/",
+          "pathOperator": "START_WITH",
+          "methods": []
+        }
+      ],
+      "request": [
+        {
+          "name": "Path to endpoint attribute",
+          "enabled": true,
+          "policy": "path-to-endpoint-attribute",
+          "configuration": {
+            "target": "http://localhost:8080/backend"
+          }
+        }
+      ],
+      "response": []
+    }
+  ],
+  "analytics": {
+    "enabled": false
+  }
+}
