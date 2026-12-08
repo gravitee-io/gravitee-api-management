@@ -127,7 +127,8 @@ public class TokenServiceImpl extends AbstractService implements TokenService {
                 throw new TokenNameAlreadyExistsException(newToken.getName());
             }
 
-            final String decodedToken = UUID.toString(UUID.random());
+            // The value is the credential: drawn from SecureRandom, which backs java.util.UUID.randomUUID().
+            final String decodedToken = java.util.UUID.randomUUID().toString();
             final Token token = convert(newToken, TokenReferenceType.USER, user, decodedToken);
             auditService.createOrganizationAuditLog(
                 executionContext,
