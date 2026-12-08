@@ -41,8 +41,9 @@ jest.mock('../shared/notify', () => ({
 jest.mock('../features/applications/components/notifications/NotificationHookCategorySection', () => ({
     NotificationHookCategorySection: () => null,
 }));
+const mockApplicationMetadataSection = jest.fn((_props: Record<string, unknown>) => null);
 jest.mock('../features/applications/components/metadata/ApplicationMetadataSection', () => ({
-    ApplicationMetadataSection: () => null,
+    ApplicationMetadataSection: (props: Record<string, unknown>) => mockApplicationMetadataSection(props),
 }));
 
 const mockUseApplicationDetailContext = jest.mocked(useApplicationDetailContext);
@@ -134,5 +135,29 @@ describe('ApplicationNotificationSettingsPage create follow-up', () => {
             );
             expect(notify.success).not.toHaveBeenCalled();
         });
+    });
+
+    it('lets a user with full permissions manage the notifications and metadata of an application published by the Kubernetes Operator', () => {
+        mockUseApplicationDetailContext.mockReturnValue({
+            application: { id: 'app-1', name: 'Billing', origin: 'KUBERNETES' },
+            isLoading: false,
+            permissionsReady: true,
+            refetchPermissions: jest.fn(),
+        } as ReturnType<typeof useApplicationDetailContext>);
+        mockUseApplicationNotificationPermissions.mockReturnValue({
+            permissionsReady: true,
+            canCreateNotification: true,
+            canUpdateNotification: true,
+            canDeleteNotification: true,
+            canCreateMetadata: true,
+            canUpdateMetadata: true,
+            canDeleteMetadata: true,
+        });
+        renderPage();
+
+        expect(screen.getByRole('button', { name: /Add notification/i })).not.toBeNull();
+        expect(mockApplicationMetadataSection).toHaveBeenLastCalledWith(
+            expect.objectContaining({ canCreate: true, canUpdate: true, canDelete: true }),
+        );
     });
 });

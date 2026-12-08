@@ -27,7 +27,6 @@ import {
     notificationNotifierOptions,
 } from '../features/applications/components/notifications/notificationHelpers';
 import { NotificationsSection } from '../features/applications/components/notifications/NotificationsSection';
-import { useApplicationDetailContext } from '../features/applications/context/ApplicationDetailContext';
 import { useApplicationNotificationPermissions } from '../features/applications/hooks/useApplicationNotificationPermissions';
 import {
     useCreateApplicationNotification,
@@ -50,7 +49,6 @@ import { notify } from '../shared/notify';
 
 export function ApplicationNotificationSettingsPage() {
     const { applicationId } = useParams<{ applicationId: string }>();
-    const { application } = useApplicationDetailContext();
     const { canCreateNotification, canUpdateNotification, canDeleteNotification, canCreateMetadata, canUpdateMetadata, canDeleteMetadata } =
         useApplicationNotificationPermissions();
 
@@ -73,14 +71,8 @@ export function ApplicationNotificationSettingsPage() {
     const [notificationToEdit, setNotificationToEdit] = useState<ApplicationNotificationRow | null>(null);
     const [notificationToDelete, setNotificationToDelete] = useState<ApplicationNotificationRow | null>(null);
 
-    const isReadOnly = application?.origin === 'KUBERNETES';
     const hasConfigurableNotifiers = notificationNotifierOptions(notifiers).length > 0;
-    const canAddNotification = canCreateNotification && !isReadOnly && hasConfigurableNotifiers;
-    const canEditNotification = canUpdateNotification && !isReadOnly;
-    const canRemoveNotification = canDeleteNotification && !isReadOnly;
-    const canAddMetadata = canCreateMetadata && !isReadOnly;
-    const canEditMetadata = canUpdateMetadata && !isReadOnly;
-    const canRemoveMetadata = canDeleteMetadata && !isReadOnly;
+    const canAddNotification = canCreateNotification && hasConfigurableNotifiers;
 
     const handleCreateNotificationClick = useCallback(() => {
         if (!applicationId || !hasConfigurableNotifiers) {
@@ -200,8 +192,8 @@ export function ApplicationNotificationSettingsPage() {
                 isLoading={notificationsLoading}
                 isError={notificationsError}
                 canCreate={canAddNotification}
-                canUpdate={canEditNotification}
-                canDelete={canRemoveNotification}
+                canUpdate={canUpdateNotification}
+                canDelete={canDeleteNotification}
                 onCreateClick={handleCreateNotificationClick}
                 onEdit={row => setNotificationToEdit(row)}
                 onDelete={row => setNotificationToDelete(row)}
@@ -211,9 +203,9 @@ export function ApplicationNotificationSettingsPage() {
                 metadata={metadata}
                 isLoading={metadataLoading}
                 isError={metadataError}
-                canCreate={canAddMetadata}
-                canUpdate={canEditMetadata}
-                canDelete={canRemoveMetadata}
+                canCreate={canCreateMetadata}
+                canUpdate={canUpdateMetadata}
+                canDelete={canDeleteMetadata}
                 isCreating={createMetadataMutation.isPending}
                 isUpdating={updateMetadataMutation.isPending}
                 isDeleting={deleteMetadataMutation.isPending}

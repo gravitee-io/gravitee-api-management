@@ -19,6 +19,7 @@ import {
     hasApplicationGeneralValidationErrors,
     isApplicationDetailsSectionDirty,
     isApplicationGeneralFormDirty,
+    isApplicationGeneralReadOnly,
     isApplicationOAuthSectionDirty,
     validateApplicationDetailsSection,
     validateApplicationGeneralForm,
@@ -270,5 +271,15 @@ describe('applicationGeneralMapper', () => {
         const form = { ...formFromApplication(oauthApp), additionalClientMetadata: null };
         const payload = buildUpdatePayload(oauthApp, form, undefined);
         expect(payload.settings?.oauth?.additional_client_metadata).toEqual({});
+    });
+
+    describe('isApplicationGeneralReadOnly', () => {
+        it('locks an archived application', () => {
+            expect(isApplicationGeneralReadOnly({ ...baseApplication, status: 'ARCHIVED' })).toBe(true);
+        });
+
+        it('leaves an application published by the Kubernetes Operator editable', () => {
+            expect(isApplicationGeneralReadOnly({ ...baseApplication, origin: 'KUBERNETES' })).toBe(false);
+        });
     });
 });

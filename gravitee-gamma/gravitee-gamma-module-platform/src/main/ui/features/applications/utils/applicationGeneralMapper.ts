@@ -238,5 +238,5 @@ export function buildUpdatePayload(
 }
 
 export function isApplicationGeneralReadOnly(application: ApplicationListItem): boolean {
-    return application.status === 'ARCHIVED' || application.origin === 'KUBERNETES';
+    return application.status === 'ARCHIVED';
 }
