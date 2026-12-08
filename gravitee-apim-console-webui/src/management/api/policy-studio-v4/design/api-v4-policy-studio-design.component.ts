@@ -52,6 +52,7 @@ import { ApimFeature, UTMTags } from '../../../../shared/components/gio-license/
 import { SharedPolicyGroupsService } from '../../../../services-ngx/shared-policy-groups.service';
 import { getApiProtocolTypeFromApi } from '../../../../entities/management-api-v2/plugin/apiProtocolType';
 import { GioPermissionService } from '../../../../shared/components/gio-permission/gio-permission.service';
+import { PLAN_GATEWAY_DETAILS_READ_PERMISSIONS } from '../../plan-gateway-details-read';
 
 export type FlowSelection = { planIndex: number; flowIndex: number };
 
@@ -252,11 +253,14 @@ export class ApiV4PolicyStudioDesignComponent implements OnInit, OnDestroy {
 
         this.commonFlows = api.flows;
 
-        this.plans = plans.map(plan => ({
-          id: plan.id,
-          name: plan.name,
-          flows: plan.flows,
-        }));
+        // A caller who cannot read the plan gateway details gets the plan summaries, without their flows: it edits the API flows only
+        this.plans = this.permissionsService.hasAllMatching(PLAN_GATEWAY_DETAILS_READ_PERMISSIONS)
+          ? plans.map(plan => ({
+              id: plan.id,
+              name: plan.name,
+              flows: plan.flows ?? [],
+            }))
+          : [];
 
         this.policies = policies.map(policy => ({
           ...policy,
