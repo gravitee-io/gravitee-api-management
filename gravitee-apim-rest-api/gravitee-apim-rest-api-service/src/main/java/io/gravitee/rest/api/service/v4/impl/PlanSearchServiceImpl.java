@@ -289,7 +289,7 @@ public class PlanSearchServiceImpl extends TransactionalService implements PlanS
         }
         try {
             Optional<Api> apiOptional = apiRepository.findById(apiId);
-            final Api api = apiOptional.orElseThrow(() -> new ApiNotFoundException(apiId));
+            final Api api = apiOptional.orElseThrow(() -> new PlanNotFoundException(plan.getId()));
             return genericPlanMapper.toGenericPlanWithFlow(api, plan);
         } catch (TechnicalException e) {
             throw new TechnicalManagementException("An error occurs while trying to find an API using its ID: " + apiId, e);

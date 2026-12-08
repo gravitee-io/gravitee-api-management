@@ -43,7 +43,7 @@ import io.gravitee.rest.api.service.SubscriptionService;
 import io.gravitee.rest.api.service.UserService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
-import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
+import io.gravitee.rest.api.service.exceptions.PlanNotFoundException;
 import io.gravitee.rest.api.service.v4.PlanSearchService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -126,11 +126,11 @@ public class ApplicationSubscriptionsResource extends AbstractResource {
         final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
         GenericPlanEntity planEntity = planSearchService.findById(executionContext, plan);
 
-        if (
-            planEntity.getReferenceType() != GenericPlanEntity.ReferenceType.API_PRODUCT &&
-            !canSubscribeToApi(executionContext, planEntity.getReferenceId())
-        ) {
-            throw new ApiNotFoundException(planEntity.getReferenceId());
+        boolean canSubscribe = planEntity.getReferenceType() == GenericPlanEntity.ReferenceType.API_PRODUCT
+            ? canSubscribeToApiProduct(executionContext, planEntity.getReferenceId())
+            : canSubscribeToApi(executionContext, planEntity.getReferenceId());
+        if (!canSubscribe) {
+            throw new PlanNotFoundException(plan);
         }
 
         if (
@@ -154,6 +154,15 @@ public class ApplicationSubscriptionsResource extends AbstractResource {
             accessControlService.canConsumeApiFromPortal(executionContext, apiId) ||
             !membershipService
                 .getUserMemberPermissions(executionContext, MembershipReferenceType.API, apiId, getAuthenticatedUser())
+                .isEmpty()
+        );
+    }
+
+    private boolean canSubscribeToApiProduct(ExecutionContext executionContext, String apiProductId) {
+        return (
+            isAdmin() ||
+            !membershipService
+                .getUserMemberPermissions(executionContext, MembershipReferenceType.API_PRODUCT, apiProductId, getAuthenticatedUser())
                 .isEmpty()
         );
     }
