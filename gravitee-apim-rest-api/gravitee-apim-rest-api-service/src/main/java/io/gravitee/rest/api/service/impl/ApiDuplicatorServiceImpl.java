@@ -16,9 +16,12 @@
 package io.gravitee.rest.api.service.impl;
 
 import static io.gravitee.rest.api.model.permissions.RolePermission.API_DEFINITION;
+import static io.gravitee.rest.api.model.permissions.RolePermission.API_GATEWAY_DEFINITION;
+import static io.gravitee.rest.api.model.permissions.RolePermission.API_PLAN;
 import static io.gravitee.rest.api.model.permissions.RolePermission.ENVIRONMENT_API;
 import static io.gravitee.rest.api.model.permissions.RolePermission.ENVIRONMENT_GROUP;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
+import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 import static java.util.Collections.singletonList;
 import static java.util.Objects.requireNonNull;
@@ -226,6 +229,20 @@ public class ApiDuplicatorServiceImpl extends AbstractService implements ApiDupl
 
     @Override
     public ApiEntity updateWithImportedDefinition(final ExecutionContext executionContext, String urlApiId, Object apiDefinitionOrURL) {
+        return updateWithDefinition(executionContext, urlApiId, apiDefinitionOrURL, true);
+    }
+
+    @Override
+    public ApiEntity updateWithPromotedDefinition(final ExecutionContext executionContext, String apiId, Object apiDefinition) {
+        return updateWithDefinition(executionContext, apiId, apiDefinition, false);
+    }
+
+    private ApiEntity updateWithDefinition(
+        final ExecutionContext executionContext,
+        String urlApiId,
+        Object apiDefinitionOrURL,
+        boolean sentByCaller
+    ) {
         // Deny URL fetch before any network call. Prefer API-scoped permission when the target id is known.
         if (isImportFromUrl(apiDefinitionOrURL)) {
             if (urlApiId != null) {
@@ -249,6 +266,11 @@ public class ApiDuplicatorServiceImpl extends AbstractService implements ApiDupl
 
             // ensure user has required permission to update target API
             assertCanUpdateApiDefinition(executionContext, apiJsonNode.getId());
+            if (sentByCaller && !canReadPlanGatewayDetails(executionContext, apiJsonNode.getId())) {
+                // The caller reads the plans as summaries: what it sends for them is not its own.
+                apiJsonNode.removePlans();
+                importedApi.setPlans(null);
+            }
 
             // check API consistency before import
             checkApiJsonConsistency(executionContext, apiJsonNode, urlApiId);
@@ -281,6 +303,14 @@ public class ApiDuplicatorServiceImpl extends AbstractService implements ApiDupl
         ) {
             throw new ForbiddenAccessException();
         }
+    }
+
+    private boolean canReadPlanGatewayDetails(ExecutionContext executionContext, String apiId) {
+        return (
+            isEnvironmentAdmin() ||
+            (permissionService.hasPermission(executionContext, API_PLAN, apiId, READ) &&
+                permissionService.hasPermission(executionContext, API_GATEWAY_DEFINITION, apiId, READ))
+        );
     }
 
     private void assertCanUpdateApiDefinition(ExecutionContext executionContext, String apiId) {
