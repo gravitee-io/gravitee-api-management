@@ -38,12 +38,15 @@ import io.gravitee.apim.core.plan.domain_service.UpdatePlanDomainService;
 import io.gravitee.definition.model.flow.Operator;
 import io.gravitee.definition.model.v4.flow.Flow;
 import io.gravitee.definition.model.v4.flow.selector.HttpSelector;
+import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import io.gravitee.repository.management.model.Api;
 import io.gravitee.rest.api.management.v2.rest.model.BaseSelector;
 import io.gravitee.rest.api.management.v2.rest.model.Error;
 import io.gravitee.rest.api.management.v2.rest.model.PlanV4;
 import io.gravitee.rest.api.management.v2.rest.resource.AbstractResourceTest;
 import io.gravitee.rest.api.model.EnvironmentEntity;
+import io.gravitee.rest.api.model.permissions.RolePermission;
+import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.model.v4.plan.BasePlanEntity;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import io.gravitee.rest.api.service.common.GraviteeContext;
@@ -217,6 +220,71 @@ public class ApiPlansResource_PatchApiPlanTest extends AbstractResourceTest {
 
         assertThat(response).hasStatus(OK_200);
         assertThat(response.readEntity(PlanV4.class).getName()).isEqualTo("Dry Run Name");
+    }
+
+    @Test
+    void should_return_plan_summary_when_user_cannot_read_gateway_definition() {
+        seedPlanWithSecurityConfiguration();
+        denyGatewayDefinitionRead();
+
+        var response = rootTarget().path(PLAN).request().method("PATCH", Entity.entity("{\"name\":\"Patched Name\"}", MERGE_PATCH_TYPE));
+
+        assertThat(response).hasStatus(OK_200);
+        var plan = response.readEntity(PlanV4.class);
+        assertThat(plan.getName()).isEqualTo("Patched Name");
+        assertThat(plan.getSecurity().getType()).isNotNull();
+        assertThat(plan.getSecurity().getConfiguration()).isNull();
+        assertThat(plan.getFlows()).isEmpty();
+    }
+
+    @Test
+    void should_return_plan_summary_on_dry_run_when_user_cannot_read_gateway_definition() {
+        seedPlanWithSecurityConfiguration();
+        denyGatewayDefinitionRead();
+
+        var response = rootTarget()
+            .path(PLAN)
+            .queryParam("dryRun", "true")
+            .request()
+            .method("PATCH", Entity.entity("{}", MERGE_PATCH_TYPE));
+
+        assertThat(response).hasStatus(OK_200);
+        assertThat(response.readEntity(PlanV4.class).getSecurity().getConfiguration()).isNull();
+    }
+
+    private void seedPlanWithSecurityConfiguration() {
+        var plan = PlanFixtures.aPlanHttpV4();
+        planCrudServiceInMemory.reset();
+        planCrudServiceInMemory.initWith(
+            List.of(
+                plan
+                    .toBuilder()
+                    .id(PLAN)
+                    .name("Original Name")
+                    .referenceId(API)
+                    .referenceType(GenericPlanEntity.ReferenceType.API)
+                    .planDefinitionHttpV4(
+                        plan
+                            .getPlanDefinitionHttpV4()
+                            .toBuilder()
+                            .security(PlanSecurity.builder().type("api-key").configuration("{\"nice\": \"config\"}").build())
+                            .build()
+                    )
+                    .updatedAt(ZonedDateTime.ofInstant(Instant.ofEpochMilli(1000), ZoneId.systemDefault()))
+                    .build()
+            )
+        );
+    }
+
+    private void denyGatewayDefinitionRead() {
+        when(
+            permissionService.hasPermission(
+                eq(GraviteeContext.getExecutionContext()),
+                eq(RolePermission.API_GATEWAY_DEFINITION),
+                eq(API),
+                eq(RolePermissionAction.READ)
+            )
+        ).thenReturn(false);
     }
 
     @Test
