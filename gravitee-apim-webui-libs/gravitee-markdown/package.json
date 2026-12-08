@@ -4,7 +4,7 @@
   "peerDependencies": {
     "@angular/common": "20.3.31",
     "@angular/core": "20.3.31",
-    "dompurify": "3.5.0"
+    "dompurify": "3.5.1"
   },
   "dependencies": {
     "tslib": "2.8.1",
