@@ -243,6 +243,16 @@ public abstract class AbstractResource {
     }
 
     /**
+     * Whether the caller sees an API plan in full; other plan readers get a summary without its security configuration.
+     */
+    protected boolean canReadFullApiPlan(String apiId) {
+        return (
+            hasPermission(GraviteeContext.getExecutionContext(), RolePermission.API_GATEWAY_DEFINITION, apiId, RolePermissionAction.READ) &&
+            hasPermission(GraviteeContext.getExecutionContext(), RolePermission.API_PLAN, apiId, RolePermissionAction.READ)
+        );
+    }
+
+    /**
      * Refuses a caller who cannot manage the API, the rule reading the API itself applies: a member whose role only reads the API,
      * such as the default USER role, is refused even when the role grants the permission the endpoint checks.
      */
