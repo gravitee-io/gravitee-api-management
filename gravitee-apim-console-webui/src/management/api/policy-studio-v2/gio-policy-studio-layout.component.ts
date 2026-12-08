@@ -30,6 +30,7 @@ import { ApiV2Service } from '../../../services-ngx/api-v2.service';
 import { onlyApiV2Filter } from '../../../util/apiFilter.operator';
 import { ApiV2, PlanV2 } from '../../../entities/management-api-v2';
 import { ApiPlanV2Service } from '../../../services-ngx/api-plan-v2.service';
+import { PLAN_GATEWAY_DETAILS_READ_PERMISSIONS } from '../plan-gateway-details-read';
 
 interface MenuItem {
   label: string;
@@ -162,7 +163,8 @@ export class GioPolicyStudioLayoutComponent implements OnInit, OnDestroy {
   }
 
   private toApiDefinition(api: ApiV2, _plans: PlanV2[]): ApiDefinition {
-    const plans = _plans && this.permissionService.hasAnyMatching(['api-plan-r', 'api-plan-u']) ? _plans : [];
+    // A caller who cannot read the plan gateway details gets the plan summaries, without their flows: it edits the API flows only
+    const plans = _plans && this.permissionService.hasAllMatching(PLAN_GATEWAY_DETAILS_READ_PERMISSIONS) ? _plans : [];
 
     const apiDefinition = toApiDefinition(api);
     const plansDefinition = toApiPlansDefinition(plans);

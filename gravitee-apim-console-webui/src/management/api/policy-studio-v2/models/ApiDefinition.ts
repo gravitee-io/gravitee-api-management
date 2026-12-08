@@ -79,7 +79,8 @@ export const toApiPlansDefinition = (plans: PlanV2[]): ApiDefinition['plans'] =>
     selectionRule: plan.selectionRule,
     order: plan.order,
     status: plan.status,
-    flows: plan.flows.map((flow) => toApiFlowDefinition(flow)),
+    // the plan summary of a caller who cannot read the plan gateway details has no flows
+    flows: (plan.flows ?? []).map((flow) => toApiFlowDefinition(flow)),
   }));
 };
 

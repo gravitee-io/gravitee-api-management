@@ -23,6 +23,8 @@ import { catchError, map, takeUntil, tap } from 'rxjs/operators';
 import { Api } from '../../../../entities/management-api-v2';
 import { ApiService } from '../../../../services-ngx/api.service';
 import { SnackBarService } from '../../../../services-ngx/snack-bar.service';
+import { GioPermissionService } from '../../../../shared/components/gio-permission/gio-permission.service';
+import { PLAN_GATEWAY_DETAILS_READ_PERMISSIONS } from '../../plan-gateway-details-read';
 
 export type ApiPortalDetailsExportV2DialogData = {
   api: Api;
@@ -54,13 +56,17 @@ export class ApiGeneralInfoExportV2DialogComponent implements OnDestroy {
 
   public selectedTabIndex = 0; // 0: Json ; 1: CRD
 
+  public readonly canReadPlanGatewayDetails: boolean;
+
   constructor(
     private readonly dialogRef: MatDialogRef<ApiPortalDetailsExportV2DialogData>,
     @Inject(MAT_DIALOG_DATA) dialogData: ApiPortalDetailsExportV2DialogData,
     private readonly apiService: ApiService,
     private readonly snackBarService: SnackBarService,
+    permissionService: GioPermissionService,
   ) {
     this.apiId = dialogData.api.id;
+    this.canReadPlanGatewayDetails = permissionService.hasAllMatching(PLAN_GATEWAY_DETAILS_READ_PERMISSIONS);
 
     this.fileName = buildFileName(dialogData.api);
 

@@ -73,7 +73,16 @@ describe('ApiGeneralInfoComponent', () => {
   let httpTestingController: HttpTestingController;
   let routerNavigateSpy: jest.SpyInstance;
 
-  const initComponent = (installationType = 'standalone') => {
+  const DEFAULT_PERMISSIONS = [
+    'api-definition-u',
+    'api-definition-d',
+    'api-definition-c',
+    'api-definition-r',
+    'api-plan-r',
+    'api-gateway_definition-r',
+  ];
+
+  const initComponent = (installationType = 'standalone', permissions = DEFAULT_PERMISSIONS) => {
     TestBed.configureTestingModule({
       imports: [NoopAnimationsModule, GioTestingModule, ApiGeneralInfoModule, MatIconTestingModule],
       providers: [
@@ -86,7 +95,7 @@ describe('ApiGeneralInfoComponent', () => {
         },
         {
           provide: GioTestingPermissionProvider,
-          useValue: ['api-definition-u', 'api-definition-d', 'api-definition-c', 'api-definition-r'],
+          useValue: permissions,
         },
         {
           provide: 'LicenseConfiguration',
@@ -1072,6 +1081,70 @@ describe('ApiGeneralInfoComponent', () => {
       await promoteDialogButton.click();
 
       expectPromoteRequest();
+    });
+  });
+
+  describe('API V4 without the plan gateway details read permissions', () => {
+    beforeEach(() =>
+      initComponent('standalone', ['api-definition-u', 'api-definition-d', 'api-definition-c', 'api-definition-r', 'api-plan-r']),
+    );
+
+    const openExportDialog = async () => {
+      const api = fakeApiV4({ id: API_ID });
+      expectApiGetRequest(api);
+      expectCategoriesGetRequest();
+      // Wait image to be loaded (fakeAsync is not working with getBase64 🤷‍♂️)
+      await waitImageCheck();
+      fixture.detectChanges();
+      expectApiVerifyDeployment(api, true);
+
+      await (await loader.getHarness(MatButtonHarness.with({ text: /Export/ }))).click();
+      return rootLoader.getHarness(ApiGeneralInfoExportV4DialogHarness);
+    };
+
+    it('should export plans without their gateway details and say so', async () => {
+      const exportDialog = await openExportDialog();
+
+      expect(await exportDialog.hasPlansWarning()).toBe(true);
+
+      await exportDialog.export();
+
+      expectExportV4GetRequest(API_ID, []);
+    });
+
+    it('should not export the CRD', async () => {
+      const exportDialog = await openExportDialog();
+
+      await exportDialog.selectCRDTab();
+
+      expect(await exportDialog.hasCrdNotAllowedWarning()).toBe(true);
+      expect(await exportDialog.isExportDisabled()).toBe(true);
+    });
+
+    it('should duplicate the API without its plans', async () => {
+      const api = fakeApiV4({ id: API_ID });
+      expectApiGetRequest(api);
+      expectCategoriesGetRequest();
+      // Wait image to be loaded (fakeAsync is not working with getBase64 🤷‍♂️)
+      await waitImageCheck();
+
+      await (await loader.getHarness(MatButtonHarness.with({ text: /Duplicate/ }))).click();
+      expectApiVerifyDeployment(api, true);
+
+      const duplicateDialog = await rootLoader.getHarness(MatDialogHarness.with({ selector: '#duplicateApiDialog' }));
+      const plansCheckbox = await duplicateDialog.getHarness(MatCheckboxHarness.with({ label: 'Plans' }));
+      expect(await plansCheckbox.isDisabled()).toBe(true);
+      expect(await plansCheckbox.isChecked()).toBe(false);
+
+      await (
+        await duplicateDialog.getHarness(MatInputHarness.with({ selector: '[formControlName="contextPath"]' }))
+      ).setValue('/duplicate');
+      expectVerifyContextPathGetRequest('V4');
+      await (await duplicateDialog.getHarness(MatInputHarness.with({ selector: '[formControlName="version"]' }))).setValue('1.0.0');
+      await (await duplicateDialog.getHarness(MatButtonHarness.with({ text: 'Duplicate' }))).click();
+
+      const req = await expectDuplicatePostRequest(API_ID);
+      expect(req.request.body.filteredFields).toContain('PLANS');
     });
   });
 
