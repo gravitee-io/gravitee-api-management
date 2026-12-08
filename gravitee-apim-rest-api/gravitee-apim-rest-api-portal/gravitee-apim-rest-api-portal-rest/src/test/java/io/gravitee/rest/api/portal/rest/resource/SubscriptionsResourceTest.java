@@ -35,6 +35,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.internal.util.collections.Sets.newSet;
 
+import io.gravitee.apim.core.api_product.domain_service.ApiProductAccessibleIdsDomainService;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.use_case.CreateSubscriptionUseCase;
 import io.gravitee.apim.core.subscription_form.exception.SubscriptionFormValidationException;
@@ -50,6 +51,7 @@ import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import io.gravitee.rest.api.portal.rest.model.ApiKeyModeEnum;
+import io.gravitee.rest.api.portal.rest.model.ErrorResponse;
 import io.gravitee.rest.api.portal.rest.model.Key;
 import io.gravitee.rest.api.portal.rest.model.Links;
 import io.gravitee.rest.api.portal.rest.model.Subscription;
@@ -63,6 +65,7 @@ import jakarta.ws.rs.core.Response;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import org.junit.jupiter.api.Assertions;
@@ -70,6 +73,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /**
  * @author Florent CHAMFROY (florent.chamfroy at graviteesource.com)
@@ -82,6 +86,10 @@ public class SubscriptionsResourceTest extends AbstractResourceTest {
     private static final String API = "my-api";
     private static final String APPLICATION = "my-application";
     private static final String PLAN = "my-plan";
+    private static final String API_PRODUCT = "my-api-product";
+
+    @Autowired
+    private ApiProductAccessibleIdsDomainService apiProductAccessibleIdsDomainService;
 
     @Override
     protected String contextPath() {
@@ -91,6 +99,7 @@ public class SubscriptionsResourceTest extends AbstractResourceTest {
     @BeforeEach
     public void init() {
         resetAllMocks();
+        reset(apiProductAccessibleIdsDomainService);
 
         io.gravitee.rest.api.model.SubscriptionEntity subscriptionEntity1 = new io.gravitee.rest.api.model.SubscriptionEntity();
         subscriptionEntity1.setId(SUBSCRIPTION);
@@ -231,8 +240,31 @@ public class SubscriptionsResourceTest extends AbstractResourceTest {
 
         Response response = target().request().post(Entity.json(new SubscriptionInput().application(APPLICATION).plan(PLAN)));
 
-        assertEquals(HttpStatusCode.NOT_FOUND_404, response.getStatus());
+        assertPlanNotFound(response);
         verify(createSubscriptionUseCase, never()).execute(any());
+    }
+
+    @Test
+    void should_return_404_and_not_subscribe_to_an_api_product_when_user_is_not_a_member_of_it() {
+        givenPlanOfApiProduct();
+
+        Response response = target().request().post(Entity.json(new SubscriptionInput().application(APPLICATION).plan(PLAN)));
+
+        assertPlanNotFound(response);
+        verify(createSubscriptionUseCase, never()).execute(any());
+    }
+
+    @Test
+    void should_subscribe_to_an_api_product_when_user_is_a_member_of_it() {
+        givenPlanOfApiProduct();
+        doReturn(Set.of(API_PRODUCT))
+            .when(apiProductAccessibleIdsDomainService)
+            .findAccessibleApiProductIds(GraviteeContext.getCurrentEnvironment(), USER_NAME);
+
+        Response response = target().request().post(Entity.json(new SubscriptionInput().application(APPLICATION).plan(PLAN)));
+
+        assertEquals(OK_200, response.getStatus());
+        verify(createSubscriptionUseCase).execute(argThat(input -> API_PRODUCT.equals(input.referenceId())));
     }
 
     @Test
@@ -408,5 +440,20 @@ public class SubscriptionsResourceTest extends AbstractResourceTest {
     private class SubscriptionConfiguration {
 
         private String url;
+    }
+
+    private void givenPlanOfApiProduct() {
+        PlanEntity planEntity = new PlanEntity();
+        planEntity.setReferenceId(API_PRODUCT);
+        planEntity.setReferenceType(GenericPlanEntity.ReferenceType.API_PRODUCT);
+        doReturn(planEntity).when(planSearchService).findById(GraviteeContext.getExecutionContext(), PLAN);
+    }
+
+    private static void assertPlanNotFound(Response response) {
+        assertEquals(HttpStatusCode.NOT_FOUND_404, response.getStatus());
+        var error = response.readEntity(ErrorResponse.class).getErrors().get(0);
+        assertEquals("errors.plan.notFound", error.getCode());
+        assertEquals("Plan [" + PLAN + "] cannot be found.", error.getMessage());
+        assertEquals(Map.of("plan", PLAN), error.getParameters());
     }
 }

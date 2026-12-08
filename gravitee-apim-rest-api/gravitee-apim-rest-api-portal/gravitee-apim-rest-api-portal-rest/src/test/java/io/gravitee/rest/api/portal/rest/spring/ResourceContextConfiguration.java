@@ -74,6 +74,7 @@ import io.gravitee.apim.core.api.use_case.PatchApiUseCase.ApiV4Fields;
 import io.gravitee.apim.core.api.use_case.RollbackApiUseCase;
 import io.gravitee.apim.core.api.use_case.WsdlToImportApiUseCase;
 import io.gravitee.apim.core.api_key.domain_service.ReconcileApiKeysDomainService;
+import io.gravitee.apim.core.api_product.domain_service.ApiProductAccessibleIdsDomainService;
 import io.gravitee.apim.core.api_product.domain_service.ApiProductTagsValidationDomainService;
 import io.gravitee.apim.core.api_product.use_case.TransferApiProductOwnershipUseCase;
 import io.gravitee.apim.core.apim.service_provider.ApimProductInfo;
@@ -474,6 +475,11 @@ public class ResourceContextConfiguration {
     @Bean
     public PublishPlanDomainService planOperationsDomainService() {
         return mock(PublishPlanDomainService.class);
+    }
+
+    @Bean
+    public ApiProductAccessibleIdsDomainService apiProductAccessibleIdsDomainService() {
+        return mock(ApiProductAccessibleIdsDomainService.class);
     }
 
     /**
