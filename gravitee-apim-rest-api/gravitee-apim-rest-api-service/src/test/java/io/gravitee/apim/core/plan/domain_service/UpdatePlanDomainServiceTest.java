@@ -496,6 +496,37 @@ class UpdatePlanDomainServiceTest {
                 );
         }
 
+        @ParameterizedTest
+        @MethodSource("io.gravitee.apim.core.plan.domain_service.UpdatePlanDomainServiceTest#v4WithFederatedTestData")
+        void should_refuse_to_move_a_plan_to_another_api(Api api, Plan plan, List<Flow> flows) {
+            // Given
+            givenExistingPlan(plan);
+
+            // When
+            var throwable = Assertions.catchThrowable(() ->
+                service.update(plan.toBuilder().referenceId("another-api").name("moved").build(), flows, null, api, AUDIT_INFO)
+            );
+
+            // Then
+            Assertions.assertThat(throwable).isInstanceOf(ValidationDomainException.class);
+            assertThat(planCrudService.getById(plan.getId())).isEqualTo(plan);
+        }
+
+        @ParameterizedTest
+        @MethodSource("io.gravitee.apim.core.plan.domain_service.UpdatePlanDomainServiceTest#v4WithFederatedTestData")
+        void should_keep_the_owner_when_the_update_carries_none(Api api, Plan plan, List<Flow> flows) {
+            // Given
+            givenExistingPlan(plan);
+
+            // When
+            service.update(plan.toBuilder().referenceId(null).referenceType(null).build(), flows, null, api, AUDIT_INFO);
+
+            // Then
+            assertThat(planCrudService.getById(plan.getId()))
+                .extracting(Plan::getReferenceId, Plan::getReferenceType)
+                .containsExactly(API_ID, GenericPlanEntity.ReferenceType.API);
+        }
+
         @Test
         void should_reorder_all_plans_when_order_is_updated() {
             // Given
@@ -668,6 +699,33 @@ class UpdatePlanDomainServiceTest {
 
             // Then
             Assertions.assertThat(throwable).isInstanceOf(ValidationDomainException.class).hasMessageContaining("Invalid status for plan");
+        }
+
+        @Test
+        void should_refuse_to_move_an_api_product_plan_to_an_api() {
+            // Given
+            var plan = givenExistingApiProductPlan(
+                PlanFixtures.HttpV4.anApiKey()
+                    .toBuilder()
+                    .id("plan-1")
+                    .referenceId(API_PRODUCT_ID)
+                    .referenceType(GenericPlanEntity.ReferenceType.API_PRODUCT)
+                    .build()
+            );
+
+            // When
+            var throwable = Assertions.catchThrowable(() ->
+                service.updatePlanForApiProduct(
+                    plan.toBuilder().referenceId(API_ID).referenceType(GenericPlanEntity.ReferenceType.API).build(),
+                    Map.of(),
+                    API_PRODUCT,
+                    AUDIT_INFO
+                )
+            );
+
+            // Then
+            Assertions.assertThat(throwable).isInstanceOf(ValidationDomainException.class);
+            assertThat(planCrudService.getById(plan.getId())).isEqualTo(plan);
         }
 
         @Test
