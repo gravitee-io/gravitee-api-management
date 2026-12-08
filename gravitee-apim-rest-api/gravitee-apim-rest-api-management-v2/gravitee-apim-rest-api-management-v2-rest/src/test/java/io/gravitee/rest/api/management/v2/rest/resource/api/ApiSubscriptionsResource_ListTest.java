@@ -247,4 +247,30 @@ public class ApiSubscriptionsResource_ListTest extends AbstractApiSubscriptionsR
             assertNotNull(subscription.getApplication().getDescription());
         }
     }
+
+    @Test
+    public void should_return_expanded_plans_without_security_configuration_when_user_cannot_read_gateway_definition() {
+        var subscriptionQuery = SubscriptionQuery.builder().apis(List.of(API)).statuses(Set.of(SubscriptionStatus.ACCEPTED)).build();
+        when(
+            subscriptionService.search(eq(GraviteeContext.getExecutionContext()), eq(subscriptionQuery), any(), eq(false), eq(false))
+        ).thenReturn(
+            new Page<>(
+                List.of(SubscriptionFixtures.aSubscriptionEntity().toBuilder().id("subscription-1").plan("plan-1").build()),
+                1,
+                10,
+                1
+            )
+        );
+        when(planSearchService.findByIdIn(GraviteeContext.getExecutionContext(), Set.of("plan-1"))).thenReturn(
+            Set.of(PlanFixtures.aPlanEntityV4().toBuilder().id("plan-1").build())
+        );
+        denyGatewayDefinitionRead();
+
+        final Response response = rootTarget().queryParam("expands", "plan").request().get();
+
+        assertEquals(OK_200, response.getStatus());
+        var plan = response.readEntity(SubscriptionsResponse.class).getData().get(0).getPlan();
+        assertNotNull(plan.getSecurity().getType());
+        assertNull(plan.getSecurity().getConfiguration());
+    }
 }
