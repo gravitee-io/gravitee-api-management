@@ -397,7 +397,7 @@ public class PromotionServiceTest {
         Page<Promotion> promotionPage = new Page<>(singletonList(promotion), 0, 1, 1);
         when(promotionRepository.search(any(), any(), any())).thenReturn(promotionPage);
 
-        when(apiDuplicatorService.updateWithImportedDefinition(any(), any(), any())).thenReturn(new ApiEntity());
+        when(apiDuplicatorService.updateWithPromotedDefinition(any(), any(), any())).thenReturn(new ApiEntity());
         when(apiSearchService.exists(any())).thenReturn(true);
 
         ApiEntity existingApi = new ApiEntity();
@@ -418,7 +418,7 @@ public class PromotionServiceTest {
 
         promotionService.processPromotion(GraviteeContext.getExecutionContext(), PROMOTION_ID, true);
 
-        verify(apiDuplicatorService, times(1)).updateWithImportedDefinition(any(), any(), any());
+        verify(apiDuplicatorService, times(1)).updateWithPromotedDefinition(any(), any(), any());
         verify(promotionRepository, times(1)).update(any());
     }
 
@@ -450,7 +450,7 @@ public class PromotionServiceTest {
         promotionService.processPromotion(GraviteeContext.getExecutionContext(), PROMOTION_ID, false);
 
         verify(apiDuplicatorService, never()).createWithImportedDefinition(any(), any());
-        verify(apiDuplicatorService, never()).updateWithImportedDefinition(any(), any(), any());
+        verify(apiDuplicatorService, never()).updateWithPromotedDefinition(any(), any(), any());
         verify(promotionRepository, times(1)).update(any());
     }
 
@@ -610,7 +610,7 @@ public class PromotionServiceTest {
         when(promotionRepository.search(any(), any(), any())).thenReturn(promotionPage);
 
         when(apiSearchService.exists(any())).thenReturn(true);
-        when(apiDuplicatorService.updateWithImportedDefinition(any(), any(), any())).thenReturn(new ApiEntity());
+        when(apiDuplicatorService.updateWithPromotedDefinition(any(), any(), any())).thenReturn(new ApiEntity());
 
         ApiEntity existingApi = new ApiEntity();
         existingApi.setId("api#existing");
@@ -629,7 +629,7 @@ public class PromotionServiceTest {
 
         promotionService.processPromotion(GraviteeContext.getExecutionContext(), PROMOTION_ID, true);
 
-        verify(apiDuplicatorService, times(1)).updateWithImportedDefinition(any(), any(), any());
+        verify(apiDuplicatorService, times(1)).updateWithPromotedDefinition(any(), any(), any());
         verify(promotionRepository, times(0)).update(any());
     }
 

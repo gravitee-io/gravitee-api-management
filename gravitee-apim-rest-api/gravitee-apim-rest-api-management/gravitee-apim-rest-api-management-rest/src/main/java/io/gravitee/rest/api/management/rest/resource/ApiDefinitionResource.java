@@ -90,7 +90,7 @@ public class ApiDefinitionResource extends AbstractResource {
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(
         summary = "Update the API with json patches",
-        description = "User must have the API_DEFINITION[UPDATE] permission to use this service"
+        description = "User must have the API_DEFINITION[UPDATE] permission to use this service." + ApiResource.IMPORTED_PLANS_NOTE
     )
     @ApiResponse(
         responseCode = "200",

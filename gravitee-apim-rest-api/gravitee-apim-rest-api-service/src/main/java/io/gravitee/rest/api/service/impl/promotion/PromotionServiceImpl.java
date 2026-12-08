@@ -353,7 +353,7 @@ public class PromotionServiceImpl extends AbstractService implements PromotionSe
                         throw new ForbiddenAccessException();
                     }
 
-                    promoted = apiDuplicatorService.updateWithImportedDefinition(
+                    promoted = apiDuplicatorService.updateWithPromotedDefinition(
                         targetExecutionContext,
                         apiIdToUpdate,
                         apiDefinition.toString()
