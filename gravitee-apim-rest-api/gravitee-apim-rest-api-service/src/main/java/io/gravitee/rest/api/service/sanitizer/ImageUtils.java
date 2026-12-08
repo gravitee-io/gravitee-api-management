@@ -24,6 +24,7 @@ import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReadParam;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
 
@@ -40,6 +41,7 @@ public final class ImageUtils {
     private static final int IMAGE_MAX_SIZE = 500_000;
     private static final int IMAGE_DEFAULT_WIDTH = 200;
     private static final int IMAGE_DEFAULT_HEIGHT = 200;
+    private static final long MAX_PIXELS = 50_000_000;
 
     private ImageUtils() {}
 
@@ -127,9 +129,9 @@ public final class ImageUtils {
 
                 reader.setInput(imageInputStream);
                 reader.getNumImages(true);
-                BufferedImage bufferedImage = reader.read(0);
+                BufferedImage bufferedImage = readSample(reader, width, height);
                 java.awt.Image scaledImage = bufferedImage.getScaledInstance(width, height, java.awt.Image.SCALE_SMOOTH);
-                BufferedImage bufferedScaledImage = new BufferedImage(width, height, bufferedImage.getType());
+                BufferedImage bufferedScaledImage = new BufferedImage(width, height, scaledImageType(bufferedImage));
 
                 Graphics2D g2 = bufferedScaledImage.createGraphics();
                 g2.drawImage(scaledImage, 0, 0, null);
@@ -142,9 +144,30 @@ public final class ImageUtils {
             }
 
             throw new InvalidImageException("Image cannot be rescaled");
-        } catch (IOException ioe) {
-            throw new InvalidImageException("Image cannot be rescaled", ioe);
+        } catch (IOException | RuntimeException e) {
+            // Decoders also report malformed content with runtime exceptions
+            throw new InvalidImageException("Image cannot be rescaled", e);
         }
+    }
+
+    /** Reads only the rows and columns needed for the target size, so that a small file cannot take a large amount of memory. */
+    private static BufferedImage readSample(ImageReader reader, int width, int height) throws IOException, InvalidImageException {
+        int sourceWidth = reader.getWidth(0);
+        int sourceHeight = reader.getHeight(0);
+        if ((long) sourceWidth * sourceHeight > MAX_PIXELS) {
+            throw new InvalidImageException("Image dimensions are too large");
+        }
+        int step = Math.max(1, Math.min(sourceWidth / width, sourceHeight / height));
+        ImageReadParam parameters = reader.getDefaultReadParam();
+        parameters.setSourceSubsampling(step, step, 0, 0);
+        return reader.read(0, parameters);
+    }
+
+    private static int scaledImageType(BufferedImage image) {
+        if (image.getType() != BufferedImage.TYPE_CUSTOM) {
+            return image.getType();
+        }
+        return image.getColorModel().hasAlpha() ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB;
     }
 
     public static class Image {
