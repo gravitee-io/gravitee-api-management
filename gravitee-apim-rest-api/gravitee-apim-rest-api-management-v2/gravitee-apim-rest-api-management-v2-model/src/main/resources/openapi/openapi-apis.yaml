@@ -1358,6 +1358,8 @@ paths:
             description: |-
                 Get the API's plan by its identifier.
 
+                Users without the API_GATEWAY_DEFINITION[READ] permission get a summary of the plan: its security type without the security configuration, and no flows, selection rule, tags or excluded groups.
+
                 User must have the API_PLAN[READ] permission.
             operationId: getApiPlan
             responses:
@@ -1390,6 +1392,8 @@ paths:
             summary: Update one API's plan
             description: |-
                 Update the API's plan.
+
+                For users without the API_GATEWAY_DEFINITION[READ] permission, the fields left out of the plan summary keep their stored values whatever the request holds, and the response is the plan summary.
 
                 User must have the API_PLAN[UPDATE] permission.
             operationId: updateApiPlan
