@@ -68,7 +68,10 @@ const CSR_ERROR_CODES: Record<string, CsrError> = {
   'errors.clientCertificateRequest.tooLong': 'tooLong',
 };
 
-type CsrError = 'invalid' | 'tooLong';
+type CsrError = 'invalid' | 'tooLong' | 'unreadable';
+
+/** The application was created, but its CSR could not be stored and the application could not be archived. */
+const CREATED_WITHOUT_CSR_CODE = 'errors.application.createdWithoutCertificateRequest';
 
 /** The Portal API refuses a longer request (`maxLength` of `settings.tls.csr`). */
 const CSR_MAX_LENGTH = 16_384;
@@ -167,6 +170,11 @@ export class CreateApplicationComponent {
   hasApplicationError = signal(false);
   readonly csrError = signal<CsrError | null>(null);
   readonly derCsrFile = signal<DerCsrFile | null>(null);
+  readonly isReadingCsrFile = signal(false);
+  /** Set when the application exists without its CSR: it must be opened, not created again. */
+  readonly applicationCreatedWithoutCsrId = signal<string | null>(null);
+  /** Counts file selections and removals, so that a read that is no longer the latest is ignored. */
+  private csrFileSelection = 0;
 
   constructor() {
     this.breadcrumbService.set([
@@ -188,6 +196,9 @@ export class CreateApplicationComponent {
   }
 
   onCreate(): void {
+    if (this.isReadingCsrFile() || this.applicationCreatedWithoutCsrId()) {
+      return;
+    }
     if (this.form.invalid) {
       this.form.markAllAsTouched();
       return;
@@ -217,6 +228,11 @@ export class CreateApplicationComponent {
           this.router.navigate(['/dashboard/applications', application.id]);
         },
         error: err => {
+          const createdApplicationId = this.findApplicationCreatedWithoutCsr(err);
+          if (createdApplicationId) {
+            this.applicationCreatedWithoutCsrId.set(createdApplicationId);
+            return;
+          }
           const csrError = applicationInput.settings.tls?.csr ? this.toCsrError(err) : null;
           if (csrError) {
             this.csrError.set(csrError);
@@ -236,9 +252,24 @@ export class CreateApplicationComponent {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
-    const bytes = await readFileBytes(file);
+    const selection = ++this.csrFileSelection;
     input.value = '';
     this.csrError.set(null);
+    this.isReadingCsrFile.set(true);
+
+    let bytes: Uint8Array;
+    try {
+      bytes = await readFileBytes(file);
+    } catch {
+      if (selection === this.csrFileSelection) {
+        this.isReadingCsrFile.set(false);
+        this.derCsrFile.set(null);
+        this.csrError.set('unreadable');
+      }
+      return;
+    }
+    if (selection !== this.csrFileSelection) return;
+    this.isReadingCsrFile.set(false);
 
     const binary = toBinaryString(bytes);
     const text = binary.startsWith(UTF8_BOM) ? binary.slice(UTF8_BOM.length) : binary;
@@ -252,8 +283,14 @@ export class CreateApplicationComponent {
   }
 
   removeDerCsrFile(): void {
+    this.csrFileSelection++;
+    this.isReadingCsrFile.set(false);
     this.derCsrFile.set(null);
     this.csrError.set(null);
+  }
+
+  openApplicationCreatedWithoutCsr(): void {
+    this.router.navigate(['/dashboard/applications', this.applicationCreatedWithoutCsrId()]);
   }
 
   onCancel(): void {
@@ -422,6 +459,12 @@ export class CreateApplicationComponent {
       description: formValue.description?.trim() || undefined,
       settings,
     };
+  }
+
+  private findApplicationCreatedWithoutCsr(err: unknown): string | null {
+    if (!(err instanceof HttpErrorResponse)) return null;
+    const errors = (err.error?.errors ?? []) as Array<{ code?: string; parameters?: Record<string, string> }>;
+    return errors.find(e => e.code === CREATED_WITHOUT_CSR_CODE)?.parameters?.['applicationId'] ?? null;
   }
 
   private toCsrError(err: unknown): CsrError | null {

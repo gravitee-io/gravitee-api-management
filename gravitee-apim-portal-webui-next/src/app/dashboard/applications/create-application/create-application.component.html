@@ -219,6 +219,11 @@
                           This certificate request is too long (16,384 characters at most). Nothing was created.
                         </p>
                       }
+                      @case ('unreadable') {
+                        <p class="form__error next-gen-small" role="alert" data-testid="csr-error" i18n="@@createApplicationCsrUnreadable">
+                          This file could not be read. Choose it again, or choose another file.
+                        </p>
+                      }
                     }
                   </div>
                 }
@@ -251,12 +256,30 @@
       </div>
     }
 
+    @if (applicationCreatedWithoutCsrId()) {
+      <div class="created-without-csr" role="alert" data-testid="created-without-csr">
+        <p class="m3-title-medium error-message" i18n="@@createApplicationCreatedWithoutCsr">
+          Your application was created, but its certificate signing request could not be saved. Do not create it again: open the
+          application, or contact your portal administrator.
+        </p>
+        <button
+          mat-stroked-button
+          type="button"
+          (click)="openApplicationCreatedWithoutCsr()"
+          data-testid="open-created-application"
+          i18n="@@createApplicationOpenCreatedApplication"
+        >
+          Open the application
+        </button>
+      </div>
+    }
+
     <div class="actions">
       <button
         mat-flat-button
         color="primary"
         type="button"
-        [disabled]="form.invalid || !selectedType()"
+        [disabled]="form.invalid || !selectedType() || isReadingCsrFile() || !!applicationCreatedWithoutCsrId()"
         (click)="onCreate()"
         i18n="@@createApplicationCreateButton"
       >

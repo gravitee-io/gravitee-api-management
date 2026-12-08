@@ -607,6 +607,11 @@ describe('CreateApplicationComponent', () => {
   describe('Certificate signing request', () => {
     const PEM_CSR = '-----BEGIN CERTIFICATE REQUEST-----\nMIIBfake\n-----END CERTIFICATE REQUEST-----\n';
     const DER_BYTES = new Uint8Array([0x30, 0x82, 0x01, 0x0a, 0xff, 0x00]);
+    const readAsArrayBuffer = FileReader.prototype.readAsArrayBuffer;
+
+    afterEach(() => {
+      FileReader.prototype.readAsArrayBuffer = readAsArrayBuffer;
+    });
 
     async function createComponentWithCsrUpload(enabled: boolean): Promise<void> {
       flushInitialApplicationTypes();
@@ -630,16 +635,49 @@ describe('CreateApplicationComponent', () => {
     /** Selects a file through the file input, as the browser does, and waits for it to be read. */
     async function selectCsrFile(file: File): Promise<void> {
       const fileRead = waitForNextFileRead();
-      const input: HTMLInputElement = fixture.nativeElement.querySelector('[data-testid="csr-file-input"]');
-      Object.defineProperty(input, 'files', { value: [file], configurable: true });
-      input.dispatchEvent(new Event('change'));
+      chooseCsrFile(file);
       await fileRead;
       fixture.detectChanges();
     }
 
+    function chooseCsrFile(file: File): void {
+      const input: HTMLInputElement = fixture.nativeElement.querySelector('[data-testid="csr-file-input"]');
+      Object.defineProperty(input, 'files', { value: [file], configurable: true });
+      input.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    }
+
+    interface HeldFileRead {
+      finish(): Promise<void>;
+      fail(): Promise<void>;
+    }
+
+    /** Holds the next file reads until the test finishes or fails each one, in the order it chooses. */
+    function holdFileReads(): HeldFileRead[] {
+      const held: HeldFileRead[] = [];
+      jest.spyOn(FileReader.prototype, 'readAsArrayBuffer').mockImplementation(function (this: FileReader, blob: Blob) {
+        held.push(holdFileRead(this, blob));
+      });
+      return held;
+    }
+
+    function holdFileRead(reader: FileReader, blob: Blob): HeldFileRead {
+      return {
+        finish: () =>
+          new Promise<void>(resolve => {
+            reader.addEventListener('loadend', () => setTimeout(resolve, 0));
+            readAsArrayBuffer.call(reader, blob);
+          }).then(() => fixture.detectChanges()),
+        fail: () =>
+          new Promise<void>(resolve => {
+            reader.onerror?.(new ProgressEvent('error'));
+            setTimeout(resolve, 0);
+          }).then(() => fixture.detectChanges()),
+      };
+    }
+
     /** Resolves one task after the next file read ends, once the component's handling of the read content has settled. */
     function waitForNextFileRead(): Promise<void> {
-      const readAsArrayBuffer = FileReader.prototype.readAsArrayBuffer;
       return new Promise(resolve => {
         jest.spyOn(FileReader.prototype, 'readAsArrayBuffer').mockImplementationOnce(function (this: FileReader, blob: Blob) {
           this.addEventListener('loadend', () => setTimeout(resolve, 0));
@@ -829,6 +867,113 @@ describe('CreateApplicationComponent', () => {
         expect(req.request.body.settings.tls.csr).toHaveLength(16_384);
         expect(fixture.nativeElement.querySelector('[data-testid="csr-error"]')).toBeNull();
         req.flush(fakeApplication({ id: 'new-app-id' }));
+      });
+
+      describe('while a file is being read', () => {
+        it('should not create the application until the read ends', async () => {
+          await setName('Payments');
+          const reads = holdFileReads();
+          chooseCsrFile(new File([DER_BYTES], 'payments.req'));
+
+          const createButton = await harnessLoader.getHarness(MatButtonHarness.with({ text: /Create/ }));
+          expect(await createButton.isDisabled()).toBe(true);
+          component.onCreate();
+          httpTestingController.expectNone(`${TESTING_BASE_URL}/applications`);
+
+          await reads[0].finish();
+          expect(await createButton.isDisabled()).toBe(false);
+          await createButton.click();
+          const req = httpTestingController.expectOne(`${TESTING_BASE_URL}/applications`);
+          expect(req.request.body.settings.tls).toEqual({ csr: btoa(String.fromCharCode(...DER_BYTES)) });
+          req.flush(fakeApplication({ id: 'new-app-id' }));
+        });
+
+        it('should keep the latest file when an earlier read ends last', async () => {
+          await setName('Payments');
+          const reads = holdFileReads();
+          chooseCsrFile(new File([DER_BYTES], 'first.req'));
+          chooseCsrFile(new File([PEM_CSR], 'second.csr'));
+
+          await reads[1].finish();
+          await reads[0].finish();
+
+          expect(fixture.nativeElement.querySelector('[data-testid="csr-der-file"]')).toBeNull();
+          expect(component.form.controls.csr.value).toBe(PEM_CSR);
+          await clickCreate();
+          const req = httpTestingController.expectOne(`${TESTING_BASE_URL}/applications`);
+          expect(req.request.body.settings.tls).toEqual({ csr: PEM_CSR.trim() });
+          req.flush(fakeApplication({ id: 'new-app-id' }));
+        });
+
+        it('should not bring back a file removed before its read ended', async () => {
+          await setName('Payments');
+          await selectCsrFile(new File([DER_BYTES], 'first.req'));
+          const reads = holdFileReads();
+          chooseCsrFile(new File([DER_BYTES], 'second.req'));
+          fixture.nativeElement.querySelector('[data-testid="csr-remove-file"]').click();
+          fixture.detectChanges();
+
+          await reads[0].finish();
+
+          expect(fixture.nativeElement.querySelector('[data-testid="csr-der-file"]')).toBeNull();
+          await clickCreate();
+          const req = httpTestingController.expectOne(`${TESTING_BASE_URL}/applications`);
+          expect(req.request.body.settings.tls).toBeUndefined();
+          req.flush(fakeApplication({ id: 'new-app-id' }));
+        });
+
+        it('should drop the previous file and say so when the new file cannot be read', async () => {
+          await setName('Payments');
+          await selectCsrFile(new File([DER_BYTES], 'first.req'));
+          const reads = holdFileReads();
+          chooseCsrFile(new File([DER_BYTES], 'second.req'));
+
+          await reads[0].fail();
+
+          expect(fixture.nativeElement.querySelector('[data-testid="csr-der-file"]')).toBeNull();
+          expect(fixture.nativeElement.querySelector('[data-testid="csr-error"]').textContent).toContain('could not be read');
+          await clickCreate();
+          const req = httpTestingController.expectOne(`${TESTING_BASE_URL}/applications`);
+          expect(req.request.body.settings.tls).toBeUndefined();
+          req.flush(fakeApplication({ id: 'new-app-id' }));
+        });
+      });
+
+      describe('when the application was created without its CSR', () => {
+        beforeEach(async () => {
+          await setName('Payments');
+          component.form.controls.csr.setValue(PEM_CSR);
+          await clickCreate();
+          httpTestingController.expectOne(`${TESTING_BASE_URL}/applications`).flush(
+            {
+              errors: [
+                {
+                  code: 'errors.application.createdWithoutCertificateRequest',
+                  message: 'Application [created-app-id] was created, but …',
+                  parameters: { applicationId: 'created-app-id' },
+                  status: '500',
+                },
+              ],
+            },
+            { status: 500, statusText: 'Internal Server Error' },
+          );
+          fixture.detectChanges();
+        });
+
+        it('should say the application exists and not offer to create it again', async () => {
+          expect(fixture.nativeElement.querySelector('[data-testid="created-without-csr"]').textContent).toContain(
+            'Your application was created',
+          );
+          expect(fixture.nativeElement.textContent).not.toContain('There was an error creating your application');
+          const createButton = await harnessLoader.getHarness(MatButtonHarness.with({ text: /Create/ }));
+          expect(await createButton.isDisabled()).toBe(true);
+        });
+
+        it('should open the created application', () => {
+          fixture.nativeElement.querySelector('[data-testid="open-created-application"]').click();
+
+          expect(routerNavigateSpy).toHaveBeenCalledWith(['/dashboard/applications', 'created-app-id']);
+        });
       });
 
       describe('after the server refused the CSR', () => {

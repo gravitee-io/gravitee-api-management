@@ -209,3 +209,10 @@
   margin-top: 24px;
   gap: 16px;
 }
+
+.created-without-csr {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+}
