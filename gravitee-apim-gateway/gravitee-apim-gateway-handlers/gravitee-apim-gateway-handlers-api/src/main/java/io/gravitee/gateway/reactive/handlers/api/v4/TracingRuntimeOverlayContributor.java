@@ -51,9 +51,9 @@ import java.util.stream.Stream;
  * the session.
  *
  * <p>The session forces verbose even when the gateway keeps it off, so the credentials carried by the verbose events
- * (credential headers, and the raw tokens the JWT and OAuth2 policies copy into context attributes) are always fully
- * masked. The session rules come before the API rules, as the first matching rule wins: a broad partial API rule cannot
- * unmask them.</p>
+ * (credential headers, and the raw tokens and API key the JWT, OAuth2 and API key policies copy into context
+ * attributes) are always fully masked. The session rules come before the API rules, as the first matching rule wins:
+ * a broad partial API rule cannot unmask them.</p>
  *
  * <p>Known limitations:</p>
  * <ul>
@@ -65,8 +65,8 @@ import java.util.stream.Stream;
  *     request beyond, or starting while the payload logging memory pressure guard is active, is dropped;</li>
  *     <li>the gateway rules ({@code services.opentelemetry.redactionRules}) still come first, as gravitee-node puts them
  *     ahead: a broad partial gateway rule wins over the session rules;</li>
- *     <li>other credentials stay in clear: an API key sent as a query parameter, API key headers declared by plans,
- *     other custom headers, and context attributes other than the policy tokens;</li>
+ *     <li>other credentials stay in clear: an API key sent as a query parameter in the URL attributes, API key headers
+ *     declared by plans, other custom headers, and context attributes other than the policy credentials;</li>
  *     <li>the request and response bodies, captured around each policy when the session includes them, are not masked: credentials they carry (a login
  *     form, the {@code client_secret} sent to a proxied token endpoint) are exported in clear, unless a gateway or API
  *     redaction rule masks {@code http.request.body} or {@code http.response.body};</li>
@@ -85,7 +85,12 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
 
     private static final String REQUEST_HEADER = "http.request.header.";
     private static final String RESPONSE_HEADER = "http.response.header.";
-    private static final List<String> POLICY_TOKEN_ATTRIBUTES = List.of("jwt.token", "oauth.token", "oauth.access_token");
+    private static final List<String> POLICY_CREDENTIAL_ATTRIBUTES = List.of(
+        "jwt.token",
+        "oauth.token",
+        "oauth.access_token",
+        "gravitee.attribute.api-key"
+    );
     static final int DEFAULT_BODY_MAX_SIZE = 1024 * 1024;
     static final int MAX_PENDING_SPANS = 10_000;
     private static final AttributeKey<Long> RESPONSE_STATUS = AttributeKey.longKey("http.response.status_code");
@@ -145,7 +150,7 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
         ).map(header -> REQUEST_HEADER + header);
         var responseHeaders = Stream.of(RESPONSE_HEADER + "set-cookie");
         return new RedactionConfig(
-            Stream.of(requestHeaders, responseHeaders, POLICY_TOKEN_ATTRIBUTES.stream())
+            Stream.of(requestHeaders, responseHeaders, POLICY_CREDENTIAL_ATTRIBUTES.stream())
                 .flatMap(patterns -> patterns)
                 .map(pattern -> new RedactionRule(pattern, MaskingStrategy.DEFAULT))
                 .toList()
