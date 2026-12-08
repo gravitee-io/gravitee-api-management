@@ -1,0 +1,28 @@
+{
+    "id": "organization-step-identity",
+    "hrids": ["organization-step-identity"],
+    "name": "organization-step-identity",
+    "description": "organization-step-identity",
+    "flowMode": "DEFAULT",
+    "flows": [
+        {
+            "name": "",
+            "path-operator": {
+                "path": "/",
+                "operator": "STARTS_WITH"
+            },
+            "condition": "",
+            "pre": [
+                {
+                    "name": "Add the organization header",
+                    "description": "",
+                    "enabled": true,
+                    "policy": "add-header",
+                    "configuration": {}
+                }
+            ],
+            "post": [],
+            "enabled": true
+        }
+    ]
+}
