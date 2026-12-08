@@ -135,7 +135,7 @@ public class ElasticsearchTracingTestRepositoryInitializer implements TestReposi
 
     private void awaitTracesQueryable() {
         QueryContext queryContext = new QueryContext(Fixtures.ORG_ID, Fixtures.ENV_ID);
-        TraceSearchCriteria criteria = new TraceSearchCriteria(Map.of("service.name", Fixtures.SERVICE_NAME), 20, null, null, Map.of());
+        TraceSearchCriteria criteria = new TraceSearchCriteria(Map.of(), 20, null, null, Map.of("service.name", Fixtures.SERVICE_NAME));
 
         await()
             .atMost(QUERYABLE_POLL_TIMEOUT)
