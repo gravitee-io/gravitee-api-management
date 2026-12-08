@@ -367,6 +367,7 @@ public class PlanServiceImpl extends AbstractService implements PlanService {
             newPlan.setTags(updatePlan.getTags());
             newPlan.setSelectionRule(updatePlan.getSelectionRule());
             newPlan.setGeneralConditions(updatePlan.getGeneralConditions());
+            newPlan.setGeneralConditionsHrid(updatePlan.getGeneralConditionsHrid());
 
             if (Plan.Status.PUBLISHED.equals(newPlan.getStatus()) || Plan.Status.DEPRECATED.equals(newPlan.getStatus())) {
                 checkStatusOfGeneralConditions(newPlan);
