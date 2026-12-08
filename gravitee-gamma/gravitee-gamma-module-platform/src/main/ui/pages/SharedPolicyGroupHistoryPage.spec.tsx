@@ -154,17 +154,26 @@ describe('SharedPolicyGroupHistoryPage', () => {
         expect(screen.queryByText('Studio destination')).toBeNull();
     });
 
-    it('does not offer restore without update permission or for Kubernetes-managed groups', () => {
+    it('does not offer restore without update permission', () => {
         mockUseHasEnvironmentPermission.mockReturnValue(false);
-        const readOnlyView = renderPage();
+        renderPage();
         fireEvent.click(screen.getByRole('button', { name: 'View or restore version 1' }));
         expect(screen.queryByRole('button', { name: 'Restore version' })).toBeNull();
-        readOnlyView.unmount();
+    });
 
+    it('offers restore for a Kubernetes-managed group with update permission', () => {
         mockUseHasEnvironmentPermission.mockReturnValue(true);
+        mockUseSharedPolicyGroupHistories.mockReturnValue({
+            data: {
+                data: HISTORIES.map(history => ({ ...history, originContext: { origin: 'KUBERNETES' as const } })),
+                pagination: { page: 1, perPage: 25, pageCount: 1, pageItemsCount: 2, totalCount: 2 },
+            },
+            isLoading: false,
+            isError: false,
+        } as unknown as ReturnType<typeof useSharedPolicyGroupHistories>);
         renderPage({ ...CURRENT, originContext: { origin: 'KUBERNETES' } });
         fireEvent.click(screen.getByRole('button', { name: 'View or restore version 1' }));
-        expect(screen.queryByRole('button', { name: 'Restore version' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Restore version' })).not.toBeNull();
     });
 
     it('resets pagination when history sorting changes', async () => {

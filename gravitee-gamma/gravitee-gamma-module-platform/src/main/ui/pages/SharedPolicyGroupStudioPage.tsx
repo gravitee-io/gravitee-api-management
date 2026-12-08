@@ -26,10 +26,7 @@ import {
     useUpdateSharedPolicyGroup,
 } from '../features/shared-policy-groups/hooks/useSharedPolicyGroupMutations';
 import type { SharedPolicyGroup, SharedPolicyGroupStep } from '../features/shared-policy-groups/types/sharedPolicyGroup';
-import {
-    ENVIRONMENT_SHARED_POLICY_GROUP_UPDATE_PERMISSION,
-    isKubernetesOrigin,
-} from '../features/shared-policy-groups/utils/sharedPolicyGroupPermissions';
+import { ENVIRONMENT_SHARED_POLICY_GROUP_UPDATE_PERMISSION } from '../features/shared-policy-groups/utils/sharedPolicyGroupPermissions';
 import { useHasEnvironmentPermission } from '../shared/hooks/useEnvironmentPermissions';
 import { notify } from '../shared/notify';
 import { getPolicyDocumentation, getPolicySchema, listPolicies } from '../shared/services/policyPlugins';
@@ -40,7 +37,6 @@ export function SharedPolicyGroupStudioPage() {
     const canUpdate = useHasEnvironmentPermission([ENVIRONMENT_SHARED_POLICY_GROUP_UPDATE_PERMISSION]);
     const updateMutation = useUpdateSharedPolicyGroup();
     const deployMutation = useDeploySharedPolicyGroup();
-    const kubernetesOrigin = isKubernetesOrigin(sharedPolicyGroup);
     const protocolType = getProtocolType(sharedPolicyGroup.apiType);
     const policiesQuery = useQuery({
         queryKey: policyPluginKeys.list(),
@@ -93,7 +89,7 @@ export function SharedPolicyGroupStudioPage() {
             key={sharedPolicyGroup.id}
             sharedPolicyGroup={sharedPolicyGroup}
             policies={policiesQuery.data}
-            readOnly={!canUpdate || kubernetesOrigin}
+            readOnly={!canUpdate}
             isDeploying={deployMutation.isPending}
             onSave={handleSave}
             onDeploy={handleDeploy}

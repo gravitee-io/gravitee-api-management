@@ -27,10 +27,7 @@ import { SharedPolicyGroupHistoryTable } from '../features/shared-policy-groups/
 import { useRestoreSharedPolicyGroup } from '../features/shared-policy-groups/hooks/useSharedPolicyGroupMutations';
 import { useSharedPolicyGroupHistories } from '../features/shared-policy-groups/hooks/useSharedPolicyGroups';
 import type { SharedPolicyGroup } from '../features/shared-policy-groups/types/sharedPolicyGroup';
-import {
-    ENVIRONMENT_SHARED_POLICY_GROUP_UPDATE_PERMISSION,
-    isKubernetesOrigin,
-} from '../features/shared-policy-groups/utils/sharedPolicyGroupPermissions';
+import { ENVIRONMENT_SHARED_POLICY_GROUP_UPDATE_PERMISSION } from '../features/shared-policy-groups/utils/sharedPolicyGroupPermissions';
 import { ConfirmDialog } from '../shared/components/ConfirmDialog';
 import { useHasEnvironmentPermission } from '../shared/hooks/useEnvironmentPermissions';
 import { notify } from '../shared/notify';
@@ -172,7 +169,7 @@ export function SharedPolicyGroupHistoryPage() {
             <SharedPolicyGroupHistoryJsonDialog sharedPolicyGroup={jsonSource} onOpenChange={open => !open && setJsonSource(undefined)} />
             <SharedPolicyGroupHistoryDetailsDialog
                 sharedPolicyGroup={details}
-                canRestore={canUpdate && !isKubernetesOrigin(sharedPolicyGroup) && (!details || !isKubernetesOrigin(details))}
+                canRestore={canUpdate}
                 onOpenChange={open => !open && setDetails(undefined)}
                 onRestore={history => {
                     setDetails(undefined);
