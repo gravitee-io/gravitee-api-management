@@ -44,6 +44,7 @@ public class SearchMetricsQueryAdapter {
         RequestV2MetricsV4Fields.ADDITIONAL_METRICS + "." + NativeApiMetricKeys.CLIENT_SOFTWARE_NAME;
     private static final String NATIVE_CLIENT_SOFTWARE_VERSION_FIELD =
         RequestV2MetricsV4Fields.ADDITIONAL_METRICS + "." + NativeApiMetricKeys.CLIENT_SOFTWARE_VERSION;
+    private static final String NATIVE_PRINCIPAL_FIELD = RequestV2MetricsV4Fields.ADDITIONAL_METRICS + "." + NativeApiMetricKeys.PRINCIPAL;
     // The request documents analytics reads too: an additional metric field resolves here as it does there.
     private static final FieldResolver REQUEST_FIELDS = new HTTPFieldResolver();
 
@@ -174,6 +175,7 @@ public class SearchMetricsQueryAdapter {
         addNativeClientIdsFilter(filter, mustFilterList);
         addNativeClientSoftwareNamesFilter(filter, mustFilterList);
         addNativeClientSoftwareVersionsFilter(filter, mustFilterList);
+        addNativePrincipalsFilter(filter, mustFilterList);
 
         addFailureOriginsFilter(filter, mustFilterList);
 
@@ -449,6 +451,13 @@ public class SearchMetricsQueryAdapter {
                     JsonObject.of(NATIVE_CLIENT_SOFTWARE_VERSION_FIELD, filter.getNativeClientSoftwareVersions().toArray())
                 )
             );
+        }
+    }
+
+    /** Authenticated Kafka principal, present only on the connections of APIs that report it. */
+    private static void addNativePrincipalsFilter(MetricsQuery.Filter filter, List<JsonObject> mustFilterList) {
+        if (!CollectionUtils.isEmpty(filter.getNativePrincipals())) {
+            mustFilterList.add(JsonObject.of("terms", JsonObject.of(NATIVE_PRINCIPAL_FIELD, filter.getNativePrincipals().toArray())));
         }
     }
 

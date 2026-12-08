@@ -105,4 +105,21 @@ class NativeAnalyticsTest {
 
         assertThat(deserialized).isEqualTo(original);
     }
+
+    @Test
+    void should_not_report_the_principal_when_absent_in_json() throws Exception {
+        var analytics = objectMapper.readValue("{\"enabled\":true}", NativeAnalytics.class);
+
+        assertThat(analytics.isReportPrincipal()).isFalse();
+        assertThat(NativeAnalytics.builder().build().isReportPrincipal()).isFalse();
+    }
+
+    @Test
+    void should_preserve_report_principal_through_json() throws Exception {
+        var original = NativeAnalytics.builder().reportPrincipal(true).build();
+
+        var deserialized = objectMapper.readValue(objectMapper.writeValueAsString(original), NativeAnalytics.class);
+
+        assertThat(deserialized.isReportPrincipal()).isTrue();
+    }
 }

@@ -54,6 +54,12 @@ public class NativeApiFieldResolver implements FieldResolver {
     private static final String CLIENT_SOFTWARE_NAME_FIELD =
         RequestV2MetricsV4Fields.ADDITIONAL_METRICS + "." + NativeApiMetricKeys.CLIENT_SOFTWARE_NAME;
 
+    /**
+     * Authenticated Kafka principal, present only on APIs that opted in. Unlike {@code client.id} it is checked by the
+     * broker or the plan, so it names who connected rather than what the client calls itself.
+     */
+    private static final String PRINCIPAL_FIELD = RequestV2MetricsV4Fields.ADDITIONAL_METRICS + "." + NativeApiMetricKeys.PRINCIPAL;
+
     @Override
     public String fromMetric(Metric metric) {
         return switch (metric) {
@@ -74,10 +80,11 @@ public class NativeApiFieldResolver implements FieldResolver {
             case NATIVE_FAILURE_SIDE -> FAILURE_SIDE_FIELD;
             case NATIVE_CLIENT_ID -> CLIENT_ID_FIELD;
             case NATIVE_CLIENT_SOFTWARE_NAME -> CLIENT_SOFTWARE_NAME_FIELD;
+            case NATIVE_PRINCIPAL -> PRINCIPAL_FIELD;
             default -> throw new UnsupportedOperationException(
                 "NativeApiFieldResolver does not support filter '" +
                     name +
-                    "' — supported names: API, APPLICATION, PLAN, NATIVE_CONNECTION_STATUS, NATIVE_FAILURE_SIDE, NATIVE_CLIENT_ID, NATIVE_CLIENT_SOFTWARE_NAME"
+                    "' — supported names: API, APPLICATION, PLAN, NATIVE_CONNECTION_STATUS, NATIVE_FAILURE_SIDE, NATIVE_CLIENT_ID, NATIVE_CLIENT_SOFTWARE_NAME, NATIVE_PRINCIPAL"
             );
         };
     }
@@ -103,10 +110,11 @@ public class NativeApiFieldResolver implements FieldResolver {
             case NATIVE_FAILURE_SIDE -> FAILURE_SIDE_FIELD;
             case NATIVE_CLIENT_ID -> CLIENT_ID_FIELD;
             case NATIVE_CLIENT_SOFTWARE_NAME -> CLIENT_SOFTWARE_NAME_FIELD;
+            case NATIVE_PRINCIPAL -> PRINCIPAL_FIELD;
             default -> throw new UnsupportedOperationException(
                 "NativeApiFieldResolver does not support facet '" +
                     facet +
-                    "' — supported facets: API, APPLICATION, PLAN, NATIVE_CONNECTION_STATUS, NATIVE_FAILURE_SIDE, NATIVE_CLIENT_ID, NATIVE_CLIENT_SOFTWARE_NAME"
+                    "' — supported facets: API, APPLICATION, PLAN, NATIVE_CONNECTION_STATUS, NATIVE_FAILURE_SIDE, NATIVE_CLIENT_ID, NATIVE_CLIENT_SOFTWARE_NAME, NATIVE_PRINCIPAL"
             );
         };
     }

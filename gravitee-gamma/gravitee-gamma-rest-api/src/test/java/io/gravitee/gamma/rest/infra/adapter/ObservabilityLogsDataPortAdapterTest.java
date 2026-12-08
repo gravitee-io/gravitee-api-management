@@ -250,6 +250,41 @@ class ObservabilityLogsDataPortAdapterTest {
         assertThat(row.clientSoftwareVersion()).isNull();
     }
 
+    @Test
+    void should_hoist_the_kafka_principal_onto_the_row() {
+        when(connectionLogsCrudService.searchApiConnectionLogs(any(), any(SearchLogsFilters.class), any(), any())).thenReturn(
+            new SearchLogsResponse<>(
+                1,
+                List.of(
+                    BaseConnectionLog.builder()
+                        .apiId("api-1")
+                        .additionalMetrics(Map.of(NativeApiMetricKeys.PRINCIPAL, "orders-service"))
+                        .build()
+                )
+            )
+        );
+
+        var row = adapter.searchLogs(ORG, ENV, queryWith()).data().getFirst();
+
+        assertThat(row.principal()).isEqualTo("orders-service");
+    }
+
+    @Test
+    void should_leave_the_principal_null_when_the_api_does_not_report_it() {
+        when(connectionLogsCrudService.searchApiConnectionLogs(any(), any(SearchLogsFilters.class), any(), any())).thenReturn(
+            new SearchLogsResponse<>(
+                1,
+                List.of(
+                    BaseConnectionLog.builder().apiId("api-1").additionalMetrics(Map.of(NativeApiMetricKeys.CLIENT_ID, "rdkafka")).build()
+                )
+            )
+        );
+
+        var row = adapter.searchLogs(ORG, ENV, queryWith()).data().getFirst();
+
+        assertThat(row.principal()).isNull();
+    }
+
     @Nested
     class HttpStatusFilter {
 
@@ -608,6 +643,16 @@ class ObservabilityLogsDataPortAdapterTest {
             adapter.searchLogs(ORG, ENV, query);
 
             assertThat(captureSearchFilters().nativeClientSoftwareVersions()).containsExactlyInAnyOrder("1.8.2", "2.6.1");
+        }
+
+        @Test
+        void should_translate_kafka_principal_filter() {
+            stubEmptySearchResult();
+            var query = queryWith(new FilterCondition("NATIVE_PRINCIPAL", FilterOperator.IN, List.of("orders-service", "orders256")));
+
+            adapter.searchLogs(ORG, ENV, query);
+
+            assertThat(captureSearchFilters().nativePrincipals()).containsExactlyInAnyOrder("orders-service", "orders256");
         }
 
         @Test
@@ -1281,6 +1326,26 @@ class ObservabilityLogsDataPortAdapterTest {
             // The type stays: knowing the connection authenticated with an API key is not a leak.
             assertThat(detail.securityType()).isEqualTo("API_KEY");
             assertThat(detail.securityToken()).isNull();
+        }
+
+        @Test
+        void should_carry_the_kafka_principal_onto_the_detail() {
+            when(analyticsQueryService.findApiMetricsDetail(any(), eq("api-1"), eq("req-1"))).thenReturn(
+                Optional.of(
+                    io.gravitee.rest.api.model.v4.analytics.ApiMetricsDetail.builder()
+                        .apiId("api-1")
+                        .requestId("req-1")
+                        .additionalMetrics(
+                            Map.of(NativeApiMetricKeys.CONNECTION_STATUS, "CONNECTED", NativeApiMetricKeys.PRINCIPAL, "orders-service")
+                        )
+                        .build()
+                )
+            );
+            when(connectionLogsCrudService.searchApiConnectionLog(any(), any(), any())).thenReturn(Optional.empty());
+
+            var detail = adapter.getLogDetail(ORG, ENV, "api-1", "req-1").orElseThrow();
+
+            assertThat(detail.principal()).isEqualTo("orders-service");
         }
 
         @Test

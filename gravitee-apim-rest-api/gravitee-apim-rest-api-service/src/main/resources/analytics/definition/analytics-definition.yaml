@@ -1183,6 +1183,8 @@ spec:
               # The fleet question, and the one client.id cannot answer: an id is near-unique per pod,
               # so grouping by it yields thousands of bars, while the library is a handful of values.
               - NATIVE_CLIENT_SOFTWARE_NAME
+              # Who connected, as checked by the broker or the plan. Present only on APIs that opted in.
+              - NATIVE_PRINCIPAL
           filters:
               - API
               - APPLICATION
@@ -1191,6 +1193,7 @@ spec:
               - NATIVE_FAILURE_SIDE
               - NATIVE_CLIENT_ID
               - NATIVE_CLIENT_SOFTWARE_NAME
+              - NATIVE_PRINCIPAL
 
         # --- Native Kafka event metrics ---------------------------------------------------------
         # Served from the `event-metrics` data stream, where the native Kafka reactor flushes its
@@ -2316,6 +2319,18 @@ spec:
               - EQ
               - IN
 
+        # Authenticated Kafka principal, validated by the broker (DELEGATE_TO_BROKER) or by an OAuth2/JWT
+        # plan. Written only when the API turns analytics.reportPrincipal on: it can be personal data.
+        - name: NATIVE_PRINCIPAL
+          label: Kafka Principal
+          signals:
+              - LOGS
+              - ANALYTICS
+          type: KEYWORD
+          operators:
+              - EQ
+              - IN
+
         # KIP-511 client library version, e.g. 2.6.1. LOGS only, deliberately: grouping by a version
         # without its library gives buckets nobody can read — several clients share version numbers —
         # so this narrows a library rather than standing on its own. Combined with the library filter it
@@ -2595,6 +2610,10 @@ spec:
 
         - name: NATIVE_CLIENT_SOFTWARE_NAME
           label: Kafka Client Library
+          type: KEYWORD
+
+        - name: NATIVE_PRINCIPAL
+          label: Kafka Principal
           type: KEYWORD
 
         - name: NATIVE_TOPIC

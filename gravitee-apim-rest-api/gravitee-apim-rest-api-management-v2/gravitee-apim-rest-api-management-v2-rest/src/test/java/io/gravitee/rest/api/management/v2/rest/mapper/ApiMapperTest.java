@@ -561,6 +561,20 @@ public class ApiMapperTest {
         }
 
         @Test
+        void should_map_report_principal_when_turned_on() {
+            var core = ApiMapper.INSTANCE.map(new Analytics().reportPrincipal(true));
+
+            assertThat(core.isReportPrincipal()).isTrue();
+        }
+
+        @Test
+        void should_not_report_the_principal_when_the_request_omits_it() {
+            var core = ApiMapper.INSTANCE.map(new Analytics());
+
+            assertThat(core.isReportPrincipal()).isFalse();
+        }
+
+        @Test
         void should_map_to_proxy_api() {
             var apiV4 = ApiFixtures.anApiV4();
             apiV4.setId(API_ID);

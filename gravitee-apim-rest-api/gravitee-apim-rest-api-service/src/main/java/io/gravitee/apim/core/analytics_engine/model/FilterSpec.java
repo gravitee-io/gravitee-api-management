@@ -118,6 +118,7 @@ public record FilterSpec(
         NATIVE_FAILURE_SIDE,
         NATIVE_CLIENT_ID,
         NATIVE_CLIENT_SOFTWARE_NAME,
+        NATIVE_PRINCIPAL,
         NATIVE_CLIENT_SOFTWARE_VERSION,
         NATIVE_TOPIC,
         NATIVE_OPERATION,
@@ -147,7 +148,7 @@ public record FilterSpec(
 
         /** Holds a person or a client identifier: a query using it, as condition or facet, reads the requests themselves. */
         public boolean isIdentifying() {
-            return this == CONSUMER_IP || this == USER || this == NATIVE_CLIENT_ID || this == AUTHZ_SUBJECT_ID;
+            return this == CONSUMER_IP || this == USER || this == NATIVE_CLIENT_ID || this == NATIVE_PRINCIPAL || this == AUTHZ_SUBJECT_ID;
         }
     }
 

@@ -472,6 +472,7 @@ components:
         - NATIVE_CLIENT_ID
         - NATIVE_CLIENT_SOFTWARE_NAME
         - NATIVE_CLIENT_SOFTWARE_VERSION
+        - NATIVE_PRINCIPAL
         - MCP_METHOD
         - URI
         - RESPONSE_TIME

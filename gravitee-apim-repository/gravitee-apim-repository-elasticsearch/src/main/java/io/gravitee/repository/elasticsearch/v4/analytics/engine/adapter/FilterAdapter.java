@@ -155,6 +155,7 @@ public class FilterAdapter {
         Filter.Name.NATIVE_FAILURE_SIDE,
         Filter.Name.NATIVE_CLIENT_ID,
         Filter.Name.NATIVE_CLIENT_SOFTWARE_NAME,
+        Filter.Name.NATIVE_PRINCIPAL,
         Filter.Name.TRAFFIC_SCOPE
     );
 

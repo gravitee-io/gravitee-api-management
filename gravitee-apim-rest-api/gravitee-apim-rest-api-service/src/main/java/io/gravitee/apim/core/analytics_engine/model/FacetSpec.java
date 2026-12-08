@@ -61,6 +61,7 @@ public record FacetSpec(Name name, String label, String type, List<Object> enumV
         NATIVE_FAILURE_SIDE,
         NATIVE_CLIENT_ID,
         NATIVE_CLIENT_SOFTWARE_NAME,
+        NATIVE_PRINCIPAL,
         NATIVE_TOPIC,
         NATIVE_OPERATION,
         AUTHZ_DECISION,

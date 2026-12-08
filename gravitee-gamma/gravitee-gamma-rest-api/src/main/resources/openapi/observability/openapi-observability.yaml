@@ -68,7 +68,7 @@ tags:
           Filter conditions reference the shared filter catalog narrowed to the `ANALYTICS` signal.
           Rows: the APIs where the caller holds `API_ANALYTICS[READ]`, or every API of the environment
           with `ENVIRONMENT_PLATFORM[READ]`. A query identifying callers — a condition or a facet on
-          `CONSUMER_IP`, `USER`, `NATIVE_CLIENT_ID` or `AUTHZ_SUBJECT_ID`, or a `RECORD_TYPE` selecting
+          `CONSUMER_IP`, `USER`, `NATIVE_CLIENT_ID`, `NATIVE_PRINCIPAL` or `AUTHZ_SUBJECT_ID`, or a `RECORD_TYPE` selecting
           `AUTHZ_DECISION` — counts only the APIs where the caller holds `API_LOG[READ]`, which the
           platform permission never widens. A query narrowed to one AI workspace (a single `API_PRODUCT`
           condition, `EQ` that workspace or `IN` it alone) also counts that workspace's calls for a holder of
@@ -303,7 +303,7 @@ paths:
                 starting with `query`, whatever its case; `API`, `APPLICATION`, `PLAN` and `API_PRODUCT`
                 offer the names containing it instead) of the APIs whose aggregates the caller
                 reads, or whose logs they read for a field identifying callers (`CONSUMER_IP`, `USER`,
-                `NATIVE_CLIENT_ID`, `AUTHZ_SUBJECT_ID`) or one the logs only show; empty when they
+                `NATIVE_CLIENT_ID`, `NATIVE_PRINCIPAL`, `AUTHZ_SUBJECT_ID`) or one the logs only show; empty when they
                 read none. Searching `API` by name offers the APIs the caller reads. With `apiProduct`, only
                 the calls made through that API product count; a holder of `AI_WORKSPACE_USER[READ]` on that
                 workspace also gets the values of its calls, as the workspace rule of *Analytics* counts them,
@@ -1447,7 +1447,7 @@ paths:
                 **Totals of a facets request** (`scopeBy`): measures that total a facets request (a
                 table's Total row, a doughnut's centre) name its `by` in `scopeBy`. The measures then
                 read the APIs that facets request reads: a field identifying callers (`USER`,
-                `CONSUMER_IP`, `NATIVE_CLIENT_ID`, `AUTHZ_SUBJECT_ID`, or a plugin field the catalog marks
+                `CONSUMER_IP`, `NATIVE_CLIENT_ID`, `NATIVE_PRINCIPAL`, `AUTHZ_SUBJECT_ID`, or a plugin field the catalog marks
                 so) limits them to the APIs whose logs the caller reads, and an AI-workspace condition no
                 longer adds the workspace APIs read no other way. The measures are never grouped by it,
                 and a field identifying no caller changes nothing.
@@ -3535,6 +3535,10 @@ components:
                     type: string
                     description: Version of the Kafka client library advertised at the handshake (native rows only).
                     example: "2.3.0"
+                principal:
+                    type: string
+                    description: Authenticated Kafka principal, validated by the broker or by an OAuth2/JWT plan (native rows only, when the API reports it).
+                    example: "orders-service"
                 securityType:
                     type: string
                     description: |
@@ -3781,6 +3785,10 @@ components:
                     type: string
                     description: Version of the Kafka client library advertised at the handshake (native rows only).
                     example: "2.3.0"
+                principal:
+                    type: string
+                    description: Authenticated Kafka principal, validated by the broker or by an OAuth2/JWT plan (native rows only, when the API reports it).
+                    example: "orders-service"
                 brokerId:
                     type: string
                     description: Identifier of the Kafka broker involved (native rows only).

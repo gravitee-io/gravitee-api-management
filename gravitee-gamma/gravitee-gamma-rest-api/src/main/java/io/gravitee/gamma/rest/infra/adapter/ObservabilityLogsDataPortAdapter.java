@@ -267,6 +267,7 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
                 .clientId(nativeMetrics.clientId())
                 .clientSoftwareName(nativeMetrics.clientSoftwareName())
                 .clientSoftwareVersion(nativeMetrics.clientSoftwareVersion())
+                .principal(nativeMetrics.principal())
                 .brokerId(nativeMetrics.brokerId())
                 .connectionDurationMs(nativeMetrics.connectionDurationMs());
 
@@ -437,6 +438,7 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
         Set<String> nativeClientIds = new HashSet<>();
         Set<String> nativeClientSoftwareNames = new HashSet<>();
         Set<String> nativeClientSoftwareVersions = new HashSet<>();
+        Set<String> nativePrincipals = new HashSet<>();
         String uri = null;
         List<Range> responseTimeRanges = new ArrayList<>();
         var responseTimeAccumulator = new NumericRangeAccumulator<Long>("HTTP_GATEWAY_RESPONSE_TIME");
@@ -477,6 +479,7 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
                 case "NATIVE_CLIENT_ID" -> nativeClientIds.addAll(values);
                 case "NATIVE_CLIENT_SOFTWARE_NAME" -> nativeClientSoftwareNames.addAll(values);
                 case "NATIVE_CLIENT_SOFTWARE_VERSION" -> nativeClientSoftwareVersions.addAll(values);
+                case "NATIVE_PRINCIPAL" -> nativePrincipals.addAll(values);
                 case "FAILURE_ORIGIN" -> failureOrigins.addAll(values);
                 case "REQUEST_ID" -> requestIds.addAll(values);
                 case "TRANSACTION_ID" -> transactionIds.addAll(values);
@@ -532,6 +535,7 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
         builder.nativeClientIds(nativeClientIds);
         builder.nativeClientSoftwareNames(nativeClientSoftwareNames);
         builder.nativeClientSoftwareVersions(nativeClientSoftwareVersions);
+        builder.nativePrincipals(nativePrincipals);
         builder.failureOrigins(failureOrigins);
         builder.tenants(tenants);
         builder.uri(uri);
@@ -779,6 +783,7 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
             .clientId(nativeMetrics.clientId())
             .clientSoftwareName(nativeMetrics.clientSoftwareName())
             .clientSoftwareVersion(nativeMetrics.clientSoftwareVersion())
+            .principal(nativeMetrics.principal())
             .brokerId(nativeMetrics.brokerId())
             .connectionDurationMs(nativeMetrics.connectionDurationMs())
             .build();
@@ -802,13 +807,14 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
         String clientId,
         String clientSoftwareName,
         String clientSoftwareVersion,
+        String principal,
         String brokerId,
         Long connectionDurationMs,
         String failureSide
     ) {
         static NativeMetrics from(Map<String, Object> additionalMetrics) {
             if (additionalMetrics == null || additionalMetrics.isEmpty()) {
-                return new NativeMetrics(null, null, null, null, null, null, null);
+                return new NativeMetrics(null, null, null, null, null, null, null, null);
             }
             var duration = additionalMetrics.get(NativeApiMetricKeys.CONNECTION_DURATION_MS);
             if (duration == null) {
@@ -819,6 +825,7 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
                 asStringOrNull(additionalMetrics.get(NativeApiMetricKeys.CLIENT_ID)),
                 asStringOrNull(additionalMetrics.get(NativeApiMetricKeys.CLIENT_SOFTWARE_NAME)),
                 asStringOrNull(additionalMetrics.get(NativeApiMetricKeys.CLIENT_SOFTWARE_VERSION)),
+                asStringOrNull(additionalMetrics.get(NativeApiMetricKeys.PRINCIPAL)),
                 asStringOrNull(additionalMetrics.get(NativeApiMetricKeys.BROKER_ID)),
                 asLongOrNull(duration),
                 asStringOrNull(additionalMetrics.get(NativeApiMetricKeys.FAILURE_SIDE))

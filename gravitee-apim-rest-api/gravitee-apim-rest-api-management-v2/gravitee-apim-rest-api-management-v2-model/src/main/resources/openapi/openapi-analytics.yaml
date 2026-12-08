@@ -372,7 +372,7 @@ paths:
                 - ENUM filters return their static enum values.
                 - KEYWORD filters return the distinct values found in the calls of the APIs whose aggregates the caller
                   reads, or whose logs they read for a field identifying callers (`CONSUMER_IP`, `USER`,
-                  `NATIVE_CLIENT_ID`, `AUTHZ_SUBJECT_ID`) or one the logs only show. Empty when they read none. Searching `API` by name
+                  `NATIVE_CLIENT_ID`, `NATIVE_PRINCIPAL`, `AUTHZ_SUBJECT_ID`) or one the logs only show. Empty when they read none. Searching `API` by name
                   offers the APIs the caller reads. `MESSAGE_CONNECTOR_TYPE` and `MESSAGE_CONNECTOR_ID` are read
                   from the message documents.
                 - NUMBER and STRING filters are not supported and return 400.
@@ -495,7 +495,7 @@ paths:
 
                 Only the APIs whose aggregates the caller reads are counted: `API_ANALYTICS[READ]` on the API, or every
                 API of the environment with `ENVIRONMENT_PLATFORM[READ]`. A query using a field identifying callers
-                (`CONSUMER_IP`, `USER`, `NATIVE_CLIENT_ID`, `AUTHZ_SUBJECT_ID`) as filter or facet counts only the APIs where the
+                (`CONSUMER_IP`, `USER`, `NATIVE_CLIENT_ID`, `NATIVE_PRINCIPAL`, `AUTHZ_SUBJECT_ID`) as filter or facet counts only the APIs where the
                 caller holds `API_LOG[READ]`. A caller who reads no API gets empty results, not 403.
 
             tags:
@@ -599,7 +599,7 @@ paths:
 
                 Only the APIs whose aggregates the caller reads are counted: `API_ANALYTICS[READ]` on the API, or every
                 API of the environment with `ENVIRONMENT_PLATFORM[READ]`. A query using a field identifying callers
-                (`CONSUMER_IP`, `USER`, `NATIVE_CLIENT_ID`, `AUTHZ_SUBJECT_ID`) as filter or facet counts only the APIs where the
+                (`CONSUMER_IP`, `USER`, `NATIVE_CLIENT_ID`, `NATIVE_PRINCIPAL`, `AUTHZ_SUBJECT_ID`) as filter or facet counts only the APIs where the
                 caller holds `API_LOG[READ]`. A caller who reads no API gets empty results, not 403.
 
             tags:
@@ -788,7 +788,7 @@ paths:
 
                 Only the APIs whose aggregates the caller reads are counted: `API_ANALYTICS[READ]` on the API, or every
                 API of the environment with `ENVIRONMENT_PLATFORM[READ]`. A query using a field identifying callers
-                (`CONSUMER_IP`, `USER`, `NATIVE_CLIENT_ID`, `AUTHZ_SUBJECT_ID`) as filter or facet counts only the APIs where the
+                (`CONSUMER_IP`, `USER`, `NATIVE_CLIENT_ID`, `NATIVE_PRINCIPAL`, `AUTHZ_SUBJECT_ID`) as filter or facet counts only the APIs where the
                 caller holds `API_LOG[READ]`. A caller who reads no API gets empty results, not 403.
 
             tags:
@@ -1528,6 +1528,7 @@ components:
                 - NATIVE_FAILURE_SIDE
                 - NATIVE_CLIENT_ID
                 - NATIVE_CLIENT_SOFTWARE_NAME
+                - NATIVE_PRINCIPAL
                 - NATIVE_TOPIC
                 - NATIVE_OPERATION
                 - AUTHZ_DECISION
@@ -1598,6 +1599,7 @@ components:
                 - NATIVE_FAILURE_SIDE
                 - NATIVE_CLIENT_ID
                 - NATIVE_CLIENT_SOFTWARE_NAME
+                - NATIVE_PRINCIPAL
                 - NATIVE_TOPIC
                 - NATIVE_OPERATION
                 - URI
@@ -1672,6 +1674,7 @@ components:
                 - NATIVE_CLIENT_ID
                 - NATIVE_CLIENT_SOFTWARE_NAME
                 - NATIVE_CLIENT_SOFTWARE_VERSION
+                - NATIVE_PRINCIPAL
                 - NATIVE_TOPIC
                 - NATIVE_OPERATION
                 - URI

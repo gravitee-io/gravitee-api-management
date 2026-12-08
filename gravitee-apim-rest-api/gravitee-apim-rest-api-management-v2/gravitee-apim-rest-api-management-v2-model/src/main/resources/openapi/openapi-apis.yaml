@@ -4418,6 +4418,11 @@ components:
                         - CONNECTED
                         - DISCONNECTED
                         - ERROR
+                reportPrincipal:
+                    type: boolean
+                    description: |-
+                        Report the authenticated Kafka principal on connection analytics. Only applicable to Native v4 APIs; ignored on HTTP v4 requests and omitted from HTTP v4 responses.
+                        Absent means `false`, so an update that omits it turns reporting off. The gateway reports a principal validated by the broker (`DELEGATE_TO_BROKER`) or by an OAuth2 or JWT plan, never one from an API key plan. The value can be personal data, such as an OAuth token subject.
                 otelLogs:
                     $ref: "#/components/schemas/OtelLogsV4"
         Api:
@@ -8802,6 +8807,10 @@ components:
                     type: string
                     description: The version of the client library advertised at the connection handshake. 'unknown' when the client does not advertise one. Visible in detail view only.
                     example: 2.6.1
+                principal:
+                    type: string
+                    description: The authenticated Kafka principal, validated by the broker or by an OAuth2/JWT plan. Present only when the API reports it (`analytics.reportPrincipal`). Visible in detail view only.
+                    example: orders-service
                 securityType:
                     type: string
                     description: The type of credential the connection authenticated with. Absent for an anonymous connection. Visible in detail view only.

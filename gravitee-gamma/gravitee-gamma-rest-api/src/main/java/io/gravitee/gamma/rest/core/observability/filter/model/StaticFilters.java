@@ -283,6 +283,11 @@ public enum StaticFilters {
         Set.of(ApiType.NATIVE)
     ),
     /**
+     * Authenticated Kafka principal, validated by the broker or by an OAuth2/JWT plan. Only written for APIs that report
+     * it ({@code analytics.reportPrincipal}); identifying, like {@link #NATIVE_CLIENT_ID}.
+     */
+    NATIVE_PRINCIPAL("Kafka Principal", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.LOGS_ANALYTICS, Set.of(ApiType.NATIVE)),
+    /**
      * Dimensions of the Kafka event metrics, ANALYTICS-only: they live in the {@code event-metrics} data
      * stream, which the logs signal does not read. Both are KEYWORD rather than ENUM — a topic name
      * is unbounded, and the set of Kafka protocol operations grows with the protocol. Neither is
@@ -366,6 +371,7 @@ public enum StaticFilters {
         CONSUMER_IP.name(),
         USER.name(),
         NATIVE_CLIENT_ID.name(),
+        NATIVE_PRINCIPAL.name(),
         AUTHZ_SUBJECT_ID.name()
     );
 
