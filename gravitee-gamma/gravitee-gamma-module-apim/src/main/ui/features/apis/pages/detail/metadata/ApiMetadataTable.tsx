@@ -126,11 +126,10 @@ function buildColumns({
             enableHiding: false,
             cell: ({ row }: ColCell<ApiMetadata>) => {
                 const item = row.original;
-                const canEditItem = canEdit;
                 const canRemoveItem = canDelete && canDeleteOrResetMetadata(item);
                 const isReset = isResettableMetadata(item);
 
-                if (!canEditItem && !canRemoveItem) return null;
+                if (!canEdit && !canRemoveItem) return null;
 
                 return (
                     <div className="flex justify-end">
@@ -148,13 +147,13 @@ function buildColumns({
                                 </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end" className="min-w-48">
-                                {canEditItem ? (
+                                {canEdit ? (
                                     <DropdownMenuItem onSelect={() => onEdit(item)} disabled={isMutating}>
                                         <PencilIcon className="size-4" aria-hidden />
                                         Edit
                                     </DropdownMenuItem>
                                 ) : null}
-                                {canEditItem && canRemoveItem ? <DropdownMenuSeparator /> : null}
+                                {canEdit && canRemoveItem ? <DropdownMenuSeparator /> : null}
                                 {canRemoveItem ? (
                                     <DropdownMenuItem variant="destructive" onSelect={() => onDelete(item)} disabled={isMutating}>
                                         {isReset ? (
