@@ -24,6 +24,7 @@ export class ApplicationTabSettingsCertificatesHarness extends ComponentHarness 
   protected locateTabButtons = this.locatorForAll('[role="tab"]');
   protected locateActiveTabButton = this.locatorForOptional('[role="tab"][aria-selected="true"]');
   protected locateUploadButton = this.locatorForOptional('[data-testid="upload-certificate-button"]');
+  protected locateDownloadButton = this.locatorForOptional('[data-testid="download-certificate-button"]');
 
   public async getEmptyState(): Promise<TestElement | null> {
     return this.locateEmptyState();
@@ -43,6 +44,15 @@ export class ApplicationTabSettingsCertificatesHarness extends ComponentHarness 
 
   public async getUploadButton(): Promise<TestElement | null> {
     return this.locateUploadButton();
+  }
+
+  public async getDownloadButton(): Promise<TestElement | null> {
+    return this.locateDownloadButton();
+  }
+
+  public async clickDownloadButton(): Promise<void> {
+    const btn = await this.locateDownloadButton();
+    await btn?.click();
   }
 
   public async clickUploadButton(): Promise<void> {

@@ -21,6 +21,7 @@ import io.gravitee.apim.core.application_certificate.use_case.CreateClientCertif
 import io.gravitee.apim.core.application_certificate.use_case.DeleteClientCertificateUseCase;
 import io.gravitee.apim.core.application_certificate.use_case.GetClientCertificateUseCase;
 import io.gravitee.apim.core.application_certificate.use_case.GetClientCertificatesUseCase;
+import io.gravitee.apim.core.application_certificate.use_case.GetLatestClientCertificateUseCase;
 import io.gravitee.apim.core.application_certificate.use_case.UpdateClientCertificateUseCase;
 import io.gravitee.apim.core.application_certificate.use_case.ValidateClientCertificateUseCase;
 import io.gravitee.apim.core.invitation.use_case.AcceptUserInvitationUseCase;
@@ -152,6 +153,9 @@ public abstract class AbstractResourceTest extends JerseySpringTest {
 
     @Autowired
     protected ValidateClientCertificateUseCase validateClientCertificateUseCase;
+
+    @Autowired
+    protected GetLatestClientCertificateUseCase getLatestClientCertificateUseCase;
 
     @Autowired
     protected CustomUserFieldService customUserFieldService;
@@ -391,6 +395,7 @@ public abstract class AbstractResourceTest extends JerseySpringTest {
             updateClientCertificateUseCase,
             deleteClientCertificateUseCase,
             validateClientCertificateUseCase,
+            getLatestClientCertificateUseCase,
             apiService,
             apiSearchService,
             apiAuthorizationService,

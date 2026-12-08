@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, DestroyRef, inject, input, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
@@ -20,14 +21,16 @@ import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTabsModule } from '@angular/material/tabs';
 import { differenceInCalendarDays } from 'date-fns';
+import { kebabCase } from 'lodash';
 import { EMPTY, map, Observable, of, switchMap, tap } from 'rxjs';
 
 import { AddCertificateDialogComponent, AddCertificateDialogData } from './add-certificate-dialog/add-certificate-dialog.component';
 import { ConfirmDialogComponent, ConfirmDialogData } from '../../../../../components/confirm-dialog/confirm-dialog.component';
 import { PaginatedTableComponent, TableAction, TableColumn } from '../../../../../components/paginated-table/paginated-table.component';
-import { ClientCertificate } from '../../../../../entities/application/client-certificate';
+import { ClientCertificate, ClientCertificateDownload } from '../../../../../entities/application/client-certificate';
 import { UserApplicationPermissions } from '../../../../../entities/permission/permission';
 import { ApplicationCertificateService } from '../../../../../services/application-certificate.service';
+import { ConfigService } from '../../../../../services/config.service';
 
 interface CertificateTableRow {
   certificate: ClientCertificate;
@@ -49,6 +52,7 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
   private readonly certService = inject(ApplicationCertificateService);
   private readonly dialog = inject(MatDialog);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly configService = inject(ConfigService);
 
   applicationId = input.required<string>();
   userApplicationPermissions = input.required<UserApplicationPermissions>();
@@ -65,6 +69,10 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
   historyCertificates = computed(() => this.certificates().filter(c => c.status === 'REVOKED'));
   activeRows = computed(() => this.activeCertificates().map(cert => this.toTableRow(cert)));
   historyRows = computed(() => this.historyCertificates().map(cert => this.toTableRow(cert)));
+  // Counts every certificate, not only this page's: the server picks the latest one that is not revoked, and a 404 says there is none.
+  canDownload = computed(
+    () => this.configService.configuration?.portalNext?.certificateDownload?.enabled === true && this.totalElements() > 0,
+  );
 
   tableColumns: TableColumn[] = [
     { id: 'name', label: 'Name' },
@@ -164,12 +172,48 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
       });
   }
 
+  downloadLatestCertificate(): void {
+    this.error.set(null);
+    this.certService
+      .getLatest(this.applicationId())
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: latest => this.saveAsPemFile(latest),
+        error: (err: unknown) => {
+          this.error.set(this.downloadErrorMessage(err));
+        },
+      });
+  }
+
   onActiveAction(event: { actionId: string; row: CertificateTableRow }): void {
     this.handleCertificateAction(event);
   }
 
   onHistoryAction(event: { actionId: string; row: CertificateTableRow }): void {
     this.handleCertificateAction(event);
+  }
+
+  private saveAsPemFile(latest: ClientCertificateDownload): void {
+    const url = URL.createObjectURL(new Blob([latest.certificate], { type: 'application/x-pem-file' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${kebabCase(latest.name) || 'certificate'}.pem`;
+    // Firefox and Safari can cancel the download of a detached link, or of a URL revoked during the click.
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url));
+  }
+
+  private downloadErrorMessage(err: unknown): string {
+    const status = err instanceof HttpErrorResponse ? err.status : undefined;
+    if (status === 403) {
+      return $localize`:@@certificateDownloadDisabled:Certificate download is not enabled on this portal.`;
+    }
+    if (status === 404) {
+      return $localize`:@@noCertificateToDownload:This application has no certificate to download.`;
+    }
+    return $localize`:@@downloadCertificateError:An error occurred while downloading the certificate. Please try again`;
   }
 
   private formatEndsAtDisplay(endsAt: string | undefined): string {

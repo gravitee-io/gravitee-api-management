@@ -20,6 +20,7 @@ import { Observable } from 'rxjs';
 import { ConfigService } from './config.service';
 import {
   ClientCertificate,
+  ClientCertificateDownload,
   ClientCertificatesResponse,
   CreateClientCertificateInput,
   UpdateClientCertificateInput,
@@ -54,6 +55,10 @@ export class ApplicationCertificateService {
       `${this.configService.baseURL}/applications/${applicationId}/certificates/_validate`,
       { certificate },
     );
+  }
+
+  getLatest(applicationId: string): Observable<ClientCertificateDownload> {
+    return this.http.get<ClientCertificateDownload>(`${this.configService.baseURL}/applications/${applicationId}/certificates/_latest`);
   }
 
   delete(applicationId: string, certId: string): Observable<void> {
