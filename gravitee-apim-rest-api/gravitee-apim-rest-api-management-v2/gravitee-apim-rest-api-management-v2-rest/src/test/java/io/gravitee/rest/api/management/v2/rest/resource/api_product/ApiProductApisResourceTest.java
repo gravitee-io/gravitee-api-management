@@ -181,17 +181,30 @@ class ApiProductApisResourceTest extends AbstractResourceTest {
 
         static Stream<Arguments> apisOfEachDefinitionType() {
             return Stream.of(
-                Arguments.of(httpApi("api-1"), (Function<Api, Collection<?>>) api -> api.getApiV4().getEndpointGroups()),
-                Arguments.of(nativeApi("api-1"), (Function<Api, Collection<?>>) api -> api.getApiV4().getEndpointGroups()),
-                Arguments.of(v2Api("api-1"), (Function<Api, Collection<?>>) api -> api.getApiV2().getProxy().getGroups())
+                Arguments.of(
+                    httpApi("api-1"),
+                    (Function<Api, Collection<?>>) api -> api.getApiV4().getEndpointGroups(),
+                    (Function<Api, Collection<?>>) api -> api.getApiV4().getFlows()
+                ),
+                Arguments.of(
+                    nativeApi("api-1"),
+                    (Function<Api, Collection<?>>) api -> api.getApiV4().getEndpointGroups(),
+                    (Function<Api, Collection<?>>) api -> api.getApiV4().getFlows()
+                ),
+                Arguments.of(
+                    v2Api("api-1"),
+                    (Function<Api, Collection<?>>) api -> api.getApiV2().getProxy().getGroups(),
+                    (Function<Api, Collection<?>>) api -> api.getApiV2().getFlows()
+                )
             );
         }
 
         @ParameterizedTest
         @MethodSource("apisOfEachDefinitionType")
-        void should_return_api_without_endpoints_when_caller_cannot_read_its_definition(
+        void should_return_api_without_endpoints_and_flows_when_caller_cannot_read_its_definition(
             GenericApiEntity api,
-            Function<Api, Collection<?>> endpoints
+            Function<Api, Collection<?>> endpoints,
+            Function<Api, Collection<?>> flows
         ) {
             givenApiProductExists();
             when(getApiProductApisUseCase.execute(any())).thenReturn(
@@ -206,13 +219,15 @@ class ApiProductApisResourceTest extends AbstractResourceTest {
             assertThat(response.getStatus()).isEqualTo(OK_200);
             var result = response.readEntity(ApisResponse.class).getData().getFirst();
             assertThat(endpoints.apply(result)).isNullOrEmpty();
+            assertThat(flows.apply(result)).isNullOrEmpty();
         }
 
         @ParameterizedTest
         @MethodSource("apisOfEachDefinitionType")
-        void should_return_api_with_endpoints_when_caller_can_read_its_definition(
+        void should_return_api_with_endpoints_and_flows_when_caller_can_read_its_definition(
             GenericApiEntity api,
-            Function<Api, Collection<?>> endpoints
+            Function<Api, Collection<?>> endpoints,
+            Function<Api, Collection<?>> flows
         ) {
             givenApiProductExists();
             when(getApiProductApisUseCase.execute(any())).thenReturn(
@@ -224,6 +239,7 @@ class ApiProductApisResourceTest extends AbstractResourceTest {
             assertThat(response.getStatus()).isEqualTo(OK_200);
             var result = response.readEntity(ApisResponse.class).getData().getFirst();
             assertThat(endpoints.apply(result)).hasSize(1);
+            assertThat(flows.apply(result)).hasSize(1);
         }
     }
 }
