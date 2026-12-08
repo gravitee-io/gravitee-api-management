@@ -44,8 +44,20 @@ class GetClientCertificateRequestUseCaseTest {
     private static final String ENVIRONMENT_ID = "DEFAULT";
     private static final String APPLICATION_ID = "5f0e6b55-8a7b-4f5e-9d39-0c2d2f8b6a11";
     private static final String OTHER_APPLICATION_ID = "9b0f3c1e-2a44-4d1b-8f6e-7c5a3e2d1b00";
+    private static final String OTHER_ENVIRONMENT_ID = "e7a1c3d5-2b4f-4c6e-8a9b-1d3f5a7c9e20";
+    private static final String OTHER_ENVIRONMENT_APPLICATION_ID = "3c5e7a9b-1d2f-4e6a-8b0c-2d4f6a8c0e12";
 
-    private final ApplicationCrudServiceInMemory applicationCrudService = new ApplicationCrudServiceInMemory();
+    /** The shared in-memory fake ignores the environment; this one filters on it, as ApplicationCrudServiceImpl does. */
+    private final ApplicationCrudServiceInMemory applicationCrudService = new ApplicationCrudServiceInMemory() {
+        @Override
+        public BaseApplicationEntity findById(String applicationId, String environmentId) {
+            var application = super.findById(applicationId, environmentId);
+            if (environmentId != null && !environmentId.equals(application.getEnvironmentId())) {
+                throw new ApplicationNotFoundException(applicationId);
+            }
+            return application;
+        }
+    };
     private final ClientCertificateRequestCrudServiceInMemory clientCertificateRequestCrudService =
         new ClientCertificateRequestCrudServiceInMemory();
 
@@ -57,7 +69,13 @@ class GetClientCertificateRequestUseCaseTest {
 
     @BeforeEach
     void setUp() {
-        applicationCrudService.initWith(List.of(anApplication(APPLICATION_ID), anApplication(OTHER_APPLICATION_ID)));
+        applicationCrudService.initWith(
+            List.of(
+                anApplication(APPLICATION_ID, ENVIRONMENT_ID),
+                anApplication(OTHER_APPLICATION_ID, ENVIRONMENT_ID),
+                anApplication(OTHER_ENVIRONMENT_APPLICATION_ID, OTHER_ENVIRONMENT_ID)
+            )
+        );
     }
 
     @AfterEach
@@ -110,6 +128,24 @@ class GetClientCertificateRequestUseCaseTest {
     }
 
     @Test
+    void should_refuse_an_application_of_another_environment() {
+        clientCertificateRequestCrudService.initWith(
+            List.of(
+                aRequest(
+                    OTHER_ENVIRONMENT_APPLICATION_ID,
+                    OTHER_ENVIRONMENT_ID,
+                    new CertificateSigningRequest(anRsaCsr()),
+                    ClientCertificateRequestStatus.PENDING
+                )
+            )
+        );
+
+        assertThatThrownBy(() ->
+            cut.execute(new GetClientCertificateRequestUseCase.Input(OTHER_ENVIRONMENT_APPLICATION_ID, ENVIRONMENT_ID))
+        ).isInstanceOf(ApplicationNotFoundException.class);
+    }
+
+    @Test
     void should_refuse_an_unknown_application() {
         var unknownApplicationId = "0d1c2b3a-4f5e-4a6b-8c7d-9e0f1a2b3c4d";
 
@@ -118,10 +154,10 @@ class GetClientCertificateRequestUseCaseTest {
         ).isInstanceOf(ApplicationNotFoundException.class);
     }
 
-    private static BaseApplicationEntity anApplication(String id) {
+    private static BaseApplicationEntity anApplication(String id, String environmentId) {
         return BaseApplicationEntity.builder()
             .id(id)
-            .environmentId(ENVIRONMENT_ID)
+            .environmentId(environmentId)
             .name("Payments")
             .origin(Origin.MANAGEMENT)
             .status("ACTIVE")
@@ -133,10 +169,19 @@ class GetClientCertificateRequestUseCaseTest {
         CertificateSigningRequest csr,
         ClientCertificateRequestStatus status
     ) {
+        return aRequest(applicationId, ENVIRONMENT_ID, csr, status);
+    }
+
+    private static ClientCertificateRequest aRequest(
+        String applicationId,
+        String environmentId,
+        CertificateSigningRequest csr,
+        ClientCertificateRequestStatus status
+    ) {
         return new ClientCertificateRequest(
             "0b44df92-f7c2-4c26-968c-b5d9a97dffe4",
             applicationId,
-            ENVIRONMENT_ID,
+            environmentId,
             csr,
             status,
             "addb3147-47c7-4d84-992d-6cd7d6b7e9f0",
