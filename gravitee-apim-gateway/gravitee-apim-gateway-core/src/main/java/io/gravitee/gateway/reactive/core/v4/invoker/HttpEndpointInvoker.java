@@ -57,7 +57,7 @@ public class HttpEndpointInvoker implements HttpInvoker, Invoker {
 
     /**
      * Endpoint name selected by failover for the next attempt. Applied as {@link EndpointCriteria#setName(String)}
-     * after any {@code ATTR_REQUEST_ENDPOINT} override has been evaluated, then removed. It does not carry a
+     * after any {@code ATTR_REQUEST_ENDPOINT} override has been applied, then removed. It does not carry a
      * request path, so the HTTP proxy still reads {@code pathInfo} during connect.
      */
     public static final String ATTR_INTERNAL_FAILOVER_ENDPOINT_NAME = "failover.endpointName";
@@ -111,18 +111,15 @@ public class HttpEndpointInvoker implements HttpInvoker, Invoker {
             entrypointConnector.supportedModes()
         );
 
+        // Used as is: the policy that sets this attribute is responsible for resolving it.
         final String endpointTarget = ctx.getAttribute(ATTR_REQUEST_ENDPOINT);
 
         if (endpointTarget != null) {
-            final String evaluatedTarget = ctx.getTemplateEngine().getValue(endpointTarget, String.class);
-            final Matcher matcher = ENDPOINT_PATTERN.matcher(evaluatedTarget);
+            final Matcher matcher = ENDPOINT_PATTERN.matcher(endpointTarget);
 
             if (matcher.matches()) {
                 final String endpointName = matcher.group(MATCH_GROUP_ENDPOINT);
-                if (KNOWN_URL_SCHEMES.contains(endpointName.toLowerCase())) {
-                    // Real absolute URL (e.g., http://backend/path)
-                    ctx.setAttribute(ATTR_REQUEST_ENDPOINT, evaluatedTarget);
-                } else {
+                if (!KNOWN_URL_SCHEMES.contains(endpointName.toLowerCase())) {
                     // Endpoint reference (e.g., "default:/path" or "default://path" from dynamic routing)
                     endpointCriteria.setName(endpointName);
                     ctx.setAttribute(ATTR_REQUEST_ENDPOINT, matcher.group(MATCH_GROUP_PATH));
