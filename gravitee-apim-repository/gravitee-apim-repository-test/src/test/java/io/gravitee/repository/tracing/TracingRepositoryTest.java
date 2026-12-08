@@ -20,9 +20,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.gravitee.repository.common.query.QueryContext;
 import io.gravitee.repository.config.AbstractRepositoryTest;
 import io.gravitee.repository.tracing.api.TracingRepository;
+import io.gravitee.repository.tracing.model.SessionCall;
+import io.gravitee.repository.tracing.model.SessionCallAnchor;
+import io.gravitee.repository.tracing.model.SessionCallAnchor.Direction;
+import io.gravitee.repository.tracing.model.SessionCallScope;
+import io.gravitee.repository.tracing.model.SessionCallSearchCriteria;
 import io.gravitee.repository.tracing.model.Trace;
 import io.gravitee.repository.tracing.model.TraceSearchCriteria;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -46,6 +52,25 @@ public abstract class TracingRepositoryTest extends AbstractRepositoryTest {
      * fixtures land where this org/env resolves to.
      */
     protected static final QueryContext QUERY_CONTEXT = new QueryContext(Fixtures.ORG_ID, Fixtures.ENV_ID);
+
+    protected static final SessionCallScope LIVE_SESSION_SCOPE = new SessionCallScope(
+        Fixtures.LIVE_SESSION_ID,
+        Fixtures.LIVE_SESSION_API_ID,
+        Fixtures.LIVE_SESSION_FROM,
+        Fixtures.LIVE_SESSION_TO
+    );
+
+    /**
+     * The session's window cut at the millisecond of {@link Fixtures#CALL_5A} and {@link Fixtures#CALL_5B}, which leaves
+     * {@link Fixtures#CALL_6} out: {@link Fixtures#CALL_5B} is then the newest call, and the only call newer than
+     * {@link Fixtures#CALL_5A} shares its millisecond.
+     */
+    private static final SessionCallScope WINDOW_ENDING_ON_CALL_5 = new SessionCallScope(
+        Fixtures.LIVE_SESSION_ID,
+        Fixtures.LIVE_SESSION_API_ID,
+        Fixtures.LIVE_SESSION_FROM,
+        Fixtures.CALL_5A.startedAt()
+    );
 
     /**
      * Tracing has no write-side SPI, so the standard JSON-driven {@code createModel} flow doesn't apply. Implementations
@@ -109,6 +134,181 @@ public abstract class TracingRepositoryTest extends AbstractRepositoryTest {
         assertThat(trace).isNull();
     }
 
+    @Test
+    public void should_list_the_calls_of_a_live_session_newest_first() {
+        var page = tracingRepository
+            .searchSessionCalls(QUERY_CONTEXT, new SessionCallSearchCriteria(LIVE_SESSION_SCOPE, null, 10))
+            .blockingGet();
+
+        assertThat(page.calls()).containsExactlyElementsOf(Fixtures.LIVE_SESSION_CALLS);
+        assertThat(page.total()).isEqualTo(7L);
+    }
+
+    @Test
+    public void should_leave_child_spans_other_sessions_other_apis_and_calls_outside_the_window_out_of_the_calls() {
+        var page = tracingRepository
+            .searchSessionCalls(QUERY_CONTEXT, new SessionCallSearchCriteria(LIVE_SESSION_SCOPE, null, 10))
+            .blockingGet();
+
+        assertThat(page.calls())
+            .extracting(SessionCall::spanId)
+            .doesNotContain(
+                Fixtures.CHILD_SPAN_ID,
+                Fixtures.OTHER_SESSION_CALL.spanId(),
+                Fixtures.OTHER_API_CALL.spanId(),
+                Fixtures.OUT_OF_WINDOW_CALL.spanId()
+            );
+    }
+
+    @Test
+    public void should_return_no_more_calls_than_the_limit() {
+        var page = tracingRepository
+            .searchSessionCalls(QUERY_CONTEXT, new SessionCallSearchCriteria(LIVE_SESSION_SCOPE, null, 2))
+            .blockingGet();
+
+        assertThat(page.calls()).containsExactly(Fixtures.CALL_6, Fixtures.CALL_5B);
+        assertThat(page.total()).isEqualTo(7L);
+    }
+
+    @Test
+    public void should_list_the_older_calls_after_an_anchor_within_the_same_millisecond() {
+        var anchor = new SessionCallAnchor(Fixtures.CALL_5B.startedAt(), Fixtures.CALL_5B.spanId(), Direction.OLDER, false);
+
+        var page = tracingRepository
+            .searchSessionCalls(QUERY_CONTEXT, new SessionCallSearchCriteria(LIVE_SESSION_SCOPE, anchor, 2))
+            .blockingGet();
+
+        assertThat(page.calls()).containsExactly(Fixtures.CALL_5A, Fixtures.CALL_4);
+    }
+
+    @Test
+    public void should_list_the_newer_calls_before_an_anchor_within_the_same_millisecond() {
+        var anchor = new SessionCallAnchor(Fixtures.CALL_5A.startedAt(), Fixtures.CALL_5A.spanId(), Direction.NEWER, false);
+
+        var page = tracingRepository
+            .searchSessionCalls(QUERY_CONTEXT, new SessionCallSearchCriteria(LIVE_SESSION_SCOPE, anchor, 1))
+            .blockingGet();
+
+        assertThat(page.calls()).containsExactly(Fixtures.CALL_5B);
+    }
+
+    @Test
+    public void should_list_the_newer_calls_newest_first() {
+        var anchor = new SessionCallAnchor(Fixtures.CALL_5A.startedAt(), Fixtures.CALL_5A.spanId(), Direction.NEWER, false);
+
+        var page = tracingRepository
+            .searchSessionCalls(QUERY_CONTEXT, new SessionCallSearchCriteria(LIVE_SESSION_SCOPE, anchor, 2))
+            .blockingGet();
+
+        assertThat(page.calls()).containsExactly(Fixtures.CALL_6, Fixtures.CALL_5B);
+    }
+
+    @Test
+    public void should_stop_the_older_calls_at_the_oldest() {
+        var anchor = new SessionCallAnchor(Fixtures.CALL_2.startedAt(), Fixtures.CALL_2.spanId(), Direction.OLDER, false);
+
+        var page = tracingRepository
+            .searchSessionCalls(QUERY_CONTEXT, new SessionCallSearchCriteria(LIVE_SESSION_SCOPE, anchor, 2))
+            .blockingGet();
+
+        assertThat(page.calls()).containsExactly(Fixtures.CALL_1);
+    }
+
+    @Test
+    public void should_count_every_call_of_the_session_whatever_the_anchor() {
+        var anchor = new SessionCallAnchor(Fixtures.CALL_1.startedAt(), Fixtures.CALL_1.spanId(), Direction.OLDER, false);
+
+        var page = tracingRepository
+            .searchSessionCalls(QUERY_CONTEXT, new SessionCallSearchCriteria(LIVE_SESSION_SCOPE, anchor, 2))
+            .blockingGet();
+
+        assertThat(page.calls()).isEmpty();
+        assertThat(page.total()).isEqualTo(7L);
+    }
+
+    @Test
+    public void should_start_an_included_older_anchor_on_its_call() {
+        var anchor = new SessionCallAnchor(Fixtures.CALL_5B.startedAt(), Fixtures.CALL_5B.spanId(), Direction.OLDER, true);
+
+        var page = tracingRepository
+            .searchSessionCalls(QUERY_CONTEXT, new SessionCallSearchCriteria(LIVE_SESSION_SCOPE, anchor, 2))
+            .blockingGet();
+
+        assertThat(page.calls()).containsExactly(Fixtures.CALL_5B, Fixtures.CALL_5A);
+        assertThat(page.total()).isEqualTo(7L);
+    }
+
+    @Test
+    public void should_leave_a_newer_call_of_the_same_millisecond_out_of_an_included_older_anchor_page() {
+        var anchor = new SessionCallAnchor(Fixtures.CALL_5A.startedAt(), Fixtures.CALL_5A.spanId(), Direction.OLDER, true);
+
+        var page = tracingRepository
+            .searchSessionCalls(QUERY_CONTEXT, new SessionCallSearchCriteria(LIVE_SESSION_SCOPE, anchor, 2))
+            .blockingGet();
+
+        assertThat(page.calls()).containsExactly(Fixtures.CALL_5A, Fixtures.CALL_4);
+    }
+
+    @Test
+    public void should_report_newer_calls_than_an_older_anchor_in_the_middle_of_the_list() {
+        var anchor = new SessionCallAnchor(Fixtures.CALL_4.startedAt(), Fixtures.CALL_4.spanId(), Direction.OLDER, true);
+
+        var page = tracingRepository
+            .searchSessionCalls(QUERY_CONTEXT, new SessionCallSearchCriteria(LIVE_SESSION_SCOPE, anchor, 2))
+            .blockingGet();
+
+        assertThat(page.hasNewer()).isTrue();
+    }
+
+    @Test
+    public void should_report_no_newer_calls_than_the_newest_call() {
+        var anchor = new SessionCallAnchor(Fixtures.CALL_6.startedAt(), Fixtures.CALL_6.spanId(), Direction.OLDER, true);
+
+        var page = tracingRepository
+            .searchSessionCalls(QUERY_CONTEXT, new SessionCallSearchCriteria(LIVE_SESSION_SCOPE, anchor, 2))
+            .blockingGet();
+
+        assertThat(page.calls()).containsExactly(Fixtures.CALL_6, Fixtures.CALL_5B);
+        assertThat(page.hasNewer()).isFalse();
+    }
+
+    @Test
+    public void should_report_a_newer_call_of_the_same_millisecond() {
+        var anchor = new SessionCallAnchor(Fixtures.CALL_5A.startedAt(), Fixtures.CALL_5A.spanId(), Direction.OLDER, true);
+
+        var page = tracingRepository
+            .searchSessionCalls(QUERY_CONTEXT, new SessionCallSearchCriteria(WINDOW_ENDING_ON_CALL_5, anchor, 2))
+            .blockingGet();
+
+        assertThat(page.hasNewer()).isTrue();
+    }
+
+    @Test
+    public void should_not_report_an_older_call_of_the_same_millisecond_as_newer() {
+        var anchor = new SessionCallAnchor(Fixtures.CALL_5B.startedAt(), Fixtures.CALL_5B.spanId(), Direction.OLDER, true);
+
+        var page = tracingRepository
+            .searchSessionCalls(QUERY_CONTEXT, new SessionCallSearchCriteria(WINDOW_ENDING_ON_CALL_5, anchor, 2))
+            .blockingGet();
+
+        assertThat(page.hasNewer()).isFalse();
+    }
+
+    @Test
+    public void should_return_no_calls_for_an_unknown_session() {
+        var scope = new SessionCallScope(
+            "unknown-session",
+            Fixtures.LIVE_SESSION_API_ID,
+            Fixtures.LIVE_SESSION_FROM,
+            Fixtures.LIVE_SESSION_TO
+        );
+
+        var page = tracingRepository.searchSessionCalls(QUERY_CONTEXT, new SessionCallSearchCriteria(scope, null, 10)).blockingGet();
+
+        assertThat(page.calls()).isEmpty();
+        assertThat(page.total()).isZero();
+    }
+
     /**
      * Trace fixtures the implementation's {@code TestRepositoryInitializer.setUp()} must seed in the backend before each
      * test runs. Defined as a single source of truth so impl-side seeding and assertion expectations stay aligned.
@@ -138,6 +338,127 @@ public abstract class TracingRepositoryTest extends AbstractRepositoryTest {
 
         /** Valid-shape trace id (32-hex) that no fixture seeds — used by the not-found test. */
         public static final String UNKNOWN_TRACE_ID = "deadbeef0000000000000000beefdead";
+
+        /**
+         * Service of the live session spans, distinct from {@link #SERVICE_NAME} so they stay out of the trace search
+         * fixtures. Live session spans carry {@link #ENV_ID}, the session id and the API id on their resource.
+         */
+        public static final String LIVE_SESSION_SERVICE_NAME = "live-session-gateway";
+        public static final String LIVE_SESSION_ID = "live-session-1";
+        public static final String OTHER_LIVE_SESSION_ID = "live-session-2";
+        public static final String LIVE_SESSION_API_ID = "live-session-api-1";
+        public static final String OTHER_API_ID = "live-session-api-2";
+        public static final Instant LIVE_SESSION_FROM = Instant.parse("2026-05-01T10:00:00Z");
+        public static final Instant LIVE_SESSION_TO = Instant.parse("2026-05-01T10:10:00Z");
+
+        /**
+         * The calls of {@link #LIVE_SESSION_ID} on {@link #LIVE_SESSION_API_ID}, each recorded as the server span the
+         * gateway writes. Their durations are seeded with sub-millisecond remainders and their start times are the
+         * millisecond Elasticsearch sorts on.
+         */
+        public static final SessionCall CALL_1 = new SessionCall(
+            "c0ffee0000000001",
+            "b1c2d3e4f5a60718293a4b5c6d7e0001",
+            "GET",
+            "/calls/1",
+            200,
+            12L,
+            Instant.parse("2026-05-01T10:01:00Z")
+        );
+        /** A call without status code: the connection closed before a response. */
+        public static final SessionCall CALL_2 = new SessionCall(
+            "c0ffee0000000002",
+            "b1c2d3e4f5a60718293a4b5c6d7e0002",
+            "POST",
+            "/calls/2",
+            null,
+            3L,
+            Instant.parse("2026-05-01T10:02:00Z")
+        );
+        /** {@link #CALL_3} and {@link #CALL_4} were sent with the same {@code traceparent}: one trace, two calls. */
+        public static final String SHARED_TRACE_ID = "b1c2d3e4f5a60718293a4b5c6d7e0034";
+        public static final SessionCall CALL_3 = new SessionCall(
+            "c0ffee0000000003",
+            SHARED_TRACE_ID,
+            "GET",
+            "/calls/3",
+            200,
+            5L,
+            Instant.parse("2026-05-01T10:03:00Z")
+        );
+        public static final SessionCall CALL_4 = new SessionCall(
+            "c0ffee0000000004",
+            SHARED_TRACE_ID,
+            "DELETE",
+            "/calls/4",
+            404,
+            4L,
+            Instant.parse("2026-05-01T10:04:00Z")
+        );
+        /**
+         * Started in the same millisecond as {@link #CALL_5B} but later within it: the span id, not the
+         * sub-millisecond, orders the two, so {@link #CALL_5B} comes first.
+         */
+        public static final SessionCall CALL_5A = new SessionCall(
+            "c0ffee000000005a",
+            "b1c2d3e4f5a60718293a4b5c6d7e005a",
+            "GET",
+            "/calls/5a",
+            200,
+            2L,
+            Instant.parse("2026-05-01T10:05:00.123Z")
+        );
+        public static final SessionCall CALL_5B = new SessionCall(
+            "c0ffee000000005b",
+            "b1c2d3e4f5a60718293a4b5c6d7e005b",
+            "GET",
+            "/calls/5b",
+            200,
+            2L,
+            Instant.parse("2026-05-01T10:05:00.123Z")
+        );
+        public static final SessionCall CALL_6 = new SessionCall(
+            "c0ffee0000000006",
+            "b1c2d3e4f5a60718293a4b5c6d7e0006",
+            "PUT",
+            "/calls/6?page=2",
+            500,
+            7L,
+            Instant.parse("2026-05-01T10:06:00Z")
+        );
+        /** The calls of the session, newest first. */
+        public static final List<SessionCall> LIVE_SESSION_CALLS = List.of(CALL_6, CALL_5B, CALL_5A, CALL_4, CALL_3, CALL_2, CALL_1);
+
+        /** An internal span of {@link #CALL_1}, carrying the session id like every span of a captured call. */
+        public static final String CHILD_SPAN_ID = "c0ffee00000000c1";
+        /** Server spans the session's calls leave out. */
+        public static final SessionCall OTHER_SESSION_CALL = new SessionCall(
+            "c0ffee00000000e1",
+            "b1c2d3e4f5a60718293a4b5c6d7e00e1",
+            "GET",
+            "/other-session",
+            200,
+            1L,
+            Instant.parse("2026-05-01T10:03:30Z")
+        );
+        public static final SessionCall OTHER_API_CALL = new SessionCall(
+            "c0ffee00000000e2",
+            "b1c2d3e4f5a60718293a4b5c6d7e00e2",
+            "GET",
+            "/other-api",
+            200,
+            1L,
+            Instant.parse("2026-05-01T10:03:40Z")
+        );
+        public static final SessionCall OUT_OF_WINDOW_CALL = new SessionCall(
+            "c0ffee00000000e3",
+            "b1c2d3e4f5a60718293a4b5c6d7e00e3",
+            "GET",
+            "/out-of-window",
+            200,
+            1L,
+            Instant.parse("2026-05-01T10:15:00Z")
+        );
 
         private Fixtures() {}
     }
