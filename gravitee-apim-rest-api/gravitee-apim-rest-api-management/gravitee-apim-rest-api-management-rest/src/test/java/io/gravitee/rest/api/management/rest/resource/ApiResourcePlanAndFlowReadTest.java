@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.management.rest.resource;
 
+import static io.gravitee.common.http.HttpStatusCode.FORBIDDEN_403;
 import static io.gravitee.common.http.HttpStatusCode.OK_200;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -22,6 +23,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -43,6 +45,7 @@ import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.Response;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -285,6 +288,26 @@ public class ApiResourcePlanAndFlowReadTest extends AbstractResourceTest {
         promotion.setApiDefinition(EXPORTED_API);
         when(promotionService.create(any(), any(), eq(API), any(), any())).thenReturn(promotion);
         when(promotionService.promote(any(), eq("promotion"))).thenReturn(promotion);
+    }
+
+    @Test
+    public void crd_should_be_exported_to_a_caller_who_can_read_the_plan_gateway_details() {
+        when(apiExportService.exportAsCustomResourceDefinition(any(), eq(API), any())).thenReturn("kind: ApiDefinition");
+
+        Response response = envTarget(API).path("crd").request().get();
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+    }
+
+    @Test
+    public void crd_should_be_refused_to_a_caller_who_cannot_read_the_plan_gateway_details() {
+        deny(RolePermission.API_GATEWAY_DEFINITION);
+
+        Response response = envTarget(API).path("crd").request().get();
+
+        assertThat(response.getStatus()).isEqualTo(FORBIDDEN_403);
+        assertThat(response.readEntity(Map.class)).containsEntry("technicalCode", "permission.missing");
+        verify(apiExportService, never()).exportAsCustomResourceDefinition(any(), any(), any());
     }
 
     private UpdateApiEntity anUpdate() {

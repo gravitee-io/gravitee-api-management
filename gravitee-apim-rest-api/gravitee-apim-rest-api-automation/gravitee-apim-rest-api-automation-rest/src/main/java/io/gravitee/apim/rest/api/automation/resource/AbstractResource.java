@@ -25,8 +25,10 @@ import io.gravitee.rest.api.service.PermissionService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
+import io.gravitee.rest.api.service.exceptions.MissingPermissionException;
 import io.gravitee.rest.api.service.impl.PermissionServiceImpl;
 import jakarta.inject.Inject;
+import java.util.List;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 /**
@@ -45,6 +47,18 @@ public abstract class AbstractResource {
         RolePermissionAction... acls
     ) {
         return permissionService.hasPermission(executionContext, permission, referenceId, acls);
+    }
+
+    /**
+     * Refuses a caller who cannot read the plan gateway details, naming the first permission it lacks: for what is only safe with the
+     * full plans, such as a CRD applied by another actor.
+     */
+    protected void checkCanReadFullPlan(ExecutionContext executionContext, String apiId) {
+        for (RolePermission permission : List.of(RolePermission.API_PLAN, RolePermission.API_GATEWAY_DEFINITION)) {
+            if (!hasPermission(executionContext, permission, apiId, RolePermissionAction.READ)) {
+                throw new MissingPermissionException(permission, RolePermissionAction.READ, apiId);
+            }
+        }
     }
 
     /**
