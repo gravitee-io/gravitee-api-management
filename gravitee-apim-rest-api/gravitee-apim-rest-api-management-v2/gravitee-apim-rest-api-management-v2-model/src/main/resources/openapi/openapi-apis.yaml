@@ -338,6 +338,8 @@ paths:
                 Update a V2 or a V4 API.
 
                 User must have API_DEFINITION[UPDATE] or API_GATEWAY_DEFINITION[UPDATE] permissions.
+
+                For a caller without API_DEFINITION[READ], the stored API flows are kept and the flows of the request are ignored.
             operationId: updateApi
             requestBody:
                 content:
