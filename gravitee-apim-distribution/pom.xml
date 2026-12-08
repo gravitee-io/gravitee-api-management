@@ -233,7 +233,7 @@
     <gravitee-reactor-authz.version>3.1.0</gravitee-reactor-authz.version>
     <gravitee-reactor-edge.version>2.0.2</gravitee-reactor-edge.version>
     <gravitee-reactor-guardrail.version>1.0.0</gravitee-reactor-guardrail.version>
-    <gravitee-resource-ai-vector-store-redis.version>2.0.0</gravitee-resource-ai-vector-store-redis.version>
+    <gravitee-resource-ai-vector-store-redis.version>2.0.1</gravitee-resource-ai-vector-store-redis.version>
     <gravitee-resource-ai-vector-store-aws-s3.version>2.0.0</gravitee-resource-ai-vector-store-aws-s3.version>
     <gravitee-resource-ai-model-text-embedding.version>2.0.1</gravitee-resource-ai-model-text-embedding.version>
     <gravitee-resource-ai-model-decision-remote.version>1.0.1</gravitee-resource-ai-model-decision-remote.version>
