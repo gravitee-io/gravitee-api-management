@@ -29,6 +29,7 @@ import static org.springframework.test.util.ReflectionTestUtils.setField;
 import com.google.common.base.Ticker;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.TokenRepository;
+import io.gravitee.repository.management.model.Audit;
 import io.gravitee.repository.management.model.Token;
 import io.gravitee.rest.api.idp.api.authentication.UserDetails;
 import io.gravitee.rest.api.model.NewTokenEntity;
@@ -461,14 +462,7 @@ public class TokenServiceTest {
 
         final TokenEntity created = tokenService.create(GraviteeContext.getExecutionContext(), newToken, USER_ID);
 
-        final ArgumentCaptor<AuditService.AuditLogData> auditLog = ArgumentCaptor.forClass(AuditService.AuditLogData.class);
-        verify(auditService).createOrganizationAuditLog(eq(GraviteeContext.getExecutionContext()), auditLog.capture());
-        assertThat(auditLog.getValue()).satisfies(
-            data -> assertThat(data.getEvent()).isEqualTo(TOKEN_CREATED),
-            data -> assertThat(data.getOldValue()).isNull(),
-            data -> assertThat((Token) data.getNewValue()).satisfies(withoutAuthenticators())
-        );
-
+        assertAuditedWithoutAuthenticators(TOKEN_CREATED);
         final ArgumentCaptor<Token> stored = ArgumentCaptor.forClass(Token.class);
         verify(tokenRepository).create(stored.capture());
         assertThat(stored.getValue()).satisfies(
@@ -523,13 +517,7 @@ public class TokenServiceTest {
     public void should_revoke() throws TechnicalException {
         tokenService.revoke(GraviteeContext.getExecutionContext(), TOKEN_ID);
 
-        final ArgumentCaptor<AuditService.AuditLogData> auditLog = ArgumentCaptor.forClass(AuditService.AuditLogData.class);
-        verify(auditService).createOrganizationAuditLog(eq(GraviteeContext.getExecutionContext()), auditLog.capture());
-        assertThat(auditLog.getValue()).satisfies(
-            data -> assertThat(data.getEvent()).isEqualTo(TOKEN_DELETED),
-            data -> assertThat(data.getOldValue()).isNull(),
-            data -> assertThat((Token) data.getNewValue()).satisfies(withoutAuthenticators())
-        );
+        assertAuditedWithoutAuthenticators(TOKEN_DELETED);
         verify(tokenRepository).delete(TOKEN_ID);
     }
 
@@ -539,13 +527,7 @@ public class TokenServiceTest {
 
         tokenService.revokeByUser(GraviteeContext.getExecutionContext(), USER_ID);
 
-        final ArgumentCaptor<AuditService.AuditLogData> auditLog = ArgumentCaptor.forClass(AuditService.AuditLogData.class);
-        verify(auditService).createOrganizationAuditLog(eq(GraviteeContext.getExecutionContext()), auditLog.capture());
-        assertThat(auditLog.getValue()).satisfies(
-            data -> assertThat(data.getEvent()).isEqualTo(TOKEN_DELETED),
-            data -> assertThat(data.getOldValue()).isNull(),
-            data -> assertThat((Token) data.getNewValue()).satisfies(withoutAuthenticators())
-        );
+        assertAuditedWithoutAuthenticators(TOKEN_DELETED);
         verify(tokenRepository).delete(TOKEN_ID);
     }
 
@@ -562,18 +544,31 @@ public class TokenServiceTest {
 
         tokenService.revoke(GraviteeContext.getExecutionContext(), TOKEN_ID);
 
-        final ArgumentCaptor<AuditService.AuditLogData> auditLog = ArgumentCaptor.forClass(AuditService.AuditLogData.class);
-        verify(auditService).createOrganizationAuditLog(eq(GraviteeContext.getExecutionContext()), auditLog.capture());
-
-        assertThat((Token) auditLog.getValue().getNewValue())
+        final Token auditedToken = assertAuditedWithoutAuthenticators(TOKEN_DELETED);
+        assertThat(auditedToken)
             .as("an audit log reader learns what was revoked, not what authenticated it")
             .satisfies(
                 t -> assertThat(t.getId()).isEqualTo(TOKEN_ID),
                 t -> assertThat(t.getName()).isEqualTo("name"),
-                t -> assertThat(t.getReferenceId()).isEqualTo(USER_ID),
-                t -> assertThat(t.getToken()).as("bcrypt hash").isNull(),
-                t -> assertThat(t.getTokenHash()).as("searchable hash").isNull()
+                t -> assertThat(t.getReferenceId()).isEqualTo(USER_ID)
             );
+    }
+
+    /**
+     * Asserts the single audit log the call wrote: the event, no old value, and a token carrying neither of the hashes
+     * that authenticate it.
+     *
+     * @return the audited token, for the assertions specific to a test
+     */
+    private Token assertAuditedWithoutAuthenticators(Audit.AuditEvent event) {
+        final ArgumentCaptor<AuditService.AuditLogData> auditLog = ArgumentCaptor.forClass(AuditService.AuditLogData.class);
+        verify(auditService).createOrganizationAuditLog(eq(GraviteeContext.getExecutionContext()), auditLog.capture());
+        assertThat(auditLog.getValue()).satisfies(
+            data -> assertThat(data.getEvent()).as("event").isEqualTo(event),
+            data -> assertThat(data.getOldValue()).as("old value").isNull(),
+            data -> assertThat((Token) data.getNewValue()).as("new value").is(withoutAuthenticators())
+        );
+        return (Token) auditLog.getValue().getNewValue();
     }
 
     private static Condition<Token> withoutAuthenticators() {
