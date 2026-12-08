@@ -45,7 +45,7 @@ yarn full_release --version=4.12.18
 
 It asks for confirmation on the JIRA release and on leftover alpha qualifiers, then runs every step.
 
-In Jira, final releases only, the APIM version `4.12.18` is then marked released and `4.12.19` created. Tickets of `4.12.18` not closed are listed in the log and counted per type on Slack, with a link to the search; never moved. The list comes out even when Jira refuses the write; the job then fails after it.
+In Jira, final releases only, the APIM version `4.12.18` is then marked released and `4.12.19` created. Tickets of `4.12.18` not closed are listed in the log and counted per type on Slack, in the thread of the release announcement, with a link to the search; never moved. The list comes out even when Jira refuses the write; the job then fails after it.
 
 `yarn maven_release --version=4.12.18` publishes to Maven Central on its own, outside that path.
 
