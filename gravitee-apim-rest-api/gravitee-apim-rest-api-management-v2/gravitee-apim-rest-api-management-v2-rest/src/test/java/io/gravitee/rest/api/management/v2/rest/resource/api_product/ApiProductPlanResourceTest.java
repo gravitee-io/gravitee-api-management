@@ -40,6 +40,7 @@ import io.gravitee.definition.model.v4.plan.PlanStatus;
 import io.gravitee.rest.api.management.v2.rest.model.ApiProductPlan;
 import io.gravitee.rest.api.management.v2.rest.model.Error;
 import io.gravitee.rest.api.management.v2.rest.model.PlanSecurityType;
+import io.gravitee.rest.api.management.v2.rest.model.ProductPlanValidation;
 import io.gravitee.rest.api.management.v2.rest.model.UpdateGenericApiProductPlan;
 import io.gravitee.rest.api.management.v2.rest.resource.AbstractResourceTest;
 import io.gravitee.rest.api.model.EnvironmentEntity;
@@ -199,7 +200,7 @@ class ApiProductPlanResourceTest extends AbstractResourceTest {
                 () -> assertThat(result.getName()).isEqualTo("My plan"),
                 () -> assertThat(result.getStatus()).isEqualTo(io.gravitee.rest.api.management.v2.rest.model.PlanStatus.PUBLISHED),
                 () -> assertThat(result.getMode()).isEqualTo(io.gravitee.rest.api.management.v2.rest.model.PlanMode.STANDARD),
-                () -> assertThat(result.getValidation()).isEqualTo(io.gravitee.rest.api.management.v2.rest.model.ProductPlanValidation.AUTO)
+                () -> assertThat(result.getValidation()).isEqualTo(ProductPlanValidation.AUTO)
             );
         }
 
