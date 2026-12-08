@@ -15,16 +15,11 @@
  */
 package io.gravitee.rest.api.portal.rest.resource.auth;
 
-<<<<<<< HEAD
 import com.auth0.jwt.JWT;
 import com.auth0.jwt.JWTVerifier;
 import com.auth0.jwt.algorithms.Algorithm;
-=======
-import static io.gravitee.rest.api.service.common.JWTHelper.DefaultValues.DEFAULT_JWT_ISSUER;
-
 import com.auth0.jwt.exceptions.JWTDecodeException;
 import com.auth0.jwt.exceptions.JWTVerificationException;
->>>>>>> e8b1673 (fix: change for a private ticket (PORTAL-408))
 import com.auth0.jwt.interfaces.DecodedJWT;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
 import io.gravitee.rest.api.idp.api.authentication.UserDetails;
