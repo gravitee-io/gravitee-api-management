@@ -39,14 +39,16 @@ public interface TokenRepository extends CrudRepository<Token, String> {
      * The tokens created before {@link Token#getTokenHash()} existed, the only ones a token value has to be matched
      * against one by one. Empty once every token has been presented at least once.
      * <p>
-     * Ordered by decreasing usage date, those never used last, so that the most likely candidates come first and the
-     * caller can stop early. The order is the implementation's job, not the caller's: matching is costly enough that
-     * sorting the whole set in memory first would defeat the limit.
+     * One page of them, by increasing id, so that a caller can reach every one of them by passing the last id of a
+     * page to get the next. The id is the key because it never changes: a usage date would move a token from one page
+     * to another while the pages are read, for instance when a node of the previous version records a use, and the
+     * pass would skip it.
      *
+     * @param afterId the id the page starts after, exclusive; {@code null} for the first page
      * @param limit how many to return at most, so that a caller holding a lock does not hold it for the whole set. At
      *              least one: the implementations do not agree on what a smaller one means.
      */
-    List<Token> findWithoutTokenHash(int limit) throws TechnicalException;
+    List<Token> findWithoutTokenHash(String afterId, int limit) throws TechnicalException;
 
     /**
      * Delete tokens by reference
