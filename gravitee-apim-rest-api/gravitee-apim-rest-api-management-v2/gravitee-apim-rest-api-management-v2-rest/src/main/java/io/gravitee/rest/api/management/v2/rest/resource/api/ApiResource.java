@@ -341,18 +341,20 @@ public class ApiResource extends AbstractResource {
     ) {
         return switch (updateApi.getDefinitionVersion()) {
             case V4 -> {
-                final GenericApiEntity currentEntity = getGenericApiEntityById(apiId, false, false, false, false);
+                final boolean keepStoredFlows = cannotReadApiDefinition(apiId);
+                final GenericApiEntity currentEntity = getGenericApiEntityById(apiId, false, keepStoredFlows, false, false);
                 evaluateIfMatch(headers, Long.toString(currentEntity.getUpdatedAt().getTime()));
                 if (!(currentEntity instanceof ApiEntity) && !(currentEntity instanceof NativeApiEntity)) {
                     yield Response.status(Response.Status.BAD_REQUEST).entity(apiInvalid(apiId)).build();
                 }
-                yield apiResponse(updateApiV4(currentEntity, (UpdateApiV4) updateApi));
+                yield apiResponse(updateApiV4(currentEntity, (UpdateApiV4) updateApi, keepStoredFlows));
             }
             case V2 -> {
-                final GenericApiEntity currentEntity = getGenericApiEntityById(apiId, false, false, false, false);
+                final boolean keepStoredFlows = cannotReadApiDefinition(apiId);
+                final GenericApiEntity currentEntity = getGenericApiEntityById(apiId, false, keepStoredFlows, false, false);
                 evaluateIfMatch(headers, Long.toString(currentEntity.getUpdatedAt().getTime()));
                 yield currentEntity instanceof io.gravitee.rest.api.model.api.ApiEntity
-                    ? apiResponse(updateApiV2(currentEntity, (UpdateApiV2) updateApi))
+                    ? apiResponse(updateApiV2(currentEntity, (UpdateApiV2) updateApi, keepStoredFlows))
                     : Response.status(Response.Status.BAD_REQUEST).entity(apiInvalid(apiId)).build();
             }
             case FEDERATED -> {
@@ -384,13 +386,21 @@ public class ApiResource extends AbstractResource {
         return Response.ok().entity(output.groups()).build();
     }
 
-    private GenericApiEntity updateApiV4(GenericApiEntity currentEntity, UpdateApiV4 updateApiV4) {
-        return currentEntity instanceof NativeApiEntity nativeApi
-            ? updateNativeApiV4(nativeApi, updateApiV4)
-            : updateHttpApiV4(currentEntity, updateApiV4);
+    /**
+     * The API is returned without its flows to a caller who cannot read its definition, so the flows such a caller sends back are not
+     * its own: the stored ones are kept.
+     */
+    private boolean cannotReadApiDefinition(String apiId) {
+        return !hasPermission(GraviteeContext.getExecutionContext(), RolePermission.API_DEFINITION, apiId, RolePermissionAction.READ);
     }
 
-    private NativeApiEntity updateNativeApiV4(NativeApiEntity currentEntity, UpdateApiV4 updateApiV4) {
+    private GenericApiEntity updateApiV4(GenericApiEntity currentEntity, UpdateApiV4 updateApiV4, boolean keepStoredFlows) {
+        return currentEntity instanceof NativeApiEntity nativeApi
+            ? updateNativeApiV4(nativeApi, updateApiV4, keepStoredFlows)
+            : updateHttpApiV4(currentEntity, updateApiV4, keepStoredFlows);
+    }
+
+    private NativeApiEntity updateNativeApiV4(NativeApiEntity currentEntity, UpdateApiV4 updateApiV4, boolean keepStoredFlows) {
         UpdateNativeApi apiToUpdate = ApiMapper.INSTANCE.mapToUpdateNativeApi(updateApiV4, currentEntity.getId());
 
         if (
@@ -405,12 +415,15 @@ public class ApiResource extends AbstractResource {
         ) {
             apiToUpdate.setListeners(currentEntity.getListeners());
         }
+        if (keepStoredFlows) {
+            apiToUpdate.setFlows(currentEntity.getFlows());
+        }
 
         var result = updateNativeApiUseCase.execute(new UpdateNativeApiUseCase.Input(apiToUpdate, getAuditInfo()));
         return ApiAdapter.INSTANCE.toNativeApiEntity(result.updatedApi());
     }
 
-    private ApiEntity updateHttpApiV4(GenericApiEntity currentEntity, UpdateApiV4 updateApiV4) {
+    private ApiEntity updateHttpApiV4(GenericApiEntity currentEntity, UpdateApiV4 updateApiV4, boolean keepStoredFlows) {
         UpdateApiEntity apiToUpdate = ApiMapper.INSTANCE.map(updateApiV4, currentEntity.getId());
         // Force listeners if user is not the primary_owner or an administrator
         if (
@@ -425,6 +438,9 @@ public class ApiResource extends AbstractResource {
         ) {
             apiToUpdate.setListeners(((ApiEntity) currentEntity).getListeners());
         }
+        if (keepStoredFlows) {
+            apiToUpdate.setFlows(((ApiEntity) currentEntity).getFlows());
+        }
 
         final ApiEntity updatedApi = apiServiceV4.update(
             GraviteeContext.getExecutionContext(),
@@ -437,7 +453,7 @@ public class ApiResource extends AbstractResource {
         return updatedApi;
     }
 
-    private GenericApiEntity updateApiV2(GenericApiEntity currentEntity, UpdateApiV2 updateApiV2) {
+    private GenericApiEntity updateApiV2(GenericApiEntity currentEntity, UpdateApiV2 updateApiV2, boolean keepStoredFlows) {
         io.gravitee.rest.api.model.api.UpdateApiEntity apiToUpdate = ApiMapper.INSTANCE.map(updateApiV2);
         // Force context-path if user is not the primary_owner or an administrator
         if (
@@ -451,6 +467,9 @@ public class ApiResource extends AbstractResource {
             !isAdmin()
         ) {
             apiToUpdate.getProxy().setVirtualHosts(((io.gravitee.rest.api.model.api.ApiEntity) currentEntity).getProxy().getVirtualHosts());
+        }
+        if (keepStoredFlows) {
+            apiToUpdate.setFlows(((io.gravitee.rest.api.model.api.ApiEntity) currentEntity).getFlows());
         }
         final io.gravitee.rest.api.model.api.ApiEntity updatedApi = apiService.update(
             GraviteeContext.getExecutionContext(),
