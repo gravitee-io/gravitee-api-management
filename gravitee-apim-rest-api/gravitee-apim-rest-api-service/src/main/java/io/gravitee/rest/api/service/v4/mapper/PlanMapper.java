@@ -112,6 +112,7 @@ public class PlanMapper {
         plan.setDefinitionVersion(DefinitionVersion.V4);
         plan.setId(newPlanEntity.getId());
         plan.setCrossId(newPlanEntity.getCrossId());
+        plan.setHrid(newPlanEntity.getHrid());
         plan.setDefinitionVersion(DefinitionVersion.V4);
         plan.setReferenceId(newPlanEntity.getReferenceId());
         plan.setReferenceType(Plan.PlanReferenceType.valueOf(newPlanEntity.getReferenceType().name()));
@@ -213,6 +214,7 @@ public class PlanMapper {
         NewPlanEntity newPlanEntity = new NewPlanEntity();
         newPlanEntity.setId(planEntity.getId());
         newPlanEntity.setCrossId(resetCrossId ? null : planEntity.getCrossId());
+        newPlanEntity.setHrid(planEntity.getHrid());
         newPlanEntity.setReferenceId(planEntity.getReferenceId());
         newPlanEntity.setApiId(planEntity.getApiId());
         newPlanEntity.setName(planEntity.getName());
