@@ -1731,6 +1731,30 @@ class DefaultApiReactorTest {
         }
 
         @Test
+        void should_apply_only_the_attributes_of_the_session_whose_tracer_traces_the_request() {
+            // Given
+            var otherSessionTracingContext = new TracingContext(new NoOpTracer(), true, true);
+            var kindWithoutTracer = new RuntimeOverlayContribution(null, Map.of("other.kind", "applied"));
+            cut.setRuntimeOverlayContributions(apiId ->
+                List.of(
+                    new RuntimeOverlayContribution(sessionTracingContext, Map.of("session", "first")),
+                    new RuntimeOverlayContribution(otherSessionTracingContext, Map.of("session", "second", "bodies", "captured")),
+                    kindWithoutTracer
+                )
+            );
+
+            // When
+            var requestTracingContext = cut.tracingContext(requestContext);
+            cut.prepareExecutionContext(requestContext);
+
+            // Then
+            assertThat(requestTracingContext).isSameAs(sessionTracingContext);
+            assertThat(requestContext.<String>getInternalAttribute("session")).isEqualTo("first");
+            assertThat(requestContext.<String>getInternalAttribute("bodies")).isNull();
+            assertThat(requestContext.<String>getInternalAttribute("other.kind")).isEqualTo("applied");
+        }
+
+        @Test
         void should_keep_the_deployed_tracing_context_when_the_session_contributes_none() {
             // Given
             contributedTracingContext = null;

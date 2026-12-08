@@ -434,13 +434,18 @@ public class DefaultApiReactor extends AbstractApiReactor {
         if (contributions.isEmpty()) {
             return tracingContext;
         }
-        ctx.setInternalAttribute(ATTR_INTERNAL_RUNTIME_OVERLAY_CONTRIBUTIONS, contributions);
-        return contributions
+        var traced = contributions
             .stream()
-            .map(RuntimeOverlayContribution::tracingContext)
-            .filter(Objects::nonNull)
-            .findFirst()
-            .orElse(tracingContext);
+            .filter(contribution -> contribution.tracingContext() != null)
+            .findFirst();
+        // Two sessions held at once on the API must not mix: the attributes of the other one (its body capture) would
+        // end up in the trace of the session whose tracer traces the request.
+        var applied = contributions
+            .stream()
+            .filter(contribution -> contribution.tracingContext() == null || traced.get() == contribution)
+            .toList();
+        ctx.setInternalAttribute(ATTR_INTERNAL_RUNTIME_OVERLAY_CONTRIBUTIONS, applied);
+        return traced.map(RuntimeOverlayContribution::tracingContext).orElse(tracingContext);
     }
 
     /**
