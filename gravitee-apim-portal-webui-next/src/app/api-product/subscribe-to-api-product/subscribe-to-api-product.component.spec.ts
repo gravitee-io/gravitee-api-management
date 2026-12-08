@@ -15,14 +15,14 @@
  */
 import { HarnessLoader } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
-import { provideHttpClient } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { MatIconTestingModule } from '@angular/material/icon/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 
 import { SubscribeToApiProductComponent } from './subscribe-to-api-product.component';
 import { SubscribeToApiProductHarness } from './subscribe-to-api-product.component.harness';
@@ -42,6 +42,9 @@ describe('SubscribeToApiProductComponent', () => {
   let apiProductsService: { listPlans: jest.Mock };
   let applicationService: { list: jest.Mock };
   let subscriptionService: { list: jest.Mock; subscribe: jest.Mock };
+
+  const ALREADY_SUBSCRIBED = 'There is already a PENDING or ACCEPTED subscription for this plan.';
+  const INTERNAL_DETAIL = 'java.lang.NullPointerException: inner detail';
   let matDialog: { open: jest.Mock };
 
   const disabledMessage = (name: string) =>
@@ -387,6 +390,66 @@ describe('SubscribeToApiProductComponent', () => {
 
     consoleError.mockRestore();
   });
+
+  it('should add the backend message to the error for a business failure', async () => {
+    const consoleError = jest.spyOn(console, 'error').mockImplementation();
+    await init();
+    subscriptionService.subscribe.mockReturnValue(throwError(() => backendError(400, 'errors.plan.subscribed', ALREADY_SUBSCRIBED)));
+    await selectPlanAndApplication();
+
+    await harness.subscribe();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(await harness.getErrorText()).toContain(ALREADY_SUBSCRIBED);
+
+    consoleError.mockRestore();
+  });
+
+  it('should keep the generic error when the backend reports an unexpected failure', async () => {
+    const consoleError = jest.spyOn(console, 'error').mockImplementation();
+    await init();
+    subscriptionService.subscribe.mockReturnValue(throwError(() => backendError(500, 'errors.unexpected', INTERNAL_DETAIL)));
+    await selectPlanAndApplication();
+
+    await harness.subscribe();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const errorText = await harness.getErrorText();
+    expect(errorText).toContain('There was a problem with your subscription');
+    expect(errorText).not.toContain('Error:');
+    expect(errorText).not.toContain(INTERNAL_DETAIL);
+
+    consoleError.mockRestore();
+  });
+
+  it('should drop the previous reason when a new attempt starts', async () => {
+    const consoleError = jest.spyOn(console, 'error').mockImplementation();
+    await init();
+    subscriptionService.subscribe
+      .mockReturnValueOnce(throwError(() => backendError(400, 'errors.plan.subscribed', ALREADY_SUBSCRIBED)))
+      .mockReturnValueOnce(new Subject());
+    await selectPlanAndApplication();
+
+    await harness.subscribe();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(await harness.getErrorText()).toContain(ALREADY_SUBSCRIBED);
+
+    // The second attempt stays in flight, so only the reset can clear the banner.
+    await harness.subscribe();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(await harness.hasError()).toBe(false);
+
+    consoleError.mockRestore();
+  });
+
+  function backendError(status: number, code: string, message: string): HttpErrorResponse {
+    return new HttpErrorResponse({ status, error: { errors: [{ code, message }] } });
+  }
 
   async function selectPlanAndApplication(planId = apiKeyPlan.id): Promise<void> {
     await harness.selectPlan(planId);

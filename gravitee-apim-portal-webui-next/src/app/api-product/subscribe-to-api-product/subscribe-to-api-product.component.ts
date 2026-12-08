@@ -42,6 +42,7 @@ import { SubscriptionsResponse } from '../../../entities/subscription/subscripti
 import { ApiProductsService } from '../../../services/api-products.service';
 import { ApplicationService } from '../../../services/application.service';
 import { SubscriptionService } from '../../../services/subscription.service';
+import { DisplayableError, toDisplayableError } from '../../../utils/backend-error';
 import { SubscribeToApiStepHeaderComponent } from '../../api/subscribe-to-api/components/subscribe-to-api-step-header/subscribe-to-api-step-header.component';
 import {
   ApplicationsPagination,
@@ -107,7 +108,7 @@ export class SubscribeToApiProductComponent {
   readonly currentApplicationsPageSize = signal(DEFAULT_APPLICATIONS_PAGE_SIZE);
   readonly consumerConfigurationFormData = signal<ConsumerConfigurationFormData>({ value: undefined, isValid: false });
   readonly isSubmitting = signal(false);
-  readonly hasSubscriptionError = signal(false);
+  readonly subscriptionError = signal<DisplayableError | null>(null);
   readonly createdSubscription = signal<Subscription | undefined>(undefined);
 
   readonly activeSteps = computed(() => {
@@ -250,7 +251,7 @@ export class SubscribeToApiProductComponent {
       .pipe(
         filter((request): request is string | null => request !== undefined),
         tap(() => {
-          this.hasSubscriptionError.set(false);
+          this.subscriptionError.set(null);
           this.isSubmitting.set(true);
         }),
         switchMap(request => {
@@ -269,7 +270,7 @@ export class SubscribeToApiProductComponent {
         next: subscription => this.createdSubscription.set(subscription),
         error: error => {
           console.error(error);
-          this.hasSubscriptionError.set(true);
+          this.subscriptionError.set(toDisplayableError(error));
         },
       });
   }

@@ -126,11 +126,17 @@
             <dd>{{ application.name }}</dd>
           }
         </dl>
-        @if (hasSubscriptionError()) {
+        @if (subscriptionError(); as error) {
           <app-banner type="error" role="alert" data-testid="subscription-error">
-            <p class="next-gen-body" i18n="@@subscribeToApiProductSubmissionError">
-              The subscription could not be created. Try again, and if the issue persists, contact your Portal administrator.
-            </p>
+            @if (error.detail) {
+              <p class="next-gen-body" i18n="@@subscribeToApiProductProblemMessageWithDetail">
+                There was a problem with your subscription. Try again, or contact your portal administrator. Error: {{ error.detail }}
+              </p>
+            } @else {
+              <p class="next-gen-body" i18n="@@subscribeToApiProductProblemMessage">
+                There was a problem with your subscription. Try again, or contact your portal administrator.
+              </p>
+            }
           </app-banner>
         }
       </mat-card-content>
