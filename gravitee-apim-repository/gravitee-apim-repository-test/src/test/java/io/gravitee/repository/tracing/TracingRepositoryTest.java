@@ -69,7 +69,7 @@ public abstract class TracingRepositoryTest extends AbstractRepositoryTest {
     @Test
     public void should_search_traces_matching_service_tag() {
         var page = tracingRepository
-            .searchTraces(QUERY_CONTEXT, new TraceSearchCriteria(Map.of("service.name", Fixtures.SERVICE_NAME), 20, null, null, Map.of()))
+            .searchTraces(QUERY_CONTEXT, new TraceSearchCriteria(Map.of(), 20, null, null, Map.of("service.name", Fixtures.SERVICE_NAME)))
             .blockingGet();
 
         assertThat(page.getContent()).extracting(Trace::traceId).containsExactlyInAnyOrder(Fixtures.TRACE_OK_ID, Fixtures.TRACE_ERROR_ID);
@@ -82,7 +82,7 @@ public abstract class TracingRepositoryTest extends AbstractRepositoryTest {
         var page = tracingRepository
             .searchTraces(
                 QUERY_CONTEXT,
-                new TraceSearchCriteria(Map.of("service.name", "service-that-does-not-exist"), 20, null, null, Map.of())
+                new TraceSearchCriteria(Map.of(), 20, null, null, Map.of("service.name", "service-that-does-not-exist"))
             )
             .blockingGet();
 
