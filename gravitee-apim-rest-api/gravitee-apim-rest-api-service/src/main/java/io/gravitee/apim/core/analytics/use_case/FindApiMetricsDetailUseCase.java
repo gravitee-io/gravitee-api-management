@@ -21,6 +21,7 @@ import io.gravitee.apim.core.analytics.query_service.AnalyticsQueryService;
 import io.gravitee.apim.core.application.crud_service.ApplicationCrudService;
 import io.gravitee.apim.core.gateway.query_service.InstanceQueryService;
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
+import io.gravitee.apim.core.plan.model.PlanSummary;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.gravitee.rest.api.model.v4.plan.BasePlanEntity;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
@@ -117,7 +118,7 @@ public class FindApiMetricsDetailUseCase {
     private GenericPlanEntity getPlan(String planId) {
         final BasePlanEntity unknownPlan = BasePlanEntity.builder().id(planId).name(UNKNOWN).build();
         try {
-            return planId != null ? planCrudService.getById(planId) : unknownPlan;
+            return planId != null ? PlanSummary.of(planCrudService.getById(planId)) : unknownPlan;
         } catch (PlanNotFoundException | TechnicalManagementException e) {
             return unknownPlan;
         }
