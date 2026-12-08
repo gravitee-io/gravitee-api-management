@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 import { EnvironmentNotificationsTable } from './EnvironmentNotificationsTable';
 import { mapApplicationNotificationsToRows } from '../../applications/components/notifications/notificationHelpers';
@@ -131,13 +132,16 @@ describe('EnvironmentNotificationsTable', () => {
         expect(screen.queryByLabelText('Actions for Email alerts')).toBeNull();
     });
 
-    it('offers the actions menu on a notification created by the Kubernetes Operator', () => {
+    it('offers Edit and Delete on a notification created by the Kubernetes Operator', async () => {
+        const user = userEvent.setup();
         const { notification, notifier } = buildRow();
         const rows = mapApplicationNotificationsToRows([{ ...notification, origin: 'KUBERNETES' }], notifier ? [notifier] : []);
 
         render(<EnvironmentNotificationsTable {...baseProps} rows={rows} canUpdate={() => true} canDelete={true} />);
+        await user.click(screen.getByLabelText('Actions for Email alerts'));
 
-        expect(screen.getByLabelText('Actions for Email alerts')).not.toBeNull();
+        expect(await screen.findByRole('menuitem', { name: 'Edit' })).not.toBeNull();
+        expect(screen.getByRole('menuitem', { name: 'Delete' })).not.toBeNull();
     });
 
     it('shows an empty state when there are no configured notifications', () => {

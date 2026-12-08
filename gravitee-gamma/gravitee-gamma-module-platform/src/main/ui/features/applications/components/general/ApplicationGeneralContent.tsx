@@ -37,7 +37,7 @@ import {
     hasApplicationGeneralValidationErrors,
     isApplicationDetailsSectionDirty,
     isApplicationGeneralFormDirty,
-    isApplicationGeneralReadOnly,
+    isApplicationArchived,
     isApplicationOAuthSectionDirty,
     validateApplicationDetailsSection,
     validateApplicationGeneralForm,
@@ -55,7 +55,7 @@ export function ApplicationGeneralContent({ application }: Readonly<{ applicatio
 
     const isSimple = application.type === 'SIMPLE';
     const needsTypeConfig = !isSimple;
-    const isArchived = isApplicationGeneralReadOnly(application);
+    const isArchived = isApplicationArchived(application);
     const isFormDisabled = !permissionsReady || isArchived || !canUpdate;
     const showSubscribeToApis = permissionsReady && !isArchived && canUpdate;
     const canManageCertificates = permissionsReady && !isArchived && canUpdate;

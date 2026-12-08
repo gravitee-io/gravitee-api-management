@@ -17,7 +17,6 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 import { ApplicationNotificationSettingsPage } from './ApplicationNotificationSettingsPage';
-import { useApplicationDetailContext } from '../features/applications/context/ApplicationDetailContext';
 import { useApplicationNotificationPermissions } from '../features/applications/hooks/useApplicationNotificationPermissions';
 import {
     useApplicationMetadata,
@@ -32,7 +31,6 @@ import {
 import type { ApplicationNotifier } from '../features/applications/types/applicationNotification';
 import { notify } from '../shared/notify';
 
-jest.mock('../features/applications/context/ApplicationDetailContext');
 jest.mock('../features/applications/hooks/useApplicationNotificationPermissions');
 jest.mock('../features/applications/hooks/useApplicationNotifications');
 jest.mock('../shared/notify', () => ({
@@ -46,7 +44,6 @@ jest.mock('../features/applications/components/metadata/ApplicationMetadataSecti
     ApplicationMetadataSection: (props: Record<string, unknown>) => mockApplicationMetadataSection(props),
 }));
 
-const mockUseApplicationDetailContext = jest.mocked(useApplicationDetailContext);
 const mockUseApplicationNotificationPermissions = jest.mocked(useApplicationNotificationPermissions);
 const mockUseApplicationNotifications = jest.mocked(useApplicationNotifications);
 const mockUseApplicationMetadata = jest.mocked(useApplicationMetadata);
@@ -75,12 +72,6 @@ function renderPage() {
 
 describe('ApplicationNotificationSettingsPage create follow-up', () => {
     beforeEach(() => {
-        mockUseApplicationDetailContext.mockReturnValue({
-            application: { id: 'app-1', name: 'Billing', origin: 'MANAGEMENT' },
-            isLoading: false,
-            permissionsReady: true,
-            refetchPermissions: jest.fn(),
-        } as ReturnType<typeof useApplicationDetailContext>);
         mockUseApplicationNotificationPermissions.mockReturnValue({
             permissionsReady: true,
             canCreateNotification: true,
@@ -137,13 +128,7 @@ describe('ApplicationNotificationSettingsPage create follow-up', () => {
         });
     });
 
-    it('lets a user with full permissions manage the notifications and metadata of an application published by the Kubernetes Operator', () => {
-        mockUseApplicationDetailContext.mockReturnValue({
-            application: { id: 'app-1', name: 'Billing', origin: 'KUBERNETES' },
-            isLoading: false,
-            permissionsReady: true,
-            refetchPermissions: jest.fn(),
-        } as ReturnType<typeof useApplicationDetailContext>);
+    it('gives notification and metadata controls from permissions alone', () => {
         mockUseApplicationNotificationPermissions.mockReturnValue({
             permissionsReady: true,
             canCreateNotification: true,
