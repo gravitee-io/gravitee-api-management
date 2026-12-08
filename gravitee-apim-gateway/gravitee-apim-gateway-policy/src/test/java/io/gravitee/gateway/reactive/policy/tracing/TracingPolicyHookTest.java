@@ -31,6 +31,8 @@ import java.util.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -59,6 +61,7 @@ class TracingPolicyHookTest {
         hook = new TracingPolicyHook();
         lenient().when(ctx.getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED)).thenReturn(null);
         lenient().when(ctx.getInternalAttribute(TracingPolicyHook.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE)).thenReturn(null);
+        lenient().when(ctx.getInternalAttribute(TracingPolicyHook.ATTR_CURRENT_POLICY_NAME)).thenReturn(null);
     }
 
     @Test
@@ -248,6 +251,41 @@ class TracingPolicyHookTest {
             argThat(req -> req instanceof InternalRequest ir && !ir.attributes().containsKey("gravitee.policy.description"))
         );
         verify(ctx, never()).getInternalAttribute(TracingPolicyHook.ATTR_CURRENT_POLICY_DESCRIPTION);
+    }
+
+    @ParameterizedTest(name = "verbose={0}")
+    @ValueSource(booleans = { true, false })
+    void should_add_the_step_name_to_the_span_whatever_the_verbose_mode(boolean verbose) {
+        // Given
+        when(ctx.getTracer()).thenReturn(tracer);
+        when(tracer.startSpanFrom(any(InternalRequest.class))).thenReturn(span);
+        when(ctx.getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_VERBOSE_ENABLED)).thenReturn(verbose);
+        when(ctx.getInternalAttribute(TracingPolicyHook.ATTR_CURRENT_POLICY_NAME)).thenReturn("Add headers");
+
+        // When
+        hook.pre("test-policy", ctx, ExecutionPhase.REQUEST).test().assertResult();
+
+        // Then
+        verify(tracer).startSpanFrom(
+            argThat(req -> req instanceof InternalRequest ir && "Add headers".equals(ir.attributes().get("gravitee.policy.name")))
+        );
+    }
+
+    @Test
+    void should_not_add_a_step_name_to_the_span_when_the_step_has_none() {
+        // Given
+        when(ctx.getTracer()).thenReturn(tracer);
+        when(tracer.startSpanFrom(any(InternalRequest.class))).thenReturn(span);
+        when(ctx.getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_VERBOSE_ENABLED)).thenReturn(false);
+        when(ctx.getInternalAttribute(TracingPolicyHook.ATTR_CURRENT_POLICY_NAME)).thenReturn(" ");
+
+        // When
+        hook.pre("test-policy", ctx, ExecutionPhase.REQUEST).test().assertResult();
+
+        // Then
+        verify(tracer).startSpanFrom(
+            argThat(req -> req instanceof InternalRequest ir && !ir.attributes().containsKey("gravitee.policy.name"))
+        );
     }
 
     @Test

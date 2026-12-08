@@ -318,6 +318,47 @@ class HttpPolicyChainTest {
     }
 
     @Test
+    void should_set_policy_name_in_context_before_execution() {
+        // Given
+        final HttpPolicy httpPolicy1 = mock(HttpPolicy.class);
+        final HttpPolicy httpPolicy2 = mock(HttpPolicy.class);
+        final HttpPolicyChain httpPolicyChain = new HttpPolicyChain(CHAIN_ID, asList(httpPolicy1, httpPolicy2), ExecutionPhase.REQUEST);
+        Map<HttpPolicy, String> names = new IdentityHashMap<>();
+        names.put(httpPolicy1, "Add headers");
+        httpPolicyChain.setPolicyNames(names);
+        when(httpPolicy1.onRequest(ctx)).thenAnswer(inv -> {
+            assertThat((String) ctx.getInternalAttribute(TracingPolicyHook.ATTR_CURRENT_POLICY_NAME)).isEqualTo("Add headers");
+            return Completable.complete();
+        });
+        when(httpPolicy2.onRequest(ctx)).thenAnswer(inv -> {
+            assertThat((String) ctx.getInternalAttribute(TracingPolicyHook.ATTR_CURRENT_POLICY_NAME)).isNull();
+            return Completable.complete();
+        });
+
+        // When
+        httpPolicyChain.execute(ctx).test().assertComplete();
+
+        // Then
+        verify(httpPolicy1).onRequest(ctx);
+        verify(httpPolicy2).onRequest(ctx);
+    }
+
+    @Test
+    void should_not_set_policy_name_in_context_when_no_names_configured() {
+        // Given
+        final HttpPolicy httpPolicy1 = mock(HttpPolicy.class);
+        final HttpPolicyChain httpPolicyChain = new HttpPolicyChain(CHAIN_ID, asList(httpPolicy1), ExecutionPhase.REQUEST);
+        when(httpPolicy1.onRequest(ctx)).thenAnswer(inv -> {
+            assertThat((String) ctx.getInternalAttribute(TracingPolicyHook.ATTR_CURRENT_POLICY_NAME)).isNull();
+            return Completable.complete();
+        });
+
+        // When / Then
+        httpPolicyChain.execute(ctx).test().assertComplete();
+        verify(httpPolicy1).onRequest(ctx);
+    }
+
+    @Test
     void should_clear_policy_description_in_context_when_subsequent_policy_has_no_description() {
         final HttpPolicy httpPolicy1 = mock(HttpPolicy.class);
         final HttpPolicy httpPolicy2 = mock(HttpPolicy.class);

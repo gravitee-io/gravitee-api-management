@@ -35,7 +35,9 @@ public class TracingPolicyHook extends AbstractTracingHook implements PolicyHook
     private static final String HOOK_ID = "hook-tracing-policy";
 
     public static final String SPAN_POLICY_ATTR = "gravitee.policy";
+    public static final String SPAN_POLICY_NAME_ATTR = "gravitee.policy.name";
     public static final String SPAN_POLICY_DESCRIPTION_ATTR = "gravitee.policy.description";
+    public static final String ATTR_CURRENT_POLICY_NAME = "tracing.policy.current-name";
     public static final String ATTR_CURRENT_POLICY_DESCRIPTION = "tracing.policy.current-description";
     private static final String ATTR_SPAN_POLICY_TRIGGER_EXECUTED = "gravitee.policy.trigger.executed";
     private static final String ATTR_SPAN_POLICY_TRIGGER_CONDITION = "gravitee.policy.trigger.condition";
@@ -110,6 +112,10 @@ public class TracingPolicyHook extends AbstractTracingHook implements PolicyHook
     protected Map<String, String> spanAttributes(final String id, final HttpExecutionContext ctx, final ExecutionPhase executionPhase) {
         Map<String, String> spanAttributes = super.spanAttributes(id, ctx, executionPhase);
         spanAttributes.put(SPAN_POLICY_ATTR, id);
+        String name = ctx.getInternalAttribute(ATTR_CURRENT_POLICY_NAME);
+        if (name != null && !name.isBlank()) {
+            spanAttributes.put(SPAN_POLICY_NAME_ATTR, name);
+        }
         if (isVerboseEnabled(ctx)) {
             String description = ctx.getInternalAttribute(ATTR_CURRENT_POLICY_DESCRIPTION);
             if (description != null && !description.isBlank()) {
