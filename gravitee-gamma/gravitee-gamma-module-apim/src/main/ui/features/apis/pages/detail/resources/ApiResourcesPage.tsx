@@ -170,13 +170,12 @@ export function ApiResourcesPage() {
     const { apiId } = useParams<{ apiId: string }>();
     const navigate = useNavigate();
 
-    const canEditPermission = useHasPermission({ anyOf: ['api-definition-u'] });
+    const canModify = useHasPermission({ anyOf: ['api-definition-u'] });
     const { data: api, isLoading, isError } = useApiDetail(apiId);
     const { data: plugins = [] } = useResourcePlugins();
     const mutation = useUpdateApiResources(apiId);
 
     const resources = useMemo<ApiResource[]>(() => api?.resources ?? [], [api?.resources]);
-    const canModify = canEditPermission;
 
     const [search, setSearch] = useState('');
     const [page, setPage] = useState(1);
