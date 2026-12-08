@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import { useEnvironment, useHasPermission } from '@gravitee/gamma-modules-sdk';
-import { Alert, AlertDescription, Button, Skeleton } from '@gravitee/graphene-core';
+import { Button, Skeleton } from '@gravitee/graphene-core';
 import { ArrowLeftIcon } from '@gravitee/graphene-core/icons';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
@@ -36,8 +36,7 @@ export function ApiDynamicPropertiesPage() {
     const { api, isLoading, permissionsReady } = useApiDetailContext();
 
     const canEdit = useHasPermission({ allOf: ['api-definition-u'] });
-    const isKubernetesManaged = api?.definitionContext?.origin === 'KUBERNETES';
-    const isReadOnly = !permissionsReady || !canEdit || isKubernetesManaged;
+    const isReadOnly = !permissionsReady || !canEdit;
     const isV4 = api?.definitionVersion === 'V4';
     const dynamicPropertyDto = api?.services?.dynamicProperty;
 
@@ -96,15 +95,6 @@ export function ApiDynamicPropertiesPage() {
                     </p>
                 </div>
             </div>
-
-            {/* ─── Kubernetes read-only banner ───────────────────────────────────── */}
-            {isKubernetesManaged && (
-                <Alert>
-                    <AlertDescription>
-                        This API is managed by the Kubernetes operator. Dynamic property settings are read-only.
-                    </AlertDescription>
-                </Alert>
-            )}
 
             {/* ─── Form ─────────────────────────────────────────────────────────── */}
             <DynamicPropertiesForm

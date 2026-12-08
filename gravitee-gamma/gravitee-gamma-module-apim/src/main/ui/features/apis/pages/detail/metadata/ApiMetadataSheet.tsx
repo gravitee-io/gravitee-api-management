@@ -59,7 +59,6 @@ export function ApiMetadataSheet({
     open,
     mode,
     metadata,
-    readOnly = false,
     onClose,
     onSubmit,
     isSaving,
@@ -67,7 +66,6 @@ export function ApiMetadataSheet({
     open: boolean;
     mode: ApiMetadataSheetMode;
     metadata?: ApiMetadata;
-    readOnly?: boolean;
     onClose: () => void;
     onSubmit: (data: NewApiMetadataPayload | UpdateApiMetadataPayload) => void;
     isSaving: boolean;
@@ -102,7 +100,7 @@ export function ApiMetadataSheet({
         setForm(prev => ({ ...prev, format: newFormat, value: newFormat === 'BOOLEAN' ? 'false' : '' }));
     }
 
-    const fieldsDisabled = isSaving || readOnly;
+    const fieldsDisabled = isSaving;
     const isValid = form.name.trim() !== '' && isMetadataValueValid(form.format, form.value);
     const valueFormatError = getMetadataValueFormatError(form.format, form.value);
 
@@ -114,7 +112,7 @@ export function ApiMetadataSheet({
 
     function handleSubmit(e: FormEvent) {
         e.preventDefault();
-        if (readOnly || !isValid || !hasChanged) return;
+        if (!isValid || !hasChanged) return;
         const base = { name: form.name.trim(), format: form.format, value: form.value.trim() };
         if (mode === 'edit' && metadata) {
             onSubmit({ ...base, key: metadata.key, defaultValue: metadata.defaultValue } satisfies UpdateApiMetadataPayload);
@@ -237,13 +235,11 @@ export function ApiMetadataSheet({
 
                 <SheetFooter className="shrink-0 flex-row justify-end gap-2 border-t pt-4">
                     <Button type="button" variant="outline" onClick={onClose} disabled={isSaving}>
-                        {readOnly ? 'Close' : 'Cancel'}
+                        Cancel
                     </Button>
-                    {!readOnly && (
-                        <Button type="submit" form="api-metadata-form" disabled={!isValid || !hasChanged || isSaving}>
-                            {isSaving ? (mode === 'create' ? 'Adding…' : 'Updating…') : mode === 'create' ? 'Add' : 'Update'}
-                        </Button>
-                    )}
+                    <Button type="submit" form="api-metadata-form" disabled={!isValid || !hasChanged || isSaving}>
+                        {isSaving ? (mode === 'create' ? 'Adding…' : 'Updating…') : mode === 'create' ? 'Add' : 'Update'}
+                    </Button>
                 </SheetFooter>
             </SheetContent>
         </Sheet>

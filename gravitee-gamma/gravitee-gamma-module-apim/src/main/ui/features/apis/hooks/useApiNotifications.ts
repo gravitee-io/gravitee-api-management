@@ -71,8 +71,6 @@ export interface NotificationRow {
     notification: NotificationSettings;
     notifier: ApiNotifier | undefined;
     channel: NotificationChannel;
-    /** True when managed by Kubernetes — editing not allowed. */
-    isReadonly: boolean;
     /** PORTAL notification cannot be deleted. */
     canDelete: boolean;
 }
@@ -114,7 +112,6 @@ export function useApiNotifications(apiId: string | undefined) {
                 notification: n,
                 notifier,
                 channel,
-                isReadonly: Boolean(n.origin && n.origin !== 'MANAGEMENT'),
                 canDelete: n.config_type !== 'PORTAL',
             };
         });

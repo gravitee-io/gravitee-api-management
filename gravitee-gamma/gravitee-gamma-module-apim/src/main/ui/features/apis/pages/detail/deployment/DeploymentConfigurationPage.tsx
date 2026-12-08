@@ -47,11 +47,8 @@ export function DeploymentConfigurationPage() {
     const { data: orgTags = [], isLoading: tagsLoading } = useOrgTags();
     const { data: userTags = [], isLoading: userTagsLoading } = useUserTags();
 
-    // Sharding tags are part of the API definition, and are frozen for APIs synced from an
-    // external source (Kubernetes operator) — mirrors the classic console deployment-config guard.
     const canUpdate = useHasPermission({ anyOf: ['api-definition-u'] });
-    const isKubernetesOrigin = api?.definitionContext?.origin === 'KUBERNETES';
-    const isReadOnly = !canUpdate || isKubernetesOrigin;
+    const isReadOnly = !canUpdate;
 
     const [editedTags, setEditedTags] = useState<string[] | null>(null);
     const selectedTagIds = editedTags ?? api?.tags ?? [];
@@ -115,11 +112,7 @@ export function DeploymentConfigurationPage() {
 
                 {isReadOnly && !isLoading ? (
                     <Alert>
-                        <AlertDescription>
-                            {isKubernetesOrigin
-                                ? 'This API is managed by the Kubernetes operator. Sharding tags can only be changed from its source definition.'
-                                : 'You do not have permission to change sharding tags for this API.'}
-                        </AlertDescription>
+                        <AlertDescription>You do not have permission to change sharding tags for this API.</AlertDescription>
                     </Alert>
                 ) : null}
 

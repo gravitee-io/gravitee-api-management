@@ -61,8 +61,6 @@ export interface UseApiNotificationFormReturn {
     isUpdate: boolean;
     /** Permission to be on this screen (create for add, update for edit). */
     allowed: boolean;
-    /** Editing a row managed outside the console (e.g. Kubernetes) — fields are read-only. */
-    isReadonly: boolean;
     /** Edit mode, data loaded, but the requested notification no longer exists. */
     notFound: boolean;
     isLoading: boolean;
@@ -188,7 +186,6 @@ export function useApiNotificationForm(): UseApiNotificationFormReturn {
 
     const groupHookIds = useMemo(() => new Set(isUpdate ? (editingRow?.notification.groupHooks ?? []) : []), [isUpdate, editingRow]);
 
-    const isReadonly = Boolean(isUpdate && editingRow?.isReadonly);
     const notFound = isUpdate && !isLoading && !editingRow;
 
     const toggleHook = useCallback((hookId: string) => {
@@ -203,12 +200,12 @@ export function useApiNotificationForm(): UseApiNotificationFormReturn {
     const isPending = createMutation.isPending || updateMutation.isPending;
     const isNameValid = name.trim().length > 0;
     const hasChannel = isUpdate || Boolean(selectedNotifierId);
-    const canSubmit = !isReadonly && hasChannel && (isUpdate || isNameValid) && !isPending;
+    const canSubmit = hasChannel && (isUpdate || isNameValid) && !isPending;
 
     const backToList = useCallback(() => navigate('..'), [navigate]);
 
     const handleSave = useCallback(() => {
-        if (!apiId || isReadonly || isPending) return;
+        if (!apiId || isPending) return;
         setSaveError(null);
 
         // ── Edit: PUT with selected hooks (group hooks are not user-owned) + target ──
@@ -273,7 +270,6 @@ export function useApiNotificationForm(): UseApiNotificationFormReturn {
         );
     }, [
         apiId,
-        isReadonly,
         isPending,
         isUpdate,
         editingRow,
@@ -296,7 +292,6 @@ export function useApiNotificationForm(): UseApiNotificationFormReturn {
     return {
         isUpdate,
         allowed,
-        isReadonly,
         notFound,
         isLoading,
         isLoadingHooks,

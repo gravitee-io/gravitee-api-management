@@ -46,10 +46,9 @@ interface CategorySectionProps {
     selected: Set<string>;
     groupHookIds: Set<string>;
     onToggle: (hookId: string) => void;
-    readonly: boolean;
 }
 
-function CategorySection({ category, selected, groupHookIds, onToggle, readonly }: Readonly<CategorySectionProps>) {
+function CategorySection({ category, selected, groupHookIds, onToggle }: Readonly<CategorySectionProps>) {
     return (
         <div className="space-y-2">
             <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">{category.name}</p>
@@ -57,17 +56,16 @@ function CategorySection({ category, selected, groupHookIds, onToggle, readonly 
                 {category.hooks.map(hook => {
                     // Group-inherited hooks are shown for context but cannot be toggled.
                     const isGroupHook = groupHookIds.has(hook.id);
-                    const isDisabled = readonly || isGroupHook;
                     return (
                         <label
                             key={hook.id}
                             className="flex items-start gap-2 rounded-md p-2 transition-colors"
-                            style={isDisabled ? { opacity: 0.6 } : { cursor: 'pointer' }}
+                            style={isGroupHook ? { opacity: 0.6 } : { cursor: 'pointer' }}
                         >
                             <Checkbox
                                 checked={selected.has(hook.id)}
-                                onCheckedChange={() => !isDisabled && onToggle(hook.id)}
-                                disabled={isDisabled}
+                                onCheckedChange={() => !isGroupHook && onToggle(hook.id)}
+                                disabled={isGroupHook}
                                 className="mt-0.5 shrink-0"
                             />
                             <div className="min-w-0">
@@ -105,7 +103,6 @@ export function ApiNotificationFormPage() {
     const {
         isUpdate,
         allowed,
-        isReadonly,
         notFound,
         isLoading,
         isLoadingHooks,
@@ -202,7 +199,7 @@ export function ApiNotificationFormPage() {
                                     value={name}
                                     onChange={e => setName(e.target.value)}
                                     placeholder="e.g. Ops webhook"
-                                    disabled={nameReadonly || isReadonly || isPending}
+                                    disabled={nameReadonly || isPending}
                                     required={!isUpdate}
                                 />
                             </div>
@@ -248,7 +245,7 @@ export function ApiNotificationFormPage() {
                                     value={config}
                                     onChange={e => setConfig(e.target.value)}
                                     placeholder={targetPlaceholder}
-                                    disabled={isReadonly || isPending}
+                                    disabled={isPending}
                                 />
                             </div>
                         )}
@@ -265,7 +262,7 @@ export function ApiNotificationFormPage() {
                                 <Switch
                                     checked={useSystemProxy}
                                     onCheckedChange={setUseSystemProxy}
-                                    disabled={isReadonly || isPending}
+                                    disabled={isPending}
                                     aria-label="Use system proxy"
                                 />
                             </div>
@@ -282,7 +279,7 @@ export function ApiNotificationFormPage() {
                                     selectedValues={selectedGroups}
                                     onSelectedValuesChange={setSelectedGroups}
                                     emptyMessage="No groups are associated with this API."
-                                    disabled={isReadonly || isPending}
+                                    disabled={isPending}
                                 />
                             </div>
                         )}
@@ -307,7 +304,6 @@ export function ApiNotificationFormPage() {
                                                 selected={selectedHooks}
                                                 groupHookIds={groupHookIds}
                                                 onToggle={toggleHook}
-                                                readonly={isReadonly}
                                             />
                                         </Fragment>
                                     ))}
@@ -320,10 +316,10 @@ export function ApiNotificationFormPage() {
 
             {/* ─── Footer actions ──────────────────────────────────────────── */}
             <div className="flex items-center justify-end gap-3">
-                <Button type="button" variant="outline" onClick={handleCancel} disabled={!isReadonly && isPending}>
-                    {isReadonly ? 'Close' : 'Cancel'}
+                <Button type="button" variant="outline" onClick={handleCancel} disabled={isPending}>
+                    Cancel
                 </Button>
-                {!isReadonly && !noChannelsForAdd && (
+                {!noChannelsForAdd && (
                     <Button type="button" onClick={handleSave} disabled={!canSubmit}>
                         {isPending ? 'Saving…' : isUpdate ? 'Save' : 'Add notification'}
                     </Button>

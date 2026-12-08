@@ -135,13 +135,13 @@ describe('read-only', () => {
         expect(screen.getAllByText('Dynamic')).toHaveLength(2);
     });
 
-    it('offers no write control for an API managed by Kubernetes, like classic', () => {
+    it('offers write controls on an API managed by Kubernetes', () => {
         renderPage([PLAIN_PROP, DYNAMIC_PROP], { origin: 'KUBERNETES' });
 
-        expect(screen.queryByRole('button', { name: /add property/i })).toBeNull();
-        expect(screen.queryByRole('button', { name: /^import$/i })).toBeNull();
-        expect(screen.queryByRole('button', { name: /actions for/i })).toBeNull();
-        expect(screen.getByRole('button', { name: /manage dynamically/i })).toBeDisabled();
+        expect(screen.getByRole('button', { name: /add property/i })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /^import$/i })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: `Actions for ${PLAIN_PROP.key}` })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /manage dynamically/i })).toBeEnabled();
     });
 });
 
