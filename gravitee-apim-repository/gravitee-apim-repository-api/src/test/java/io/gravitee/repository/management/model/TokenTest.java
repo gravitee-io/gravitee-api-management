@@ -17,6 +17,7 @@ package io.gravitee.repository.management.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
@@ -37,5 +38,19 @@ class TokenTest {
 
         // The JDBC repository logs the whole item on create and update, and the object mapper on each statement.
         assertThat(token.toString()).contains("token-id", "my token", "USER", "user-id").doesNotContain("$2a$10$", "sha256:");
+    }
+
+    @Test
+    void should_tell_apart_two_tokens_that_differ_only_by_their_hash() {
+        Token token = Token.builder().id("token-id").name("my token").token("bcrypt-hash").tokenHash("sha256:" + "a".repeat(64)).build();
+        Token rehashed = token.toBuilder().tokenHash("sha256:" + "b".repeat(64)).build();
+        Token unmigrated = token.toBuilder().tokenHash(null).build();
+
+        SoftAssertions.assertSoftly(softly -> {
+            softly.assertThat(rehashed).as("another hash").isNotEqualTo(token);
+            softly.assertThat(unmigrated).as("no hash").isNotEqualTo(token);
+            softly.assertThat(token).as("no hash, seen from the other side").isNotEqualTo(unmigrated);
+            softly.assertThat(token.toBuilder().build()).as("the same hash").isEqualTo(token).hasSameHashCodeAs(token);
+        });
     }
 }
