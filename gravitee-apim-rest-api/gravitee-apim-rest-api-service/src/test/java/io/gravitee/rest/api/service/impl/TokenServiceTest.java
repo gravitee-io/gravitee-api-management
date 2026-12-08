@@ -15,14 +15,12 @@
  */
 package io.gravitee.rest.api.service.impl;
 
-import static com.google.common.collect.Sets.newHashSet;
 import static io.gravitee.repository.management.model.Token.AuditEvent.TOKEN_CREATED;
 import static io.gravitee.repository.management.model.Token.AuditEvent.TOKEN_DELETED;
 import static io.gravitee.rest.api.model.TokenReferenceType.USER;
-import static java.util.Arrays.asList;
-import static java.util.Collections.singletonList;
 import static java.util.Optional.of;
-import static org.junit.Assert.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.AdditionalAnswers.returnsFirstArg;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -40,10 +38,17 @@ import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.TokenNameAlreadyExistsException;
 import io.gravitee.rest.api.service.exceptions.TokenNotFoundException;
 import java.util.*;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.assertj.core.api.Condition;
 import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -66,6 +71,13 @@ public class TokenServiceTest {
     private static final String CURRENT_ENVIRONMENT = "test";
     private static final String CURRENT_ORGANIZATION = "gravitee";
 
+    /**
+     * The shape {@code TokenServiceImpl.create} generates, the only one the lookup accepts.
+     */
+    private static final String TOKEN_VALUE = "7ac8d0ea-6b1a-4a0d-8f2b-1c4e9d3a5b60";
+
+    private static final String TOKEN_VALUE_HASH = TokenHash.of(TOKEN_VALUE);
+
     @InjectMocks
     private final TokenService tokenService = new TokenServiceImpl();
 
@@ -75,8 +87,15 @@ public class TokenServiceTest {
     @Mock
     private AuditService auditService;
 
-    @Mock
-    private Token token;
+    private final Token token = Token.builder()
+        .id(TOKEN_ID)
+        .name("name")
+        .token("token")
+        .createdAt(new Date(1486771200000L))
+        .expiresAt(new Date(1486772200000L))
+        .lastUseAt(new Date(1486773200000L))
+        .referenceId(USER_ID)
+        .build();
 
     @Mock
     private PasswordEncoder passwordEncoder;
@@ -101,16 +120,9 @@ public class TokenServiceTest {
     @Before
     public void init() throws TechnicalException {
         setField(tokenService, "passwordEncoder", passwordEncoder);
-        when(passwordEncoder.matches(any(), any())).thenReturn(true);
+        lenient().when(passwordEncoder.matches(any(), any())).thenReturn(true);
 
-        when(token.getId()).thenReturn(TOKEN_ID);
-        when(token.getName()).thenReturn("name");
-        when(token.getToken()).thenReturn("token");
-        when(token.getCreatedAt()).thenReturn(new Date(1486771200000L));
-        when(token.getExpiresAt()).thenReturn(new Date(1486772200000L));
-        when(token.getLastUseAt()).thenReturn(new Date(1486773200000L));
-        when(token.getReferenceId()).thenReturn(USER_ID);
-        when(tokenRepository.findById(TOKEN_ID)).thenReturn(of(token));
+        lenient().when(tokenRepository.findById(TOKEN_ID)).thenReturn(of(token));
 
         SecurityContextHolder.setContext(
             new SecurityContext() {
@@ -161,67 +173,173 @@ public class TokenServiceTest {
     }
 
     @Test
-    public void shouldFindByUser() throws TechnicalException {
-        final Token token2 = new Token();
-        token2.setId("2");
+    public void should_find_by_user() throws TechnicalException {
+        final Token token2 = Token.builder().id("2").build();
 
-        when(tokenRepository.findByReference(eq(USER.name()), eq(USER_ID))).thenReturn(asList(token, token2));
+        when(tokenRepository.findByReference(eq(USER.name()), eq(USER_ID))).thenReturn(List.of(token, token2));
 
         final List<TokenEntity> tokens = tokenService.findByUser(USER_ID);
 
-        assertEquals(TOKEN_ID, tokens.get(0).getId());
-        assertEquals("name", tokens.get(0).getName());
-        assertNull("Token cannot be read after creation", tokens.get(0).getToken());
-        assertEquals(new Date(1486771200000L), tokens.get(0).getCreatedAt());
-        assertEquals(new Date(1486772200000L), tokens.get(0).getExpiresAt());
-        assertEquals(new Date(1486773200000L), tokens.get(0).getLastUseAt());
-        assertEquals("2", tokens.get(1).getId());
+        assertThat(tokens.get(0)).satisfies(
+            t -> assertThat(t.getId()).isEqualTo(TOKEN_ID),
+            t -> assertThat(t.getName()).isEqualTo("name"),
+            t -> assertThat(t.getToken()).as("Token cannot be read after creation").isNull(),
+            t -> assertThat(t.getCreatedAt()).isEqualTo(new Date(1486771200000L)),
+            t -> assertThat(t.getExpiresAt()).isEqualTo(new Date(1486772200000L)),
+            t -> assertThat(t.getLastUseAt()).isEqualTo(new Date(1486773200000L))
+        );
+        assertThat(tokens.get(1).getId()).isEqualTo("2");
     }
 
     @Test
-    public void shouldFindByToken() throws TechnicalException {
-        when(tokenRepository.findAll()).thenReturn(newHashSet(token));
-        when(tokenRepository.update(token)).thenReturn(token);
+    public void should_find_a_migrated_token_by_its_hash_without_running_bcrypt() throws TechnicalException {
+        final Token migrated = token.toBuilder().tokenHash(TOKEN_VALUE_HASH).build();
+        when(tokenRepository.findByTokenHash(TOKEN_VALUE_HASH)).thenReturn(of(migrated));
+        when(tokenRepository.update(migrated)).thenReturn(migrated);
 
-        final Token t = tokenService.findByToken("token");
+        final Token t = tokenService.findByToken(TOKEN_VALUE);
 
-        assertEquals(TOKEN_ID, t.getId());
-        assertEquals("name", t.getName());
-        assertEquals("token", t.getToken());
-        assertEquals(new Date(1486771200000L), t.getCreatedAt());
-        assertEquals(new Date(1486772200000L), t.getExpiresAt());
-        assertEquals(new Date(1486773200000L), t.getLastUseAt());
+        assertThat(t.getId()).isEqualTo(TOKEN_ID);
+        verify(passwordEncoder, never()).matches(any(), any());
+        verify(tokenRepository, never()).findWithoutTokenHash(anyInt());
     }
 
     @Test
-    public void shouldCreate() throws TechnicalException {
+    public void should_write_the_hash_of_a_legacy_token_on_first_use() throws TechnicalException {
+        when(tokenRepository.findByTokenHash(TOKEN_VALUE_HASH)).thenReturn(Optional.empty());
+        when(tokenRepository.findWithoutTokenHash(anyInt())).thenReturn(List.of(token));
+        when(tokenRepository.update(any())).thenAnswer(returnsFirstArg());
+
+        final Token t = tokenService.findByToken(TOKEN_VALUE);
+
+        assertThat(t.getTokenHash()).as("the next call takes the fast path").isEqualTo(TOKEN_VALUE_HASH);
+        verify(tokenRepository).update(argThat(updated -> TOKEN_VALUE_HASH.equals(updated.getTokenHash())));
+    }
+
+    @Test
+    public void should_refuse_a_value_the_server_cannot_have_generated_without_reading_the_repository() {
+        final Throwable throwable = catchThrowable(() -> tokenService.findByToken("not-a-token"));
+
+        assertThat(throwable).isInstanceOf(TokenNotFoundException.class);
+        verifyNoInteractions(tokenRepository);
+        verify(passwordEncoder, never()).matches(any(), any());
+    }
+
+    @Test
+    public void should_not_run_bcrypt_when_every_token_is_migrated() throws TechnicalException {
+        when(tokenRepository.findByTokenHash(TOKEN_VALUE_HASH)).thenReturn(Optional.empty());
+        when(tokenRepository.findWithoutTokenHash(anyInt())).thenReturn(List.of());
+
+        final Throwable throwable = catchThrowable(() -> tokenService.findByToken(TOKEN_VALUE));
+
+        assertThat(throwable).isInstanceOf(TokenNotFoundException.class);
+        verify(passwordEncoder, never()).matches(any(), any());
+    }
+
+    @Test
+    public void should_let_a_concurrent_authentication_wait_for_its_turn_instead_of_refusing_it() throws Exception {
+        final CountDownLatch firstScanStarted = new CountDownLatch(1);
+        final CountDownLatch firstScanMayFinish = new CountDownLatch(1);
+
+        when(tokenRepository.findByTokenHash(TOKEN_VALUE_HASH)).thenReturn(Optional.empty());
+        when(tokenRepository.findWithoutTokenHash(anyInt())).thenAnswer(invocation -> {
+            if (firstScanStarted.getCount() > 0) {
+                firstScanStarted.countDown();
+                firstScanMayFinish.await(10, TimeUnit.SECONDS);
+            }
+            return List.of(token);
+        });
+        when(tokenRepository.update(any())).thenAnswer(returnsFirstArg());
+
+        final ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            final Future<Token> held = executor.submit(() -> tokenService.findByToken(TOKEN_VALUE));
+            assertThat(firstScanStarted.await(10, TimeUnit.SECONDS)).as("the first pass holds the permit").isTrue();
+            firstScanMayFinish.countDown();
+
+            final Token second = tokenService.findByToken(TOKEN_VALUE);
+
+            assertThat(second.getId()).as("a valid token is not refused because another pass was running").isEqualTo(TOKEN_ID);
+            assertThat(held.get(10, TimeUnit.SECONDS).getId()).isEqualTo(TOKEN_ID);
+            verify(tokenRepository, times(2)).findWithoutTokenHash(anyInt());
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    public void should_refuse_a_token_once_the_wait_for_a_turn_runs_out() throws Exception {
+        setField(tokenService, "legacyScanWaitMs", 0L);
+        final CountDownLatch scanStarted = new CountDownLatch(1);
+        final CountDownLatch scanMayFinish = new CountDownLatch(1);
+
+        when(tokenRepository.findByTokenHash(TOKEN_VALUE_HASH)).thenReturn(Optional.empty());
+        when(tokenRepository.findWithoutTokenHash(anyInt())).thenAnswer(invocation -> {
+            scanStarted.countDown();
+            scanMayFinish.await(10, TimeUnit.SECONDS);
+            return List.of(token);
+        });
+        when(tokenRepository.update(any())).thenAnswer(returnsFirstArg());
+
+        final ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            final Future<Token> held = executor.submit(() -> tokenService.findByToken(TOKEN_VALUE));
+            assertThat(scanStarted.await(10, TimeUnit.SECONDS)).as("the first pass holds the permit").isTrue();
+
+            final Throwable refused = catchThrowable(() -> tokenService.findByToken(TOKEN_VALUE));
+            scanMayFinish.countDown();
+
+            assertThat(refused).as("refused with the same answer as an unknown token").isInstanceOf(TokenNotFoundException.class);
+            assertThat(held.get(10, TimeUnit.SECONDS).getId()).as("the running pass still answers").isEqualTo(TOKEN_ID);
+            verify(tokenRepository, times(1)).findWithoutTokenHash(anyInt());
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    public void should_create() throws TechnicalException {
         final NewTokenEntity newToken = new NewTokenEntity();
         newToken.setName("name");
 
+        when(passwordEncoder.encode(anyString())).thenReturn("bcrypt-hash");
         when(tokenRepository.create(any())).thenReturn(token);
 
-        tokenService.create(GraviteeContext.getExecutionContext(), newToken, USER_ID);
+        final TokenEntity created = tokenService.create(GraviteeContext.getExecutionContext(), newToken, USER_ID);
 
         verify(auditService).createOrganizationAuditLog(
             eq(GraviteeContext.getExecutionContext()),
-            argThat(auditLogData -> auditLogData.getEvent().equals(TOKEN_CREATED) && auditLogData.getOldValue() == null)
+            argThat(
+                auditLogData ->
+                    auditLogData.getEvent().equals(TOKEN_CREATED) &&
+                    auditLogData.getOldValue() == null &&
+                    withoutAuthenticators().matches((Token) auditLogData.getNewValue())
+            )
         );
-        verify(tokenRepository).create(any());
+
+        final ArgumentCaptor<Token> stored = ArgumentCaptor.forClass(Token.class);
+        verify(tokenRepository).create(stored.capture());
+        assertThat(stored.getValue()).satisfies(
+            t -> assertThat(t.getTokenHash()).as("searchable hash").isEqualTo(TokenHash.of(created.getToken())),
+            t -> assertThat(t.getToken()).as("bcrypt hash, still written").isEqualTo("bcrypt-hash")
+        );
         verify(tokenRepository).findByReference(eq(USER.name()), eq(USER_ID));
     }
 
-    @Test(expected = TokenNameAlreadyExistsException.class)
-    public void shouldNotCreateNameExists() throws TechnicalException {
+    @Test
+    public void should_not_create_if_name_already_exists() throws TechnicalException {
         final NewTokenEntity newToken = new NewTokenEntity();
         newToken.setName("name");
 
-        when(tokenRepository.findByReference(eq(USER.name()), eq(USER_ID))).thenReturn(singletonList(token));
+        when(tokenRepository.findByReference(eq(USER.name()), eq(USER_ID))).thenReturn(List.of(token));
 
-        tokenService.create(GraviteeContext.getExecutionContext(), newToken, USER_ID);
+        Throwable throwable = catchThrowable(() -> tokenService.create(GraviteeContext.getExecutionContext(), newToken, USER_ID));
+
+        assertThat(throwable).isInstanceOf(TokenNameAlreadyExistsException.class);
     }
 
     @Test
-    public void shouldRevoke() throws TechnicalException {
+    public void should_revoke() throws TechnicalException {
         tokenService.revoke(GraviteeContext.getExecutionContext(), TOKEN_ID);
 
         verify(auditService).createOrganizationAuditLog(
@@ -230,15 +348,15 @@ public class TokenServiceTest {
                 auditLogData ->
                     auditLogData.getEvent().equals(TOKEN_DELETED) &&
                     auditLogData.getOldValue() == null &&
-                    auditLogData.getNewValue().equals(token)
+                    withoutAuthenticators().matches((Token) auditLogData.getNewValue())
             )
         );
         verify(tokenRepository).delete(TOKEN_ID);
     }
 
     @Test
-    public void shouldRevokeByUser() throws TechnicalException {
-        when(tokenRepository.findByReference(eq(USER.name()), eq(USER_ID))).thenReturn(singletonList(token));
+    public void should_revoke_by_user() throws TechnicalException {
+        when(tokenRepository.findByReference(eq(USER.name()), eq(USER_ID))).thenReturn(List.of(token));
 
         tokenService.revokeByUser(GraviteeContext.getExecutionContext(), USER_ID);
 
@@ -248,81 +366,129 @@ public class TokenServiceTest {
                 auditLogData ->
                     auditLogData.getEvent().equals(TOKEN_DELETED) &&
                     auditLogData.getOldValue() == null &&
-                    auditLogData.getNewValue().equals(token)
+                    withoutAuthenticators().matches((Token) auditLogData.getNewValue())
             )
         );
         verify(tokenRepository).delete(TOKEN_ID);
     }
 
     @Test
-    public void findByToken_should_prioritize_last_used_token() throws TechnicalException {
-        Token tokens[] = { mock(Token.class), mock(Token.class), mock(Token.class), mock(Token.class) };
+    public void should_audit_the_token_without_its_authenticators() throws TechnicalException {
+        final Token audited = Token.builder()
+            .id(TOKEN_ID)
+            .name("name")
+            .token("bcrypt-hash")
+            .tokenHash(TOKEN_VALUE_HASH)
+            .referenceId(USER_ID)
+            .build();
+        when(tokenRepository.findById(TOKEN_ID)).thenReturn(of(audited));
 
-        when(tokens[0].getLastUseAt()).thenReturn(null);
+        tokenService.revoke(GraviteeContext.getExecutionContext(), TOKEN_ID);
 
-        when(tokens[1].getLastUseAt()).thenReturn(new Date(1486772200000L));
-        when(tokens[1].getToken()).thenReturn("encodedToken1");
+        final ArgumentCaptor<AuditService.AuditLogData> auditLog = ArgumentCaptor.forClass(AuditService.AuditLogData.class);
+        verify(auditService).createOrganizationAuditLog(eq(GraviteeContext.getExecutionContext()), auditLog.capture());
 
-        when(tokens[2].getLastUseAt()).thenReturn(new Date(1486772200999L));
-        when(tokens[2].getToken()).thenReturn("encodedToken2");
+        assertThat((Token) auditLog.getValue().getNewValue())
+            .as("an audit log reader learns what was revoked, not what authenticated it")
+            .satisfies(
+                t -> assertThat(t.getId()).isEqualTo(TOKEN_ID),
+                t -> assertThat(t.getName()).isEqualTo("name"),
+                t -> assertThat(t.getReferenceId()).isEqualTo(USER_ID),
+                t -> assertThat(t.getToken()).as("bcrypt hash").isNull(),
+                t -> assertThat(t.getTokenHash()).as("searchable hash").isNull()
+            );
+    }
 
-        when(tokens[3].getLastUseAt()).thenReturn(null);
+    private static Condition<Token> withoutAuthenticators() {
+        return new Condition<>(
+            t -> t.getToken() == null && t.getTokenHash() == null,
+            "a token carrying neither its bcrypt hash nor its searchable hash"
+        );
+    }
 
-        when(tokenRepository.findAll()).thenReturn(newHashSet(tokens));
+    /**
+     * Which candidate comes first is the repository's job — it pushes the order into the query, and its own tests pin
+     * it. What this one pins is that the service tries them in the order it was given and stops at the first match,
+     * since every candidate costs a bcrypt call.
+     */
+    @Test
+    public void findByToken_should_try_the_candidates_in_order_and_stop_at_the_first_match() throws TechnicalException {
+        List<Token> tokens = List.of(
+            Token.builder().id("a").token("encodedToken2").build(),
+            Token.builder().id("next").token("encodedToken1").build(),
+            Token.builder().id("z").token("encodedToken0").build()
+        );
+
+        when(tokenRepository.findWithoutTokenHash(anyInt())).thenReturn(tokens);
         doAnswer(returnsFirstArg()).when(tokenRepository).update(any());
 
-        when(passwordEncoder.matches("inputToken", "encodedToken2")).thenReturn(false);
-        when(passwordEncoder.matches("inputToken", "encodedToken1")).thenReturn(true);
+        when(passwordEncoder.matches(TOKEN_VALUE, "encodedToken2")).thenReturn(false);
+        when(passwordEncoder.matches(TOKEN_VALUE, "encodedToken1")).thenReturn(true);
 
-        Token resultToken = tokenService.findByToken("inputToken");
+        Token resultToken = tokenService.findByToken(TOKEN_VALUE);
 
-        // Assert that token1 has been returned cause it's the one matching input token
-        assertSame(resultToken, tokens[1]);
+        assertThat(resultToken.getId()).isEqualTo("next");
 
-        // Assert that there was only 2 interactions with the passwordEncoder check, in this order :
-        //   - first, token2 cause it's the most recently used
-        //   - then, token1 cause it's the next most recently used
-        // Token0 and token3 has not been checked
         InOrder inOrder = inOrder(passwordEncoder);
-        inOrder.verify(passwordEncoder, times(1)).matches("inputToken", "encodedToken2");
-        inOrder.verify(passwordEncoder, times(1)).matches("inputToken", "encodedToken1");
+        inOrder.verify(passwordEncoder, times(1)).matches(TOKEN_VALUE, "encodedToken2");
+        inOrder.verify(passwordEncoder, times(1)).matches(TOKEN_VALUE, "encodedToken1");
         inOrder.verifyNoMoreInteractions();
     }
 
-    @Test(expected = TokenNotFoundException.class)
+    @Test
+    public void findByToken_should_not_failed_if_matcher_failed() throws TechnicalException {
+        // Given
+        when(tokenRepository.findWithoutTokenHash(anyInt())).thenReturn(
+            List.of(Token.builder().id("failed").lastUseAt(new Date()).token("a").build(), Token.builder().token("b").build())
+        );
+        doAnswer(returnsFirstArg()).when(tokenRepository).update(any());
+
+        when(passwordEncoder.matches(anyString(), eq("a"))).thenThrow(new RuntimeException("Mocked exception"));
+        when(passwordEncoder.matches(anyString(), eq("b"))).thenReturn(true);
+
+        // When
+        Token resultToken = tokenService.findByToken(TOKEN_VALUE);
+
+        // Then
+        assertThat(resultToken.getToken()).isEqualTo("b");
+    }
+
+    @Test
     public void findByToken_should_throw_TokenNotFound_when_no_token_matches() throws TechnicalException {
-        Token tokens[] = { mock(Token.class), mock(Token.class), mock(Token.class), mock(Token.class) };
-        when(tokenRepository.findAll()).thenReturn(newHashSet(tokens));
+        var tokens = List.of(
+            Token.builder().id(UUID.randomUUID().toString()).build(),
+            Token.builder().id(UUID.randomUUID().toString()).build(),
+            Token.builder().id(UUID.randomUUID().toString()).build(),
+            Token.builder().id(UUID.randomUUID().toString()).build()
+        );
+        when(tokenRepository.findWithoutTokenHash(anyInt())).thenReturn(tokens);
         when(passwordEncoder.matches(any(), any())).thenReturn(false);
 
-        try {
-            tokenService.findByToken("inputToken");
-        } catch (Exception e) {
-            // Assert that all 4 tokens have been checked using passwordEncoder
-            // And none of them have been updated
-            verify(passwordEncoder, times(4)).matches(any(), any());
-            verify(tokenRepository, never()).update(any());
-            throw e;
-        }
+        Throwable throwable = catchThrowable(() -> tokenService.findByToken(TOKEN_VALUE));
+
+        assertThat(throwable).isInstanceOf(TokenNotFoundException.class);
+        // every candidate is tried, and none is updated
+        verify(passwordEncoder, times(4)).matches(any(), any());
+        verify(tokenRepository, never()).update(any());
     }
 
     @Test
     public void should_return_token_does_not_exist() throws TechnicalException {
         when(tokenRepository.findById(TOKEN_ID)).thenReturn(Optional.empty());
         boolean tokenExistsForUser = tokenService.tokenExistsForUser(TOKEN_ID, USER_ID);
-        assertFalse(tokenExistsForUser);
+        assertThat(tokenExistsForUser).isFalse();
     }
 
     @Test
-    public void should_return_token_does_not_exist_because_does_not_belong_to_user() throws TechnicalException {
-        when(token.getReferenceId()).thenReturn("another_user_id");
+    public void should_return_token_does_not_exist_because_does_not_belong_to_user() {
+        token.setReferenceId("another_user_id");
         boolean tokenExistsForUser = tokenService.tokenExistsForUser(TOKEN_ID, USER_ID);
-        assertFalse(tokenExistsForUser);
+        assertThat(tokenExistsForUser).isFalse();
     }
 
     @Test
-    public void should_return_token_exists() throws TechnicalException {
+    public void should_return_token_exists() {
         boolean tokenExistsForUser = tokenService.tokenExistsForUser(TOKEN_ID, USER_ID);
-        assertTrue(tokenExistsForUser);
+        assertThat(tokenExistsForUser).isTrue();
     }
 }
