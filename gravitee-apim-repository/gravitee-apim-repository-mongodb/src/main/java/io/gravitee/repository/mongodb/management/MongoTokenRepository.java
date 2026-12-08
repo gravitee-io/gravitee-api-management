@@ -122,13 +122,13 @@ public class MongoTokenRepository implements TokenRepository {
 
     @Override
     public Optional<Token> findByTokenHash(String tokenHash) throws TechnicalException {
-        log.debug("Find token by hash");
+        LOGGER.debug("Find token by hash");
         return internalTokenRepo.findByTokenHash(tokenHash).map(mapper::map);
     }
 
     @Override
     public List<Token> findWithoutTokenHash(int limit) throws TechnicalException {
-        log.debug("Find the tokens without hash, at most {}", limit);
+        LOGGER.debug("Find the tokens without hash, at most {}", limit);
         return internalTokenRepo.findByTokenHashIsNullOrderByLastUseAtDesc(PageRequest.of(0, limit)).stream().map(mapper::map).toList();
     }
 
