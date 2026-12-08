@@ -792,6 +792,9 @@ const apisRoutes: Routes = [
         data: {
           menu: null,
           docs: null,
+          permissions: {
+            anyOf: ['api-definition-r'],
+          },
         },
         children: [
           {
@@ -986,6 +989,9 @@ const apisRoutes: Routes = [
         path: 'v4/policy-studio/:planIndex/:flowIndex',
         data: {
           docs: null,
+          permissions: {
+            anyOf: ['api-definition-r'],
+          },
         },
         component: ApiV4PolicyStudioDesignComponent,
       },

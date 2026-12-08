@@ -48,7 +48,7 @@ import {
   PlanV4,
 } from '../../../../entities/management-api-v2';
 import { expectGetSharedPolicyGroupPolicyPluginRequest } from '../../../../services-ngx/shared-policy-groups.service.spec';
-import { GioTestingPermissionProvider } from '../../../../shared/components/gio-permission/gio-permission.service';
+import { GioPermissionService, GioTestingPermissionProvider } from '../../../../shared/components/gio-permission/gio-permission.service';
 import { SnackBarService } from '../../../../services-ngx/snack-bar.service';
 
 describe('ApiV4PolicyStudioDesignComponent', () => {
@@ -61,7 +61,7 @@ describe('ApiV4PolicyStudioDesignComponent', () => {
     snapshot: { params: { apiId: API_ID } },
     params: routeParams$.asObservable(),
   };
-  const permissions = ['api-definition-u'];
+  const permissions = ['api-definition-u', 'api-plan-r', 'api-gateway_definition-r'];
 
   let fixture: ComponentFixture<ApiV4PolicyStudioDesignComponent>;
   let component: ApiV4PolicyStudioDesignComponent;
@@ -222,6 +222,39 @@ describe('ApiV4PolicyStudioDesignComponent', () => {
     it('should make policy studio readonly', async () => {
       const isReadOnly = await policyStudioHarness.isReadOnly();
       expect(isReadOnly).toBe(true);
+    });
+  });
+
+  describe('without the plan gateway read permissions', () => {
+    let policyStudioHarness: GioPolicyStudioHarness;
+
+    beforeEach(async () => {
+      jest.spyOn(TestBed.inject(GioPermissionService), 'hasAllMatching').mockReturnValue(false);
+      const api = fakeApiV4({
+        id: API_ID,
+        type: 'MESSAGE',
+        listeners: [{ type: 'SUBSCRIPTION', entrypoints: [{ type: 'webhook' }] }],
+        flows: [
+          {
+            name: 'my flow',
+            enabled: true,
+            selectors: [{ type: 'CHANNEL', channel: 'my-channel', channelOperator: 'EQUALS' }],
+          },
+        ],
+      });
+
+      expectEntrypointsGetRequest([{ id: 'webhook', name: 'Webhook', supportedModes: ['SUBSCRIBE'] }]);
+      expectEndpointsGetRequest([{ id: 'kafka', name: 'Kafka', supportedModes: ['PUBLISH', 'SUBSCRIBE'] }]);
+      expectGetPolicies();
+      expectGetSharedPolicyGroupPolicyPluginRequest(httpTestingController);
+      expectListApiPlans(API_ID, [fakePlanV4({ name: 'PlanA' })]);
+      expectGetApi(api);
+      policyStudioHarness = await loader.getHarness(GioPolicyStudioHarness);
+    });
+
+    it('should show the API flows only', async () => {
+      expect(component.plans).toEqual([]);
+      expect((await policyStudioHarness.getFlowsMenu()).map(group => group.name)).toEqual(['All plans']);
     });
   });
 
