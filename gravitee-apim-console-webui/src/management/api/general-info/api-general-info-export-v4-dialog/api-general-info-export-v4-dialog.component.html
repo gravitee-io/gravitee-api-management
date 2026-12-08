@@ -28,6 +28,9 @@
             {{ option.label }}
           </mat-checkbox>
         </div>
+        <gio-banner-warning *ngIf="!canReadPlanGatewayDetails" class="content__plans-warning" data-testid="api_info_export_plans_warning">
+          Your permissions do not include the plan security configuration and flows: plans are exported without them.
+        </gio-banner-warning>
       </div>
     </mat-tab>
     <!-- Tab - Export CRD -->
@@ -47,6 +50,9 @@
           </a>
         </div>
       </gio-banner-info>
+      <gio-banner-warning *ngIf="!canReadPlanGatewayDetails" data-testid="api_info_export_crd_not_allowed">
+        Exporting the CRD requires the API_PLAN[READ] and API_GATEWAY_DEFINITION[READ] permissions.
+      </gio-banner-warning>
     </mat-tab>
     <!-- Tab - Terraform HCL resource -->
     <mat-tab>
@@ -73,7 +79,14 @@
 
 <mat-dialog-actions align="end" class="actions">
   <button mat-flat-button [mat-dialog-close]="false">Cancel</button>
-  <button color="primary" mat-raised-button (click)="onExport()" [hidden]="selectedTabIndex === 2" data-testid="api_info_export_api">
+  <button
+    color="primary"
+    mat-raised-button
+    [hidden]="selectedTabIndex === 2"
+    [disabled]="selectedTabIndex === 1 && !canReadPlanGatewayDetails"
+    (click)="onExport()"
+    data-testid="api_info_export_api"
+  >
     Export
   </button>
 </mat-dialog-actions>
