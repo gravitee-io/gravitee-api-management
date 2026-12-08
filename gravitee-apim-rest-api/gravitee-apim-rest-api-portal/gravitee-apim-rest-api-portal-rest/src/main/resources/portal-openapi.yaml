@@ -1022,7 +1022,9 @@ paths:
                 With `settings.tls.csr`, the certificate signing request is checked first: when it is refused, nothing is
                 created, and the 400 error has the code `errors.clientCertificateRequest.invalid` or
                 `errors.clientCertificateRequest.tooLong`. A certificate is not needed with it. If the request cannot be
-                stored once the application is created, the application is archived and the error is returned.
+                stored once the application is created, the application is archived and the error is returned. If archiving
+                fails too, the 500 error has the code `errors.application.createdWithoutCertificateRequest` and the
+                `applicationId` parameter: the application exists without its request and must not be created again.
 
                 User must have MANAGEMENT_APPLICATION[CREATE] permission.
             operationId: createApplication

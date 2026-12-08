@@ -53,6 +53,7 @@ import io.gravitee.rest.api.service.ApplicationService;
 import io.gravitee.rest.api.service.SubscriptionService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import io.gravitee.rest.api.service.exceptions.ApplicationCreatedWithoutCertificateRequestException;
 import io.gravitee.rest.api.service.filtering.FilteringService;
 import io.gravitee.rest.api.service.notification.ApplicationHook;
 import io.gravitee.rest.api.service.notification.Hook;
@@ -65,11 +66,13 @@ import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.Response;
 import java.util.*;
 import java.util.stream.Collectors;
+import lombok.CustomLog;
 
 /**
  * @author Florent CHAMFROY (florent.chamfroy at graviteesource.com)
  * @author GraviteeSource Team
  */
+@CustomLog
 public class ApplicationsResource extends AbstractResource<Application, String> {
 
     protected static final String METADATA_SUBSCRIPTIONS_KEY = "subscriptions";
@@ -170,7 +173,8 @@ public class ApplicationsResource extends AbstractResource<Application, String> 
     /**
      * The request was checked before the application was created, so storing it only fails on a technical error or if
      * CSR upload was turned off in between. The new application is then archived, so that the error the caller gets is
-     * true and a retry does not leave a duplicate behind.
+     * true and a retry does not leave a duplicate behind. If archiving fails too, the caller is told that the
+     * application exists, so that it opens it instead of creating it again.
      */
     private void storeCertificateRequestOrArchive(ExecutionContext executionContext, String applicationId, String csr) {
         try {
@@ -182,6 +186,12 @@ public class ApplicationsResource extends AbstractResource<Application, String> 
                 applicationService.archive(executionContext, applicationId);
             } catch (RuntimeException archiveFailure) {
                 storeFailure.addSuppressed(archiveFailure);
+                log.error(
+                    "Application [{}] stays active without its certificate signing request: archiving it failed",
+                    applicationId,
+                    storeFailure
+                );
+                throw new ApplicationCreatedWithoutCertificateRequestException(applicationId, storeFailure);
             }
             throw storeFailure;
         }

@@ -234,15 +234,22 @@ class ApplicationsResourceCreateWithCsrTest extends AbstractResourceTest {
         }
 
         @Test
-        void should_answer_the_store_error_even_when_archiving_fails_too() {
+        void should_tell_the_caller_the_application_exists_when_archiving_fails_too() {
             doThrow(new TechnicalManagementException("archive failed"))
                 .when(applicationService)
                 .archive(GraviteeContext.getExecutionContext(), APPLICATION_ID);
 
             var response = target().request().post(json(anApplicationInput(new TlsClientSettings().csr(anRsaCsr()))));
 
-            assertThat(response.getStatus()).isEqualTo(HttpStatusCode.NOT_FOUND_404);
+            assertThat(response.getStatus()).isEqualTo(HttpStatusCode.INTERNAL_SERVER_ERROR_500);
+            assertThat(response.readEntity(ErrorResponse.class).getErrors())
+                .singleElement()
+                .satisfies(error -> {
+                    assertThat(error.getCode()).isEqualTo("errors.application.createdWithoutCertificateRequest");
+                    assertThat(error.getParameters()).containsEntry("applicationId", APPLICATION_ID);
+                });
             verify(applicationService).archive(GraviteeContext.getExecutionContext(), APPLICATION_ID);
+            assertThat(clientCertificateRequestCrudService.storage()).isEmpty();
         }
     }
 
