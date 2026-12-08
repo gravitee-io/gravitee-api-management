@@ -370,6 +370,7 @@ public class ApiResource_UpdateApiTest extends ApiResourceTest {
 
         final Response response = rootTarget(API).request().put(Entity.json(updateApiV4));
         assertEquals(OK_200, response.getStatus());
+        assertThat(response.readEntity(ApiV4.class).getFlows()).isNullOrEmpty();
 
         verify(apiServiceV4).update(
             eq(GraviteeContext.getExecutionContext()),
@@ -381,8 +382,28 @@ public class ApiResource_UpdateApiTest extends ApiResourceTest {
     }
 
     @Test
+    public void should_report_the_deployment_state_of_the_api_before_filtering_it_for_a_caller_who_cannot_read_definition() {
+        ApiEntity apiEntity = ApiFixtures.aModelHttpApiV4().toBuilder().id(API).flows(List.of(FlowFixtures.aModelFlowHttpV4())).build();
+        withoutDefinitionRead();
+        when(apiSearchServiceV4.findGenericById(GraviteeContext.getExecutionContext(), API, true, false, false)).thenReturn(apiEntity);
+        when(
+            apiServiceV4.update(eq(GraviteeContext.getExecutionContext()), eq(API), any(UpdateApiEntity.class), eq(false), eq(USER_NAME))
+        ).thenReturn(apiEntity);
+        // In sync only as stored: the filtered API has no flows
+        when(apiStateServiceV4.isSynchronized(eq(GraviteeContext.getExecutionContext()), eq(apiEntity))).thenAnswer(invocation ->
+            !((ApiEntity) invocation.getArgument(1)).getFlows().isEmpty()
+        );
+
+        final Response response = rootTarget(API).request().put(Entity.json(ApiFixtures.anUpdateApiV4()));
+
+        assertEquals(OK_200, response.getStatus());
+        assertEquals(GenericApi.DeploymentStateEnum.DEPLOYED, response.readEntity(ApiV4.class).getDeploymentState());
+    }
+
+    @Test
     public void should_take_flows_of_v4_api_from_request_when_caller_can_read_definition() {
-        ApiEntity apiEntity = ApiFixtures.aModelHttpApiV4().toBuilder().id(API).build();
+        var storedFlow = FlowFixtures.aModelFlowHttpV4();
+        ApiEntity apiEntity = ApiFixtures.aModelHttpApiV4().toBuilder().id(API).flows(List.of(storedFlow)).build();
         UpdateApiV4 updateApiV4 = ApiFixtures.anUpdateApiV4();
         updateApiV4.setFlows(List.of());
 
@@ -393,6 +414,7 @@ public class ApiResource_UpdateApiTest extends ApiResourceTest {
 
         final Response response = rootTarget(API).request().put(Entity.json(updateApiV4));
         assertEquals(OK_200, response.getStatus());
+        assertThat(response.readEntity(ApiV4.class).getFlows()).hasSize(1);
 
         verify(apiServiceV4).update(
             eq(GraviteeContext.getExecutionContext()),
@@ -407,7 +429,11 @@ public class ApiResource_UpdateApiTest extends ApiResourceTest {
     public void should_keep_stored_flows_of_v2_api_when_caller_cannot_read_definition() {
         var storedFlow = FlowFixtures.aModelFlowV2();
         storedFlow.setName("stored");
-        io.gravitee.rest.api.model.api.ApiEntity apiEntity = ApiFixtures.aModelApiV2().toBuilder().id(API).flows(List.of(storedFlow)).build();
+        io.gravitee.rest.api.model.api.ApiEntity apiEntity = ApiFixtures.aModelApiV2()
+            .toBuilder()
+            .id(API)
+            .flows(List.of(storedFlow))
+            .build();
         UpdateApiV2 updateApiV2 = ApiFixtures.anUpdateApiV2();
         updateApiV2.setFlows(List.of());
         withoutDefinitionRead();
@@ -424,6 +450,7 @@ public class ApiResource_UpdateApiTest extends ApiResourceTest {
 
         final Response response = rootTarget(API).request().put(Entity.json(updateApiV2));
         assertEquals(OK_200, response.getStatus());
+        assertThat(response.readEntity(ApiV2.class).getFlows()).isNullOrEmpty();
 
         verify(apiService).update(
             eq(GraviteeContext.getExecutionContext()),
@@ -444,9 +471,7 @@ public class ApiResource_UpdateApiTest extends ApiResourceTest {
         var existingApi = fixtures.core.model.ApiFixtures.aNativeApi().toBuilder().id(API).build();
         apiCrudService.initWith(List.of(existingApi));
         withoutDefinitionRead();
-        when(apiSearchServiceV4.findGenericById(GraviteeContext.getExecutionContext(), API, true, false, false)).thenReturn(
-            existingEntity
-        );
+        when(apiSearchServiceV4.findGenericById(GraviteeContext.getExecutionContext(), API, true, false, false)).thenReturn(existingEntity);
         when(validateApiDomainService.validateAndSanitizeForUpdate(eq(existingApi), any(), any(), any(), any())).thenReturn(existingApi);
 
         var updateApiV4 = ApiFixtures.anUpdateApiV4().type(ApiType.NATIVE).flows(List.of());

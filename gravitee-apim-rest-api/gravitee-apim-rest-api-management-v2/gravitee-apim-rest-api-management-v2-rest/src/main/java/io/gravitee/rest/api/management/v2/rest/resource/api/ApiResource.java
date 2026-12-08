@@ -352,14 +352,14 @@ public class ApiResource extends AbstractResource {
                 if (!(currentEntity instanceof ApiEntity) && !(currentEntity instanceof NativeApiEntity)) {
                     yield Response.status(Response.Status.BAD_REQUEST).entity(apiInvalid(apiId)).build();
                 }
-                yield apiResponse(updateApiV4(currentEntity, (UpdateApiV4) updateApi, keepStoredFlows));
+                yield apiResponseFor(apiId, updateApiV4(currentEntity, (UpdateApiV4) updateApi, keepStoredFlows));
             }
             case V2 -> {
                 final boolean keepStoredFlows = cannotReadApiDefinition(apiId);
                 final GenericApiEntity currentEntity = getGenericApiEntityById(apiId, false, keepStoredFlows, false, false);
                 evaluateIfMatch(headers, Long.toString(currentEntity.getUpdatedAt().getTime()));
                 yield currentEntity instanceof io.gravitee.rest.api.model.api.ApiEntity
-                    ? apiResponse(updateApiV2(currentEntity, (UpdateApiV2) updateApi, keepStoredFlows))
+                    ? apiResponseFor(apiId, updateApiV2(currentEntity, (UpdateApiV2) updateApi, keepStoredFlows))
                     : Response.status(Response.Status.BAD_REQUEST).entity(apiInvalid(apiId)).build();
             }
             case FEDERATED -> {
@@ -454,7 +454,6 @@ public class ApiResource extends AbstractResource {
             false, //TODO as plans should be updated in a separate endpoint, we don't need to check for plans. Once "/v4" resources in MAPI V1 are removed, we can remove this parameter.
             getAuthenticatedUser()
         );
-        setPicturesUrl(updatedApi);
         return updatedApi;
     }
 
@@ -482,7 +481,6 @@ public class ApiResource extends AbstractResource {
             apiToUpdate,
             false
         );
-        setPicturesUrl(updatedApi);
         return updatedApi;
     }
 
@@ -1130,6 +1128,17 @@ public class ApiResource extends AbstractResource {
         baos.write(image.getContent(), 0, image.getContent().length);
 
         return Response.ok(baos).cacheControl(cc).tag(etag).type(image.getType()).build();
+    }
+
+    /**
+     * Responds with an API the caller has just written, filtered like the API read: what the caller cannot read is removed.
+     */
+    private Response apiResponseFor(String apiId, GenericApiEntity apiEntity) {
+        final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+        // The deployment state compares the API with its deployed definition: compute it before any filtering
+        final boolean isSynchronized = apiStateService.isSynchronized(executionContext, apiEntity);
+        prepareDataForResponse(apiId, executionContext, apiEntity);
+        return apiResponse(apiEntity, isSynchronized);
     }
 
     private Response apiResponse(GenericApiEntity apiEntity) {
