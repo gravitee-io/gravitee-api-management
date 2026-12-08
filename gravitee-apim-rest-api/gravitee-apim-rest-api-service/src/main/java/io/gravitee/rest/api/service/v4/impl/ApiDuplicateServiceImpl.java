@@ -92,6 +92,7 @@ public class ApiDuplicateServiceImpl extends AbstractService implements ApiDupli
             .toBuilder()
             .id(null)
             .crossId(null)
+            .hrid(null)
             .primaryOwner(null)
             .apiVersion(duplicateOptions.getVersion() == null ? sourceApi.getApiVersion() : duplicateOptions.getVersion())
             .listeners(duplicatedListeners)
@@ -136,6 +137,7 @@ public class ApiDuplicateServiceImpl extends AbstractService implements ApiDupli
                 planEntity.setApiId(duplicate.getId());
                 planEntity.setReferenceId(duplicate.getId());
                 planEntity.setId(UuidString.generateRandom());
+                planEntity.setHrid(null);
                 if (planEntity.getGeneralConditions() != null) {
                     planEntity.setGeneralConditions(pagesIdMapping.get(planEntity.getGeneralConditions()));
                 }
