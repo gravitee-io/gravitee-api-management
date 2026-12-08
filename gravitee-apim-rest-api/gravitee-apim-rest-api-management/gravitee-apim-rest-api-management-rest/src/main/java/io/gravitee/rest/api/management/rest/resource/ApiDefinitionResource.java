@@ -16,6 +16,7 @@
 package io.gravitee.rest.api.management.rest.resource;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.gravitee.apim.infra.json.jackson.PlanGatewayDetailsPayloadMask;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.model.*;
 import io.gravitee.rest.api.model.api.ApiEntity;
@@ -68,7 +69,7 @@ public class ApiDefinitionResource extends AbstractResource {
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(
         summary = "Export the API definition in JSON format",
-        description = "User must have the API_DEFINITION[READ] permission to use this service"
+        description = "User must have the API_DEFINITION[READ] permission to use this service." + ApiResource.EXPORTED_PLANS_NOTE
     )
     @ApiResponse(
         responseCode = "200",
@@ -82,7 +83,7 @@ public class ApiDefinitionResource extends AbstractResource {
         final String apiDefinition = canUpdateApiDefinition(executionContext, api)
             ? apiExportService.exportAsJson(executionContext, api, EXPORT_VERSION)
             : apiExportService.exportAsMaskedJson(executionContext, api, EXPORT_VERSION);
-        return Response.ok(apiDefinition).build();
+        return Response.ok(withReadablePlans(executionContext, apiDefinition)).build();
     }
 
     @PATCH
@@ -90,7 +91,9 @@ public class ApiDefinitionResource extends AbstractResource {
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(
         summary = "Update the API with json patches",
-        description = "User must have the API_DEFINITION[UPDATE] permission to use this service." + ApiResource.IMPORTED_PLANS_NOTE
+        description = "User must have the API_DEFINITION[UPDATE] permission to use this service." +
+            ApiResource.IMPORTED_PLANS_NOTE +
+            ApiResource.EXPORTED_PLANS_NOTE
     )
     @ApiResponse(
         responseCode = "200",
@@ -105,14 +108,21 @@ public class ApiDefinitionResource extends AbstractResource {
     ) {
         final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
         final ApiEntity apiEntity = getApi(executionContext);
-        String apiDefinition = apiExportService.exportAsJson(executionContext, apiEntity.getId(), EXPORT_VERSION);
+        // Patched as the caller reads it: a test on a detail it cannot read fails, and the update ignores the plans it sends back
+        String apiDefinition = withReadablePlans(
+            executionContext,
+            apiExportService.exportAsJson(executionContext, apiEntity.getId(), EXPORT_VERSION)
+        );
         try {
             String apiDefinitionModified = jsonPatchService.execute(apiDefinition, patches);
             if (dryRun) {
                 return Response.ok(apiDefinitionModified).build();
             }
             ApiEntity updatedApi = apiDuplicatorService.updateWithImportedDefinition(executionContext, apiDefinitionModified);
-            final String apiDefinitionUpdated = apiExportService.exportAsJson(executionContext, api, EXPORT_VERSION);
+            final String apiDefinitionUpdated = withReadablePlans(
+                executionContext,
+                apiExportService.exportAsJson(executionContext, api, EXPORT_VERSION)
+            );
             return Response.ok(apiDefinitionUpdated)
                 .tag(Long.toString(updatedApi.getUpdatedAt().getTime()))
                 .lastModified(updatedApi.getUpdatedAt())
@@ -123,6 +133,14 @@ public class ApiDefinitionResource extends AbstractResource {
                 .lastModified(apiEntity.getUpdatedAt())
                 .build();
         }
+    }
+
+    /**
+     * The API definition as the caller reads it: without the plan gateway read permissions, the plans come without their gateway
+     * details.
+     */
+    private String withReadablePlans(final ExecutionContext executionContext, String apiDefinition) {
+        return canReadFullPlan(executionContext, api) ? apiDefinition : PlanGatewayDetailsPayloadMask.mask(apiDefinition);
     }
 
     private ApiEntity getApi(final ExecutionContext executionContext) {
