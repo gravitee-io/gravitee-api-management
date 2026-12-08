@@ -62,6 +62,24 @@
 			<artifactId>gravitee-apim-rest-api-model</artifactId>
 			<version>${project.version}</version>
 		</dependency>
+
+		<!-- Image processing -->
+		<dependency>
+			<groupId>com.twelvemonkeys.imageio</groupId>
+			<artifactId>imageio-core</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>com.twelvemonkeys.imageio</groupId>
+			<artifactId>imageio-jpeg</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>com.twelvemonkeys.imageio</groupId>
+			<artifactId>imageio-batik</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.apache.xmlgraphics</groupId>
+			<artifactId>batik-transcoder</artifactId>
+		</dependency>
 		<dependency>
 			<groupId>io.gravitee.apim.rest.api.idp</groupId>
 			<artifactId>gravitee-apim-rest-api-idp-core</artifactId>
