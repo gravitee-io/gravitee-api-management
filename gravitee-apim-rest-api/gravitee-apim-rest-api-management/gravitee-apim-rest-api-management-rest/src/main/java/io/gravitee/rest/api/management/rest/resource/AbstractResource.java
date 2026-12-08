@@ -19,13 +19,17 @@ import static io.gravitee.rest.api.model.MembershipMemberType.USER;
 import static io.gravitee.rest.api.model.MembershipReferenceType.API;
 import static io.gravitee.rest.api.model.MembershipReferenceType.GROUP;
 
+import io.gravitee.apim.core.api.model.property.EncryptedPropertyMask;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.definition.model.Proxy;
+import io.gravitee.definition.model.VirtualHost;
 import io.gravitee.node.api.license.License;
 import io.gravitee.node.api.license.LicenseManager;
 import io.gravitee.rest.api.idp.api.authentication.UserDetails;
 import io.gravitee.rest.api.model.MembershipEntity;
 import io.gravitee.rest.api.model.RoleEntity;
+import io.gravitee.rest.api.model.api.ApiEntity;
 import io.gravitee.rest.api.model.api.ApiQuery;
 import io.gravitee.rest.api.model.common.PageableImpl;
 import io.gravitee.rest.api.model.permissions.RolePermission;
@@ -139,6 +143,40 @@ public abstract class AbstractResource {
             hasPermission(executionContext, RolePermission.API_GATEWAY_DEFINITION, apiId, RolePermissionAction.READ) &&
             hasPermission(executionContext, RolePermission.API_PLAN, apiId, RolePermissionAction.READ)
         );
+    }
+
+    /**
+     * Removes from an API returned in a response what the caller cannot read: without the definition read permission, the proxy
+     * details, flows, properties, services, resources, path mappings and response templates; without the plan gateway read
+     * permissions, the plans, which the plan endpoints return as summaries.
+     */
+    protected void filterApiForResponse(final ExecutionContext executionContext, final ApiEntity apiEntity) {
+        final String apiId = apiEntity.getId();
+        if (!canReadFullPlan(executionContext, apiId)) {
+            apiEntity.setPlans(Collections.emptySet());
+        }
+        if (hasPermission(executionContext, RolePermission.API_DEFINITION, apiId, RolePermissionAction.READ)) {
+            if (!canUpdateApiDefinition(executionContext, apiId)) {
+                apiEntity.setProperties(EncryptedPropertyMask.mask(apiEntity.getProperties()));
+            }
+        } else {
+            filterSensitiveData(apiEntity);
+        }
+    }
+
+    private static void filterSensitiveData(ApiEntity entity) {
+        final Proxy filteredProxy = new Proxy();
+        final VirtualHost virtualHost = entity.getProxy().getVirtualHosts().get(0);
+        virtualHost.setHost(null);
+        filteredProxy.setVirtualHosts(Collections.singletonList(virtualHost));
+
+        entity.setProxy(filteredProxy);
+        entity.setProperties(null);
+        entity.setServices(null);
+        entity.setResources(null);
+        entity.setPathMappings(null);
+        entity.setResponseTemplates(null);
+        entity.setFlows(null);
     }
 
     protected boolean canReadAPIConfiguration() {

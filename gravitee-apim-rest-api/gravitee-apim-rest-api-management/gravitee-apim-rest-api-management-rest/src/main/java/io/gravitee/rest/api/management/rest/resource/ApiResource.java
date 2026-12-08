@@ -16,18 +16,14 @@
 package io.gravitee.rest.api.management.rest.resource;
 
 import static java.lang.String.format;
-import static java.util.Collections.singletonList;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.gravitee.apim.core.api.model.property.EncryptedPropertyMask;
 import io.gravitee.apim.core.debug.use_case.DebugApiUseCase;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.definition.model.DefinitionVersion;
-import io.gravitee.definition.model.Proxy;
-import io.gravitee.definition.model.VirtualHost;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.rest.api.exception.InvalidImageException;
 import io.gravitee.rest.api.management.rest.mapper.DebugApiMapper;
@@ -168,7 +164,8 @@ public class ApiResource extends AbstractResource {
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(
         summary = "Get the API",
-        description = "User must have the READ permission on the API_DEFINITION to use this service on a private API."
+        description = "User must have the READ permission on the API_DEFINITION to use this service on a private API." +
+            " Callers without both API_PLAN[READ] and API_GATEWAY_DEFINITION[READ] get no plans: the plan endpoints return them as summaries."
     )
     @ApiResponse(
         responseCode = "200",
@@ -182,7 +179,7 @@ public class ApiResource extends AbstractResource {
         if (hasPermission(executionContext, RolePermission.API_DEFINITION, api, RolePermissionAction.READ)) {
             setPictures(apiEntity);
         }
-        filterForResponse(executionContext, apiEntity);
+        filterApiForResponse(executionContext, apiEntity);
         return Response.ok(apiEntity).tag(Long.toString(apiEntity.getUpdatedAt().getTime())).lastModified(apiEntity.getUpdatedAt()).build();
     }
 
@@ -344,7 +341,7 @@ public class ApiResource extends AbstractResource {
 
         final ApiEntity updatedApi = apiService.update(GraviteeContext.getExecutionContext(), api, apiToUpdate, true);
         setPictures(updatedApi);
-        filterForResponse(GraviteeContext.getExecutionContext(), updatedApi);
+        filterApiForResponse(GraviteeContext.getExecutionContext(), updatedApi);
 
         return Response.ok(updatedApi)
             .tag(Long.toString(updatedApi.getUpdatedAt().getTime()))
@@ -386,7 +383,7 @@ public class ApiResource extends AbstractResource {
                 EventType.PUBLISH_API,
                 apiDeploymentEntity
             );
-            filterForResponse(GraviteeContext.getExecutionContext(), apiEntity);
+            filterApiForResponse(GraviteeContext.getExecutionContext(), apiEntity);
             return Response.ok(apiEntity)
                 .tag(Long.toString(apiEntity.getUpdatedAt().getTime()))
                 .lastModified(apiEntity.getUpdatedAt())
@@ -459,7 +456,7 @@ public class ApiResource extends AbstractResource {
     public Response rollbackApi(@Parameter(name = "api", required = true) @Valid @NotNull final RollbackApiEntity apiEntity) {
         try {
             ApiEntity rollbackedApi = apiService.rollback(GraviteeContext.getExecutionContext(), api, apiEntity);
-            filterForResponse(GraviteeContext.getExecutionContext(), rollbackedApi);
+            filterApiForResponse(GraviteeContext.getExecutionContext(), rollbackedApi);
             return Response.ok(rollbackedApi)
                 .tag(Long.toString(rollbackedApi.getUpdatedAt().getTime()))
                 .lastModified(rollbackedApi.getUpdatedAt())
@@ -563,7 +560,7 @@ public class ApiResource extends AbstractResource {
             apiEntity.getId(),
             sanitizedPayload
         );
-        filterForResponse(GraviteeContext.getExecutionContext(), updatedApi);
+        filterApiForResponse(GraviteeContext.getExecutionContext(), updatedApi);
         return Response.ok(updatedApi)
             .tag(Long.toString(updatedApi.getUpdatedAt().getTime()))
             .lastModified(updatedApi.getUpdatedAt())
@@ -592,7 +589,7 @@ public class ApiResource extends AbstractResource {
         final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
         SwaggerApiEntity swaggerApiEntity = swaggerService.createAPI(executionContext, swaggerDescriptor);
         final ApiEntity updatedApi = apiService.updateFromSwagger(executionContext, api, swaggerApiEntity, swaggerDescriptor);
-        filterForResponse(executionContext, updatedApi);
+        filterApiForResponse(executionContext, updatedApi);
         return Response.ok(updatedApi)
             .tag(Long.toString(updatedApi.getUpdatedAt().getTime()))
             .lastModified(updatedApi.getUpdatedAt())
@@ -625,7 +622,7 @@ public class ApiResource extends AbstractResource {
             DefinitionVersion.valueOfLabel(definitionVersion)
         );
         final ApiEntity updatedApi = apiService.updateFromSwagger(executionContext, api, swaggerApiEntity, swaggerDescriptor);
-        filterForResponse(executionContext, updatedApi);
+        filterApiForResponse(executionContext, updatedApi);
         return Response.ok(updatedApi)
             .tag(Long.toString(updatedApi.getUpdatedAt().getTime()))
             .lastModified(updatedApi.getUpdatedAt())
@@ -726,7 +723,7 @@ public class ApiResource extends AbstractResource {
             page,
             DefinitionVersion.valueOfLabel(definitionVersion)
         );
-        filterForResponse(GraviteeContext.getExecutionContext(), updatedApi);
+        filterApiForResponse(GraviteeContext.getExecutionContext(), updatedApi);
         return Response.ok(updatedApi)
             .tag(Long.toString(updatedApi.getUpdatedAt().getTime()))
             .lastModified(updatedApi.getUpdatedAt())
@@ -1069,35 +1066,6 @@ public class ApiResource extends AbstractResource {
         if (!canReadFullPlan(executionContext, api)) {
             apiToUpdate.setPlans(null);
         }
-    }
-
-    /**
-     * Removes from an API returned in a response what the caller cannot read: without the definition read permission, the proxy
-     * details, paths, flows, properties, services, resources, path mappings and response templates.
-     */
-    private void filterForResponse(final ExecutionContext executionContext, final ApiEntity apiEntity) {
-        if (hasPermission(executionContext, RolePermission.API_DEFINITION, api, RolePermissionAction.READ)) {
-            if (!canUpdateApiDefinition(executionContext, api)) {
-                apiEntity.setProperties(EncryptedPropertyMask.mask(apiEntity.getProperties()));
-            }
-        } else {
-            filterSensitiveData(apiEntity);
-        }
-    }
-
-    private void filterSensitiveData(ApiEntity entity) {
-        final Proxy filteredProxy = new Proxy();
-        final VirtualHost virtualHost = entity.getProxy().getVirtualHosts().get(0);
-        virtualHost.setHost(null);
-        filteredProxy.setVirtualHosts(singletonList(virtualHost));
-
-        entity.setProxy(filteredProxy);
-        entity.setProperties(null);
-        entity.setServices(null);
-        entity.setResources(null);
-        entity.setPathMappings(null);
-        entity.setResponseTemplates(null);
-        entity.setFlows(null);
     }
 
     private Object sanitizeInlineImages(Object apiDefinitionOrUrl) {
