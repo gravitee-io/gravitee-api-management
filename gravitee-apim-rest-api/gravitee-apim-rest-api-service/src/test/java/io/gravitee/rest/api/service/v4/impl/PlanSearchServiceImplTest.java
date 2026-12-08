@@ -179,6 +179,17 @@ public class PlanSearchServiceImplTest {
     }
 
     @Test
+    public void shouldNotFindByIdWhenTheApiOfThePlanDoesNotExist() throws TechnicalException {
+        plan.setEnvironmentId(GraviteeContext.getDefaultEnvironment());
+        when(planRepository.findById(PLAN_ID)).thenReturn(Optional.of(plan));
+        when(apiRepository.findById(API_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN_ID))
+            .isInstanceOf(PlanNotFoundException.class)
+            .hasMessageContaining(PLAN_ID);
+    }
+
+    @Test
     public void shouldNotFindByIdBecausePlanBelongsToAnotherEnvironment() throws TechnicalException {
         plan.setEnvironmentId("another-environment");
         when(planRepository.findById(PLAN_ID)).thenReturn(Optional.of(plan));
