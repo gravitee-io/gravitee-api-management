@@ -18,6 +18,25 @@ import { parse } from 'yaml';
 import { generateFullReleaseConfig } from '../pipeline-full-release';
 
 describe('Full release tests', () => {
+  it('should only use << for config parameters', () => {
+    // CircleCI rejects the whole config on any other `<<`, such as a bash here-string, before a job runs.
+    const generated = generateFullReleaseConfig({
+      action: 'full_release',
+      sha1: '784ff35ca',
+      changedFiles: [],
+      buildNum: '1234',
+      buildId: '1234',
+      graviteeioVersion: '4.2.3',
+      branch: '4.2.x',
+      baseBranch: '4.2.x',
+      isDryRun: false,
+      apimVersionPath: './src/pipelines/tests/resources/common/pom-snapshot.xml',
+      releasedTags: ['4.2.0', '4.1.0'],
+    }).stringify();
+
+    expect(generated).not.toMatch(/(?<!\\)<<(?!\s*(parameters|pipeline)\.)/);
+  });
+
   it('should only rehearse the Jira release in a dry run', () => {
     // A rehearsal pushed no tag, so the version it names is not released and must stay open.
     const closeStep = (isDryRun: boolean): string => {
