@@ -84,6 +84,7 @@ class ApisResource_DefinitionReadTest extends AbstractApisResourceTest {
 
         assertThat(api.getId()).isEqualTo(HTTP_API);
         assertThat(api.getEndpointGroups()).isNullOrEmpty();
+        assertThat(api.getFlows()).isNullOrEmpty();
         assertThat(api.getProperties()).isNullOrEmpty();
         assertThat(api.getResources()).isNullOrEmpty();
         var httpListener = api.getListeners().getFirst().getHttpListener();
@@ -119,6 +120,7 @@ class ApisResource_DefinitionReadTest extends AbstractApisResourceTest {
 
         assertThat(api.getId()).isEqualTo(NATIVE_API);
         assertThat(api.getEndpointGroups()).isNullOrEmpty();
+        assertThat(api.getFlows()).isNullOrEmpty();
         assertThat(api.getProperties()).isNullOrEmpty();
         assertThat(api.getResources()).isNullOrEmpty();
         var entrypoint = api.getListeners().getFirst().getKafkaListener().getEntrypoints().getFirst();
@@ -135,6 +137,7 @@ class ApisResource_DefinitionReadTest extends AbstractApisResourceTest {
         ApiV2 api = call(endpoint).getFirst().getApiV2();
 
         assertThat(api.getId()).isEqualTo(V2_API);
+        assertThat(api.getFlows()).isNullOrEmpty();
         assertThat(api.getProxy().getGroups()).isNullOrEmpty();
         assertThat(api.getProxy().getVirtualHosts()).hasSize(1);
         assertThat(api.getProxy().getVirtualHosts().getFirst().getHost()).isNull();
@@ -180,6 +183,9 @@ class ApisResource_DefinitionReadTest extends AbstractApisResourceTest {
 
         ApiV4 http = apis.get(0).getApiV4();
         assertThat(http.getEndpointGroups()).hasSize(1);
+        assertThat(http.getFlows()).hasSize(1);
+        assertThat(apis.get(1).getApiV4().getFlows()).hasSize(1);
+        assertThat(apis.get(2).getApiV2().getFlows()).hasSize(1);
         assertThat(http.getProperties()).hasSize(1);
         assertThat(http.getListeners().getFirst().getHttpListener().getPaths()).hasSize(2);
         assertThat(apis.get(1).getApiV4().getEndpointGroups()).hasSize(1);

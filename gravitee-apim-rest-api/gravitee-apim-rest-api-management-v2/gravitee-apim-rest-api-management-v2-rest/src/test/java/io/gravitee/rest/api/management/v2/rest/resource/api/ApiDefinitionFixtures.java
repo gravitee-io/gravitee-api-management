@@ -30,6 +30,7 @@ import io.gravitee.definition.model.v4.listener.subscription.SubscriptionListene
 import io.gravitee.definition.model.v4.nativeapi.NativeEndpoint;
 import io.gravitee.definition.model.v4.nativeapi.NativeEndpointGroup;
 import io.gravitee.definition.model.v4.nativeapi.NativeEntrypoint;
+import io.gravitee.definition.model.v4.nativeapi.NativeFlow;
 import io.gravitee.definition.model.v4.nativeapi.kafka.KafkaListener;
 import io.gravitee.definition.model.v4.property.Property;
 import io.gravitee.rest.api.model.v4.api.ApiEntity;
@@ -44,6 +45,7 @@ import java.util.Set;
 public final class ApiDefinitionFixtures {
 
     private static final String ENDPOINT = "endpoint";
+    private static final String FLOW = "flow";
     private static final String GROUP = "group";
     public static final String NATIVE_KAFKA = "native-kafka";
     private static final String PROPERTY_KEY = "key";
@@ -72,6 +74,9 @@ public final class ApiDefinitionFixtures {
         api.setEndpointGroups(List.of(group));
         api.setProperties(List.of(new Property(PROPERTY_KEY, PROPERTY_VALUE)));
         api.setResources(List.of(new io.gravitee.definition.model.v4.resource.Resource()));
+        var flow = new io.gravitee.definition.model.v4.flow.Flow();
+        flow.setName(FLOW);
+        api.setFlows(List.of(flow));
         return api;
     }
 
@@ -101,6 +106,9 @@ public final class ApiDefinitionFixtures {
         api.setEndpointGroups(List.of(group));
         api.setProperties(List.of(new Property(PROPERTY_KEY, PROPERTY_VALUE)));
         api.setResources(List.of(new io.gravitee.definition.model.v4.resource.Resource()));
+        var flow = new NativeFlow();
+        flow.setName(FLOW);
+        api.setFlows(List.of(flow));
         return api;
     }
 
@@ -147,6 +155,9 @@ public final class ApiDefinitionFixtures {
         var properties = new Properties();
         properties.setProperties(List.of(new io.gravitee.definition.model.Property(PROPERTY_KEY, PROPERTY_VALUE)));
         api.setProperties(properties);
+        var flow = new io.gravitee.definition.model.flow.Flow();
+        flow.setName(FLOW);
+        api.setFlows(List.of(flow));
         return api;
     }
 }
