@@ -17,12 +17,16 @@ package io.gravitee.apim.core.user.domain_service;
 
 import io.gravitee.apim.core.DomainService;
 import io.gravitee.apim.core.user.crud_service.UserCrudService;
+import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.rest.api.service.exceptions.UserNotFoundException;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 
 @DomainService
 @RequiredArgsConstructor
 public class ValidateUserInOrganizationDomainService {
+
+    private static final String ACTIVE = "ACTIVE";
 
     private final UserCrudService userCrudService;
 
@@ -35,9 +39,24 @@ public class ValidateUserInOrganizationDomainService {
      * @throws UserNotFoundException when the user does not exist or belongs to another organization
      */
     public void validate(String userId, String organizationId) {
-        userCrudService
-            .findBaseUserById(userId)
-            .filter(user -> organizationId.equalsIgnoreCase(user.getOrganizationId()))
+        inOrganization(userId, organizationId).orElseThrow(() -> new UserNotFoundException(userId));
+    }
+
+    /**
+     * Ensures the user belongs to the given organization and is active, so a deleted, pending or rejected account is
+     * treated as no user at all.
+     *
+     * @param userId the user who is to be given something, such as the ownership of an API
+     * @param organizationId the organization the request is scoped to
+     * @throws UserNotFoundException when the user does not exist, belongs to another organization or is not active
+     */
+    public void validateActive(String userId, String organizationId) {
+        inOrganization(userId, organizationId)
+            .filter(user -> ACTIVE.equals(user.getStatus()))
             .orElseThrow(() -> new UserNotFoundException(userId));
+    }
+
+    private Optional<BaseUserEntity> inOrganization(String userId, String organizationId) {
+        return userCrudService.findBaseUserById(userId).filter(user -> organizationId.equalsIgnoreCase(user.getOrganizationId()));
     }
 }
