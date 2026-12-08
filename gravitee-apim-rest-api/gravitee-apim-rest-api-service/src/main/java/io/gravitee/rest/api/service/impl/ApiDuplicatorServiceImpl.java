@@ -38,6 +38,7 @@ import io.gravitee.common.utils.IdGenerator;
 import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.Proxy;
 import io.gravitee.definition.model.VirtualHost;
+import io.gravitee.rest.api.exception.InvalidImageException;
 import io.gravitee.rest.api.model.AccessControlReferenceType;
 import io.gravitee.rest.api.model.GroupEntity;
 import io.gravitee.rest.api.model.ImportPageEntity;
@@ -87,6 +88,7 @@ import io.gravitee.rest.api.service.exceptions.UserNotFoundException;
 import io.gravitee.rest.api.service.imports.ImportApiJsonNode;
 import io.gravitee.rest.api.service.imports.ImportJsonNode;
 import io.gravitee.rest.api.service.imports.ImportJsonNodeWithIds;
+import io.gravitee.rest.api.service.sanitizer.ImageUtils;
 import io.gravitee.rest.api.service.sanitizer.UrlSanitizerUtils;
 import io.gravitee.rest.api.service.spring.ImportConfiguration;
 import io.vertx.core.buffer.Buffer;
@@ -444,6 +446,8 @@ public class ApiDuplicatorServiceImpl extends AbstractService implements ApiDupl
             // because definition could contains other values than the api itself (pages, members)
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
             .readValue(apiDefinition, UpdateApiEntity.class);
+        importedApi.setPicture(validImageOrNull(apiJsonNode.getId(), "picture", importedApi.getPicture()));
+        importedApi.setBackground(validImageOrNull(apiJsonNode.getId(), "background", importedApi.getBackground()));
 
         // Initialize with a default path
         if (
@@ -477,6 +481,16 @@ public class ApiDuplicatorServiceImpl extends AbstractService implements ApiDupl
         importedApi.setPlans(readPlansToImportFromDefinition(apiJsonNode, existingPlans));
 
         return importedApi;
+    }
+
+    private static String validImageOrNull(String apiId, String field, String image) {
+        try {
+            ImageUtils.verify(image);
+            return image;
+        } catch (InvalidImageException e) {
+            log.warn("Ignoring the {} of imported API {}: {}", field, apiId, e.getMessage());
+            return null;
+        }
     }
 
     protected Set<String> cleanDefinitionCategories(String environmentId, ImportApiJsonNode apiNode) {
