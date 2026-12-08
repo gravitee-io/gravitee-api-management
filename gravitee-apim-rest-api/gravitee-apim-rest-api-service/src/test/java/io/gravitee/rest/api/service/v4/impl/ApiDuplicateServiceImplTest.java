@@ -297,6 +297,37 @@ public class ApiDuplicateServiceImplTest {
     }
 
     @Test
+    void should_duplicate_api_without_its_hrid() {
+        sourceApi = sourceApi.toBuilder().hrid("source-api").build();
+
+        service.duplicate(GraviteeContext.getExecutionContext(), sourceApi, duplicateOptions);
+
+        var captor = ArgumentCaptor.forClass(ApiEntity.class);
+        verify(apiService).createWithImport(any(), captor.capture(), any());
+        Assertions.assertThat(captor.getValue().getHrid()).isNull();
+    }
+
+    @Test
+    void should_duplicate_plans_without_their_hrid() {
+        sourceApi = sourceApi
+            .toBuilder()
+            .plans(
+                sourceApi
+                    .getPlans()
+                    .stream()
+                    .map(plan -> plan.toBuilder().hrid("source-plan-" + plan.getId()).build())
+                    .collect(toSet())
+            )
+            .build();
+
+        service.duplicate(GraviteeContext.getExecutionContext(), sourceApi, duplicateOptions.withFilteredFields(List.of(PAGES, MEMBERS)));
+
+        var captor = ArgumentCaptor.forClass(PlanEntity.class);
+        verify(planService, times(sourceApi.getPlans().size())).createOrUpdatePlan(any(), captor.capture());
+        Assertions.assertThat(captor.getAllValues()).extracting(PlanEntity::getHrid).containsOnlyNulls();
+    }
+
+    @Test
     void should_override_version_if_provided() {
         ApiEntity duplicated = service.duplicate(
             GraviteeContext.getExecutionContext(),
