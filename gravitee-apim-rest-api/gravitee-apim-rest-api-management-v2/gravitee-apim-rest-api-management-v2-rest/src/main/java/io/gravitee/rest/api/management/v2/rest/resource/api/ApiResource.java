@@ -901,6 +901,13 @@ public class ApiResource extends AbstractResource {
         if (holdsEncryptedProperty(currentEntity) && !canUpdateApiDefinition(GraviteeContext.getExecutionContext(), apiId)) {
             throw new MissingPermissionException(RolePermission.API_DEFINITION, RolePermissionAction.UPDATE, apiId);
         }
+        if (
+            duplicateOptions.getFilteredFields() == null ||
+            !duplicateOptions.getFilteredFields().contains(DuplicateApiOptions.FilteredFieldsEnum.PLANS)
+        ) {
+            // The caller owns the copy, so the copied plans would show it what it cannot read here
+            checkCanReadFullApiPlan(apiId);
+        }
 
         GenericApiEntity duplicate;
 
