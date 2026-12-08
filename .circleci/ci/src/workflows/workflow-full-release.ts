@@ -21,6 +21,7 @@ import {
   BuildDockerChainguardImageJob,
   BuildDockerChainguardFipsImageJob,
   BuildDockerWebUiImageJob,
+  CloseJiraReleaseJob,
   ConsoleWebuiBuildJob,
   GammaWebuiBuildJob,
   PublishReleaseJob,
@@ -89,6 +90,9 @@ export class FullReleaseWorkflow {
 
     const releaseNoteApimJob = ReleaseNotesApimJob.create(dynamicConfig, environment);
     dynamicConfig.addJob(releaseNoteApimJob);
+
+    const closeJiraReleaseJob = CloseJiraReleaseJob.create(dynamicConfig, environment);
+    dynamicConfig.addJob(closeJiraReleaseJob);
 
     const publishReleaseJob = PublishReleaseJob.create(dynamicConfig, environment);
     dynamicConfig.addJob(publishReleaseJob);
@@ -353,6 +357,18 @@ export class FullReleaseWorkflow {
       new workflow.WorkflowJob(releaseNoteApimJob, {
         context: config.jobContext,
         name: 'Create release note pull request',
+        requires: [
+          'Release Helm Chart',
+          `Build and push RPM packages for APIM ${environment.graviteeioVersion}${environment.isDryRun ? ' - Dry Run' : ''}`,
+        ],
+      }),
+
+      // Close the version in Jira and open the next one. Same wait as the changelog, not after it:
+      // releasing a version does not change which tickets it carries, and a failed changelog must
+      // not leave the next version uncreated.
+      new workflow.WorkflowJob(closeJiraReleaseJob, {
+        context: config.jobContext,
+        name: 'Close the release in Jira',
         requires: [
           'Release Helm Chart',
           `Build and push RPM packages for APIM ${environment.graviteeioVersion}${environment.isDryRun ? ' - Dry Run' : ''}`,
