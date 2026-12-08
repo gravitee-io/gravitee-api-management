@@ -21,11 +21,13 @@ import static io.gravitee.rest.api.model.TokenReferenceType.USER;
 import static java.util.Optional.of;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.AdditionalAnswers.returnsFirstArg;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
 
+import com.google.common.base.Ticker;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.TokenRepository;
 import io.gravitee.repository.management.model.Token;
@@ -35,15 +37,20 @@ import io.gravitee.rest.api.model.TokenEntity;
 import io.gravitee.rest.api.service.AuditService;
 import io.gravitee.rest.api.service.TokenService;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.exceptions.TokenNameAlreadyExistsException;
 import io.gravitee.rest.api.service.exceptions.TokenNotFoundException;
+import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.IntStream;
 import org.assertj.core.api.Condition;
+import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -81,8 +88,12 @@ public class TokenServiceTest {
 
     private static final String TOKEN_VALUE_HASH = TokenHash.of(TOKEN_VALUE);
 
+    private static final String OTHER_TOKEN_VALUE = "0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0";
+
+    private final FakeTicker ticker = new FakeTicker();
+
     @InjectMocks
-    private final TokenService tokenService = new TokenServiceImpl();
+    private final TokenService tokenService = new TokenServiceImpl(ticker);
 
     @Mock
     private TokenRepository tokenRepository;
@@ -238,15 +249,70 @@ public class TokenServiceTest {
     }
 
     @Test
-    public void should_let_a_concurrent_authentication_wait_for_its_turn_instead_of_refusing_it() throws Exception {
-        final CountDownLatch firstScanStarted = new CountDownLatch(1);
-        final CountDownLatch firstScanMayFinish = new CountDownLatch(1);
-
+    public void should_find_a_legacy_token_on_a_later_page() throws TechnicalException {
+        final List<Token> firstPage = legacyTokens(TokenServiceImpl.LEGACY_SCAN_PAGE_SIZE);
+        final String lastIdOfFirstPage = firstPage.getLast().getId();
         when(tokenRepository.findByTokenHash(TOKEN_VALUE_HASH)).thenReturn(Optional.empty());
-        when(tokenRepository.findWithoutTokenHash(any(), anyInt())).thenAnswer(invocation -> {
-            if (firstScanStarted.getCount() > 0) {
-                firstScanStarted.countDown();
-                firstScanMayFinish.await(10, TimeUnit.SECONDS);
+        when(tokenRepository.findWithoutTokenHash(null, TokenServiceImpl.LEGACY_SCAN_PAGE_SIZE)).thenReturn(firstPage);
+        when(tokenRepository.findWithoutTokenHash(lastIdOfFirstPage, TokenServiceImpl.LEGACY_SCAN_PAGE_SIZE)).thenReturn(List.of(token));
+        when(passwordEncoder.matches(any(), any())).thenReturn(false);
+        when(passwordEncoder.matches(TOKEN_VALUE, token.getToken())).thenReturn(true);
+        when(tokenRepository.update(any())).thenAnswer(returnsFirstArg());
+
+        final Token found = tokenService.findByToken(TOKEN_VALUE);
+
+        SoftAssertions.assertSoftly(softly -> {
+            softly.assertThat(found.getId()).as("the token of the second page").isEqualTo(TOKEN_ID);
+            softly.assertThat(found.getTokenHash()).as("migrated").isEqualTo(TOKEN_VALUE_HASH);
+        });
+        final InOrder pages = inOrder(tokenRepository);
+        pages.verify(tokenRepository).findWithoutTokenHash(null, TokenServiceImpl.LEGACY_SCAN_PAGE_SIZE);
+        pages.verify(tokenRepository).findWithoutTokenHash(lastIdOfFirstPage, TokenServiceImpl.LEGACY_SCAN_PAGE_SIZE);
+        assertThat(TokenServiceImpl.LEGACY_SCAN_PAGE_SIZE).as("the size of a page").isEqualTo(100);
+    }
+
+    @Test
+    public void should_refuse_a_concurrent_pass_at_once_without_running_bcrypt() throws Exception {
+        final CountDownLatch passStarted = new CountDownLatch(1);
+        final CountDownLatch passMayFinish = new CountDownLatch(1);
+        when(tokenRepository.findByTokenHash(TOKEN_VALUE_HASH)).thenReturn(Optional.empty());
+        when(tokenRepository.findWithoutTokenHash(null, TokenServiceImpl.LEGACY_SCAN_PAGE_SIZE)).thenAnswer(invocation -> {
+            passStarted.countDown();
+            passMayFinish.await(10, TimeUnit.SECONDS);
+            return List.of(token);
+        });
+        when(tokenRepository.update(any())).thenAnswer(returnsFirstArg());
+
+        final ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            final Future<Token> held = executor.submit(() -> tokenService.findByToken(TOKEN_VALUE));
+            assertThat(passStarted.await(10, TimeUnit.SECONDS)).as("the first pass holds the permit").isTrue();
+
+            // Waiting for the permit would block until the first pass gives up its latch, well past this delay.
+            final Throwable refused = assertTimeoutPreemptively(Duration.ofSeconds(5), () ->
+                catchThrowable(() -> tokenService.findByToken(TOKEN_VALUE))
+            );
+            passMayFinish.countDown();
+
+            assertThat(refused).as("refused with the same answer as an unknown token").isInstanceOf(TokenNotFoundException.class);
+            assertThat(held.get(10, TimeUnit.SECONDS).getId()).as("the running pass still answers").isEqualTo(TOKEN_ID);
+            verify(tokenRepository, times(1)).findWithoutTokenHash(any(), anyInt());
+            verify(passwordEncoder, times(1)).matches(any(), any());
+        } finally {
+            passMayFinish.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    public void should_run_the_pass_for_a_value_refused_because_another_pass_was_running() throws Exception {
+        final CountDownLatch passStarted = new CountDownLatch(1);
+        final CountDownLatch passMayFinish = new CountDownLatch(1);
+        when(tokenRepository.findByTokenHash(any())).thenReturn(Optional.empty());
+        when(tokenRepository.findWithoutTokenHash(null, TokenServiceImpl.LEGACY_SCAN_PAGE_SIZE)).thenAnswer(invocation -> {
+            if (passStarted.getCount() > 0) {
+                passStarted.countDown();
+                passMayFinish.await(10, TimeUnit.SECONDS);
             }
             return List.of(token);
         });
@@ -255,60 +321,135 @@ public class TokenServiceTest {
         final ExecutorService executor = Executors.newSingleThreadExecutor();
         try {
             final Future<Token> held = executor.submit(() -> tokenService.findByToken(TOKEN_VALUE));
-            assertThat(firstScanStarted.await(10, TimeUnit.SECONDS)).as("the first pass holds the permit").isTrue();
-            firstScanMayFinish.countDown();
+            assertThat(passStarted.await(10, TimeUnit.SECONDS)).as("the first pass holds the permit").isTrue();
+            final Throwable refused = catchThrowable(() -> tokenService.findByToken(OTHER_TOKEN_VALUE));
+            passMayFinish.countDown();
+            held.get(10, TimeUnit.SECONDS);
 
-            final Token second = tokenService.findByToken(TOKEN_VALUE);
+            final Token retried = tokenService.findByToken(OTHER_TOKEN_VALUE);
 
-            assertThat(second.getId()).as("a valid token is not refused because another pass was running").isEqualTo(TOKEN_ID);
-            assertThat(held.get(10, TimeUnit.SECONDS).getId()).isEqualTo(TOKEN_ID);
-            verify(tokenRepository, times(2)).findWithoutTokenHash(any(), anyInt());
+            assertThat(refused).as("refused while the other pass runs").isInstanceOf(TokenNotFoundException.class);
+            assertThat(retried.getId()).as("the retry runs its own pass").isEqualTo(TOKEN_ID);
+            verify(passwordEncoder).matches(eq(OTHER_TOKEN_VALUE), any());
         } finally {
+            passMayFinish.countDown();
             executor.shutdownNow();
         }
     }
 
     @Test
-    public void should_refuse_a_token_once_the_wait_for_a_turn_runs_out() throws Exception {
-        setField(tokenService, "legacyScanWaitMs", 0L);
-        final CountDownLatch scanStarted = new CountDownLatch(1);
-        final CountDownLatch scanMayFinish = new CountDownLatch(1);
+    public void should_return_a_token_another_request_migrated_without_running_bcrypt() throws TechnicalException {
+        final Token migrated = token.toBuilder().tokenHash(TOKEN_VALUE_HASH).build();
+        when(tokenRepository.findByTokenHash(TOKEN_VALUE_HASH)).thenReturn(Optional.empty(), of(migrated));
+        when(tokenRepository.update(migrated)).thenReturn(migrated);
 
-        when(tokenRepository.findByTokenHash(TOKEN_VALUE_HASH)).thenReturn(Optional.empty());
-        when(tokenRepository.findWithoutTokenHash(any(), anyInt())).thenAnswer(invocation -> {
-            scanStarted.countDown();
-            scanMayFinish.await(10, TimeUnit.SECONDS);
-            return List.of(token);
+        final Token found = tokenService.findByToken(TOKEN_VALUE);
+
+        assertThat(found.getId()).as("the token another request migrated").isEqualTo(TOKEN_ID);
+        verify(tokenRepository, never()).findWithoutTokenHash(any(), anyInt());
+        verify(passwordEncoder, never()).matches(any(), any());
+    }
+
+    @Test
+    public void should_write_the_hash_before_releasing_the_permit() throws TechnicalException {
+        final AtomicReference<Throwable> passDuringWrite = new AtomicReference<>();
+        when(tokenRepository.findByTokenHash(any())).thenReturn(Optional.empty());
+        when(tokenRepository.findWithoutTokenHash(null, TokenServiceImpl.LEGACY_SCAN_PAGE_SIZE)).thenReturn(List.of(token));
+        when(tokenRepository.update(any())).thenAnswer(invocation -> {
+            passDuringWrite.set(catchThrowable(() -> tokenService.findByToken(OTHER_TOKEN_VALUE)));
+            return invocation.getArgument(0);
         });
-        when(tokenRepository.update(any())).thenAnswer(returnsFirstArg());
 
-        final ExecutorService executor = Executors.newSingleThreadExecutor();
-        try {
-            final Future<Token> held = executor.submit(() -> tokenService.findByToken(TOKEN_VALUE));
-            assertThat(scanStarted.await(10, TimeUnit.SECONDS)).as("the first pass holds the permit").isTrue();
+        final Token found = tokenService.findByToken(TOKEN_VALUE);
 
-            final Throwable refused = catchThrowable(() -> tokenService.findByToken(TOKEN_VALUE));
-            scanMayFinish.countDown();
-
-            assertThat(refused).as("refused with the same answer as an unknown token").isInstanceOf(TokenNotFoundException.class);
-            assertThat(held.get(10, TimeUnit.SECONDS).getId()).as("the running pass still answers").isEqualTo(TOKEN_ID);
-            verify(tokenRepository, times(1)).findWithoutTokenHash(any(), anyInt());
-        } finally {
-            executor.shutdownNow();
-        }
+        assertThat(found.getTokenHash()).as("migrated").isEqualTo(TOKEN_VALUE_HASH);
+        assertThat(passDuringWrite.get())
+            .as("a pass started while the hash is written is refused: the permit is still held")
+            .isInstanceOf(TokenNotFoundException.class);
+        verify(tokenRepository, times(1)).findWithoutTokenHash(any(), anyInt());
     }
 
     @Test
-    public void should_release_its_turn_when_no_token_matches() throws TechnicalException {
+    public void should_refuse_a_value_that_matched_nothing_without_another_pass() throws TechnicalException {
         when(tokenRepository.findByTokenHash(TOKEN_VALUE_HASH)).thenReturn(Optional.empty());
-        when(tokenRepository.findWithoutTokenHash(any(), anyInt())).thenReturn(List.of(), List.of(token));
+        when(tokenRepository.findWithoutTokenHash(null, TokenServiceImpl.LEGACY_SCAN_PAGE_SIZE)).thenReturn(List.of(token));
+        when(passwordEncoder.matches(any(), any())).thenReturn(false);
+
+        final Throwable first = catchThrowable(() -> tokenService.findByToken(TOKEN_VALUE));
+        final Throwable second = catchThrowable(() -> tokenService.findByToken(TOKEN_VALUE));
+
+        SoftAssertions.assertSoftly(softly -> {
+            softly.assertThat(first).as("after a full pass").isInstanceOf(TokenNotFoundException.class);
+            softly.assertThat(second).as("from the refused values").isInstanceOf(TokenNotFoundException.class);
+        });
+        verify(tokenRepository, times(1)).findWithoutTokenHash(any(), anyInt());
+        verify(passwordEncoder, times(1)).matches(any(), any());
+    }
+
+    @Test
+    public void should_run_the_pass_again_once_a_refusal_has_expired() throws TechnicalException {
+        when(tokenRepository.findByTokenHash(TOKEN_VALUE_HASH)).thenReturn(Optional.empty());
+        when(tokenRepository.findWithoutTokenHash(null, TokenServiceImpl.LEGACY_SCAN_PAGE_SIZE)).thenReturn(List.of(token));
+        when(passwordEncoder.matches(any(), any())).thenReturn(false);
+
+        catchThrowable(() -> tokenService.findByToken(TOKEN_VALUE));
+        ticker.advance(TokenServiceImpl.UNMATCHED_VALUES_TTL);
+        final Throwable afterExpiry = catchThrowable(() -> tokenService.findByToken(TOKEN_VALUE));
+
+        assertThat(afterExpiry).isInstanceOf(TokenNotFoundException.class);
+        verify(tokenRepository, times(2)).findWithoutTokenHash(any(), anyInt());
+    }
+
+    @Test
+    public void should_release_the_permit_when_no_token_matches() throws TechnicalException {
+        when(tokenRepository.findByTokenHash(any())).thenReturn(Optional.empty());
+        when(tokenRepository.findWithoutTokenHash(null, TokenServiceImpl.LEGACY_SCAN_PAGE_SIZE)).thenReturn(List.of(token));
+        when(passwordEncoder.matches(eq(OTHER_TOKEN_VALUE), any())).thenReturn(false);
         when(tokenRepository.update(any())).thenAnswer(returnsFirstArg());
 
-        assertThat(catchThrowable(() -> tokenService.findByToken(TOKEN_VALUE))).isInstanceOf(TokenNotFoundException.class);
+        assertThat(catchThrowable(() -> tokenService.findByToken(OTHER_TOKEN_VALUE))).isInstanceOf(TokenNotFoundException.class);
 
         assertThat(tokenService.findByToken(TOKEN_VALUE).getId())
             .as("a pass that matched nothing must not keep the permit")
             .isEqualTo(TOKEN_ID);
+    }
+
+    @Test
+    public void should_release_the_permit_when_the_repository_fails() throws TechnicalException {
+        when(tokenRepository.findByTokenHash(TOKEN_VALUE_HASH)).thenReturn(Optional.empty());
+        when(tokenRepository.findWithoutTokenHash(null, TokenServiceImpl.LEGACY_SCAN_PAGE_SIZE))
+            .thenThrow(new TechnicalException("Mocked failure"))
+            .thenReturn(List.of(token));
+        when(tokenRepository.update(any())).thenAnswer(returnsFirstArg());
+
+        assertThat(catchThrowable(() -> tokenService.findByToken(TOKEN_VALUE))).isInstanceOf(TechnicalManagementException.class);
+
+        assertThat(tokenService.findByToken(TOKEN_VALUE).getId())
+            .as("a failed pass neither keeps the permit nor refuses the value afterwards")
+            .isEqualTo(TOKEN_ID);
+    }
+
+    private static List<Token> legacyTokens(int count) {
+        return IntStream.range(0, count)
+            .mapToObj(i -> Token.builder().id("legacy-%03d".formatted(i)).token("bcrypt-%03d".formatted(i)).build())
+            .toList();
+    }
+
+    /**
+     * Lets a test move the clock of the refused values instead of waiting for them to expire.
+     */
+    private static final class FakeTicker extends Ticker {
+
+        private long nanos;
+
+        @Override
+        public long read() {
+            return nanos;
+        }
+
+        void advance(Duration duration) {
+            nanos += duration.toNanos();
+        }
     }
 
     @Test
