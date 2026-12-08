@@ -200,7 +200,7 @@ public class TokenServiceImpl extends AbstractService implements TokenService {
         }
         try {
             return tokenRepository
-                .findWithoutTokenHash(LEGACY_SCAN_LIMIT)
+                .findWithoutTokenHash(null, LEGACY_SCAN_LIMIT)
                 .stream()
                 .filter(t -> matches(token, t))
                 .findFirst()
