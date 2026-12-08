@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.service.v4.impl;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -156,6 +157,17 @@ public class PlanSearchServiceImplTest {
         when(planRepository.findById(PLAN_ID)).thenReturn(Optional.empty());
 
         planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN_ID);
+    }
+
+    @Test
+    public void shouldNotFindByIdWhenTheApiOfThePlanDoesNotExist() throws TechnicalException {
+        plan.setEnvironmentId(GraviteeContext.getDefaultEnvironment());
+        when(planRepository.findById(PLAN_ID)).thenReturn(Optional.of(plan));
+        when(apiRepository.findById(API_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN_ID))
+            .isInstanceOf(PlanNotFoundException.class)
+            .hasMessageContaining(PLAN_ID);
     }
 
     @Test(expected = PlanNotFoundException.class)
