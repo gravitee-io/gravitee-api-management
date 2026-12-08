@@ -20,6 +20,9 @@ import static io.gravitee.repository.management.model.Token.AuditEvent.TOKEN_CRE
 import static io.gravitee.repository.management.model.Token.AuditEvent.TOKEN_DELETED;
 import static java.util.stream.Collectors.toList;
 
+import com.google.common.base.Ticker;
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import io.gravitee.common.utils.UUID;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.TokenRepository;
@@ -33,12 +36,12 @@ import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.exceptions.TokenNameAlreadyExistsException;
 import io.gravitee.rest.api.service.exceptions.TokenNotFoundException;
+import java.time.Duration;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Semaphore;
-import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -57,22 +60,28 @@ public class TokenServiceImpl extends AbstractService implements TokenService {
     private final Logger LOGGER = LoggerFactory.getLogger(TokenServiceImpl.class);
 
     /**
-     * How many tokens without a hash one pass may try, which bounds how long that pass holds {@link #legacyScan}. The
-     * set drains on its own: a token left out of one window moves into it as the ones ahead are presented and get
-     * their hash.
+     * How many tokens without a hash one read of the repository returns. A pass reads page after page until it finds
+     * a match or runs out of tokens, so this bounds the memory of a pass, not its length.
      */
-    static final int LEGACY_SCAN_LIMIT = 100;
+    static final int LEGACY_SCAN_PAGE_SIZE = 100;
+
+    static final int UNMATCHED_VALUES_MAX_SIZE = 10_000;
+
+    static final Duration UNMATCHED_VALUES_TTL = Duration.ofMinutes(5);
 
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
+    /**
+     * One pass over the tokens without a hash at a time on this node; see {@link #matchLegacyToken}.
+     */
     private final Semaphore legacyScan = new Semaphore(1);
 
     /**
-     * How long an authentication waits for its turn. Waiting rather than refusing straight away is what keeps two
-     * ordinary requests carrying the same unmigrated token from being answered 401; the bound is what keeps a burst
-     * from holding threads for as long as it likes.
+     * The hashes of the values a full pass matched against no token, refused from then on without another pass. Never
+     * invalidated: a token created later carries its hash and is found by the indexed lookup, which comes first.
+     * Bounded in size and age so that a stream of random values cannot grow it without bound.
      */
-    private long legacyScanWaitMs = 2_000;
+    private final Cache<String, Boolean> unmatchedValues;
 
     @Lazy
     @Autowired
@@ -80,6 +89,21 @@ public class TokenServiceImpl extends AbstractService implements TokenService {
 
     @Autowired
     private AuditService auditService;
+
+    public TokenServiceImpl() {
+        this(Ticker.systemTicker());
+    }
+
+    /**
+     * @param ticker the clock of {@link #unmatchedValues}, for the tests to move
+     */
+    TokenServiceImpl(Ticker ticker) {
+        this.unmatchedValues = CacheBuilder.newBuilder()
+            .maximumSize(UNMATCHED_VALUES_MAX_SIZE)
+            .expireAfterWrite(UNMATCHED_VALUES_TTL)
+            .ticker(ticker)
+            .build();
+    }
 
     @Override
     public List<TokenEntity> findByUser(final String userId) {
@@ -159,7 +183,7 @@ public class TokenServiceImpl extends AbstractService implements TokenService {
 
         if (!TokenHash.isTokenValue(token)) {
             LOGGER.debug("The presented value does not have the shape of a token: refused without being looked up");
-            throw tokenNotFound();
+            throw TokenNotFoundException.forPresentedValue();
         }
         final String tokenHash = TokenHash.of(token);
         try {
@@ -167,11 +191,11 @@ public class TokenServiceImpl extends AbstractService implements TokenService {
             if (byHash.isPresent()) {
                 return markAsUsed(byHash.get());
             }
-            Token matched = matchLegacyToken(token);
-            matched.setTokenHash(tokenHash);
-            Token used = markAsUsed(matched);
-            LOGGER.info("Token [{}] has been given its hash and will be found by the indexed lookup from now on", used.getId());
-            return used;
+            if (unmatchedValues.getIfPresent(tokenHash) != null) {
+                LOGGER.debug("The presented value matched no token on a recent pass: refused without another one");
+                throw TokenNotFoundException.forPresentedValue();
+            }
+            return matchLegacyToken(token, tokenHash);
         } catch (TechnicalException ex) {
             final String error = "An error occurs while trying to find token entity for a given token value";
             LOGGER.error(error, ex);
@@ -181,38 +205,61 @@ public class TokenServiceImpl extends AbstractService implements TokenService {
 
     /**
      * Matches the value against the tokens created before {@link Token#getTokenHash()} existed — the only ones whose
-     * hash cannot be derived from what is stored. The caller is the one that writes the hash, together with the usage
+     * hash cannot be derived from what is stored — and writes the hash of the one it matches, together with the usage
      * date, so a match costs a single update.
      * <p>
-     * One pass at a time per node, because a pass runs bcrypt once per candidate. Callers wait their turn for a bounded
-     * delay instead of being refused immediately: two ordinary requests carrying the same unmigrated token overlap
-     * routinely, and refusing the second would answer 401 on a valid credential. Past that delay the answer is the same
-     * 401 as an unknown token, so that no caller learns the state of the node from it.
+     * One pass at a time per node, because a pass runs bcrypt once per candidate. A call that finds a pass running is
+     * refused at once rather than queued, with the same answer as an unknown token so that no caller learns the state
+     * of the node from it. The cost: while a pass runs, another unmigrated token presented on the node is answered 401
+     * once and works on retry.
+     * <p>
+     * The hash is written before the permit is released, so a concurrent call for the same value either finds it by
+     * the index or runs after it; another request or node may also have written it while this one waited for the
+     * permit, hence the second lookup. A full pass that matches nothing records the value as unmatched; a call refused
+     * because a pass was running does not, since it has not looked.
      */
-    private Token matchLegacyToken(String token) throws TechnicalException {
-        if (!acquireScan()) {
-            LOGGER.warn("Gave up waiting for a turn to match a token against the tokens that have no hash yet");
-            throw tokenNotFound();
+    private Token matchLegacyToken(String token, String tokenHash) throws TechnicalException {
+        if (!legacyScan.tryAcquire()) {
+            LOGGER.warn("Refused a token: another pass over the tokens that have no hash yet is running on this node");
+            throw TokenNotFoundException.forPresentedValue();
         }
         try {
-            return tokenRepository
-                .findWithoutTokenHash(null, LEGACY_SCAN_LIMIT)
-                .stream()
-                .filter(t -> matches(token, t))
-                .findFirst()
-                .orElseThrow(TokenServiceImpl::tokenNotFound);
+            Optional<Token> migrated = tokenRepository.findByTokenHash(tokenHash);
+            if (migrated.isPresent()) {
+                return markAsUsed(migrated.get());
+            }
+            Optional<Token> matched = findLegacyToken(token);
+            if (matched.isEmpty()) {
+                unmatchedValues.put(tokenHash, Boolean.TRUE);
+                throw TokenNotFoundException.forPresentedValue();
+            }
+            matched.get().setTokenHash(tokenHash);
+            Token used = markAsUsed(matched.get());
+            LOGGER.info("Token [{}] has been given its hash and will be found by the indexed lookup from now on", used.getId());
+            return used;
         } finally {
             legacyScan.release();
         }
     }
 
-    private boolean acquireScan() {
-        try {
-            return legacyScan.tryAcquire(legacyScanWaitMs, TimeUnit.MILLISECONDS);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return false;
-        }
+    /**
+     * Reads the tokens without a hash page by page, by increasing id, until one matches or a page comes back short.
+     */
+    private Optional<Token> findLegacyToken(String token) throws TechnicalException {
+        String afterId = null;
+        List<Token> page;
+        do {
+            page = tokenRepository.findWithoutTokenHash(afterId, LEGACY_SCAN_PAGE_SIZE);
+            for (Token candidate : page) {
+                if (matches(token, candidate)) {
+                    return Optional.of(candidate);
+                }
+            }
+            if (!page.isEmpty()) {
+                afterId = page.getLast().getId();
+            }
+        } while (page.size() == LEGACY_SCAN_PAGE_SIZE);
+        return Optional.empty();
     }
 
     private boolean matches(String token, Token candidate) {
@@ -228,14 +275,6 @@ public class TokenServiceImpl extends AbstractService implements TokenService {
     private Token markAsUsed(Token token) throws TechnicalException {
         token.setLastUseAt(new Date());
         return tokenRepository.update(token);
-    }
-
-    /**
-     * No identifier to name, and the presented value must not be the one that stands in for it: this message reaches
-     * the logs through the authentication filter.
-     */
-    private static TokenNotFoundException tokenNotFound() {
-        return TokenNotFoundException.forPresentedValue();
     }
 
     /**
