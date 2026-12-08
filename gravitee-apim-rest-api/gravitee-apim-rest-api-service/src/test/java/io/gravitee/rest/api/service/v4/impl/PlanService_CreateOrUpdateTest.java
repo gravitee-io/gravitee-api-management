@@ -301,6 +301,24 @@ public class PlanService_CreateOrUpdateTest {
         assertThat(planCaptor.getValue().getHrid()).isEqualTo("plan-test");
     }
 
+    @Test
+    public void should_create_plan_with_its_hrid() throws TechnicalException {
+        mockPrivateCreate(initPlanEntity("created"));
+        when(planEntity.getId()).thenReturn(PLAN_ID);
+        when(planEntity.getHrid()).thenReturn("plan-test");
+        when(planEntity.getSecurity()).thenReturn(new PlanSecurity("oauth2", "{ \"foo\": \"bar\"}"));
+        when(planEntity.getValidation()).thenReturn(PlanValidationType.AUTO);
+        when(planEntity.getReferenceId()).thenReturn(API_ID);
+        when(planEntity.getReferenceType()).thenReturn(GenericPlanEntity.ReferenceType.API);
+        doThrow(PlanNotFoundException.class).when(planSearchService).findById(GraviteeContext.getExecutionContext(), PLAN_ID);
+
+        planService.createOrUpdatePlan(GraviteeContext.getExecutionContext(), planEntity);
+
+        ArgumentCaptor<Plan> planCaptor = ArgumentCaptor.forClass(Plan.class);
+        verify(planRepository).create(planCaptor.capture());
+        assertThat(planCaptor.getValue().getHrid()).isEqualTo("plan-test");
+    }
+
     private void mockStoredPlanWithHrid(String hrid, int order) throws TechnicalException {
         when(planEntity.getId()).thenReturn(PLAN_ID);
         when(planEntity.getSecurity()).thenReturn(new PlanSecurity("api_key", "{}"));
