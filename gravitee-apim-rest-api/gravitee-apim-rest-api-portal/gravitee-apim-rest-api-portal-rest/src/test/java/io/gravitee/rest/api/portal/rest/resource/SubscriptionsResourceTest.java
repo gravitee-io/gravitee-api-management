@@ -42,6 +42,7 @@ import io.gravitee.rest.api.model.pagedresult.Metadata;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.portal.rest.model.ApiKeyModeEnum;
+import io.gravitee.rest.api.portal.rest.model.ErrorResponse;
 import io.gravitee.rest.api.portal.rest.model.Key;
 import io.gravitee.rest.api.portal.rest.model.Links;
 import io.gravitee.rest.api.portal.rest.model.Subscription;
@@ -208,6 +209,10 @@ public class SubscriptionsResourceTest extends AbstractResourceTest {
         Response response = target().request().post(Entity.json(new SubscriptionInput().application(APPLICATION).plan(PLAN)));
 
         assertEquals(HttpStatusCode.NOT_FOUND_404, response.getStatus());
+        var error = response.readEntity(ErrorResponse.class).getErrors().get(0);
+        assertEquals("errors.plan.notFound", error.getCode());
+        assertEquals("Plan [" + PLAN + "] cannot be found.", error.getMessage());
+        assertEquals(Map.of("plan", PLAN), error.getParameters());
         Mockito.verify(subscriptionService, Mockito.never()).create(any(), any());
     }
 

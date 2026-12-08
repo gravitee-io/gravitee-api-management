@@ -40,7 +40,7 @@ import io.gravitee.rest.api.service.SubscriptionService;
 import io.gravitee.rest.api.service.UserService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
-import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
+import io.gravitee.rest.api.service.exceptions.PlanNotFoundException;
 import io.gravitee.rest.api.service.v4.PlanSearchService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -120,7 +120,7 @@ public class ApplicationSubscriptionsResource extends AbstractResource {
         GenericPlanEntity planEntity = planSearchService.findById(executionContext, plan);
 
         if (!canSubscribeToApi(executionContext, planEntity.getApiId())) {
-            throw new ApiNotFoundException(planEntity.getApiId());
+            throw new PlanNotFoundException(plan);
         }
 
         if (

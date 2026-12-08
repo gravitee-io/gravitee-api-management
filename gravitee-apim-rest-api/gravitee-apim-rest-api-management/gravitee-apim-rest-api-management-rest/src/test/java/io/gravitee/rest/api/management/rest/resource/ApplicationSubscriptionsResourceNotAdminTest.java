@@ -28,6 +28,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.gravitee.definition.model.v4.plan.PlanSecurity;
+import io.gravitee.rest.api.management.rest.model.ErrorEntity;
 import io.gravitee.rest.api.model.MembershipReferenceType;
 import io.gravitee.rest.api.model.NewSubscriptionEntity;
 import io.gravitee.rest.api.model.PrimaryOwnerEntity;
@@ -86,7 +87,7 @@ public class ApplicationSubscriptionsResourceNotAdminTest extends AbstractResour
 
         final Response response = subscribe();
 
-        assertThat(response.getStatus()).isEqualTo(NOT_FOUND_404);
+        assertPlanNotFound(response);
         verify(subscriptionService, never()).create(any(), any());
     }
 
@@ -111,6 +112,13 @@ public class ApplicationSubscriptionsResourceNotAdminTest extends AbstractResour
         final Response response = subscribe();
 
         assertThat(response.getStatus()).isEqualTo(CREATED_201);
+    }
+
+    private static void assertPlanNotFound(Response response) {
+        assertThat(response.getStatus()).isEqualTo(NOT_FOUND_404);
+        ErrorEntity error = response.readEntity(ErrorEntity.class);
+        assertThat(error.getTechnicalCode()).isEqualTo("plan.notFound");
+        assertThat(error.getMessage()).isEqualTo("Plan [" + PLAN + "] cannot be found.");
     }
 
     private void givenSubscriptionIsCreated() {
