@@ -127,9 +127,13 @@ public class MongoTokenRepository implements TokenRepository {
     }
 
     @Override
-    public List<Token> findWithoutTokenHash(int limit) throws TechnicalException {
-        LOGGER.debug("Find the tokens without hash, at most {}", limit);
-        return internalTokenRepo.findByTokenHashIsNullOrderByLastUseAtDesc(PageRequest.of(0, limit)).stream().map(mapper::map).toList();
+    public List<Token> findWithoutTokenHash(String afterId, int limit) throws TechnicalException {
+        LOGGER.debug("Find the tokens without hash after [{}], at most {}", afterId, limit);
+        final PageRequest page = PageRequest.of(0, limit);
+        final List<TokenMongo> tokens = afterId == null
+            ? internalTokenRepo.findByTokenHashIsNullOrderByIdAsc(page)
+            : internalTokenRepo.findByTokenHashIsNullAndIdGreaterThanOrderByIdAsc(afterId, page);
+        return tokens.stream().map(mapper::map).toList();
     }
 
     @Override
