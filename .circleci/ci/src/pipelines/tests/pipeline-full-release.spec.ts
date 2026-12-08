@@ -14,9 +14,35 @@
  * limitations under the License.
  */
 import * as fs from 'fs';
+import { parse } from 'yaml';
 import { generateFullReleaseConfig } from '../pipeline-full-release';
 
 describe('Full release tests', () => {
+  it('should only rehearse the Jira release in a dry run', () => {
+    // A rehearsal pushed no tag, so the version it names is not released and must stay open.
+    const closeStep = (isDryRun: boolean): string => {
+      const generated = parse(
+        generateFullReleaseConfig({
+          action: 'full_release',
+          sha1: '784ff35ca',
+          changedFiles: [],
+          buildNum: '1234',
+          buildId: '1234',
+          graviteeioVersion: '4.2.3',
+          branch: '4.2.x',
+          baseBranch: '4.2.x',
+          isDryRun,
+          apimVersionPath: './src/pipelines/tests/resources/common/pom-snapshot.xml',
+          releasedTags: ['4.2.0', '4.1.0'],
+        }).stringify(),
+      ) as { jobs: Record<string, { steps: { run?: { name?: string; command?: string } }[] }> };
+      return generated.jobs['job-close-jira-release'].steps.find((s) => s.run?.name === 'Close the release in Jira')?.run?.command ?? '';
+    };
+
+    expect(closeStep(true)).toContain('--version=4.2.3 --dry-run');
+    expect(closeStep(false)).not.toContain('--dry-run');
+  });
+
   it.each`
     baseBranch | branch            | isDryRun | dockerTagAsLatest | graviteeioVersion   | apimVersionPath                                              | expectedResult
     ${'4.2.x'} | ${'4.2.x'}        | ${true}  | ${false}          | ${'4.2.0'}          | ${'./src/pipelines/tests/resources/common/pom-snapshot.xml'} | ${'release-4-2-0-dry-run.yml'}
