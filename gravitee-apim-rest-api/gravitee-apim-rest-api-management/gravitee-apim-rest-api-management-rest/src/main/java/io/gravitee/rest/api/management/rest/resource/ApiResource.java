@@ -123,6 +123,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 @Tag(name = "APIs")
 public class ApiResource extends AbstractResource {
 
+    static final String IMPORTED_PLANS_NOTE =
+        " For a caller without both API_PLAN[READ] and API_GATEWAY_DEFINITION[READ], the plans of the definition are ignored and" +
+        " the stored plans are kept.";
+
     @Context
     private ResourceContext resourceContext;
 
@@ -443,7 +447,7 @@ public class ApiResource extends AbstractResource {
     @Path("rollback")
     @Operation(
         summary = "Rollback API to a previous version",
-        description = "User must have the MANAGE_LIFECYCLE permission to use this service"
+        description = "User must have the MANAGE_LIFECYCLE permission to use this service." + IMPORTED_PLANS_NOTE
     )
     @ApiResponse(
         responseCode = "200",
@@ -498,7 +502,7 @@ public class ApiResource extends AbstractResource {
     @Path("import")
     @Operation(
         summary = "Update the API with an existing API definition in JSON format either with json or via an URL",
-        description = "User must have the MANAGE_API permission to use this service"
+        description = "User must have the MANAGE_API permission to use this service." + IMPORTED_PLANS_NOTE
     )
     @ApiResponse(
         responseCode = "200",
@@ -517,7 +521,7 @@ public class ApiResource extends AbstractResource {
     @Path("import-url")
     @Operation(
         summary = "Update the API with an existing API definition in JSON format either with json or via an URL",
-        description = "User must have the MANAGE_API permission to use this service"
+        description = "User must have the MANAGE_API permission to use this service." + IMPORTED_PLANS_NOTE
     )
     @ApiResponse(
         responseCode = "200",
@@ -537,7 +541,7 @@ public class ApiResource extends AbstractResource {
     @Path("import")
     @Operation(
         summary = "Update the API with an existing API definition in JSON format either with json or via an URL",
-        description = "User must have the MANAGE_API permission to use this service"
+        description = "User must have the MANAGE_API permission to use this service." + IMPORTED_PLANS_NOTE
     )
     @ApiResponse(
         responseCode = "200",
