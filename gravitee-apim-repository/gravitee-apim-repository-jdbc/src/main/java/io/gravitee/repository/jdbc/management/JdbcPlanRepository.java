@@ -280,14 +280,21 @@ public class JdbcPlanRepository extends JdbcAbstractFindAllRepository<Plan> impl
     }
 
     @Override
-    public Set<Plan> findByCrossIds(Collection<String> crossIds) throws TechnicalException {
-        log.debug("JdbcPlanRepository.findByCrossIds({})", crossIds);
+    public Set<Plan> findByCrossIds(String environmentId, Collection<String> crossIds) throws TechnicalException {
+        log.debug("JdbcPlanRepository.findByCrossIds({}, {})", environmentId, crossIds);
         if (isEmpty(crossIds)) {
             return Collections.emptySet();
         }
         try {
-            var query = getOrm().getSelectAllSql() + " where cross_id in (" + getOrm().buildInClause(crossIds) + ")";
-            List<Plan> plans = jdbcTemplate.query(query, ps -> getOrm().setArguments(ps, crossIds, 1), getOrm().getRowMapper());
+            var query = getOrm().getSelectAllSql() + " where environment_id = ? and cross_id in (" + getOrm().buildInClause(crossIds) + ")";
+            List<Plan> plans = jdbcTemplate.query(
+                query,
+                ps -> {
+                    ps.setString(1, environmentId);
+                    getOrm().setArguments(ps, crossIds, 2);
+                },
+                getOrm().getRowMapper()
+            );
             addDataToPlans(plans);
             return new HashSet<>(plans);
         } catch (final Exception ex) {

@@ -86,7 +86,7 @@ public class NoOpPlanRepository extends AbstractNoOpManagementRepository<Plan, S
     }
 
     @Override
-    public Set<Plan> findByCrossIds(Collection<String> crossIds) throws TechnicalException {
+    public Set<Plan> findByCrossIds(String environmentId, Collection<String> crossIds) throws TechnicalException {
         return Set.of();
     }
 }

@@ -186,5 +186,25 @@
      "excludedGroups": [],
      "commentRequired": false,
      "tags": []
+   },
+   {
+     "id":"plan-cross-id-alpha-other-env",
+     "name":"Plan with cross id alpha in another environment",
+     "definitionVersion":"4.0.0",
+     "environmentId":"OTHER",
+     "referenceId":"api-cross-test-3",
+     "referenceType":"API",
+     "crossId":"cross-id-alpha",
+     "security":"API_KEY",
+     "validation":"AUTO",
+     "mode":"STANDARD",
+     "status":"PUBLISHED",
+     "order":1,
+     "apiType":"proxy",
+     "createdAt":1506964899000,
+     "characteristics": [],
+     "excludedGroups": [],
+     "commentRequired": false,
+     "tags": []
    }
 ]
