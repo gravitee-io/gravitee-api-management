@@ -28,5 +28,16 @@ public interface ApiDuplicatorService {
         return updateWithImportedDefinition(executionContext, null, apiDefinitionOrURL);
     }
 
+    /**
+     * Updates an API from a definition sent by the caller. A caller without API_PLAN[READ] and API_GATEWAY_DEFINITION[READ] on the API
+     * reads its plans as summaries, so what it sends for them is not its own: the plans of the definition are ignored and the stored
+     * plans are kept.
+     */
     ApiEntity updateWithImportedDefinition(ExecutionContext executionContext, String apiId, Object apiDefinitionOrURL);
+
+    /**
+     * Updates an API from a definition exported by APIM itself, such as a promoted API: its plans are imported whatever the caller can
+     * read.
+     */
+    ApiEntity updateWithPromotedDefinition(ExecutionContext executionContext, String apiId, Object apiDefinition);
 }
