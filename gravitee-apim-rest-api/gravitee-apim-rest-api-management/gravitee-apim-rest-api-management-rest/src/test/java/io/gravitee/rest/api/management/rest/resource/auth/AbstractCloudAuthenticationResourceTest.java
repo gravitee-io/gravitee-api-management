@@ -18,6 +18,7 @@ package io.gravitee.rest.api.management.rest.resource.auth;
 import static io.gravitee.rest.api.management.rest.resource.auth.CockpitAuthenticationResource.API_CLAIM;
 import static io.gravitee.rest.api.management.rest.resource.auth.CockpitAuthenticationResource.APPLICATION_CLAIM;
 import static io.gravitee.rest.api.management.rest.resource.auth.CockpitAuthenticationResource.ENVIRONMENT_CLAIM;
+import static io.gravitee.rest.api.management.rest.resource.auth.CockpitAuthenticationResource.MODULE_CLAIM;
 import static io.gravitee.rest.api.management.rest.resource.auth.CockpitAuthenticationResource.ORG_CLAIM;
 import static io.gravitee.rest.api.management.rest.resource.auth.CockpitAuthenticationResource.REDIRECT_URI_CLAIM;
 import static org.junit.jupiter.api.Assertions.*;
@@ -69,6 +70,8 @@ import org.apache.http.client.utils.URLEncodedUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
@@ -248,6 +251,49 @@ public abstract class AbstractCloudAuthenticationResourceTest extends AbstractRe
     }
 
     @Test
+    public void should_redirect_to_gamma_module_when_module_claim_is_present() {
+        final Response response = authenticate("gamma_console", Map.of(MODULE_CLAIM, "aihub"));
+
+        assertEquals(HttpStatusCode.SEE_OTHER_303, response.getStatus());
+        assertEquals("http://localhost:4200/environments/" + ENVIRONMENT_ID + "/aihub", response.getLocation().toString());
+    }
+
+    @Test
+    public void should_redirect_to_gamma_environment_when_module_claim_is_absent() {
+        final Response response = authenticate("gamma_console", Map.of());
+
+        assertEquals(HttpStatusCode.SEE_OTHER_303, response.getStatus());
+        assertEquals("http://localhost:4200/environments/" + ENVIRONMENT_ID, response.getLocation().toString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "", " ", "AIHub", "../login", "aihub/apis", "aihub?x=1", "aihub#x", "//evil.example", "aihub\n" })
+    public void should_ignore_invalid_module_claim(String module) {
+        final Response response = authenticate("gamma_console", Map.of(MODULE_CLAIM, module));
+
+        assertEquals(HttpStatusCode.SEE_OTHER_303, response.getStatus());
+        assertEquals("http://localhost:4200/environments/" + ENVIRONMENT_ID, response.getLocation().toString());
+    }
+
+    @Test
+    public void should_ignore_module_claim_that_is_not_a_string() {
+        final Response response = authenticate("gamma_console", Map.of(MODULE_CLAIM, 42));
+
+        assertEquals(HttpStatusCode.SEE_OTHER_303, response.getStatus());
+        assertEquals("http://localhost:4200/environments/" + ENVIRONMENT_ID, response.getLocation().toString());
+    }
+
+    @Test
+    public void should_ignore_module_claim_when_application_is_not_gamma() {
+        when(installationAccessQueryService.getConsoleUrl(ORGANIZATION_ID)).thenReturn("http://localhost:4000");
+
+        final Response response = authenticate(null, Map.of(MODULE_CLAIM, "aihub"));
+
+        assertEquals(HttpStatusCode.SEE_OTHER_303, response.getStatus());
+        assertEquals("http://localhost:4000/#!/" + ENVIRONMENT_ID + "/", response.getLocation().toString());
+    }
+
+    @Test
     public void shouldAuthenticateToPortalFromRequest() {
         UserEntity userEntity = mockUserEntity();
 
@@ -400,6 +446,24 @@ public abstract class AbstractCloudAuthenticationResourceTest extends AbstractRe
         final Response response = rootTarget(PATH).queryParam("token", jwt).request().get();
         assertEquals(HttpStatusCode.INTERNAL_SERVER_ERROR_500, response.getStatus());
         verify(cookieGenerator, never()).generate(any(), any());
+    }
+
+    private Response authenticate(String application, Map<String, Object> additionalClaims) {
+        UserEntity userEntity = mockUserEntity();
+        String jwt = this.generateJWT(
+            userEntity.getId(),
+            ORGANIZATION_ID,
+            ENVIRONMENT_ID,
+            "audience",
+            null,
+            null,
+            application,
+            additionalClaims
+        );
+        when(userService.findBySource(ORGANIZATION_ID, "cockpit", userEntity.getId(), true)).thenReturn(userEntity);
+        when(authoritiesProvider.retrieveAuthorities(userEntity.getId(), ORGANIZATION_ID, ENVIRONMENT_ID)).thenReturn(Set.of());
+        when(installationAccessQueryService.getGammaUrl(ORGANIZATION_ID)).thenReturn("http://localhost:4200");
+        return rootTarget(PATH).queryParam("token", jwt).request().get();
     }
 
     private Response postToken(String token) {
