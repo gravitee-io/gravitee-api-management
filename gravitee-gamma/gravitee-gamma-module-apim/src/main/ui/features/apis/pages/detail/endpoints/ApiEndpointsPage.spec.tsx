@@ -1000,20 +1000,13 @@ describe('ApiEndpointsPage', () => {
             expect(screen.queryByRole('button', { name: /delete group/i })).not.toBeInTheDocument();
         });
 
-        it('shows the Kubernetes read-only banner for Kubernetes-managed APIs', () => {
+        it('shows edit controls for a Kubernetes-managed API', () => {
             const k8sApi = { ...API_WITH_GROUPS, definitionContext: { origin: 'KUBERNETES' as const } };
             mockUseApiDetailContext.mockReturnValue({ api: k8sApi, isLoading: false });
             renderPage();
-            expect(screen.getByRole('alert')).toBeInTheDocument();
-            expect(screen.getByText(/kubernetes operator/i)).toBeInTheDocument();
-        });
-
-        it('hides edit controls for Kubernetes-managed APIs even with full permissions', () => {
-            const k8sApi = { ...API_WITH_GROUPS, definitionContext: { origin: 'KUBERNETES' as const } };
-            mockUseApiDetailContext.mockReturnValue({ api: k8sApi, isLoading: false });
-            renderPage();
-            expect(screen.queryByRole('button', { name: /add endpoint group/i })).not.toBeInTheDocument();
-            expect(screen.queryByRole('button', { name: /edit group/i })).not.toBeInTheDocument();
+            expect(screen.queryByText(/kubernetes operator/i)).not.toBeInTheDocument();
+            expect(screen.getByRole('button', { name: /add endpoint group/i })).toBeInTheDocument();
+            expect(screen.getAllByRole('button', { name: /edit group/i }).length).toBeGreaterThan(0);
         });
     });
 });

@@ -503,16 +503,15 @@ describe('ApiEntrypointsPage', () => {
         expect(inputs[0]).toBeDisabled();
     });
 
-    it('forces read-only mode for Kubernetes-managed APIs regardless of permissions', () => {
+    it('lets the user edit the context paths of a Kubernetes-managed API', () => {
         const kubernetesApi = {
             ...API_WITH_PATHS,
             definitionContext: { origin: 'KUBERNETES' as const },
         };
         mockUseApiDetailContext.mockReturnValue({ api: kubernetesApi, isLoading: false, permissionsReady: true });
         renderPage();
-        expect(screen.queryByRole('button', { name: /save changes/i })).not.toBeInTheDocument();
         const inputs = screen.getAllByRole('textbox', { name: /context path/i });
-        expect(inputs[0]).toBeDisabled();
+        expect(inputs[0]).not.toBeDisabled();
     });
 
     // ── Discard button ─────────────────────────────────────────────────────────

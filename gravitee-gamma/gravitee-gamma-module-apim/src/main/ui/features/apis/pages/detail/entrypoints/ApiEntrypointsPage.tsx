@@ -77,10 +77,8 @@ export function ApiEntrypointsPage() {
 
     // ── permission guard (mirrors legacy api-entrypoints.component.ts) ──
     // Requires both api-definition-u AND api-gateway_definition-u.
-    // Kubernetes-managed APIs are always read-only regardless of user permissions.
     const canUpdateEntrypoints = useHasPermission({ allOf: ['api-definition-u', 'api-gateway_definition-u'] });
-    const isKubernetesManaged = api?.definitionContext?.origin === 'KUBERNETES';
-    const isReadOnly = !permissionsReady || !canUpdateEntrypoints || isKubernetesManaged;
+    const isReadOnly = !permissionsReady || !canUpdateEntrypoints;
 
     // ── derive initial form state from api ──
     const [showConfig, setShowConfig] = useState(false);

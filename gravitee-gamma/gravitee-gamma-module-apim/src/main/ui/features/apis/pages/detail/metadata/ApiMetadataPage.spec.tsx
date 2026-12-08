@@ -115,15 +115,14 @@ describe('ApiMetadataPage', () => {
         expect(mockUseApiMetadata).toHaveBeenCalledWith('api-1', expect.any(Object), false);
     });
 
-    it('hides the add button and shows a read-only banner for Kubernetes APIs', () => {
+    it('lets the user add metadata to a Kubernetes-managed API', () => {
         mockUseApiDetailContext.mockReturnValue({
             api: { id: 'api-1', definitionContext: { origin: 'KUBERNETES' } },
             isLoading: false,
             permissionsReady: true,
         });
         renderPage();
-        expect(screen.queryByRole('button', { name: /add api metadata/i })).toBeNull();
-        expect(screen.queryByText(/managed by the Kubernetes operator/i)).not.toBeNull();
+        expect(screen.getByRole('button', { name: /add api metadata/i })).toBeInTheDocument();
     });
 
     it('hides the header add button on first-use and keeps the empty-state CTA', () => {

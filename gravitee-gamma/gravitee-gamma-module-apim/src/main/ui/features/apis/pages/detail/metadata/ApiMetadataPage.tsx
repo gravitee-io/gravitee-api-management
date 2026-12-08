@@ -39,15 +39,12 @@ type TableSortingState = { id: string; desc: boolean }[];
 export function ApiMetadataPage() {
     const { apiId } = useParams<{ apiId: string }>();
     const env = useEnvironment();
-    const { api, permissionsReady } = useApiDetailContext();
+    const { permissionsReady } = useApiDetailContext();
 
     const canRead = useHasPermission({ anyOf: ['api-metadata-r'] });
     const canCreate = useHasPermission({ anyOf: ['api-metadata-c'] });
     const canEdit = useHasPermission({ anyOf: ['api-metadata-u'] });
     const canDelete = useHasPermission({ anyOf: ['api-metadata-d'] });
-
-    const isKubernetesManaged = api?.definitionContext?.origin === 'KUBERNETES';
-    const readOnly = isKubernetesManaged;
 
     const [page, setPage] = useState(1);
     const [pageSize, setPageSize] = useState(DEFAULT_METADATA_PAGE_SIZE);
@@ -73,7 +70,7 @@ export function ApiMetadataPage() {
     const metadata = data?.data ?? [];
     const totalCount = data?.pagination?.totalCount ?? metadata.length;
     const isFirstUse = !isLoading && !isError && totalCount === 0 && source === undefined;
-    const showAddButton = canCreate && !readOnly && !isFirstUse;
+    const showAddButton = canCreate && !isFirstUse;
 
     function closeSheet() {
         setSheet({ type: 'closed' });
@@ -165,12 +162,6 @@ export function ApiMetadataPage() {
                 ) : null}
             </div>
 
-            {isKubernetesManaged ? (
-                <Alert>
-                    <AlertDescription>This API is managed by the Kubernetes operator. Metadata is read-only.</AlertDescription>
-                </Alert>
-            ) : null}
-
             {isError ? (
                 <Alert variant="destructive">
                     <AlertDescription>Failed to load metadata. Please refresh the page.</AlertDescription>
@@ -187,7 +178,6 @@ export function ApiMetadataPage() {
                     canCreate={canCreate}
                     canEdit={canEdit}
                     canDelete={canDelete}
-                    readOnly={readOnly}
                     isMutating={createMutation.isPending || updateMutation.isPending || deleteMutation.isPending}
                     onPageChange={setPage}
                     onPageSizeChange={handlePageSizeChange}
@@ -204,7 +194,6 @@ export function ApiMetadataPage() {
                 open={sheet.type === 'create' || sheet.type === 'edit'}
                 mode={sheet.type === 'edit' ? 'edit' : 'create'}
                 metadata={sheet.type === 'edit' ? sheet.metadata : undefined}
-                readOnly={readOnly}
                 onClose={closeSheet}
                 onSubmit={sheet.type === 'edit' ? handleUpdate : handleCreate}
                 isSaving={createMutation.isPending || updateMutation.isPending}

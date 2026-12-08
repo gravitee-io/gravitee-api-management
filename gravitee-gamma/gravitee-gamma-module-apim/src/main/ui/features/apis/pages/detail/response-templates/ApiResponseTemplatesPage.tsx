@@ -23,7 +23,6 @@ import { useNavigate, useParams } from 'react-router-dom';
 
 import { ApiResponseTemplatesTable } from './ApiResponseTemplatesTable';
 import { FeatureUnavailableNotice } from './FeatureUnavailableNotice';
-import { KubernetesManagedReadOnlyAlert } from './KubernetesManagedReadOnlyAlert';
 import { TcpProxyUnavailableNotice } from './TcpProxyUnavailableNotice';
 import { ApimApiError } from '../../../../../shared/api/apimClient';
 import { ConfirmDialog } from '../../../../../shared/components/ConfirmDialog';
@@ -58,8 +57,7 @@ export function ApiResponseTemplatesPage() {
 
     const { data: api, isLoading, isError } = useApiDetail(apiId);
 
-    const isKubernetesManaged = api?.definitionContext?.origin === 'KUBERNETES';
-    const readOnly = isKubernetesManaged || !canEdit;
+    const readOnly = !canEdit;
     const isTcp = hasTcpListeners(api);
 
     const templates = useMemo(() => toResponseTemplates(api?.responseTemplates), [api?.responseTemplates]);
@@ -155,8 +153,6 @@ export function ApiResponseTemplatesPage() {
                     </Button>
                 ) : null}
             </div>
-
-            {isKubernetesManaged ? <KubernetesManagedReadOnlyAlert resource="Response templates" /> : null}
 
             {isError ? (
                 <Alert variant="destructive">

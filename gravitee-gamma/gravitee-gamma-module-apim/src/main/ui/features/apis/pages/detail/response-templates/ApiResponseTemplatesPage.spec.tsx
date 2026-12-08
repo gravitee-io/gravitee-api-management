@@ -191,9 +191,10 @@ describe('ApiResponseTemplatesPage', () => {
         expect(screen.getByRole('button', { name: /add new response template/i })).toBeInTheDocument();
     });
 
-    it('shows a Kubernetes read-only banner', () => {
-        renderPage({ definitionContext: { origin: 'KUBERNETES' } });
-        expect(screen.getByText(/managed by the kubernetes operator/i)).toBeInTheDocument();
+    it('offers to create a template on a Kubernetes-managed API', () => {
+        renderPage({ definitionContext: { origin: 'KUBERNETES' }, responseTemplates: {} });
+        expect(screen.queryByText(/managed by the kubernetes operator/i)).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /add new response template/i })).toBeInTheDocument();
     });
 
     it('shows an unavailable message for TCP Proxy APIs', () => {

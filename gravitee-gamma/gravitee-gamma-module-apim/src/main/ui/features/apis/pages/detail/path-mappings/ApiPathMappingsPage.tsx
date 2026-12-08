@@ -41,7 +41,6 @@ import {
     storedPathMappings,
 } from '../../../utils/pathMappings';
 import { apiDetailKeys } from '../../../utils/queryKeys';
-import { KubernetesManagedReadOnlyAlert } from '../response-templates/KubernetesManagedReadOnlyAlert';
 import { TcpProxyUnavailableNotice } from '../response-templates/TcpProxyUnavailableNotice';
 
 function firstHttpListener(api: ApiDetailDto | undefined): HttpListener | undefined {
@@ -57,8 +56,7 @@ export function ApiPathMappingsPage() {
     const canEdit = useHasPermission({ anyOf: ['api-definition-u'] });
     const { data: api, isLoading, isError } = useApiDetail(apiId);
 
-    const isKubernetesManaged = api?.definitionContext?.origin === 'KUBERNETES';
-    const readOnly = isKubernetesManaged || !canEdit;
+    const readOnly = !canEdit;
     const isTcp = hasTcpListeners(api);
     const httpListener = useMemo(() => firstHttpListener(api), [api]);
 
@@ -201,8 +199,6 @@ export function ApiPathMappingsPage() {
                     </Button>
                 ) : null}
             </div>
-
-            {isKubernetesManaged ? <KubernetesManagedReadOnlyAlert resource="Path mappings" /> : null}
 
             {isError ? (
                 <Alert variant="destructive">

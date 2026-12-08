@@ -25,27 +25,15 @@ function renderSheet({
     mode,
     metadata,
     isSaving = false,
-    readOnly = false,
 }: {
     open?: boolean;
     mode: 'create' | 'edit';
     metadata?: ApiMetadata;
     isSaving?: boolean;
-    readOnly?: boolean;
 }) {
     const onClose = jest.fn();
     const onSubmit = jest.fn();
-    render(
-        <ApiMetadataSheet
-            open={open}
-            mode={mode}
-            metadata={metadata}
-            readOnly={readOnly}
-            onClose={onClose}
-            onSubmit={onSubmit}
-            isSaving={isSaving}
-        />,
-    );
+    render(<ApiMetadataSheet open={open} mode={mode} metadata={metadata} onClose={onClose} onSubmit={onSubmit} isSaving={isSaving} />);
     return { onClose, onSubmit };
 }
 
@@ -92,12 +80,6 @@ describe('ApiMetadataSheet', () => {
         renderSheet({ mode: 'edit', metadata: EXISTING });
         expect((screen.getByLabelText('Key') as HTMLInputElement).value).toBe('support-email');
         expect((screen.getByLabelText('Key') as HTMLInputElement).disabled).toBe(true);
-    });
-
-    it('hides the submit button in read-only mode', () => {
-        renderSheet({ mode: 'edit', metadata: EXISTING, readOnly: true });
-        expect(screen.queryByRole('button', { name: 'Update' })).toBeNull();
-        expect(screen.getAllByRole('button', { name: 'Close' }).length).toBeGreaterThan(0);
     });
 
     it('shows a mail example on the value field', () => {

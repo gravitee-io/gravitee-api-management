@@ -40,6 +40,7 @@ import { useApiDetailContext } from '../../../context/ApiDetailContext';
 import { useApiEvents, useLiveDeploymentEvent } from '../../../hooks/useApiEvents';
 import { getCurrentDeployment, rollbackApi } from '../../../services/apis';
 import type { ApiEvent } from '../../../types';
+import { deploysFromConfigMap } from '../../../utils/kubernetesManagedApi';
 import { apiDetailKeys, apiEventsKeys } from '../../../utils/queryKeys';
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100];
@@ -69,7 +70,7 @@ export function DeploymentHistoryPage() {
             liveEventId: liveEvent?.id,
             isNative: isNativeApi(api),
             needsRedeploy,
-            isKubernetes: api?.definitionContext?.origin === 'KUBERNETES',
+            deploysFromConfigMap: deploysFromConfigMap(api),
         }),
         [api, liveEvent, needsRedeploy],
     );

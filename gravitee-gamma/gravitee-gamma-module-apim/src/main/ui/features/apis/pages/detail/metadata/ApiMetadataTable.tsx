@@ -72,14 +72,12 @@ function GlobalBadge() {
 function buildColumns({
     canEdit,
     canDelete,
-    readOnly,
     isMutating,
     onEdit,
     onDelete,
 }: {
     canEdit: boolean;
     canDelete: boolean;
-    readOnly: boolean;
     isMutating: boolean;
     onEdit: (metadata: ApiMetadata) => void;
     onDelete: (metadata: ApiMetadata) => void;
@@ -119,7 +117,7 @@ function buildColumns({
         },
     ];
 
-    if ((canEdit || canDelete) && !readOnly) {
+    if (canEdit || canDelete) {
         columns.push({
             id: 'actions',
             header: () => <span className="sr-only">Actions</span>,
@@ -128,8 +126,8 @@ function buildColumns({
             enableHiding: false,
             cell: ({ row }: ColCell<ApiMetadata>) => {
                 const item = row.original;
-                const canEditItem = canEdit && !readOnly;
-                const canRemoveItem = canDelete && !readOnly && canDeleteOrResetMetadata(item);
+                const canEditItem = canEdit;
+                const canRemoveItem = canDelete && canDeleteOrResetMetadata(item);
                 const isReset = isResettableMetadata(item);
 
                 if (!canEditItem && !canRemoveItem) return null;
@@ -189,7 +187,6 @@ export function ApiMetadataTable({
     canCreate,
     canEdit,
     canDelete,
-    readOnly,
     isMutating,
     onPageChange,
     onPageSizeChange,
@@ -210,7 +207,6 @@ export function ApiMetadataTable({
     canCreate: boolean;
     canEdit: boolean;
     canDelete: boolean;
-    readOnly: boolean;
     isMutating: boolean;
     onPageChange: (page: number) => void;
     onPageSizeChange: (size: number) => void;
@@ -222,8 +218,8 @@ export function ApiMetadataTable({
     onDelete: (metadata: ApiMetadata) => void;
 }>) {
     const columns = useMemo(
-        () => buildColumns({ canEdit, canDelete, readOnly, isMutating, onEdit, onDelete }),
-        [canEdit, canDelete, readOnly, isMutating, onEdit, onDelete],
+        () => buildColumns({ canEdit, canDelete, isMutating, onEdit, onDelete }),
+        [canEdit, canDelete, isMutating, onEdit, onDelete],
     );
 
     const hasSourceFilter = source !== undefined;
@@ -239,7 +235,7 @@ export function ApiMetadataTable({
                     title="No API metadata"
                     description="Add metadata to this API for Markdown templating and portal display."
                     primaryAction={
-                        canCreate && !readOnly ? (
+                        canCreate ? (
                             <Button type="button" onClick={onCreate}>
                                 <PlusIcon className="size-4" aria-hidden />
                                 Add API Metadata

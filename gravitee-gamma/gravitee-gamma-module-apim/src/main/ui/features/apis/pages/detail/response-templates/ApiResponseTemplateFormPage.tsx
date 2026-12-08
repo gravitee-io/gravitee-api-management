@@ -44,7 +44,6 @@ import { useNavigate, useParams } from 'react-router-dom';
 
 import { FeatureUnavailableNotice } from './FeatureUnavailableNotice';
 import { HeaderNameAutocomplete, isValidHttpHeaderName } from './HeaderNameAutocomplete';
-import { KubernetesManagedReadOnlyAlert } from './KubernetesManagedReadOnlyAlert';
 import { TcpProxyUnavailableNotice } from './TcpProxyUnavailableNotice';
 import { ApimApiError } from '../../../../../shared/api/apimClient';
 import { notify } from '../../../../../shared/notify';
@@ -93,7 +92,6 @@ function ApiResponseTemplateForm() {
     const { data: api, isLoading, isError } = useApiDetail(apiId);
     const { permissionsReady } = useApiDetailContext();
 
-    const isKubernetesManaged = api?.definitionContext?.origin === 'KUBERNETES';
     const templates = useMemo(() => toResponseTemplates(api?.responseTemplates), [api?.responseTemplates]);
     const editing = useMemo(
         () =>
@@ -101,7 +99,7 @@ function ApiResponseTemplateForm() {
         [routeIdentity, templates],
     );
     const mode: 'new' | 'edit' = routeIdentity ? 'edit' : 'new';
-    const readOnly = isKubernetesManaged || !canEdit;
+    const readOnly = !canEdit;
 
     const [key, setKey] = useState('');
     const [acceptHeader, setAcceptHeader] = useState('*/*');
@@ -292,8 +290,6 @@ function ApiResponseTemplateForm() {
                     </div>
                 ) : null}
             </div>
-
-            {isKubernetesManaged ? <KubernetesManagedReadOnlyAlert resource="Response templates" /> : null}
 
             <Card>
                 <CardContent className="space-y-6 pt-6">

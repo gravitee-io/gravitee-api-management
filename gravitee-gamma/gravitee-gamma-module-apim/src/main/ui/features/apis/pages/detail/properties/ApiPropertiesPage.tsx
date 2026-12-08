@@ -423,7 +423,7 @@ export function ApiPropertiesPage() {
 
     const hasUpdatePermission = useHasPermission({ anyOf: ['api-definition-u'] });
     const { data: api, isLoading, isError } = useApiDetail(apiId);
-    const canEdit = hasUpdatePermission && api?.definitionContext?.origin !== 'KUBERNETES';
+    const canEdit = hasUpdatePermission;
     const properties = useMemo<Property[]>(() => api?.properties ?? [], [api?.properties]);
 
     const { search, page, pageSize, totalCount, pageData, handleSearchChange, setPage, handlePageSizeChange } = useClientFilteredPagination(

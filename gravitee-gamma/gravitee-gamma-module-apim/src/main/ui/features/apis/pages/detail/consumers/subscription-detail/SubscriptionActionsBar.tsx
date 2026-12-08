@@ -14,8 +14,6 @@
  * limitations under the License.
  */
 import {
-    Alert,
-    AlertDescription,
     Button,
     Dialog,
     DialogContent,
@@ -107,7 +105,6 @@ export function SubscriptionActionsBar({
     const transferMutation = useTransferSubscription(ctx, subscription.id);
     const endDateMutation = useUpdateSubscriptionEndDate(ctx, subscription.id);
 
-    const isKubernetes = subscription.origin === 'KUBERNETES';
     const { status, consumerStatus } = subscription;
     const isApiKeyPlan = subscription.plan.security?.type === 'API_KEY';
 
@@ -222,14 +219,6 @@ export function SubscriptionActionsBar({
             },
         );
     }, [endDate, endDateIncomplete, endDateMutation, subscription.startingAt, subscription.consumerConfiguration, subscription.metadata]);
-
-    if (isKubernetes) {
-        return (
-            <Alert>
-                <AlertDescription>This subscription is managed by Kubernetes and cannot be modified here.</AlertDescription>
-            </Alert>
-        );
-    }
 
     return (
         <div className="space-y-3">

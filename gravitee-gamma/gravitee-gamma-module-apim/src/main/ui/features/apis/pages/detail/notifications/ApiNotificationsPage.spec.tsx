@@ -51,7 +51,6 @@ const PORTAL_ROW = {
     notification: { name: 'Default console', config_type: 'PORTAL' as const, hooks: [], referenceType: 'API', referenceId: 'api-1' },
     notifier: undefined,
     channel: 'CONSOLE' as const,
-    isReadonly: false,
     canDelete: false,
 };
 
@@ -69,7 +68,6 @@ const EMAIL_ROW = {
     },
     notifier: { id: 'email-notifier', type: 'EMAIL', name: 'Default email' },
     channel: 'EMAIL' as const,
-    isReadonly: false,
     canDelete: true,
 };
 
@@ -197,6 +195,18 @@ it('navigates to the edit form when Edit events is selected from the dropdown', 
     await user.click(screen.getByText(/edit events/i));
 
     await waitFor(() => expect(screen.getByTestId('form-stub')).toHaveTextContent('edit:PORTAL'));
+});
+
+it('offers Edit events on a notification managed by Kubernetes', async () => {
+    const user = userEvent.setup();
+    const kubernetesRow = { ...EMAIL_ROW, notification: { ...EMAIL_ROW.notification, origin: 'KUBERNETES' } };
+    mockUseApiNotifications.mockReturnValue({ ...mockUseApiNotifications(), rows: [kubernetesRow] });
+    renderPage();
+
+    await user.click(screen.getByRole('button', { name: /actions for ops email/i }));
+    await user.click(screen.getByText(/edit events/i));
+
+    await waitFor(() => expect(screen.getByTestId('form-stub')).toHaveTextContent('edit:notif-email-1'));
 });
 
 // ─── 6. Add navigates to the new form page ───────────────────────────────────

@@ -41,7 +41,6 @@ function renderTable(
         canCreate: boolean;
         canEdit: boolean;
         canDelete: boolean;
-        readOnly: boolean;
         source: 'GLOBAL' | 'API';
         totalCount: number;
     }> = {},
@@ -64,7 +63,6 @@ function renderTable(
             canCreate={overrides.canCreate ?? true}
             canEdit={overrides.canEdit ?? true}
             canDelete={overrides.canDelete ?? true}
-            readOnly={overrides.readOnly ?? false}
             isMutating={false}
             onPageChange={jest.fn()}
             onPageSizeChange={jest.fn()}
@@ -128,7 +126,6 @@ describe('ApiMetadataTable', () => {
                     canCreate={false}
                     canEdit={false}
                     canDelete={false}
-                    readOnly={false}
                     isMutating={false}
                     onPageChange={jest.fn()}
                     onPageSizeChange={jest.fn()}
@@ -174,11 +171,6 @@ describe('ApiMetadataTable', () => {
         renderTable({ canEdit: false, canDelete: false });
         expect(screen.queryByRole('button', { name: /actions for/i })).toBeNull();
         expect(screen.queryByRole('button', { name: /edit/i })).toBeNull();
-    });
-
-    it('hides mutating actions when the API is Kubernetes-managed even if the user can edit', () => {
-        renderTable({ canEdit: true, canDelete: true, readOnly: true });
-        expect(screen.queryByRole('button', { name: /actions for/i })).toBeNull();
     });
 
     it('shows a first-use empty state when there is no metadata and no source filter', () => {

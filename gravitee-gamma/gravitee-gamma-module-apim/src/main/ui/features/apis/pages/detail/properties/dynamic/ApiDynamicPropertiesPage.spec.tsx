@@ -164,9 +164,10 @@ it('does not render the Save button when user lacks api-definition-u', () => {
     expect(screen.queryByRole('button', { name: /save changes/i })).toBeNull();
 });
 
-// ─── 4. Kubernetes: read-only banner shown ────────────────────────────────────
+// ─── 4. Kubernetes: editable like any API ─────────────────────────────────────
 
-it('shows the Kubernetes read-only banner when origin is KUBERNETES', () => {
+it('lets the user edit the configuration of a Kubernetes-managed API', async () => {
+    const user = userEvent.setup();
     renderPage(
         makeApi({
             services: { dynamicProperty: DYNAMIC_CONFIG },
@@ -174,8 +175,9 @@ it('shows the Kubernetes read-only banner when origin is KUBERNETES', () => {
         }),
     );
 
-    expect(screen.getByText(/kubernetes operator/i)).not.toBeNull();
-    expect(screen.queryByRole('button', { name: /save changes/i })).toBeNull();
+    expect(screen.queryByText(/kubernetes operator/i)).toBeNull();
+    await revealSaveBar(user);
+    expect(screen.getByRole('button', { name: /save changes/i })).not.toBeNull();
 });
 
 // ─── 5. Validation: URL required when enabled ─────────────────────────────────
