@@ -26,7 +26,14 @@ public interface PageDuplicateService {
      * @param sourceApiId      The source API id
      * @param duplicatedApiId  The duplicated API id
      * @param userId           The user id triggering the duplication
+     * @param keepHrids        Whether the duplicated pages keep the hrids of the source pages
      * @return The mapping between of old page IDs - new IDs
      */
-    Map<String, String> duplicatePages(ExecutionContext executionContext, String sourceApiId, String duplicatedApiId, String userId);
+    Map<String, String> duplicatePages(
+        ExecutionContext executionContext,
+        String sourceApiId,
+        String duplicatedApiId,
+        String userId,
+        boolean keepHrids
+    );
 }
