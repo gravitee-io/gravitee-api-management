@@ -109,6 +109,8 @@ public class ApiResource extends AbstractResource {
         var userDetails = getAuthenticatedUserDetails();
 
         var apiId = ApiIdResolver.authorizedApiId(requestContext);
+        // The state is applied back as read: only the full plans are safe to return
+        checkCanReadFullPlan(executionContext, apiId);
         var input = new ExportApiCRDUseCase.Input(
             apiId,
             IDExportStrategy.ALL,
