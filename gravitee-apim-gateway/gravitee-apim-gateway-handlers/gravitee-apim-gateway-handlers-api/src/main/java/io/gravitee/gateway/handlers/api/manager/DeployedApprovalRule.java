@@ -15,10 +15,10 @@
  */
 package io.gravitee.gateway.handlers.api.manager;
 
+import com.google.re2j.Pattern;
+import com.google.re2j.PatternSyntaxException;
 import java.util.List;
 import java.util.Objects;
-import java.util.regex.Pattern;
-import java.util.regex.PatternSyntaxException;
 
 /**
  * An approval rule as this gateway evaluates it.
@@ -89,13 +89,15 @@ public record DeployedApprovalRule(
         private final String path;
         private final String operator;
         private final String value;
-        private final Pattern compiledPattern;
+        private final java.util.regex.Pattern compiledPattern;
+        private final Pattern re2Pattern;
 
         public ArgumentCondition(String path, String operator, String value) {
             this.path = path;
             this.operator = operator;
             this.value = value;
             this.compiledPattern = MATCHES.equals(operator) && value != null ? compileOrNull(value) : null;
+            this.re2Pattern = MATCHES.equals(operator) && value != null ? re2OrNull(value) : null;
         }
 
         public String path() {
@@ -111,16 +113,31 @@ public record DeployedApprovalRule(
         }
 
         /**
-         * The compiled {@code MATCHES} expression, or {@code null} when the operator is another one or the expression
-         * does not compile. A {@code MATCHES} condition without a compiled expression holds, so the call stays gated:
-         * the control plane rejects such expressions, and should one get through, holding a call costs a human a click
-         * where letting it through cannot be undone.
+         * Whether the {@code MATCHES} expression matches the whole of {@code text}. RE2J takes a time linear in the text,
+         * whatever the expression. A condition without an expression it can compile holds, so the call stays gated.
          */
-        public Pattern compiledPattern() {
+        public boolean regexHolds(String text) {
+            return re2Pattern == null || re2Pattern.matches(text);
+        }
+
+        /**
+         * @return the {@code MATCHES} expression compiled by {@code java.util.regex}, or {@code null}
+         * @deprecated kept for the human-approval policy 1.0.x; use {@link #regexHolds(String)}
+         */
+        @Deprecated(since = "4.14.8")
+        public java.util.regex.Pattern compiledPattern() {
             return compiledPattern;
         }
 
-        private static Pattern compileOrNull(String regex) {
+        private static java.util.regex.Pattern compileOrNull(String regex) {
+            try {
+                return java.util.regex.Pattern.compile(regex);
+            } catch (java.util.regex.PatternSyntaxException e) {
+                return null;
+            }
+        }
+
+        private static Pattern re2OrNull(String regex) {
             try {
                 return Pattern.compile(regex);
             } catch (PatternSyntaxException e) {

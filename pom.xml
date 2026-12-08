@@ -139,6 +139,7 @@
     <json-unit.version>6.2.0</json-unit.version>
     <jsoup.version>1.23.2</jsoup.version>
     <kafka.version>4.4.0</kafka.version>
+    <re2j.version>1.8</re2j.version>
     <!-- !! Transitive dependency !! need to remove when kafka-clients will include a lz4-java version
     higher than or equal to 1.11.4 -->
     <lz4-java.version>1.11.4</lz4-java.version>
