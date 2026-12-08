@@ -59,6 +59,7 @@ import io.gravitee.rest.api.management.v2.rest.model.PlanSecurityType;
 import io.gravitee.rest.api.management.v2.rest.model.PlanV2;
 import io.gravitee.rest.api.management.v2.rest.model.PlanV4;
 import io.gravitee.rest.api.management.v2.rest.model.PlansResponse;
+import io.gravitee.rest.api.management.v2.rest.model.UpdateGenericPlanSecurity;
 import io.gravitee.rest.api.management.v2.rest.model.UpdatePlanV2;
 import io.gravitee.rest.api.management.v2.rest.model.UpdatePlanV4;
 import io.gravitee.rest.api.management.v2.rest.resource.AbstractResourceTest;
@@ -66,6 +67,7 @@ import io.gravitee.rest.api.model.EnvironmentEntity;
 import io.gravitee.rest.api.model.PlanType;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
+import io.gravitee.rest.api.model.v4.nativeapi.NativePlanEntity;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import io.gravitee.rest.api.model.v4.plan.PlanEntity;
 import io.gravitee.rest.api.model.v4.plan.PlanQuery;
@@ -91,6 +93,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -146,6 +149,31 @@ public class ApiPlansResourceTest extends AbstractResourceTest {
         super.tearDown();
         GraviteeContext.cleanContext();
         Mockito.reset(planServiceV4, planServiceV2, apiSearchServiceV4, planSearchService, updatePlanUseCase, createPlanUseCase);
+    }
+
+    private void denyGatewayDefinitionRead() {
+        when(
+            permissionService.hasPermission(
+                eq(GraviteeContext.getExecutionContext()),
+                eq(RolePermission.API_GATEWAY_DEFINITION),
+                eq(API),
+                eq(RolePermissionAction.READ)
+            )
+        ).thenReturn(false);
+    }
+
+    private static void assertIsV4PlanSummary(PlanV4 plan) {
+        Assertions.assertThat(plan.getDefinitionVersion()).isEqualTo(DefinitionVersion.V4);
+        Assertions.assertThat(plan.getName()).isEqualTo("My plan");
+        Assertions.assertThat(plan.getSecurity().getType()).isEqualTo(PlanSecurityType.API_KEY);
+        Assertions.assertThat(plan.getSecurity().getConfiguration()).isNull();
+        Assertions.assertThat(plan.getType()).isEqualTo(io.gravitee.rest.api.management.v2.rest.model.PlanType.API);
+        Assertions.assertThat(plan.getValidation()).isEqualTo(io.gravitee.rest.api.management.v2.rest.model.PlanValidation.AUTO);
+        Assertions.assertThat(plan.getMode()).isEqualTo(PlanMode.STANDARD);
+        Assertions.assertThat(plan.getFlows()).isEmpty();
+        Assertions.assertThat(plan.getSelectionRule()).isNull();
+        Assertions.assertThat(plan.getTags()).isNullOrEmpty();
+        Assertions.assertThat(plan.getExcludedGroups()).isNullOrEmpty();
     }
 
     @Nested
@@ -226,6 +254,28 @@ public class ApiPlansResourceTest extends AbstractResourceTest {
                         )
                         .links(new Links().self(target.getUri().toString()))
                 );
+        }
+
+        @Test
+        public void should_return_plan_summary_when_user_cannot_read_gateway_definition() {
+            PlanEntity plan = PlanFixtures.aPlanEntityV4().toBuilder().id("plan-1").referenceId(API).build();
+            var planQuery = PlanQuery.builder()
+                .referenceId(API)
+                .referenceType(GenericPlanEntity.ReferenceType.API)
+                .securityType(new ArrayList<>())
+                .status(List.of(PlanStatus.PUBLISHED))
+                .build();
+            when(
+                planSearchService.search(eq(GraviteeContext.getExecutionContext()), eq(planQuery), eq(USER_NAME), eq(true), eq(true))
+            ).thenReturn(List.of(plan));
+            denyGatewayDefinitionRead();
+
+            final Response response = target.request().get();
+
+            assertThat(response).hasStatus(OK_200);
+            var plans = response.readEntity(PlansResponse.class).getData();
+            Assertions.assertThat(plans).hasSize(1);
+            assertIsV4PlanSummary(plans.get(0).getPlanV4());
         }
 
         @Test
@@ -817,6 +867,51 @@ public class ApiPlansResourceTest extends AbstractResourceTest {
         }
 
         @Test
+        public void should_return_v4_plan_summary_when_user_cannot_read_gateway_definition() {
+            final PlanEntity planEntity = PlanFixtures.aPlanEntityV4()
+                .toBuilder()
+                .id(PLAN)
+                .referenceId(API)
+                .referenceType(GenericPlanEntity.ReferenceType.API)
+                .build();
+            when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN)).thenReturn(planEntity);
+            denyGatewayDefinitionRead();
+
+            final Response response = target.request().get();
+
+            assertThat(response).hasStatus(OK_200);
+            assertIsV4PlanSummary(response.readEntity(PlanV4.class));
+        }
+
+        @Test
+        public void should_return_v2_plan_summary_when_user_cannot_read_gateway_definition() {
+            final io.gravitee.rest.api.model.PlanEntity planEntity = PlanFixtures.aPlanEntityV2()
+                .toBuilder()
+                .id(PLAN)
+                .referenceId(API)
+                .referenceType(GenericPlanEntity.ReferenceType.API)
+                .securityDefinition("{\"nice\": \"config\"}")
+                .build();
+            when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN)).thenReturn(planEntity);
+            denyGatewayDefinitionRead();
+
+            final Response response = target.request().get();
+
+            assertThat(response).hasStatus(OK_200);
+            var plan = response.readEntity(PlanV2.class);
+            Assertions.assertThat(plan.getDefinitionVersion()).isEqualTo(DefinitionVersion.V2);
+            Assertions.assertThat(plan.getName()).isEqualTo("My plan");
+            Assertions.assertThat(plan.getSecurity().getType()).isEqualTo(PlanSecurityType.API_KEY);
+            Assertions.assertThat(plan.getSecurity().getConfiguration()).isNull();
+            Assertions.assertThat(plan.getType()).isEqualTo(io.gravitee.rest.api.management.v2.rest.model.PlanType.API);
+            Assertions.assertThat(plan.getValidation()).isEqualTo(io.gravitee.rest.api.management.v2.rest.model.PlanValidation.AUTO);
+            Assertions.assertThat(plan.getFlows()).isEmpty();
+            Assertions.assertThat(plan.getSelectionRule()).isNull();
+            Assertions.assertThat(plan.getTags()).isNullOrEmpty();
+            Assertions.assertThat(plan.getExcludedGroups()).isNullOrEmpty();
+        }
+
+        @Test
         public void should_emit_ETag_and_Last_Modified_headers_from_updatedAt_on_GET() {
             final Date updatedAt = Date.from(Instant.parse("2024-01-15T10:30:45.000Z"));
             final PlanEntity planEntity = PlanFixtures.aPlanEntityV4()
@@ -1213,6 +1308,107 @@ public class ApiPlansResourceTest extends AbstractResourceTest {
                 .asError()
                 .hasHttpStatus(BAD_REQUEST_400)
                 .hasMessage("Plan [" + PLAN + "] is not valid.");
+        }
+
+        @Test
+        public void should_keep_stored_fields_left_out_of_summary_when_user_cannot_read_gateway_definition_v4() {
+            final PlanEntity storedPlan = PlanFixtures.aPlanEntityV4()
+                .toBuilder()
+                .id(PLAN)
+                .referenceId(API)
+                .referenceType(GenericPlanEntity.ReferenceType.API)
+                .build();
+            when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN)).thenReturn(storedPlan);
+            when(updatePlanUseCase.execute(any())).thenReturn(new UpdatePlanUseCase.Output(PlanFixtures.aPlanWithHttpFlows()));
+            denyGatewayDefinitionRead();
+
+            final UpdatePlanV4 updatePlanV4 = PlanFixtures.anUpdatePlanV4();
+            updatePlanV4.setSecurity(new UpdateGenericPlanSecurity());
+            updatePlanV4.setFlows(List.of());
+            updatePlanV4.setTags(List.of());
+            updatePlanV4.setSelectionRule(null);
+            updatePlanV4.setExcludedGroups(List.of());
+            final Response response = target.request().put(Entity.json(updatePlanV4));
+
+            assertThat(response).hasStatus(OK_200);
+            var captor = ArgumentCaptor.forClass(UpdatePlanUseCase.Input.class);
+            verify(updatePlanUseCase).execute(captor.capture());
+            var planUpdates = captor.getValue().planToUpdate();
+            Assertions.assertThat(planUpdates.getName()).isEqualTo(updatePlanV4.getName());
+            Assertions.assertThat(planUpdates.getSecurityConfiguration()).isEqualTo(storedPlan.getSecurity().getConfiguration());
+            Assertions.assertThat(planUpdates.getSelectionRule()).isEqualTo(storedPlan.getSelectionRule());
+            Assertions.assertThat(planUpdates.getTags()).isEqualTo(storedPlan.getTags());
+            Assertions.assertThat(planUpdates.getExcludedGroups()).isEqualTo(storedPlan.getExcludedGroups());
+            Assertions.assertThat(captor.getValue().flowProvider().apply(null)).isEqualTo(storedPlan.getFlows());
+        }
+
+        @Test
+        public void should_keep_stored_fields_left_out_of_summary_when_user_cannot_read_gateway_definition_native_v4() {
+            final NativePlanEntity storedPlan = PlanFixtures.aNativePlanEntityV4()
+                .toBuilder()
+                .id(PLAN)
+                .referenceId(API)
+                .referenceType(GenericPlanEntity.ReferenceType.API)
+                .bootstrapPort(9092)
+                .brokerRangeStart(9093)
+                .brokerRangeEnd(9095)
+                .build();
+            when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN)).thenReturn(storedPlan);
+            when(updatePlanUseCase.execute(any())).thenReturn(new UpdatePlanUseCase.Output(PlanFixtures.aPlanWithNativeFlows()));
+            denyGatewayDefinitionRead();
+
+            final UpdatePlanV4 updatePlanV4 = PlanFixtures.anUpdatePlanNativeV4();
+            updatePlanV4.setSecurity(new UpdateGenericPlanSecurity());
+            updatePlanV4.setFlows(List.of());
+            updatePlanV4.setTags(List.of());
+            updatePlanV4.setSelectionRule(null);
+            updatePlanV4.setExcludedGroups(List.of());
+            final Response response = target.request().put(Entity.json(updatePlanV4));
+
+            assertThat(response).hasStatus(OK_200);
+            var captor = ArgumentCaptor.forClass(UpdatePlanUseCase.Input.class);
+            verify(updatePlanUseCase).execute(captor.capture());
+            var planUpdates = captor.getValue().planToUpdate();
+            Assertions.assertThat(planUpdates.getSecurityConfiguration()).isEqualTo(storedPlan.getSecurity().getConfiguration());
+            Assertions.assertThat(planUpdates.getBootstrapPort()).isEqualTo(9092);
+            Assertions.assertThat(planUpdates.getBrokerRangeStart()).isEqualTo(9093);
+            Assertions.assertThat(planUpdates.getBrokerRangeEnd()).isEqualTo(9095);
+            Assertions.assertThat(captor.getValue().flowProvider().apply(null)).isEqualTo(storedPlan.getFlows());
+        }
+
+        @Test
+        public void should_keep_stored_fields_left_out_of_summary_when_user_cannot_read_gateway_definition_v2() {
+            final io.gravitee.rest.api.model.PlanEntity storedPlan = PlanFixtures.aPlanEntityV2()
+                .toBuilder()
+                .id(PLAN)
+                .referenceId(API)
+                .referenceType(GenericPlanEntity.ReferenceType.API)
+                .securityDefinition("{\"nice\": \"config\"}")
+                .build();
+            when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN)).thenReturn(storedPlan);
+            when(
+                planServiceV2.update(eq(GraviteeContext.getExecutionContext()), any(io.gravitee.rest.api.model.UpdatePlanEntity.class))
+            ).thenReturn(storedPlan);
+            denyGatewayDefinitionRead();
+
+            final UpdatePlanV2 updatePlanV2 = PlanFixtures.anUpdatePlanV2();
+            updatePlanV2.setSecurity(new UpdateGenericPlanSecurity());
+            updatePlanV2.setFlows(List.of());
+            updatePlanV2.setTags(List.of());
+            updatePlanV2.setSelectionRule(null);
+            updatePlanV2.setExcludedGroups(List.of());
+            final Response response = target.request().put(Entity.json(updatePlanV2));
+
+            assertThat(response).hasStatus(OK_200);
+            var captor = ArgumentCaptor.forClass(io.gravitee.rest.api.model.UpdatePlanEntity.class);
+            verify(planServiceV2).update(eq(GraviteeContext.getExecutionContext()), captor.capture());
+            var updatePlanEntity = captor.getValue();
+            Assertions.assertThat(updatePlanEntity.getName()).isEqualTo(updatePlanV2.getName());
+            Assertions.assertThat(updatePlanEntity.getSecurityDefinition()).isEqualTo(storedPlan.getSecurityDefinition());
+            Assertions.assertThat(updatePlanEntity.getFlows()).isEqualTo(storedPlan.getFlows());
+            Assertions.assertThat(updatePlanEntity.getSelectionRule()).isEqualTo(storedPlan.getSelectionRule());
+            Assertions.assertThat(updatePlanEntity.getTags()).isEqualTo(storedPlan.getTags());
+            Assertions.assertThat(updatePlanEntity.getExcludedGroups()).isEqualTo(storedPlan.getExcludedGroups());
         }
 
         @Test
