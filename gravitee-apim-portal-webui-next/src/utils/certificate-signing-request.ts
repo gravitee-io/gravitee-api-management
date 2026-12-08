@@ -31,7 +31,6 @@ export type CsrError = 'invalid' | 'tooLong' | 'unreadable';
 /** The Portal API refuses a longer request (`maxLength` of the CSR fields). */
 export const CSR_MAX_LENGTH = 16_384;
 
-/** The file types offered when uploading a CSR. */
 export const CSR_FILE_ACCEPT = '.csr,.req,.pem';
 
 const PEM_BEGIN = '-----BEGIN ';

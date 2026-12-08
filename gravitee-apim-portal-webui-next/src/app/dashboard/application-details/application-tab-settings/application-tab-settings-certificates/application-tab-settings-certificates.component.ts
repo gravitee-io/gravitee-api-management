@@ -280,7 +280,7 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
     return {
       id: request.id,
       isPendingRequest: true,
-      name: request.subject ?? $localize`:@@certificateRequestRowName:Certificate signing request`,
+      name: request.subject || $localize`:@@certificateRequestRowName:Certificate signing request`,
       createdAt: request.createdAt ?? '',
       endsAt: '—',
       status: $localize`:@@certificateRequestPendingStatus:Pending`,

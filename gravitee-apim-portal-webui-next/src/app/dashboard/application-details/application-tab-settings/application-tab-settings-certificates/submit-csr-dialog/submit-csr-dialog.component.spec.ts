@@ -29,6 +29,7 @@ const APPLICATION_ID = 'app-1';
 const CSR_URL = `${TESTING_BASE_URL}/applications/${APPLICATION_ID}/certificate-request`;
 const PEM_CSR = '-----BEGIN CERTIFICATE REQUEST-----\nMIIBfake\n-----END CERTIFICATE REQUEST-----\n';
 const DER_BYTES = new Uint8Array([0x30, 0x82, 0x01, 0x0a, 0xff, 0x00]);
+const readAsArrayBuffer = FileReader.prototype.readAsArrayBuffer;
 
 describe('SubmitCsrDialogComponent', () => {
   let fixture: ComponentFixture<SubmitCsrDialogComponent>;
@@ -70,13 +71,50 @@ describe('SubmitCsrDialogComponent', () => {
 
   /** Resolves one task after the next file read ends, once the component's handling of the read content has settled. */
   function waitForNextFileRead(): Promise<void> {
-    const readAsArrayBuffer = FileReader.prototype.readAsArrayBuffer;
     return new Promise(resolve => {
       jest.spyOn(FileReader.prototype, 'readAsArrayBuffer').mockImplementationOnce(function (this: FileReader, blob: Blob) {
         this.addEventListener('loadend', () => setTimeout(resolve, 0));
         readAsArrayBuffer.call(this, blob);
       });
     });
+  }
+
+  function chooseCsrFile(file: File): void {
+    const input: HTMLInputElement = fixture.nativeElement.querySelector('[data-testid="csr-file-input"]');
+    Object.defineProperty(input, 'files', { value: [file], configurable: true });
+    // jsdom keeps a file input's value empty; a writable value shows whether the dialog resets it.
+    Object.defineProperty(input, 'value', { value: `C:\\fakepath\\${file.name}`, writable: true, configurable: true });
+    input.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+  }
+
+  interface HeldFileRead {
+    finish(): Promise<void>;
+    fail(): Promise<void>;
+  }
+
+  /** Holds the next file reads until the test finishes or fails each one, in the order it chooses. */
+  function holdFileReads(): HeldFileRead[] {
+    const held: HeldFileRead[] = [];
+    jest.spyOn(FileReader.prototype, 'readAsArrayBuffer').mockImplementation(function (this: FileReader, blob: Blob) {
+      held.push(holdFileRead(this, blob));
+    });
+    return held;
+  }
+
+  function holdFileRead(reader: FileReader, blob: Blob): HeldFileRead {
+    return {
+      finish: () =>
+        new Promise<void>(resolve => {
+          reader.addEventListener('loadend', () => setTimeout(resolve, 0));
+          readAsArrayBuffer.call(reader, blob);
+        }).then(() => fixture.detectChanges()),
+      fail: () =>
+        new Promise<void>(resolve => {
+          reader.onerror?.(new ProgressEvent('error') as ProgressEvent<FileReader>);
+          setTimeout(resolve, 0);
+        }).then(() => fixture.detectChanges()),
+    };
   }
 
   function expectSubmitted(csr: string): void {
@@ -94,7 +132,10 @@ describe('SubmitCsrDialogComponent', () => {
     fixture.detectChanges();
   }
 
-  afterEach(() => httpTestingController.verify());
+  afterEach(() => {
+    FileReader.prototype.readAsArrayBuffer = readAsArrayBuffer;
+    httpTestingController.verify();
+  });
 
   beforeEach(async () => {
     await init();
@@ -237,6 +278,52 @@ describe('SubmitCsrDialogComponent', () => {
     await selectCsrFile(new File([PEM_CSR], 'payments.csr'));
 
     expect(await harness.csrErrorText()).toBeNull();
+  });
+
+  it('should show an error when the chosen file cannot be read', async () => {
+    const reads = holdFileReads();
+    chooseCsrFile(new File([PEM_CSR], 'payments.csr'));
+    await reads[0].fail();
+
+    expect(await harness.csrErrorText()).toContain('This file could not be read');
+    expect(fixture.nativeElement.querySelector('[data-testid="csr-file-input"]').value).toBe('');
+    expect(await harness.isSubmitDisabled()).toBe(true);
+  });
+
+  it('should not allow submitting while a file is being read', async () => {
+    const textarea = (await harness.csrInput())!;
+    await textarea.setValue(PEM_CSR);
+    const reads = holdFileReads();
+    chooseCsrFile(new File([DER_BYTES], 'payments.req'));
+
+    expect(await harness.isSubmitDisabled()).toBe(true);
+
+    await reads[0].finish();
+    expect(await harness.isSubmitDisabled()).toBe(false);
+  });
+
+  it('should keep the latest file when an earlier read ends after it', async () => {
+    const reads = holdFileReads();
+    chooseCsrFile(new File([DER_BYTES], 'first.req'));
+    chooseCsrFile(new File([PEM_CSR], 'second.csr'));
+    await reads[1].finish();
+    await reads[0].finish();
+    await harness.clickSubmit();
+
+    expectSubmitted(PEM_CSR.trim());
+    expect(fixture.nativeElement.querySelector('[data-testid="csr-der-file"]')).toBeNull();
+  });
+
+  it('should ignore a failed read of a file that was replaced', async () => {
+    const reads = holdFileReads();
+    chooseCsrFile(new File([DER_BYTES], 'first.req'));
+    chooseCsrFile(new File([PEM_CSR], 'second.csr'));
+    await reads[1].finish();
+    await reads[0].fail();
+
+    expect(await harness.csrErrorText()).toBeNull();
+    await harness.clickSubmit();
+    expectSubmitted(PEM_CSR.trim());
   });
 
   it('should close without a result on cancel', async () => {

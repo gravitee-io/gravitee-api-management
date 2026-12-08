@@ -84,6 +84,11 @@
         This certificate request is too long (16,384 characters at most). Nothing was sent.
       </p>
     }
+    @case ('unreadable') {
+      <p class="submit-csr-dialog__error next-gen-small" role="alert" data-testid="csr-error" i18n="@@submitCsrDialogUnreadable">
+        This file could not be read. Choose it again, or choose another file.
+      </p>
+    }
   }
   @if (hasSubmitError()) {
     <p class="submit-csr-dialog__error next-gen-small" role="alert" data-testid="csr-submit-error" i18n="@@submitCsrDialogSubmitError">

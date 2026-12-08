@@ -28,6 +28,7 @@ import {
   CSR_FILE_ACCEPT,
   CSR_MAX_LENGTH,
   CsrError,
+  CsrFileContent,
   DerCsrFile,
   pemOnlyValidator,
   readCsrFile,
@@ -58,21 +59,41 @@ export class SubmitCsrDialogComponent {
   readonly csrError = signal<CsrError | null>(null);
   readonly hasSubmitError = signal(false);
   readonly isSubmitting = signal(false);
+  readonly isReadingCsrFile = signal(false);
+  /** Counts file selections and removals, so that a read that is no longer the latest is ignored. */
+  private csrFileSelection = 0;
 
   private readonly pastedCsr = toSignal(this.csrControl.valueChanges.pipe(map(value => value.trim())), { initialValue: '' });
   private readonly isPastedCsrValid = toSignal(this.csrControl.statusChanges.pipe(map(status => status === 'VALID')), {
     initialValue: true,
   });
   private readonly csr = computed(() => this.derCsrFile()?.base64 ?? this.pastedCsr());
-  readonly canSubmit = computed(() => !this.isSubmitting() && !!this.csr() && (this.derCsrFile() !== null || this.isPastedCsrValid()));
+  readonly canSubmit = computed(
+    () => !this.isSubmitting() && !this.isReadingCsrFile() && !!this.csr() && (this.derCsrFile() !== null || this.isPastedCsrValid()),
+  );
 
   async onCsrFileSelected(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
-    const content = await readCsrFile(file);
+    const selection = ++this.csrFileSelection;
     input.value = '';
     this.clearErrors();
+    this.isReadingCsrFile.set(true);
+
+    let content: CsrFileContent;
+    try {
+      content = await readCsrFile(file);
+    } catch {
+      if (selection === this.csrFileSelection) {
+        this.isReadingCsrFile.set(false);
+        this.derCsrFile.set(null);
+        this.csrError.set('unreadable');
+      }
+      return;
+    }
+    if (selection !== this.csrFileSelection) return;
+    this.isReadingCsrFile.set(false);
 
     if (content.kind === 'pem') {
       this.derCsrFile.set(null);
@@ -84,6 +105,8 @@ export class SubmitCsrDialogComponent {
   }
 
   removeDerCsrFile(): void {
+    this.csrFileSelection++;
+    this.isReadingCsrFile.set(false);
     this.derCsrFile.set(null);
     this.clearErrors();
   }

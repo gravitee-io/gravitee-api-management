@@ -461,6 +461,34 @@ describe('ApplicationTabSettingsCertificatesComponent', () => {
       expect(getRowTexts()[0]).toContain('Certificate signing request');
     });
 
+    it('should name a request whose subject is empty', async () => {
+      setCsrUploadEnabled(true);
+      await initWithCertificates([], 0, { ...PENDING_REQUEST, subject: '' });
+
+      expect(getRowTexts()[0]).toContain('Certificate signing request');
+    });
+
+    it('should show the pending request on the first page only', async () => {
+      setCsrUploadEnabled(true);
+      const certificates = Array.from({ length: 10 }, (_, index) => fakeCertificate({ id: `cert-${index}`, name: `Certificate ${index}` }));
+      await initWithCertificates(certificates, 12, PENDING_REQUEST);
+      expect(getRowTexts()[0]).toContain('Pending');
+
+      fixture.componentInstance.onPageChange(2);
+      httpTestingController
+        .match(req => req.url.includes(`/applications/${applicationId}/certificates`) && req.url.includes('page=2'))
+        .forEach(req =>
+          req.flush({
+            data: [fakeCertificate({ id: 'cert-10', name: 'Certificate 10' }), fakeCertificate({ id: 'cert-11', name: 'Certificate 11' })],
+            metadata: { paginateMetaData: { totalElements: 12 } },
+          }),
+        );
+      fixture.detectChanges();
+
+      expect(getRowTexts()).toHaveLength(2);
+      expect(fixture.nativeElement.querySelector('[data-testid="certificate-request-status"]')).toBeNull();
+    });
+
     it('should not show an issued request', async () => {
       setCsrUploadEnabled(true);
       const harness = await initWithCertificates([], 0, { ...PENDING_REQUEST, status: 'ISSUED' });
