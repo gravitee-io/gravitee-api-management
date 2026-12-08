@@ -217,6 +217,37 @@ class DefaultSharedPolicyGroupPolicyChainFactoryTest {
         assertThat(result.getPolicyDescriptions()).isNotNull().hasSize(1).containsEntry(policyWithDesc, "description-1");
     }
 
+    @Test
+    void should_set_the_names_of_the_steps_that_have_one() {
+        // Given
+        final Policy namedPolicy = fakePolicy("policy-1");
+        final Policy unnamedPolicy = fakePolicy("policy-2");
+        final List<Step> steps = List.of(
+            Step.builder().policy("policy-1").name("Add headers").enabled(true).build(),
+            Step.builder().policy("policy-2").enabled(true).build()
+        );
+        when(policyManager.create(any(), any())).thenReturn(namedPolicy).thenReturn(unnamedPolicy);
+
+        // When
+        final HttpPolicyChain result = cut.create(SHARED_GROUP_POLICY_ID, ENV_ID, steps, ExecutionPhase.REQUEST);
+
+        // Then
+        assertThat(result.getPolicyNames()).isNotNull().hasSize(1).containsEntry(namedPolicy, "Add headers");
+    }
+
+    @Test
+    void should_not_set_names_when_steps_have_no_name() {
+        // Given
+        final List<Step> steps = List.of(Step.builder().policy("policy-1").enabled(true).build());
+        when(policyManager.create(any(), any())).thenAnswer(answer -> fakePolicy(answer.<PolicyMetadata>getArgument(1).getName()));
+
+        // When
+        final HttpPolicyChain result = cut.create(SHARED_GROUP_POLICY_ID, ENV_ID, steps, ExecutionPhase.REQUEST);
+
+        // Then
+        assertThat(result.getPolicyNames()).isNull();
+    }
+
     public static Stream<Arguments> provideTestData() {
         return Stream.of(
             Arguments.of(List.of(Step.builder().policy("policy").enabled(true).build()), ExecutionPhase.REQUEST),

@@ -295,6 +295,62 @@ class HttpPolicyChainFactoryTest {
     }
 
     @Test
+    void should_set_policy_names_when_steps_have_names() {
+        // Given
+        final HttpPolicy policy1 = mock(HttpPolicy.class);
+        final HttpPolicy policy2 = mock(HttpPolicy.class);
+        final Flow flow = new Flow();
+        flow.setRequest(
+            List.of(
+                Step.builder().policy("policy-step1").name("Add headers").enabled(true).build(),
+                Step.builder().policy("policy-step2").name("Check quota").enabled(true).build()
+            )
+        );
+        when(policyManager.create(eq(ExecutionPhase.REQUEST), any(PolicyMetadata.class))).thenReturn(policy1).thenReturn(policy2);
+
+        // When
+        final HttpPolicyChain policyChain = cut.create("flowchain-test", flow, ExecutionPhase.REQUEST);
+
+        // Then
+        assertThat(policyChain.getPolicyNames()).hasSize(2).containsEntry(policy1, "Add headers").containsEntry(policy2, "Check quota");
+    }
+
+    @Test
+    void should_only_keep_the_names_of_the_steps_that_have_one() {
+        // Given
+        final HttpPolicy policy1 = mock(HttpPolicy.class);
+        final HttpPolicy policy2 = mock(HttpPolicy.class);
+        final Flow flow = new Flow();
+        flow.setRequest(
+            List.of(
+                Step.builder().policy("policy-step1").name("Add headers").enabled(true).build(),
+                Step.builder().policy("policy-step2").name(" ").enabled(true).build()
+            )
+        );
+        when(policyManager.create(eq(ExecutionPhase.REQUEST), any(PolicyMetadata.class))).thenReturn(policy1).thenReturn(policy2);
+
+        // When
+        final HttpPolicyChain policyChain = cut.create("flowchain-test", flow, ExecutionPhase.REQUEST);
+
+        // Then
+        assertThat(policyChain.getPolicyNames()).hasSize(1).containsEntry(policy1, "Add headers");
+    }
+
+    @Test
+    void should_not_set_policy_names_when_steps_have_no_name() {
+        // Given
+        final Flow flow = new Flow();
+        flow.setRequest(List.of(Step.builder().policy("policy-step1").enabled(true).build()));
+        when(policyManager.create(eq(ExecutionPhase.REQUEST), any(PolicyMetadata.class))).thenReturn(mock(HttpPolicy.class));
+
+        // When
+        final HttpPolicyChain policyChain = cut.create("flowchain-test", flow, ExecutionPhase.REQUEST);
+
+        // Then
+        assertThat(policyChain.getPolicyNames()).isNull();
+    }
+
+    @Test
     public void shouldNotFailIfFlowMethodsIsNull() {
         final Flow flow = mock(Flow.class);
         final HttpSelector selector = mock(HttpSelector.class);

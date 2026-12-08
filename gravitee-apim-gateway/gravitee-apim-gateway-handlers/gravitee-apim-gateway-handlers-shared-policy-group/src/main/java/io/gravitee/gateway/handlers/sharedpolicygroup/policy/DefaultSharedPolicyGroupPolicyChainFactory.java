@@ -75,6 +75,7 @@ public class DefaultSharedPolicyGroupPolicyChainFactory implements SharedPolicyG
 
     private HttpPolicyChain buildPolicyChain(final String id, final List<Step> steps, final ExecutionPhase phase) {
         final List<HttpPolicy> policies = new ArrayList<>(steps.size());
+        final Map<HttpPolicy, String> names = new IdentityHashMap<>();
         final Map<HttpPolicy, String> descriptions = new IdentityHashMap<>();
         for (Step step : steps) {
             if (!step.isEnabled()) continue;
@@ -84,6 +85,8 @@ public class DefaultSharedPolicyGroupPolicyChainFactory implements SharedPolicyG
                 HttpPolicy policy = (HttpPolicy) policyManager.create(phase, buildPolicyMetadata(step));
                 if (policy != null) {
                     policies.add(policy);
+                    String name = step.getName();
+                    if (name != null && !name.isBlank()) names.put(policy, name);
                     String desc = step.getDescription();
                     if (desc != null && !desc.isBlank()) descriptions.put(policy, desc);
                 }
@@ -91,6 +94,9 @@ public class DefaultSharedPolicyGroupPolicyChainFactory implements SharedPolicyG
         }
         HttpPolicyChain policyChain = new HttpPolicyChain(id, policies, phase);
         policyChain.addHooks(policyHooks);
+        if (!names.isEmpty()) {
+            policyChain.setPolicyNames(names);
+        }
         if (!descriptions.isEmpty()) {
             policyChain.setPolicyDescriptions(descriptions);
         }

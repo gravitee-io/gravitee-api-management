@@ -80,9 +80,24 @@ public class HttpPolicyChainFactory extends AbstractPolicyChainFactory<HttpPolic
         List<HttpPolicy> policies,
         Map<HttpPolicy, String> descriptions
     ) {
+        return buildPolicyChain(flowChainId, flow, phase, policies, Map.of(), descriptions);
+    }
+
+    @Override
+    protected HttpPolicyChain buildPolicyChain(
+        String flowChainId,
+        Flow flow,
+        ExecutionPhase phase,
+        List<HttpPolicy> policies,
+        Map<HttpPolicy, String> names,
+        Map<HttpPolicy, String> descriptions
+    ) {
         String policyChainId = getPolicyChainId(flowChainId, flow);
         HttpPolicyChain httpPolicyChain = new HttpPolicyChain(policyChainId, policies, phase);
         httpPolicyChain.addHooks(policyHooks);
+        if (!names.isEmpty()) {
+            httpPolicyChain.setPolicyNames(names);
+        }
         if (!descriptions.isEmpty()) {
             httpPolicyChain.setPolicyDescriptions(descriptions);
         }

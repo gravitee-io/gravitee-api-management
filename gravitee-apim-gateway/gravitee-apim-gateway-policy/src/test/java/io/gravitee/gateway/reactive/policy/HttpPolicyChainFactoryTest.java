@@ -293,4 +293,42 @@ class HttpPolicyChainFactoryTest {
 
         assertThat(policyChain.getPolicyDescriptions()).isNull();
     }
+
+    @Test
+    void should_set_the_names_of_the_steps_that_have_one() {
+        // Given
+        final HttpPolicy namedPolicy = mock(HttpPolicy.class);
+        final HttpPolicy unnamedPolicy = mock(HttpPolicy.class);
+        final Flow flow = new Flow();
+        flow.setPre(List.of(step("policy-step1", "Add the organization header"), step("policy-step2", null)));
+        when(policyManager.create(eq(ExecutionPhase.REQUEST), any(PolicyMetadata.class))).thenReturn(namedPolicy).thenReturn(unnamedPolicy);
+
+        // When
+        final HttpPolicyChain policyChain = cut.create("flowchain-test", flow, ExecutionPhase.REQUEST);
+
+        // Then
+        assertThat(policyChain.getPolicyNames()).hasSize(1).containsEntry(namedPolicy, "Add the organization header");
+    }
+
+    @Test
+    void should_not_set_names_when_steps_have_no_name() {
+        // Given
+        final Flow flow = new Flow();
+        flow.setPre(List.of(step("policy-step1", " ")));
+        when(policyManager.create(eq(ExecutionPhase.REQUEST), any(PolicyMetadata.class))).thenReturn(mock(HttpPolicy.class));
+
+        // When
+        final HttpPolicyChain policyChain = cut.create("flowchain-test", flow, ExecutionPhase.REQUEST);
+
+        // Then
+        assertThat(policyChain.getPolicyNames()).isNull();
+    }
+
+    private static Step step(String policy, String name) {
+        final Step step = new Step();
+        step.setPolicy(policy);
+        step.setName(name);
+        step.setEnabled(true);
+        return step;
+    }
 }

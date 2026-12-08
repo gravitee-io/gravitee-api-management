@@ -50,7 +50,8 @@ public class TracingPolicyActionHook extends TracingPolicyHook {
     @Override
     protected Map<String, String> spanAttributes(final String id, final HttpExecutionContext ctx, final ExecutionPhase executionPhase) {
         Map<String, String> spanAttributes = super.spanAttributes(id, ctx, executionPhase);
-        // The current policy description is the one of the last policy executed by a chain, not of this action.
+        // The current policy name and description are the ones of the last policy executed by a chain, not of this action.
+        spanAttributes.remove(SPAN_POLICY_NAME_ATTR);
         spanAttributes.remove(SPAN_POLICY_DESCRIPTION_ATTR);
         spanAttributes.put(SPAN_POLICY_ACTION_ATTR, type.label());
         return spanAttributes;

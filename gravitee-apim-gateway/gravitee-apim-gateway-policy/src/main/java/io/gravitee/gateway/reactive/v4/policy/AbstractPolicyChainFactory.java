@@ -65,6 +65,21 @@ public abstract class AbstractPolicyChainFactory<T extends BasePolicy, F extends
 
     protected abstract PC buildPolicyChain(String flowChainId, F flow, ExecutionPhase phase, List<T> policies, Map<T, String> descriptions);
 
+    /**
+     * Same as {@link #buildPolicyChain(String, AbstractFlow, ExecutionPhase, List, Map)}, with the names of the steps.
+     * Overriding it is optional, so that the factories which ignore the names keep compiling.
+     */
+    protected PC buildPolicyChain(
+        String flowChainId,
+        F flow,
+        ExecutionPhase phase,
+        List<T> policies,
+        Map<T, String> names,
+        Map<T, String> descriptions
+    ) {
+        return buildPolicyChain(flowChainId, flow, phase, policies, descriptions);
+    }
+
     protected abstract PolicyMetadata buildPolicyMetadata(Step step);
 
     /**
@@ -91,16 +106,19 @@ public abstract class AbstractPolicyChainFactory<T extends BasePolicy, F extends
 
     private PC createChain(final String flowChainId, F flow, ExecutionPhase phase) {
         final List<T> policies = new ArrayList<>();
+        final Map<T, String> names = new IdentityHashMap<>();
         final Map<T, String> descriptions = new IdentityHashMap<>();
         for (Step step : getSteps(flow, phase)) {
             if (!step.isEnabled()) continue;
             T policy = policyManager.create(phase, buildPolicyMetadata(step));
             if (policy == null) continue;
             policies.add(policy);
+            String name = step.getName();
+            if (name != null && !name.isBlank()) names.put(policy, name);
             String desc = step.getDescription();
             if (desc != null && !desc.isBlank()) descriptions.put(policy, desc);
         }
-        return buildPolicyChain(flowChainId, flow, phase, policies, descriptions);
+        return buildPolicyChain(flowChainId, flow, phase, policies, names, descriptions);
     }
 
     private String getFlowKey(F flow, ExecutionPhase phase) {
