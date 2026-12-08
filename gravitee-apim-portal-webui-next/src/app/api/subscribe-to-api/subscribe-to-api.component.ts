@@ -57,6 +57,7 @@ import { PageService } from '../../../services/page.service';
 import { PlanService } from '../../../services/plan.service';
 import { PortalService } from '../../../services/portal.service';
 import { SubscriptionService } from '../../../services/subscription.service';
+import { DisplayableError, toDisplayableError } from '../../../utils/backend-error';
 
 export enum SubscribeStep {
   PLAN_SELECTION = 'PLAN_SELECTION',
@@ -150,7 +151,7 @@ export class SubscribeToApiComponent implements OnInit {
     ),
     { initialValue: null },
   );
-  hasSubscriptionError = false;
+  readonly subscriptionError = signal<DisplayableError | null>(null);
   consumerConfigurationFormData = signal<ConsumerConfigurationFormData>({ value: undefined, isValid: false });
   plans$: Observable<Plan[]> = of();
   applicationsData$: Observable<ApplicationsData> = of();
@@ -241,6 +242,7 @@ export class SubscribeToApiComponent implements OnInit {
   }
 
   subscribe() {
+    this.subscriptionError.set(null);
     this.subscriptionInProgress.set(true);
 
     const application = this.currentApplication()?.id;
@@ -278,7 +280,7 @@ export class SubscribeToApiComponent implements OnInit {
           this.router.navigate(['/dashboard', 'subscriptions', id], { relativeTo: this.activatedRoute });
         },
         error: err => {
-          this.hasSubscriptionError = true;
+          this.subscriptionError.set(toDisplayableError(err));
           console.error(err);
           this.subscriptionInProgress.set(false);
         },

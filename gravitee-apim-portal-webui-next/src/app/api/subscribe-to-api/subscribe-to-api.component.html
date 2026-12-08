@@ -96,10 +96,18 @@
             <app-loader />
           }
         }
-        @if (hasSubscriptionError) {
-          <div class="m3-title-medium error-message" i18n="@@subscribeToApiGeneralErrorMessage">
-            There was an error with your subscription and it could not be processed. Try again, and if the issue persists, contact your
-            portal administrator.
+        @if (subscriptionError(); as error) {
+          <div class="m3-title-medium error-message" role="alert" data-testid="subscription-error">
+            @if (error.detail) {
+              <span i18n="@@subscribeToApiProblemMessageWithDetail"
+                >There was a problem with your subscription. Try again, or contact your portal administrator. Error:
+                {{ error.detail }}</span
+              >
+            } @else {
+              <span i18n="@@subscribeToApiProblemMessage"
+                >There was a problem with your subscription. Try again, or contact your portal administrator.</span
+              >
+            }
           </div>
         }
       </mat-card-content>

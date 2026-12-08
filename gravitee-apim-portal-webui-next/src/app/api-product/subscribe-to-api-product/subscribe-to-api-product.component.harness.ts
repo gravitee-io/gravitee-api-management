@@ -65,4 +65,9 @@ export class SubscribeToApiProductHarness extends ContentContainerComponentHarne
   async hasError(): Promise<boolean> {
     return (await this.locateError()) !== null;
   }
+
+  async getErrorText(): Promise<string | null> {
+    const error = await this.locateError();
+    return error ? error.text() : null;
+  }
 }
