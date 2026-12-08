@@ -74,8 +74,6 @@ public class GetPlansUseCase {
                 );
             }
 
-            //TODO ask if need API_GATEWAY_DEFINITION and API_PRODUCT_PLAN filtersensitiveData is needed like api plans
-
             if (input.subscribableBy != null) {
                 var subscriptions = subscriptionQueryService.findActiveByApplicationIdAndReferenceIdAndReferenceType(
                     input.subscribableBy,

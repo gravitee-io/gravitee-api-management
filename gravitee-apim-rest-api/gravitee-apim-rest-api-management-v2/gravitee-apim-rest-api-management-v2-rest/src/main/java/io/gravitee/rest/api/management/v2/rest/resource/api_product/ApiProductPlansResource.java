@@ -136,8 +136,12 @@ public class ApiProductPlansResource extends AbstractResource {
         log.debug("Found {} Plans for API Product {} (before pagination)", output.plans().size(), apiProductId);
         List<Plan> paginationData = computePaginationData(output.plans(), paginationParam);
         log.debug("Returning {} Plans for API Product {} (after pagination)", paginationData.size(), apiProductId);
+        var plans = planMapper.convert(paginationData);
+        if (!canUpdateApiProductPlans(apiProductId)) {
+            plans.forEach(planMapper::withoutSecurityConfiguration);
+        }
         return new ApiProductPlansResponse()
-            .data(planMapper.convert(paginationData))
+            .data(plans)
             .pagination(PaginationInfo.computePaginationInfo(output.plans().size(), paginationData.size(), paginationParam))
             .links(computePaginationLinks(output.plans().size(), paginationParam));
     }
