@@ -73,7 +73,7 @@ public class TokensResource extends AbstractResource {
         description = "A new personal token",
         content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = TokenEntity.class))
     )
-    @ApiResponse(responseCode = "400", description = "The name is already taken, or the user already holds the maximum of tokens")
+    @ApiResponse(responseCode = "400", description = "The name is already taken, or the user already holds the maximum number of tokens")
     @ApiResponse(responseCode = "500", description = "Internal server error")
     public TokenEntity createTokens(@Valid @NotNull final NewTokenEntity token) {
         return tokenService.create(GraviteeContext.getExecutionContext(), token, getAuthenticatedUser());

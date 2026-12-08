@@ -128,7 +128,6 @@ public class TokenServiceImpl extends AbstractService implements TokenService {
             if (tokens.size() >= MAX_TOKENS_PER_USER) {
                 throw new TooManyTokensException(MAX_TOKENS_PER_USER);
             }
-            // check if name already exists
             final boolean nameAlreadyExists = tokens.stream().anyMatch(token -> newToken.getName().equalsIgnoreCase(token.getName()));
             if (nameAlreadyExists) {
                 throw new TokenNameAlreadyExistsException(newToken.getName());
