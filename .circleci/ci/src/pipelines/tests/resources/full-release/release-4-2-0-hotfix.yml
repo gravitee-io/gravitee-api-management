@@ -268,10 +268,10 @@ jobs:
               echo "⚠️  Could not reach Slack"
               exit 0
             fi
-            if [ "$(jq -r '.ok' <<< "$response" 2> /dev/null)" = "true" ]; then
-              jq -r '.ts' <<< "$response" > /tmp/slack-thread/ts
+            if [ "$(printf '%s' "$response" | jq -r '.ok' 2> /dev/null)" = "true" ]; then
+              printf '%s' "$response" | jq -r '.ts' > /tmp/slack-thread/ts
             else
-              echo "⚠️  Could not post to Slack: $(jq -r '.error // "unreadable answer"' <<< "$response" 2> /dev/null || echo "unreadable answer")"
+              echo "⚠️  Could not post to Slack: $(printf '%s' "$response" | jq -r '.error // "unreadable answer"' 2> /dev/null || echo "unreadable answer")"
             fi
       - save_cache:
           key: gravitee-api-management-v15-slack-thread-<< parameters.thread >>-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
