@@ -53,7 +53,7 @@ public class ApiResourcePlanAndFlowReadTest extends AbstractResourceTest {
 
     private static final String API = "my-api";
 
-    private ApiEntity storedApi;
+    private static final List<Flow> STORED_FLOWS = List.of(aFlow("stored"));
 
     @Override
     protected String contextPath() {
@@ -62,16 +62,8 @@ public class ApiResourcePlanAndFlowReadTest extends AbstractResourceTest {
 
     @Before
     public void init() {
-        storedApi = new ApiEntity();
-        storedApi.setId(API);
-        storedApi.setName(API);
-        storedApi.setVersion("1");
-        storedApi.setUpdatedAt(new Date());
-        storedApi.setProxy(aProxy());
-        storedApi.setFlows(List.of(aFlow("stored")));
-        storedApi.setPlans(Set.of(aPlan("stored-plan")));
-        doReturn(storedApi).when(apiService).findById(GraviteeContext.getExecutionContext(), API);
-        doReturn(storedApi).when(apiService).update(eq(GraviteeContext.getExecutionContext()), eq(API), any(), eq(true));
+        doReturn(aStoredApi()).when(apiService).findById(GraviteeContext.getExecutionContext(), API);
+        doReturn(aStoredApi()).when(apiService).update(eq(GraviteeContext.getExecutionContext()), eq(API), any(), eq(true));
     }
 
     @After
@@ -102,7 +94,7 @@ public class ApiResourcePlanAndFlowReadTest extends AbstractResourceTest {
         verify(apiService).update(
             eq(GraviteeContext.getExecutionContext()),
             eq(API),
-            argThat(update -> storedApi.getFlows().equals(update.getFlows())),
+            argThat(update -> STORED_FLOWS.equals(update.getFlows())),
             eq(true)
         );
     }
@@ -114,7 +106,50 @@ public class ApiResourcePlanAndFlowReadTest extends AbstractResourceTest {
         Response response = envTarget(API).request().put(Entity.json(anUpdate()));
 
         assertThat(response.getStatus()).isEqualTo(OK_200);
-        verify(apiService).update(eq(GraviteeContext.getExecutionContext()), eq(API), argThat(update -> update.getPlans() == null), eq(true));
+        verify(apiService).update(
+            eq(GraviteeContext.getExecutionContext()),
+            eq(API),
+            argThat(update -> update.getPlans() == null),
+            eq(true)
+        );
+    }
+
+    @Test
+    public void deploy_should_return_the_pictures_as_stored() {
+        when(apiService.deploy(any(), eq(API), any(), any(), any())).thenReturn(aStoredApi());
+
+        Response response = envTarget(API).path("deploy").request().post(Entity.json(null));
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(ApiEntity.class).getPictureUrl()).isNull();
+    }
+
+    @Test
+    public void get_should_return_flows_to_a_caller_who_can_read_the_definition() {
+        Response response = envTarget(API).request().get();
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(ApiEntity.class).getFlows()).hasSize(1);
+    }
+
+    @Test
+    public void get_should_not_return_flows_to_a_caller_who_cannot_read_the_definition() {
+        deny(RolePermission.API_DEFINITION);
+
+        Response response = envTarget(API).request().get();
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(ApiEntity.class).getFlows()).isNullOrEmpty();
+    }
+
+    @Test
+    public void update_should_not_return_flows_to_a_caller_who_cannot_read_the_definition() {
+        deny(RolePermission.API_DEFINITION);
+
+        Response response = envTarget(API).request().put(Entity.json(anUpdate()));
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(ApiEntity.class).getFlows()).isNullOrEmpty();
     }
 
     private UpdateApiEntity anUpdate() {
@@ -131,9 +166,22 @@ public class ApiResourcePlanAndFlowReadTest extends AbstractResourceTest {
     }
 
     private void deny(RolePermission permission) {
-        when(
-            permissionService.hasPermission(GraviteeContext.getExecutionContext(), permission, API, RolePermissionAction.READ)
-        ).thenReturn(false);
+        when(permissionService.hasPermission(GraviteeContext.getExecutionContext(), permission, API, RolePermissionAction.READ)).thenReturn(
+            false
+        );
+    }
+
+    /** A fresh instance per call: the resource filters the entity it returns in place. */
+    private static ApiEntity aStoredApi() {
+        var api = new ApiEntity();
+        api.setId(API);
+        api.setName(API);
+        api.setVersion("1");
+        api.setUpdatedAt(new Date());
+        api.setProxy(aProxy());
+        api.setFlows(STORED_FLOWS);
+        api.setPlans(Set.of(aPlan("stored-plan")));
+        return api;
     }
 
     private static Proxy aProxy() {
