@@ -38,6 +38,7 @@ import { PaginationComponent } from '../../components/pagination/pagination.comp
 import { SearchBarComponent } from '../../components/search-bar/search-bar.component';
 import { MobileClassDirective } from '../../directives/mobile-class.directive';
 import { PortalCategory } from '../../entities/categories/portal-category';
+import { CurrentUserService } from '../../services/current-user.service';
 import { ObservabilityBreakpointService } from '../../services/observability-breakpoint.service';
 import { PortalCategoriesService } from '../../services/portal-categories.service';
 import { PortalNavigationItemsService } from '../../services/portal-navigation-items.service';
@@ -114,6 +115,7 @@ export class CatalogComponent {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   protected readonly isMobile = this.breakpointService.isMobile;
+  protected readonly isAuthenticated = inject(CurrentUserService).isUserAuthenticated;
 
   private readonly page$ = new BehaviorSubject<number>(1);
   protected readonly query = toSignal(this.route.queryParams.pipe(map(p => p['query'] ?? '')), { initialValue: '' });
