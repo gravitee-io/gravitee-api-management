@@ -41,6 +41,10 @@
             <artifactId>gravitee-gamma-definition-model</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <dependency>
+            <groupId>com.google.re2j</groupId>
+            <artifactId>re2j</artifactId>
+        </dependency>
         <!-- Gravitee.io dependencies -->
         <dependency>
             <groupId>io.gravitee.apim.gateway</groupId>
