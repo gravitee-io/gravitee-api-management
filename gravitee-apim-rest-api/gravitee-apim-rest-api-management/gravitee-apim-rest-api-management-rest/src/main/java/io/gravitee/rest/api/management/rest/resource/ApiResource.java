@@ -863,7 +863,11 @@ public class ApiResource extends AbstractResource {
     @POST
     @Produces(MediaType.APPLICATION_JSON)
     @Path("duplicate")
-    @Operation(summary = "Duplicate the API", description = "User must have the MANAGE_API create permission to use this service")
+    @Operation(
+        summary = "Duplicate the API",
+        description = "User must have the MANAGE_API create permission to use this service. Copying the plans also requires" +
+            " API_PLAN[READ] and API_GATEWAY_DEFINITION[READ]."
+    )
     @ApiResponse(
         responseCode = "200",
         description = "API definition",
@@ -887,6 +891,10 @@ public class ApiResource extends AbstractResource {
             !canUpdateApiDefinition(executionContext, api)
         ) {
             throw new MissingPermissionException(RolePermission.API_DEFINITION, RolePermissionAction.UPDATE, api);
+        }
+        if (duplicateApiEntity.getFilteredFields() == null || !duplicateApiEntity.getFilteredFields().contains("plans")) {
+            // The caller owns the copy, so the copied plans would show it what it cannot read here
+            checkCanReadFullPlan(executionContext, api);
         }
         return Response.ok(apiDuplicatorService.duplicate(executionContext, apiEntity, duplicateApiEntity)).build();
     }
