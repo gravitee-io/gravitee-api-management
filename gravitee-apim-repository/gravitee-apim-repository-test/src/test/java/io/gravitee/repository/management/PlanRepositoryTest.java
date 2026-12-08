@@ -598,7 +598,7 @@ public class PlanRepositoryTest extends AbstractManagementRepositoryTest {
 
     @Test
     public void shouldFindByCrossIds() throws TechnicalException {
-        Set<Plan> plans = planRepository.findByCrossIds(List.of("cross-id-alpha", "cross-id-beta"));
+        Set<Plan> plans = planRepository.findByCrossIds("DEFAULT", List.of("cross-id-alpha", "cross-id-beta"));
 
         assertThat(plans)
             .extracting(Plan::getId, Plan::getCrossId, Plan::getReferenceId)
@@ -609,22 +609,29 @@ public class PlanRepositoryTest extends AbstractManagementRepositoryTest {
     }
 
     @Test
+    public void shouldFindByCrossIds_returnsOnlyPlansOfTheEnvironment() throws TechnicalException {
+        Set<Plan> plans = planRepository.findByCrossIds("OTHER", List.of("cross-id-alpha", "cross-id-beta"));
+
+        assertThat(plans).extracting(Plan::getId, Plan::getEnvironmentId).containsExactly(tuple("plan-cross-id-alpha-other-env", "OTHER"));
+    }
+
+    @Test
     public void shouldFindByCrossIds_returnsOnlyMatchingPlans() throws TechnicalException {
-        Set<Plan> plans = planRepository.findByCrossIds(List.of("cross-id-alpha", "cross-id-unknown"));
+        Set<Plan> plans = planRepository.findByCrossIds("DEFAULT", List.of("cross-id-alpha", "cross-id-unknown"));
 
         assertThat(plans).extracting(Plan::getId, Plan::getCrossId).containsExactly(tuple("plan-cross-id-alpha", "cross-id-alpha"));
     }
 
     @Test
     public void shouldFindByCrossIds_returnsEmptySet_whenNoCrossIdMatches() throws TechnicalException {
-        Set<Plan> plans = planRepository.findByCrossIds(List.of("cross-id-unknown-1", "cross-id-unknown-2"));
+        Set<Plan> plans = planRepository.findByCrossIds("DEFAULT", List.of("cross-id-unknown-1", "cross-id-unknown-2"));
 
         assertThat(plans).isEmpty();
     }
 
     @Test
     public void shouldFindByCrossIds_returnsEmptySet_whenInputIsEmpty() throws TechnicalException {
-        Set<Plan> plans = planRepository.findByCrossIds(List.of());
+        Set<Plan> plans = planRepository.findByCrossIds("DEFAULT", List.of());
 
         assertThat(plans).isEmpty();
     }

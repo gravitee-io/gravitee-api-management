@@ -69,7 +69,7 @@ class ImportDefinitionPlanDomainService {
                 .collect(Collectors.toList());
             if (!incomingCrossIds.isEmpty()) {
                 var legacyPlans = planCrudService
-                    .findByCrossIds(incomingCrossIds)
+                    .findByCrossIds(api.getEnvironmentId(), incomingCrossIds)
                     .stream()
                     .filter(plan -> isLegacyPlanOf(api, plan))
                     .toList();
