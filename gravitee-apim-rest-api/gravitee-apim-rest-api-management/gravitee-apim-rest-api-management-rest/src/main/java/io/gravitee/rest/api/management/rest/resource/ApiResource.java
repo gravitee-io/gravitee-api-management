@@ -22,6 +22,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.gravitee.apim.core.debug.use_case.DebugApiUseCase;
+import io.gravitee.apim.infra.json.jackson.PlanGatewayDetailsPayloadMask;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.repository.exceptions.TechnicalException;
@@ -126,6 +127,9 @@ public class ApiResource extends AbstractResource {
     static final String IMPORTED_PLANS_NOTE =
         " For a caller without both API_PLAN[READ] and API_GATEWAY_DEFINITION[READ], the plans of the definition are ignored and" +
         " the stored plans are kept.";
+    static final String EXPORTED_PLANS_NOTE =
+        " For a caller without both API_PLAN[READ] and API_GATEWAY_DEFINITION[READ], the exported plans leave out their security" +
+        " definition, flows, paths, selection rule, tags and excluded groups.";
 
     @Context
     private ResourceContext resourceContext;
@@ -638,7 +642,7 @@ public class ApiResource extends AbstractResource {
     @Path("export")
     @Operation(
         summary = "Export the API definition in JSON format",
-        description = "User must have the MANAGE_API permission to use this service"
+        description = "User must have the MANAGE_API permission to use this service." + EXPORTED_PLANS_NOTE
     )
     @ApiResponse(
         responseCode = "200",
@@ -657,7 +661,7 @@ public class ApiResource extends AbstractResource {
         final String apiDefinition = canUpdateApiDefinition(executionContext, api)
             ? apiExportService.exportAsJson(executionContext, api, version, excluded)
             : apiExportService.exportAsMaskedJson(executionContext, api, version, excluded);
-        return Response.ok(apiDefinition)
+        return Response.ok(readableDefinition(executionContext, apiDefinition))
             .header(HttpHeaders.CONTENT_DISPOSITION, format("attachment;filename=%s", getExportFilename(apiEntity, "json")))
             .build();
     }
@@ -932,7 +936,16 @@ public class ApiResource extends AbstractResource {
             promotionRequest,
             getAuthenticatedUser()
         );
-        return Response.ok(promotionService.promote(GraviteeContext.getExecutionContext(), promotion.getId())).build();
+        final PromotionEntity promoted = promotionService.promote(GraviteeContext.getExecutionContext(), promotion.getId());
+        promoted.setApiDefinition(readableDefinition(GraviteeContext.getExecutionContext(), promoted.getApiDefinition()));
+        return Response.ok(promoted).build();
+    }
+
+    /**
+     * The API definition as the caller may read it: a caller who cannot read the plan gateway details gets the plans without them.
+     */
+    private String readableDefinition(ExecutionContext executionContext, String apiDefinition) {
+        return canReadFullPlan(executionContext, api) ? apiDefinition : PlanGatewayDetailsPayloadMask.mask(apiDefinition);
     }
 
     @Path("members")
