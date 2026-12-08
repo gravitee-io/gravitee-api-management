@@ -114,4 +114,22 @@ describe('ApiV4MenuService', () => {
 
     expect(menu.subMenuItems.some(item => item.displayName === 'Webhooks')).toBe(false);
   });
+
+  it('should include Policies menu when user has api-definition-r permission', () => {
+    TestBed.overrideProvider(GioTestingPermissionProvider, { useValue: ['api-definition-r'] });
+    service = TestBed.inject(ApiV4MenuService);
+
+    const menu = service.getMenu(fakeApiV4());
+
+    expect(menu.subMenuItems.some(item => item.displayName === 'Policies')).toBe(true);
+  });
+
+  it('should not include Policies menu when user lacks api-definition-r permission', () => {
+    TestBed.overrideProvider(GioTestingPermissionProvider, { useValue: ['api-plan-r', 'api-plan-u'] });
+    service = TestBed.inject(ApiV4MenuService);
+
+    const menu = service.getMenu(fakeApiV4());
+
+    expect(menu.subMenuItems.some(item => item.displayName === 'Policies')).toBe(false);
+  });
 });
