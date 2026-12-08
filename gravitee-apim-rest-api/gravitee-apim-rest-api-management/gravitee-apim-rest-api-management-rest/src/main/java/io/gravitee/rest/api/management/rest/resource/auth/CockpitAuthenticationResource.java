@@ -69,6 +69,7 @@ import java.text.ParseException;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 import javax.inject.Singleton;
 import lombok.CustomLog;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -92,9 +93,11 @@ public class CockpitAuthenticationResource extends AbstractAuthenticationResourc
     protected static final String ENVIRONMENT_CLAIM = "env";
     protected static final String API_CLAIM = "api";
     protected static final String APPLICATION_CLAIM = "app";
+    protected static final String MODULE_CLAIM = "module";
     protected static final String APPLICATION_PORTAL = "PORTAL";
     protected static final String APPLICATION_GAMMA = "GAMMA_CONSOLE";
     private static final String COCKPIT_SOURCE = "cockpit";
+    private static final Pattern MODULE_ID = Pattern.compile("[a-z0-9-]+");
 
     @Autowired
     protected MembershipService membershipService;
@@ -223,7 +226,11 @@ public class CockpitAuthenticationResource extends AbstractAuthenticationResourc
                 ).build();
             } else if (APPLICATION_GAMMA.equalsIgnoreCase(application)) {
                 final String gammaUrl = installationAccessQueryService.getGammaUrl(organizationId);
-                return Response.seeOther(new URI("%s/environments/%s".formatted(gammaUrl, environmentId))).build();
+                String url = "%s/environments/%s".formatted(gammaUrl, environmentId);
+                if (jwtClaimsSet.getClaim(MODULE_CLAIM) instanceof String module && MODULE_ID.matcher(module).matches()) {
+                    url += "/" + module;
+                }
+                return Response.seeOther(new URI(url)).build();
             } else {
                 final String apiCrossId = jwtClaimsSet.getStringClaim(API_CLAIM);
                 final String apiId = Optional.ofNullable(apiCrossId)
