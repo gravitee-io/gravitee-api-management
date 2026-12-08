@@ -158,6 +158,15 @@ public abstract class AbstractResource {
         return hasPermission(executionContext, RolePermission.API_DEFINITION, apiId, RolePermissionAction.UPDATE);
     }
 
+    protected boolean canUpdateApiProductPlans(String apiProductId) {
+        return hasPermission(
+            GraviteeContext.getExecutionContext(),
+            RolePermission.API_PRODUCT_PLAN,
+            apiProductId,
+            RolePermissionAction.UPDATE
+        );
+    }
+
     /**
      * @param existingId the id of the object the import targets, or {@code null} when it does not exist yet
      * @see CreateOrUpdateAuthorization#require
