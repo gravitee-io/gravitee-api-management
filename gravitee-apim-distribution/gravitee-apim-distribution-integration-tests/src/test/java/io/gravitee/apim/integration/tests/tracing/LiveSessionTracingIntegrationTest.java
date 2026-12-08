@@ -19,9 +19,18 @@ import static com.github.tomakehurst.wiremock.client.WireMock.ok;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+import static io.gravitee.apim.integration.tests.plan.PlanHelper.APPLICATION_ID;
+import static io.gravitee.apim.integration.tests.plan.PlanHelper.PLAN_APIKEY_ID;
+import static io.gravitee.apim.integration.tests.plan.PlanHelper.configurePlans;
+import static io.gravitee.apim.integration.tests.plan.PlanHelper.createSubscription;
+import static io.gravitee.gateway.reactive.api.policy.SecurityToken.TokenType.API_KEY;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
 
 import io.gravitee.apim.gateway.tests.sdk.AbstractGatewayTest;
 import io.gravitee.apim.gateway.tests.sdk.annotations.DeployApi;
@@ -31,12 +40,20 @@ import io.gravitee.apim.gateway.tests.sdk.connector.EndpointBuilder;
 import io.gravitee.apim.gateway.tests.sdk.connector.EntrypointBuilder;
 import io.gravitee.apim.gateway.tests.sdk.policy.PolicyBuilder;
 import io.gravitee.apim.integration.tests.fake.LatencyPolicy;
+import io.gravitee.definition.model.v4.Api;
 import io.gravitee.gateway.api.genericevent.GenericEvent;
+import io.gravitee.gateway.api.service.ApiKey;
+import io.gravitee.gateway.api.service.ApiKeyService;
+import io.gravitee.gateway.api.service.SubscriptionService;
+import io.gravitee.gateway.reactor.ReactableApi;
 import io.gravitee.plugin.endpoint.EndpointConnectorPlugin;
 import io.gravitee.plugin.endpoint.http.proxy.HttpProxyEndpointConnectorFactory;
 import io.gravitee.plugin.entrypoint.EntrypointConnectorPlugin;
 import io.gravitee.plugin.entrypoint.http.proxy.HttpProxyEntrypointConnectorFactory;
 import io.gravitee.plugin.policy.PolicyPlugin;
+import io.gravitee.policy.apikey.ApiKeyPolicy;
+import io.gravitee.policy.apikey.ApiKeyPolicyInitializer;
+import io.gravitee.policy.apikey.configuration.ApiKeyPolicyConfiguration;
 import io.gravitee.runtime.overlay.definition.tracing.TracingPayload;
 import io.reactivex.rxjava3.subscribers.TestSubscriber;
 import io.vertx.core.buffer.Buffer;
@@ -49,6 +66,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -65,6 +84,8 @@ class LiveSessionTracingIntegrationTest extends AbstractGatewayTest {
     private static final JaegerTestContainer container = new JaegerTestContainer();
 
     private static final String API_ID = "my-api-v4";
+    private static final String API_KEY_API_ID = "my-api-key-api-v4";
+    private static final String API_KEY_VALUE = "fake-live-session-api-key";
     private static final String POLICY_SPAN = "REQUEST policy-latency";
     private static final String SECRET_TOKEN = "my-secret-token";
     private static final String SESSION_ID_ATTRIBUTE = "gravitee.live_session.id";
@@ -96,6 +117,17 @@ class LiveSessionTracingIntegrationTest extends AbstractGatewayTest {
     @Override
     public void configurePolicies(Map<String, PolicyPlugin> policies) {
         policies.put("latency", PolicyBuilder.build("latency", LatencyPolicy.class, LatencyPolicy.LatencyConfiguration.class));
+        policies.put(
+            "api-key",
+            PolicyBuilder.build("api-key", ApiKeyPolicy.class, ApiKeyPolicyConfiguration.class, ApiKeyPolicyInitializer.class)
+        );
+    }
+
+    @Override
+    public void configureApi(ReactableApi<?> api, Class<?> definitionClass) {
+        if (api.getDefinition() instanceof Api apiDefinition && API_KEY_API_ID.equals(apiDefinition.getId())) {
+            configurePlans(apiDefinition, Set.of("api-key"));
+        }
     }
 
     @Test
@@ -143,6 +175,45 @@ class LiveSessionTracingIntegrationTest extends AbstractGatewayTest {
                     assertThat(fieldValues(logs, "http.request.header.authorization")).isNotEmpty().containsOnly("[REDACTED]");
                     assertThat(traces.getFirst().encode()).doesNotContain(SECRET_TOKEN);
                     assertThat(sessionIds(traces.getFirst())).isNotEmpty().containsOnly("session-verbose");
+                });
+        } finally {
+            undeployGenericEvent(session);
+        }
+    }
+
+    @Test
+    @DeployApi("/apis/v4/http/api-tracing-api-key.json")
+    void should_mask_the_api_key_context_attribute_during_a_session(HttpClient httpClient) {
+        // Given
+        givenAnApiKeySubscription();
+        wiremock.stubFor(post("/endpoint").willReturn(ok("response from backend")));
+        var session = session("session-api-key", API_KEY_API_ID);
+        deployGenericEvent(session);
+        try {
+            var since = nowMicros();
+
+            // When
+            httpClient
+                .rxRequest(HttpMethod.POST, "/test-api-key")
+                .flatMap(request -> request.putHeader("X-Gravitee-Api-Key", API_KEY_VALUE).rxSend("body request"))
+                .flatMapPublisher(response -> {
+                    assertThat(response.statusCode()).isEqualTo(200);
+                    return response.toFlowable();
+                })
+                .test()
+                .awaitDone(30, SECONDS)
+                .assertComplete()
+                .assertNoErrors();
+
+            // Then
+            await()
+                .atMost(30, SECONDS)
+                .untilAsserted(() -> {
+                    var traces = tracesSince(API_KEY_API_ID, since);
+                    assertThat(traces).hasSize(1);
+                    var logs = logs(span(traces.getFirst(), POLICY_SPAN));
+                    assertThat(fieldValues(logs, "gravitee.attribute.api-key")).isNotEmpty().containsOnly("[REDACTED]");
+                    assertThat(traces.getFirst().encode()).doesNotContain(API_KEY_VALUE);
                 });
         } finally {
             undeployGenericEvent(session);
@@ -209,7 +280,31 @@ class LiveSessionTracingIntegrationTest extends AbstractGatewayTest {
             .test();
     }
 
+    private void givenAnApiKeySubscription() {
+        var apiKey = new ApiKey();
+        apiKey.setApi(API_KEY_API_ID);
+        apiKey.setApplication(APPLICATION_ID);
+        apiKey.setSubscription("subscription-id");
+        apiKey.setPlan(PLAN_APIKEY_ID);
+        apiKey.setKey(API_KEY_VALUE);
+        when(getBean(ApiKeyService.class).getByApiAndKey(any(), any())).thenReturn(Optional.of(apiKey));
+        when(
+            getBean(SubscriptionService.class).getByApiAndSecurityToken(
+                eq(API_KEY_API_ID),
+                argThat(
+                    securityToken ->
+                        securityToken.getTokenType().equals(API_KEY.name()) && securityToken.getTokenValue().equals(API_KEY_VALUE)
+                ),
+                eq(PLAN_APIKEY_ID)
+            )
+        ).thenReturn(Optional.of(createSubscription(API_KEY_API_ID, PLAN_APIKEY_ID, false)));
+    }
+
     private static GenericEvent session(String id) {
+        return session(id, API_ID);
+    }
+
+    private static GenericEvent session(String id, String apiId) {
         var now = Instant.now();
         return new GenericEvent(
             TracingPayload.KIND,
@@ -218,7 +313,7 @@ class LiveSessionTracingIntegrationTest extends AbstractGatewayTest {
             "DEFAULT",
             now.plus(Duration.ofHours(1)),
             now,
-            "{\"apiId\":\"" + API_ID + "\"}"
+            "{\"apiId\":\"" + apiId + "\"}"
         );
     }
 
@@ -227,11 +322,15 @@ class LiveSessionTracingIntegrationTest extends AbstractGatewayTest {
     }
 
     private List<JsonObject> tracesSince(long startMicros) throws Exception {
+        return tracesSince(API_ID, startMicros);
+    }
+
+    private List<JsonObject> tracesSince(String apiId, long startMicros) throws Exception {
         var response = container
             .client(vertx.getDelegate())
             .get("/api/traces")
             .addQueryParam("service", "gio-apim-gateway")
-            .addQueryParam("tags", "{\"gravitee.api.id\":\"" + API_ID + "\"}")
+            .addQueryParam("tags", "{\"gravitee.api.id\":\"" + apiId + "\"}")
             .addQueryParam("start", String.valueOf(startMicros))
             .addQueryParam("limit", "100")
             .send()

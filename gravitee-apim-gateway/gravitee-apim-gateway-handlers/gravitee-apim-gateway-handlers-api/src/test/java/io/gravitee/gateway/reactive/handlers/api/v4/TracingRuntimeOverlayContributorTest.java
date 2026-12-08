@@ -297,6 +297,7 @@ class TracingRuntimeOverlayContributorTest {
                 "jwt.token",
                 "oauth.token",
                 "oauth.access_token",
+                "gravitee.attribute.api-key",
                 "enduser.id"
             );
     }
@@ -324,7 +325,7 @@ class TracingRuntimeOverlayContributorTest {
     }
 
     @Test
-    void should_fully_mask_the_tokens_the_policies_copy_into_context_attributes() {
+    void should_fully_mask_the_credentials_the_policies_copy_into_context_attributes() {
         // Given
         cut.contribute(SESSION, api(true));
 
@@ -337,7 +338,9 @@ class TracingRuntimeOverlayContributorTest {
                 AttributeKey.stringKey("oauth.token"),
                 "my-oauth-token",
                 AttributeKey.stringKey("oauth.access_token"),
-                "my-access-token"
+                "my-access-token",
+                AttributeKey.stringKey("gravitee.attribute.api-key"),
+                "my-api-key"
             )
         );
 
@@ -345,6 +348,7 @@ class TracingRuntimeOverlayContributorTest {
         assertThat(exported.get(AttributeKey.stringKey("jwt.token"))).isEqualTo("[REDACTED]");
         assertThat(exported.get(AttributeKey.stringKey("oauth.token"))).isEqualTo("[REDACTED]");
         assertThat(exported.get(AttributeKey.stringKey("oauth.access_token"))).isEqualTo("[REDACTED]");
+        assertThat(exported.get(AttributeKey.stringKey("gravitee.attribute.api-key"))).isEqualTo("[REDACTED]");
     }
 
     @Test
