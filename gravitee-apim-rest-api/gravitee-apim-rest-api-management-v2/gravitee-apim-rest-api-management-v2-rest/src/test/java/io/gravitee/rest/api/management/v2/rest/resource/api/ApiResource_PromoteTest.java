@@ -24,6 +24,7 @@ import static org.mockito.Mockito.when;
 
 import io.gravitee.apim.core.promotion.model.PromotionStatus;
 import io.gravitee.apim.core.promotion.use_case.CreatePromotionUseCase;
+import io.gravitee.rest.api.management.v2.rest.model.Promotion;
 import io.gravitee.rest.api.management.v2.rest.model.PromotionRequest;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
@@ -124,5 +125,53 @@ public class ApiResource_PromoteTest extends ApiResourceTest {
             assertThat(p.getCreatedAt()).isNotNull();
             assertThat(p.getCreatedAt().toInstant()).isEqualTo(createdAt);
         });
+    }
+
+    @Test
+    public void should_leave_the_plan_gateway_details_out_of_the_promoted_definition_for_a_caller_who_cannot_read_them() {
+        givenAPromotionOfADefinitionWithPlans();
+        when(
+            permissionService.hasPermission(
+                eq(GraviteeContext.getExecutionContext()),
+                eq(RolePermission.API_GATEWAY_DEFINITION),
+                eq(API),
+                eq(RolePermissionAction.READ)
+            )
+        ).thenReturn(false);
+
+        final Response response = rootTarget().request().post(Entity.json(aPromotionRequest()));
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(response.readEntity(Promotion.class).getApiDefinition()).contains("API_KEY").doesNotContain("stored-config");
+    }
+
+    @Test
+    public void should_return_the_promoted_definition_in_full_to_a_caller_who_can_read_it() {
+        givenAPromotionOfADefinitionWithPlans();
+
+        final Response response = rootTarget().request().post(Entity.json(aPromotionRequest()));
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(response.readEntity(Promotion.class).getApiDefinition()).contains("stored-config");
+    }
+
+    private void givenAPromotionOfADefinitionWithPlans() {
+        var promotion = fixtures.core.model.PromotionFixtures.aPromotion()
+            .toBuilder()
+            .id(PROMOTION_ID)
+            .apiId(API)
+            .apiDefinition(
+                """
+                {"api":{"id":"my-api"},"plans":[{"id":"plan","security":{"type":"API_KEY","configuration":"stored-config"}}]}"""
+            )
+            .build();
+        when(createPromotionUseCase.execute(any())).thenReturn(new CreatePromotionUseCase.Output(promotion));
+    }
+
+    private static PromotionRequest aPromotionRequest() {
+        var promotionRequest = new PromotionRequest();
+        promotionRequest.setTargetEnvName(TARGET_COCKPIT_ENV_NAME);
+        promotionRequest.setTargetEnvCockpitId(TARGET_COCKPIT_ENV_ID);
+        return promotionRequest;
     }
 }

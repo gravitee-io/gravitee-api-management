@@ -18,6 +18,7 @@ package io.gravitee.rest.api.management.rest.resource;
 import static java.util.stream.Collectors.toList;
 
 import io.gravitee.apim.infra.json.jackson.EncryptedPropertyPayloadMask;
+import io.gravitee.apim.infra.json.jackson.PlanGatewayDetailsPayloadMask;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.model.common.SortableImpl;
 import io.gravitee.rest.api.model.permissions.RolePermission;
@@ -75,7 +76,10 @@ public class PromotionsResource extends AbstractResource {
     @POST
     @Path("_search")
     @Produces(MediaType.APPLICATION_JSON)
-    @Operation(summary = "Search for Promotion")
+    @Operation(
+        summary = "Search for Promotion",
+        description = "Requires API_DEFINITION[READ] on the API." + ApiResource.EXPORTED_PLANS_NOTE
+    )
     @ApiResponse(
         responseCode = "200",
         description = "List promotions matching request parameters",
@@ -102,6 +106,9 @@ public class PromotionsResource extends AbstractResource {
             .getContent();
         if (!canUpdateApiDefinition(apiExecutionContext, apiId)) {
             promotions.forEach(promotion -> promotion.setApiDefinition(EncryptedPropertyPayloadMask.mask(promotion.getApiDefinition())));
+        }
+        if (!canReadFullPlan(apiExecutionContext, apiId)) {
+            promotions.forEach(promotion -> promotion.setApiDefinition(PlanGatewayDetailsPayloadMask.mask(promotion.getApiDefinition())));
         }
 
         return Response.ok().entity(promotions).build();
