@@ -44,6 +44,7 @@ import io.gravitee.rest.api.service.RoleService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
+import io.gravitee.rest.api.service.exceptions.MissingPermissionException;
 import io.gravitee.rest.api.service.v4.ApiAuthorizationService;
 import io.gravitee.rest.api.service.v4.ApiSearchService;
 import jakarta.inject.Inject;
@@ -139,10 +140,26 @@ public abstract class AbstractResource {
      * excluded groups). It takes both the plan read and the gateway definition read permissions; other callers get the plan summary.
      */
     protected boolean canReadFullPlan(ExecutionContext executionContext, String apiId) {
-        return (
-            hasPermission(executionContext, RolePermission.API_GATEWAY_DEFINITION, apiId, RolePermissionAction.READ) &&
-            hasPermission(executionContext, RolePermission.API_PLAN, apiId, RolePermissionAction.READ)
-        );
+        return missingFullPlanPermission(executionContext, apiId).isEmpty();
+    }
+
+    /**
+     * Refuses a caller who cannot read the plan gateway details, naming the first permission it lacks: for what is only safe with the
+     * full plans, such as a CRD applied by another actor.
+     */
+    protected void checkCanReadFullPlan(ExecutionContext executionContext, String apiId) {
+        missingFullPlanPermission(executionContext, apiId).ifPresent(permission -> {
+            throw new MissingPermissionException(permission, RolePermissionAction.READ, apiId);
+        });
+    }
+
+    /**
+     * The first of API_GATEWAY_DEFINITION[READ] and API_PLAN[READ] that the caller lacks on the API, if any.
+     */
+    private Optional<RolePermission> missingFullPlanPermission(ExecutionContext executionContext, String apiId) {
+        return Stream.of(RolePermission.API_GATEWAY_DEFINITION, RolePermission.API_PLAN)
+            .filter(permission -> !hasPermission(executionContext, permission, apiId, RolePermissionAction.READ))
+            .findFirst();
     }
 
     /**

@@ -592,6 +592,8 @@ public class ApiResource extends AbstractResource {
     @Permissions({ @Permission(value = RolePermission.API_DEFINITION, acls = RolePermissionAction.READ) })
     public Response exportApiCRD(@PathParam("apiId") String apiId) {
         var executionContext = GraviteeContext.getExecutionContext();
+        // The CRD is applied as exported, possibly by another actor: only the full plans are safe to export
+        checkCanReadFullApiPlan(apiId);
         var userDetails = getAuthenticatedUserDetails();
         var input = new ExportApiCRDUseCase.Input(
             apiId,
