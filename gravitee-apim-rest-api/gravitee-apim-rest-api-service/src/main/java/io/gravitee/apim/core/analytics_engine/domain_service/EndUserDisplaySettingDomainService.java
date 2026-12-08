@@ -17,6 +17,7 @@ package io.gravitee.apim.core.analytics_engine.domain_service;
 
 import io.gravitee.apim.core.DomainService;
 import io.gravitee.apim.core.analytics_engine.exception.InvalidQueryException;
+import io.gravitee.apim.core.analytics_engine.model.EndUserField;
 import io.gravitee.apim.core.analytics_engine.model.FacetSpec;
 import io.gravitee.apim.core.analytics_engine.model.FilterSpec;
 import io.gravitee.apim.core.analytics_engine.model.MetricSpec;
@@ -24,13 +25,19 @@ import io.gravitee.apim.core.parameters.model.ParameterContext;
 import io.gravitee.apim.core.parameters.query_service.ParametersQueryService;
 import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.UnaryOperator;
 import lombok.RequiredArgsConstructor;
 
 /**
  * Whether an organization shows the end user of a call, the identity a JWT or OAuth2 plan reports as {@code user}: the
  * organization setting {@code logging.user.displayed}, off by default, that the Console logs already honour. While it is off,
- * a request naming {@code USER} is refused and the catalogs leave {@code USER} out.
+ * a request naming an end-user field ({@link FilterSpec.Name#isEndUser()}: {@code USER}, and {@code NATIVE_PRINCIPAL} for
+ * the authenticated principal of a native Kafka connection) is refused, the catalogs leave those fields out and the
+ * additional metrics of a connection lose the principal.
  *
  * @author GraviteeSource Team
  */
@@ -47,10 +54,16 @@ public class EndUserDisplaySettingDomainService {
         );
     }
 
-    public void requireDisplayed(String organizationId) {
+    /** @param named the end-user field the request names, quoted by the refusal */
+    public void requireDisplayed(String organizationId, FilterSpec.Name named) {
         if (!isDisplayed(organizationId)) {
-            throw InvalidQueryException.forEndUserNotDisplayed();
+            throw InvalidQueryException.forEndUserNotDisplayed(named.name());
         }
+    }
+
+    /** Refuses the request if it names an end-user field while the organization hides it; reads the setting only then. */
+    public void requireDisplayedIfNamed(String organizationId, Optional<FilterSpec.Name> named) {
+        named.ifPresent(name -> requireDisplayed(organizationId, name));
     }
 
     public List<FilterSpec> shownFilters(String organizationId, List<FilterSpec> specs) {
@@ -59,7 +72,7 @@ public class EndUserDisplaySettingDomainService {
         }
         return specs
             .stream()
-            .filter(spec -> spec.name() != FilterSpec.Name.USER)
+            .filter(spec -> !spec.name().isEndUser())
             .toList();
     }
 
@@ -69,7 +82,7 @@ public class EndUserDisplaySettingDomainService {
         }
         return specs
             .stream()
-            .filter(spec -> spec.name() != FacetSpec.Name.USER)
+            .filter(spec -> !spec.name().isEndUser())
             .toList();
     }
 
@@ -78,5 +91,32 @@ public class EndUserDisplaySettingDomainService {
             return specs;
         }
         return specs.stream().map(MetricSpec::withoutEndUser).toList();
+    }
+
+    /**
+     * The additional metrics of a connection as the organization sees them: without the Kafka principal
+     * ({@link EndUserField#NATIVE_PRINCIPAL_METRIC}) while it hides the end user. The setting is read once per operator, and
+     * only when a map carries the principal; a map losing it is copied, never changed, and a null map stays null.
+     */
+    public UnaryOperator<Map<String, Object>> additionalMetricsShownTo(String organizationId) {
+        return new UnaryOperator<>() {
+            private Boolean displayed;
+
+            @Override
+            public Map<String, Object> apply(Map<String, Object> additionalMetrics) {
+                if (additionalMetrics == null || !additionalMetrics.containsKey(EndUserField.NATIVE_PRINCIPAL_METRIC)) {
+                    return additionalMetrics;
+                }
+                if (displayed == null) {
+                    displayed = isDisplayed(organizationId);
+                }
+                if (displayed) {
+                    return additionalMetrics;
+                }
+                var shown = new LinkedHashMap<>(additionalMetrics);
+                shown.remove(EndUserField.NATIVE_PRINCIPAL_METRIC);
+                return shown;
+            }
+        };
     }
 }

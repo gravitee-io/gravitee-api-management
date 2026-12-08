@@ -61,6 +61,7 @@ public record FacetSpec(Name name, String label, String type, List<Object> enumV
         NATIVE_FAILURE_SIDE,
         NATIVE_CLIENT_ID,
         NATIVE_CLIENT_SOFTWARE_NAME,
+        NATIVE_PRINCIPAL,
         NATIVE_TOPIC,
         NATIVE_OPERATION,
         AUTHZ_DECISION,
@@ -77,6 +78,11 @@ public record FacetSpec(Name name, String label, String type, List<Object> enumV
         /** Classified as the filter on the same field: see {@link FilterSpec.Name#isIdentifying()}. */
         public boolean isIdentifying() {
             return FilterSpec.Name.valueOf(name()).isIdentifying();
+        }
+
+        /** Classified as the filter on the same field: see {@link FilterSpec.Name#isEndUser()}. */
+        public boolean isEndUser() {
+            return FilterSpec.Name.valueOf(name()).isEndUser();
         }
     }
 

@@ -50,8 +50,9 @@ public class CreateDashboardUseCase {
     public record Output(Dashboard dashboard) {}
 
     public Output execute(Input input) {
-        if (input.dashboard().namesEndUser() && !endUserDisplaySetting.isDisplayed(input.auditInfo().organizationId())) {
-            throw InvalidQueryException.forDashboardNamingHiddenEndUser();
+        var endUser = input.dashboard().endUserNamed();
+        if (endUser.isPresent() && !endUserDisplaySetting.isDisplayed(input.auditInfo().organizationId())) {
+            throw InvalidQueryException.forDashboardNamingHiddenEndUser(endUser.get().name());
         }
 
         var now = ZonedDateTime.now(TimeProvider.clock());

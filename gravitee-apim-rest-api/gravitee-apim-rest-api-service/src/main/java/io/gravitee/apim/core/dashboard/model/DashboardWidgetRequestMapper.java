@@ -30,6 +30,7 @@ import io.gravitee.apim.core.analytics_engine.model.TimeSeriesRequest;
 import io.gravitee.apim.core.observability.model.FilterOperator;
 import io.gravitee.apim.core.utils.CollectionUtils;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * @author Antoine CORDIER (antoine.cordier at graviteesource.com)
@@ -55,12 +56,12 @@ public final class DashboardWidgetRequestMapper {
         };
     }
 
-    public static boolean namesEndUser(DashboardWidget.Request request) {
+    public static Optional<FilterSpec.Name> endUserNamed(DashboardWidget.Request request) {
         return switch (toAnalyticsRequest(request)) {
-            case MeasuresRequest r -> r.namesEndUser();
-            case FacetsRequest r -> r.namesEndUser();
-            case TimeSeriesRequest r -> r.namesEndUser();
-            default -> false;
+            case MeasuresRequest r -> r.endUserNamed();
+            case FacetsRequest r -> r.endUserNamed();
+            case TimeSeriesRequest r -> r.endUserNamed();
+            default -> Optional.empty();
         };
     }
 

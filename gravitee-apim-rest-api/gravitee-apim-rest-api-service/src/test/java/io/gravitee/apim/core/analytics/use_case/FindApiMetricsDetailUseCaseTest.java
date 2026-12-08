@@ -16,18 +16,27 @@
 package io.gravitee.apim.core.analytics.use_case;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import fakes.FakeAnalyticsQueryService;
 import inmemory.ApplicationCrudServiceInMemory;
 import inmemory.InstanceQueryServiceInMemory;
 import inmemory.PlanCrudServiceInMemory;
+import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
 import io.gravitee.apim.core.gateway.model.Instance;
+import io.gravitee.apim.core.parameters.model.ParameterContext;
+import io.gravitee.apim.core.parameters.query_service.ParametersQueryService;
 import io.gravitee.common.http.HttpMethod;
+import io.gravitee.repository.log.v4.model.connection.NativeApiMetricKeys;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
+import io.gravitee.rest.api.model.parameters.Key;
+import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import io.gravitee.rest.api.model.v4.analytics.ApiMetricsDetail;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -44,6 +53,7 @@ class FindApiMetricsDetailUseCaseTest {
     ApplicationCrudServiceInMemory applicationCrudServiceInMemory = new ApplicationCrudServiceInMemory();
     PlanCrudServiceInMemory planCrudServiceInMemory = new PlanCrudServiceInMemory();
     InstanceQueryServiceInMemory instanceQueryServiceInMemory = new InstanceQueryServiceInMemory();
+    ParametersQueryService parametersQueryService = mock(ParametersQueryService.class);
 
     FindApiMetricsDetailUseCase useCase;
 
@@ -53,7 +63,8 @@ class FindApiMetricsDetailUseCaseTest {
             fakeAnalyticsQueryService,
             applicationCrudServiceInMemory,
             planCrudServiceInMemory,
-            instanceQueryServiceInMemory
+            instanceQueryServiceInMemory,
+            new EndUserDisplaySettingDomainService(parametersQueryService)
         );
     }
 
@@ -252,5 +263,49 @@ class FindApiMetricsDetailUseCaseTest {
             assertThat(apiMetricsDetail.getGatewayHostname()).isNull();
             assertThat(apiMetricsDetail.getGatewayIp()).isNull();
         });
+    }
+
+    @Test
+    void should_not_return_the_kafka_principal_while_the_organization_hides_the_end_user() {
+        fakeAnalyticsQueryService.apiMetricsDetail = aNativeConnectionMetricsDetail();
+
+        var result = useCase.execute(GraviteeContext.getExecutionContext(), new FindApiMetricsDetailUseCase.Input(API_ID, REQUEST_ID));
+
+        assertThat(result.apiMetricsDetail()).hasValueSatisfying(detail ->
+            assertThat(detail.getAdditionalMetrics()).containsOnlyKeys(NativeApiMetricKeys.CLIENT_ID)
+        );
+        assertThat(fakeAnalyticsQueryService.apiMetricsDetail.getAdditionalMetrics()).containsKey(NativeApiMetricKeys.PRINCIPAL);
+    }
+
+    @Test
+    void should_return_the_kafka_principal_while_the_organization_displays_the_end_user() {
+        givenTheOrganizationDisplaysEndUsers();
+        fakeAnalyticsQueryService.apiMetricsDetail = aNativeConnectionMetricsDetail();
+
+        var result = useCase.execute(GraviteeContext.getExecutionContext(), new FindApiMetricsDetailUseCase.Input(API_ID, REQUEST_ID));
+
+        assertThat(result.apiMetricsDetail()).hasValueSatisfying(detail ->
+            assertThat(detail.getAdditionalMetrics()).containsOnly(
+                Map.entry(NativeApiMetricKeys.CLIENT_ID, "orders-client"),
+                Map.entry(NativeApiMetricKeys.PRINCIPAL, "User:alice")
+            )
+        );
+    }
+
+    private static ApiMetricsDetail aNativeConnectionMetricsDetail() {
+        return ApiMetricsDetail.builder()
+            .apiId(API_ID)
+            .requestId(REQUEST_ID)
+            .additionalMetrics(Map.of(NativeApiMetricKeys.CLIENT_ID, "orders-client", NativeApiMetricKeys.PRINCIPAL, "User:alice"))
+            .build();
+    }
+
+    private void givenTheOrganizationDisplaysEndUsers() {
+        when(
+            parametersQueryService.findAsBoolean(
+                Key.LOGGING_USER_DISPLAYED,
+                new ParameterContext(null, GraviteeContext.getExecutionContext().getOrganizationId(), ParameterReferenceType.ORGANIZATION)
+            )
+        ).thenReturn(true);
     }
 }

@@ -27,6 +27,12 @@ public final class NativeApiMetricKeys {
     public static final String CONNECTION_DURATION_MS = "long_native-kafka_connection-duration-ms";
     /** Authoritative failure side written by the gateway when the catch point knows it; absent = unknown. */
     public static final String FAILURE_SIDE = "keyword_native-kafka_failure-side";
+    /**
+     * Authenticated Kafka principal name, written when the principal was validated by the broker or by an OAuth2/JWT
+     * plan; absent otherwise. It can be personal data: shown only while {@code logging.user.displayed} is on, like the
+     * end user of an HTTP call.
+     */
+    public static final String PRINCIPAL = "keyword_native-kafka_principal";
 
     private NativeApiMetricKeys() {}
 }

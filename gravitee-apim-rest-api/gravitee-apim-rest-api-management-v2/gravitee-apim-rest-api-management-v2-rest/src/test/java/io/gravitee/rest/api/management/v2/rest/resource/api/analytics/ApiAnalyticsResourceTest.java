@@ -1092,6 +1092,24 @@ class ApiAnalyticsResourceTest extends ApiResourceTest {
         }
 
         @Test
+        void should_refuse_grouping_by_the_kafka_principal_naming_it_while_the_organization_does_not_display_end_users() {
+            var response = rootTarget()
+                .queryParam("type", "GROUP_BY")
+                .queryParam("field", "additional-metrics.keyword_native-kafka_principal")
+                .queryParam("from", Instant.now().minusSeconds(60).toEpochMilli())
+                .queryParam("to", Instant.now().toEpochMilli())
+                .request()
+                .get();
+
+            MAPIAssertions.assertThat(response)
+                .hasStatus(400)
+                .asError()
+                .hasMessage("Filter 'NATIVE_PRINCIPAL' needs the organization setting 'logging.user.displayed'")
+                .extracting(error -> error.getTechnicalCode())
+                .isEqualTo("observability.filter.end_user_not_displayed");
+        }
+
+        @Test
         void should_refuse_a_histogram_aggregating_the_end_user_while_the_organization_does_not_display_it() {
             var response = rootTarget()
                 .queryParam("type", "HISTOGRAM")

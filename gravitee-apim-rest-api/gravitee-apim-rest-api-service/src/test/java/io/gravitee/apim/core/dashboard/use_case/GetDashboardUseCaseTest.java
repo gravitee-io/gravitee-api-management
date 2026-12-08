@@ -98,6 +98,24 @@ class GetDashboardUseCaseTest {
         }
 
         @Test
+        void should_mask_the_kafka_principal_values_while_the_organization_does_not_display_end_users() {
+            dashboardCrudServiceInMemory.initWith(
+                List.of(
+                    Dashboard.builder()
+                        .id(DASHBOARD_ID)
+                        .environmentId("env-1")
+                        .name("Orders")
+                        .widgets(DashboardWidgetFixtures.namingTheKafkaPrincipal())
+                        .build()
+                )
+            );
+
+            var dashboard = useCase.execute(new GetDashboardUseCase.Input(ORGANIZATION_ID, "env-1", DASHBOARD_ID)).dashboard();
+
+            assertThat(filterValues(dashboard, "NATIVE_PRINCIPAL")).isNotEmpty().allMatch(Objects::isNull);
+        }
+
+        @Test
         void should_return_the_end_user_values_while_the_organization_displays_them() {
             givenTheOrganizationDisplaysTheEndUser();
             var stored = aDashboardFilteringOnTheEndUser(DASHBOARD_ID);
@@ -134,6 +152,10 @@ class GetDashboardUseCaseTest {
     }
 
     private static Stream<Object> endUserValues(Dashboard dashboard) {
+        return filterValues(dashboard, "USER");
+    }
+
+    private static Stream<Object> filterValues(Dashboard dashboard, String filterName) {
         var requests = dashboard.getWidgets().stream().map(DashboardWidget::getRequest).toList();
         var requestFilters = requests.stream().flatMap(request -> Stream.ofNullable(request.getFilters()).flatMap(List::stream));
         var metricFilters = requests
@@ -141,7 +163,7 @@ class GetDashboardUseCaseTest {
             .flatMap(request -> Stream.ofNullable(request.getMetrics()).flatMap(List::stream))
             .flatMap(metric -> Stream.ofNullable(metric.getFilters()).flatMap(List::stream));
         return Stream.concat(requestFilters, metricFilters)
-            .filter(filter -> "USER".equals(filter.getName()))
+            .filter(filter -> filterName.equals(filter.getName()))
             .map(DashboardWidget.Filter::getValue);
     }
 }

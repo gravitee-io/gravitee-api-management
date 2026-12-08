@@ -72,6 +72,7 @@ class NativeApiLogsMapperTest {
         assertThat(detail.getClientId()).isEqualTo(CLIENT_ID);
         assertThat(detail.getClientSoftwareName()).isEqualTo(CLIENT_SOFTWARE_NAME);
         assertThat(detail.getClientSoftwareVersion()).isEqualTo(CLIENT_SOFTWARE_VERSION);
+        assertThat(detail.getPrincipal()).isEqualTo(PRINCIPAL);
         assertThat(detail.getSecurityType()).isEqualTo(SECURITY_TYPE);
         assertThat(detail.getSecurityToken()).isEqualTo(SECURITY_TOKEN);
         assertThat(detail.getBrokerId()).isEqualTo(BROKER_ID);

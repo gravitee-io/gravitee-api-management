@@ -17,21 +17,29 @@ package io.gravitee.apim.core.log.use_case;
 
 import static io.gravitee.apim.core.log.use_case.SearchApiV4ConnectionLogsUseCase.UNKNOWN;
 import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import fixtures.core.model.ApiFixtures;
 import fixtures.core.model.PlanFixtures;
 import fixtures.repository.ConnectionLogFixtures;
 import inmemory.*;
+import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
 import io.gravitee.apim.core.api.exception.ApiNotFoundException;
 import io.gravitee.apim.core.api_product.model.ApiProduct;
 import io.gravitee.apim.core.log.use_case.SearchApiV4ConnectionLogsUseCase.Input;
+import io.gravitee.apim.core.parameters.model.ParameterContext;
+import io.gravitee.apim.core.parameters.query_service.ParametersQueryService;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.common.http.HttpMethod;
 import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.v4.plan.PlanSecurity;
+import io.gravitee.repository.log.v4.model.connection.NativeApiMetricKeys;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.gravitee.rest.api.model.analytics.SearchLogsFilters;
 import io.gravitee.rest.api.model.common.PageableImpl;
+import io.gravitee.rest.api.model.parameters.Key;
+import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import io.gravitee.rest.api.model.v4.log.connection.ConnectionLogModel;
 import io.gravitee.rest.api.model.v4.plan.BasePlanEntity;
 import io.gravitee.rest.api.service.common.GraviteeContext;
@@ -71,6 +79,7 @@ class SearchApiV4ConnectionLogsUseCaseTest {
     ApplicationCrudServiceInMemory applicationStorageService = new ApplicationCrudServiceInMemory();
     ApiCrudServiceInMemory apiCrudService = new ApiCrudServiceInMemory();
     ApiProductQueryServiceInMemory apiProductStorageService = new ApiProductQueryServiceInMemory();
+    ParametersQueryService parametersQueryService = mock(ParametersQueryService.class);
 
     SearchApiV4ConnectionLogsUseCase usecase;
 
@@ -81,7 +90,8 @@ class SearchApiV4ConnectionLogsUseCaseTest {
             planStorageService,
             applicationStorageService,
             apiCrudService,
-            apiProductStorageService
+            apiProductStorageService,
+            new EndUserDisplaySettingDomainService(parametersQueryService)
         );
 
         planStorageService.initWith(List.of(PLAN_1, PLAN_2));
@@ -512,6 +522,58 @@ class SearchApiV4ConnectionLogsUseCaseTest {
 
         assertThat(result.total()).isOne();
         assertThat(result.data()).extracting(ConnectionLogModel::getRequestId).containsExactly("req1");
+    }
+
+    @Test
+    void should_not_return_the_kafka_principal_while_the_organization_hides_the_end_user() {
+        apiCrudService.initWith(List.of(ApiFixtures.aNativeApi().toBuilder().id(API_ID).build()));
+        var principalMetrics = Map.<String, Object>of(
+            NativeApiMetricKeys.CLIENT_ID,
+            "orders-client",
+            NativeApiMetricKeys.PRINCIPAL,
+            "User:alice"
+        );
+        logStorageService.initWithConnectionLogs(
+            List.of(connectionLogFixtures.aConnectionLog("req1").toBuilder().additionalMetrics(principalMetrics).build())
+        );
+
+        var result = usecase.execute(
+            GraviteeContext.getExecutionContext(),
+            new Input(API_ID, SearchLogsFilters.builder().from(FIRST_FEBRUARY_2020).to(SECOND_FEBRUARY_2020).build())
+        );
+
+        assertThat(result.data())
+            .singleElement()
+            .extracting(ConnectionLogModel::getAdditionalMetrics)
+            .isEqualTo(Map.of(NativeApiMetricKeys.CLIENT_ID, "orders-client"));
+        assertThat(principalMetrics).containsKey(NativeApiMetricKeys.PRINCIPAL);
+    }
+
+    @Test
+    void should_return_the_kafka_principal_while_the_organization_displays_the_end_user() {
+        when(
+            parametersQueryService.findAsBoolean(
+                Key.LOGGING_USER_DISPLAYED,
+                new ParameterContext(null, GraviteeContext.getExecutionContext().getOrganizationId(), ParameterReferenceType.ORGANIZATION)
+            )
+        ).thenReturn(true);
+        apiCrudService.initWith(List.of(ApiFixtures.aNativeApi().toBuilder().id(API_ID).build()));
+        var principalMetrics = Map.<String, Object>of(
+            NativeApiMetricKeys.CLIENT_ID,
+            "orders-client",
+            NativeApiMetricKeys.PRINCIPAL,
+            "User:alice"
+        );
+        logStorageService.initWithConnectionLogs(
+            List.of(connectionLogFixtures.aConnectionLog("req1").toBuilder().additionalMetrics(principalMetrics).build())
+        );
+
+        var result = usecase.execute(
+            GraviteeContext.getExecutionContext(),
+            new Input(API_ID, SearchLogsFilters.builder().from(FIRST_FEBRUARY_2020).to(SECOND_FEBRUARY_2020).build())
+        );
+
+        assertThat(result.data()).singleElement().extracting(ConnectionLogModel::getAdditionalMetrics).isEqualTo(principalMetrics);
     }
 
     private static BasePlanEntity logPlanOf(Plan plan) {

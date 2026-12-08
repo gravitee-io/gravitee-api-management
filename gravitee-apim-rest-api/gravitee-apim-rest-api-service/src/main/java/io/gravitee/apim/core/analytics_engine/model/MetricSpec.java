@@ -37,11 +37,11 @@ public record MetricSpec(
             measures,
             Stream.ofNullable(filters)
                 .flatMap(List::stream)
-                .filter(filter -> filter != FilterSpec.Name.USER)
+                .filter(filter -> !filter.isEndUser())
                 .toList(),
             Stream.ofNullable(facets)
                 .flatMap(List::stream)
-                .filter(facet -> facet != FacetSpec.Name.USER)
+                .filter(facet -> !facet.isEndUser())
                 .toList()
         );
     }

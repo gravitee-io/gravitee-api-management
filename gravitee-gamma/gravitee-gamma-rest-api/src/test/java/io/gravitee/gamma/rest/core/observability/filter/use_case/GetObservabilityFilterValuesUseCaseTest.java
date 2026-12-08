@@ -407,6 +407,25 @@ class GetObservabilityFilterValuesUseCaseTest {
     }
 
     @Test
+    void should_refuse_listing_kafka_principals_while_the_organization_does_not_display_end_users() {
+        var input = new GetObservabilityFilterValuesUseCase.Input(
+            "NATIVE_PRINCIPAL",
+            null,
+            null,
+            null,
+            null,
+            null,
+            Set.of(),
+            null,
+            "another-org"
+        );
+
+        assertThatThrownBy(() -> useCase.execute(input))
+            .isInstanceOf(UnsupportedObservabilityFilterException.class)
+            .hasMessage("Filter 'NATIVE_PRINCIPAL' needs the organization setting 'logging.user.displayed'");
+    }
+
+    @Test
     void should_list_end_users_when_the_organization_displays_them() {
         var input = new GetObservabilityFilterValuesUseCase.Input("USER", null, null, null, null, null, Set.of(), null, DISPLAYING_ORG);
 
