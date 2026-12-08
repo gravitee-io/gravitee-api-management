@@ -53,13 +53,14 @@ jest.mock('../../../context/ApiDetailContext', () => ({
 const mockContext = jest.mocked(useApiDetailContext);
 const mockUpdateApiFailover = updateApiFailover as jest.Mock;
 
-function renderPage(perSubscription: boolean) {
+function renderPage(perSubscription: boolean, definitionContext?: { origin: 'KUBERNETES'; syncFrom: string }) {
     mockContext.mockReturnValue({
         api: {
             id: 'api-1',
             name: 'Test API',
             listeners: [{ type: 'HTTP' }],
             failover: { enabled: true, perSubscription },
+            definitionContext,
         },
         isLoading: false,
         permissionsReady: true,
@@ -78,6 +79,12 @@ const SHARED_WARNING = /circuit breaker will be configured for the whole API/i;
 
 beforeEach(() => {
     jest.clearAllMocks();
+});
+
+it('lets the user edit the failover of a Kubernetes-managed API', () => {
+    renderPage(true, { origin: 'KUBERNETES', syncFrom: 'MANAGEMENT' });
+    expect(screen.getByRole('button', { name: /save changes/i })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: /enable failover/i })).toBeEnabled();
 });
 
 it('shows the shared circuit-breaker warning when per-subscription is off', () => {

@@ -86,8 +86,9 @@ jest.mock('../../../hooks/useApiEvents', () => ({
         properties: { DEPLOYMENT_NUMBER: '2' },
     }),
 }));
+const mockUseApiDetailContext = jest.fn();
 jest.mock('../../../context/ApiDetailContext', () => ({
-    useApiDetailContext: () => ({ api: { deploymentState: 'NEED_REDEPLOY' } }),
+    useApiDetailContext: () => mockUseApiDetailContext(),
 }));
 jest.mock('../../../services/apis', () => ({
     getCurrentDeployment: jest.fn().mockResolvedValue({ name: 'pending' }),
@@ -98,9 +99,29 @@ import { DeploymentHistoryPage } from './DeploymentHistoryPage';
 import { getCurrentDeployment } from '../../../services/apis';
 
 describe('DeploymentHistoryPage', () => {
+    beforeEach(() => {
+        mockUseApiDetailContext.mockReturnValue({ api: { deploymentState: 'NEED_REDEPLOY' } });
+    });
+
     it('loads the current deployment when comparing a version with pending changes', async () => {
         render(<DeploymentHistoryPage />);
         fireEvent.click(screen.getAllByRole('button', { name: /compare with pending changes/i })[0]);
         await waitFor(() => expect(getCurrentDeployment).toHaveBeenCalledWith('DEFAULT', 'api-1'));
+    });
+
+    it('offers rollback for a Kubernetes API deployed through management', () => {
+        mockUseApiDetailContext.mockReturnValue({
+            api: { deploymentState: 'NEED_REDEPLOY', definitionContext: { origin: 'KUBERNETES', syncFrom: 'MANAGEMENT' } },
+        });
+        render(<DeploymentHistoryPage />);
+        expect(screen.getByRole('button', { name: /rollback to v1/i })).toBeInTheDocument();
+    });
+
+    it('offers no rollback for a Kubernetes API deployed from a ConfigMap', () => {
+        mockUseApiDetailContext.mockReturnValue({
+            api: { deploymentState: 'NEED_REDEPLOY', definitionContext: { origin: 'KUBERNETES', syncFrom: 'KUBERNETES' } },
+        });
+        render(<DeploymentHistoryPage />);
+        expect(screen.queryByRole('button', { name: /rollback to/i })).not.toBeInTheDocument();
     });
 });
