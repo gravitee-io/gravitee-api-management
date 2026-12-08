@@ -118,4 +118,19 @@ describe('ApplicationCertificateService', () => {
     expect(req.request.body).toEqual({ certificate });
     req.flush(response);
   });
+
+  it('should POST a certificate signing request and return the stored request', done => {
+    const csr = '-----BEGIN CERTIFICATE REQUEST-----\nMIIBfake\n-----END CERTIFICATE REQUEST-----';
+    const stored = { id: 'csr-1', csr, status: 'PENDING', createdAt: '2026-12-08T10:00:00.000Z' };
+
+    service.submitCertificateRequest(appId, csr).subscribe(res => {
+      expect(res).toEqual(stored);
+      done();
+    });
+
+    const req = httpTestingController.expectOne(`${TESTING_BASE_URL}/applications/${appId}/certificate-request`);
+    expect(req.request.method).toEqual('POST');
+    expect(req.request.body).toEqual({ csr });
+    req.flush(stored);
+  });
 });

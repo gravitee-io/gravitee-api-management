@@ -129,6 +129,7 @@
       <app-application-tab-settings-certificates
         [applicationId]="applicationId()"
         [userApplicationPermissions]="userApplicationPermissions()"
+        [isManagedByKubernetes]="application.origin === 'KUBERNETES'"
       />
     }
 

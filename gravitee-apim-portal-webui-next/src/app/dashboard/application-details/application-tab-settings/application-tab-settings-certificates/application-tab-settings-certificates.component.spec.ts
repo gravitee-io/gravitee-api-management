@@ -25,8 +25,10 @@ import { provideRouter } from '@angular/router';
 
 import { ApplicationTabSettingsCertificatesComponent } from './application-tab-settings-certificates.component';
 import { ApplicationTabSettingsCertificatesHarness } from './application-tab-settings-certificates.harness';
+import { SubmitCsrDialogHarness } from './submit-csr-dialog/submit-csr-dialog.component.harness';
 import { ConfirmDialogHarness } from '../../../../../components/confirm-dialog/confirm-dialog.harness';
 import { ClientCertificate } from '../../../../../entities/application/client-certificate';
+import { Configuration } from '../../../../../entities/configuration/configuration';
 import { fakeUserApplicationPermissions } from '../../../../../entities/permission/permission.fixtures';
 import { ConfigService } from '../../../../../services/config.service';
 import { AppTestingModule, TESTING_BASE_URL } from '../../../../../testing/app-testing.module';
@@ -44,10 +46,10 @@ describe('ApplicationTabSettingsCertificatesComponent', () => {
   let httpTestingController: HttpTestingController;
   let rootLoader: HarnessLoader;
   const applicationId = 'app-1';
-  let configService: { baseURL: string; configuration?: { portalNext?: { certificateDownload?: { enabled?: boolean } } } };
+  let configService: { baseURL: string; configuration: Configuration };
 
   beforeEach(async () => {
-    configService = { baseURL: TESTING_BASE_URL };
+    configService = { baseURL: TESTING_BASE_URL, configuration: {} };
     await TestBed.configureTestingModule({
       imports: [ApplicationTabSettingsCertificatesComponent, AppTestingModule],
       providers: [
@@ -329,6 +331,98 @@ describe('ApplicationTabSettingsCertificatesComponent', () => {
     await harness.clickUploadButton();
 
     expect(openSpy).toHaveBeenCalled();
+  });
+
+  describe('Certificate signing request', () => {
+    const PEM_CSR = '-----BEGIN CERTIFICATE REQUEST-----\nMIIBfake\n-----END CERTIFICATE REQUEST-----';
+
+    function setCsrUploadEnabled(enabled: boolean): void {
+      configService.configuration = { portalNext: { csrUpload: { enabled } } };
+    }
+
+    function getSubmitCsrButton(): HTMLButtonElement | null {
+      return fixture.nativeElement.querySelector('[data-testid="submit-csr-button"]');
+    }
+
+    it('should offer a CSR next to the certificate upload when CSR upload is enabled', async () => {
+      setCsrUploadEnabled(true);
+      const harness = await initWithCertificates([fakeCertificate()]);
+
+      expect(getSubmitCsrButton()).toBeTruthy();
+      expect(await harness.getUploadButton()).toBeTruthy();
+    });
+
+    it('should offer a CSR on an application without any certificate', async () => {
+      setCsrUploadEnabled(true);
+      await initWithCertificates([]);
+
+      expect(getSubmitCsrButton()).toBeTruthy();
+    });
+
+    it('should not offer a CSR when CSR upload is disabled', async () => {
+      setCsrUploadEnabled(false);
+      const harness = await initWithCertificates([fakeCertificate()]);
+
+      expect(getSubmitCsrButton()).toBeNull();
+      expect(await harness.getUploadButton()).toBeTruthy();
+    });
+
+    it('should not offer a CSR on an application managed by Kubernetes', async () => {
+      setCsrUploadEnabled(true);
+      fixture.componentRef.setInput('isManagedByKubernetes', true);
+      const harness = await initWithCertificates([fakeCertificate()]);
+
+      expect(getSubmitCsrButton()).toBeNull();
+      expect(await harness.getUploadButton()).toBeTruthy();
+    });
+
+    it('should not offer a CSR without UPDATE permission', async () => {
+      setCsrUploadEnabled(true);
+      fixture.componentRef.setInput('userApplicationPermissions', fakeUserApplicationPermissions({ DEFINITION: ['R'] }));
+      await initWithCertificates([fakeCertificate()]);
+
+      expect(getSubmitCsrButton()).toBeNull();
+    });
+
+    it('should confirm the request was sent and leave the current certificate as it is', async () => {
+      setCsrUploadEnabled(true);
+      const certificate = fakeCertificate();
+      await initWithCertificates([certificate]);
+
+      getSubmitCsrButton()!.click();
+      fixture.detectChanges();
+      const dialog = await rootLoader.getHarness(SubmitCsrDialogHarness);
+      await (await dialog.csrInput())!.setValue(PEM_CSR);
+      await dialog.clickSubmit();
+
+      const req = httpTestingController.expectOne(`${TESTING_BASE_URL}/applications/${applicationId}/certificate-request`);
+      expect(req.request.body).toEqual({ csr: PEM_CSR });
+      req.flush({ id: 'csr-1', csr: PEM_CSR, status: 'PENDING' }, { status: 201, statusText: 'Created' });
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(await rootLoader.getHarnessOrNull(SubmitCsrDialogHarness)).toBeNull();
+      expect(fixture.nativeElement.querySelector('[data-testid="csr-submitted-message"]').textContent).toContain(
+        'Your certificate signing request was sent',
+      );
+      expect(fixture.componentInstance.activeCertificates()).toEqual([certificate]);
+      httpTestingController.expectNone(req => req.url.includes('/certificates'));
+    });
+
+    it('should not confirm anything when the dialog is cancelled', async () => {
+      setCsrUploadEnabled(true);
+      await initWithCertificates([fakeCertificate()]);
+
+      getSubmitCsrButton()!.click();
+      fixture.detectChanges();
+      await (await rootLoader.getHarness(SubmitCsrDialogHarness)).clickCancel();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('[data-testid="csr-submitted-message"]')).toBeNull();
+    });
   });
 
   it('should keep certificate untouched when first delete confirmation is cancelled', async () => {

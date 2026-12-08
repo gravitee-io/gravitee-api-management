@@ -25,6 +25,7 @@ import { kebabCase } from 'lodash';
 import { EMPTY, map, Observable, of, switchMap, tap } from 'rxjs';
 
 import { AddCertificateDialogComponent, AddCertificateDialogData } from './add-certificate-dialog/add-certificate-dialog.component';
+import { SubmitCsrDialogComponent, SubmitCsrDialogData } from './submit-csr-dialog/submit-csr-dialog.component';
 import { ConfirmDialogComponent, ConfirmDialogData } from '../../../../../components/confirm-dialog/confirm-dialog.component';
 import { PaginatedTableComponent, TableAction, TableColumn } from '../../../../../components/paginated-table/paginated-table.component';
 import { ClientCertificate, ClientCertificateDownload } from '../../../../../entities/application/client-certificate';
@@ -56,8 +57,15 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
 
   applicationId = input.required<string>();
   userApplicationPermissions = input.required<UserApplicationPermissions>();
+  /** GKO owns these applications, so the portal can't submit a CSR for them. */
+  isManagedByKubernetes = input(false);
+
+  isCsrSubmitted = signal(false);
 
   canManage = computed(() => this.userApplicationPermissions().DEFINITION?.includes('U') ?? false);
+  canSubmitCsr = computed(
+    () => this.canManage() && !this.isManagedByKubernetes() && this.configService.configuration?.portalNext?.csrUpload?.enabled === true,
+  );
 
   certificates = signal<ClientCertificate[]>([]);
   currentPage = signal(1);
@@ -153,6 +161,18 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
       .subscribe(needsRefresh => {
         if (needsRefresh) this.loadCertificates();
       });
+  }
+
+  openSubmitCsrDialog(): void {
+    this.isCsrSubmitted.set(false);
+    this.dialog
+      .open<SubmitCsrDialogComponent, SubmitCsrDialogData, boolean>(SubmitCsrDialogComponent, {
+        data: { applicationId: this.applicationId() },
+        width: '560px',
+      })
+      .afterClosed()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(isSubmitted => this.isCsrSubmitted.set(isSubmitted === true));
   }
 
   deleteCertificate(cert: ClientCertificate): void {

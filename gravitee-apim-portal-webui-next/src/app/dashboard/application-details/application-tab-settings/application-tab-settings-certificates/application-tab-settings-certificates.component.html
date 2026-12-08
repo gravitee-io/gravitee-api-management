@@ -37,6 +37,19 @@
           <span i18n="@@downloadCertificateButton">Download</span>
         </button>
       }
+      @if (canSubmitCsr()) {
+        <button
+          mat-stroked-button
+          type="button"
+          (click)="openSubmitCsrDialog()"
+          data-testid="submit-csr-button"
+          aria-label="Submit a certificate signing request"
+          i18n-aria-label="@@submitCsrAriaLabel"
+        >
+          <mat-icon aria-hidden="true">key</mat-icon>
+          <span i18n="@@submitCsrButton">Submit CSR</span>
+        </button>
+      }
       @if (canManage()) {
         <button
           mat-flat-button
@@ -53,6 +66,12 @@
       }
     </div>
   </div>
+
+  @if (isCsrSubmitted()) {
+    <p class="certificates__success next-gen-small" data-testid="csr-submitted-message" role="status" i18n="@@csrSubmittedMessage">
+      Your certificate signing request was sent. The new certificate is added here once it is issued.
+    </p>
+  }
 
   @if (error(); as errorText) {
     <p class="certificates__error next-gen-small" data-testid="certificate-error" role="alert">{{ errorText }}</p>

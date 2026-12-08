@@ -21,6 +21,7 @@ import { ConfigService } from './config.service';
 import {
   ClientCertificate,
   ClientCertificateDownload,
+  ClientCertificateRequest,
   ClientCertificatesResponse,
   CreateClientCertificateInput,
   UpdateClientCertificateInput,
@@ -59,6 +60,13 @@ export class ApplicationCertificateService {
 
   getLatest(applicationId: string): Observable<ClientCertificateDownload> {
     return this.http.get<ClientCertificateDownload>(`${this.configService.baseURL}/applications/${applicationId}/certificates/_latest`);
+  }
+
+  /** Replaces the request the application may already have. `csr` is PEM text or the base64 of its DER bytes. */
+  submitCertificateRequest(applicationId: string, csr: string): Observable<ClientCertificateRequest> {
+    return this.http.post<ClientCertificateRequest>(`${this.configService.baseURL}/applications/${applicationId}/certificate-request`, {
+      csr,
+    });
   }
 
   delete(applicationId: string, certId: string): Observable<void> {
