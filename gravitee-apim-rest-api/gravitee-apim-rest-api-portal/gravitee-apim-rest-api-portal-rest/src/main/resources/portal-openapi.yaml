@@ -2473,8 +2473,8 @@ paths:
                 - Application Client Certificates
             summary: Get the application's latest certificate, PEM included
             description: |
-                Returns the most recently added certificate of the application that is not revoked
-                (a scheduled certificate counts), with its PEM content, for download.
+                Returns the most recently added certificate of the application that is active now, with its PEM content,
+                for download. A scheduled certificate is returned only when none is active; revoked ones never count.
 
                 Refused with 403 when certificate download is disabled on the environment.
 

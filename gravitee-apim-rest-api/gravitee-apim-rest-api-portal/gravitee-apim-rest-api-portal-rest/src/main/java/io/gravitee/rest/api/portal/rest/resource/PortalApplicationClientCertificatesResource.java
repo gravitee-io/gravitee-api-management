@@ -165,7 +165,7 @@ public class PortalApplicationClientCertificatesResource extends AbstractResourc
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(
         summary = "Get the application's latest certificate, PEM included",
-        description = "Returns the most recently added certificate that is not revoked. Refused when certificate download is disabled on the environment. User must have the APPLICATION_DEFINITION[READ] permission to use this service."
+        description = "Returns the most recently added certificate that is active now; a scheduled certificate is returned only when none is active, and revoked ones never count. Refused when certificate download is disabled on the environment. User must have the APPLICATION_DEFINITION[READ] permission to use this service."
     )
     @ApiResponse(
         responseCode = "200",
