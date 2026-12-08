@@ -13,18 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import {
-    Alert,
-    AlertDescription,
-    Button,
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-    Separator,
-    Skeleton,
-} from '@gravitee/graphene-core';
+import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Separator, Skeleton } from '@gravitee/graphene-core';
 import { ArrowLeftIcon, PencilIcon, Trash2Icon } from '@gravitee/graphene-core/icons';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -115,11 +104,9 @@ export function ApplicationSubscriptionDetailView({
         );
     }
 
-    const isKubernetesManaged = detail.origin === 'KUBERNETES';
-    const effectiveReadOnly = readOnly || isKubernetesManaged;
-    const canEdit = !effectiveReadOnly && canUpdate && detail.status === 'PENDING';
-    const canClose = !effectiveReadOnly && canDelete && canCloseSubscription(detail.status);
-    const canManageApiKeys = !effectiveReadOnly && canUpdate;
+    const canEdit = !readOnly && canUpdate && detail.status === 'PENDING';
+    const canClose = !readOnly && canDelete && canCloseSubscription(detail.status);
+    const canManageApiKeys = !readOnly && canUpdate;
     const subtitle = `${detail.apiDisplay} · ${detail.planName}`;
 
     const handleSaveEdit = async (request: string) => {
@@ -188,14 +175,6 @@ export function ApplicationSubscriptionDetailView({
                 <h1 className="text-2xl font-semibold tracking-tight">Subscription details</h1>
                 <p className="truncate text-sm text-muted-foreground">{subtitle}</p>
             </div>
-
-            {isKubernetesManaged ? (
-                <Alert>
-                    <AlertDescription>
-                        This subscription was created by the Kubernetes Operator and cannot be managed through the console.
-                    </AlertDescription>
-                </Alert>
-            ) : null}
 
             <Card>
                 <CardHeader className="pb-3">

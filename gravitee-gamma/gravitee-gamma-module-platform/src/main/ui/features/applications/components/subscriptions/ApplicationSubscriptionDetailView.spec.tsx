@@ -1,0 +1,116 @@
+/*
+ * Copyright © 2015 The Gravitee team (http://gravitee.io)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+import { render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+
+import { ApplicationSubscriptionDetailView } from './ApplicationSubscriptionDetailView';
+import {
+    useApplicationSubscriptionApiKeys,
+    useExpireSubscriptionApiKey,
+    useRenewSubscriptionApiKey,
+    useRevokeSubscriptionApiKey,
+} from '../../hooks/useApplicationSubscriptionApiKeys';
+import { useApplicationSubscriptionDetail, useUpdateApplicationSubscription } from '../../hooks/useApplicationSubscriptionDetail';
+import { useApplicationSubscriptionPermissions } from '../../hooks/useApplicationSubscriptionPermissions';
+import { useCloseApplicationSubscription } from '../../hooks/useCloseApplicationSubscription';
+import type { ApplicationListItem } from '../../types/application';
+import type { ApplicationSubscriptionDetail, ApplicationSubscriptionEntity } from '../../types/applicationSubscription';
+
+jest.mock('../../hooks/useApplicationSubscriptionApiKeys');
+jest.mock('../../hooks/useApplicationSubscriptionDetail');
+jest.mock('../../hooks/useApplicationSubscriptionPermissions');
+jest.mock('../../hooks/useCloseApplicationSubscription');
+
+const APPLICATION: ApplicationListItem = {
+    id: 'app-1',
+    name: 'Billing',
+    status: 'ACTIVE',
+    type: 'SIMPLE',
+    created_at: 0,
+    updated_at: 0,
+};
+
+const DETAIL: ApplicationSubscriptionDetail = {
+    id: 'sub-1',
+    apiDisplay: 'Billing API (1.0)',
+    referenceTypeLabel: 'API',
+    planName: 'Gold',
+    securityType: 'JWT',
+    status: 'PENDING',
+    subscribedBy: 'Alice',
+    origin: 'KUBERNETES',
+    isSharedApiKey: false,
+};
+
+const ENTITY: ApplicationSubscriptionEntity = { id: 'sub-1', status: 'PENDING', origin: 'KUBERNETES' };
+
+const MUTATION = { mutate: jest.fn(), mutateAsync: jest.fn(), isPending: false };
+
+function givenSubscription(detail: ApplicationSubscriptionDetail) {
+    jest.mocked(useApplicationSubscriptionDetail).mockReturnValue({
+        data: { detail, entity: ENTITY },
+        isLoading: false,
+        isError: false,
+    } as unknown as ReturnType<typeof useApplicationSubscriptionDetail>);
+}
+
+function renderView(application: ApplicationListItem = APPLICATION) {
+    render(
+        <MemoryRouter initialEntries={['/applications/app-1/subscriptions/sub-1']}>
+            <ApplicationSubscriptionDetailView application={application} subscriptionId="sub-1" />
+        </MemoryRouter>,
+    );
+}
+
+describe('ApplicationSubscriptionDetailView', () => {
+    beforeEach(() => {
+        jest.mocked(useApplicationSubscriptionPermissions).mockReturnValue({
+            permissionsReady: true,
+            canRead: true,
+            canCreate: true,
+            canUpdate: true,
+            canDelete: true,
+            canViewDetail: true,
+        });
+        jest.mocked(useUpdateApplicationSubscription).mockReturnValue(MUTATION as never);
+        jest.mocked(useCloseApplicationSubscription).mockReturnValue(MUTATION as never);
+        jest.mocked(useApplicationSubscriptionApiKeys).mockReturnValue({ data: [], isLoading: false } as never);
+        jest.mocked(useRenewSubscriptionApiKey).mockReturnValue(MUTATION as never);
+        jest.mocked(useRevokeSubscriptionApiKey).mockReturnValue(MUTATION as never);
+        jest.mocked(useExpireSubscriptionApiKey).mockReturnValue(MUTATION as never);
+    });
+
+    afterEach(() => {
+        jest.clearAllMocks();
+    });
+
+    it('lets a user with full permissions manage a subscription created by the Kubernetes Operator', () => {
+        givenSubscription(DETAIL);
+        renderView();
+
+        expect(screen.getByRole('button', { name: 'Edit subscription message' })).not.toBeNull();
+        expect(screen.getByRole('button', { name: 'Close' })).not.toBeNull();
+        expect(screen.queryByText(/created by the Kubernetes Operator/)).toBeNull();
+    });
+
+    it('keeps a subscription of an archived application read-only', () => {
+        givenSubscription(DETAIL);
+        renderView({ ...APPLICATION, status: 'ARCHIVED' });
+
+        expect(screen.queryByRole('button', { name: 'Edit subscription message' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+    });
+});

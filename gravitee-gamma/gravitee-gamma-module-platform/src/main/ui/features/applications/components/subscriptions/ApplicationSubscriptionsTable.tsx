@@ -155,7 +155,7 @@ function buildColumns({
                             <EyeIcon className="size-4" aria-hidden />
                         </Button>
                     ) : null}
-                    {!readOnly && canClose && canCloseSubscription(row.original.status) && row.original.origin !== 'KUBERNETES' ? (
+                    {!readOnly && canClose && canCloseSubscription(row.original.status) ? (
                         <TooltipProvider>
                             <Tooltip>
                                 <TooltipTrigger asChild>
