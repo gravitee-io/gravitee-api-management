@@ -994,6 +994,21 @@ class ApprovalRuleManagerImplTest {
         }
 
         @Test
+        void should_evaluate_a_regex_against_a_text_of_any_length() {
+            ArgumentCondition condition = new ArgumentCondition("note", "MATCHES", "(a|b)*");
+
+            assertThat(condition.regexHolds("a".repeat(100_000))).isTrue();
+            assertThat(condition.regexHolds("a".repeat(100_000) + "!")).isFalse();
+        }
+
+        @Test
+        void should_hold_when_the_regex_cannot_be_evaluated() {
+            assertThat(new ArgumentCondition("repo", "MATCHES", "acme/(").regexHolds("other")).isTrue();
+            assertThat(new ArgumentCondition("repo", "MATCHES", "(?=acme).*").regexHolds("other")).isTrue();
+            assertThat(new ArgumentCondition("repo", "MATCHES", null).regexHolds("other")).isTrue();
+        }
+
+        @Test
         void should_compare_conditions_by_path_operator_and_value() {
             assertThat(new ArgumentCondition("repo", "MATCHES", "a.*"))
                 .isEqualTo(new ArgumentCondition("repo", "MATCHES", "a.*"))
