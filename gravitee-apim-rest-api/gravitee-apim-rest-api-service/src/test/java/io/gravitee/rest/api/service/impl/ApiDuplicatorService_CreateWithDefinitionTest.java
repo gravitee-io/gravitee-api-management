@@ -15,6 +15,9 @@
  */
 package io.gravitee.rest.api.service.impl;
 
+import static fixtures.ImageFixtures.NOT_AN_IMAGE;
+import static fixtures.ImageFixtures.SVG_IMAGE;
+import static fixtures.ImageFixtures.withImages;
 import static io.gravitee.rest.api.model.permissions.RolePermission.ENVIRONMENT_API;
 import static io.gravitee.rest.api.model.permissions.RolePermission.ENVIRONMENT_GROUP;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
@@ -37,6 +40,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.base.Charsets;
 import com.google.common.io.Resources;
+import fixtures.ImageFixtures;
 import io.gravitee.definition.model.DefinitionContext;
 import io.gravitee.repository.management.model.Api;
 import io.gravitee.rest.api.idp.api.authentication.UserDetails;
@@ -993,5 +997,44 @@ public class ApiDuplicatorService_CreateWithDefinitionTest {
         ArgumentCaptor<UpdateApiEntity> captor = ArgumentCaptor.forClass(UpdateApiEntity.class);
         verify(apiService).createWithApiDefinition(eq(GraviteeContext.getExecutionContext()), captor.capture(), any(), any());
         return captor.getValue();
+    }
+
+    @Test
+    public void should_drop_imported_picture_and_background_that_are_not_raster_images() throws IOException {
+        mockGroupsAndApiCreation();
+
+        apiDuplicatorService.createWithImportedDefinition(
+            GraviteeContext.getExecutionContext(),
+            withImages(readGroupsDefinition(), SVG_IMAGE, NOT_AN_IMAGE)
+        );
+
+        assertThat(capturedCreatedApi().getPicture()).isNull();
+        assertThat(capturedCreatedApi().getBackground()).isNull();
+    }
+
+    @Test
+    public void should_drop_an_imported_picture_that_cannot_be_rescaled_and_import_the_rest() throws IOException {
+        mockGroupsAndApiCreation();
+
+        apiDuplicatorService.createWithImportedDefinition(
+            GraviteeContext.getExecutionContext(),
+            withImages(readGroupsDefinition(), ImageFixtures.pngDeclaring(50_000, 50_000), ImageFixtures.greyAndAlphaPng())
+        );
+
+        assertThat(capturedCreatedApi().getPicture()).isNull();
+        assertThat(capturedCreatedApi().getBackground()).isEqualTo(ImageFixtures.greyAndAlphaPng());
+    }
+
+    @Test
+    public void should_keep_imported_picture_and_background_that_are_raster_images() throws IOException {
+        mockGroupsAndApiCreation();
+
+        apiDuplicatorService.createWithImportedDefinition(
+            GraviteeContext.getExecutionContext(),
+            withImages(readGroupsDefinition(), ImageFixtures.validPng(), ImageFixtures.validPng())
+        );
+
+        assertThat(capturedCreatedApi().getPicture()).isEqualTo(ImageFixtures.validPng());
+        assertThat(capturedCreatedApi().getBackground()).isEqualTo(ImageFixtures.validPng());
     }
 }
