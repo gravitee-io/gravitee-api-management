@@ -40,7 +40,7 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
-class PromotionsResourceTest extends AbstractResourceTest {
+public class PromotionsResourceTest extends AbstractResourceTest {
 
     private static final String ORGANIZATION_ID = "DEFAULT";
     private static final String API_ID = "api-id";
@@ -125,7 +125,7 @@ class PromotionsResourceTest extends AbstractResourceTest {
     }
 
     @Test
-    void should_return_the_stored_api_definition_to_a_caller_who_can_update_the_api() {
+    public void should_return_the_stored_api_definition_to_a_caller_who_can_update_the_api() {
         Response response = search();
 
         assertThat(response.getStatus()).isEqualTo(HttpStatusCode.OK_200);
@@ -133,7 +133,7 @@ class PromotionsResourceTest extends AbstractResourceTest {
     }
 
     @Test
-    void should_mask_encrypted_property_values_for_a_caller_who_can_only_read_the_api() {
+    public void should_mask_encrypted_property_values_for_a_caller_who_can_only_read_the_api() {
         when(
             permissionService.hasPermission(
                 argThat(context -> API_ENV_ID.equals(context.getEnvironmentId())),
