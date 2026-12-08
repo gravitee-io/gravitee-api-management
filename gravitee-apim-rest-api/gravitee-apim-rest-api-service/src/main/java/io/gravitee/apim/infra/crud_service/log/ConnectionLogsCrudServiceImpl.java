@@ -143,7 +143,7 @@ class ConnectionLogsCrudServiceImpl implements ConnectionLogsCrudService {
         Pageable pageable
     ) {
         var connectionLogsFilterBuilder = mapToConnectionLogQueryFilterBuilder(logsFilters).applicationIds(Set.of(applicationId));
-        var detailFilterBuilder = mapToConnectionLogDetailQueryFilterBuilder(logsFilters);
+        var detailFilterBuilder = mapToConnectionLogDetailQueryFilterBuilder(logsFilters).applicationIds(Set.of(applicationId));
 
         try {
             return searchConnectionLogsWithOptionalBodyText(
@@ -307,10 +307,10 @@ class ConnectionLogsCrudServiceImpl implements ConnectionLogsCrudService {
     }
 
     /**
-     * Builds a filter for the v4-log index (body text search phase). Only includes fields that
-     * actually exist in v4-log documents: time range, apiIds, requestIds, and bodyText.
-     * Metric-specific fields (statuses, methods, uri, etc.) must NOT be included here — they
-     * only exist in v4-metrics and are applied in the second phase of a two-phase search.
+     * The body search's filter: time range, APIs, request ids, applications and plans, body text. The log index also
+     * holds statuses, methods and URIs, but not as the metrics do: a v4 log's status filter reads the endpoint's
+     * response, its URI is analyzed text, and each is there only when logging captured that phase. So the metrics search
+     * applies those, and every other filter, to the requests the body search found.
      */
     private static ConnectionLogDetailQuery.Filter.FilterBuilder mapToConnectionLogDetailQueryFilterBuilder(
         SearchLogsFilters searchLogsFilters
@@ -320,6 +320,8 @@ class ConnectionLogsCrudServiceImpl implements ConnectionLogsCrudService {
             .to(searchLogsFilters.to())
             .apiIds(searchLogsFilters.apiIds())
             .requestIds(searchLogsFilters.requestIds())
+            .applicationIds(searchLogsFilters.applicationIds())
+            .planIds(searchLogsFilters.planIds())
             .bodyText(searchLogsFilters.bodyText());
     }
 

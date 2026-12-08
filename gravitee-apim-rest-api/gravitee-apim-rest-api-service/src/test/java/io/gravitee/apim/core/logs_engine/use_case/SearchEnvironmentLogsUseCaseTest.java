@@ -63,8 +63,10 @@ import io.gravitee.rest.api.model.v4.log.connection.BaseConnectionLog;
 import io.gravitee.rest.api.model.v4.log.connection.ConnectionDiagnosticModel;
 import io.gravitee.rest.api.model.v4.log.connection.ConnectionLogDetail;
 import io.gravitee.rest.api.service.common.ExecutionContext;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -2179,6 +2181,75 @@ class SearchEnvironmentLogsUseCaseTest {
             assertThat(output.response().data()).extracting(ApiLog::requestId).containsExactly("request-4", "request-6");
             assertThat(output.response().pagination().totalCount()).isEqualTo(5L);
             assertThat(output.response().pagination().pageCount()).isEqualTo(3);
+        }
+
+        @Test
+        void should_reach_an_applications_body_matches_behind_newer_matches_of_another() {
+            givenAQuietApplicationBehindABusyOne();
+
+            var output = useCaseOn(storedLogs).execute(
+                new Input(AUDIT_INFO, payloadSearchWith(new ArrayFilter(FilterName.APPLICATION, Operator.IN, List.of("quiet"))))
+            );
+
+            assertThat(output.response().data()).extracting(ApiLog::requestId).containsExactly("quiet-2", "quiet-1", "quiet-0");
+            assertThat(output.response().pagination().totalCount()).isEqualTo(3L);
+        }
+
+        @Test
+        void should_reach_a_plans_body_matches_behind_newer_matches_of_another() {
+            givenAQuietApplicationBehindABusyOne();
+
+            var output = useCaseOn(storedLogs).execute(
+                new Input(AUDIT_INFO, payloadSearchWith(new ArrayFilter(FilterName.PLAN, Operator.IN, List.of("quiet-plan"))))
+            );
+
+            assertThat(output.response().data()).extracting(ApiLog::requestId).containsExactly("quiet-2", "quiet-1", "quiet-0");
+            assertThat(output.response().pagination().totalCount()).isEqualTo(3L);
+        }
+
+        /** 3 body matches of a quiet application and plan, then 10 newer ones of a busy one; the store reads 5. */
+        private void givenAQuietApplicationBehindABusyOne() {
+            var start = Instant.parse("2020-02-01T20:00:00Z");
+            var fixtures = new ConnectionLogFixtures(API1.getId(), "quiet", "quiet-plan");
+            var logs = new ArrayList<BaseConnectionLog>();
+            IntStream.range(0, 3).forEach(i ->
+                logs.add(fixtures.aConnectionLog("quiet-" + i).toBuilder().timestamp(start.plusSeconds(i).toString()).build())
+            );
+            IntStream.range(0, 10).forEach(i ->
+                logs.add(
+                    fixtures
+                        .aConnectionLog("busy-" + i)
+                        .toBuilder()
+                        .applicationId("busy")
+                        .planId("busy-plan")
+                        .timestamp(start.plusSeconds(10 + i).toString())
+                        .build()
+                )
+            );
+            storedLogs.initWithConnectionLogs(logs);
+            storedLogs.initWithConnectionLogDetails(
+                logs
+                    .stream()
+                    .<ConnectionLogDetail>map(log ->
+                        ConnectionLogDetail.builder()
+                            .requestId(log.getRequestId())
+                            .apiId(log.getApiId())
+                            .timestamp(log.getTimestamp())
+                            .entrypointRequest(ConnectionLogDetail.Request.builder().body("an error body").build())
+                            .build()
+                    )
+                    .toList()
+            );
+            storedLogs.withBodyMatchLimit(5);
+        }
+
+        private static SearchLogsRequest payloadSearchWith(ArrayFilter filter) {
+            return new SearchLogsRequest(
+                null,
+                List.of(new Filter(new StringFilter(FilterName.PAYLOAD, Operator.CONTAINS, "error")), new Filter(filter)),
+                1,
+                10
+            );
         }
 
         private SearchEnvironmentLogsUseCase useCaseOn(ConnectionLogsCrudService logs) {

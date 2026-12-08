@@ -43,6 +43,8 @@ public class ConnectionLogDetailQuery {
         private Long to;
         private Set<String> apiIds;
         private Set<String> requestIds;
+        private Set<String> applicationIds;
+        private Set<String> planIds;
         private String bodyText;
         private Set<HttpMethod> methods;
         private Set<Integer> statuses;

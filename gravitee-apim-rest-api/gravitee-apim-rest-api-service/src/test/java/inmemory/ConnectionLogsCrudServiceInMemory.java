@@ -45,8 +45,9 @@ public class ConnectionLogsCrudServiceInMemory implements ConnectionLogsCrudServ
 
     /**
      * Reads at most {@code limit} body matches, the newest, as the Elasticsearch store does; a search that leaves
-     * others out counts them as a lower bound. Unlike the store, this double applies no traffic scope, to the body
-     * matches or to any other search: a scoped search can cut matches the store would reach.
+     * others out counts them as a lower bound. It narrows them by application and plan, as the store does. Unlike the
+     * store, this double applies no traffic scope, to the body matches or to any other search: a scoped search can cut
+     * matches the store would reach.
      */
     public ConnectionLogsCrudServiceInMemory withBodyMatchLimit(int limit) {
         bodyMatchLimit = limit;
@@ -136,19 +137,21 @@ public class ConnectionLogsCrudServiceInMemory implements ConnectionLogsCrudServ
 
     /** The connection logs of the given APIs the filters select, newest first. */
     private Matches matches(Set<String> apiIds, SearchLogsFilters logsFilters) {
-        var filters = logsFilters.toBuilder().apiIds(apiIds).build();
-        return matches(filters, filters);
+        return matches(logsFilters.toBuilder().apiIds(apiIds).build());
     }
 
-    /** The connection logs {@code connectionLogFilters} select among the body matches of {@code bodyFilters}, newest first. */
-    private Matches matches(SearchLogsFilters connectionLogFilters, SearchLogsFilters bodyFilters) {
-        var filters = connectionLogFilters.toBuilder();
-        var bodyMatches = bodyMatchRequestIds(bodyFilters);
-        if (bodyMatches.isPresent()) {
-            if (bodyMatches.get().isEmpty()) {
+    /** The connection logs the filters select among their body matches, newest first. */
+    private Matches matches(SearchLogsFilters logsFilters) {
+        var filters = logsFilters.toBuilder();
+        var bodyMatchesLeftOut = false;
+        if (hasBodyText(logsFilters)) {
+            var bodyMatches = bodyMatches(logsFilters).toList();
+            var reached = bodyMatchLimit == null ? bodyMatches : bodyMatches.subList(0, Math.min(bodyMatchLimit, bodyMatches.size()));
+            if (reached.isEmpty()) {
                 return new Matches(List.of(), false);
             }
-            filters.requestIds(bodyMatches.get());
+            filters.requestIds(reached.stream().map(ConnectionLogDetail::getRequestId).collect(Collectors.toSet()));
+            bodyMatchesLeftOut = reached.size() < bodyMatches.size();
         }
         var logs = connectionLogs
             .storage()
@@ -156,24 +159,11 @@ public class ConnectionLogsCrudServiceInMemory implements ConnectionLogsCrudServ
             .filter(getBaseConnectionLogPredicate(filters.build()))
             .sorted(Comparator.comparing(BaseConnectionLog::getTimestamp).reversed())
             .toList();
-        return new Matches(logs, bodyMatches.isPresent() && bodyMatchesLeftOut(bodyFilters));
+        return new Matches(logs, bodyMatchesLeftOut);
     }
 
-    /** The request ids of the newest logs whose bodies hold the body text, absent when the filters search no body text. */
-    private Optional<Set<String>> bodyMatchRequestIds(SearchLogsFilters logsFilters) {
-        if (logsFilters.bodyText() == null || logsFilters.bodyText().isBlank()) {
-            return Optional.empty();
-        }
-        return Optional.of(
-            bodyMatches(logsFilters)
-                .limit(bodyMatchLimit == null ? Long.MAX_VALUE : bodyMatchLimit)
-                .map(ConnectionLogDetail::getRequestId)
-                .collect(Collectors.toSet())
-        );
-    }
-
-    private boolean bodyMatchesLeftOut(SearchLogsFilters logsFilters) {
-        return bodyMatchLimit != null && bodyMatches(logsFilters).count() > bodyMatchLimit;
+    private static boolean hasBodyText(SearchLogsFilters logsFilters) {
+        return logsFilters.bodyText() != null && !logsFilters.bodyText().isBlank();
     }
 
     private Stream<ConnectionLogDetail> bodyMatches(SearchLogsFilters logsFilters) {
@@ -182,7 +172,30 @@ public class ConnectionLogsCrudServiceInMemory implements ConnectionLogsCrudServ
             .stream()
             .filter(getConnectionLogDetailsPredicate(logsFilters))
             .filter(detail -> CollectionUtils.isEmpty(logsFilters.requestIds()) || logsFilters.requestIds().contains(detail.getRequestId()))
+            .filter(detail -> ofTheApplicationsAndPlansSearched(detail, logsFilters))
             .sorted(Comparator.comparing(ConnectionLogDetail::getTimestamp, Comparator.nullsLast(Comparator.reverseOrder())));
+    }
+
+    /**
+     * The store reads the application and plan a 4.13+ gateway writes on the log, and keeps a log written without them.
+     * This double reads them on the request's connection log: a log without one, or a body without its connection
+     * log, is kept.
+     */
+    private boolean ofTheApplicationsAndPlansSearched(ConnectionLogDetail detail, SearchLogsFilters logsFilters) {
+        if (CollectionUtils.isEmpty(logsFilters.applicationIds()) && CollectionUtils.isEmpty(logsFilters.planIds())) {
+            return true;
+        }
+        return connectionLogs
+            .storage()
+            .stream()
+            .filter(log -> Objects.equals(log.getRequestId(), detail.getRequestId()))
+            .findFirst()
+            .map(log -> keptBy(logsFilters.applicationIds(), log.getApplicationId()) && keptBy(logsFilters.planIds(), log.getPlanId()))
+            .orElse(true);
+    }
+
+    private static boolean keptBy(Set<String> searched, String written) {
+        return CollectionUtils.isEmpty(searched) || written == null || searched.contains(written);
     }
 
     /** The definition versions whose logs the last API connection logs search read. */
@@ -197,7 +210,7 @@ public class ConnectionLogsCrudServiceInMemory implements ConnectionLogsCrudServ
         SearchLogsFilters logsFilters,
         Pageable pageable
     ) {
-        var matches = matches(logsFilters.toBuilder().applicationIds(Set.of(applicationId)).build(), logsFilters);
+        var matches = matches(logsFilters.toBuilder().applicationIds(Set.of(applicationId)).build());
         var from = (pageable.getPageNumber() - 1) * pageable.getPageSize();
 
         return response(matches.size(), rows(matches.logs(), from, from + pageable.getPageSize()), matches);

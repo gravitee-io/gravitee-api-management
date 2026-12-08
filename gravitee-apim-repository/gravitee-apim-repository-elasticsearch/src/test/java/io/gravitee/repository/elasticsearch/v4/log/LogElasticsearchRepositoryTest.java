@@ -25,6 +25,7 @@ import io.gravitee.repository.elasticsearch.TimeProvider;
 import io.gravitee.repository.elasticsearch.configuration.RepositoryConfiguration;
 import io.gravitee.repository.log.v4.model.connection.ConnectionLogDetail;
 import io.gravitee.repository.log.v4.model.connection.ConnectionLogDetailQuery;
+import io.gravitee.repository.log.v4.model.connection.ConnectionLogRequestIds;
 import io.gravitee.repository.log.v4.model.message.AggregatedMessageLog;
 import io.gravitee.repository.log.v4.model.message.MessageLogQuery;
 import jakarta.annotation.PostConstruct;
@@ -304,6 +305,12 @@ public class LogElasticsearchRepositoryTest extends AbstractElasticsearchReposit
     @Nested
     class SearchConnectionLogRequestIds {
 
+        private static final String APPLICATION_WITH_OLDER_MATCHES = "6ffeb3b3-af27-4037-beb3-b3af27c037b4";
+        private static final String PLAN_WITH_OLDER_MATCHES = "733b78f1-1a16-4c16-bb78-f11a16ac1693";
+        private static final String MATCH_WITHOUT_APPLICATION = "0b266000-0000-4000-8000-0000000000c1";
+        private static final String OLDER_MATCH = "0b266000-0000-4000-8000-0000000000a1";
+        private static final String OLDEST_MATCH = "0b266000-0000-4000-8000-0000000000a2";
+
         private final ConnectionLogDetailQuery.Filter apiKeyBodies = ConnectionLogDetailQuery.Filter.builder().bodyText("API Key").build();
 
         @Test
@@ -351,6 +358,33 @@ public class LogElasticsearchRepositoryTest extends AbstractElasticsearchReposit
 
             assertThat(result.requestIds()).containsExactlyElementsOf(newest.stream().map(ConnectionLogDetail::getRequestId).toList());
             assertThat(result.complete()).isFalse();
+        }
+
+        @Test
+        void should_reach_the_older_matches_of_an_application_behind_the_newer_matches_of_others() {
+            var result = searchNewestMatchesOf3(bodyMatchesOnApplicationsAndPlans().applicationIds(Set.of(APPLICATION_WITH_OLDER_MATCHES)));
+
+            assertThat(result.requestIds()).containsExactly(MATCH_WITHOUT_APPLICATION, OLDER_MATCH, OLDEST_MATCH);
+            assertThat(result.complete()).isTrue();
+        }
+
+        @Test
+        void should_reach_the_older_matches_of_a_plan_behind_the_newer_matches_of_others() {
+            var result = searchNewestMatchesOf3(bodyMatchesOnApplicationsAndPlans().planIds(Set.of(PLAN_WITH_OLDER_MATCHES)));
+
+            assertThat(result.requestIds()).containsExactly(MATCH_WITHOUT_APPLICATION, OLDER_MATCH, OLDEST_MATCH);
+            assertThat(result.complete()).isTrue();
+        }
+
+        /** Newest first: three matches of another application and plan, one written before 4.13 (neither field), two of the application and plan. */
+        private ConnectionLogDetailQuery.Filter.FilterBuilder bodyMatchesOnApplicationsAndPlans() {
+            return ConnectionLogDetailQuery.Filter.builder().apiIds(Set.of("a9b8c7d6-0000-4000-8000-00000000266a")).bodyText("needle266");
+        }
+
+        private ConnectionLogRequestIds searchNewestMatchesOf3(ConnectionLogDetailQuery.Filter.FilterBuilder filter) {
+            return withMaxTermsCount(3, () ->
+                logV4Repository.searchConnectionLogRequestIds(queryContext, filter.build(), List.of(DefinitionVersion.V4))
+            );
         }
 
         @Test
