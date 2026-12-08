@@ -305,7 +305,7 @@
         <gravitee-resource-storage-azure-blob.version>1.1.0</gravitee-resource-storage-azure-blob.version>
         <gravitee-reactor-message.version>9.0.2</gravitee-reactor-message.version>
         <gravitee-reactor-native-kafka.version>5.0.22</gravitee-reactor-native-kafka.version>
-        <gravitee-reactor-mcp-proxy.version>1.2.0</gravitee-reactor-mcp-proxy.version>
+        <gravitee-reactor-mcp-proxy.version>1.2.1</gravitee-reactor-mcp-proxy.version>
         <gravitee-reactor-llm-proxy.version>1.4.5</gravitee-reactor-llm-proxy.version>
         <gravitee-apim-repository-bridge.version>7.1.2</gravitee-apim-repository-bridge.version>
         <gravitee-secretprovider-hc-vault.version>2.1.0</gravitee-secretprovider-hc-vault.version>
