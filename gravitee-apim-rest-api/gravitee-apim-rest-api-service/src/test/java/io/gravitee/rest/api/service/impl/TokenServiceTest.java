@@ -494,6 +494,21 @@ public class TokenServiceTest {
     }
 
     @Test
+    public void should_create_a_token_value_that_is_a_random_uuid() throws TechnicalException {
+        final NewTokenEntity newToken = new NewTokenEntity();
+        newToken.setName("name");
+        when(passwordEncoder.encode(anyString())).thenReturn("bcrypt-hash");
+        when(tokenRepository.create(any())).thenReturn(token);
+
+        final UUID value = UUID.fromString(tokenService.create(GraviteeContext.getExecutionContext(), newToken, USER_ID).getToken());
+
+        SoftAssertions.assertSoftly(softly -> {
+            softly.assertThat(value.version()).as("a randomly generated UUID").isEqualTo(4);
+            softly.assertThat(value.variant()).as("the IETF variant").isEqualTo(2);
+        });
+    }
+
+    @Test
     public void should_not_create_if_name_already_exists() throws TechnicalException {
         final NewTokenEntity newToken = new NewTokenEntity();
         newToken.setName("name");

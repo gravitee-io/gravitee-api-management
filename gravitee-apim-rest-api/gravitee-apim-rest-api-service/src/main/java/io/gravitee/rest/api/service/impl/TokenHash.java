@@ -23,7 +23,8 @@ import org.apache.commons.codec.digest.DigestUtils;
  * <p>
  * A deterministic hash is what makes the value searchable; bcrypt is not, because its salt only exists in the row being
  * looked for. What the hash must give is that the value cannot be read back from what is stored, and that holds only
- * while the server is the one drawing the value: a value a user could choose would need bcrypt again.
+ * while the server is the one drawing the value, with {@link java.util.UUID#randomUUID()}, backed by
+ * {@link java.security.SecureRandom}: a value a user could choose would need bcrypt again.
  *
  * @author GraviteeSource Team
  */
