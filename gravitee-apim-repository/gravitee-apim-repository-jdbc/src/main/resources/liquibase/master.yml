@@ -302,7 +302,7 @@ databaseChangeLog:
     - include:
         - file: liquibase/changelogs/v4_9_17/00_change_flow_selectors_path_length.yml
     - include:
-        - file: liquibase/changelogs/v4_10_46/00_add_token_hash_to_tokens.yml
+        - file: liquibase/changelogs/v4_10_47/00_add_token_hash_to_tokens.yml
     - include:
         - file: liquibase/changelogs/v4_11_0/00_add_api_products_table.yml
     - include:
