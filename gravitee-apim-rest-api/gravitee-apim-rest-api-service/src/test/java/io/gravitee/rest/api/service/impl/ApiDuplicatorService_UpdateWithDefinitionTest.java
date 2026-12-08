@@ -15,6 +15,9 @@
  */
 package io.gravitee.rest.api.service.impl;
 
+import static fixtures.ImageFixtures.NOT_AN_IMAGE;
+import static fixtures.ImageFixtures.SVG_IMAGE;
+import static fixtures.ImageFixtures.withImages;
 import static io.gravitee.rest.api.model.permissions.RolePermission.API_DEFINITION;
 import static io.gravitee.rest.api.model.permissions.RolePermission.API_GATEWAY_DEFINITION;
 import static io.gravitee.rest.api.model.permissions.RolePermission.API_PLAN;
@@ -996,5 +999,21 @@ public class ApiDuplicatorService_UpdateWithDefinitionTest {
         when(authentication.getPrincipal()).thenReturn(new UserDetails("admin", "PASSWORD", Collections.emptyList()));
         doReturn(List.of(new SimpleGrantedAuthority(AbstractService.ENVIRONMENT_ADMIN))).when(authentication).getAuthorities();
         SecurityContextHolder.setContext(new SecurityContextImpl(authentication));
+    }
+
+    @Test
+    public void should_drop_imported_picture_and_background_that_are_not_raster_images() throws IOException {
+        mockGroups();
+        mockApiUpdate();
+        mockApiIdRecalculation();
+
+        apiDuplicatorService.updateWithImportedDefinition(
+            GraviteeContext.getExecutionContext(),
+            API_ID,
+            withImages(readResource("import-api.definition+groups.json"), NOT_AN_IMAGE, SVG_IMAGE)
+        );
+
+        assertThat(capturedUpdatedApi().getPicture()).isNull();
+        assertThat(capturedUpdatedApi().getBackground()).isNull();
     }
 }
