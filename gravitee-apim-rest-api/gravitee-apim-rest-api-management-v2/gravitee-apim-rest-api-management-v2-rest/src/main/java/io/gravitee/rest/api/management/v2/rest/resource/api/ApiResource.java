@@ -39,6 +39,7 @@ import io.gravitee.apim.core.audit.model.Excludable;
 import io.gravitee.apim.core.documentation.domain_service.PageSourceDomainService;
 import io.gravitee.apim.core.promotion.use_case.CreatePromotionUseCase;
 import io.gravitee.apim.infra.adapter.ApiAdapter;
+import io.gravitee.apim.infra.json.jackson.PlanGatewayDetailsPayloadMask;
 import io.gravitee.common.component.Lifecycle;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.common.http.MediaType;
@@ -56,6 +57,7 @@ import io.gravitee.rest.api.management.v2.rest.model.ApiRollback;
 import io.gravitee.rest.api.management.v2.rest.model.ApiTransferOwnership;
 import io.gravitee.rest.api.management.v2.rest.model.DuplicateApiOptions;
 import io.gravitee.rest.api.management.v2.rest.model.Error;
+import io.gravitee.rest.api.management.v2.rest.model.ExportApiV4;
 import io.gravitee.rest.api.management.v2.rest.model.MigrationReportResponses;
 import io.gravitee.rest.api.management.v2.rest.model.MigrationReportResponsesIssuesInner;
 import io.gravitee.rest.api.management.v2.rest.model.MigrationStateType;
@@ -551,10 +553,30 @@ public class ApiResource extends AbstractResource {
             : ExportApiUseCase.Input.of(apiId, auditInfo, excluded);
         var export = exportApiUseCase.execute(input);
         maskPageSources(export.definition());
+        var exportedApi = ImportExportApiMapper.INSTANCE.map(export.definition());
+        if (!canReadFullApiPlan(apiId)) {
+            leavePlanGatewayDetailsOut(exportedApi);
+        }
 
-        return Response.ok(ImportExportApiMapper.INSTANCE.map(export.definition()))
+        return Response.ok(exportedApi)
             .header(HttpHeaders.CONTENT_DISPOSITION, "attachment;filename=%s".formatted(export.filename()))
             .build();
+    }
+
+    /**
+     * The plans exported to a caller who cannot read their gateway details come without them, like the plan summary. The fields are
+     * left out rather than emptied, so that the definition imported back over the API does not clear them.
+     */
+    private static void leavePlanGatewayDetailsOut(ExportApiV4 exportedApi) {
+        stream(exportedApi.getPlans()).forEach(plan -> {
+            if (plan.getSecurity() != null) {
+                plan.getSecurity().setConfiguration(null);
+            }
+            plan.setFlows(null);
+            plan.setSelectionRule(null);
+            plan.setTags(null);
+            plan.setExcludedGroups(null);
+        });
     }
 
     /**
@@ -967,7 +989,11 @@ public class ApiResource extends AbstractResource {
     public Response promoteAPI(@RequestBody @Valid @NotNull final PromotionRequest promotionRequest, @PathParam("apiId") String apiId) {
         var input = new CreatePromotionUseCase.Input(apiId, PromotionMapper.INSTANCE.map(promotionRequest), getAuditInfo());
         var output = promotionUseCase.execute(input);
-        return Response.ok(PromotionMapper.INSTANCE.map(output.promotion())).build();
+        var promotion = PromotionMapper.INSTANCE.map(output.promotion());
+        if (!canReadFullApiPlan(apiId)) {
+            promotion.setApiDefinition(PlanGatewayDetailsPayloadMask.mask(promotion.getApiDefinition()));
+        }
+        return Response.ok(promotion).build();
     }
 
     @POST
