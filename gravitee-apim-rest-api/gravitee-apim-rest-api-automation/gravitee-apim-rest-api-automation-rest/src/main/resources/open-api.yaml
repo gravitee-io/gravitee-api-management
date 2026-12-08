@@ -98,7 +98,10 @@ paths:
       tags:
         - APIs
       summary: Get one API
-      description: Get an API using HRID
+      description: |-
+        Get an API using HRID.
+
+        The state holds the full plans, so it also requires API_PLAN[READ] and API_GATEWAY_DEFINITION[READ] on the API.
       parameters:
         - $ref: "#/components/parameters/orgIdParam"
         - $ref: "#/components/parameters/envIdParam"
