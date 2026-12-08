@@ -141,7 +141,13 @@ public class ApiProductSubscriptionResource extends AbstractResource {
     }
 
     private void expandData(Subscription subscription, Set<String> expands) {
-        subscriptionExpandHelper.expandForApiProduct(GraviteeContext.getExecutionContext(), apiProductId, List.of(subscription), expands);
+        subscriptionExpandHelper.expandForApiProduct(
+            GraviteeContext.getExecutionContext(),
+            apiProductId,
+            List.of(subscription),
+            expands,
+            canUpdateApiProductPlans(apiProductId)
+        );
     }
 
     @PUT
