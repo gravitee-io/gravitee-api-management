@@ -26,7 +26,6 @@ import static org.mockito.Mockito.*;
 
 import io.gravitee.common.http.HttpMethod;
 import io.gravitee.common.http.HttpStatusCode;
-import io.gravitee.el.TemplateEngine;
 import io.gravitee.gateway.reactive.api.ExecutionFailure;
 import io.gravitee.gateway.reactive.api.connector.endpoint.EndpointConnector;
 import io.gravitee.gateway.reactive.api.connector.entrypoint.async.HttpEntrypointAsyncConnector;
@@ -74,9 +73,6 @@ class HttpEndpointInvokerTest {
     private ExecutionContext ctx;
 
     @Mock
-    private TemplateEngine templateEngine;
-
-    @Mock
     private Request request;
 
     @Mock
@@ -113,8 +109,6 @@ class HttpEndpointInvokerTest {
         final HttpEntrypointAsyncConnector httpEntrypointAsyncConnector = mock(HttpEntrypointAsyncConnector.class);
         when(ctx.getInternalAttribute(ATTR_INTERNAL_ENTRYPOINT_CONNECTOR)).thenReturn(httpEntrypointAsyncConnector);
         when(ctx.getAttribute(ATTR_REQUEST_ENDPOINT)).thenReturn(endpointName + ":");
-        when(ctx.getTemplateEngine()).thenReturn(templateEngine);
-        when(templateEngine.getValue(anyString(), eq(String.class))).thenAnswer(i -> i.getArgument(0));
         when(endpointManager.next(any(EndpointCriteria.class))).thenReturn(managedEndpoint);
         when(managedEndpoint.getConnector()).thenReturn(endpointConnector);
         when(endpointConnector.connect(ctx)).thenReturn(Completable.complete());
@@ -132,8 +126,6 @@ class HttpEndpointInvokerTest {
         final HttpEntrypointAsyncConnector httpEntrypointAsyncConnector = mock(HttpEntrypointAsyncConnector.class);
         when(ctx.getInternalAttribute(ATTR_INTERNAL_ENTRYPOINT_CONNECTOR)).thenReturn(httpEntrypointAsyncConnector);
         when(ctx.getAttribute(ATTR_REQUEST_ENDPOINT)).thenReturn("name:with:colon:");
-        when(ctx.getTemplateEngine()).thenReturn(templateEngine);
-        when(templateEngine.getValue(anyString(), eq(String.class))).thenAnswer(i -> i.getArgument(0));
         when(endpointManager.next(any(EndpointCriteria.class))).thenReturn(managedEndpoint);
         when(managedEndpoint.getConnector()).thenReturn(endpointConnector);
         when(endpointConnector.connect(ctx)).thenReturn(Completable.complete());
@@ -151,8 +143,6 @@ class HttpEndpointInvokerTest {
         final HttpEntrypointAsyncConnector httpEntrypointAsyncConnector = mock(HttpEntrypointAsyncConnector.class);
         when(ctx.getInternalAttribute(ATTR_INTERNAL_ENTRYPOINT_CONNECTOR)).thenReturn(httpEntrypointAsyncConnector);
         when(ctx.getAttribute(ATTR_REQUEST_ENDPOINT)).thenReturn("http://api.gravitee.io/echo");
-        when(ctx.getTemplateEngine()).thenReturn(templateEngine);
-        when(templateEngine.getValue(anyString(), eq(String.class))).thenAnswer(i -> i.getArgument(0));
         when(endpointManager.next(any(EndpointCriteria.class))).thenReturn(managedEndpoint);
         when(managedEndpoint.getConnector()).thenReturn(endpointConnector);
         when(endpointConnector.connect(ctx)).thenReturn(Completable.complete());
@@ -165,22 +155,33 @@ class HttpEndpointInvokerTest {
     }
 
     @Test
-    void shouldConnectAndReplaceWithEvaluatedEndpointAttributeWhenUrlEndpointAttributeIsDefined() {
+    void should_not_evaluate_request_endpoint_attribute_as_template() {
         final HttpEntrypointAsyncConnector httpEntrypointAsyncConnector = mock(HttpEntrypointAsyncConnector.class);
         when(ctx.getInternalAttribute(ATTR_INTERNAL_ENTRYPOINT_CONNECTOR)).thenReturn(httpEntrypointAsyncConnector);
-        when(ctx.getAttribute(ATTR_REQUEST_ENDPOINT)).thenReturn("{#api.properties['url']}");
-        when(ctx.getTemplateEngine()).thenReturn(templateEngine);
-        when(templateEngine.getValue(anyString(), eq(String.class))).thenReturn("http://api.gravitee.io/echo");
+        when(ctx.getAttribute(ATTR_REQUEST_ENDPOINT)).thenReturn("default:/r/{#request.id}");
         when(endpointManager.next(any(EndpointCriteria.class))).thenReturn(managedEndpoint);
         when(managedEndpoint.getConnector()).thenReturn(endpointConnector);
         when(endpointConnector.connect(ctx)).thenReturn(Completable.complete());
 
-        final TestObserver<Void> obs = cut.invoke(ctx).test();
+        cut.invoke(ctx).test().assertComplete();
 
-        obs.assertNoValues();
+        verify(endpointManager).next(argThat(criteria -> "default".equals(criteria.getName())));
+        verify(ctx).setAttribute(ATTR_REQUEST_ENDPOINT, "/r/{#request.id}");
+    }
+
+    @Test
+    void should_keep_absolute_url_request_endpoint_attribute_literal() {
+        final HttpEntrypointAsyncConnector httpEntrypointAsyncConnector = mock(HttpEntrypointAsyncConnector.class);
+        when(ctx.getInternalAttribute(ATTR_INTERNAL_ENTRYPOINT_CONNECTOR)).thenReturn(httpEntrypointAsyncConnector);
+        when(ctx.getAttribute(ATTR_REQUEST_ENDPOINT)).thenReturn("http://api.gravitee.io/{#request.id}");
+        when(endpointManager.next(any(EndpointCriteria.class))).thenReturn(managedEndpoint);
+        when(managedEndpoint.getConnector()).thenReturn(endpointConnector);
+        when(endpointConnector.connect(ctx)).thenReturn(Completable.complete());
+
+        cut.invoke(ctx).test().assertComplete();
 
         verify(endpointManager).next(argThat(criteria -> criteria.getName() == null));
-        verify(ctx).setAttribute(ATTR_REQUEST_ENDPOINT, "http://api.gravitee.io/echo");
+        verify(ctx, never()).setAttribute(eq(ATTR_REQUEST_ENDPOINT), anyString());
     }
 
     @ParameterizedTest
@@ -191,8 +192,6 @@ class HttpEndpointInvokerTest {
         final HttpEntrypointAsyncConnector httpEntrypointAsyncConnector = mock(HttpEntrypointAsyncConnector.class);
         when(ctx.getInternalAttribute(ATTR_INTERNAL_ENTRYPOINT_CONNECTOR)).thenReturn(httpEntrypointAsyncConnector);
         when(ctx.getAttribute(ATTR_REQUEST_ENDPOINT)).thenReturn(url);
-        when(ctx.getTemplateEngine()).thenReturn(templateEngine);
-        when(templateEngine.getValue(anyString(), eq(String.class))).thenAnswer(i -> i.getArgument(0));
         when(endpointManager.next(any(EndpointCriteria.class))).thenReturn(managedEndpoint);
         when(managedEndpoint.getConnector()).thenReturn(endpointConnector);
         when(endpointConnector.connect(ctx)).thenReturn(Completable.complete());
@@ -200,7 +199,7 @@ class HttpEndpointInvokerTest {
         cut.invoke(ctx).test().assertNoValues();
 
         verify(endpointManager).next(argThat(criteria -> criteria.getName() == null));
-        verify(ctx).setAttribute(ATTR_REQUEST_ENDPOINT, url);
+        verify(ctx, never()).setAttribute(eq(ATTR_REQUEST_ENDPOINT), anyString());
     }
 
     @Test
@@ -210,8 +209,6 @@ class HttpEndpointInvokerTest {
         final HttpEntrypointAsyncConnector httpEntrypointAsyncConnector = mock(HttpEntrypointAsyncConnector.class);
         when(ctx.getInternalAttribute(ATTR_INTERNAL_ENTRYPOINT_CONNECTOR)).thenReturn(httpEntrypointAsyncConnector);
         when(ctx.getAttribute(ATTR_REQUEST_ENDPOINT)).thenReturn("default://foo");
-        when(ctx.getTemplateEngine()).thenReturn(templateEngine);
-        when(templateEngine.getValue(anyString(), eq(String.class))).thenAnswer(i -> i.getArgument(0));
         when(endpointManager.next(any(EndpointCriteria.class))).thenReturn(managedEndpoint);
         when(managedEndpoint.getConnector()).thenReturn(endpointConnector);
         when(endpointConnector.connect(ctx)).thenReturn(Completable.complete());
