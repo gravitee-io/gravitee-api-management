@@ -509,6 +509,18 @@ class ApiResourceTest extends AbstractResourceTest {
         }
 
         @Test
+        void should_refuse_a_caller_who_cannot_read_the_plan_gateway_details() {
+            when(
+                permissionService.hasPermission(any(), eq(RolePermission.API_GATEWAY_DEFINITION), any(), eq(RolePermissionAction.READ))
+            ).thenReturn(false);
+
+            try (var response = rootTarget().path(HRID).request().get()) {
+                assertThat(response.getStatus()).isEqualTo(403);
+            }
+            verify(exportApiCRDUseCase, never()).execute(any());
+        }
+
+        @Test
         void should_return_a_404_status_code_with_unknown_hrid() {
             when(exportApiCRDUseCase.execute(any(ExportApiCRDUseCase.Input.class))).thenThrow(
                 new NotFoundException("No API found with hrid: unknown")
