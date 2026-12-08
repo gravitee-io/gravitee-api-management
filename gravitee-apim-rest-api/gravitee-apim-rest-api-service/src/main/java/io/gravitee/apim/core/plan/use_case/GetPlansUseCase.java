@@ -54,7 +54,6 @@ public class GetPlansUseCase {
                 .searchPlans(input.referenceId, input.referenceType, input.query, input.authenticatedUser, input.isAdmin)
                 .stream()
                 .sorted(comparingInt(Plan::getOrder));
-            //TODO ask if need API_GATEWAY_DEFINITION and API_PRODUCT_PLAN filtersensitiveData is needed like api plans
 
             if (input.subscribableBy != null) {
                 var subscriptions = subscriptionQueryService.findActiveByApplicationIdAndReferenceIdAndReferenceType(
