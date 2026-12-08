@@ -24,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -50,6 +51,7 @@ import io.gravitee.rest.api.portal.rest.fixture.PortalNavigationFixtures;
 import io.gravitee.rest.api.portal.rest.model.Api;
 import io.gravitee.rest.api.portal.rest.model.SubscriptionInput;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import io.gravitee.rest.api.service.exceptions.PlanNotFoundException;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.Response;
 import java.util.List;
@@ -259,6 +261,17 @@ public class PortalScopedApiResourceTest extends AbstractResourceTest {
             givenSubscriptionCreated(productId, "API_PRODUCT");
 
             assertThat(subscribe(otherPortal).getStatus()).isEqualTo(200);
+        }
+
+        @Test
+        void should_answer_the_same_on_an_unknown_portal_whether_or_not_the_plan_exists() {
+            var unknownPortal = PortalId.random();
+            doThrow(new PlanNotFoundException(PLAN)).when(planSearchService).findById(GraviteeContext.getExecutionContext(), PLAN);
+            var forAnUnknownPlan = subscribe(unknownPortal).readEntity(String.class);
+
+            givenPlan(productId, GenericPlanEntity.ReferenceType.API_PRODUCT);
+
+            assertThat(subscribe(unknownPortal).readEntity(String.class)).isEqualTo(forAnUnknownPlan);
         }
     }
 

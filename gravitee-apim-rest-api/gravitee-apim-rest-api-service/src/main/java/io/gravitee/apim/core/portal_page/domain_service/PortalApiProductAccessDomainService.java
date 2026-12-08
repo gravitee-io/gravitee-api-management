@@ -47,17 +47,37 @@ public class PortalApiProductAccessDomainService {
         PortalNavigationItemViewerContext viewerContext,
         Optional<NavigationItemReference.PortalReference> portal
     ) {
-        var apiProduct = apiProductQueryService
-            .findById(apiProductId)
-            .filter(product -> environmentId.equals(product.getEnvironmentId()))
-            .orElseThrow(() -> new ApiProductNotFoundException(apiProductId));
+        return searchAccessible(environmentId, apiProductId, viewerContext, portal).orElseThrow(() ->
+            new ApiProductNotFoundException(apiProductId)
+        );
+    }
+
+    public boolean isAccessible(
+        String environmentId,
+        String apiProductId,
+        PortalNavigationItemViewerContext viewerContext,
+        Optional<NavigationItemReference.PortalReference> portal
+    ) {
+        return searchAccessible(environmentId, apiProductId, viewerContext, portal).isPresent();
+    }
+
+    private Optional<AccessibleApiProduct> searchAccessible(
+        String environmentId,
+        String apiProductId,
+        PortalNavigationItemViewerContext viewerContext,
+        Optional<NavigationItemReference.PortalReference> portal
+    ) {
+        var apiProduct = apiProductQueryService.findById(apiProductId).filter(product -> environmentId.equals(product.getEnvironmentId()));
+        if (apiProduct.isEmpty()) {
+            return Optional.empty();
+        }
 
         Set<String> accessibleApiProductIds = apiProductVisibilityDomainService.resolveAccessibleApiProductIds(
             environmentId,
             viewerContext
         );
 
-        var navigationItem = portalNavigationItemsQueryService
+        return portalNavigationItemsQueryService
             .search(
                 PortalNavigationItemQueryCriteria.builder()
                     .environmentId(environmentId)
@@ -77,9 +97,7 @@ public class PortalApiProductAccessDomainService {
             )
             .filter(item -> !apiVisibilityDomainService.hasHiddenApiAncestor(environmentId, item, viewerContext))
             .findFirst()
-            .orElseThrow(() -> new ApiProductNotFoundException(apiProductId));
-
-        return new AccessibleApiProduct(apiProduct, navigationItem);
+            .map(navigationItem -> new AccessibleApiProduct(apiProduct.get(), navigationItem));
     }
 
     public record AccessibleApiProduct(ApiProduct apiProduct, PortalNavigationApiProduct navigationItem) {}

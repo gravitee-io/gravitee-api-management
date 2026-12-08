@@ -55,8 +55,8 @@ import io.gravitee.rest.api.service.ApplicationService;
 import io.gravitee.rest.api.service.SubscriptionService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
-import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
+import io.gravitee.rest.api.service.exceptions.PlanNotFoundException;
 import io.gravitee.rest.api.service.v4.PlanSearchService;
 import jakarta.inject.Inject;
 import jakarta.validation.Valid;
@@ -139,28 +139,32 @@ public class SubscriptionsResource extends AbstractResource {
         final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
         String applicationId = subscriptionInput.getApplication();
         if (hasPermission(executionContext, RolePermission.APPLICATION_SUBSCRIPTION, applicationId, RolePermissionAction.CREATE)) {
+            var portal = portalId.map(id ->
+                portalNavigationAccessDomainService.resolveScope(
+                    executionContext.getOrganizationId(),
+                    executionContext.getEnvironmentId(),
+                    Optional.of(id)
+                )
+            );
             GenericPlanEntity plan = planSearchService.findById(executionContext, subscriptionInput.getPlan());
             boolean isApiProductPlan = GenericPlanEntity.ReferenceType.API_PRODUCT == plan.getReferenceType();
 
             if (isApiProductPlan) {
-                var portal = portalId.map(id ->
-                    portalNavigationAccessDomainService.resolveScope(
-                        executionContext.getOrganizationId(),
+                if (
+                    !portalApiProductAccessDomainService.isAccessible(
                         executionContext.getEnvironmentId(),
-                        Optional.of(id)
+                        plan.getReferenceId(),
+                        PortalNavigationItemViewerContext.forPortal(getAuthenticatedUserOrNull()),
+                        portal
                     )
-                );
-                portalApiProductAccessDomainService.findAccessible(
-                    executionContext.getEnvironmentId(),
-                    plan.getReferenceId(),
-                    PortalNavigationItemViewerContext.forPortal(getAuthenticatedUserOrNull()),
-                    portal
-                );
+                ) {
+                    throw new PlanNotFoundException(subscriptionInput.getPlan());
+                }
             } else if (
                 !accessControlService.canConsumeApiFromPortal(executionContext, plan.getReferenceId()) ||
                 (portalId.isPresent() && !isListedOnPortal(executionContext, plan.getReferenceId(), portalId))
             ) {
-                throw new ApiNotFoundException(plan.getReferenceId());
+                throw new PlanNotFoundException(subscriptionInput.getPlan());
             }
 
             var auditInfo = getAuditInfo();
