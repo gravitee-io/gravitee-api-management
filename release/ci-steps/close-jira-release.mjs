@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { syncProcessCwd } from 'zx';
 import { extractVersion } from '../helpers/version-helper.mjs';
 import { isDryRun } from '../helpers/option-helper.mjs';
@@ -41,6 +42,9 @@ async function reportUnclosed(unclosed, jql) {
     return;
   }
 
+  // Under the release announcement when its ts came through, on its own otherwise.
+  const threadTs = announcementTs(process.env.SLACK_THREAD_FILE);
+
   // The list is in the log above, so a failed post — refused, unreachable or garbled — must not hide it behind a red job.
   try {
     const response = await fetch('https://slack.com/api/chat.postMessage', {
@@ -49,6 +53,7 @@ async function reportUnclosed(unclosed, jql) {
       body: JSON.stringify({
         channel,
         text: unclosedSlackMessage(releasingVersion, unclosed, jql),
+        ...(threadTs ? { thread_ts: threadTs } : {}),
         unfurl_links: false,
       }),
     }).then((answer) => answer.json());
@@ -57,5 +62,16 @@ async function reportUnclosed(unclosed, jql) {
     }
   } catch (postError) {
     echo(chalk.yellow(`⚠️  Could not post to Slack: ${postError.message}`));
+  }
+}
+
+function announcementTs(file) {
+  if (!file) {
+    return undefined;
+  }
+  try {
+    return readFileSync(file, 'utf8').trim() || undefined;
+  } catch {
+    return undefined;
   }
 }
