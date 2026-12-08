@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.management.rest.resource;
 
+import io.gravitee.apim.core.api_product.domain_service.ApiProductAccessibleIdsDomainService;
 import io.gravitee.apim.core.api_product.use_case.GetApiProductsUseCase;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.common.http.MediaType;
@@ -43,7 +44,7 @@ import io.gravitee.rest.api.service.SubscriptionService;
 import io.gravitee.rest.api.service.UserService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
-import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
+import io.gravitee.rest.api.service.exceptions.PlanNotFoundException;
 import io.gravitee.rest.api.service.v4.PlanSearchService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -99,6 +100,9 @@ public class ApplicationSubscriptionsResource extends AbstractResource {
     @Inject
     private AccessControlService accessControlService;
 
+    @Inject
+    private ApiProductAccessibleIdsDomainService apiProductAccessibleIdsDomainService;
+
     @SuppressWarnings("UnresolvedRestParam")
     @PathParam("application")
     @Parameter(name = "application", hidden = true)
@@ -126,11 +130,11 @@ public class ApplicationSubscriptionsResource extends AbstractResource {
         final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
         GenericPlanEntity planEntity = planSearchService.findById(executionContext, plan);
 
-        if (
-            planEntity.getReferenceType() != GenericPlanEntity.ReferenceType.API_PRODUCT &&
-            !canSubscribeToApi(executionContext, planEntity.getReferenceId())
-        ) {
-            throw new ApiNotFoundException(planEntity.getReferenceId());
+        boolean canSubscribe = planEntity.getReferenceType() == GenericPlanEntity.ReferenceType.API_PRODUCT
+            ? canSubscribeToApiProduct(executionContext, planEntity.getReferenceId())
+            : canSubscribeToApi(executionContext, planEntity.getReferenceId());
+        if (!canSubscribe) {
+            throw new PlanNotFoundException(plan);
         }
 
         if (
@@ -155,6 +159,15 @@ public class ApplicationSubscriptionsResource extends AbstractResource {
             !membershipService
                 .getUserMemberPermissions(executionContext, MembershipReferenceType.API, apiId, getAuthenticatedUser())
                 .isEmpty()
+        );
+    }
+
+    private boolean canSubscribeToApiProduct(ExecutionContext executionContext, String apiProductId) {
+        return (
+            isAdmin() ||
+            apiProductAccessibleIdsDomainService
+                .findAccessibleApiProductIds(executionContext.getEnvironmentId(), getAuthenticatedUser())
+                .contains(apiProductId)
         );
     }
 

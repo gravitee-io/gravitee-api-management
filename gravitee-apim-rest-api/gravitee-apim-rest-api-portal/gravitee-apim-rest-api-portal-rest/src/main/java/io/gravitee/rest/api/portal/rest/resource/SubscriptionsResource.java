@@ -18,6 +18,7 @@ package io.gravitee.rest.api.portal.rest.resource;
 import static java.util.Collections.emptyList;
 import static java.util.stream.Collectors.toSet;
 
+import io.gravitee.apim.core.api_product.domain_service.ApiProductAccessibleIdsDomainService;
 import io.gravitee.apim.core.subscription.model.SubscriptionConfiguration;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
 import io.gravitee.apim.core.subscription.use_case.CreateSubscriptionUseCase;
@@ -51,8 +52,8 @@ import io.gravitee.rest.api.service.ApplicationService;
 import io.gravitee.rest.api.service.SubscriptionService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
-import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
+import io.gravitee.rest.api.service.exceptions.PlanNotFoundException;
 import io.gravitee.rest.api.service.v4.PlanSearchService;
 import jakarta.inject.Inject;
 import jakarta.validation.Valid;
@@ -87,6 +88,9 @@ public class SubscriptionsResource extends AbstractResource {
     private CreateSubscriptionUseCase createSubscriptionUseCase;
 
     @Inject
+    private ApiProductAccessibleIdsDomainService apiProductAccessibleIdsDomainService;
+
+    @Inject
     private PlanSearchService planSearchService;
 
     @Inject
@@ -115,11 +119,13 @@ public class SubscriptionsResource extends AbstractResource {
         String applicationId = subscriptionInput.getApplication();
         if (hasPermission(executionContext, RolePermission.APPLICATION_SUBSCRIPTION, applicationId, RolePermissionAction.CREATE)) {
             GenericPlanEntity plan = planSearchService.findById(executionContext, subscriptionInput.getPlan());
-            if (
-                plan.getReferenceType() != GenericPlanEntity.ReferenceType.API_PRODUCT &&
-                !accessControlService.canConsumeApiFromPortal(executionContext, plan.getReferenceId())
-            ) {
-                throw new ApiNotFoundException(plan.getReferenceId());
+            boolean canSubscribe = plan.getReferenceType() == GenericPlanEntity.ReferenceType.API_PRODUCT
+                ? apiProductAccessibleIdsDomainService
+                    .findAccessibleApiProductIds(executionContext.getEnvironmentId(), getAuthenticatedUser())
+                    .contains(plan.getReferenceId())
+                : accessControlService.canConsumeApiFromPortal(executionContext, plan.getReferenceId());
+            if (!canSubscribe) {
+                throw new PlanNotFoundException(subscriptionInput.getPlan());
             }
 
             var auditInfo = getAuditInfo();
