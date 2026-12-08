@@ -152,6 +152,55 @@ public class ApiResourcePlanAndFlowReadTest extends AbstractResourceTest {
         assertThat(response.readEntity(ApiEntity.class).getFlows()).isNullOrEmpty();
     }
 
+    @Test
+    public void environment_import_should_not_return_plans_to_a_caller_who_cannot_read_the_plan_gateway_details() {
+        deny(RolePermission.API_GATEWAY_DEFINITION);
+        when(apiDuplicatorService.updateWithImportedDefinition(any(), any(Object.class))).thenReturn(aStoredApi());
+
+        Response response = envTarget("import").request().put(Entity.json("{\"id\":\"my-api\"}"));
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(ApiEntity.class).getPlans()).isNullOrEmpty();
+    }
+
+    @Test
+    public void environment_import_should_return_plans_to_a_caller_who_can_read_them() {
+        when(apiDuplicatorService.updateWithImportedDefinition(any(), any(Object.class))).thenReturn(aStoredApi());
+
+        Response response = envTarget("import").request().put(Entity.json("{\"id\":\"my-api\"}"));
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(ApiEntity.class).getPlans()).hasSize(1);
+    }
+
+    @Test
+    public void get_should_return_plans_to_a_caller_who_can_read_the_plan_gateway_details() {
+        Response response = envTarget(API).request().get();
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(ApiEntity.class).getPlans()).extracting(PlanEntity::getId).containsExactly("stored-plan");
+    }
+
+    @Test
+    public void get_should_not_return_plans_to_a_caller_who_cannot_read_the_plan_gateway_details() {
+        deny(RolePermission.API_GATEWAY_DEFINITION);
+
+        Response response = envTarget(API).request().get();
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(ApiEntity.class).getPlans()).isNullOrEmpty();
+    }
+
+    @Test
+    public void update_should_not_return_plans_to_a_caller_who_cannot_read_the_plan_gateway_details() {
+        deny(RolePermission.API_PLAN);
+
+        Response response = envTarget(API).request().put(Entity.json(anUpdate()));
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(ApiEntity.class).getPlans()).isNullOrEmpty();
+    }
+
     private UpdateApiEntity anUpdate() {
         var update = new UpdateApiEntity();
         update.setName(API);
