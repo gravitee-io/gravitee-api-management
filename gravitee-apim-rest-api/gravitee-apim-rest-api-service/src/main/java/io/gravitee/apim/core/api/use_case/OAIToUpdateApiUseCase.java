@@ -27,8 +27,6 @@ import io.gravitee.definition.model.v4.flow.AbstractFlow;
 import io.gravitee.definition.model.v4.flow.Flow;
 import io.gravitee.definition.model.v4.flow.selector.HttpSelector;
 import io.gravitee.rest.api.model.ImportSwaggerDescriptorEntity;
-import io.gravitee.rest.api.model.context.OriginContext;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.stream.Collectors;
 import lombok.Builder;
@@ -78,12 +76,8 @@ public class OAIToUpdateApiUseCase {
             );
         }
 
-        if (importDefinition.getApiExport() != null) {
-            if (isKubernetesOrigin(input.apiId())) {
-                keepStoredPathMappings(input.apiId(), importDefinition.getApiExport());
-            } else if (!input.importSwaggerDescriptor().isWithPathMapping()) {
-                preserveExistingPathMappings(input.apiId(), importDefinition.getApiExport());
-            }
+        if (importDefinition.getApiExport() != null && !input.importSwaggerDescriptor().isWithPathMapping()) {
+            preserveExistingPathMappings(input.apiId(), importDefinition.getApiExport());
         }
 
         var output = updateApiDefinitionUseCase.execute(
@@ -91,22 +85,6 @@ public class OAIToUpdateApiUseCase {
         );
 
         return new Output(output.apiWithFlows());
-    }
-
-    private boolean isKubernetesOrigin(String apiId) {
-        return apiCrudService
-            .findById(apiId)
-            .map(api -> api.getOriginContext() instanceof OriginContext.Kubernetes)
-            .orElse(false);
-    }
-
-    private void keepStoredPathMappings(String apiId, io.gravitee.apim.core.api.model.import_definition.ApiExport apiExport) {
-        var existing = apiCrudService.findById(apiId).map(io.gravitee.apim.core.api.model.Api::getApiDefinitionHttpV4).orElse(null);
-        if (existing == null) {
-            return;
-        }
-        var stored = HttpListenerPathMappings.firstHttpListenerMappings(existing.getListeners()).orElseGet(LinkedHashSet::new);
-        apiExport.replaceFirstHttpListenerPathMappings(stored);
     }
 
     private void preserveExistingPathMappings(String apiId, io.gravitee.apim.core.api.model.import_definition.ApiExport apiExport) {

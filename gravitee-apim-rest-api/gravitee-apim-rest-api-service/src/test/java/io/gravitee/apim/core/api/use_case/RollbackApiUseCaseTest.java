@@ -291,7 +291,7 @@ class RollbackApiUseCaseTest {
     }
 
     @Test
-    void should_not_rollback_an_api_managed_by_automation() {
+    void should_not_rollback_an_api_deployed_from_a_kubernetes_config_map() {
         var current = apiCrudService.get(API_ID);
         current.setOriginContext(
             new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, OriginContext.Origin.KUBERNETES.name())
@@ -304,8 +304,9 @@ class RollbackApiUseCaseTest {
             softly
                 .assertThat(throwable)
                 .isInstanceOf(ValidationDomainException.class)
-                .hasMessageContaining("Terraform")
-                .hasMessageContaining("detach");
+                .hasMessage(
+                    "Cannot roll back an API whose syncFrom is KUBERNETES: roll back its resource in Kubernetes, or detach the API first."
+                );
             softly.assertThat(apiCrudService.get(API_ID).getName()).isEqualTo("api-name");
             softly.assertThat(apiCrudService.get(API_ID).getOriginContext()).isInstanceOf(OriginContext.Kubernetes.class);
             softly.assertThat(eventCrudService.storage()).isEmpty();
@@ -732,6 +733,47 @@ class RollbackApiUseCaseTest {
         );
 
         assertRollbackAuditHasBeenCreated();
+    }
+
+    @Test
+    void should_rollback_an_api_managed_by_automation_that_deploys_through_management() throws JsonProcessingException {
+        var current = apiCrudService.get(API_ID);
+        current.setOriginContext(
+            new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, OriginContext.Origin.MANAGEMENT.name())
+        );
+        apiCrudService.update(current);
+        var eventApiDefinition = io.gravitee.definition.model.v4.Api.builder()
+            .id(existingApi.getId())
+            .name("api-previous-name")
+            .apiVersion("api-previous-version")
+            .build();
+        var apiRepositoryModel = io.gravitee.repository.management.model.Api.builder()
+            .id(eventApiDefinition.getId())
+            .name(eventApiDefinition.getName())
+            .version(eventApiDefinition.getApiVersion())
+            .definitionVersion(eventApiDefinition.getDefinitionVersion())
+            .definition(GraviteeJacksonMapper.getInstance().writeValueAsString(eventApiDefinition))
+            .build();
+        var event = Event.builder()
+            .id("event-id")
+            .type(EventType.PUBLISH_API)
+            .environments(Set.of(ENVIRONMENT_ID))
+            .payload(GraviteeJacksonMapper.getInstance().writeValueAsString(apiRepositoryModel))
+            .build();
+        eventQueryService.initWith(List.of(event));
+        when(delegateApiService.update(any(), eq(existingApi.getId()), any(), eq(false), eq(USER_ID))).thenReturn(
+            ApiModelFixtures.aModelHttpApiV4().toBuilder().id(existingApi.getId()).build()
+        );
+
+        useCase.execute(new RollbackApiUseCase.Input(API_ID, event.getId(), AUDIT_INFO));
+
+        verify(delegateApiService).update(
+            any(),
+            eq(existingApi.getId()),
+            argThat(updateApiEntity -> "api-previous-name".equals(updateApiEntity.getName())),
+            eq(false),
+            eq(USER_ID)
+        );
     }
 
     @Test

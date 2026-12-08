@@ -191,7 +191,7 @@ class ImportApiPathMappingsUseCaseTest {
     }
 
     @Test
-    void should_reject_kubernetes_api() {
+    void should_import_path_mappings_of_a_kubernetes_api() {
         apiCrudService.reset();
         var api = withMappings(
             ApiFixtures.aProxyApiV4()
@@ -205,7 +205,11 @@ class ImportApiPathMappingsUseCaseTest {
             Set.of("/existing")
         );
         apiCrudService.initWith(List.of(api));
-        assertThatThrownBy(() -> useCase.execute(input(false))).isInstanceOf(ValidationDomainException.class);
+
+        var output = useCase.execute(input(false));
+
+        assertThat(output.pathMappings()).containsExactly("/existing", "/pets/:petId", "/pets");
+        assertThat(storedMappings()).containsExactly("/existing", "/pets/:petId", "/pets");
     }
 
     @Test

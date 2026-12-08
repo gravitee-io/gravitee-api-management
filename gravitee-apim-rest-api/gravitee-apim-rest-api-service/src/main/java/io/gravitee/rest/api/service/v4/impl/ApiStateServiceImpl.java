@@ -641,8 +641,8 @@ public class ApiStateServiceImpl implements ApiStateService {
     @Override
     public boolean isSynchronized(ExecutionContext executionContext, GenericApiEntity genericApiEntity) {
         try {
-            // The state of the api is managed by kubernetes. There is no synchronization allowed from management.
-            if (genericApiEntity.getOriginContext() instanceof OriginContext.Kubernetes) {
+            // Gateways load an API synced from Kubernetes from its ConfigMap, so no management deployment can bring it in sync.
+            if (genericApiEntity.getOriginContext() instanceof OriginContext.Kubernetes kubernetes && kubernetes.syncsFromKubernetes()) {
                 return true;
             }
 

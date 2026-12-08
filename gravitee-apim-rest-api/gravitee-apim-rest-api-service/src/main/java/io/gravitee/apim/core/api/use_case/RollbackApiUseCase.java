@@ -101,14 +101,14 @@ public class RollbackApiUseCase {
     private final ApiDeploymentGate apiDeploymentValidator;
     private final SecretReferencePermissionDomainService secretReferencePermissionDomainService;
 
-    private void refuseWhenManagedByAutomation(String apiId) {
-        var managedByAutomation = apiCrudService
+    private void refuseWhenDeployedFromConfigMap(String apiId) {
+        var deployedFromConfigMap = apiCrudService
             .findById(apiId)
-            .map(api -> api.getOriginContext() instanceof OriginContext.Kubernetes)
+            .map(api -> api.getOriginContext() instanceof OriginContext.Kubernetes kubernetes && kubernetes.syncsFromKubernetes())
             .orElse(false);
-        if (managedByAutomation) {
+        if (deployedFromConfigMap) {
             throw new ValidationDomainException(
-                "This API is managed by Terraform or the Gravitee Kubernetes Operator. Rollback does not change the gateway. Update the API in that tool, or detach it from automation before rolling back."
+                "Cannot roll back an API whose syncFrom is KUBERNETES: roll back its resource in Kubernetes, or detach the API first."
             );
         }
     }
@@ -124,7 +124,7 @@ public class RollbackApiUseCase {
     }
 
     public void execute(Input input) {
-        refuseWhenManagedByAutomation(input.apiId());
+        refuseWhenDeployedFromConfigMap(input.apiId());
 
         // The caller was authorized on the API of the URL, and the deployment to restore is named by an id it hands
         // over in the body: without this, the authorization proved on one API would be spent on another one.

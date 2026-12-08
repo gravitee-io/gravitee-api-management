@@ -35,7 +35,6 @@ import io.gravitee.apim.core.audit.model.AuditEntity;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.audit.model.AuditProperties;
 import io.gravitee.apim.core.audit.model.event.ApiAuditEvent;
-import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.group.domain_service.ValidateGroupsDomainService;
 import io.gravitee.apim.core.group.model.Group;
 import io.gravitee.apim.core.membership.domain_service.ApiPrimaryOwnerDomainService;
@@ -162,7 +161,7 @@ class UpdateApiGroupsUseCaseTest {
     }
 
     @Test
-    void should_throw_when_api_is_kubernetes_managed() {
+    void should_update_groups_of_a_kubernetes_managed_api() {
         apiCrudService.reset();
         apiCrudService.initWith(
             List.of(
@@ -178,11 +177,10 @@ class UpdateApiGroupsUseCaseTest {
             )
         );
 
-        var input = new UpdateApiGroupsUseCase.Input(API_ID, Set.of("group-1"), anAuditInfo(ENV_ID));
+        var output = useCase.execute(new UpdateApiGroupsUseCase.Input(API_ID, Set.of("group-1"), anAuditInfo(ENV_ID)));
 
-        assertThatThrownBy(() -> useCase.execute(input))
-            .isInstanceOf(ValidationDomainException.class)
-            .hasMessageContaining("Kubernetes-managed API");
+        assertThat(apiCrudService.get(API_ID).getGroups()).containsExactly("group-1");
+        assertThat(output.groups()).containsExactly("group-1");
     }
 
     @Test
