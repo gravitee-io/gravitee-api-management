@@ -1,6 +1,6 @@
 databaseChangeLog:
   - changeSet:
-      id: 4.10.46_00_add_token_hash_to_tokens
+      id: 4.10.47_00_add_token_hash_to_tokens
       author: GraviteeSource Team
       preConditions:
         - onFail: MARK_RAN
@@ -16,7 +16,7 @@ databaseChangeLog:
               - column: {name: token_hash, type: nvarchar(128), constraints: { nullable: true } }
 
   - changeSet:
-      id: 4.10.46_00_add_tokens_token_hash_index
+      id: 4.10.47_00_add_tokens_token_hash_index
       author: GraviteeSource Team
       preConditions:
         - onFail: MARK_RAN
