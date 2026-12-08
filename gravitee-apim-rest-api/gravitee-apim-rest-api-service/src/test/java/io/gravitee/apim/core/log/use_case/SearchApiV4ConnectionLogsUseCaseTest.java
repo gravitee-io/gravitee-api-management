@@ -27,6 +27,7 @@ import io.gravitee.apim.core.api_product.model.ApiProduct;
 import io.gravitee.apim.core.log.use_case.SearchApiV4ConnectionLogsUseCase.Input;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.common.http.HttpMethod;
+import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.gravitee.rest.api.model.analytics.SearchLogsFilters;
 import io.gravitee.rest.api.model.common.PageableImpl;
@@ -129,7 +130,7 @@ class SearchApiV4ConnectionLogsUseCaseTest {
                             .requestId("req1")
                             .apiId(API_ID)
                             .application(APPLICATION_1)
-                            .plan(PLAN_1)
+                            .plan(logPlanOf(PLAN_1))
                             .timestamp("2020-02-01T20:00:00.00Z")
                             .requestEnded(true)
                             .method(HttpMethod.GET)
@@ -199,6 +200,21 @@ class SearchApiV4ConnectionLogsUseCaseTest {
             soft.assertThat(result.total()).isEqualTo(expectedTotal);
             soft.assertThat(result.data()).extracting(ConnectionLogModel::getRequestId).containsExactly("5", "6", "7", "8", "9");
         });
+    }
+
+    @Test
+    void should_name_the_plan_of_a_log_without_its_gateway_details() {
+        var plan = PlanFixtures.HttpV4.anApiKey().toBuilder().id("api-key-plan").build();
+        plan.getPlanDefinitionHttpV4().getSecurity().setConfiguration("{\"propagateApiKey\":true}");
+        planStorageService.initWith(List.of(plan));
+        logStorageService.initWithConnectionLogs(List.of(connectionLogFixtures.aConnectionLog().toBuilder().planId(plan.getId()).build()));
+
+        var result = usecase.execute(GraviteeContext.getExecutionContext(), new Input(API_ID, SearchLogsFilters.builder().build()));
+
+        var loggedPlan = result.data().getFirst().getPlan();
+        assertThat(loggedPlan.getName()).isEqualTo(plan.getName());
+        assertThat(loggedPlan.getPlanSecurity().getType()).isEqualTo(plan.getPlanSecurity().getType());
+        assertThat(loggedPlan.getPlanSecurity().getConfiguration()).isNull();
     }
 
     @Test
@@ -305,9 +321,9 @@ class SearchApiV4ConnectionLogsUseCaseTest {
         assertThat(result.data())
             .extracting(ConnectionLogModel::getRequestId, ConnectionLogModel::getPlan)
             .containsExactlyInAnyOrder(
-                tuple("req1", PlanFixtures.aPlanHttpV4().toBuilder().id(PLAN_1.getId()).name(PLAN_1.getName()).build()),
-                tuple("req2", PlanFixtures.aPlanHttpV4().toBuilder().id(PLAN_1.getId()).name(PLAN_1.getName()).build()),
-                tuple("req3", PlanFixtures.aPlanHttpV4().toBuilder().id(PLAN_2.getId()).name(PLAN_2.getName()).build())
+                tuple("req1", logPlanOf(PLAN_1)),
+                tuple("req2", logPlanOf(PLAN_1)),
+                tuple("req3", logPlanOf(PLAN_2))
             );
     }
 
@@ -479,5 +495,16 @@ class SearchApiV4ConnectionLogsUseCaseTest {
 
         assertThat(result.total()).isOne();
         assertThat(result.data()).extracting(ConnectionLogModel::getRequestId).containsExactly("req1");
+    }
+
+    private static BasePlanEntity logPlanOf(Plan plan) {
+        return BasePlanEntity.builder()
+            .id(plan.getId())
+            .name(plan.getName())
+            .description(plan.getDescription())
+            .apiId(plan.getApiId())
+            .mode(plan.getPlanMode())
+            .security(PlanSecurity.builder().type(plan.getPlanSecurity().getType()).build())
+            .build();
     }
 }
