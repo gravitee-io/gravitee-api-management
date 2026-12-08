@@ -340,6 +340,20 @@ class ImportDefinitionPlanDomainServiceTest {
             });
     }
 
+    @Test
+    @SneakyThrows
+    void should_not_heal_a_legacy_plan_stored_in_another_environment() {
+        var legacyPlanElsewhere = asLegacyPlan(aPlanOf(API_ID, "another-environment-id", "legacy-plan-elsewhere", "legacy-cross-id"));
+        initializer.planCrudServiceInMemory.initWith(List.of(legacyPlanElsewhere));
+
+        service.upsertPlanWithFlows(EXISTING_API, Set.of(anIncomingKeylessPlan("legacy-cross-id")), AUDIT_INFO);
+
+        assertUntouched(legacyPlanElsewhere);
+        assertThat(initializer.planCrudServiceInMemory.findByApiId(API_ID))
+            .singleElement()
+            .satisfies(created -> assertThat(created.getId()).isNotEqualTo(legacyPlanElsewhere.getId()));
+    }
+
     /** The stored plan still has the API, name and security it was seeded with. */
     private void assertUntouched(Plan seeded) {
         assertThat(initializer.planCrudServiceInMemory.findById(seeded.getId()))
