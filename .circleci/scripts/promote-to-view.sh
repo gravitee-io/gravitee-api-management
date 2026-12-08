@@ -15,14 +15,14 @@
 # limitations under the License.
 #
 # Copy of src/scripts/promote-to-view.sh from gravitee-io/gravitee-circleci-orb 6.13.2: APIM does not run the
-# orb's publish job. Keep both in step.
+# orb's publish job. Keep both in step, except for modules carrying a zip, which are promoted here.
 #
 # Promotes the release just deployed to a view of the Azure Artifacts feed. Customers are given read access to that
 # view only, so it must hold what used to go to Maven Central and nothing more:
 #   - releases only, never a snapshot;
 #   - only from a public repository (private and internal ones are never promoted);
-#   - only the modules deployed to the feed, and none that carries a zip: a view holds whole package versions, so
-#     promoting a plugin would expose its distribution zip with its jar.
+#   - only the modules deployed to the feed. A plugin is promoted with its distribution zip: a view holds whole
+#     package versions, and a promotion only labels them, so it takes no storage.
 #
 # A promotion cannot be undone version by version (only by deleting the whole view), hence the checks above and
 # the verification below: each promoted module must resolve through the view before the step succeeds.
@@ -75,10 +75,9 @@ repository_allows() { # <visibility>
 }
 
 # Decision for one module, from what the feed holds: "promote", or "skip" followed by the reason.
-module_decision() { # <version> <pom on the feed: yes|no> <zip on the feed: yes|no>
+module_decision() { # <version> <pom on the feed: yes|no>
   if [[ "$1" == *-SNAPSHOT ]]; then echo "skip snapshot"
   elif [ "$2" != yes ]; then echo "skip not deployed to the feed"
-  elif [ "$3" = yes ]; then echo "skip carries a zip"
   else echo "promote"
   fi
 }
@@ -179,16 +178,15 @@ main() {
     exit 1
   fi
 
-  local gav version pom zip decision
+  local gav version pom decision
   local -a selected=()
   while read -r gav; do
     version=${gav##*:}
-    pom=no; zip=no
+    pom=no
     if [[ "$version" != *-SNAPSHOT ]]; then
       if exists "$FEED_MAVEN" "$(maven_path "$gav" pom)"; then pom=yes; fi
-      if [ "$pom" = yes ] && exists "$FEED_MAVEN" "$(maven_path "$gav" zip)"; then zip=yes; fi
     fi
-    decision=$(module_decision "$version" "$pom" "$zip")
+    decision=$(module_decision "$version" "$pom")
     if [ "$decision" = promote ]; then
       printf '%s\tpromote\t\n' "$gav" >> "$OUT/report.tsv"
       selected+=("$gav")
