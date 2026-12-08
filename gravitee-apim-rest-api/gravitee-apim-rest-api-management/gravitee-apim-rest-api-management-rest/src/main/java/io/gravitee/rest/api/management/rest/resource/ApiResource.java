@@ -291,7 +291,12 @@ public class ApiResource extends AbstractResource {
     @PUT
     @Consumes(MediaType.APPLICATION_JSON)
     @Produces(MediaType.APPLICATION_JSON)
-    @Operation(summary = "Update the API", description = "User must have the MANAGE_API permission to use this service")
+    @Operation(
+        summary = "Update the API",
+        description = "User must have the API_DEFINITION[UPDATE] or API_GATEWAY_DEFINITION[UPDATE] permission to use this service." +
+            " For a caller without API_DEFINITION[READ], the stored API flows are kept and the flows of the request are ignored." +
+            " For a caller without both API_PLAN[READ] and API_GATEWAY_DEFINITION[READ], the plans of the request are ignored."
+    )
     @ApiResponse(
         responseCode = "200",
         description = "API successfully updated",
@@ -336,6 +341,7 @@ public class ApiResource extends AbstractResource {
         ) {
             apiToUpdate.getProxy().setVirtualHosts(currentApi.getProxy().getVirtualHosts());
         }
+        keepWhatTheCallerCannotRead(apiToUpdate, currentApi);
 
         final ApiEntity updatedApi = apiService.update(GraviteeContext.getExecutionContext(), api, apiToUpdate, true);
         setPictures(updatedApi);
@@ -1063,6 +1069,21 @@ public class ApiResource extends AbstractResource {
             throw new ForbiddenAccessException();
         }
         return apiEntity;
+    }
+
+    /**
+     * The API is returned without its flows to a caller who cannot read its definition, and without its plans to a caller who cannot
+     * read the plan gateway details. What such a caller sends back for them is not its own: the stored flows are kept and the plans are
+     * left unchanged.
+     */
+    private void keepWhatTheCallerCannotRead(final UpdateApiEntity apiToUpdate, final ApiEntity currentApi) {
+        final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+        if (!hasPermission(executionContext, RolePermission.API_DEFINITION, api, RolePermissionAction.READ)) {
+            apiToUpdate.setFlows(currentApi.getFlows());
+        }
+        if (!canReadFullPlan(executionContext, api)) {
+            apiToUpdate.setPlans(null);
+        }
     }
 
     /**
