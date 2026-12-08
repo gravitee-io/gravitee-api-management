@@ -16,6 +16,7 @@
 import { ComponentHarness, parallel } from '@angular/cdk/testing';
 import { MatCheckboxHarness } from '@angular/material/checkbox/testing';
 import { MatTabGroupHarness } from '@angular/material/tabs/testing';
+import { MatButtonHarness } from '@angular/material/button/testing';
 
 export class ApiGeneralInfoExportV4DialogHarness extends ComponentHarness {
   static hostSelector = 'api-general-info-export-v4-dialog';
@@ -43,5 +44,18 @@ export class ApiGeneralInfoExportV4DialogHarness extends ComponentHarness {
   public async export() {
     const exportButton = await this.locatorFor('[data-testid="api_info_export_api"]')();
     return exportButton.click();
+  }
+
+  public async isExportDisabled(): Promise<boolean> {
+    const exportButton = await this.locatorFor(MatButtonHarness.with({ selector: '[data-testid="api_info_export_api"]' }))();
+    return exportButton.isDisabled();
+  }
+
+  public async hasPlansWarning(): Promise<boolean> {
+    return (await this.locatorForOptional('[data-testid="api_info_export_plans_warning"]')()) !== null;
+  }
+
+  public async hasCrdNotAllowedWarning(): Promise<boolean> {
+    return (await this.locatorForOptional('[data-testid="api_info_export_crd_not_allowed"]')()) !== null;
   }
 }

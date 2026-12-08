@@ -362,7 +362,10 @@ export class ApiV4MenuService implements ApiMenuService {
     };
   }
 
-  private addPoliciesMenuEntry(hasTcpListeners: boolean): MenuItem {
+  private addPoliciesMenuEntry(hasTcpListeners: boolean): MenuItem | null {
+    if (!this.permissionService.hasAnyMatching(['api-definition-r'])) {
+      return null;
+    }
     return {
       displayName: 'Policies',
       icon: 'shield-star',

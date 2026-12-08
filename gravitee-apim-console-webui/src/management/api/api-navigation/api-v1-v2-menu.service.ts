@@ -42,19 +42,14 @@ export class ApiV1V2MenuService implements ApiMenuService {
     groupItems: MenuGroupItem[];
   } {
     const subMenuItems: MenuItem[] = [
-      ...(api.definitionVersion === 'V1'
+      ...(this.permissionService.hasAnyMatching(['api-definition-r'])
         ? [
             {
               displayName: 'Policy Studio',
-              routerLink: 'v1/policies',
+              routerLink: api.definitionVersion === 'V1' ? 'v1/policies' : 'v2/policy-studio',
             },
           ]
-        : [
-            {
-              displayName: 'Policy Studio',
-              routerLink: 'v2/policy-studio',
-            },
-          ]),
+        : []),
       {
         displayName: 'Messages',
         routerLink: 'messages',
