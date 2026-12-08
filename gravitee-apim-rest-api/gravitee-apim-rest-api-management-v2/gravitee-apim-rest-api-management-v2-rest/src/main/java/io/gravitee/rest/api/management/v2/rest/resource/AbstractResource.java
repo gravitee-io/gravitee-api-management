@@ -44,6 +44,7 @@ import io.gravitee.rest.api.service.RoleService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
+import io.gravitee.rest.api.service.exceptions.MissingPermissionException;
 import io.gravitee.rest.api.service.exceptions.PaginationInvalidException;
 import io.gravitee.rest.api.service.exceptions.PreconditionFailedException;
 import io.gravitee.rest.api.service.v4.ApiAuthorizationService;
@@ -257,10 +258,26 @@ public abstract class AbstractResource {
      * Whether the caller sees an API plan in full; other plan readers get a summary without its security configuration.
      */
     protected boolean canReadFullApiPlan(String apiId) {
-        return (
-            hasPermission(GraviteeContext.getExecutionContext(), RolePermission.API_GATEWAY_DEFINITION, apiId, RolePermissionAction.READ) &&
-            hasPermission(GraviteeContext.getExecutionContext(), RolePermission.API_PLAN, apiId, RolePermissionAction.READ)
-        );
+        return missingFullApiPlanPermission(apiId).isEmpty();
+    }
+
+    /**
+     * Refuses a caller who cannot see an API plan in full, naming the first permission it lacks: for what is only safe with the full
+     * plans, such as a CRD applied by another actor.
+     */
+    protected void checkCanReadFullApiPlan(String apiId) {
+        missingFullApiPlanPermission(apiId).ifPresent(permission -> {
+            throw new MissingPermissionException(permission, RolePermissionAction.READ, apiId);
+        });
+    }
+
+    /**
+     * The first of API_GATEWAY_DEFINITION[READ] and API_PLAN[READ] that the caller lacks on the API, if any.
+     */
+    private Optional<RolePermission> missingFullApiPlanPermission(String apiId) {
+        return Stream.of(RolePermission.API_GATEWAY_DEFINITION, RolePermission.API_PLAN)
+            .filter(permission -> !hasPermission(GraviteeContext.getExecutionContext(), permission, apiId, RolePermissionAction.READ))
+            .findFirst();
     }
 
     /**

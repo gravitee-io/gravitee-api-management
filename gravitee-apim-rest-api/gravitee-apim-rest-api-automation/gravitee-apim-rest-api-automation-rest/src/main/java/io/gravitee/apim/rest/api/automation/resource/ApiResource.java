@@ -94,6 +94,8 @@ public class ApiResource extends AbstractResource {
 
         boolean hridContainsUUID = legacy || setHRID;
         var apiId = hridContainsUUID ? apiHrid : IdBuilder.builder(executionContext, apiHrid).buildId();
+        // The state is applied back as read: only the full plans are safe to return
+        checkCanReadFullPlan(executionContext, apiId);
         var input = new ExportApiCRDUseCase.Input(
             apiId,
             IDExportStrategy.ALL,
