@@ -26,15 +26,23 @@ import { EMPTY, map, Observable, of, switchMap, tap } from 'rxjs';
 
 import { AddCertificateDialogComponent, AddCertificateDialogData } from './add-certificate-dialog/add-certificate-dialog.component';
 import { SubmitCsrDialogComponent, SubmitCsrDialogData } from './submit-csr-dialog/submit-csr-dialog.component';
+import { BannerComponent } from '../../../../../components/banner/banner.component';
 import { ConfirmDialogComponent, ConfirmDialogData } from '../../../../../components/confirm-dialog/confirm-dialog.component';
 import { PaginatedTableComponent, TableAction, TableColumn } from '../../../../../components/paginated-table/paginated-table.component';
-import { ClientCertificate, ClientCertificateDownload } from '../../../../../entities/application/client-certificate';
+import { TableCellDirective } from '../../../../../components/paginated-table/table-cell.directive';
+import {
+  ClientCertificate,
+  ClientCertificateDownload,
+  ClientCertificateRequest,
+} from '../../../../../entities/application/client-certificate';
 import { UserApplicationPermissions } from '../../../../../entities/permission/permission';
 import { ApplicationCertificateService } from '../../../../../services/application-certificate.service';
 import { ConfigService } from '../../../../../services/config.service';
 
 interface CertificateTableRow {
-  certificate: ClientCertificate;
+  /** Absent on the row of a pending certificate signing request. */
+  certificate?: ClientCertificate;
+  isPendingRequest: boolean;
   id: string;
   name: string;
   createdAt: string;
@@ -45,7 +53,7 @@ interface CertificateTableRow {
 
 @Component({
   selector: 'app-application-tab-settings-certificates',
-  imports: [MatTabsModule, MatButtonModule, MatIconModule, PaginatedTableComponent],
+  imports: [MatTabsModule, MatButtonModule, MatIconModule, PaginatedTableComponent, TableCellDirective, BannerComponent],
   templateUrl: './application-tab-settings-certificates.component.html',
   styleUrl: './application-tab-settings-certificates.component.scss',
 })
@@ -61,11 +69,17 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
   isManagedByKubernetes = input(false);
 
   isCsrSubmitted = signal(false);
+  certificateRequest = signal<ClientCertificateRequest | null>(null);
 
   canManage = computed(() => this.userApplicationPermissions().DEFINITION?.includes('U') ?? false);
-  canSubmitCsr = computed(
-    () => this.canManage() && !this.isManagedByKubernetes() && this.configService.configuration?.portalNext?.csrUpload?.enabled === true,
-  );
+  isCsrUploadEnabled = computed(() => this.configService.configuration?.portalNext?.csrUpload?.enabled === true);
+  canSubmitCsr = computed(() => this.canManage() && !this.isManagedByKubernetes() && this.isCsrUploadEnabled());
+  pendingRequestRow = computed(() => {
+    const request = this.certificateRequest();
+    return request?.status === 'PENDING' ? this.toPendingRequestRow(request) : null;
+  });
+  hasActiveContent = computed(() => this.certificates().length > 0 || this.pendingRequestRow() !== null);
+  activeCount = computed(() => this.activeCertificates().length + (this.pendingRequestRow() ? 1 : 0));
 
   certificates = signal<ClientCertificate[]>([]);
   currentPage = signal(1);
@@ -75,7 +89,11 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
 
   activeCertificates = computed(() => this.certificates().filter(cert => this.isActiveCertificate(cert)));
   historyCertificates = computed(() => this.certificates().filter(c => c.status === 'REVOKED'));
-  activeRows = computed(() => this.activeCertificates().map(cert => this.toTableRow(cert)));
+  activeRows = computed(() => {
+    const rows = this.activeCertificates().map(cert => this.toTableRow(cert));
+    const pendingRow = this.pendingRequestRow();
+    return pendingRow && this.currentPage() === 1 ? [pendingRow, ...rows] : rows;
+  });
   historyRows = computed(() => this.historyCertificates().map(cert => this.toTableRow(cert)));
   // Counts every certificate, not only this page's: the server picks the latest one that is not revoked, and a 404 says there is none.
   canDownload = computed(
@@ -96,6 +114,7 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
       icon: 'delete',
       ariaLabel: $localize`:@@deleteCertificateAriaLabel:Delete certificate`,
       color: 'warn',
+      isVisible: row => !row.isPendingRequest,
     },
   ];
 
@@ -110,6 +129,9 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadCertificates();
+    if (this.isCsrUploadEnabled()) {
+      this.loadCertificateRequest();
+    }
   }
 
   loadCertificates(): void {
@@ -172,7 +194,12 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
       })
       .afterClosed()
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(isSubmitted => this.isCsrSubmitted.set(isSubmitted === true));
+      .subscribe(isSubmitted => {
+        this.isCsrSubmitted.set(isSubmitted === true);
+        if (isSubmitted) {
+          this.loadCertificateRequest();
+        }
+      });
   }
 
   deleteCertificate(cert: ClientCertificate): void {
@@ -236,6 +263,31 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
     return $localize`:@@downloadCertificateError:An error occurred while downloading the certificate. Please try again`;
   }
 
+  private loadCertificateRequest(): void {
+    this.certService
+      .getCertificateRequest(this.applicationId())
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: request => this.certificateRequest.set(request),
+        error: err => {
+          this.certificateRequest.set(null);
+          console.error('Failed to load the certificate signing request', err);
+        },
+      });
+  }
+
+  private toPendingRequestRow(request: ClientCertificateRequest): CertificateTableRow {
+    return {
+      id: request.id,
+      isPendingRequest: true,
+      name: request.subject ?? $localize`:@@certificateRequestRowName:Certificate signing request`,
+      createdAt: request.createdAt ?? '',
+      endsAt: '—',
+      status: $localize`:@@certificateRequestPendingStatus:Pending`,
+      daysRemaining: '—',
+    };
+  }
+
   private formatEndsAtDisplay(endsAt: string | undefined): string {
     return endsAt ? new Date(endsAt).toLocaleDateString() : '—';
   }
@@ -288,8 +340,9 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
   }
 
   private handleCertificateAction(event: { actionId: string; row: CertificateTableRow }): void {
-    if (event.actionId === 'delete-certificate-button' || event.actionId === 'delete-history-certificate-button') {
-      this.deleteCertificate(event.row.certificate);
+    const certificate = event.row.certificate;
+    if (certificate && (event.actionId === 'delete-certificate-button' || event.actionId === 'delete-history-certificate-button')) {
+      this.deleteCertificate(certificate);
     }
   }
 
@@ -315,6 +368,7 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
   private toTableRow(cert: ClientCertificate): CertificateTableRow {
     return {
       certificate: cert,
+      isPendingRequest: false,
       id: cert.id,
       name: cert.name,
       createdAt: cert.createdAt ?? '',

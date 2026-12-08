@@ -61,7 +61,10 @@ describe('ApplicationTabSettingsEditComponent', () => {
       imports: [ApplicationTabSettingsEditComponent, NoopAnimationsModule],
       providers: [
         { provide: ConfigService, useValue: { configuration } },
-        { provide: ApplicationCertificateService, useValue: { list: jest.fn().mockReturnValue(of({ data: [] })) } },
+        {
+          provide: ApplicationCertificateService,
+          useValue: { list: jest.fn().mockReturnValue(of({ data: [] })), getCertificateRequest: jest.fn().mockReturnValue(of(null)) },
+        },
         { provide: ApplicationService, useValue: { get: () => of(application), save } },
         { provide: Router, useValue: { url: '/', navigate: jest.fn().mockResolvedValue(true) } },
       ],

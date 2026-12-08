@@ -133,4 +133,43 @@ describe('ApplicationCertificateService', () => {
     expect(req.request.body).toEqual({ csr });
     req.flush(stored);
   });
+
+  describe('getCertificateRequest', () => {
+    const url = `${TESTING_BASE_URL}/applications/${appId}/certificate-request`;
+
+    it('should GET the certificate signing request of the application', done => {
+      const stored = { id: 'csr-1', csr: 'PEM', status: 'PENDING', subject: 'CN=payments' };
+
+      service.getCertificateRequest(appId).subscribe(res => {
+        expect(res).toEqual(stored);
+        done();
+      });
+
+      const req = httpTestingController.expectOne(url);
+      expect(req.request.method).toEqual('GET');
+      req.flush(stored);
+    });
+
+    it('should return null when the application has no request', done => {
+      service.getCertificateRequest(appId).subscribe(res => {
+        expect(res).toBeNull();
+        done();
+      });
+
+      httpTestingController
+        .expectOne(url)
+        .flush({ errors: [{ code: 'ClientCertificateRequest.notFound' }] }, { status: 404, statusText: 'Not Found' });
+    });
+
+    it('should fail on another error', done => {
+      service.getCertificateRequest(appId).subscribe({
+        error: err => {
+          expect(err.status).toBe(500);
+          done();
+        },
+      });
+
+      httpTestingController.expectOne(url).flush({}, { status: 500, statusText: 'Internal Server Error' });
+    });
+  });
 });

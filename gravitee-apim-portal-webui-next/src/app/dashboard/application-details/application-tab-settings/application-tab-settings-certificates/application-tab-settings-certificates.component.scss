@@ -54,9 +54,24 @@
     }
   }
 
-  &__success {
-    margin: 0;
+  &__pending {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     color: theme.$paragraph-color;
+  }
+
+  &__success {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+
+    &__text {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      gap: 4px;
+    }
   }
 
   &__error {

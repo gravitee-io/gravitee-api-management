@@ -27,7 +27,7 @@ import { ApplicationTabSettingsCertificatesComponent } from './application-tab-s
 import { ApplicationTabSettingsCertificatesHarness } from './application-tab-settings-certificates.harness';
 import { SubmitCsrDialogHarness } from './submit-csr-dialog/submit-csr-dialog.component.harness';
 import { ConfirmDialogHarness } from '../../../../../components/confirm-dialog/confirm-dialog.harness';
-import { ClientCertificate } from '../../../../../entities/application/client-certificate';
+import { ClientCertificate, ClientCertificateRequest } from '../../../../../entities/application/client-certificate';
 import { Configuration } from '../../../../../entities/configuration/configuration';
 import { fakeUserApplicationPermissions } from '../../../../../entities/permission/permission.fixtures';
 import { ConfigService } from '../../../../../services/config.service';
@@ -76,9 +76,11 @@ describe('ApplicationTabSettingsCertificatesComponent', () => {
 
   afterEach(() => httpTestingController.verify());
 
+  /** `certificateRequest` answers the CSR read, made only when CSR upload is enabled; null answers 404. */
   async function initWithCertificates(
     data: ClientCertificate[] = [],
     totalElements = data.length,
+    certificateRequest: ClientCertificateRequest | null = null,
   ): Promise<ApplicationTabSettingsCertificatesHarness> {
     fixture.detectChanges();
     httpTestingController
@@ -89,6 +91,7 @@ describe('ApplicationTabSettingsCertificatesComponent', () => {
           metadata: { paginateMetaData: { totalElements } },
         }),
       );
+    flushCertificateRequest(certificateRequest);
     fixture.detectChanges();
     await fixture.whenStable();
     return TestbedHarnessEnvironment.harnessForFixture(fixture, ApplicationTabSettingsCertificatesHarness);
@@ -335,6 +338,19 @@ describe('ApplicationTabSettingsCertificatesComponent', () => {
 
   describe('Certificate signing request', () => {
     const PEM_CSR = '-----BEGIN CERTIFICATE REQUEST-----\nMIIBfake\n-----END CERTIFICATE REQUEST-----';
+    const PENDING_REQUEST: ClientCertificateRequest = {
+      id: 'csr-1',
+      csr: PEM_CSR,
+      status: 'PENDING',
+      subject: 'CN=payments.example.test,O=Example,C=CH',
+      createdAt: '2026-12-08T12:57:40Z',
+    };
+
+    function getRowTexts(): string[] {
+      return Array.from(fixture.nativeElement.querySelectorAll('tr.paginated-table__row') as NodeListOf<HTMLElement>).map(row =>
+        row.textContent!.replace(/\s+/g, ' ').trim(),
+      );
+    }
 
     function setCsrUploadEnabled(enabled: boolean): void {
       configService.configuration = { portalNext: { csrUpload: { enabled } } };
@@ -400,14 +416,107 @@ describe('ApplicationTabSettingsCertificatesComponent', () => {
       req.flush({ id: 'csr-1', csr: PEM_CSR, status: 'PENDING' }, { status: 201, statusText: 'Created' });
       fixture.detectChanges();
       await fixture.whenStable();
+      flushCertificateRequest(PENDING_REQUEST);
       fixture.detectChanges();
 
       expect(await rootLoader.getHarnessOrNull(SubmitCsrDialogHarness)).toBeNull();
-      expect(fixture.nativeElement.querySelector('[data-testid="csr-submitted-message"]').textContent).toContain(
-        'Your certificate signing request was sent',
+      expect(fixture.nativeElement.querySelector('[role="status"] [data-testid="csr-submitted-message"]').textContent).toContain(
+        'Certificate signing request sent',
       );
       expect(fixture.componentInstance.activeCertificates()).toEqual([certificate]);
       httpTestingController.expectNone(req => req.url.includes('/certificates'));
+      expect(getRowTexts()[0]).toContain('Pending');
+      expect(getRowTexts()[1]).toContain('My Certificate');
+    });
+
+    it('should show a pending request first among the active certificates, without a delete action', async () => {
+      setCsrUploadEnabled(true);
+      await initWithCertificates([fakeCertificate()], 1, PENDING_REQUEST);
+
+      const rows = getRowTexts();
+      expect(rows).toHaveLength(2);
+      expect(rows[0]).toContain('CN=payments.example.test,O=Example,C=CH');
+      expect(rows[0]).toContain('Pending');
+      expect(rows[1]).toContain('My Certificate');
+      expect(fixture.nativeElement.querySelector('[data-testid="certificate-request-status"]').textContent).toContain('Pending');
+      const firstRowActions = fixture.nativeElement.querySelectorAll('tr.paginated-table__row')[0].querySelectorAll('button');
+      expect(firstRowActions).toHaveLength(0);
+      expect(fixture.nativeElement.querySelectorAll('[data-testid="paginated-table-action-delete-certificate-button"]')).toHaveLength(1);
+      expect(fixture.nativeElement.querySelector('.certificates__tab-count').textContent.trim()).toBe('2');
+    });
+
+    it('should show the pending request instead of the empty state on an application without certificates', async () => {
+      setCsrUploadEnabled(true);
+      const harness = await initWithCertificates([], 0, PENDING_REQUEST);
+
+      expect(await harness.getEmptyState()).toBeNull();
+      expect(getRowTexts()).toHaveLength(1);
+      expect(getRowTexts()[0]).toContain('Pending');
+    });
+
+    it('should name a request whose subject cannot be read', async () => {
+      setCsrUploadEnabled(true);
+      await initWithCertificates([], 0, { ...PENDING_REQUEST, subject: undefined });
+
+      expect(getRowTexts()[0]).toContain('Certificate signing request');
+    });
+
+    it('should not show an issued request', async () => {
+      setCsrUploadEnabled(true);
+      const harness = await initWithCertificates([], 0, { ...PENDING_REQUEST, status: 'ISSUED' });
+
+      expect(await harness.getEmptyState()).toBeTruthy();
+      expect(fixture.nativeElement.querySelector('[data-testid="certificate-request-status"]')).toBeNull();
+    });
+
+    it('should not read the request when CSR upload is disabled', async () => {
+      setCsrUploadEnabled(false);
+      await initWithCertificates([fakeCertificate()]);
+
+      httpTestingController.expectNone(req => req.url.endsWith('/certificate-request'));
+      expect(fixture.nativeElement.querySelector('[data-testid="certificate-request-status"]')).toBeNull();
+    });
+
+    it('should keep the certificates when the request cannot be read', async () => {
+      const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation();
+      setCsrUploadEnabled(true);
+      fixture.detectChanges();
+      httpTestingController
+        .match(req => req.url.includes(`/applications/${applicationId}/certificates`))
+        .forEach(req => req.flush({ data: [fakeCertificate()], metadata: { paginateMetaData: { totalElements: 1 } } }));
+      httpTestingController
+        .expectOne(`${TESTING_BASE_URL}/applications/${applicationId}/certificate-request`)
+        .flush({}, { status: 500, statusText: 'Internal Server Error' });
+      fixture.detectChanges();
+
+      expect(getRowTexts()).toHaveLength(1);
+      expect(fixture.nativeElement.querySelector('[data-testid="certificate-error"]')).toBeNull();
+      consoleErrorSpy.mockRestore();
+    });
+
+    it('should keep the confirmation until it is dismissed', async () => {
+      setCsrUploadEnabled(true);
+      await initWithCertificates([fakeCertificate()]);
+      fixture.componentInstance.isCsrSubmitted.set(true);
+      fixture.detectChanges();
+
+      fixture.nativeElement.querySelector('[data-testid="csr-submitted-dismiss"]').click();
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('[data-testid="csr-submitted-message"]')).toBeNull();
+    });
+
+    it('should hide the previous confirmation when another request is started', async () => {
+      setCsrUploadEnabled(true);
+      await initWithCertificates([fakeCertificate()]);
+      fixture.componentInstance.isCsrSubmitted.set(true);
+      fixture.detectChanges();
+
+      getSubmitCsrButton()!.click();
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('[data-testid="csr-submitted-message"]')).toBeNull();
+      await (await rootLoader.getHarness(SubmitCsrDialogHarness)).clickCancel();
     });
 
     it('should not confirm anything when the dialog is cancelled', async () => {
@@ -642,6 +751,16 @@ describe('ApplicationTabSettingsCertificatesComponent', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     flushCertificatesRequest(fixture.componentInstance.certificates(), fixture.componentInstance.totalElements());
+  }
+
+  function flushCertificateRequest(certificateRequest: ClientCertificateRequest | null): void {
+    httpTestingController
+      .match(req => req.method === 'GET' && req.url.endsWith(`/applications/${applicationId}/certificate-request`))
+      .forEach(req =>
+        certificateRequest
+          ? req.flush(certificateRequest)
+          : req.flush({ errors: [{ code: 'ClientCertificateRequest.notFound' }] }, { status: 404, statusText: 'Not Found' }),
+      );
   }
 
   async function getConfirmDialog(): Promise<ConfirmDialogHarness | null> {
