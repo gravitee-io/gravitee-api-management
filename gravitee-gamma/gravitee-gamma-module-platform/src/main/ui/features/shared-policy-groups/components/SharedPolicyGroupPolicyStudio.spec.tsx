@@ -360,7 +360,7 @@ describe('SharedPolicyGroupPolicyStudio', () => {
         expect(screen.queryByRole('button', { name: '1 Transform Headers' })).toBeNull();
     });
 
-    it('is read-only without update permission or for a Kubernetes-origin group', () => {
+    it('is read-only without update permission', () => {
         renderStudio({ readOnly: true, onSave: undefined, onDeploy: undefined });
 
         expect(screen.queryByRole('button', { name: 'Add policy' })).toBeNull();

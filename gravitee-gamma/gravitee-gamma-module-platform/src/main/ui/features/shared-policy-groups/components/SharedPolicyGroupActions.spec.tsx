@@ -258,16 +258,16 @@ describe('SharedPolicyGroupActions', () => {
         expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull();
     });
 
-    it('keeps Kubernetes-origin groups read-only while retaining version history', async () => {
+    it('lets a user with full permissions edit, deploy and delete a Kubernetes-origin group', async () => {
         const user = userEvent.setup();
         renderActions({ ...SHARED_POLICY_GROUP, lifecycleState: 'UNDEPLOYED', originContext: { origin: 'KUBERNETES' } });
 
         await user.click(screen.getByRole('button', { name: 'Shared Policy Group actions' }));
 
-        expect(screen.queryByRole('menuitem', { name: 'Edit' })).toBeNull();
-        expect(screen.queryByRole('menuitem', { name: 'Deploy' })).toBeNull();
+        expect(screen.getByRole('menuitem', { name: 'Edit' })).not.toBeNull();
+        expect(screen.getByRole('menuitem', { name: 'Deploy' })).not.toBeNull();
         expect(screen.queryByRole('menuitem', { name: 'Undeploy' })).toBeNull();
         expect(screen.getByRole('menuitem', { name: 'Version History' })).not.toBeNull();
-        expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull();
+        expect(screen.getByRole('menuitem', { name: 'Delete' })).not.toBeNull();
     });
 });

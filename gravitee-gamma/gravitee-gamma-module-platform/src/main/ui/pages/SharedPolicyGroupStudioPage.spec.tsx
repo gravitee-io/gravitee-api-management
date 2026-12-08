@@ -143,15 +143,20 @@ describe('SharedPolicyGroupStudioPage', () => {
         await waitFor(() => expect(notify.error).toHaveBeenCalledWith(expect.any(Error), 'Error during Shared Policy Group deployment!'));
     });
 
-    it.each([
-        ['missing update permission', false, undefined],
-        ['Kubernetes origin', true, { origin: 'KUBERNETES' as const }],
-    ])('makes the Policy Studio read-only for %s', (_, canUpdate, originContext) => {
-        mockUseHasEnvironmentPermission.mockReturnValue(canUpdate);
+    it('makes the Policy Studio read-only without update permission', () => {
+        mockUseHasEnvironmentPermission.mockReturnValue(false);
 
-        renderPage({ ...BASE, originContext });
+        renderPage(BASE);
 
         expect(screen.getByText('Read only studio')).not.toBeNull();
+    });
+
+    it('keeps the Policy Studio editable for a Kubernetes-origin group with update permission', () => {
+        mockUseHasEnvironmentPermission.mockReturnValue(true);
+
+        renderPage({ ...BASE, originContext: { origin: 'KUBERNETES' } });
+
+        expect(screen.queryByText('Read only studio')).toBeNull();
     });
 
     it('shows loading and error states for the policy catalog', () => {
