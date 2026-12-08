@@ -24,6 +24,8 @@ import { Api, ApiV2, ApiV4, DuplicateFilteredField, HttpListener, TcpListener } 
 import { ApiService } from '../../../../services-ngx/api.service';
 import { SnackBarService } from '../../../../services-ngx/snack-bar.service';
 import { ApiV2Service } from '../../../../services-ngx/api-v2.service';
+import { GioPermissionService } from '../../../../shared/components/gio-permission/gio-permission.service';
+import { PLAN_GATEWAY_DETAILS_READ_PERMISSIONS } from '../../plan-gateway-details-read';
 import { hostSyncValidator } from '../../../../shared/validators/host/host-sync-validator.directive';
 import { hostAsyncValidator } from '../../../../shared/validators/host/host-async-validator.directive';
 import { contextPathModePathSyncValidator } from '../../../../shared/validators/context-path/context-path-sync-validator.directive';
@@ -62,6 +64,8 @@ export class ApiGeneralInfoDuplicateDialogComponent implements OnDestroy {
 
   public duplicateApiForm: UntypedFormGroup;
 
+  public readonly canReadPlanGatewayDetails: boolean;
+
   public apiId: string;
   public contextPathPlaceholder: string;
   public hostPlaceholder: string;
@@ -73,8 +77,10 @@ export class ApiGeneralInfoDuplicateDialogComponent implements OnDestroy {
     private readonly apiService: ApiService,
     private readonly apiV2Service: ApiV2Service,
     private readonly snackBarService: SnackBarService,
+    permissionService: GioPermissionService,
   ) {
     this.apiId = dialogData.api.id;
+    this.canReadPlanGatewayDetails = permissionService.hasAllMatching(PLAN_GATEWAY_DETAILS_READ_PERMISSIONS);
     this.contextPathPlaceholder = extractContextPath(dialogData.api);
     this.hostPlaceholder = extractHost(dialogData.api);
     this.versionPlaceholder = dialogData.api.apiVersion;
@@ -83,7 +89,9 @@ export class ApiGeneralInfoDuplicateDialogComponent implements OnDestroy {
       version: new FormControl('', [Validators.required]),
       options: new FormGroup(
         this.optionsCheckbox.reduce((acc, option) => {
-          acc[option.id] = new FormControl(option.checked);
+          acc[option.id] = this.isPlansWithoutGatewayDetails(option.id)
+            ? new FormControl({ value: false, disabled: true })
+            : new FormControl(option.checked);
           return acc;
         }, {}),
       ),
@@ -107,6 +115,13 @@ export class ApiGeneralInfoDuplicateDialogComponent implements OnDestroy {
         new FormControl('', [Validators.required], [this.apiService.contextPathValidator({})]), // Keep the old validator for V1 and V2 APIs
       );
     }
+  }
+
+  /**
+   * The Management API refuses to duplicate the plans for a caller who cannot read their gateway details.
+   */
+  public isPlansWithoutGatewayDetails(optionId: DuplicateFilteredField): boolean {
+    return optionId === 'PLANS' && !this.canReadPlanGatewayDetails;
   }
 
   ngOnDestroy() {
