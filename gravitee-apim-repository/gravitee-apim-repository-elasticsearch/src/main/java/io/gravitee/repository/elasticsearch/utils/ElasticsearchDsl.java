@@ -58,6 +58,7 @@ public final class ElasticsearchDsl {
         public static final String LTE = "lte";
         public static final String LT = "lt";
         public static final String EXISTS = "exists";
+        public static final String MUST_NOT = "must_not";
         public static final String SHOULD = "should";
         public static final String MINIMUM_SHOULD_MATCH = "minimum_should_match";
 

@@ -563,6 +563,37 @@ class ConnectionLogsCrudServiceImplTest {
         }
 
         @Test
+        void should_narrow_the_body_search_to_the_applications_and_plans_asked() throws AnalyticsException {
+            bodyMatches(new ConnectionLogRequestIds(List.of("r-1"), true));
+            metricsFound(new LogResponse<>(1, List.of(Metrics.builder().requestId("r-1").build())));
+
+            var result = search(
+                SearchLogsFilters.builder()
+                    .from(0L)
+                    .to(1L)
+                    .bodyText("needle")
+                    .applicationIds(Set.of("app-1"))
+                    .planIds(Set.of("plan-1"))
+                    .statuses(Set.of(500))
+                    .build(),
+                new PageableImpl(1, 10)
+            );
+
+            assertThat(bodySearchFilter()).isEqualTo(
+                ConnectionLogDetailQuery.Filter.builder()
+                    .from(0L)
+                    .to(1L)
+                    .apiIds(Set.of("api-1"))
+                    .applicationIds(Set.of("app-1"))
+                    .planIds(Set.of("plan-1"))
+                    .bodyText("needle")
+                    .build()
+            );
+            assertThat(result.total()).isEqualTo(1);
+            assertThat(result.totalIsLowerBound()).isFalse();
+        }
+
+        @Test
         void should_not_pass_metric_fields_to_v4_log_filter_when_combined_with_statuses() throws AnalyticsException {
             bodyMatches(new ConnectionLogRequestIds(List.of("r-1"), true));
             metricsFound(new LogResponse<>(1, List.of(Metrics.builder().requestId("r-1").build())));
@@ -700,7 +731,7 @@ class ConnectionLogsCrudServiceImplTest {
         }
 
         @Test
-        void should_search_only_the_bodies_when_no_body_text_matches() throws AnalyticsException {
+        void should_search_only_the_bodies_of_the_application_and_plans_when_no_body_text_matches() throws AnalyticsException {
             when(logRepository.searchConnectionLogRequestIds(any(QueryContext.class), any(), eq(V2_AND_V4))).thenReturn(
                 ConnectionLogRequestIds.NONE
             );
@@ -720,7 +751,14 @@ class ConnectionLogsCrudServiceImplTest {
             assertThat(queryContextCaptor.getValue().getOrgId()).isEqualTo("DEFAULT");
             assertThat(queryContextCaptor.getValue().getEnvId()).isEqualTo("DEFAULT");
             assertThat(filterCaptor.getValue()).isEqualTo(
-                ConnectionLogDetailQuery.Filter.builder().to(1L).from(0L).apiIds(Set.of("api-1")).bodyText("curl").build()
+                ConnectionLogDetailQuery.Filter.builder()
+                    .to(1L)
+                    .from(0L)
+                    .apiIds(Set.of("api-1"))
+                    .applicationIds(Set.of("application-id"))
+                    .planIds(Set.of("plan-1"))
+                    .bodyText("curl")
+                    .build()
             );
             assertThat(result.total()).isZero();
         }
