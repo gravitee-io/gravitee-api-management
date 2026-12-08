@@ -42,6 +42,7 @@ class ApiDefinitionFilterTest {
         ApiDefinitionFilter.filterSensitiveData(api);
 
         assertThat(api.getEndpointGroups()).isNull();
+        assertThat(api.getFlows()).isNull();
         assertThat(api.getProperties()).isNull();
         assertThat(api.getResources()).isNull();
         var listener = (HttpListener) api.getListeners().getFirst();
@@ -58,6 +59,7 @@ class ApiDefinitionFilterTest {
         ApiDefinitionFilter.filterSensitiveData(api);
 
         assertThat(api.getEndpointGroups()).isNull();
+        assertThat(api.getFlows()).isNull();
         assertThat(api.getProperties()).isNull();
         assertThat(api.getResources()).isNull();
         var entrypoint = api.getListeners().getFirst().getEntrypoints().getFirst();
@@ -101,6 +103,7 @@ class ApiDefinitionFilterTest {
         assertThat(api.getProxy().getVirtualHosts().getFirst().getHost()).isNull();
         assertThat(api.getProxy().getVirtualHosts().getFirst().getPath()).isEqualTo("/first");
         assertThat(api.getProperties()).isNull();
+        assertThat(api.getFlows()).isNull();
     }
 
     @Test

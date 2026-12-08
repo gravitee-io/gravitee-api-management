@@ -290,6 +290,7 @@ public class ApiResource_getApiByIdTest extends ApiResourceTest {
         assertNull(subscriptionEntrypoint.getConfiguration());
         assertNull(responseApi.getListeners().get(2).getTcpListener().getEntrypoints().get(0).getConfiguration());
         assertThat(responseApi.getEndpointGroups()).isNullOrEmpty();
+        assertThat(responseApi.getFlows()).isNullOrEmpty();
     }
 
     @Test
@@ -461,6 +462,7 @@ public class ApiResource_getApiByIdTest extends ApiResourceTest {
         assertEquals(NATIVE_KAFKA, entrypoint.getType());
         assertNull(entrypoint.getConfiguration());
         assertThat(responseApi.getEndpointGroups()).isNullOrEmpty();
+        assertThat(responseApi.getFlows()).isNullOrEmpty();
     }
 
     @Test
