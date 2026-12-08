@@ -35,6 +35,7 @@ import io.gravitee.rest.api.model.PlanEntity;
 import io.gravitee.rest.api.model.Visibility;
 import io.gravitee.rest.api.model.api.ApiEntity;
 import io.gravitee.rest.api.model.api.ApiLifecycleState;
+import io.gravitee.rest.api.model.api.DuplicateApiEntity;
 import io.gravitee.rest.api.model.api.UpdateApiEntity;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
@@ -77,7 +78,7 @@ public class ApiResourcePlanAndFlowReadTest extends AbstractResourceTest {
 
     @After
     public void cleanUp() {
-        reset(apiService, apiExportService, jsonPatchService, promotionService);
+        reset(apiService, apiExportService, jsonPatchService, promotionService, apiDuplicatorService);
     }
 
     @Test
@@ -308,6 +309,35 @@ public class ApiResourcePlanAndFlowReadTest extends AbstractResourceTest {
         assertThat(response.getStatus()).isEqualTo(FORBIDDEN_403);
         assertThat(response.readEntity(Map.class)).containsEntry("technicalCode", "permission.missing");
         verify(apiExportService, never()).exportAsCustomResourceDefinition(any(), any(), any());
+    }
+
+    @Test
+    public void duplicate_should_refuse_to_copy_the_plans_for_a_caller_who_cannot_read_their_gateway_details() {
+        deny(RolePermission.API_GATEWAY_DEFINITION);
+
+        Response response = envTarget(API).path("duplicate").request().post(Entity.json(aDuplicate(List.of())));
+
+        assertThat(response.getStatus()).isEqualTo(FORBIDDEN_403);
+        assertThat(response.readEntity(Map.class)).containsEntry("technicalCode", "permission.missing");
+        verify(apiDuplicatorService, never()).duplicate(any(), any(), any());
+    }
+
+    @Test
+    public void duplicate_should_copy_the_api_without_its_plans_for_a_caller_who_cannot_read_their_gateway_details() {
+        deny(RolePermission.API_GATEWAY_DEFINITION);
+        when(apiDuplicatorService.duplicate(any(), any(), any())).thenReturn(aStoredApi());
+
+        Response response = envTarget(API).path("duplicate").request().post(Entity.json(aDuplicate(List.of("plans"))));
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+    }
+
+    private static DuplicateApiEntity aDuplicate(List<String> filteredFields) {
+        var duplicate = new DuplicateApiEntity();
+        duplicate.setContextPath("/copy");
+        duplicate.setVersion("1");
+        duplicate.setFilteredFields(filteredFields);
+        return duplicate;
     }
 
     private UpdateApiEntity anUpdate() {
