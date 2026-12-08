@@ -43,6 +43,38 @@ describe('Full release tests', () => {
     expect(closeStep(false)).not.toContain('--dry-run');
   });
 
+  it('should report in the thread of the release announcement', () => {
+    const generated = parse(
+      generateFullReleaseConfig({
+        action: 'full_release',
+        sha1: '784ff35ca',
+        changedFiles: [],
+        buildNum: '1234',
+        buildId: '1234',
+        graviteeioVersion: '4.2.3',
+        branch: '4.2.x',
+        baseBranch: '4.2.x',
+        isDryRun: false,
+        apimVersionPath: './src/pipelines/tests/resources/common/pom-snapshot.xml',
+        releasedTags: ['4.2.0', '4.1.0'],
+      }).stringify(),
+    );
+    type WorkflowJob = { name: string; requires?: string[]; thread?: string };
+    type Step = { save_cache?: { key: string }; restore_cache?: { keys: string[] } };
+    const workflowJobs = (Object.values(generated.workflows) as { jobs: Record<string, WorkflowJob>[] }[])
+      .flatMap((w) => w.jobs)
+      .map((j) => Object.values(j)[0]);
+    const announcement = workflowJobs.find((j) => j.name === 'Announce release is completed');
+    const jira = workflowJobs.find((j) => j.name === 'Close the release in Jira');
+
+    expect(jira?.requires).toEqual(['Announce release is completed']);
+    // The cache the Jira job restores is the one this announcement saves.
+    const steps = (job: string): Step[] => generated.jobs[job].steps;
+    const saved = steps('job-slack-announcement').find((s) => s.save_cache)?.save_cache?.key;
+    const restored = steps('job-close-jira-release').find((s) => s.restore_cache)?.restore_cache?.keys[0];
+    expect(saved?.replace('<< parameters.thread >>', announcement?.thread ?? '')).toEqual(restored);
+  });
+
   it.each`
     baseBranch | branch            | isDryRun | dockerTagAsLatest | graviteeioVersion   | apimVersionPath                                              | expectedResult
     ${'4.2.x'} | ${'4.2.x'}        | ${true}  | ${false}          | ${'4.2.0'}          | ${'./src/pipelines/tests/resources/common/pom-snapshot.xml'} | ${'release-4-2-0-dry-run.yml'}
