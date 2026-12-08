@@ -71,6 +71,9 @@
       {{ option.label }}
     </mat-checkbox>
   </div>
+  <gio-banner-info *ngIf="!canReadPlanGatewayDetails" data-testid="api_info_duplicate_plans_not_allowed">
+    Duplicating the plans requires the API_PLAN[READ] and API_GATEWAY_DEFINITION[READ] permissions.
+  </gio-banner-info>
 </mat-dialog-content>
 
 <mat-dialog-actions align="end" class="actions">
