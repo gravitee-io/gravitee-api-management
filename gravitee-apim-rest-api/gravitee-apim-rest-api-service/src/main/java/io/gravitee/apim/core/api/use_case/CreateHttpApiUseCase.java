@@ -28,6 +28,7 @@ import io.gravitee.apim.core.api.model.NewHttpApi;
 import io.gravitee.apim.core.api.model.factory.ApiModelFactory;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.membership.domain_service.ApiPrimaryOwnerFactory;
+import io.gravitee.apim.core.user.domain_service.ValidateUserInOrganizationDomainService;
 import io.gravitee.common.http.HttpMethod;
 import io.gravitee.definition.model.flow.Operator;
 import io.gravitee.definition.model.v4.ApiType;
@@ -38,6 +39,7 @@ import io.gravitee.rest.api.service.exceptions.ApiAlreadyExistsException;
 import java.util.List;
 import java.util.Set;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 
 @UseCase
 public class CreateHttpApiUseCase {
@@ -55,24 +57,39 @@ public class CreateHttpApiUseCase {
     private final ApiPrimaryOwnerFactory apiPrimaryOwnerFactory;
     private final CreateApiDomainService createApiDomainService;
     private final ApiCrudService apiCrudService;
+    private final ValidateUserInOrganizationDomainService validateUserInOrganizationDomainService;
 
     public CreateHttpApiUseCase(
         ValidateApiDomainService validateApiDomainService,
         ApiPrimaryOwnerFactory apiPrimaryOwnerFactory,
         CreateApiDomainService createApiDomainService,
-        ApiCrudService apiCrudService
+        ApiCrudService apiCrudService,
+        ValidateUserInOrganizationDomainService validateUserInOrganizationDomainService
     ) {
         this.validateApiDomainService = validateApiDomainService;
         this.apiPrimaryOwnerFactory = apiPrimaryOwnerFactory;
         this.createApiDomainService = createApiDomainService;
         this.apiCrudService = apiCrudService;
+        this.validateUserInOrganizationDomainService = validateUserInOrganizationDomainService;
     }
 
-    public record Input(NewHttpApi newHttpApi, AuditInfo auditInfo) {
+    /**
+     * @param primaryOwnerId the user the API is created for, who must be an active user of the organization: the primary
+     *     owner is the one the environment's primary owner mode gives that user, as for the user of {@code auditInfo}
+     *     (in GROUP mode, the first group the user belongs to, in any role, that has a primary owner). The user of
+     *     {@code auditInfo} stays the actor of every audit and gets no membership on the API; no notification is sent at
+     *     creation. Nothing checks who may be given an API: a caller exposing this parameter must check it.
+     *     {@code null} for the user of {@code auditInfo}.
+     */
+    public record Input(NewHttpApi newHttpApi, AuditInfo auditInfo, @Nullable String primaryOwnerId) {
         public Input {
             if (newHttpApi == null || !SUPPORTED_API_TYPES.contains(newHttpApi.getType())) {
                 throw new ApiInvalidTypeException(SUPPORTED_API_TYPES);
             }
+        }
+
+        public Input(NewHttpApi newHttpApi, AuditInfo auditInfo) {
+            this(newHttpApi, auditInfo, null);
         }
     }
 
@@ -82,10 +99,13 @@ public class CreateHttpApiUseCase {
         var auditInfo = input.auditInfo;
         ensureSuppliedIdIsFree(input.newHttpApi.getId());
 
+        if (input.primaryOwnerId != null) {
+            validateUserInOrganizationDomainService.validateActive(input.primaryOwnerId, auditInfo.organizationId());
+        }
         var primaryOwner = apiPrimaryOwnerFactory.createForNewApi(
             auditInfo.organizationId(),
             auditInfo.environmentId(),
-            auditInfo.actor().userId()
+            input.primaryOwnerId == null ? auditInfo.actor().userId() : input.primaryOwnerId
         );
 
         Api newApi = ApiModelFactory.fromNewHttpApi(input.newHttpApi, auditInfo.environmentId());
