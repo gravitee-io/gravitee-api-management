@@ -672,6 +672,8 @@ paths:
                  - API_PLAN[READ] for the API's plans
                  - API_METADATA[READ] for the API's metadata
                  - API_DOCUMENTATION[READ] for the API's documentation pages
+
+                Without both API_PLAN[READ] and API_GATEWAY_DEFINITION[READ], the exported plans leave out their security configuration, flows, selection rule, tags and excluded groups.
             operationId: exportApiDefinition
             responses:
                 "200":
