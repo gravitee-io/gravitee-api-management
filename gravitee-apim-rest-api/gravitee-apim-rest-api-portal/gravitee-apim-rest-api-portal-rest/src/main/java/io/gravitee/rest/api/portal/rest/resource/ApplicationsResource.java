@@ -191,7 +191,8 @@ public class ApplicationsResource extends AbstractResource<Application, String> 
                     applicationId,
                     storeFailure
                 );
-                throw new ApplicationCreatedWithoutCertificateRequestException(applicationId, storeFailure);
+                // Both failures are logged here, as the mapper does not log this error: the exception only carries the id.
+                throw new ApplicationCreatedWithoutCertificateRequestException(applicationId);
             }
             throw storeFailure;
         }

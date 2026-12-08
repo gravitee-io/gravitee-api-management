@@ -26,8 +26,7 @@ public class ApplicationCreatedWithoutCertificateRequestException extends Abstra
 
     private final String applicationId;
 
-    public ApplicationCreatedWithoutCertificateRequestException(String applicationId, Throwable cause) {
-        super(cause);
+    public ApplicationCreatedWithoutCertificateRequestException(String applicationId) {
         this.applicationId = applicationId;
     }
 
