@@ -32,7 +32,6 @@ function row(overrides: Partial<ApplicationNotificationRow> = {}): ApplicationNo
             config: 'ops@example.com',
         },
         notifier: { id: 'default-email', type: 'EMAIL' },
-        isReadonly: false,
         ...overrides,
     };
 }

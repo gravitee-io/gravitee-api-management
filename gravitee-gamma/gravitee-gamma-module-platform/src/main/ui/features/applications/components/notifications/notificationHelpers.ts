@@ -70,7 +70,6 @@ export function buildNewNotificationRow(applicationId: string, notifiers: Applic
             hooks: [],
         },
         notifier: defaultNotifier,
-        isReadonly: false,
     };
 }
 
@@ -110,6 +109,5 @@ export function mapApplicationNotificationsToRows(
         notifierName: resolveNotifierName(notification, notifiers),
         notification,
         notifier: notifiers.find(item => item.id === notification.notifier),
-        isReadonly: Boolean(notification.origin && notification.origin !== 'MANAGEMENT'),
     }));
 }

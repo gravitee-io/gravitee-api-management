@@ -61,5 +61,5 @@ export function notificationTarget(row: ApplicationNotificationRow): string {
 }
 
 export function canDeleteNotificationRow(row: ApplicationNotificationRow): boolean {
-    return row.notification.config_type !== 'PORTAL' && Boolean(row.notification.id) && !row.isReadonly;
+    return row.notification.config_type !== 'PORTAL' && Boolean(row.notification.id);
 }

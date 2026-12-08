@@ -24,7 +24,6 @@ const row: ApplicationNotificationRow = {
     subscribedEvents: 2,
     notifierName: 'Email',
     notification: { id: 'n1', name: 'Subscription alerts', config_type: 'DEFAULT' },
-    isReadonly: false,
 };
 
 describe('DeleteNotificationDialog', () => {
