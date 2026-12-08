@@ -45,7 +45,7 @@ public final class ApiDefinitionFilter {
     private static final String WEBHOOK = "webhook";
 
     /**
-     * Removes the gateway definition details (endpoints, entrypoint configurations, properties, services, resources...) from an API
+     * Removes the gateway definition details (endpoints, entrypoint configurations, flows, properties, services, resources...) from an API
      * returned to a caller who can see the API but cannot read its definition.
      */
     public static void filterSensitiveData(GenericApiEntity apiEntity) {
@@ -90,6 +90,7 @@ public final class ApiDefinitionFilter {
             });
         reduceEntrypointConfigurationsToLogging(listeners);
         apiEntity.setEndpointGroups(null);
+        apiEntity.setFlows(null);
         apiEntity.setProperties(null);
         apiEntity.setServices(null);
         apiEntity.setResources(null);
@@ -99,6 +100,7 @@ public final class ApiDefinitionFilter {
     private static void filterSensitiveData(NativeApiEntity apiEntity) {
         reduceEntrypointConfigurationsToLogging(apiEntity.getListeners());
         apiEntity.setEndpointGroups(null);
+        apiEntity.setFlows(null);
         apiEntity.setProperties(null);
         apiEntity.setServices(null);
         apiEntity.setResources(null);
@@ -149,5 +151,6 @@ public final class ApiDefinitionFilter {
         apiEntity.setResources(null);
         apiEntity.setPathMappings(null);
         apiEntity.setResponseTemplates(null);
+        apiEntity.setFlows(null);
     }
 }
