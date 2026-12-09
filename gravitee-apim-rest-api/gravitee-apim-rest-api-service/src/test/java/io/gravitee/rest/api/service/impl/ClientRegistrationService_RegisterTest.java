@@ -18,6 +18,7 @@ package io.gravitee.rest.api.service.impl;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
@@ -33,6 +34,7 @@ import com.github.tomakehurst.wiremock.core.Options;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.ClientRegistrationProviderRepository;
 import io.gravitee.repository.management.model.ClientRegistrationProvider;
+import io.gravitee.repository.management.model.ClientRegistrationProvider.InitialAccessTokenType;
 import io.gravitee.rest.api.model.NewApplicationEntity;
 import io.gravitee.rest.api.model.application.ApplicationSettings;
 import io.gravitee.rest.api.model.application.OAuthClientSettings;
@@ -48,7 +50,11 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.MockitoJUnitRunner;
+import org.springframework.core.env.ConfigurableEnvironment;
+import org.springframework.core.env.MapPropertySource;
+import org.springframework.core.env.StandardEnvironment;
 
 /**
  * @author GraviteeSource Team
@@ -61,6 +67,9 @@ public class ClientRegistrationService_RegisterTest {
 
     @Mock
     private ClientRegistrationProviderRepository mockClientRegistrationProviderRepository;
+
+    @Spy
+    private ConfigurableEnvironment environment = new StandardEnvironment();
 
     private final WireMockServer wireMockServer = new WireMockServer(Options.DYNAMIC_PORT);
 
@@ -85,6 +94,63 @@ public class ClientRegistrationService_RegisterTest {
         assertNotNull("Result is null", clientRegistration);
 
         assertEquals(clientRegistration.getClientName(), "gravitee");
+    }
+
+    @Test
+    public void should_send_discovery_token_and_registration_requests_through_the_configured_http_proxy() throws TechnicalException {
+        environment
+            .getPropertySources()
+            .addFirst(
+                new MapPropertySource(
+                    "proxy",
+                    Map.of("httpClient.proxy.http.host", "localhost", "httpClient.proxy.http.port", String.valueOf(wireMockServer.port()))
+                )
+            );
+        NewApplicationEntity application = new NewApplicationEntity();
+        ApplicationSettings applicationSettings = new ApplicationSettings();
+        applicationSettings.setOauth(new OAuthClientSettings());
+        application.setSettings(applicationSettings);
+
+        ClientRegistrationProvider provider = new ClientRegistrationProvider();
+        provider.setId("CRP_ID");
+        provider.setName("name");
+        provider.setDiscoveryEndpoint("http://idp.example/am");
+        provider.setInitialAccessTokenType(InitialAccessTokenType.CLIENT_CREDENTIALS);
+        provider.setClientId("dcr-client");
+        provider.setClientSecret("dcr-secret");
+        when(
+            mockClientRegistrationProviderRepository.findAllByEnvironment(eq(GraviteeContext.getExecutionContext().getEnvironmentId()))
+        ).thenReturn(newSet(provider));
+
+        wireMockServer.stubFor(
+            get(urlEqualTo("/am"))
+                .withHeader("Host", equalTo("idp.example"))
+                .willReturn(
+                    aResponse().withBody(
+                        "{\"token_endpoint\": \"http://idp.example/tokenEp\",\"registration_endpoint\": \"http://idp.example/registrationEp\"}"
+                    )
+                )
+        );
+        wireMockServer.stubFor(
+            post(urlEqualTo("/tokenEp"))
+                .withHeader("Host", equalTo("idp.example"))
+                .willReturn(aResponse().withBody("{\"access_token\": \"myToken\"}"))
+        );
+        wireMockServer.stubFor(
+            post(urlEqualTo("/registrationEp"))
+                .withHeader("Host", equalTo("idp.example"))
+                .willReturn(aResponse().withBody("{ \"client_name\": \"gravitee\"}"))
+        );
+
+        ClientRegistrationResponse clientRegistration = clientRegistrationService.register(
+            GraviteeContext.getExecutionContext(),
+            application
+        );
+
+        assertEquals("gravitee", clientRegistration.getClientName());
+        wireMockServer.verify(getRequestedFor(urlEqualTo("/am")).withHeader("Host", equalTo("idp.example")));
+        wireMockServer.verify(postRequestedFor(urlEqualTo("/tokenEp")).withHeader("Host", equalTo("idp.example")));
+        wireMockServer.verify(postRequestedFor(urlEqualTo("/registrationEp")).withHeader("Host", equalTo("idp.example")));
     }
 
     @Test
