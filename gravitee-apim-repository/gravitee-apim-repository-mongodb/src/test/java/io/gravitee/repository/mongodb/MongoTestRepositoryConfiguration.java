@@ -75,7 +75,7 @@ public class MongoTestRepositoryConfiguration extends AbstractRepositoryConfigur
 
     private static final Logger LOG = LoggerFactory.getLogger(MongoTestRepositoryConfiguration.class);
 
-    @Value("${mongoVersion:6.0}")
+    @Value("${mongoVersion:8.0}")
     private String mongoVersion;
 
     @Inject
