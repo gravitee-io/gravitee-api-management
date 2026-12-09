@@ -43,6 +43,7 @@ import io.gravitee.gamma.rest.resources.observability.dashboards.ObservabilityDa
 import io.gravitee.gamma.rest.resources.observability.dashboards.exception.DashboardVersionConflictExceptionMapper;
 import io.gravitee.gamma.rest.resources.observability.filters.ObservabilityFiltersResource;
 import io.gravitee.gamma.rest.resources.observability.logs.LogsResource;
+import io.gravitee.gamma.rest.resources.observability.logs.exception.LogsExportForbiddenExceptionMapper;
 import io.gravitee.gamma.rest.resources.observability.metricdefinitions.MetricDefinitionResource;
 import io.gravitee.gamma.rest.resources.observability.metricdefinitions.MetricDefinitionsResource;
 import io.gravitee.gamma.rest.resources.tracing.TracingResource;
@@ -122,6 +123,7 @@ public class GammaModuleApplication extends ResourceConfig {
         register(DashboardVersionConflictExceptionMapper.class);
         register(GuardrailVersionConflictExceptionMapper.class);
         register(LiveSessionAlreadyRunningExceptionMapper.class);
+        register(LogsExportForbiddenExceptionMapper.class);
 
         register(SecurityContextFilter.class);
         register(PermissionsFilter.class);
