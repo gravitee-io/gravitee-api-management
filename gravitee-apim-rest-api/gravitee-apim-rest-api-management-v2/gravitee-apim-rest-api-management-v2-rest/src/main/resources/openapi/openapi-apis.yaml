@@ -1063,6 +1063,8 @@ paths:
                 List plans for a given API, always filtered by a `status` and the possibility to filter by `security`.<br>
                 The results are paginated.
 
+                Users without the API_GATEWAY_DEFINITION[READ] permission get a summary of each plan, as when they read one plan.
+
                 User must have API_PLAN[READ] permissions to access endpoint.
             operationId: listApiPlans
             responses:
@@ -1171,6 +1173,8 @@ paths:
             description: |-
                 Close the API's plan.
 
+                Users without the API_GATEWAY_DEFINITION[READ] permission get the plan summary in the response, as when they read the plan.
+
                 User must have the API_PLAN[UPDATE] permission.
             operationId: closeApiPlan
             responses:
@@ -1194,6 +1198,8 @@ paths:
             description: |-
                 Deprecate the API's plan.
 
+                Users without the API_GATEWAY_DEFINITION[READ] permission get the plan summary in the response, as when they read the plan.
+
                 User must have the API_PLAN[UPDATE] permission.
             operationId: deprecateApiPlan
             responses:
@@ -1216,6 +1222,8 @@ paths:
             summary: Publish an API's plan
             description: |-
                 Publish the API's plan.
+
+                Users without the API_GATEWAY_DEFINITION[READ] permission get the plan summary in the response, as when they read the plan.
 
                 User must have the API_PLAN[UPDATE] permission.
             operationId: publishApiPlan
