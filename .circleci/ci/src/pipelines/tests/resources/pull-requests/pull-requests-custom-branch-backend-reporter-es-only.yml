@@ -411,6 +411,50 @@ jobs:
           root: .
           paths:
             - gravitee-apim-repository/gravitee-apim-repository-coverage/target/site/jacoco-aggregate/
+  job-elastic-test-container:
+    parameters:
+      engineType:
+        type: enum
+        default: elasticsearch
+        description: Type of the search engine
+        enum:
+          - elasticsearch
+          - opensearch
+      engineVersion:
+        type: string
+        default: ""
+        description: Version of engine to test
+    machine:
+      image: ubuntu-2204:current
+      docker_layer_caching: false
+    resource_class: medium
+    steps:
+      - checkout
+      - cmd-install-jdk
+      - attach_workspace:
+          at: .
+      - cmd-restore-maven-job-cache:
+          jobName: job-elastic-test-container
+      - cmd-azure-artifacts-token
+      - restore_cache:
+          keys:
+            - gravitee-api-management-v16-build-apim-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
+      - run:
+          name: Run Analytics repository tests with engine << parameters.engineType >> and version << parameters.engineVersion >>
+          command: |-
+            cd gravitee-apim-repository
+            mvn -pl 'gravitee-apim-repository-elasticsearch' -am -s ../.gravitee.settings.xml clean package --no-transfer-progress -Dskip.validation=true -D<< parameters.engineType >>.version=<< parameters.engineVersion >> -Dsearch.type=<< parameters.engineType >> -T 2C
+      - run:
+          name: Save test results
+          command: |-
+            mkdir -p ~/test-results/junit/
+            find . -type f -regex ".*/target/surefire-reports/.*xml" -exec cp {} ~/test-results/junit/ \;
+          when: always
+      - cmd-save-maven-job-cache:
+          jobName: job-elastic-test-container
+      - store_test_results:
+          path: ~/test-results
+      - cmd-notify-on-failure
   job-validate-workflow-status:
     docker:
       - image: cimg/base:stable
@@ -476,6 +520,30 @@ workflows:
             - Test repository
           working_directory: gravitee-apim-repository
           cache_type: backend
+      - job-elastic-test-container:
+          name: Analytics repository tests - ElasticSearch << matrix.engineVersion >>
+          context:
+            - cicd-orchestrator
+          requires:
+            - Build backend
+          matrix:
+            parameters:
+              engineType:
+                - elasticsearch
+              engineVersion:
+                - 7.17.29
+      - job-elastic-test-container:
+          name: Analytics repository tests - OpenSearch << matrix.engineVersion >>
+          context:
+            - cicd-orchestrator
+          requires:
+            - Build backend
+          matrix:
+            parameters:
+              engineType:
+                - opensearch
+              engineVersion:
+                - "1"
       - job-validate-workflow-status:
           name: Validate workflow status
           requires:
@@ -483,6 +551,8 @@ workflows:
             - Check graphene versions
             - Test reporters
             - Test repository
+            - Analytics repository tests - ElasticSearch 7.17.29
+            - Analytics repository tests - OpenSearch 1
 orbs:
   keeper: gravitee-io/keeper@0.7.3
   slack: circleci/slack@4.12.5
