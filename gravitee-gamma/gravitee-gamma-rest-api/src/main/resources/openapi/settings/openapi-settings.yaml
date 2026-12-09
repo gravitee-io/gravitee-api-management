@@ -1,0 +1,144 @@
+openapi: 3.0.3
+info:
+    title: Gravitee.io Gamma - Settings
+    description: |
+        The settings of an organization: what its members need to know to use its features, grouped by domain.
+
+        **Nothing here is generated.** The gamma rest-api has no OpenAPI generator wired, so the response body is a
+        hand-written Java record and this file is documentation kept in step with it by hand. If the two ever disagree,
+        the record is the truth.
+
+        **Durations are in milliseconds.**
+    contact:
+        email: team-apim@graviteesource.com
+    license:
+        name: Apache 2.0
+        url: http://www.apache.org/licenses/LICENSE-2.0.html
+    version: 1.0.0
+
+security:
+    - CookieAuth: []
+
+servers:
+    - url: "/gamma"
+      description: Gravitee.io Gamma host application
+
+tags:
+    - name: Settings
+
+paths:
+    /organizations/{orgId}/settings:
+        parameters:
+            - $ref: "#/components/parameters/orgIdParam"
+        get:
+            tags:
+                - Settings
+            summary: Read the settings of an organization
+            description: |
+                Every value is set by the installation for now: it is the same for every organization and every environment.
+
+                Requires a role in the organization, whichever it is. No permission is checked.
+            operationId: getSettings
+            responses:
+                "200":
+                    description: The settings of the organization.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Settings"
+                "401":
+                    $ref: "#/components/responses/Unauthorized"
+                "403":
+                    description: The caller has no role in this organization, or the organization does not exist.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+
+components:
+    securitySchemes:
+        CookieAuth:
+            type: apiKey
+            in: cookie
+            name: GAMMA-SESSION
+            description: Gamma-host session cookie set by the parent rest-api login flow.
+
+    parameters:
+        orgIdParam:
+            name: orgId
+            in: path
+            required: true
+            description: Id of an organization.
+            schema:
+                type: string
+                default: DEFAULT
+
+    responses:
+        Unauthorized:
+            description: The caller is not an identified user.
+            content:
+                application/json:
+                    schema:
+                        $ref: "#/components/schemas/Error"
+
+    schemas:
+        Settings:
+            type: object
+            required:
+                - otel
+                - liveSessions
+            properties:
+                otel:
+                    $ref: "#/components/schemas/OtelSettings"
+                liveSessions:
+                    $ref: "#/components/schemas/LiveSessionsSettings"
+
+        OtelSettings:
+            type: object
+            description: |
+                Whether the Management API is configured to read the OpenTelemetry data. Not a health check: a store
+                configured but down still reads `true`. Says nothing about the gateways, which may not write there.
+            required:
+                - traceStorage
+                - logStorage
+            properties:
+                traceStorage:
+                    type: boolean
+                    description: Whether a trace repository is configured, its type present, not empty and not `none`.
+                    example: true
+                logStorage:
+                    type: boolean
+                    description: Whether a log repository is configured, its type present, not empty and not `none`.
+                    example: false
+
+        LiveSessionsSettings:
+            type: object
+            required:
+                - maxDuration
+            properties:
+                maxDuration:
+                    type: integer
+                    format: int64
+                    description: |
+                        The longest duration of a live session, in milliseconds, as a start applies it: the configured
+                        `liveSessions.maxDuration`, or an hour when it is not a positive number.
+                    example: 3600000
+
+        Error:
+            type: object
+            required:
+                - message
+                - http_status
+            properties:
+                message:
+                    type: string
+                    example: "You do not have sufficient rights to access this resource"
+                http_status:
+                    type: integer
+                    example: 403
+                technicalCode:
+                    type: string
+                parameters:
+                    type: object
+                    additionalProperties:
+                        type: string
