@@ -1320,14 +1320,9 @@ describe('ApiGeneralPage', () => {
             renderPage();
         }
 
-        it('warns that the next apply overwrites changes made here', () => {
-            renderKubernetesApi('MANAGEMENT');
-            expect(screen.getByText(/the next apply overwrites changes made here/i)).toBeInTheDocument();
-        });
-
-        it('warns that changes never reach the gateway when it is deployed from a ConfigMap', () => {
-            renderKubernetesApi('KUBERNETES');
-            expect(screen.getByText(/changes made here are saved but never reach the gateway/i)).toBeInTheDocument();
+        it.each(['MANAGEMENT', 'KUBERNETES'])('shows no Kubernetes notice when it syncs from %s', syncFrom => {
+            renderKubernetesApi(syncFrom);
+            expect(screen.queryByText(/kubernetes/i)).toBeNull();
         });
 
         it('lets the user edit and save the form', () => {

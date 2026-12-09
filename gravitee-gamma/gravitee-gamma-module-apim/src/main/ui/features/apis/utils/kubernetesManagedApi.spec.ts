@@ -13,22 +13,21 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { deploysFromConfigMap, isKubernetesManaged } from './kubernetesManagedApi';
+import { deploysFromConfigMap } from './kubernetesManagedApi';
 
 describe('kubernetesManagedApi', () => {
     it.each([
-        ['a console API', { origin: 'MANAGEMENT' as const }, false, false],
-        ['a Kubernetes API deployed through management', { origin: 'KUBERNETES' as const, syncFrom: 'MANAGEMENT' }, true, false],
-        ['a Kubernetes API deployed from a ConfigMap', { origin: 'KUBERNETES' as const, syncFrom: 'KUBERNETES' }, true, true],
-        ['a Kubernetes API with a lower-case syncFrom', { origin: 'KUBERNETES' as const, syncFrom: 'kubernetes' }, true, true],
-        ['a Kubernetes API with no syncFrom', { origin: 'KUBERNETES' as const }, true, false],
-    ])('classifies %s', (_label, definitionContext, managed, fromConfigMap) => {
-        expect(isKubernetesManaged({ definitionContext })).toBe(managed);
+        ['a console API', { origin: 'MANAGEMENT' as const }, false],
+        ['a Kubernetes API deployed through management', { origin: 'KUBERNETES' as const, syncFrom: 'MANAGEMENT' }, false],
+        ['a Kubernetes API deployed from a ConfigMap', { origin: 'KUBERNETES' as const, syncFrom: 'KUBERNETES' }, true],
+        ['a Kubernetes API with a lower-case syncFrom', { origin: 'KUBERNETES' as const, syncFrom: 'kubernetes' }, true],
+        ['a Kubernetes API with no syncFrom', { origin: 'KUBERNETES' as const }, false],
+    ])('classifies %s', (_label, definitionContext, fromConfigMap) => {
         expect(deploysFromConfigMap({ definitionContext })).toBe(fromConfigMap);
     });
 
-    it('classifies a missing API as not managed', () => {
-        expect(isKubernetesManaged(undefined)).toBe(false);
+    it('classifies a missing API as not deployed from a ConfigMap', () => {
+        expect(deploysFromConfigMap(undefined)).toBe(false);
         expect(deploysFromConfigMap(null)).toBe(false);
     });
 });

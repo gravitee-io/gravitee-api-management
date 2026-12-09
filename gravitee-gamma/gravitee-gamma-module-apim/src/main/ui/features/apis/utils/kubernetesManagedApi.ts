@@ -17,12 +17,7 @@ import type { ApiDetailDto } from '../types';
 
 type WithDefinitionContext = Pick<ApiDetailDto, 'definitionContext'> | null | undefined;
 
-/** Published by the Gravitee Kubernetes Operator or by Terraform: the next apply overwrites edits made in the console. */
-export function isKubernetesManaged(api: WithDefinitionContext): boolean {
-    return api?.definitionContext?.origin === 'KUBERNETES';
-}
-
 /** Gateways load the API from a Kubernetes ConfigMap, so a console deployment or rollback never reaches them. */
 export function deploysFromConfigMap(api: WithDefinitionContext): boolean {
-    return isKubernetesManaged(api) && api?.definitionContext?.syncFrom?.toUpperCase() === 'KUBERNETES';
+    return api?.definitionContext?.origin === 'KUBERNETES' && api.definitionContext.syncFrom?.toUpperCase() === 'KUBERNETES';
 }

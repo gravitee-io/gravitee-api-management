@@ -61,7 +61,6 @@ import { canAskForReview, isReviewClearedForLifecycle } from '../../../utils/api
 import { getSourceIntegration, isFederatedApi } from '../../../utils/federatedApi';
 import { readableImportError } from '../../../utils/importFileValidation';
 import { buildIntegrationOverviewPath } from '../../../utils/integrationOverviewPath';
-import { deploysFromConfigMap, isKubernetesManaged } from '../../../utils/kubernetesManagedApi';
 import { integrationKeys } from '../../../utils/queryKeys';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -448,16 +447,6 @@ export function ApiGeneralPage() {
                     </div>
                 )}
             </div>
-
-            {isKubernetesManaged(api) && (
-                <Card className="border-primary/20 bg-primary/5 p-4">
-                    <p className="text-sm text-primary">
-                        {deploysFromConfigMap(api)
-                            ? 'Deployed from a Kubernetes ConfigMap: changes made here are saved but never reach the gateway.'
-                            : 'Managed by the Kubernetes Operator or Terraform: the next apply overwrites changes made here.'}
-                    </p>
-                </Card>
-            )}
 
             {/* ── Main Card ───────────────────────────────────────────────── */}
             <Card>
