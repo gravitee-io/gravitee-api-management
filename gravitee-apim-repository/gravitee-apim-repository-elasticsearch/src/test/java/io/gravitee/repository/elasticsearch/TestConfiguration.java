@@ -53,8 +53,8 @@ import org.testcontainers.shaded.org.checkerframework.checker.units.qual.A;
 @Import(io.gravitee.repository.elasticsearch.spring.ElasticsearchRepositoryConfiguration.class)
 public class TestConfiguration {
 
-    public static final String DEFAULT_ELASTICSEARCH_VERSION = "8.17.2";
-    public static final String DEFAULT_OPENSEARCH_VERSION = "2";
+    public static final String DEFAULT_ELASTICSEARCH_VERSION = "9.5.6";
+    public static final String DEFAULT_OPENSEARCH_VERSION = "3";
     public static final String DEFAULT_SEARCH_TYPE = "elasticsearch";
 
     public static final String CLUSTER_NAME = "gravitee_test";
