@@ -28,6 +28,7 @@ import inmemory.InMemoryAlternative;
 import inmemory.InstanceQueryServiceInMemory;
 import inmemory.PlanQueryServiceInMemory;
 import io.gravitee.apim.core.gateway.model.Instance;
+import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import io.gravitee.rest.api.management.v2.rest.model.DebugEvent;
 import io.gravitee.rest.api.management.v2.rest.model.DebugHttpRequest;
 import io.gravitee.rest.api.management.v2.rest.resource.api.ApiResourceTest;
@@ -49,6 +50,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ApiDebugResourceTest extends ApiResourceTest {
 
@@ -127,6 +130,53 @@ class ApiDebugResourceTest extends ApiResourceTest {
                         softly.assertThat(event.getType()).isEqualTo("DEBUG_API");
                     });
                 });
+        }
+    }
+
+    @Nested
+    class DebugEventPayload {
+
+        @BeforeEach
+        void init() {
+            apiCrudService.initWith(List.of(ApiFixtures.aProxyApiV4().setId(API)));
+            var plan = fixtures.core.model.PlanFixtures.aPlanHttpV4().setApiId(API);
+            plan
+                .getPlanDefinitionHttpV4()
+                .setSecurity(PlanSecurity.builder().type("api-key").configuration("{\"plan\":\"plan-secret\"}").build());
+            planQueryService.initWith(List.of(plan));
+            instanceQueryService.initWith(List.of(validInstance()));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = { "API_PLAN", "API_GATEWAY_DEFINITION" })
+        public void should_leave_the_plan_gateway_details_out_without_plan_gateway_read(String permission) {
+            when(
+                permissionService.hasPermission(
+                    eq(GraviteeContext.getExecutionContext()),
+                    eq(RolePermission.valueOf(permission)),
+                    eq(API),
+                    eq(RolePermissionAction.READ)
+                )
+            ).thenReturn(false);
+
+            final Response response = target.request().post(Entity.json(new DebugHttpRequest().path("/").method("GET")));
+
+            assertThat(response)
+                .hasStatus(ACCEPTED_202)
+                .asEntity(DebugEvent.class)
+                .satisfies(event ->
+                    org.assertj.core.api.Assertions.assertThat(event.getPayload()).contains("api-key").doesNotContain("plan-secret")
+                );
+        }
+
+        @Test
+        public void should_return_the_plan_gateway_details_with_plan_gateway_read() {
+            final Response response = target.request().post(Entity.json(new DebugHttpRequest().path("/").method("GET")));
+
+            assertThat(response)
+                .hasStatus(ACCEPTED_202)
+                .asEntity(DebugEvent.class)
+                .satisfies(event -> org.assertj.core.api.Assertions.assertThat(event.getPayload()).contains("plan-secret"));
         }
     }
 
