@@ -24,10 +24,8 @@ import static jakarta.ws.rs.client.Entity.json;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
-import jakarta.annotation.Priority;
+import io.gravitee.gamma.rest.UnidentifiedCallerFilter;
 import jakarta.ws.rs.client.Entity;
-import jakarta.ws.rs.container.ContainerRequestContext;
-import jakarta.ws.rs.container.ContainerRequestFilter;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -36,14 +34,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 
 /** A caller Spring Security let through without a Gravitee user behind it. */
 class LiveSessionsResourceUnidentifiedCallerTest extends AbstractLiveSessionResourceTest {
-
-    private static volatile Authentication caller;
 
     @Override
     protected void decorate(ResourceConfig resourceConfig) {
@@ -53,22 +47,15 @@ class LiveSessionsResourceUnidentifiedCallerTest extends AbstractLiveSessionReso
 
     @AfterEach
     void forgetTheCaller() {
-        caller = null;
-    }
-
-    static Stream<Arguments> unidentifiedCallers() {
-        return Stream.of(
-            Arguments.of("no authentication", null),
-            Arguments.of("a principal that is not a user", new UsernamePasswordAuthenticationToken("anonymousUser", ""))
-        );
+        UnidentifiedCallerFilter.forget();
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("unidentifiedCallers")
+    @MethodSource("io.gravitee.gamma.rest.UnidentifiedCallerFilter#unidentifiedCallers")
     void should_answer_401_to_a_caller_who_is_not_a_user(String caseName, Authentication unidentified) {
         // Given
         fixture.givenADeployedApi();
-        caller = unidentified;
+        UnidentifiedCallerFilter.callAs(unidentified);
 
         // When
         var response = start(aRequest());
@@ -105,11 +92,11 @@ class LiveSessionsResourceUnidentifiedCallerTest extends AbstractLiveSessionReso
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("unidentifiedCallers")
+    @MethodSource("io.gravitee.gamma.rest.UnidentifiedCallerFilter#unidentifiedCallers")
     void should_answer_401_to_a_caller_who_is_not_a_user_and_lists(String caseName, Authentication unidentified) {
         // Given
         fixture.givenADeployedApi();
-        caller = unidentified;
+        UnidentifiedCallerFilter.callAs(unidentified);
 
         // When
         var response = rootTarget().queryParam("apiId", API_ID).request().get();
@@ -146,11 +133,11 @@ class LiveSessionsResourceUnidentifiedCallerTest extends AbstractLiveSessionReso
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("unidentifiedCallers")
+    @MethodSource("io.gravitee.gamma.rest.UnidentifiedCallerFilter#unidentifiedCallers")
     void should_answer_401_to_a_caller_who_is_not_a_user_and_searches(String caseName, Authentication unidentified) {
         // Given
         fixture.givenADeployedApi();
-        caller = unidentified;
+        UnidentifiedCallerFilter.callAs(unidentified);
 
         // When
         var response = rootTarget("_search").request().post(json(Map.of("apiId", API_ID)));
@@ -182,11 +169,11 @@ class LiveSessionsResourceUnidentifiedCallerTest extends AbstractLiveSessionReso
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("unidentifiedCallers")
+    @MethodSource("io.gravitee.gamma.rest.UnidentifiedCallerFilter#unidentifiedCallers")
     void should_answer_401_to_a_caller_who_is_not_a_user_and_reads_a_session(String caseName, Authentication unidentified) {
         // Given
         fixture.givenASession(session -> session);
-        caller = unidentified;
+        UnidentifiedCallerFilter.callAs(unidentified);
 
         // When
         var response = rootTarget(SESSION_ID).request().get();
@@ -197,10 +184,10 @@ class LiveSessionsResourceUnidentifiedCallerTest extends AbstractLiveSessionReso
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("unidentifiedCallers")
+    @MethodSource("io.gravitee.gamma.rest.UnidentifiedCallerFilter#unidentifiedCallers")
     void should_answer_401_before_looking_for_the_session(String caseName, Authentication unidentified) {
         // Given
-        caller = unidentified;
+        UnidentifiedCallerFilter.callAs(unidentified);
 
         // When
         var response = rootTarget("unknown").request().get();
@@ -210,11 +197,11 @@ class LiveSessionsResourceUnidentifiedCallerTest extends AbstractLiveSessionReso
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("unidentifiedCallers")
+    @MethodSource("io.gravitee.gamma.rest.UnidentifiedCallerFilter#unidentifiedCallers")
     void should_answer_401_to_a_caller_who_is_not_a_user_and_stops_a_session(String caseName, Authentication unidentified) {
         // Given
         var running = fixture.givenASession(session -> session);
-        caller = unidentified;
+        UnidentifiedCallerFilter.callAs(unidentified);
 
         // When
         var response = rootTarget(SESSION_ID).path("_stop").request().post(null);
@@ -230,10 +217,10 @@ class LiveSessionsResourceUnidentifiedCallerTest extends AbstractLiveSessionReso
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("unidentifiedCallers")
+    @MethodSource("io.gravitee.gamma.rest.UnidentifiedCallerFilter#unidentifiedCallers")
     void should_answer_401_before_looking_for_the_session_to_stop(String caseName, Authentication unidentified) {
         // Given
-        caller = unidentified;
+        UnidentifiedCallerFilter.callAs(unidentified);
 
         // When
         var response = rootTarget("unknown").path("_stop").request().post(null);
@@ -243,11 +230,11 @@ class LiveSessionsResourceUnidentifiedCallerTest extends AbstractLiveSessionReso
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("unidentifiedCallers")
+    @MethodSource("io.gravitee.gamma.rest.UnidentifiedCallerFilter#unidentifiedCallers")
     void should_answer_401_to_a_caller_who_is_not_a_user_and_renames_a_session(String caseName, Authentication unidentified) {
         // Given
         var running = fixture.givenASession(session -> session);
-        caller = unidentified;
+        UnidentifiedCallerFilter.callAs(unidentified);
 
         // When
         var response = rootTarget(SESSION_ID).request().put(json(Map.of("name", "Bug du header")));
@@ -262,10 +249,10 @@ class LiveSessionsResourceUnidentifiedCallerTest extends AbstractLiveSessionReso
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("unidentifiedCallers")
+    @MethodSource("io.gravitee.gamma.rest.UnidentifiedCallerFilter#unidentifiedCallers")
     void should_answer_401_before_looking_for_the_session_to_rename(String caseName, Authentication unidentified) {
         // Given
-        caller = unidentified;
+        UnidentifiedCallerFilter.callAs(unidentified);
 
         // When
         var response = rootTarget("unknown").request().put(json(Map.of("name", "Bug du header")));
@@ -275,11 +262,11 @@ class LiveSessionsResourceUnidentifiedCallerTest extends AbstractLiveSessionReso
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("unidentifiedCallers")
+    @MethodSource("io.gravitee.gamma.rest.UnidentifiedCallerFilter#unidentifiedCallers")
     void should_answer_401_to_a_caller_who_is_not_a_user_and_deletes_a_session(String caseName, Authentication unidentified) {
         // Given
         var stopped = fixture.givenASession(session -> session.stoppedAt(NOW.plusSeconds(1)).stoppedBy(USER_ID));
-        caller = unidentified;
+        UnidentifiedCallerFilter.callAs(unidentified);
 
         // When
         var response = rootTarget(SESSION_ID).request().delete();
@@ -294,10 +281,10 @@ class LiveSessionsResourceUnidentifiedCallerTest extends AbstractLiveSessionReso
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("unidentifiedCallers")
+    @MethodSource("io.gravitee.gamma.rest.UnidentifiedCallerFilter#unidentifiedCallers")
     void should_answer_401_before_looking_for_the_session_to_delete(String caseName, Authentication unidentified) {
         // Given
-        caller = unidentified;
+        UnidentifiedCallerFilter.callAs(unidentified);
 
         // When
         var response = rootTarget("unknown").request().delete();
@@ -328,18 +315,5 @@ class LiveSessionsResourceUnidentifiedCallerTest extends AbstractLiveSessionReso
         // Then
         assertThat(response.getStatus()).isEqualTo(UNAUTHORIZED_401);
         assertThat(fixture.sessions.sessions()).containsExactly(running);
-    }
-
-    /** Runs after the filter that authenticates the caller of the other tests. */
-    @Priority(20)
-    public static class UnidentifiedCallerFilter implements ContainerRequestFilter {
-
-        @Override
-        public void filter(ContainerRequestContext requestContext) {
-            SecurityContextHolder.clearContext();
-            if (caller != null) {
-                SecurityContextHolder.getContext().setAuthentication(caller);
-            }
-        }
     }
 }
