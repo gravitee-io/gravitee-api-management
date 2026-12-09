@@ -522,6 +522,33 @@ describe('ApplicationTabSettingsCertificatesComponent', () => {
       consoleErrorSpy.mockRestore();
     });
 
+    it('should cancel the first read of the request when a submission reads it again', async () => {
+      setCsrUploadEnabled(true);
+      fixture.detectChanges();
+      httpTestingController
+        .match(req => req.url.includes(`/applications/${applicationId}/certificates`))
+        .forEach(req => req.flush({ data: [fakeCertificate()], metadata: { paginateMetaData: { totalElements: 1 } } }));
+      const firstRead = httpTestingController.expectOne(`${TESTING_BASE_URL}/applications/${applicationId}/certificate-request`);
+
+      getSubmitCsrButton()!.click();
+      fixture.detectChanges();
+      const dialog = await rootLoader.getHarness(SubmitCsrDialogHarness);
+      await (await dialog.csrInput())!.setValue(PEM_CSR);
+      await dialog.clickSubmit();
+      httpTestingController
+        .expectOne(req => req.method === 'POST' && req.url.endsWith('/certificate-request'))
+        .flush({ id: 'csr-1', csr: PEM_CSR, status: 'PENDING' }, { status: 201, statusText: 'Created' });
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      const secondRead = httpTestingController.expectOne(req => req.method === 'GET' && req.url.endsWith('/certificate-request'));
+      expect(firstRead.cancelled).toBe(true);
+      secondRead.flush(PENDING_REQUEST);
+      fixture.detectChanges();
+
+      expect(getRowTexts()[0]).toContain('Pending');
+    });
+
     it('should keep the confirmation until it is dismissed', async () => {
       setCsrUploadEnabled(true);
       await initWithCertificates([fakeCertificate()]);

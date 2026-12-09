@@ -326,6 +326,28 @@ describe('SubmitCsrDialogComponent', () => {
     expectSubmitted(PEM_CSR.trim());
   });
 
+  it('should stay empty when the binary file is removed while another file is being read', async () => {
+    await selectCsrFile(new File([DER_BYTES], 'first.req'));
+    const reads = holdFileReads();
+    chooseCsrFile(new File([PEM_CSR], 'second.csr'));
+    fixture.nativeElement.querySelector('[data-testid="csr-remove-file"]').click();
+    fixture.detectChanges();
+    await reads[0].finish();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="csr-der-file"]')).toBeNull();
+    expect(await (await harness.csrInput())!.getValue()).toBe('');
+    expect(await harness.isSubmitDisabled()).toBe(true);
+  });
+
+  it('should not allow submitting again while the request is being sent', async () => {
+    await (await harness.csrInput())!.setValue(PEM_CSR);
+    await harness.clickSubmit();
+
+    expect(await harness.isSubmitDisabled()).toBe(true);
+
+    expectSubmitted(PEM_CSR.trim());
+  });
+
   it('should close without a result on cancel', async () => {
     await harness.clickCancel();
 

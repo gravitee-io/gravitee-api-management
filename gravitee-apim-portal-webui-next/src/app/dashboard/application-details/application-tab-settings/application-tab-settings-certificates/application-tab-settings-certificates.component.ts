@@ -22,7 +22,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatTabsModule } from '@angular/material/tabs';
 import { differenceInCalendarDays } from 'date-fns';
 import { kebabCase } from 'lodash';
-import { EMPTY, map, Observable, of, switchMap, tap } from 'rxjs';
+import { EMPTY, map, Observable, of, Subscription, switchMap, tap } from 'rxjs';
 
 import { AddCertificateDialogComponent, AddCertificateDialogData } from './add-certificate-dialog/add-certificate-dialog.component';
 import { SubmitCsrDialogComponent, SubmitCsrDialogData } from './submit-csr-dialog/submit-csr-dialog.component';
@@ -70,6 +70,7 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
 
   isCsrSubmitted = signal(false);
   certificateRequest = signal<ClientCertificateRequest | null>(null);
+  private certificateRequestLoad?: Subscription;
 
   canManage = computed(() => this.userApplicationPermissions().DEFINITION?.includes('U') ?? false);
   isCsrUploadEnabled = computed(() => this.configService.configuration?.portalNext?.csrUpload?.enabled === true);
@@ -264,7 +265,9 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
   }
 
   private loadCertificateRequest(): void {
-    this.certService
+    // A read that is still running would otherwise answer after this newer one, with an outdated request.
+    this.certificateRequestLoad?.unsubscribe();
+    this.certificateRequestLoad = this.certService
       .getCertificateRequest(this.applicationId())
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
