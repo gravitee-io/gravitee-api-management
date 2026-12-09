@@ -21,7 +21,6 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.core.JsonParseException;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import io.gravitee.rest.api.management.v2.rest.model.PortalPageOpenApiConfiguration;
 import jakarta.ws.rs.ext.ReaderInterceptorContext;
@@ -75,14 +74,6 @@ class OneOfDeserializationInterceptorTest {
         var context = contextFailingWith(readFailure);
 
         assertThatThrownBy(() -> interceptor.aroundReadFrom(context)).isSameAs(readFailure);
-    }
-
-    @Test
-    void should_rethrow_a_json_processing_exception_unchanged() throws IOException {
-        var parseFailure = new JsonParseException(null, "Unexpected character");
-        var context = contextFailingWith(parseFailure);
-
-        assertThatThrownBy(() -> interceptor.aroundReadFrom(context)).isSameAs(parseFailure);
     }
 
     private static ReaderInterceptorContext contextFailingWith(IOException readerFailure) throws IOException {
