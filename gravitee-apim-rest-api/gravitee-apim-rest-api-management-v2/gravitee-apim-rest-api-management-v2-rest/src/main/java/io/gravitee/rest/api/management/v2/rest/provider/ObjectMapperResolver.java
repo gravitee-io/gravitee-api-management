@@ -39,6 +39,9 @@ public class ObjectMapperResolver implements ContextResolver<ObjectMapper> {
 
     public ObjectMapperResolver() {
         mapper = new GraviteeMapper();
+        // Jersey 3.1 hands this default printer to every response; it is stateful, so concurrent responses corrupt each
+        // other's indentation. Without one, Jersey builds a fresh printer per response, with the same output.
+        mapper.setDefaultPrettyPrinter(null);
         mapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
         mapper.registerModule(
             new SimpleModule()
