@@ -504,7 +504,14 @@ class PortalPageContentsResourceTest extends AbstractPortalNavigationResourceTes
         @ValueSource(strings = { "{}", "{\"viewer\":\"FOO\"}" })
         void should_return_400_when_viewer_is_missing_or_unknown(String configuration) {
             // Given
-            allowDocumentationUpdate();
+            when(
+                permissionService.hasPermission(
+                    GraviteeContext.getExecutionContext(),
+                    RolePermission.ENVIRONMENT_DOCUMENTATION,
+                    ENVIRONMENT,
+                    RolePermissionAction.UPDATE
+                )
+            ).thenReturn(true);
 
             // When
             Response response = target.path(CONTENT_ID).path("configuration").request().method("PATCH", Entity.json(configuration));
@@ -516,17 +523,6 @@ class PortalPageContentsResourceTest extends AbstractPortalNavigationResourceTes
                 .satisfies(error -> assertThat(error.getTechnicalCode()).isEqualTo("invalidValue"));
             var storedContent = (OpenApiPageContent) portalPageContentCrudService.storage().getFirst();
             assertThat(storedContent.getViewerSettings()).isEqualTo(new RedocConfiguration());
-        }
-
-        private void allowDocumentationUpdate() {
-            when(
-                permissionService.hasPermission(
-                    GraviteeContext.getExecutionContext(),
-                    RolePermission.ENVIRONMENT_DOCUMENTATION,
-                    ENVIRONMENT,
-                    RolePermissionAction.UPDATE
-                )
-            ).thenReturn(true);
         }
 
         @Test
