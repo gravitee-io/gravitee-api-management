@@ -173,8 +173,17 @@ public class JdbcIntegrationRepository extends JdbcAbstractCrudRepository<JdbcIn
         try {
             var created = super.create(JdbcIntegration.fromIntegration(integration)).toIntegration(integration.getGroups());
             if (integration.getAgentState() != null) {
-                updateAgentState(integration.getId(), null, integration.getAgentState());
-                created.setAgentState(integration.getAgentState());
+                var agentState = integration.getAgentState();
+                jdbcTemplate.update(
+                    "update " +
+                        tableName +
+                        " set agent_state = ?, agent_recorded_organization_id = ?, agent_state_revision = ? where id = ?",
+                    JdbcIntegration.writeAgentState(agentState),
+                    agentState.getRecordedOrganizationId(),
+                    agentState.getRevision(),
+                    integration.getId()
+                );
+                created.setAgentState(agentState);
             }
             return created;
         } catch (JsonProcessingException e) {
@@ -209,19 +218,28 @@ public class JdbcIntegrationRepository extends JdbcAbstractCrudRepository<JdbcIn
     }
 
     @Override
-    public boolean updateAgentState(String integrationId, String recordedOrganizationId, IntegrationAgentState agentState)
+    public boolean updateAgentState(String integrationId, long revision, String recordedOrganizationId, IntegrationAgentState agentState)
         throws TechnicalException {
         var sql =
             "update " +
             tableName +
-            " set agent_state = ?, agent_recorded_organization_id = ? where id = ? and agent_recorded_organization_id " +
+            " set agent_state = ?, agent_recorded_organization_id = ?, agent_state_revision = ?" +
+            " where id = ? and coalesce(agent_state_revision, 0) = ? and agent_recorded_organization_id " +
             (recordedOrganizationId == null ? "is null" : "= ?");
-        var newRecordedOrganizationId = agentState != null ? agentState.getRecordedOrganizationId() : null;
+        var written = agentState != null ? agentState.toBuilder().revision(revision + 1).build() : null;
+        var newRecordedOrganizationId = written != null ? written.getRecordedOrganizationId() : null;
         try {
-            var serializedState = JdbcIntegration.writeAgentState(agentState);
+            var serializedState = JdbcIntegration.writeAgentState(written);
             var args = recordedOrganizationId == null
-                ? new Object[] { serializedState, newRecordedOrganizationId, integrationId }
-                : new Object[] { serializedState, newRecordedOrganizationId, integrationId, recordedOrganizationId };
+                ? new Object[] { serializedState, newRecordedOrganizationId, revision + 1, integrationId, revision }
+                : new Object[] {
+                    serializedState,
+                    newRecordedOrganizationId,
+                    revision + 1,
+                    integrationId,
+                    revision,
+                    recordedOrganizationId,
+                };
             return jdbcTemplate.update(sql, args) > 0;
         } catch (JsonProcessingException e) {
             throw new TechnicalException("Failed to update the agent state of Integration id = " + integrationId, e);

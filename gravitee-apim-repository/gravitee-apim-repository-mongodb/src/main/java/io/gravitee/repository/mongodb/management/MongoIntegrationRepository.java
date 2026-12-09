@@ -78,10 +78,11 @@ public class MongoIntegrationRepository implements IntegrationRepository {
     }
 
     @Override
-    public boolean updateAgentState(String integrationId, String recordedOrganizationId, IntegrationAgentState agentState)
+    public boolean updateAgentState(String integrationId, long revision, String recordedOrganizationId, IntegrationAgentState agentState)
         throws TechnicalException {
         log.debug("Update agent state of integration [{}]", integrationId);
-        return internalRepository.updateAgentState(integrationId, recordedOrganizationId, mapper.map(agentState));
+        var written = agentState != null ? agentState.toBuilder().revision(revision + 1).build() : null;
+        return internalRepository.updateAgentState(integrationId, revision, recordedOrganizationId, mapper.map(written));
     }
 
     @Override

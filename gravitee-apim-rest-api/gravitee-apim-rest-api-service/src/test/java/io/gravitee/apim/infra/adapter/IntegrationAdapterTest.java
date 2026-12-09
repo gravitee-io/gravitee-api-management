@@ -16,15 +16,19 @@
 package io.gravitee.apim.infra.adapter;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.entry;
 
+import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationApi;
+import io.gravitee.apim.core.integration.model.ProductPlanSetting;
 import io.gravitee.integration.api.model.Api;
 import io.gravitee.integration.api.model.Metadata;
 import io.gravitee.integration.api.model.PlanSecurityType;
+import io.gravitee.repository.management.model.integration.IntegrationAgentState;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
 
 class IntegrationAdapterTest {
 
@@ -45,9 +49,38 @@ class IntegrationAdapterTest {
         );
     }
 
-    @ParameterizedTest
-    @EnumSource(value = PlanSecurityType.class, names = { "MTLS", "UNKNOWN" })
-    void should_map_a_plan_type_apim_does_not_ingest_to_no_type(PlanSecurityType type) {
-        assertThat(IntegrationAdapter.INSTANCE.map(type)).isNull();
+    @Test
+    void should_map_every_plan_type_of_the_contract() {
+        assertThat(IntegrationAdapter.INSTANCE.map(PlanSecurityType.MTLS)).isEqualTo(IntegrationApi.PlanType.MTLS);
+        assertThat(IntegrationAdapter.INSTANCE.map(PlanSecurityType.OAUTH2)).isEqualTo(IntegrationApi.PlanType.OAUTH2);
+        assertThat(IntegrationAdapter.INSTANCE.map(PlanSecurityType.API_KEY)).isEqualTo(IntegrationApi.PlanType.API_KEY);
+        assertThat(IntegrationAdapter.INSTANCE.map(PlanSecurityType.JWT)).isEqualTo(IntegrationApi.PlanType.JWT);
+    }
+
+    @Test
+    void should_map_a_plan_type_this_version_does_not_know_to_no_type() {
+        assertThat(IntegrationAdapter.INSTANCE.map(PlanSecurityType.UNKNOWN)).isNull();
+    }
+
+    @Test
+    void should_read_a_stored_plan_setting_leniently() {
+        var stored = io.gravitee.repository.management.model.Integration.builder()
+            .id("integration-id")
+            .provider("solace")
+            .groups(Set.of())
+            .agentState(
+                IntegrationAgentState.builder()
+                    .productPlanSettings(
+                        Map.of("evtapiprod-7qx2l", new IntegrationAgentState.ProductPlanSetting(List.of("OAUTH2", "FOO"), "FOO"))
+                    )
+                    .build()
+            )
+            .build();
+
+        var integration = (Integration.ApiIntegration) IntegrationAdapter.INSTANCE.toEntity(stored);
+
+        assertThat(integration.agentState().productPlanSettings()).containsExactly(
+            entry("evtapiprod-7qx2l", new ProductPlanSetting(List.of(IntegrationApi.PlanType.OAUTH2), ProductPlanSetting.Source.UNKNOWN))
+        );
     }
 }

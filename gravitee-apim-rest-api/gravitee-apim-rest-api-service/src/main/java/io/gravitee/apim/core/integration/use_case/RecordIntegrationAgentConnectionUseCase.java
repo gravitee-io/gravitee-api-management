@@ -29,25 +29,10 @@ public class RecordIntegrationAgentConnectionUseCase {
 
     private final IntegrationCrudService integrationCrudService;
 
-    /**
-     * The write is conditional on the organization recorded at the read. An organization, once recorded, never changes, so when
-     * another connection recorded one since the read, a second read sees it and this connection is judged against it.
-     */
     public void execute(Input input) {
-        if (!writeConnection(input) && !writeConnection(input)) {
-            throw new IllegalStateException("The agent state of integration " + input.integrationId() + " changed while recording it");
-        }
-    }
-
-    private boolean writeConnection(Input input) {
-        return integrationCrudService
-            .findApiIntegrationById(input.integrationId())
-            .map(integration -> {
-                var state = integration.agentStateOrInitial();
-                var connected = state.connected(input.capabilities(), input.organizationId());
-                return integrationCrudService.updateAgentState(integration.id(), state.recordedOrganizationId(), connected);
-            })
-            .orElse(true);
+        integrationCrudService.updateAgentState(input.integrationId(), state ->
+            state.connected(input.capabilities(), input.organizationId())
+        );
     }
 
     /**
