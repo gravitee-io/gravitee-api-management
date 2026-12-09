@@ -51,6 +51,11 @@ describe('Distribution release tests', () => {
       expect(aihub).not.toContain('Create release note pull request');
       expect(guardOf('4.13.1')).toContain('Create release note pull request');
     });
+
+    it('should not trigger the API docs ingestion', () => {
+      expect(aihub).not.toContain('Trigger APIM API docs ingestion');
+      expect(guardOf('4.13.1')).toContain('Trigger APIM API docs ingestion');
+    });
   });
 
   it('should refuse a core pin that is a SNAPSHOT', () => {
