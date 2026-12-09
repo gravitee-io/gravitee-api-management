@@ -34,6 +34,7 @@ import io.gravitee.rest.api.model.settings.Email;
 import io.gravitee.rest.api.model.settings.Enabled;
 import io.gravitee.rest.api.model.settings.PortalSettingsEntity;
 import io.gravitee.rest.api.service.common.ExecutionContext;
+import io.gravitee.rest.api.service.exceptions.DefaultApplicationCreationLockedException;
 import io.gravitee.rest.api.service.exceptions.EnvironmentNotFoundException;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validation;
@@ -211,5 +212,22 @@ public class PortalSettingsResourceTest extends AbstractResourceTest {
         assertEquals(OK_200, response.getStatus());
         JsonNode application = response.readEntity(JsonNode.class).get("application");
         assertFalse(application.get("defaultApplication").get("enabled").asBoolean());
+    }
+
+    @Test
+    public void should_return_400_when_the_installation_locks_default_application_creation() {
+        doThrow(new DefaultApplicationCreationLockedException())
+            .when(configService)
+            .save(any(ExecutionContext.class), any(PortalSettingsEntity.class));
+
+        final Response response = envTarget()
+            .request()
+            .post(Entity.json("{\"application\": {\"defaultApplication\": {\"enabled\": true}}}"));
+
+        assertEquals(BAD_REQUEST_400, response.getStatus());
+        assertEquals(
+            "Default application creation is disabled for this installation, so it cannot be turned on for this environment.",
+            response.readEntity(JsonNode.class).get("message").asText()
+        );
     }
 }
