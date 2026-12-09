@@ -139,6 +139,7 @@ export class DistributionReleaseWorkflow {
       ...(triggerSaas ? ['Trigger SaaS Chainguard Docker images creation'] : chainguardImages),
     ];
 
+    const skipApiDocsIngestion = isAihubBranch(environment.branch);
     const triggerApimApiDocsPipelineJob = TriggerApimApiDocsPipelineJob.create(environment);
     dynamicConfig.addJob(triggerApimApiDocsPipelineJob);
 
@@ -361,14 +362,19 @@ export class DistributionReleaseWorkflow {
         : []),
 
       // Trigger gravitee-apim-api-docs ingestion (fire-and-forget; the docs
-      // pipeline resolves the jars from the Azure feed on its side).
-      new workflow.WorkflowJob(triggerApimApiDocsPipelineJob, {
-        context: [...config.jobContext, 'keeper-orb-publishing'],
-        name: 'Trigger APIM API docs ingestion',
-        // Not the core's publication, which is another lane's now: the docs pipeline resolves
-        // the jars from the feed itself, so it only has to be told once this release is real.
-        requires: afterImagesPublished,
-      }),
+      // pipeline resolves the jars from the Azure feed on its side). The AI Hub pre-releases are a
+      // 4.14 under a 4.15 number: the docs site would list them beside the real 4.15 line.
+      ...(skipApiDocsIngestion
+        ? []
+        : [
+            new workflow.WorkflowJob(triggerApimApiDocsPipelineJob, {
+              context: [...config.jobContext, 'keeper-orb-publishing'],
+              name: 'Trigger APIM API docs ingestion',
+              // Not the core's publication, which is another lane's now: the docs pipeline resolves
+              // the jars from the feed itself, so it only has to be told once this release is real.
+              requires: afterImagesPublished,
+            }),
+          ]),
 
       // Release Helm chart
       new workflow.WorkflowJob(releaseHelmJob, {
@@ -399,7 +405,7 @@ export class DistributionReleaseWorkflow {
         thread: 'release-completed',
         requires: [
           'Release Helm Chart',
-          'Trigger APIM API docs ingestion',
+          ...(skipApiDocsIngestion ? [] : ['Trigger APIM API docs ingestion']),
           `Build and push RPM packages for APIM ${environment.graviteeioVersion}${environment.isDryRun ? ' - Dry Run' : ''}`,
           ...(environment.isDryRun ? [] : [deployDistributionResourcesJobName]),
         ],
