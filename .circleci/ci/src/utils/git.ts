@@ -26,10 +26,10 @@ export const diffRef = (commonCommitHash: string, baseBranch: string): string =>
   isBlank(commonCommitHash) ? baseBranch : commonCommitHash;
 
 /**
- * Returns the files / directories changed between 2 commits
+ * Returns the files changed between 2 commits
  * @param from sha of the commit where to start
  * @param to sha of the commit where to stop. Choose HEAD if undefined
- * @return {string[]} Files and directories changed. It will only contain 1st level items (element on the root of the repository)
+ * @return {string[]} Changed file paths, relative to the repository root, each listed once
  */
 export const changedFiles = async (from: string, to = 'HEAD'): Promise<string[]> => {
   const stdout = await run('git', diffArgs(from, to));
@@ -39,14 +39,12 @@ export const changedFiles = async (from: string, to = 'HEAD'): Promise<string[]>
 export const toChangedPaths = (stdout: string): string[] =>
   stdout
     .split('\n')
-    .map(keepFirstPathItem)
     .filter(removeDuplicate)
     .filter((f) => f.length > 0);
 
 // Three dots: diff from the merge base, so what the base branch gained since this branch started
 // is not reported as a change of this branch.
 const diffArgs = (from: string, to: string) => ['--no-pager', 'diff', '--name-only', `${from}...${to}`];
-const keepFirstPathItem = (path: string) => path.split('/')[0];
 const removeDuplicate = (path: string, index: number, arr: string[]) => arr.indexOf(path) === index;
 
 export const remoteTags = async (): Promise<string[]> =>
