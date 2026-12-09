@@ -100,6 +100,36 @@ class PlanTest {
         assertThat(throwable).isInstanceOf(ValidationDomainException.class);
     }
 
+    @Test
+    void update_should_refuse_an_api_product_as_owner_of_a_legacy_plan() {
+        var existing = aLegacyPlanOf("my-api");
+        var incoming = existing.toBuilder().referenceId("my-api").referenceType(GenericPlanEntity.ReferenceType.API_PRODUCT).build();
+
+        var throwable = catchThrowable(() -> existing.update(incoming));
+
+        assertThat(throwable).isInstanceOf(ValidationDomainException.class);
+    }
+
+    @Test
+    void update_should_refuse_an_api_product_type_without_owner_on_a_legacy_plan() {
+        var existing = aLegacyPlanOf("my-api");
+        var incoming = existing.toBuilder().referenceId(null).referenceType(GenericPlanEntity.ReferenceType.API_PRODUCT).build();
+
+        var throwable = catchThrowable(() -> existing.update(incoming));
+
+        assertThat(throwable).isInstanceOf(ValidationDomainException.class);
+    }
+
+    @Test
+    void update_should_leave_a_legacy_plan_without_owner_when_updated_plan_has_none() {
+        var existing = aLegacyPlanOf("my-api");
+
+        var result = existing.update(existing.toBuilder().build());
+
+        assertThat(result.getReferenceId()).isNull();
+        assertThat(result.getReferenceType()).isNull();
+    }
+
     private static Plan aLegacyPlanOf(String apiId) {
         return PlanFixtures.HttpV4.anApiKey().toBuilder().apiId(apiId).referenceId(null).referenceType(null).build();
     }
