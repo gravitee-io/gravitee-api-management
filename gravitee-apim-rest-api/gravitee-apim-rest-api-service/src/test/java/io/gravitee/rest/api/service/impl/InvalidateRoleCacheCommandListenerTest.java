@@ -18,6 +18,7 @@ package io.gravitee.rest.api.service.impl;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -85,6 +86,23 @@ class InvalidateRoleCacheCommandListenerTest {
         listener.onEvent(event);
 
         verify(membershipService).invalidatePermissionCacheForReference("APPLICATION", "app-1");
+    }
+
+    @Test
+    void should_invalidate_the_permissions_of_every_member_of_an_edited_role() {
+        String jsonContent =
+            "{\"referenceType\":\"ROLE\",\"referenceId\":\"role-1\",\"memberType\":\"USER\",\"memberId\":\"\",\"roleId\":\"role-1\"}";
+        CommandEntity commandEntity = mock(CommandEntity.class);
+        when(commandEntity.getTags()).thenReturn(List.of(CommandTags.GROUP_DEFAULT_ROLES_UPDATE));
+        when(commandEntity.getContent()).thenReturn(jsonContent);
+        Event<CommandEvent, CommandEntity> event = mock(Event.class);
+        when(event.type()).thenReturn(CommandEvent.TO_PROCESS);
+        when(event.content()).thenReturn(commandEntity);
+
+        listener.onEvent(event);
+
+        verify(membershipService).invalidateCacheForRole("role-1");
+        verifyNoMoreInteractions(membershipService);
     }
 
     @Test

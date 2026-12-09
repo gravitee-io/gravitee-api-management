@@ -31,6 +31,7 @@ import io.gravitee.rest.api.service.exceptions.TransferOwnershipNotAllowedExcept
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import lombok.AllArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -145,5 +146,16 @@ public class MembershipDomainServiceLegacyWrapper implements MembershipDomainSer
         if (!hasOwnerId && !hasUserRef) {
             throw new InvalidDataException("Transfer ownership requires either newPrimaryOwnerId or userReference to be provided.");
         }
+    }
+
+    @Override
+    public void invalidatePermissionCacheIfGroupsChanged(
+        ExecutionContext executionContext,
+        MembershipReferenceType referenceType,
+        String referenceId,
+        Set<String> groupsBefore,
+        Set<String> groupsAfter
+    ) {
+        legacyService.invalidatePermissionCacheIfGroupsChanged(executionContext, referenceType, referenceId, groupsBefore, groupsAfter);
     }
 }

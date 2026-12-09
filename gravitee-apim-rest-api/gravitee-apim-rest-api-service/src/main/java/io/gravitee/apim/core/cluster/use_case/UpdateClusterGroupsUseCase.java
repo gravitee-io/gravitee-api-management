@@ -24,9 +24,13 @@ import io.gravitee.apim.core.cluster.crud_service.ClusterCrudService;
 import io.gravitee.apim.core.cluster.domain_service.ValidateClusterService;
 import io.gravitee.apim.core.cluster.model.Cluster;
 import io.gravitee.apim.core.cluster.model.ClusterAuditEvent;
+import io.gravitee.apim.core.membership.domain_service.MembershipDomainService;
 import io.gravitee.common.utils.TimeProvider;
+import io.gravitee.rest.api.model.MembershipReferenceType;
+import io.gravitee.rest.api.service.common.ExecutionContext;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import lombok.AllArgsConstructor;
@@ -37,17 +41,30 @@ public class UpdateClusterGroupsUseCase {
 
     private final ClusterCrudService clusterCrudService;
     private final AuditDomainService auditService;
+    private final MembershipDomainService membershipDomainService;
 
     public record Input(String clusterId, Set<String> groups, AuditInfo auditInfo) {}
 
     public record Output(Set<String> groups) {}
 
     public Output execute(Input input) {
+        Set<String> groupsBefore = clusterCrudService
+            .findByIdAndEnvironmentId(input.clusterId, input.auditInfo().environmentId())
+            .getGroups();
+        groupsBefore = groupsBefore == null ? null : new HashSet<>(groupsBefore);
         clusterCrudService.updateGroups(input.clusterId, input.auditInfo().environmentId(), input.groups());
 
         Set<String> updatedGroups = clusterCrudService
             .findByIdAndEnvironmentId(input.clusterId, input.auditInfo().environmentId())
             .getGroups();
+
+        membershipDomainService.invalidatePermissionCacheIfGroupsChanged(
+            new ExecutionContext(input.auditInfo().organizationId(), input.auditInfo().environmentId()),
+            MembershipReferenceType.CLUSTER,
+            input.clusterId,
+            groupsBefore,
+            updatedGroups
+        );
 
         createAuditLog(updatedGroups, input.groups(), input.clusterId, input.auditInfo());
 

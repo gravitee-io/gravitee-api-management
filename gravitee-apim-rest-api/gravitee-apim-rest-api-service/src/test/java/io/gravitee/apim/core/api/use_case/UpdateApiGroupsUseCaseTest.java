@@ -26,6 +26,7 @@ import fixtures.core.model.ApiFixtures;
 import inmemory.ApiCrudServiceInMemory;
 import inmemory.AuditCrudServiceInMemory;
 import inmemory.GroupQueryServiceInMemory;
+import inmemory.MembershipDomainServiceInMemory;
 import inmemory.MembershipQueryServiceInMemory;
 import inmemory.UserCrudServiceInMemory;
 import io.gravitee.apim.core.api.exception.ApiNotFoundException;
@@ -44,6 +45,7 @@ import io.gravitee.apim.core.membership.model.PrimaryOwnerEntity;
 import io.gravitee.apim.core.permission.domain_service.PermissionDomainService;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
 import io.gravitee.common.utils.TimeProvider;
+import io.gravitee.rest.api.model.MembershipReferenceType;
 import io.gravitee.rest.api.model.context.OriginContext;
 import java.time.Clock;
 import java.time.Instant;
@@ -73,6 +75,7 @@ class UpdateApiGroupsUseCaseTest {
     private final ApiPrimaryOwnerDomainService apiPrimaryOwnerDomainService = mock(ApiPrimaryOwnerDomainService.class);
     private final PermissionDomainService permissionDomainService = mock(PermissionDomainService.class);
     private final MembershipQueryServiceInMemory membershipQueryService = new MembershipQueryServiceInMemory();
+    private final MembershipDomainServiceInMemory membershipDomainService = new MembershipDomainServiceInMemory();
 
     private UpdateApiGroupsUseCase useCase;
 
@@ -97,7 +100,8 @@ class UpdateApiGroupsUseCaseTest {
             apiPrimaryOwnerDomainService,
             permissionDomainService,
             membershipQueryService,
-            groupQueryService
+            groupQueryService,
+            membershipDomainService
         );
         lenient().when(permissionDomainService.hasPermission(any(), any(), any(), any(), any())).thenReturn(true);
         apiCrudService.initWith(
@@ -113,7 +117,14 @@ class UpdateApiGroupsUseCaseTest {
 
     @AfterEach
     void tearDown() {
-        Stream.of(apiCrudService, auditCrudService, userCrudService, groupQueryService, membershipQueryService).forEach(s -> s.reset());
+        Stream.of(
+            apiCrudService,
+            auditCrudService,
+            userCrudService,
+            groupQueryService,
+            membershipQueryService,
+            membershipDomainService
+        ).forEach(s -> s.reset());
     }
 
     @Test
@@ -145,6 +156,15 @@ class UpdateApiGroupsUseCaseTest {
                     ""
                 )
             );
+    }
+
+    @Test
+    void should_refresh_the_cached_member_permissions_on_the_api() {
+        useCase.execute(new UpdateApiGroupsUseCase.Input(API_ID, Set.of("group-1"), anAuditInfo(ENV_ID)));
+
+        assertThat(membershipDomainService.permissionCacheInvalidations()).containsExactly(
+            new MembershipDomainServiceInMemory.PermissionCacheInvalidation(MembershipReferenceType.API, API_ID)
+        );
     }
 
     @Test

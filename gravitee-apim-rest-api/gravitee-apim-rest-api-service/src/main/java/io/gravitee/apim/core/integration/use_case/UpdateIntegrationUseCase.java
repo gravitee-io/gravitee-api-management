@@ -26,6 +26,9 @@ import io.gravitee.apim.core.integration.exception.IntegrationGroupValidationExc
 import io.gravitee.apim.core.integration.exception.IntegrationNotFoundException;
 import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.license.domain_service.LicenseDomainService;
+import io.gravitee.apim.core.membership.domain_service.MembershipDomainService;
+import io.gravitee.rest.api.model.MembershipReferenceType;
+import io.gravitee.rest.api.service.common.ExecutionContext;
 import java.util.Collection;
 import java.util.Set;
 import lombok.Builder;
@@ -40,6 +43,7 @@ public class UpdateIntegrationUseCase {
     private final IntegrationCrudService integrationCrudService;
     private final LicenseDomainService licenseDomainService;
     private final ValidateGroupsDomainService validateGroupsDomainService;
+    private final MembershipDomainService membershipDomainService;
 
     public Output execute(Input input) {
         if (!licenseDomainService.isFederationFeatureAllowed(input.auditInfo.organizationId())) {
@@ -65,7 +69,15 @@ public class UpdateIntegrationUseCase {
             );
         };
 
-        return new Output(integrationCrudService.update(integrationToUpdate));
+        var updated = integrationCrudService.update(integrationToUpdate);
+        membershipDomainService.invalidatePermissionCacheIfGroupsChanged(
+            new ExecutionContext(input.auditInfo().organizationId(), input.auditInfo().environmentId()),
+            MembershipReferenceType.INTEGRATION,
+            integrationId,
+            integration.groups(),
+            updated.groups()
+        );
+        return new Output(updated);
     }
 
     private Set<String> validateGroups(Input input) {

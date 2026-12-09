@@ -43,6 +43,13 @@ public class InvalidateRoleCacheCommandEntity {
     @JsonInclude(JsonInclude.Include.NON_DEFAULT)
     private boolean invalidateAllMembers;
 
+    /**
+     * When set, invalidate the cached roles and permissions of every member holding this role, instead of a single member.
+     * Used when the permissions of a role are edited. Omitted from JSON when null so existing commands stay unchanged.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String roleId;
+
     @JsonProperty("created_at")
     private Date createdAt;
 

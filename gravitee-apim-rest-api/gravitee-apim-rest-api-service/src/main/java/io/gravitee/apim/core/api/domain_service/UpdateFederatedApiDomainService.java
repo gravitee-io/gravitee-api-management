@@ -22,9 +22,14 @@ import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
 import io.gravitee.apim.core.audit.model.ApiAuditLogEntity;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.audit.model.event.ApiAuditEvent;
+import io.gravitee.apim.core.membership.domain_service.MembershipDomainService;
 import io.gravitee.apim.core.membership.model.PrimaryOwnerEntity;
 import io.gravitee.common.utils.TimeProvider;
+import io.gravitee.rest.api.model.MembershipReferenceType;
+import io.gravitee.rest.api.service.common.ExecutionContext;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.function.UnaryOperator;
 import lombok.AllArgsConstructor;
 
@@ -37,6 +42,7 @@ public class UpdateFederatedApiDomainService {
     private final ValidateFederatedApiDomainService validateFederatedApiDomainService;
     private final CategoryDomainService categoryDomainService;
     private final ApiIndexerDomainService apiIndexerDomainService;
+    private final MembershipDomainService membershipDomainService;
 
     public Api update(
         String apiId,
@@ -46,6 +52,7 @@ public class UpdateFederatedApiDomainService {
         ApiIndexerDomainService.Context ctx
     ) {
         var currentApi = apiCrudService.get(apiId);
+        Set<String> groupsBefore = currentApi.getGroups() == null ? null : new HashSet<>(currentApi.getGroups());
 
         Api federatedApi = updater.apply(currentApi);
 
@@ -54,6 +61,13 @@ public class UpdateFederatedApiDomainService {
         preparedApi.setUpdatedAt(TimeProvider.now());
 
         Api updated = apiCrudService.update(preparedApi);
+        membershipDomainService.invalidatePermissionCacheIfGroupsChanged(
+            new ExecutionContext(auditInfo.organizationId(), auditInfo.environmentId()),
+            MembershipReferenceType.API,
+            updated.getId(),
+            groupsBefore,
+            updated.getGroups()
+        );
 
         createAuditLog(auditInfo, preparedApi, currentApi);
         apiIndexerDomainService.index(ctx, preparedApi, primaryOwnerEntity);

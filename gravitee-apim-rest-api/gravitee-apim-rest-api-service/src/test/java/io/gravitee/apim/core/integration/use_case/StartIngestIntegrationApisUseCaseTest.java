@@ -41,6 +41,7 @@ import inmemory.IntegrationAgentInMemory;
 import inmemory.IntegrationCrudServiceInMemory;
 import inmemory.LicenseCrudServiceInMemory;
 import inmemory.MembershipCrudServiceInMemory;
+import inmemory.MembershipDomainServiceInMemory;
 import inmemory.MembershipQueryServiceInMemory;
 import inmemory.MetadataCrudServiceInMemory;
 import inmemory.NotificationConfigCrudServiceInMemory;
@@ -253,7 +254,8 @@ class StartIngestIntegrationApisUseCaseTest {
             apiPrimaryOwnerService,
             apiCategoryQueryService2,
             indexer
-        )
+        ),
+        new MembershipDomainServiceInMemory()
     );
     CreateApiDomainService createApiDomainService = new CreateApiDomainService(
         apiCrudService,

@@ -21,6 +21,7 @@ import io.gravitee.rest.api.model.MembershipReferenceType;
 import io.gravitee.rest.api.model.permissions.RoleScope;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import java.util.Map;
+import java.util.Set;
 
 public interface MembershipDomainService {
     Map<String, char[]> getUserMemberPermissions(
@@ -42,4 +43,16 @@ public interface MembershipDomainService {
     );
 
     void addGroupMemberships(ExecutionContext executionContext, String groupId, String userId, String apiRole, String applicationRole);
+
+    /**
+     * Drops the permissions cached on the reference, on every Management API node, when its groups changed: a group grants its
+     * members permissions on what it is attached to. A {@code null} set has no group.
+     */
+    void invalidatePermissionCacheIfGroupsChanged(
+        ExecutionContext executionContext,
+        MembershipReferenceType referenceType,
+        String referenceId,
+        Set<String> groupsBefore,
+        Set<String> groupsAfter
+    );
 }

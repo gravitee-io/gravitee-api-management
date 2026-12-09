@@ -2378,9 +2378,47 @@ public class MembershipServiceImpl extends AbstractService implements Membership
 
         // Invalidate the permissions cache if it's a USER
         if ("USER".equals(memberType)) {
-            String permissionsCacheKey = computeUserPermissionsCacheKey(referenceType, referenceId, memberId);
-            cachedPermissions.invalidate(permissionsCacheKey);
+            if (MembershipReferenceType.GROUP.name().equals(referenceType)) {
+                // A group role also grants permissions on the APIs, API Products and applications of the group, cached under their own key.
+                invalidateUsersPermissions(Set.of(memberId));
+            } else {
+                String permissionsCacheKey = computeUserPermissionsCacheKey(referenceType, referenceId, memberId);
+                cachedPermissions.invalidate(permissionsCacheKey);
+            }
+        } else if ("GROUP".equals(memberType)) {
+            // A role of the group, its default roles included, applies to every user of the group.
+            invalidateGroupsMembersPermissions(Set.of(memberId));
         }
+    }
+
+    private void invalidateGroupsMembersPermissions(Set<String> groupIds) {
+        if (groupIds.isEmpty()) {
+            return;
+        }
+        try {
+            invalidateUsersPermissions(
+                membershipRepository
+                    .findByReferencesAndRoleId(convert(MembershipReferenceType.GROUP), List.copyOf(groupIds), null)
+                    .stream()
+                    .filter(membership -> convert(MembershipMemberType.USER).equals(membership.getMemberType()))
+                    .map(io.gravitee.repository.management.model.Membership::getMemberId)
+                    .collect(Collectors.toSet())
+            );
+        } catch (TechnicalException e) {
+            log.error("Failed to find the members of groups {}, invalidating every cached permission", groupIds, e);
+            cachedPermissions.invalidateAll();
+        }
+    }
+
+    private void invalidateUsersPermissions(Set<String> userIds) {
+        if (userIds.isEmpty()) {
+            return;
+        }
+        // Keys follow computeUserPermissionsCacheKey: <referenceType>#<referenceId>#<userId>.
+        cachedPermissions
+            .asMap()
+            .keySet()
+            .removeIf(key -> userIds.contains(key.substring(key.lastIndexOf('#') + 1)));
     }
 
     @Override
@@ -2405,7 +2443,53 @@ public class MembershipServiceImpl extends AbstractService implements Membership
         sendInvalidatePermissionCacheForReferenceCommand(referenceType, referenceId, executionContext);
     }
 
+    @Override
+    public void invalidatePermissionCacheIfGroupsChanged(
+        ExecutionContext executionContext,
+        MembershipReferenceType referenceType,
+        String referenceId,
+        Set<String> groupsBefore,
+        Set<String> groupsAfter
+    ) {
+        if (!Objects.equals(groupsOrEmpty(groupsBefore), groupsOrEmpty(groupsAfter))) {
+            invalidatePermissionCacheForReferenceAndSendCommand(referenceType.name(), referenceId, executionContext);
+        }
+    }
+
+    private static Set<String> groupsOrEmpty(Set<String> groups) {
+        return groups == null ? Set.of() : groups;
+    }
+
     private void sendInvalidatePermissionCacheForReferenceCommand(String referenceType, String referenceId, ExecutionContext context) {
+        // Nodes that do not know invalidateAllMembers still call invalidateRoleCache, which requires a member type.
+        // The id is empty, so that call drops no real cache entry. Nodes that know the flag clear every user of the reference.
+        sendPermissionCacheCommand(
+            InvalidateRoleCacheCommandEntity.builder()
+                .referenceType(referenceType)
+                .referenceId(referenceId)
+                .memberType(MembershipMemberType.USER.name())
+                .memberId("")
+                .invalidateAllMembers(true)
+                .build(),
+            context
+        );
+    }
+
+    private void sendInvalidateCacheForRoleCommand(String roleId, ExecutionContext context) {
+        // As above: nodes that do not know roleId read a single-member eviction that drops no real cache entry.
+        sendPermissionCacheCommand(
+            InvalidateRoleCacheCommandEntity.builder()
+                .referenceType("ROLE")
+                .referenceId(roleId)
+                .memberType(MembershipMemberType.USER.name())
+                .memberId("")
+                .roleId(roleId)
+                .build(),
+            context
+        );
+    }
+
+    private void sendPermissionCacheCommand(InvalidateRoleCacheCommandEntity eventData, ExecutionContext context) {
         Command command = new Command();
         command.setOrganizationId(context.getOrganizationId());
         command.setFrom(node.id());
@@ -2415,16 +2499,6 @@ public class MembershipServiceImpl extends AbstractService implements Membership
         if (context.hasEnvironmentId()) {
             command.setEnvironmentId(context.getEnvironmentId());
         }
-
-        // Nodes that do not know invalidateAllMembers still call invalidateRoleCache, which requires a member type.
-        // The id is empty, so that call drops no real cache entry. Nodes that know the flag clear every user of the reference.
-        InvalidateRoleCacheCommandEntity eventData = InvalidateRoleCacheCommandEntity.builder()
-            .referenceType(referenceType)
-            .referenceId(referenceId)
-            .memberType(MembershipMemberType.USER.name())
-            .memberId("")
-            .invalidateAllMembers(true)
-            .build();
 
         try {
             command.setContent(this.objectMapper.writeValueAsString(eventData));
@@ -2456,17 +2530,36 @@ public class MembershipServiceImpl extends AbstractService implements Membership
     }
 
     @Override
+    public void invalidateCacheForRoleAndSendCommand(String roleId, ExecutionContext executionContext) {
+        invalidateCacheForRole(roleId);
+        sendInvalidateCacheForRoleCommand(roleId, executionContext);
+    }
+
+    @Override
     public void invalidateCacheForRole(String roleId) {
         try {
             Set<io.gravitee.repository.management.model.Membership> membershipsWithRole = membershipRepository.findByRoleId(roleId);
+            // Group-derived permissions are evicted once for all the groups and users, not once per membership.
+            Set<String> groupIds = new HashSet<>();
+            Set<String> groupUserIds = new HashSet<>();
             for (io.gravitee.repository.management.model.Membership membership : membershipsWithRole) {
-                invalidateRoleCache(
-                    membership.getReferenceType().name(),
-                    membership.getReferenceId(),
-                    membership.getMemberType().name(),
-                    membership.getMemberId()
+                String referenceType = membership.getReferenceType().name();
+                String memberType = membership.getMemberType().name();
+                cachedRoles.invalidate(
+                    computeCachedRoleKey(referenceType, membership.getReferenceId(), memberType, membership.getMemberId())
                 );
+                if ("GROUP".equals(memberType)) {
+                    groupIds.add(membership.getMemberId());
+                } else if (MembershipReferenceType.GROUP.name().equals(referenceType)) {
+                    groupUserIds.add(membership.getMemberId());
+                } else if ("USER".equals(memberType)) {
+                    cachedPermissions.invalidate(
+                        computeUserPermissionsCacheKey(referenceType, membership.getReferenceId(), membership.getMemberId())
+                    );
+                }
             }
+            invalidateUsersPermissions(groupUserIds);
+            invalidateGroupsMembersPermissions(groupIds);
         } catch (TechnicalException ex) {
             log.error("Error invalidating cache for role {}", roleId, ex);
         }

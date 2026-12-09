@@ -37,6 +37,7 @@ import io.gravitee.apim.core.audit.model.event.ApiProductAuditEvent;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.license.domain_service.LicenseDomainService;
 import io.gravitee.apim.core.membership.domain_service.ApiProductPrimaryOwnerDomainService;
+import io.gravitee.apim.core.membership.domain_service.MembershipDomainService;
 import io.gravitee.apim.core.membership.exception.ApiProductPrimaryOwnerNotFoundException;
 import io.gravitee.apim.core.membership.model.PrimaryOwnerEntity;
 import io.gravitee.apim.core.notification.domain_service.TriggerNotificationDomainService;
@@ -46,7 +47,9 @@ import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.plan.query_service.PlanQueryService;
 import io.gravitee.apim.core.secret.domain_service.SecretReferencePermissionDomainService;
 import io.gravitee.common.utils.TimeProvider;
+import io.gravitee.rest.api.model.MembershipReferenceType;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
+import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.exceptions.ForbiddenFeatureException;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -77,6 +80,7 @@ public class UpdateApiProductUseCase {
     private final DeployApiProductDomainService deployApiProductDomainService;
     private final ApiProductResourceValidationDomainService apiProductResourceValidationDomainService;
     private final SecretReferencePermissionDomainService secretReferencePermissionDomainService;
+    private final MembershipDomainService membershipDomainService;
 
     public Output execute(Input input) {
         if (!licenseDomainService.isApiProductDeploymentAllowed(input.auditInfo().organizationId())) {
@@ -97,6 +101,7 @@ public class UpdateApiProductUseCase {
             .toBuilder()
             .apiIds(existingApiProduct.getApiIds() != null ? new HashSet<>(existingApiProduct.getApiIds()) : null)
             .resources(existingApiProduct.getResources() == null ? null : new ArrayList<>(existingApiProduct.getResources()))
+            .groups(existingApiProduct.getGroups() == null ? null : new HashSet<>(existingApiProduct.getGroups()))
             .build();
 
         UpdateApiProduct updateApiProduct = input.updateApiProduct();
@@ -140,6 +145,14 @@ public class UpdateApiProductUseCase {
         existingApiProduct.update(updateApiProduct);
 
         ApiProduct updated = apiProductCrudService.update(existingApiProduct);
+
+        membershipDomainService.invalidatePermissionCacheIfGroupsChanged(
+            new ExecutionContext(input.auditInfo().organizationId(), input.auditInfo().environmentId()),
+            MembershipReferenceType.API_PRODUCT,
+            updated.getId(),
+            beforeUpdate.getGroups(),
+            updated.getGroups()
+        );
 
         autoCleanOrphanedPlanTags(updated, beforeUpdate.getTags());
 

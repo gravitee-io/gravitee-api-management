@@ -29,15 +29,18 @@ import io.gravitee.apim.core.group.domain_service.ValidateGroupsDomainService;
 import io.gravitee.apim.core.group.model.Group;
 import io.gravitee.apim.core.group.query_service.GroupQueryService;
 import io.gravitee.apim.core.membership.domain_service.ApiPrimaryOwnerDomainService;
+import io.gravitee.apim.core.membership.domain_service.MembershipDomainService;
 import io.gravitee.apim.core.membership.exception.ApiPrimaryOwnerNotFoundException;
 import io.gravitee.apim.core.membership.model.Membership;
 import io.gravitee.apim.core.membership.model.PrimaryOwnerEntity;
 import io.gravitee.apim.core.membership.query_service.MembershipQueryService;
 import io.gravitee.apim.core.permission.domain_service.PermissionDomainService;
 import io.gravitee.common.utils.TimeProvider;
+import io.gravitee.rest.api.model.MembershipReferenceType;
 import io.gravitee.rest.api.model.context.OriginContext;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
+import io.gravitee.rest.api.service.common.ExecutionContext;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Optional;
@@ -56,6 +59,7 @@ public class UpdateApiGroupsUseCase {
     private final PermissionDomainService permissionDomainService;
     private final MembershipQueryService membershipQueryService;
     private final GroupQueryService groupQueryService;
+    private final MembershipDomainService membershipDomainService;
 
     public record Input(String apiId, Set<String> groups, AuditInfo auditInfo) {}
 
@@ -89,6 +93,13 @@ public class UpdateApiGroupsUseCase {
 
         api.setGroups(sanitizedGroups);
         Api updated = apiCrudService.update(api);
+        membershipDomainService.invalidatePermissionCacheIfGroupsChanged(
+            new ExecutionContext(input.auditInfo().organizationId(), input.auditInfo().environmentId()),
+            MembershipReferenceType.API,
+            updated.getId(),
+            oldGroups,
+            updated.getGroups()
+        );
 
         createAuditLog(oldGroups, updated.getGroups(), input.apiId(), input.auditInfo());
 

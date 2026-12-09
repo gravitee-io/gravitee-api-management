@@ -37,6 +37,7 @@ import inmemory.ApiProductQueryServiceInMemory;
 import inmemory.ApiQueryServiceInMemory;
 import inmemory.CredentialCrudServiceInMemory;
 import inmemory.LicenseCrudServiceInMemory;
+import inmemory.MembershipDomainServiceInMemory;
 import inmemory.PlanCrudServiceInMemory;
 import inmemory.PlanQueryServiceInMemory;
 import inmemory.TriggerNotificationDomainServiceInMemory;
@@ -68,6 +69,7 @@ import io.gravitee.definition.model.v4.flow.execution.FlowMode;
 import io.gravitee.definition.model.v4.plan.PlanStatus;
 import io.gravitee.definition.model.v4.resource.Resource;
 import io.gravitee.node.api.license.LicenseManager;
+import io.gravitee.rest.api.model.MembershipReferenceType;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import io.gravitee.rest.api.service.exceptions.ForbiddenFeatureException;
 import io.gravitee.rest.api.service.exceptions.InvalidDataException;
@@ -100,6 +102,7 @@ class UpdateApiProductUseCaseTest extends AbstractUseCaseTest {
     );
 
     private final PermissionDomainService permissionDomainService = mock(PermissionDomainService.class);
+    private final MembershipDomainServiceInMemory membershipDomainService = new MembershipDomainServiceInMemory();
     private UpdateApiProductUseCase updateApiProductUseCase;
 
     @BeforeEach
@@ -107,6 +110,7 @@ class UpdateApiProductUseCaseTest extends AbstractUseCaseTest {
         planQueryService.reset();
         planCrudService.reset();
         triggerNotificationDomainService.reset();
+        membershipDomainService.reset();
         var auditService = new AuditDomainService(auditCrudService, userCrudService, new JacksonJsonDiffProcessor());
         var validateApiProductService = new ValidateApiProductService(
             apiQueryService,
@@ -135,7 +139,8 @@ class UpdateApiProductUseCaseTest extends AbstractUseCaseTest {
                 permissionDomainService,
                 new CredentialCrudServiceInMemory(),
                 GraviteeJacksonMapper.getInstance()
-            )
+            ),
+            membershipDomainService
         );
     }
 
@@ -192,6 +197,50 @@ class UpdateApiProductUseCaseTest extends AbstractUseCaseTest {
         verify(apiProductIndexerDomainService).index(any(), eq(output.apiProduct()), any());
         verify(deployApiProductDomainService).deployApiList(AUDIT_INFO, output.apiProduct());
         verify(deployApiProductDomainService, never()).deploy(any(), any());
+    }
+
+    @Test
+    void should_refresh_the_cached_member_permissions_when_the_groups_of_the_api_product_change() {
+        ApiProduct existing = ApiProduct.builder()
+            .id("api-product-id")
+            .name("API Product")
+            .version("1.0.0")
+            .environmentId(ENV_ID)
+            .groups(Set.of("group-1", "group-2"))
+            .build();
+        apiProductCrudService.initWith(List.of(existing));
+        apiProductQueryService.initWith(List.of(existing));
+
+        updateApiProductUseCase.execute(
+            new UpdateApiProductUseCase.Input("api-product-id", UpdateApiProduct.builder().groups(Set.of("group-1")).build(), AUDIT_INFO)
+        );
+
+        assertThat(membershipDomainService.permissionCacheInvalidations()).containsExactly(
+            new MembershipDomainServiceInMemory.PermissionCacheInvalidation(MembershipReferenceType.API_PRODUCT, "api-product-id")
+        );
+    }
+
+    @Test
+    void should_keep_the_cached_member_permissions_when_the_groups_of_the_api_product_do_not_change() {
+        ApiProduct existing = ApiProduct.builder()
+            .id("api-product-id")
+            .name("API Product")
+            .version("1.0.0")
+            .environmentId(ENV_ID)
+            .groups(Set.of("group-1"))
+            .build();
+        apiProductCrudService.initWith(List.of(existing));
+        apiProductQueryService.initWith(List.of(existing));
+
+        updateApiProductUseCase.execute(
+            new UpdateApiProductUseCase.Input(
+                "api-product-id",
+                UpdateApiProduct.builder().name("New Name").groups(Set.of("group-1")).build(),
+                AUDIT_INFO
+            )
+        );
+
+        assertThat(membershipDomainService.permissionCacheInvalidations()).isEmpty();
     }
 
     @Test
@@ -344,7 +393,8 @@ class UpdateApiProductUseCaseTest extends AbstractUseCaseTest {
                 permissionDomainService,
                 new CredentialCrudServiceInMemory(),
                 GraviteeJacksonMapper.getInstance()
-            )
+            ),
+            membershipDomainService
         );
         Resource cache = Resource.builder().name("cache").type("cache").configuration("{\"ttl\":-1}").enabled(true).build();
 

@@ -460,6 +460,13 @@ public class ApiService_UpdateTest {
 
         assertNotNull(apiEntity);
         verify(portalNotificationConfigService, times(1)).removeGroupIds(any(), eq(Set.of("group2")));
+        verify(membershipService).invalidatePermissionCacheIfGroupsChanged(
+            any(),
+            eq(MembershipReferenceType.API),
+            eq(API_ID),
+            eq(Set.of("group1", "group2")),
+            argThat(groups -> groups.contains("group1") && !groups.contains("group2"))
+        );
     }
 
     @Test
