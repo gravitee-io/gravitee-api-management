@@ -28,6 +28,7 @@ import io.gravitee.exchange.api.command.Reply;
 import io.reactivex.rxjava3.core.Single;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.beans.factory.config.BeanDefinition;
@@ -87,17 +88,46 @@ class ModuleCommandHandlerTest {
     }
 
     @Test
-    void should_report_a_failed_lookup_as_an_error_of_the_reply() {
+    void should_answer_an_error_when_the_module_handler_lookup_fails() {
         var failingFactory = new StaticListableBeanFactory() {
             @Override
             public <T> Map<String, T> getBeansOfType(Class<T> type, boolean includeNonSingletons, boolean allowEagerInit) {
                 throw new BeanCreationException("aihub.aiHubCommandHandler", "context closing");
             }
         };
+        var command = anAiHubCommand();
 
-        var reply = new ModuleCommandHandler(CockpitCommandType.AI_HUB.name(), failingFactory).handle(anAiHubCommand());
+        var reply = new ModuleCommandHandler(CockpitCommandType.AI_HUB.name(), failingFactory).handle(command).blockingGet();
 
-        reply.test().assertError(BeanCreationException.class);
+        assertThat(reply.getCommandStatus()).isEqualTo(CommandStatus.ERROR);
+        assertThat(reply.getCommandId()).isEqualTo(command.getId());
+    }
+
+    @Test
+    void should_answer_an_error_when_the_module_handler_throws() {
+        beanFactory.addBean(
+            "aihub.aiHubCommandHandler",
+            new FailingAiHubHandler(() -> {
+                throw new IllegalStateException("boom");
+            })
+        );
+        var command = anAiHubCommand();
+
+        var reply = handler.handle(command).blockingGet();
+
+        assertThat(reply.getCommandStatus()).isEqualTo(CommandStatus.ERROR);
+        assertThat(reply.getCommandId()).isEqualTo(command.getId());
+    }
+
+    @Test
+    void should_answer_an_error_when_the_module_handler_emits_an_error() {
+        beanFactory.addBean("aihub.aiHubCommandHandler", new FailingAiHubHandler(() -> Single.error(new IllegalStateException("boom"))));
+        var command = anAiHubCommand();
+
+        var reply = handler.handle(command).blockingGet();
+
+        assertThat(reply.getCommandStatus()).isEqualTo(CommandStatus.ERROR);
+        assertThat(reply.getCommandId()).isEqualTo(command.getId());
     }
 
     private static AiHubCommand anAiHubCommand() {
@@ -110,6 +140,18 @@ class ModuleCommandHandlerTest {
 
         public CountingHandler() {
             created.incrementAndGet();
+        }
+    }
+
+    record FailingAiHubHandler(Supplier<Single<Reply<?>>> failure) implements CommandHandler<Command<?>, Reply<?>> {
+        @Override
+        public String supportType() {
+            return CockpitCommandType.AI_HUB.name();
+        }
+
+        @Override
+        public Single<Reply<?>> handle(Command<?> command) {
+            return failure.get();
         }
     }
 
