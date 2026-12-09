@@ -20,6 +20,7 @@ import static io.gravitee.rest.api.management.v2.rest.pagination.PaginationInfo.
 import io.gravitee.apim.core.event.query_service.EventQueryService;
 import io.gravitee.apim.core.event.use_case.SearchApiEventUseCase;
 import io.gravitee.apim.core.event.use_case.SearchEventsUseCase;
+import io.gravitee.apim.infra.json.jackson.PlanSecurityPayloadMask;
 import io.gravitee.rest.api.management.v2.rest.mapper.ApiEventMapper;
 import io.gravitee.rest.api.management.v2.rest.model.*;
 import io.gravitee.rest.api.management.v2.rest.resource.AbstractResource;
@@ -60,9 +61,13 @@ public class ApiEventsResource extends AbstractResource {
         var input = buildInput(paginationParam, params);
 
         var output = searchEventsUseCase.execute(input);
+        var events = ApiEventMapper.INSTANCE.map(output.data());
+        if (!canReadFullApiPlan(apiId)) {
+            events.forEach(ApiEventsResource::dropPlanSecurityConfiguration);
+        }
 
         return new EventsResponse()
-            .data(ApiEventMapper.INSTANCE.map(output.data()))
+            .data(events)
             .pagination(computePaginationInfo(output.total(), output.data().size(), paginationParam))
             .links(computePaginationLinks(output.total(), paginationParam));
     }
@@ -98,6 +103,12 @@ public class ApiEventsResource extends AbstractResource {
             .execute(input)
             .apiEvent()
             .map(ApiEventMapper.INSTANCE::map)
+            .map(event -> canReadFullApiPlan(apiId) ? event : dropPlanSecurityConfiguration(event))
             .orElseThrow(() -> new NotFoundException("Not API event with id: " + eventId + " found"));
+    }
+
+    private static Event dropPlanSecurityConfiguration(Event event) {
+        event.setPayload(PlanSecurityPayloadMask.mask(event.getPayload()));
+        return event;
     }
 }
