@@ -20,6 +20,7 @@ import static java.util.Objects.requireNonNull;
 import io.gravitee.definition.model.v4.listener.http.HttpListener;
 import io.gravitee.definition.model.v4.listener.http.Path;
 import io.gravitee.definition.model.v4.listener.tcp.TcpListener;
+import io.gravitee.rest.api.model.context.OriginContext;
 import io.gravitee.rest.api.model.v4.api.ApiEntity;
 import io.gravitee.rest.api.model.v4.api.DuplicateOptions;
 import io.gravitee.rest.api.model.v4.plan.PlanEntity;
@@ -102,6 +103,12 @@ public class ApiDuplicateServiceImpl extends AbstractService implements ApiDupli
             .apiVersion(duplicateOptions.getVersion() == null ? sourceApi.getApiVersion() : duplicateOptions.getVersion())
             .listeners(duplicatedListeners)
             .groups(duplicateOptions.isGroupsFiltered() ? null : sourceApi.getGroups())
+            // no Kubernetes resource owns the copy
+            .originContext(
+                sourceApi.getOriginContext() instanceof OriginContext.Kubernetes
+                    ? new OriginContext.Management()
+                    : sourceApi.getOriginContext()
+            )
             .build();
 
         ApiEntity duplicated = apiService.createWithImport(executionContext, duplicateEntity, getAuthenticatedUsername());
