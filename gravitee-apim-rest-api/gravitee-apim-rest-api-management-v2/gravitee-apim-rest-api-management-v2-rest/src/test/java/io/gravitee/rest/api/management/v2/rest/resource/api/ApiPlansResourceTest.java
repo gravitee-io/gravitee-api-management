@@ -18,6 +18,7 @@ package io.gravitee.rest.api.management.v2.rest.resource.api;
 import static assertions.MAPIAssertions.assertThat;
 import static fixtures.core.model.ApiFixtures.aNativeApi;
 import static fixtures.core.model.ApiFixtures.aProxyApiV4;
+import static fixtures.core.model.PlanFixtures.aFederatedPlan;
 import static io.gravitee.common.http.HttpStatusCode.BAD_REQUEST_400;
 import static io.gravitee.common.http.HttpStatusCode.CREATED_201;
 import static io.gravitee.common.http.HttpStatusCode.FORBIDDEN_403;
@@ -40,6 +41,7 @@ import inmemory.PlanCrudServiceInMemory;
 import inmemory.SubscriptionQueryServiceInMemory;
 import io.gravitee.apim.core.plan.model.PlanWithFlows;
 import io.gravitee.apim.core.plan.use_case.CreatePlanUseCase;
+import io.gravitee.apim.core.plan.use_case.UpdateFederatedPlanUseCase;
 import io.gravitee.apim.core.plan.use_case.UpdatePlanUseCase;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.definition.model.v4.plan.PlanStatus;
@@ -53,6 +55,7 @@ import io.gravitee.rest.api.management.v2.rest.model.DefinitionVersion;
 import io.gravitee.rest.api.management.v2.rest.model.Links;
 import io.gravitee.rest.api.management.v2.rest.model.Pagination;
 import io.gravitee.rest.api.management.v2.rest.model.Plan;
+import io.gravitee.rest.api.management.v2.rest.model.PlanFederated;
 import io.gravitee.rest.api.management.v2.rest.model.PlanMode;
 import io.gravitee.rest.api.management.v2.rest.model.PlanSecurity;
 import io.gravitee.rest.api.management.v2.rest.model.PlanSecurityType;
@@ -120,6 +123,9 @@ public class ApiPlansResourceTest extends AbstractResourceTest {
     private UpdatePlanUseCase updatePlanUseCase;
 
     @Autowired
+    private UpdateFederatedPlanUseCase updateFederatedPlanUseCase;
+
+    @Autowired
     private PlanCrudServiceInMemory planCrudServiceInMemory;
 
     WebTarget target;
@@ -148,7 +154,15 @@ public class ApiPlansResourceTest extends AbstractResourceTest {
     public void tearDown() {
         super.tearDown();
         GraviteeContext.cleanContext();
-        Mockito.reset(planServiceV4, planServiceV2, apiSearchServiceV4, planSearchService, updatePlanUseCase, createPlanUseCase);
+        Mockito.reset(
+            planServiceV4,
+            planServiceV2,
+            apiSearchServiceV4,
+            planSearchService,
+            updatePlanUseCase,
+            updateFederatedPlanUseCase,
+            createPlanUseCase
+        );
     }
 
     private void denyGatewayDefinitionRead() {
@@ -1491,6 +1505,27 @@ public class ApiPlansResourceTest extends AbstractResourceTest {
             Assertions.assertThat(updatePlanEntity.getSelectionRule()).isEqualTo(storedPlan.getSelectionRule());
             Assertions.assertThat(updatePlanEntity.getTags()).isEqualTo(storedPlan.getTags());
             Assertions.assertThat(updatePlanEntity.getExcludedGroups()).isEqualTo(storedPlan.getExcludedGroups());
+        }
+
+        @Test
+        public void should_not_return_security_configuration_of_federated_plan_when_user_cannot_read_gateway_definition() {
+            var storedPlan = aFederatedPlan()
+                .toBuilder()
+                .id(PLAN)
+                .referenceId(API)
+                .referenceType(GenericPlanEntity.ReferenceType.API)
+                .build();
+            storedPlan.getPlanSecurity().setConfiguration("{\"nice\": \"config\"}");
+            when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN)).thenReturn(storedPlan);
+            when(updateFederatedPlanUseCase.execute(any())).thenReturn(new UpdateFederatedPlanUseCase.Output(storedPlan));
+            denyGatewayDefinitionRead();
+
+            final Response response = target.request().put(Entity.json(PlanFixtures.anUpdatePlanFederated()));
+
+            assertThat(response).hasStatus(OK_200);
+            var plan = response.readEntity(PlanFederated.class);
+            Assertions.assertThat(plan.getName()).isEqualTo(storedPlan.getName());
+            Assertions.assertThat(Optional.ofNullable(plan.getSecurity()).map(PlanSecurity::getConfiguration)).isEmpty();
         }
 
         @Test
