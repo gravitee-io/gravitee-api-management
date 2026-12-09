@@ -157,5 +157,12 @@ class CertificateSigningRequestValidationDomainServiceImplTest {
         void should_return_null_when_the_content_is_not_a_request() {
             assertThat(cut.subject(new CertificateSigningRequest(aCertificate()))).isNull();
         }
+
+        @Test
+        void should_return_null_for_a_request_stored_under_another_pem_type() {
+            var requestLabelledAsCertificate = anRsaCsr().replace("CERTIFICATE REQUEST-----", "CERTIFICATE-----");
+
+            assertThat(cut.subject(new CertificateSigningRequest(requestLabelledAsCertificate))).isNull();
+        }
     }
 }
