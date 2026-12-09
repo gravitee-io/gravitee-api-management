@@ -1041,6 +1041,47 @@ public class ApiPlansResourceTest extends AbstractResourceTest {
         }
 
         @Test
+        public void should_keep_stored_gateway_details_of_federated_plan_for_a_caller_who_cannot_read_them() {
+            when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN)).thenReturn(
+                PlanFixtures.aPlanEntityV4()
+                    .toBuilder()
+                    .id(PLAN)
+                    .apiId(API)
+                    .definitionVersion(io.gravitee.definition.model.DefinitionVersion.FEDERATED)
+                    .security(
+                        io.gravitee.definition.model.v4.plan.PlanSecurity.builder()
+                            .type("api-key")
+                            .configuration("{\"stored\":\"config\"}")
+                            .build()
+                    )
+                    .excludedGroups(List.of("stored-group"))
+                    .build()
+            );
+            withoutGatewayDefinitionRead();
+            when(updatePlanDomainService.update(any(), any(), any(), any(), any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+            final Response response = target.request().put(Entity.json(PlanFixtures.anUpdatePlanFederated()));
+
+            assertThat(response).hasStatus(OK_200);
+            var planCaptor = ArgumentCaptor.forClass(io.gravitee.apim.core.plan.model.Plan.class);
+            verify(updatePlanDomainService).update(planCaptor.capture(), any(), any(), any(), any());
+            var updated = planCaptor.getValue();
+            assertThat(updated.getFederatedPlanDefinition().getSecurity().getConfiguration()).isEqualTo("{\"stored\":\"config\"}");
+            assertThat(updated.getExcludedGroups()).containsExactly("stored-group");
+        }
+
+        private void withoutGatewayDefinitionRead() {
+            when(
+                permissionService.hasPermission(
+                    eq(GraviteeContext.getExecutionContext()),
+                    eq(RolePermission.API_GATEWAY_DEFINITION),
+                    eq(API),
+                    eq(RolePermissionAction.READ)
+                )
+            ).thenReturn(false);
+        }
+
+        @Test
         public void should_return_bad_request_when_setting_definition_to_v2_on_v4_plan() {
             when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN)).thenReturn(
                 PlanFixtures.aPlanEntityV2().toBuilder().id(PLAN).api(API).build()
