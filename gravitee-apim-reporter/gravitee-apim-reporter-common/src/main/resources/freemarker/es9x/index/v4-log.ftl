@@ -5,58 +5,58 @@
 <#-- @ftlvariable name="connectionPhase" type="java.lang.String" -->
 
 <#if index??>
-{ "${bulkOperation}" : { "_index" : "${index}", "_id" : "${documentId}" } }
+{ "${bulkOperation?json_string}" : { "_index" : "${index?json_string}", "_id" : "${documentId?json_string}" } }
 </#if>
 <@compress single_line=true>
 {
-  "@timestamp":"${@timestamp}"
+  "@timestamp":"${@timestamp?json_string}"
   <#if !index??>
   ,"type": "v4-log"
-  ,"date" : "${date}"
-  ,"_id" : "${documentId}"
+  ,"date" : "${date?json_string}"
+  ,"_id" : "${documentId?json_string}"
   </#if>
-  ,"api-id":"${log.getApiId()}"
+  ,"api-id":"${log.getApiId()?json_string}"
   ,"api-name":"${log.getApiName()?j_string}"
   <#if log.getApiProductId()??>
   ,"api-product-id":"${log.getApiProductId()?j_string}"
   </#if>
-  ,"request-id":"${log.getRequestId()}"
+  ,"request-id":"${log.getRequestId()?json_string}"
   <#assign traceId = (log.getEntrypointRequest().getTraceId())!(log.getEndpointRequest().getTraceId())!(log.getEntrypointResponse().getTraceId())!(log.getEndpointResponse().getTraceId())!"">
   <#if traceId?has_content>
-  ,"trace-id":"${traceId}"
+  ,"trace-id":"${traceId?json_string}"
   </#if>
   <#assign spanId = (log.getEntrypointRequest().getSpanId())!(log.getEndpointRequest().getSpanId())!(log.getEntrypointResponse().getSpanId())!(log.getEndpointResponse().getSpanId())!"">
   <#if spanId?has_content>
-  ,"span-id":"${spanId}"
+  ,"span-id":"${spanId?json_string}"
   </#if>
   <#if log.getClientIdentifier()??>
-  ,"client-identifier":"${log.getClientIdentifier()}"
+  ,"client-identifier":"${log.getClientIdentifier()?json_string}"
   </#if>
   <#if log.getApplicationId()??>
-  ,"application-id":"${log.getApplicationId()}"
+  ,"application-id":"${log.getApplicationId()?json_string}"
   </#if>
   <#if log.getApplicationName()??>
   ,"application-name":"${log.getApplicationName()?j_string}"
   </#if>
   <#if log.getPlanId()??>
-  ,"plan-id":"${log.getPlanId()}"
+  ,"plan-id":"${log.getPlanId()?json_string}"
   </#if>
   <#if log.getSubscriptionId()??>
-  ,"subscription-id":"${log.getSubscriptionId()}"
+  ,"subscription-id":"${log.getSubscriptionId()?json_string}"
   </#if>
   <#if log.getErrorKey()??>
-  ,"error-key":"${log.getErrorKey()}"
+  ,"error-key":"${log.getErrorKey()?json_string}"
   </#if>
   <#if log.getErrorMessage()??>
   ,"error-message":"${log.getErrorMessage()?j_string}"
   </#if>
   ,"request-ended":"${log.isRequestEnded()?c}"
   <#if connectionPhase??>
-  ,"connection-phase":"${connectionPhase}"
+  ,"connection-phase":"${connectionPhase?json_string}"
   </#if>
   <#if log.getEntrypointRequest()??>
   ,"entrypoint-request": {
-  "method":"${log.getEntrypointRequest().getMethod()}",
+  "method":"${log.getEntrypointRequest().getMethod()?json_string}",
   "uri":"${log.getEntrypointRequest().getUri()?j_string}"
     <#if log.getEntrypointRequest().getBody()??>
     ,"body":"${log.getEntrypointRequest().getBody()?j_string}"
@@ -67,7 +67,7 @@
     <#if log.getEntrypointRequest().getHeaders()??>
     ,"headers":{
       <#list log.getEntrypointRequest().getHeaders() as headerKey, headerValue>
-        "${headerKey}": [
+        "${headerKey?json_string}": [
         <#list headerValue as value>
           <#if value??>
             "${value?j_string}"
@@ -93,7 +93,7 @@
     <#if log.getEntrypointResponse().getHeaders()??>
     ,"headers":{
       <#list log.getEntrypointResponse().getHeaders() as headerKey, headerValue>
-        "${headerKey}": [
+        "${headerKey?json_string}": [
         <#list headerValue as value>
           <#if value??>
             "${value?j_string}"
@@ -109,7 +109,7 @@
   </#if>
   <#if log.getEndpointRequest()??>
   ,"endpoint-request": {
-  "method":"${log.getEndpointRequest().getMethod()}",
+  "method":"${log.getEndpointRequest().getMethod()?json_string}",
   "uri":"${log.getEndpointRequest().getUri()?j_string}"
     <#if log.getEndpointRequest().getBody()??>
     ,"body":"${log.getEndpointRequest().getBody()?j_string}"
@@ -120,7 +120,7 @@
     <#if log.getEndpointRequest().getHeaders()??>
     ,"headers":{
       <#list log.getEndpointRequest().getHeaders() as headerKey, headerValue>
-        "${headerKey}": [
+        "${headerKey?json_string}": [
         <#list headerValue as value>
           <#if value??>
           "${value?j_string}"
@@ -146,7 +146,7 @@
     <#if log.getEndpointResponse().getHeaders()??>
     ,"headers":{
       <#list log.getEndpointResponse().getHeaders() as headerKey, headerValue>
-        "${headerKey}": [
+        "${headerKey?json_string}": [
         <#list headerValue as value>
           <#if value??>
           "${value?j_string}"

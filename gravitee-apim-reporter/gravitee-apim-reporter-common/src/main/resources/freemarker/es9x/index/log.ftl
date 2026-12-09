@@ -3,21 +3,21 @@
 <#-- @ftlvariable name="date" type="java.lang.String" -->
 <#-- @ftlvariable name="log" type="io.gravitee.reporter.api.log.Log" -->
 <#if index??>
-{ "${bulkOperation}" : { "_index" : "${index}", "_id" : "${log.getRequestId()}" } }
+{ "${bulkOperation?json_string}" : { "_index" : "${index?json_string}", "_id" : "${log.getRequestId()?json_string}" } }
 </#if>
 <@compress single_line=true>
 {
-  "@timestamp":"${@timestamp}",
+  "@timestamp":"${@timestamp?json_string}",
   <#if !index??>
     "type": "log",
-    "date" : "${date}",
-    "_id" : "${log.getRequestId()}",
+    "date" : "${date?json_string}",
+    "_id" : "${log.getRequestId()?json_string}",
   </#if>
-  "api":"${log.getApi()}",
+  "api":"${log.getApi()?json_string}",
   "api-name":"${log.getApiName()?j_string}"
   <#if log.getClientRequest()??>
   ,"client-request": {
-  "method":"${log.getClientRequest().getMethod()}",
+  "method":"${log.getClientRequest().getMethod()?json_string}",
   "uri":"${log.getClientRequest().getUri()?j_string}"
     <#if log.getClientRequest().getBody()??>
     ,"body":"${log.getClientRequest().getBody()?j_string}"
@@ -29,7 +29,7 @@
     ,"headers":{
       <#--noinspection FtlTypesInspection-->
       <#list log.getClientRequest().getHeaders() as headerKey, headerValue>
-        "${headerKey}": [
+        "${headerKey?json_string}": [
         <#list headerValue as value>
           <#if value??>
             "${value?j_string}"
@@ -55,7 +55,7 @@
     <#if log.getClientResponse().getHeaders()??>
     ,"headers":{
       <#list log.getClientResponse().getHeaders() as headerKey, headerValue>
-        "${headerKey}": [
+        "${headerKey?json_string}": [
         <#list headerValue as value>
           <#if value??>
             "${value?j_string}"
@@ -71,7 +71,7 @@
   </#if>
   <#if log.getProxyRequest()??>
   ,"proxy-request": {
-  "method":"${log.getProxyRequest().getMethod()}",
+  "method":"${log.getProxyRequest().getMethod()?json_string}",
   "uri":"${log.getProxyRequest().getUri()?j_string}"
     <#if log.getProxyRequest().getBody()??>
     ,"body":"${log.getProxyRequest().getBody()?j_string}"
@@ -82,7 +82,7 @@
     <#if log.getProxyRequest().getHeaders()??>
     ,"headers":{
       <#list log.getProxyRequest().getHeaders() as headerKey, headerValue>
-        "${headerKey}": [
+        "${headerKey?json_string}": [
         <#list headerValue as value>
           <#if value??>
           "${value?j_string}"
@@ -108,7 +108,7 @@
     <#if log.getProxyResponse().getHeaders()??>
     ,"headers":{
       <#list log.getProxyResponse().getHeaders() as headerKey, headerValue>
-        "${headerKey}": [
+        "${headerKey?json_string}": [
         <#list headerValue as value>
           <#if value??>
           "${value?j_string}"
