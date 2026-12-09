@@ -297,11 +297,12 @@ public class ApiPlansResource extends AbstractResource {
                 if (planEntity instanceof BasePlanEntity storedPlan) {
                     var updatePlanV4 = (UpdatePlanV4) updatePlan;
                     var userDetails = getAuthenticatedUserDetails();
-                    validateExcludedGroups(updatePlanV4.getExcludedGroups(), executionContext.getEnvironmentId());
                     var updatePlanEntity = planMapper.mapToPlanUpdates(updatePlanV4);
                     updatePlanEntity.setId(planId);
                     boolean readsFullPlan = canReadFullApiPlan(apiId);
-                    if (!readsFullPlan) {
+                    if (readsFullPlan) {
+                        validateExcludedGroups(updatePlanV4.getExcludedGroups(), executionContext.getEnvironmentId());
+                    } else {
                         keepFieldsLeftOutOfSummary(updatePlanEntity, storedPlan);
                     }
 
@@ -332,6 +333,9 @@ public class ApiPlansResource extends AbstractResource {
             case FEDERATED -> {
                 var toUpdate = planMapper.map((UpdatePlanFederated) updatePlan);
                 toUpdate.setId(planId);
+                if (!canReadFullApiPlan(apiId)) {
+                    keepFieldsLeftOutOfSummary(toUpdate, planEntity);
+                }
 
                 var result = updateFederatedPlanUseCase.execute(new UpdateFederatedPlanUseCase.Input(toUpdate, getAuditInfo()));
 
@@ -342,7 +346,7 @@ public class ApiPlansResource extends AbstractResource {
                     final io.gravitee.rest.api.model.UpdatePlanEntity updatePlanEntity = planMapper.map((UpdatePlanV2) updatePlan);
                     updatePlanEntity.setId(planId);
                     if (!canReadFullApiPlan(apiId)) {
-                        keepFieldsLeftOutOfSummary(updatePlanEntity, storedPlan);
+                        updatePlanEntity.keepGatewayDetailsOf(storedPlan);
                     }
                     io.gravitee.rest.api.model.PlanEntity responseEntity = planServiceV2.update(executionContext, updatePlanEntity);
                     yield Response.ok(responseBody(responseEntity, planMapper::map)).build();
@@ -565,15 +569,18 @@ public class ApiPlansResource extends AbstractResource {
         }
     }
 
-    private static void keepFieldsLeftOutOfSummary(
-        io.gravitee.rest.api.model.UpdatePlanEntity updatePlanEntity,
-        io.gravitee.rest.api.model.PlanEntity storedPlan
-    ) {
-        updatePlanEntity.setSecurityDefinition(storedPlan.getSecurityDefinition());
-        updatePlanEntity.setFlows(storedPlan.getFlows());
-        updatePlanEntity.setTags(storedPlan.getTags());
-        updatePlanEntity.setSelectionRule(storedPlan.getSelectionRule());
-        updatePlanEntity.setExcludedGroups(storedPlan.getExcludedGroups());
+    /**
+     * Takes the gateway details of a federated plan (security configuration and excluded groups) from the stored plan, like
+     * {@link #keepFieldsLeftOutOfSummary(PlanUpdates, BasePlanEntity)} for the other plans.
+     */
+    private static void keepFieldsLeftOutOfSummary(Plan federatedPlan, GenericPlanEntity storedPlan) {
+        federatedPlan.setExcludedGroups(storedPlan.getExcludedGroups());
+        var definition = federatedPlan.getFederatedPlanDefinition();
+        if (definition != null && definition.getSecurity() != null) {
+            definition
+                .getSecurity()
+                .setConfiguration(storedPlan.getPlanSecurity() != null ? storedPlan.getPlanSecurity().getConfiguration() : null);
+        }
     }
 
     private static List<? extends AbstractFlow> storedFlows(BasePlanEntity storedPlan) {
