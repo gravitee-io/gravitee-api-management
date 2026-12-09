@@ -2668,6 +2668,8 @@ paths:
                 Get API Events.
 
                 User must have the API_EVENT[READ] permission.
+
+                Without both API_PLAN[READ] and API_GATEWAY_DEFINITION[READ], the plans in the event payload leave out their security configuration, flows, paths, selection rule and tags.
             operationId: getApiEvents
             responses:
                 "200":
@@ -2687,6 +2689,8 @@ paths:
                 Get specific single API Event.
 
                 User must have the API_EVENT[READ] permission.
+
+                Without both API_PLAN[READ] and API_GATEWAY_DEFINITION[READ], the plans in the event payload leave out their security configuration, flows, paths, selection rule and tags.
             operationId: getApiEventById
             responses:
                 "200":
@@ -3140,6 +3144,8 @@ paths:
             summary: Debug an API on gateway instances
             description: |-
                 User must have the UPDATE permission on API_DEFINITION to use this service
+
+                Without both API_PLAN[READ] and API_GATEWAY_DEFINITION[READ], the plans in the event payload leave out their security configuration, flows, paths, selection rule and tags.
             operationId: debugApi
             requestBody:
                 content:
