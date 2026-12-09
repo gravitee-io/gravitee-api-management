@@ -1809,21 +1809,17 @@ public class PageServiceImpl extends AbstractService implements PageService, App
         }
 
         private Optional<String> environmentIdOfApi(String apiId) throws TechnicalException {
-            Optional<String> environmentId = environmentIdsByApi.get(apiId);
-            if (environmentId == null) {
-                environmentId = apiRepository.findById(apiId).map(Api::getEnvironmentId);
-                environmentIdsByApi.put(apiId, environmentId);
+            if (!environmentIdsByApi.containsKey(apiId)) {
+                environmentIdsByApi.put(apiId, apiRepository.findById(apiId).map(Api::getEnvironmentId));
             }
-            return environmentId;
+            return environmentIdsByApi.get(apiId);
         }
 
         private Optional<ExecutionContext> executionContextOf(String environmentId) throws TechnicalException {
-            Optional<ExecutionContext> context = contextsByEnvironment.get(environmentId);
-            if (context == null) {
-                context = environmentRepository.findById(environmentId).map(ExecutionContext::new);
-                contextsByEnvironment.put(environmentId, context);
+            if (!contextsByEnvironment.containsKey(environmentId)) {
+                contextsByEnvironment.put(environmentId, environmentRepository.findById(environmentId).map(ExecutionContext::new));
             }
-            return context;
+            return contextsByEnvironment.get(environmentId);
         }
     }
 
