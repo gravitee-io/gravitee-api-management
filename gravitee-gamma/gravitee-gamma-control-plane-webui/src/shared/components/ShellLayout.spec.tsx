@@ -262,6 +262,21 @@ describe('ShellLayout app switcher', () => {
         open.mockRestore();
     });
 
+    it('should open Developer Portals in a new tab on cmd+Enter, though the classic console is on another origin', async () => {
+        const open = jest.spyOn(window, 'open').mockImplementation(() => null);
+        renderPortalsSwitcher();
+
+        const user = userEvent.setup();
+        await user.click(screen.getByRole('button', { name: 'Home' }));
+        const portals = await screen.findByRole('menuitem', { name: /Developer Portals/ });
+        act(() => portals.focus());
+        await user.keyboard('{Meta>}{Enter}{/Meta}');
+
+        expect(open).toHaveBeenCalledTimes(1);
+        expect(open).toHaveBeenCalledWith('http://console.test/#!/env-1/_portal/navigation', '_blank', expect.stringContaining('noopener'));
+        open.mockRestore();
+    });
+
     it('should link Developer Portals to the classic console portal editor its click opens', async () => {
         renderPortalsSwitcher();
 
