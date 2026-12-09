@@ -17,6 +17,7 @@ package io.gravitee.rest.api.service.impl;
 
 import static io.gravitee.rest.api.model.permissions.RolePermission.API_DEFINITION;
 import static io.gravitee.rest.api.model.permissions.RolePermission.API_GATEWAY_DEFINITION;
+import static io.gravitee.rest.api.model.permissions.RolePermission.API_PLAN;
 import static io.gravitee.rest.api.model.permissions.RolePermission.ENVIRONMENT_API;
 import static io.gravitee.rest.api.model.permissions.RolePermission.ENVIRONMENT_GROUP;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
@@ -639,6 +640,26 @@ public class ApiDuplicatorService_UpdateWithDefinitionTest {
             eq(API_ID),
             argThat(update -> update.getPlans() == null || update.getPlans().isEmpty())
         );
+    }
+
+    @Test
+    public void shouldKeepStoredPlansWhenTheCallerCannotReadThePlans() throws IOException {
+        URL url = Resources.getResource("io/gravitee/rest/api/management/service/import-api-update.definition+plans.json");
+        String toBeImport = Resources.toString(url, Charsets.UTF_8);
+        ApiEntity apiEntity = prepareUpdateImportApiWithMembersAndGroups(API_ID, new UserEntity(), new UserEntity(), "my_group_id");
+        apiEntity.setId("id-api");
+        when(apiIdsCalculatorService.recalculateApiDefinitionIds(any(), any(), any())).then(AdditionalAnswers.returnsSecondArg());
+        when(permissionService.hasPermission(eq(GraviteeContext.getExecutionContext()), eq(API_PLAN), eq("id-api"), eq(READ))).thenReturn(
+            false
+        );
+        GroupEntity knownGroup = new GroupEntity();
+        knownGroup.setId("my_group_id");
+        knownGroup.setName("MY Group");
+        when(groupService.findByName(GraviteeContext.getExecutionContext().getEnvironmentId(), "My Group")).thenReturn(List.of(knownGroup));
+
+        apiDuplicatorService.updateWithImportedDefinition(GraviteeContext.getExecutionContext(), apiEntity.getId(), toBeImport);
+
+        verify(planService, never()).createOrUpdatePlan(any(), any());
     }
 
     @Test

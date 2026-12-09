@@ -332,6 +332,49 @@ public class ApiResourcePlanAndFlowReadTest extends AbstractResourceTest {
         assertThat(response.getStatus()).isEqualTo(OK_200);
     }
 
+    @Test
+    public void crd_should_be_refused_to_a_caller_who_cannot_read_the_plans() {
+        deny(RolePermission.API_PLAN);
+
+        Response response = envTarget(API).path("crd").request().get();
+
+        assertThat(response.getStatus()).isEqualTo(FORBIDDEN_403);
+        verify(apiExportService, never()).exportAsCustomResourceDefinition(any(), any(), any());
+    }
+
+    @Test
+    public void duplicate_without_filtered_fields_should_refuse_to_copy_the_plans() {
+        deny(RolePermission.API_GATEWAY_DEFINITION);
+
+        Response response = envTarget(API).path("duplicate").request().post(Entity.json(aDuplicate(null)));
+
+        assertThat(response.getStatus()).isEqualTo(FORBIDDEN_403);
+        verify(apiDuplicatorService, never()).duplicate(any(), any(), any());
+    }
+
+    @Test
+    public void definition_patch_response_should_leave_plan_gateway_details_out() {
+        deny(RolePermission.API_GATEWAY_DEFINITION);
+        when(jsonPatchService.execute(anyString(), any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(apiDuplicatorService.updateWithImportedDefinition(any(), anyString())).thenReturn(aStoredApi());
+
+        Response response = envTarget(API).path("definition").request().method("PATCH", Entity.json(List.of()));
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(String.class)).contains("stored-plan").doesNotContain("stored-config");
+    }
+
+    @Test
+    public void deploy_should_not_return_plans_to_a_caller_who_cannot_read_the_plan_gateway_details() {
+        deny(RolePermission.API_GATEWAY_DEFINITION);
+        when(apiService.deploy(any(), eq(API), any(), any(), any())).thenReturn(aStoredApi());
+
+        Response response = envTarget(API).path("deploy").request().post(Entity.json(null));
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(ApiEntity.class).getPlans()).isNullOrEmpty();
+    }
+
     private static DuplicateApiEntity aDuplicate(List<String> filteredFields) {
         var duplicate = new DuplicateApiEntity();
         duplicate.setContextPath("/copy");
