@@ -17,6 +17,7 @@ package io.gravitee.gamma.rest.core.observability.logs.use_case;
 
 import io.gravitee.apim.core.UseCase;
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.gamma.rest.core.observability.capabilities.domain_service.LogsReadDomainService;
 import io.gravitee.gamma.rest.core.observability.exception.InvalidObservabilityQueryException;
 import io.gravitee.gamma.rest.core.observability.filter.domain_service.EndUserDisplayDomainService;
 import io.gravitee.gamma.rest.core.observability.filter.domain_service.ObservabilityFilterValidator;
@@ -31,6 +32,7 @@ import io.gravitee.gamma.rest.core.observability.filter.model.StaticFilters;
 import io.gravitee.gamma.rest.core.observability.filter.port.service_provider.EntrypointScopeProvider;
 import io.gravitee.gamma.rest.core.observability.logs.domain_service.AccessibleApiScopeDomainService;
 import io.gravitee.gamma.rest.core.observability.logs.exception.InvalidLogsExportException;
+import io.gravitee.gamma.rest.core.observability.logs.exception.LogsExportForbiddenException;
 import io.gravitee.gamma.rest.core.observability.logs.model.ApiReference;
 import io.gravitee.gamma.rest.core.observability.logs.model.EntrypointScope;
 import io.gravitee.gamma.rest.core.observability.logs.model.ExportLimits;
@@ -39,6 +41,7 @@ import io.gravitee.gamma.rest.core.observability.logs.model.LogsPageRequest;
 import io.gravitee.gamma.rest.core.observability.logs.model.LogsSearchQuery;
 import io.gravitee.gamma.rest.core.observability.logs.port.service_provider.ExportLimitsPort;
 import io.gravitee.gamma.rest.core.observability.logs.port.service_provider.ObservabilityLogsDataPort;
+import io.gravitee.gamma.rest.core.observability.logs.port.service_provider.ObservabilityLogsDataPort.AccessibleApi;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
@@ -68,6 +71,7 @@ public class SearchObservabilityLogsUseCase {
     private final EntrypointScopeProvider entrypointScopeProvider;
     private final EndUserDisplayDomainService endUserDisplay;
     private final ExportLimitsPort exportLimitsPort;
+    private final LogsReadDomainService logsRead;
 
     /**
      * @param export reads one page of an export: uncounted, refused rather than clamped, and cut at the export's cap
@@ -108,6 +112,7 @@ public class SearchObservabilityLogsUseCase {
     }
 
     public Output execute(Input input) {
+        var exportReadableApis = input.export ? Optional.of(exportReadableApis(input)) : Optional.<List<AccessibleApi>>empty();
         var exportLimits = exportLimitsPort.exportLimits();
         var pageRequest = input.export
             ? LogsPageRequest.export(input.page, input.perPage, exportLimits)
@@ -139,7 +144,7 @@ public class SearchObservabilityLogsUseCase {
             effectiveConditions = removeEntrypointConditions(effectiveConditions);
         }
 
-        var accessibleApis = logsDataPort.loadAccessibleApis(input.organizationId, input.environmentId);
+        var accessibleApis = exportReadableApis.orElseGet(() -> logsDataPort.loadAccessibleApis(input.organizationId, input.environmentId));
 
         var userApiFilter = extractApiFilter(conditions);
         var effectiveApiTypes = narrowApiTypes(conditions);
@@ -179,6 +184,18 @@ public class SearchObservabilityLogsUseCase {
 
         var result = logsDataPort.searchLogs(input.organizationId, input.environmentId, query);
         return new Output(result, page, perPage, exportLimits, endUserDisplayed);
+    }
+
+    /**
+     * The readable APIs of an export page, loaded once through the rule of the {@code logsRead} capability: they open the
+     * gate, then scope the page. Refused before any setting is read when there are none.
+     */
+    private List<AccessibleApi> exportReadableApis(Input input) {
+        var readableApis = logsRead.readableApis(input.organizationId, input.environmentId);
+        if (readableApis.isEmpty()) {
+            throw LogsExportForbiddenException.noLogAccess();
+        }
+        return readableApis;
     }
 
     /** An export reads request logs only. */

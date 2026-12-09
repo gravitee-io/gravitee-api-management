@@ -17,12 +17,15 @@ package io.gravitee.gamma.rest.core.observability.logs.use_case;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import inmemory.ConnectionLogsCrudServiceInMemory;
@@ -36,6 +39,11 @@ import io.gravitee.apim.core.log.crud_service.AuthzDecisionLogsCrudService;
 import io.gravitee.apim.core.log.crud_service.GuardrailDecisionLogsCrudService;
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
 import io.gravitee.apim.core.user.domain_service.UserContextLoader;
+import io.gravitee.gamma.rest.core.observability.analytics.model.DataKind;
+import io.gravitee.gamma.rest.core.observability.analytics.port.service_provider.ObservabilityAnalyticsDataPort;
+import io.gravitee.gamma.rest.core.observability.capabilities.domain_service.LogsReadDomainService;
+import io.gravitee.gamma.rest.core.observability.capabilities.port.service_provider.DashboardPermissionPort;
+import io.gravitee.gamma.rest.core.observability.capabilities.use_case.GetObservabilityCapabilitiesUseCase;
 import io.gravitee.gamma.rest.core.observability.filter.domain_service.EndUserDisplayDomainService;
 import io.gravitee.gamma.rest.core.observability.filter.domain_service.ObservabilityFilterValidator;
 import io.gravitee.gamma.rest.core.observability.filter.model.ApiType;
@@ -48,8 +56,10 @@ import io.gravitee.gamma.rest.core.observability.filter.model.StaticFilters;
 import io.gravitee.gamma.rest.core.observability.filter.port.service_provider.FilterRegistry;
 import io.gravitee.gamma.rest.core.observability.logs.domain_service.AccessibleApiScopeDomainService;
 import io.gravitee.gamma.rest.core.observability.logs.exception.InvalidLogsExportException;
+import io.gravitee.gamma.rest.core.observability.logs.exception.LogsExportForbiddenException;
 import io.gravitee.gamma.rest.core.observability.logs.model.ExportLimits;
 import io.gravitee.gamma.rest.core.observability.logs.model.LogEntry;
+import io.gravitee.gamma.rest.core.observability.logs.model.LogsSearchQuery;
 import io.gravitee.gamma.rest.core.observability.logs.port.service_provider.ObservabilityLogsDataPort.AccessibleApi;
 import io.gravitee.gamma.rest.infra.adapter.AdditionalMetricGrammarPortAdapter;
 import io.gravitee.gamma.rest.infra.adapter.EntrypointScopeProviderAdapter;
@@ -66,6 +76,7 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 /**
  * The export mode of the logs search, through the real use case and data port adapter on an in-memory log store that
@@ -80,9 +91,12 @@ class SearchObservabilityLogsExportModeTest {
     private static final Instant FROM = Instant.parse("2026-06-10T00:00:00Z");
     private static final Instant TO = Instant.parse("2026-06-11T00:00:00Z");
     private static final ExportLimits DEFAULT_LIMITS = new ExportLimits(10_000, 1_000, 10_000);
+    /** Narrows the scope of a caller who reads logs to no API: the readable APIs open the gate, the filter empties the page. */
+    private static final FilterCondition AN_UNREADABLE_API = new FilterCondition("API", FilterOperator.IN, List.of("api-unreadable"));
 
     private final ConnectionLogsCrudServiceInMemory connectionLogs = new ConnectionLogsCrudServiceInMemory();
     private final FilterRegistry filterRegistry = mock(FilterRegistry.class);
+    private final ObservabilityAnalyticsDataPort analyticsDataPort = mock(ObservabilityAnalyticsDataPort.class);
     private ObservabilityLogsDataPortAdapter logsDataPort;
 
     @BeforeEach
@@ -109,10 +123,14 @@ class SearchObservabilityLogsExportModeTest {
             .when(logsDataPort)
             .loadAccessibleApis(ORG_ID, ENV_ID);
         lenient()
+            .when(analyticsDataPort.loadAccessibleApis(ORG_ID, ENV_ID, DataKind.PER_REQUEST))
+            .thenReturn(List.of(new AccessibleApi(API_ID, "API 1", ApiType.HTTP_PROXY)));
+        lenient()
             .doReturn(
                 List.of(
                     StaticFilters.PAYLOAD.toSpec(),
                     StaticFilters.USER.toSpec(),
+                    StaticFilters.API.toSpec(),
                     new FilterSpec(
                         "RECORD_TYPE",
                         "Record Type",
@@ -139,7 +157,8 @@ class SearchObservabilityLogsExportModeTest {
             new AccessibleApiScopeDomainService(),
             new EntrypointScopeProviderAdapter(),
             new EndUserDisplayDomainService(organizationId -> displaysEndUser),
-            () -> limits
+            () -> limits,
+            new LogsReadDomainService(analyticsDataPort)
         );
     }
 
@@ -276,9 +295,7 @@ class SearchObservabilityLogsExportModeTest {
 
         @Test
         void should_leave_an_export_page_uncounted_when_no_api_is_in_scope() {
-            doReturn(List.of()).when(logsDataPort).loadAccessibleApis(ORG_ID, ENV_ID);
-
-            var output = useCase(DEFAULT_LIMITS, false).execute(exportPage(1, 1_000));
+            var output = useCase(DEFAULT_LIMITS, false).execute(exportPage(1, 1_000, AN_UNREADABLE_API));
 
             assertThat(output.data().data()).isEmpty();
             assertThat(output.data().totalCount()).isEmpty();
@@ -412,6 +429,127 @@ class SearchObservabilityLogsExportModeTest {
             assertThat(output.data().data())
                 .extracting(LogEntry::user)
                 .containsExactly("end-user-4", "end-user-3", "end-user-2", "end-user-1", "end-user-0");
+        }
+    }
+
+    /**
+     * Sam, 2026-12-09: an export page is gated on the {@code logsRead} capability, through the one rule both share, then
+     * narrowed to the readable APIs. The capability is off when no API of the environment opens its requests to the
+     * caller, an organization admin on an environment with no API included.
+     */
+    @Nested
+    class Access {
+
+        private void givenTheLogsCapabilityIs(boolean on) {
+            doReturn(on ? List.of(new AccessibleApi(API_ID, "API 1", ApiType.HTTP_PROXY)) : List.of())
+                .when(analyticsDataPort)
+                .loadAccessibleApis(ORG_ID, ENV_ID, DataKind.PER_REQUEST);
+        }
+
+        private boolean logsCapability() {
+            var capabilities = new GetObservabilityCapabilitiesUseCase(
+                analyticsDataPort,
+                mock(DashboardPermissionPort.class),
+                new LogsReadDomainService(analyticsDataPort)
+            );
+            return capabilities.execute(new GetObservabilityCapabilitiesUseCase.Input(ORG_ID, ENV_ID)).capabilities().logsRead();
+        }
+
+        /** Neither the end-user setting nor the export limits may be read before the refusal. */
+        private SearchObservabilityLogsUseCase useCaseReadingNoSettingFirst() {
+            return new SearchObservabilityLogsUseCase(
+                logsDataPort,
+                new ObservabilityFilterValidator(filterRegistry),
+                new AccessibleApiScopeDomainService(),
+                new EntrypointScopeProviderAdapter(),
+                new EndUserDisplayDomainService(organizationId -> {
+                    throw new AssertionError("the end-user setting was read before the refusal");
+                }),
+                () -> {
+                    throw new AssertionError("the export limits were read before the refusal");
+                },
+                new LogsReadDomainService(analyticsDataPort)
+            );
+        }
+
+        @Test
+        void should_refuse_an_export_page_when_the_logs_capability_is_off() {
+            // Given
+            givenTheLogsCapabilityIs(false);
+            givenMatchingRequests(3);
+
+            // When
+            var refusal = catchThrowable(() -> useCaseReadingNoSettingFirst().execute(exportPage(1, 1_000)));
+
+            // Then
+            assertThat(logsCapability()).isFalse();
+            assertThat(refusal)
+                .isInstanceOf(LogsExportForbiddenException.class)
+                .hasMessage("Export mode needs read access to the logs of at least one API of this environment")
+                .extracting("technicalCode")
+                .isEqualTo("observability.export.no_log_access");
+            verify(logsDataPort, never()).loadAccessibleApis(any(), any());
+            verify(logsDataPort, never()).searchLogs(any(), any(), any());
+        }
+
+        @Test
+        void should_serve_an_export_page_matching_nothing_when_the_logs_capability_is_on() {
+            // Given
+            givenTheLogsCapabilityIs(true);
+            givenMatchingRequests(0);
+
+            // When
+            var output = useCase(DEFAULT_LIMITS, false).execute(exportPage(1, 1_000));
+
+            // Then
+            assertThat(logsCapability()).isTrue();
+            assertThat(output.data().data()).isEmpty();
+        }
+
+        /** The gate and the scope are two lookups of one rule: what opens the gate is what the page reads. */
+        @Test
+        void should_read_exactly_the_one_api_that_opens_the_logs_capability() {
+            // Given
+            givenTheLogsCapabilityIs(true);
+            givenMatchingRequests(3);
+
+            // When
+            useCase(DEFAULT_LIMITS, false).execute(exportPage(1, 1_000));
+
+            // Then
+            assertThat(logsCapability()).isTrue();
+            var query = ArgumentCaptor.forClass(LogsSearchQuery.class);
+            verify(logsDataPort).searchLogs(eq(ORG_ID), eq(ENV_ID), query.capture());
+            assertThat(query.getValue().apiIds()).containsExactly(API_ID);
+        }
+
+        /** Each page of an N-page export reads the list once: the gate and the scope share it. */
+        @Test
+        void should_load_the_readable_apis_once_per_export_page() {
+            // Given
+            givenTheLogsCapabilityIs(true);
+            givenMatchingRequests(3);
+
+            // When
+            useCase(DEFAULT_LIMITS, false).execute(exportPage(1, 1_000));
+
+            // Then
+            verify(analyticsDataPort, times(1)).loadAccessibleApis(ORG_ID, ENV_ID, DataKind.PER_REQUEST);
+            verify(logsDataPort, never()).loadAccessibleApis(any(), any());
+        }
+
+        @Test
+        void should_still_serve_an_empty_search_page_when_the_logs_capability_is_off() {
+            // Given
+            givenTheLogsCapabilityIs(false);
+            doReturn(List.of()).when(logsDataPort).loadAccessibleApis(ORG_ID, ENV_ID);
+            givenMatchingRequests(3);
+
+            // When
+            var output = useCase(DEFAULT_LIMITS, false).execute(searchPage(1, 20));
+
+            // Then
+            assertThat(output.data().data()).isEmpty();
         }
     }
 }

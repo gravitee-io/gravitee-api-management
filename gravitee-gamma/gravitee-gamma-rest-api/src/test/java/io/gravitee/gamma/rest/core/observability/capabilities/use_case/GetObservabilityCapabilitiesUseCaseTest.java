@@ -22,6 +22,7 @@ import static org.mockito.Mockito.when;
 
 import io.gravitee.gamma.rest.core.observability.analytics.model.DataKind;
 import io.gravitee.gamma.rest.core.observability.analytics.port.service_provider.ObservabilityAnalyticsDataPort;
+import io.gravitee.gamma.rest.core.observability.capabilities.domain_service.LogsReadDomainService;
 import io.gravitee.gamma.rest.core.observability.capabilities.model.ObservabilityCapabilities;
 import io.gravitee.gamma.rest.core.observability.capabilities.port.service_provider.DashboardPermissionPort;
 import io.gravitee.gamma.rest.core.observability.capabilities.port.service_provider.DashboardPermissionPort.Action;
@@ -54,7 +55,11 @@ class GetObservabilityCapabilitiesUseCaseTest {
 
     @BeforeEach
     void setUp() {
-        useCase = new GetObservabilityCapabilitiesUseCase(analyticsDataPort, dashboardPermissionPort);
+        useCase = new GetObservabilityCapabilitiesUseCase(
+            analyticsDataPort,
+            dashboardPermissionPort,
+            new LogsReadDomainService(analyticsDataPort)
+        );
         lenient().when(analyticsDataPort.loadAccessibleApis(ORG, ENV, DataKind.PER_REQUEST)).thenReturn(List.of());
         lenient().when(analyticsDataPort.loadAccessibleApis(ORG, ENV, DataKind.AGGREGATES)).thenReturn(List.of());
         lenient().when(dashboardPermissionPort.holds(any(), any(), any())).thenReturn(false);

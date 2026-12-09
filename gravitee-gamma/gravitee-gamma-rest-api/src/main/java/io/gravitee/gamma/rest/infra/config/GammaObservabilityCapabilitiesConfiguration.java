@@ -15,6 +15,7 @@
  */
 package io.gravitee.gamma.rest.infra.config;
 
+import io.gravitee.apim.core.DomainService;
 import io.gravitee.apim.core.UseCase;
 import io.gravitee.gamma.rest.core.observability.capabilities.port.service_provider.DashboardPermissionPort;
 import io.gravitee.gamma.rest.infra.adapter.DashboardPermissionPortAdapter;
@@ -25,7 +26,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.FilterType;
 
 /**
- * Spring wiring for the observability capabilities. Picks up the use case via {@link ComponentScan} and declares
+ * Spring wiring for the observability capabilities. Picks up the use case and the logs read rule via {@link ComponentScan} and declares
  * the dashboard permission port adapter as a bean; the readable APIs come from the analytics data port.
  *
  * @author GraviteeSource Team
@@ -33,7 +34,10 @@ import org.springframework.context.annotation.FilterType;
 @Configuration
 @ComponentScan(
     basePackages = "io.gravitee.gamma.rest.core.observability.capabilities",
-    includeFilters = @ComponentScan.Filter(type = FilterType.ANNOTATION, value = UseCase.class)
+    includeFilters = {
+        @ComponentScan.Filter(type = FilterType.ANNOTATION, value = UseCase.class),
+        @ComponentScan.Filter(type = FilterType.ANNOTATION, value = DomainService.class),
+    }
 )
 public class GammaObservabilityCapabilitiesConfiguration {
 
