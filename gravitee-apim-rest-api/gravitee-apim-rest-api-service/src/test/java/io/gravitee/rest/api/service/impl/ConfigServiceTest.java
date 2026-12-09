@@ -18,6 +18,7 @@ package io.gravitee.rest.api.service.impl;
 import static io.gravitee.rest.api.model.parameters.Key.ALERT_ENABLED;
 import static io.gravitee.rest.api.model.parameters.Key.API_LABELS_DICTIONARY;
 import static io.gravitee.rest.api.model.parameters.Key.API_PRODUCT_PRIMARY_OWNER_MODE;
+import static io.gravitee.rest.api.model.parameters.Key.APPLICATION_DEFAULT_APPLICATION_ENABLED;
 import static io.gravitee.rest.api.model.parameters.Key.COMPANY_NAME;
 import static io.gravitee.rest.api.model.parameters.Key.CONSOLE_AUTHENTICATION_LOCALLOGIN_ENABLED;
 import static io.gravitee.rest.api.model.parameters.Key.CONSOLE_SCHEDULER_NOTIFICATIONS;
@@ -79,6 +80,7 @@ import io.gravitee.apim.core.portal.domain_service.DefaultPortalDomainService;
 import io.gravitee.apim.core.portal.domain_service.PortalAddressDomainService;
 import io.gravitee.apim.core.portal.exception.SeveralPortalsInEnvironmentException;
 import io.gravitee.rest.api.model.parameters.Key;
+import io.gravitee.rest.api.model.parameters.KeyScope;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import io.gravitee.rest.api.model.settings.BrandedSenderConfig;
 import io.gravitee.rest.api.model.settings.BrandedSenders;
@@ -647,6 +649,14 @@ class ConfigServiceTest {
             "DEFAULT",
             ParameterReferenceType.ENVIRONMENT
         );
+    }
+
+    @Test
+    void should_define_default_application_creation_as_an_environment_setting_on_by_default() {
+        assertThat(APPLICATION_DEFAULT_APPLICATION_ENABLED.key()).isEqualTo("application.defaultApplication.enabled");
+        assertThat(APPLICATION_DEFAULT_APPLICATION_ENABLED.defaultValue()).isEqualTo("true");
+        assertThat(APPLICATION_DEFAULT_APPLICATION_ENABLED.scopes()).containsExactly(KeyScope.ENVIRONMENT);
+        assertThat(APPLICATION_DEFAULT_APPLICATION_ENABLED.isOverridable()).isFalse();
     }
 
     @Test
