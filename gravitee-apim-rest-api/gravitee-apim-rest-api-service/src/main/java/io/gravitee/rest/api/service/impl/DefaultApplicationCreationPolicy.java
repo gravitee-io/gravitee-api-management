@@ -16,6 +16,8 @@
 package io.gravitee.rest.api.service.impl;
 
 import io.gravitee.rest.api.service.common.ExecutionContext;
+import java.util.List;
+import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -28,7 +30,7 @@ public class DefaultApplicationCreationPolicy {
         this.installationValue = installationValue;
     }
 
-    public boolean isEnabledIn(ExecutionContext environmentContext) {
-        return installationValue;
+    public List<ExecutionContext> environmentsWhereEnabled(Supplier<List<ExecutionContext>> accessibleEnvironments) {
+        return installationValue ? accessibleEnvironments.get() : List.of();
     }
 }

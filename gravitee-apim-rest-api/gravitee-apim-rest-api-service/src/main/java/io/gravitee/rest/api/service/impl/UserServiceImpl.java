@@ -440,11 +440,8 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
         defaultApp.setSettings(settings);
 
         try {
-            environmentService
-                .findByUser(organizationId, userId)
-                .stream()
-                .map(env -> new ExecutionContext(organizationId, env.getId()))
-                .filter(defaultApplicationCreationPolicy::isEnabledIn)
+            defaultApplicationCreationPolicy
+                .environmentsWhereEnabled(() -> accessibleEnvironments(organizationId, userId))
                 .forEach(environmentContext -> {
                     log.debug("Create a default application for {} in environment {}", userId, environmentContext.getEnvironmentId());
                     applicationService.create(environmentContext, defaultApp, userId);
@@ -453,6 +450,14 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
             //do not fail to create a user even if we are not able to create its default app
             log.warn("Not able to create default app for user {}", userId);
         }
+    }
+
+    private List<ExecutionContext> accessibleEnvironments(String organizationId, String userId) {
+        return environmentService
+            .findByUser(organizationId, userId)
+            .stream()
+            .map(env -> new ExecutionContext(organizationId, env.getId()))
+            .toList();
     }
 
     @Override

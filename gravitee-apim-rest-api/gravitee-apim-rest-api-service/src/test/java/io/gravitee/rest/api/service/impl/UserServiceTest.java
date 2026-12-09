@@ -1016,16 +1016,14 @@ public class UserServiceTest {
     }
 
     @Test
-    void should_create_default_application_only_where_the_environment_allows_it() throws TechnicalException {
-        DefaultApplicationCreationPolicy policy = mock(DefaultApplicationCreationPolicy.class);
-        when(policy.isEnabledIn(argThat(context -> "envId2".equals(context.getEnvironmentId())))).thenReturn(true);
-        setField(userService, "defaultApplicationCreationPolicy", policy);
-        givenFirstLoginInEnvironments("envId1", "envId2", "envId3");
+    void should_not_look_up_environments_when_the_installation_disables_creation() throws TechnicalException {
+        setField(userService, "defaultApplicationCreationPolicy", new DefaultApplicationCreationPolicy(false));
+        when(user.getLastConnectionAt()).thenReturn(null);
+        when(userRepository.findById(USER_NAME)).thenReturn(of(user));
 
         userService.connect(EXECUTION_CONTEXT, USER_NAME);
 
-        verify(applicationService).create(argThat(context -> "envId2".equals(context.getEnvironmentId())), any(), eq(USER_NAME));
-        verify(applicationService, times(1)).create(any(), any(), any());
+        verify(environmentService, never()).findByUser(any(), any());
     }
 
     @Test
@@ -1044,9 +1042,9 @@ public class UserServiceTest {
         when(userRepository.findById(USER_NAME)).thenReturn(of(user));
         List<EnvironmentEntity> environments = Arrays.stream(environmentIds)
             .map(environmentId -> {
-                EnvironmentEntity environment = new EnvironmentEntity();
-                environment.setId(environmentId);
-                return environment;
+                EnvironmentEntity environmentEntity = new EnvironmentEntity();
+                environmentEntity.setId(environmentId);
+                return environmentEntity;
             })
             .toList();
         when(environmentService.findByUser(eq(ORGANIZATION), any())).thenReturn(environments);
