@@ -6,22 +6,22 @@
 <#-- @ftlvariable name="status" type="io.gravitee.reporter.api.health.EndpointStatus" -->
 <#macro stringOrNull data="">
     <#if data != "">
-    "${data}"<#else>
+    "${data?json_string}"<#else>
     null</#if>
 </#macro>
 <#if index??>
-{ "${bulkOperation}" : { "_index" : "${index}", "_id" : "${status.getId()}" } }
+{ "${bulkOperation?json_string}" : { "_index" : "${index?json_string}", "_id" : "${status.getId()?json_string}" } }
 </#if>
 <#--noinspection FtlReferencesInspection-->
 <@compress single_line=true>
 {
-    "@timestamp":"${@timestamp}",
+    "@timestamp":"${@timestamp?json_string}",
 <#if !index??>
     "type": "health",
-    "date" : "${date}",
-    "_id" : "${status.getId()}",
+    "date" : "${date?json_string}",
+    "_id" : "${status.getId()?json_string}",
 </#if>
-    "api":"${status.getApi()}",
+    "api":"${status.getApi()?json_string}",
     "api-name":"${status.getApiName()?j_string}",
     "endpoint":"${status.getEndpoint()?j_string}",
     "available":${status.isAvailable()?c},
@@ -31,18 +31,18 @@
     "transition":${status.isTransition()?c},
     "steps": [
 <#list status.getSteps() as step>
-        {"name": "${step.getName()}",
+        {"name": "${step.getName()?json_string}",
         "success":${step.isSuccess()?c},
         "request": {
             "uri":"${step.getRequest().getUri()?j_string}",
-            "method":"${step.getRequest().getMethod()}"
+            "method":"${step.getRequest().getMethod()?json_string}"
             <#if step.getRequest().getBody()??>
             ,"body":"${step.getRequest().getBody()?j_string}"
             </#if>
             <#if step.getRequest().getHeaders()??>
             ,"headers":{
                 <#list step.getRequest().getHeaders() as headerKey, headerValue>
-                    "${headerKey}": [
+                    "${headerKey?json_string}": [
                     <#list headerValue as value>
                         "${value?j_string}"
                         <#sep>,</#sep>
@@ -62,7 +62,7 @@
             ,"headers":{
                 <#--noinspection FtlTypesInspection-->
                 <#list step.getResponse().getHeaders() as headerKey, headerValue>
-                    "${headerKey}": [
+                    "${headerKey?json_string}": [
                     <#list headerValue as value>
                         "${value?j_string}"
                         <#sep>,</#sep>
@@ -77,5 +77,5 @@
         "message":<@stringOrNull data=step.getMessage()/>
     }<#sep>,</#sep>
 </#list>],
-    "gateway":"${gateway}"
+    "gateway":"${gateway?json_string}"
 }</@compress>
