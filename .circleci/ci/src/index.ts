@@ -13,7 +13,15 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { changedFiles, diffRef, isBlank, isSupportBranchOrMaster, remoteSupportBranches, remoteTags } from './utils';
+import {
+  changedFiles,
+  changedVersionProperties,
+  diffRef,
+  isBlank,
+  isSupportBranchOrMaster,
+  remoteSupportBranches,
+  remoteTags,
+} from './utils';
 import { argv } from 'node:process';
 import { buildCIPipeline, CircleCIEnvironment } from './pipelines';
 import * as fs from 'fs';
@@ -41,9 +49,11 @@ if (isBlank(CIRCLE_SHA1)) {
  *     - if the branch is supported ( CIRCLE_BRANCH is master or a support branch )
  *     - if we are working on a branch with changes committed on the base branch
  */
-const changed = isSupportBranchOrMaster(CIRCLE_BRANCH)
-  ? Promise.resolve([])
-  : changedFiles(diffRef(GIT_COMMON_COMMIT_HASH, GIT_BASE_BRANCH));
+const comparedWithBase = !isSupportBranchOrMaster(CIRCLE_BRANCH);
+const changed = comparedWithBase ? changedFiles(diffRef(GIT_COMMON_COMMIT_HASH, GIT_BASE_BRANCH)) : Promise.resolve([]);
+const versionProperties = comparedWithBase
+  ? changedVersionProperties(diffRef(GIT_COMMON_COMMIT_HASH, GIT_BASE_BRANCH))
+  : Promise.resolve([]);
 
 const action = CI_ACTION ?? 'pull_requests';
 
@@ -56,9 +66,9 @@ const isBridgeRun = action === 'bridge_compatibility_tests';
 const releasedTags = isBridgeRun ? remoteTags() : Promise.resolve(undefined);
 const supportBranches = isBridgeRun ? remoteSupportBranches() : Promise.resolve(undefined);
 
-Promise.all([changed, releasedTags, supportBranches])
+Promise.all([changed, versionProperties, releasedTags, supportBranches])
   .then(
-    ([changes, tags, branches]) =>
+    ([changes, properties, tags, branches]) =>
       ({
         baseBranch: GIT_BASE_BRANCH,
         branch: CIRCLE_BRANCH,
@@ -69,6 +79,7 @@ Promise.all([changed, releasedTags, supportBranches])
         isDryRun: CI_DRY_RUN !== 'false',
         graviteeioVersion: CI_GRAVITEEIO_VERSION,
         changedFiles: changes,
+        changedVersionProperties: properties,
         apimVersionPath: APIM_VERSION_PATH ?? '/home/circleci/project/pom.xml',
         dockerTagAsLatest: CI_DOCKER_TAG_AS_LATEST === 'true',
         releasedTags: tags,

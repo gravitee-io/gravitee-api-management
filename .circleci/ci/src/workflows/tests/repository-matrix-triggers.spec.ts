@@ -31,7 +31,7 @@ describe('repository matrices on pull requests', () => {
   const matrixDefinition = '.circleci/ci/src/workflows/repository-matrices.ts';
   const testContainerJob = '.circleci/ci/src/jobs/test-container/job-jdbc-test-container.ts';
 
-  const matrices = {
+  const matrices: Record<string, (changedFiles: string[], changedVersionProperties?: string[]) => boolean> = {
     shouldTestJdbcMatrix,
     shouldTestMongoMatrix,
     shouldTestSearchMatrix,
@@ -63,6 +63,25 @@ describe('repository matrices on pull requests', () => {
     Object.entries(matrices).forEach(([predicate, matrix]) => {
       expect([predicate, matrix(files)]).toEqual([predicate, woken.includes(predicate)]);
     });
+  });
+
+  it.each`
+    property                                   | woken
+    ${'postgresql.version'}                    | ${'shouldTestJdbcMatrix'}
+    ${'mariadb-java-client.version'}           | ${'shouldTestJdbcMatrix'}
+    ${'mssql-jdbc.version'}                    | ${'shouldTestJdbcMatrix'}
+    ${'mongo.version'}                         | ${'shouldTestMongoMatrix'}
+    ${'spring-data-mongodb.version'}           | ${'shouldTestMongoMatrix'}
+    ${'gravitee-common-elasticsearch.version'} | ${'shouldTestSearchMatrix'}
+    ${'vertx.version'}                         | ${'shouldTestRedisMatrix'}
+  `('a bump of $property in the root pom wakes $woken alone', ({ property, woken }) => {
+    Object.entries(matrices).forEach(([predicate, matrix]) => {
+      expect([predicate, matrix(['pom.xml'], [property])]).toEqual([predicate, predicate === woken]);
+    });
+  });
+
+  it('a bump of an unrelated property wakes no matrix', () => {
+    Object.values(matrices).forEach((matrix) => expect(matrix(['pom.xml'], ['lucene.version'])).toBe(false));
   });
 
   describe('strict primary key', () => {
