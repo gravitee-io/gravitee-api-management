@@ -177,6 +177,21 @@ class ApiResource_ExportApiDefinitionTest extends ApiResourceTest {
     }
 
     @Test
+    void should_leave_plan_gateway_details_out_when_caller_cannot_read_the_plans() {
+        when(
+            permissionService.hasPermission(GraviteeContext.getExecutionContext(), RolePermission.API_PLAN, API, RolePermissionAction.READ)
+        ).thenReturn(false);
+        when(exportApiUseCase.execute(any())).thenReturn(new ExportApiUseCase.Output(fakeExportApiEntity(fakeApiEntityV4())));
+
+        Response response = rootTarget().request().get();
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        var plan = response.readEntity(ExportApiV4.class).getPlans().iterator().next();
+        assertThat(plan.getSecurity().getConfiguration()).isNull();
+        assertThat(plan.getSelectionRule()).isNull();
+    }
+
+    @Test
     void should_not_export_v2_apis() {
         when(exportApiUseCase.execute(any())).thenThrow(new ApiDefinitionVersionNotSupportedException("2.0.0"));
         Response response = rootTarget().request().get();
@@ -475,7 +490,7 @@ class ApiResource_ExportApiDefinitionTest extends ApiResourceTest {
                 .order(1)
                 .publishedAt(Instant.ofEpochMilli(5026000))
                 .status(PlanStatus.PUBLISHED)
-                .selectionRule(null)
+                .selectionRule("planSelectionRule")
                 .tags(Set.of("tag1", "tag2"))
                 .type(Plan.PlanType.API)
                 .updatedAt(Instant.ofEpochMilli(5027000))
@@ -758,6 +773,9 @@ class ApiResource_ExportApiDefinitionTest extends ApiResourceTest {
     }
 
     private void testReturnedPlans(Set<PlanV4> plans, boolean nativeApi) {
+        if (!nativeApi) {
+            assertThat(plans.iterator().next().getSelectionRule()).isEqualTo("planSelectionRule");
+        }
         assertThat(plans).hasSize(1);
 
         var plan = plans.iterator().next();
@@ -776,7 +794,6 @@ class ApiResource_ExportApiDefinitionTest extends ApiResourceTest {
         assertThat(plan.getOrder()).isEqualTo(1);
         assertThat(plan.getPublishedAt()).isEqualTo(OffsetDateTime.of(1970, 1, 1, 1, 23, 46, 0, ZoneOffset.UTC));
         assertThat(plan.getStatus()).isEqualTo(io.gravitee.rest.api.management.v2.rest.model.PlanStatus.PUBLISHED);
-        assertThat(plan.getSelectionRule()).isNull();
         assertThat(plan.getTags()).containsOnly("tag1", "tag2");
         assertThat(plan.getType()).isEqualTo(io.gravitee.rest.api.management.v2.rest.model.PlanType.API);
         assertThat(plan.getUpdatedAt()).isEqualTo(OffsetDateTime.of(1970, 1, 1, 1, 23, 47, 0, ZoneOffset.UTC));
