@@ -19,6 +19,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.node.TextNode;
 import java.util.List;
 
 /**
@@ -28,11 +29,15 @@ import java.util.List;
  * <p>
  * The keys are removed rather than emptied: a definition imported back over the API then leaves them unchanged instead of clearing
  * them.
+ * <p>
+ * {@link #maskEvent(String)} does the same on an API event payload, whose plans are the ones of the deployed gateway definition.
  */
 public final class PlanGatewayDetailsPayloadMask {
 
     private static final JsonMapper MAPPER = JsonMapperFactory.build();
     private static final String PLANS = "plans";
+    private static final String DEFINITION = "definition";
+    private static final String API_DEFINITION = "apiDefinition";
     private static final String SECURITY = "security";
     private static final String SECURITY_CONFIGURATION = "configuration";
     private static final List<String> GATEWAY_DETAILS = List.of(
@@ -58,6 +63,32 @@ public final class PlanGatewayDetailsPayloadMask {
         } catch (JsonProcessingException e) {
             // Text that is not an API definition holds no plan
             return definition;
+        }
+    }
+
+    /**
+     * Removes the plan gateway details from an API event payload: from the plans of the gateway definition that a deployment event
+     * holds as JSON text in its {@code definition} field, and from the plans that a debug event holds at its top level (V2 API) or in
+     * its {@code apiDefinition} object (V4 API).
+     */
+    public static String maskEvent(String payload) {
+        if (payload == null) {
+            return null;
+        }
+        try {
+            JsonNode event = MAPPER.readTree(payload);
+            boolean masked = mask(event) | mask(event.path(API_DEFINITION));
+            if (event.get(DEFINITION) instanceof TextNode definition) {
+                String maskedDefinition = mask(definition.textValue());
+                if (!maskedDefinition.equals(definition.textValue())) {
+                    ((ObjectNode) event).put(DEFINITION, maskedDefinition);
+                    masked = true;
+                }
+            }
+            return masked ? event.toString() : payload;
+        } catch (JsonProcessingException e) {
+            // Text that is not an event payload holds no plan
+            return payload;
         }
     }
 

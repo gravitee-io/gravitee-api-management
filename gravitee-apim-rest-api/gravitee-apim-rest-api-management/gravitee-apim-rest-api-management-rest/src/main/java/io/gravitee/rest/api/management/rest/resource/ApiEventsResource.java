@@ -16,6 +16,7 @@
 package io.gravitee.rest.api.management.rest.resource;
 
 import io.gravitee.apim.infra.json.jackson.EncryptedPropertyPayloadMask;
+import io.gravitee.apim.infra.json.jackson.PlanGatewayDetailsPayloadMask;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.repository.management.model.Event;
@@ -76,7 +77,10 @@ public class ApiEventsResource extends AbstractResource {
 
     @GET
     @Produces(MediaType.APPLICATION_JSON)
-    @Operation(summary = "Get API's events", description = "User must have the MANAGE_LIFECYCLE permission to use this service")
+    @Operation(
+        summary = "Get API's events",
+        description = "User must have the MANAGE_LIFECYCLE permission to use this service." + ApiEventResource.PLANS_NOTE
+    )
     @ApiResponse(
         responseCode = "200",
         description = "API's events",
@@ -109,6 +113,9 @@ public class ApiEventsResource extends AbstractResource {
         if (!canUpdateApiDefinition(executionContext, api)) {
             events.forEach(event -> event.setPayload(EncryptedPropertyPayloadMask.mask(event.getPayload())));
         }
+        if (!canReadFullPlan(executionContext, api)) {
+            events.forEach(event -> event.setPayload(PlanGatewayDetailsPayloadMask.maskEvent(event.getPayload())));
+        }
         return events;
     }
 
@@ -120,7 +127,10 @@ public class ApiEventsResource extends AbstractResource {
     @GET
     @Path("search")
     @Produces(MediaType.APPLICATION_JSON)
-    @Operation(summary = "Get API's events", description = "User must have the API_EVENT[READ] permission to use this service")
+    @Operation(
+        summary = "Get API's events",
+        description = "User must have the API_EVENT[READ] permission to use this service." + ApiEventResource.PLANS_NOTE
+    )
     @ApiResponse(
         responseCode = "200",
         description = "Page of API events",
@@ -132,6 +142,7 @@ public class ApiEventsResource extends AbstractResource {
         ExecutionContext executionContext = GraviteeContext.getExecutionContext();
         GenericApiEntity genericApi = apiSearchService.findGenericById(executionContext, api, false, false, false);
         boolean maskEncryptedValues = !canUpdateApiDefinition(executionContext, api);
+        boolean maskPlanGatewayDetails = !canReadFullPlan(executionContext, api);
 
         Map<String, Object> properties = new HashMap<>();
         properties.put(Event.EventProperties.API_ID.getValue(), List.of(api));
@@ -153,8 +164,13 @@ public class ApiEventsResource extends AbstractResource {
                 if (!eventSearchParam.isWithPayload()) {
                     // Remove payload content from response since it's not required anymore
                     event.setPayload(null);
-                } else if (maskEncryptedValues) {
-                    event.setPayload(EncryptedPropertyPayloadMask.mask(event.getPayload()));
+                } else {
+                    if (maskEncryptedValues) {
+                        event.setPayload(EncryptedPropertyPayloadMask.mask(event.getPayload()));
+                    }
+                    if (maskPlanGatewayDetails) {
+                        event.setPayload(PlanGatewayDetailsPayloadMask.maskEvent(event.getPayload()));
+                    }
                 }
                 // complete event with API info
                 properties1.put("api_name", genericApi.getName());
