@@ -42,7 +42,10 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.MockitoJUnitRunner;
+import org.springframework.core.env.ConfigurableEnvironment;
+import org.springframework.core.env.StandardEnvironment;
 
 /**
  * @author GraviteeSource Team
@@ -58,6 +61,9 @@ public class ClientRegistrationService_CreateTest {
 
     @Mock
     private AuditService mockAuditService;
+
+    @Spy
+    private ConfigurableEnvironment environment = new StandardEnvironment();
 
     private final WireMockServer wireMockServer = new WireMockServer(Options.DYNAMIC_PORT);
 
