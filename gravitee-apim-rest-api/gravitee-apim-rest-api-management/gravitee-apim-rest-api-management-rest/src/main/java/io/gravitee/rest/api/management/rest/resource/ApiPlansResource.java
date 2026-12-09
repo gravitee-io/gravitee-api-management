@@ -15,7 +15,6 @@
  */
 package io.gravitee.rest.api.management.rest.resource;
 
-import static io.gravitee.rest.api.model.permissions.RolePermission.API_GATEWAY_DEFINITION;
 import static io.gravitee.rest.api.model.permissions.RolePermission.API_PLAN;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.*;
 import static java.util.Comparator.comparingInt;
@@ -195,7 +194,7 @@ public class ApiPlansResource extends AbstractResource {
             return Response.status(Response.Status.BAD_REQUEST).entity("'plan' parameter does not correspond to the current API").build();
         }
 
-        if (!canReadFullPlan(planEntity.getReferenceId())) {
+        if (!canReadFullPlan(GraviteeContext.getExecutionContext(), planEntity.getReferenceId())) {
             keepFieldsLeftOutOfSummary(updatePlanEntity, planEntity);
         }
 
@@ -361,13 +360,6 @@ public class ApiPlansResource extends AbstractResource {
         );
     }
 
-    private boolean canReadFullPlan(String apiId) {
-        return (
-            hasPermission(GraviteeContext.getExecutionContext(), API_GATEWAY_DEFINITION, apiId, RolePermissionAction.READ) &&
-            hasPermission(GraviteeContext.getExecutionContext(), API_PLAN, apiId, RolePermissionAction.READ)
-        );
-    }
-
     private static void keepFieldsLeftOutOfSummary(UpdatePlanEntity updatePlanEntity, PlanEntity storedPlan) {
         updatePlanEntity.setSecurityDefinition(storedPlan.getSecurityDefinition());
         updatePlanEntity.setFlows(storedPlan.getFlows());
@@ -377,7 +369,7 @@ public class ApiPlansResource extends AbstractResource {
     }
 
     private PlanEntity filterSensitiveData(PlanEntity entity) {
-        if (canReadFullPlan(entity.getReferenceId())) {
+        if (canReadFullPlan(GraviteeContext.getExecutionContext(), entity.getReferenceId())) {
             // Return complete information if user has permission.
             return entity;
         }

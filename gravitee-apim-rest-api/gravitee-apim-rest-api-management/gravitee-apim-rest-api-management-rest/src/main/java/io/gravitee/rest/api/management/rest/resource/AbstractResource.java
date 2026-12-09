@@ -132,6 +132,17 @@ public abstract class AbstractResource {
         return hasPermission(executionContext, RolePermission.API_DEFINITION, apiId, RolePermissionAction.UPDATE);
     }
 
+    /**
+     * Whether the caller can read the gateway details of the API's plans (flows, security configuration, selection rule, tags and
+     * excluded groups). It takes both the plan read and the gateway definition read permissions; other callers get the plan summary.
+     */
+    protected boolean canReadFullPlan(ExecutionContext executionContext, String apiId) {
+        return (
+            hasPermission(executionContext, RolePermission.API_GATEWAY_DEFINITION, apiId, RolePermissionAction.READ) &&
+            hasPermission(executionContext, RolePermission.API_PLAN, apiId, RolePermissionAction.READ)
+        );
+    }
+
     protected boolean canReadAPIConfiguration() {
         if (!isAdmin()) {
             return retrieveApiMembership().findFirst().isPresent();
