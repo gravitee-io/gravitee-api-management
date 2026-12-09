@@ -14,13 +14,14 @@
  * limitations under the License.
  */
 import { useToHref } from '@gravitee/gamma-modules-sdk/routing';
-import { AppContextBar, AppLayout, AppSidebar, ContentHeader, LayoutSlotsProvider, useLayoutSlots } from '@gravitee/graphene-core';
+import { AppLayout, AppSidebar, ContentHeader, LayoutSlotsProvider, useLayoutSlots } from '@gravitee/graphene-core';
 import { Globe } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Suspense, useCallback, useEffect, useMemo } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 
 import { ContentSkeleton } from './ContentSkeleton';
+import { ShellAppContextBar, type OtherProduct } from './ShellAppContextBar';
 import { UserMenu } from './UserMenu';
 import { useAvatarCacheBust, useLogout, useUser } from '../../features/auth';
 import { useEnvironmentStore } from '../../features/environment/environment.store';
@@ -30,12 +31,15 @@ import {
     PORTALS_MODULE_ID,
     HOME_ICON,
     MODULE_ICONS,
+    PRODUCT_WITHOUT_MODULE_ICONS,
     buildPortalNextEditorUrl,
     findModuleProduct,
+    findProductsToOffer,
     getModuleLabel,
     isAccountModule,
     modulePath,
     orderByCatalog,
+    useModulesStore,
     type GammaModule,
 } from '../../features/modules';
 import { currentUserAvatarUrl } from '../../pages/my-account/myAccount.mapping';
@@ -55,7 +59,7 @@ const hostAppDefinition = {
 };
 
 function moduleIcon(moduleId: string): ReactNode {
-    const Icon = MODULE_ICONS[moduleId];
+    const Icon = MODULE_ICONS[moduleId] ?? PRODUCT_WITHOUT_MODULE_ICONS[moduleId];
     return Icon ? <Icon className="size-5" /> : <Globe size={20} />;
 }
 
@@ -92,6 +96,16 @@ function buildAppDefinitions(modules: readonly GammaModule[], appHref: (appKey: 
             };
         }),
     ];
+}
+
+function buildOtherProducts(modules: readonly GammaModule[]): OtherProduct[] {
+    return findProductsToOffer(modules).map(product => ({
+        key: product.id,
+        label: product.label,
+        description: product.tagline,
+        icon: moduleIcon(product.id),
+        overviewUrl: product.overviewUrl,
+    }));
 }
 
 function resolveActiveAppKey(pathname: string, envHrid: string, modules: readonly GammaModule[]): string {
@@ -154,6 +168,7 @@ function ShellLayoutInner({ modules }: { readonly modules: readonly GammaModule[
 
     const environments = useEnvironmentStore(s => s.environments);
     const envHrid = useCurrentEnvHrid();
+    const moduleListStatus = useModulesStore(s => s.listStatus);
 
     const toHref = useToHref();
     const consoleUrl = config?.consoleUrl;
@@ -167,6 +182,8 @@ function ShellLayoutInner({ modules }: { readonly modules: readonly GammaModule[
             }),
         [consoleUrl, modules, toHref, envHrid],
     );
+    // Until the list is read, no product can be said to be missing: the menu lists the modules it has, as before.
+    const otherProducts = useMemo(() => (moduleListStatus === 'loaded' ? buildOtherProducts(modules) : []), [moduleListStatus, modules]);
     const activeAppKey = useMemo(() => resolveActiveAppKey(pathname, envHrid, modules), [pathname, envHrid, modules]);
     const isAccountScoped = modules.some(m => m.id === activeAppKey && isAccountModule(m));
 
@@ -232,8 +249,9 @@ function ShellLayoutInner({ modules }: { readonly modules: readonly GammaModule[
             subheader={
                 <ContentHeader
                     appContext={
-                        <AppContextBar
+                        <ShellAppContextBar
                             apps={apps}
+                            otherProducts={otherProducts}
                             activeAppKey={activeAppKey}
                             onAppChange={handleAppChange}
                             environments={isAccountScoped ? undefined : envItems}
