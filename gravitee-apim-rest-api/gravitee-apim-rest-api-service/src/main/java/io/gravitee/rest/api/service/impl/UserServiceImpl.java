@@ -447,6 +447,7 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
                 .findByUser(organizationId, userId)
                 .stream()
                 .map(env -> new ExecutionContext(organizationId, env.getId()))
+                .filter(defaultApplicationCreationPolicy::isEnabledIn)
                 .forEach(environmentContext -> {
                     log.debug("Create a default application for {} in environment {}", userId, environmentContext.getEnvironmentId());
                     applicationService.create(environmentContext, defaultApp, userId);

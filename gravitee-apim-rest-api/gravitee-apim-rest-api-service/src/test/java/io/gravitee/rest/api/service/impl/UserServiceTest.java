@@ -70,6 +70,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 import java.util.Base64;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.apache.commons.io.IOUtils;
 import org.junit.jupiter.api.AfterEach;
@@ -959,7 +960,7 @@ public class UserServiceTest {
 
     @Test
     void should_create_default_application_in_every_environment_on_first_login() throws TechnicalException {
-        setField(userService, "defaultApplicationCreationPolicy", new DefaultApplicationCreationPolicy(true));
+        setField(userService, "defaultApplicationCreationPolicy", new DefaultApplicationCreationPolicy(true, mockParameterService));
         givenFirstLoginInEnvironments("envId1", "envId2", "envId3");
 
         userService.connect(EXECUTION_CONTEXT, USER_NAME);
@@ -971,7 +972,7 @@ public class UserServiceTest {
 
     @Test
     void should_create_no_default_application_and_look_up_no_environment_when_the_installation_disables_it() throws TechnicalException {
-        setField(userService, "defaultApplicationCreationPolicy", new DefaultApplicationCreationPolicy(false));
+        setField(userService, "defaultApplicationCreationPolicy", new DefaultApplicationCreationPolicy(false, mockParameterService));
         when(user.getLastConnectionAt()).thenReturn(null);
         when(userRepository.findById(USER_NAME)).thenReturn(of(user));
 
@@ -982,8 +983,29 @@ public class UserServiceTest {
     }
 
     @Test
+    void should_create_default_application_only_in_environments_whose_setting_is_on() throws TechnicalException {
+        setField(userService, "defaultApplicationCreationPolicy", new DefaultApplicationCreationPolicy(true, mockParameterService));
+        givenFirstLoginInEnvironments("envId1", "envId2");
+        when(
+            mockParameterService.findAll(
+                any(ExecutionContext.class),
+                eq(Key.APPLICATION_DEFAULT_APPLICATION_ENABLED),
+                any(Function.class),
+                eq("envId1"),
+                eq(ParameterReferenceType.ENVIRONMENT)
+            )
+        ).thenReturn(List.of(false));
+
+        userService.connect(EXECUTION_CONTEXT, USER_NAME);
+
+        ArgumentCaptor<ExecutionContext> contexts = ArgumentCaptor.forClass(ExecutionContext.class);
+        verify(applicationService).create(contexts.capture(), any(), eq(USER_NAME));
+        assertThat(contexts.getValue().getEnvironmentId()).isEqualTo("envId2");
+    }
+
+    @Test
     void should_leave_applications_untouched_for_a_returning_user() throws TechnicalException {
-        setField(userService, "defaultApplicationCreationPolicy", new DefaultApplicationCreationPolicy(true));
+        setField(userService, "defaultApplicationCreationPolicy", new DefaultApplicationCreationPolicy(true, mockParameterService));
         when(user.getLastConnectionAt()).thenReturn(new Date());
         when(userRepository.findById(USER_NAME)).thenReturn(of(user));
 
