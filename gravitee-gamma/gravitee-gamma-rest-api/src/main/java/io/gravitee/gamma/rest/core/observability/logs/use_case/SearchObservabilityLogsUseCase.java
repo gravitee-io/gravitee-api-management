@@ -16,7 +16,9 @@
 package io.gravitee.gamma.rest.core.observability.logs.use_case;
 
 import io.gravitee.apim.core.UseCase;
+import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.gamma.rest.core.observability.capabilities.domain_service.LogsReadDomainService;
 import io.gravitee.gamma.rest.core.observability.exception.InvalidObservabilityQueryException;
 import io.gravitee.gamma.rest.core.observability.filter.domain_service.EndUserDisplayDomainService;
@@ -31,11 +33,13 @@ import io.gravitee.gamma.rest.core.observability.filter.model.Signal;
 import io.gravitee.gamma.rest.core.observability.filter.model.StaticFilters;
 import io.gravitee.gamma.rest.core.observability.filter.port.service_provider.EntrypointScopeProvider;
 import io.gravitee.gamma.rest.core.observability.logs.domain_service.AccessibleApiScopeDomainService;
+import io.gravitee.gamma.rest.core.observability.logs.domain_service.LogsExportAuditDomainService;
 import io.gravitee.gamma.rest.core.observability.logs.exception.InvalidLogsExportException;
 import io.gravitee.gamma.rest.core.observability.logs.exception.LogsExportForbiddenException;
 import io.gravitee.gamma.rest.core.observability.logs.model.ApiReference;
 import io.gravitee.gamma.rest.core.observability.logs.model.EntrypointScope;
 import io.gravitee.gamma.rest.core.observability.logs.model.ExportLimits;
+import io.gravitee.gamma.rest.core.observability.logs.model.ExportPageRead;
 import io.gravitee.gamma.rest.core.observability.logs.model.LogsPage;
 import io.gravitee.gamma.rest.core.observability.logs.model.LogsPageRequest;
 import io.gravitee.gamma.rest.core.observability.logs.model.LogsSearchQuery;
@@ -70,10 +74,15 @@ public class SearchObservabilityLogsUseCase {
     private final EntrypointScopeProvider entrypointScopeProvider;
     private final EndUserDisplayDomainService endUserDisplay;
     private final ExportLimitsPort exportLimitsPort;
+    private final LogsExportAuditDomainService exportAudit;
     private final LogsReadDomainService logsRead;
 
     /**
-     * @param export reads one page of an export: uncounted, refused rather than clamped, and cut at the export's cap
+     * @param export reads one page of an export: uncounted, refused rather than clamped, cut at the export's cap, and
+     *     recorded in the audit trail of the environment once read, unless the audit store fails: the failure is logged
+     *     and the page is still served
+     * @param auditInfo who reads, whose actor the audit entry names; an export page needs one naming a user, a search page
+     *     none
      */
     public record Input(
         String organizationId,
@@ -83,8 +92,15 @@ public class SearchObservabilityLogsUseCase {
         Instant to,
         Integer page,
         Integer perPage,
-        boolean export
+        boolean export,
+        AuditInfo auditInfo
     ) {
+        public Input {
+            if (export && (auditInfo == null || auditInfo.actor() == null || auditInfo.actor().userId() == null)) {
+                throw new IllegalArgumentException("An export page is audited: it needs the user who reads it");
+            }
+        }
+
         public Input(
             String organizationId,
             String environmentId,
@@ -94,7 +110,7 @@ public class SearchObservabilityLogsUseCase {
             Integer page,
             Integer perPage
         ) {
-            this(organizationId, environmentId, filters, from, to, page, perPage, false);
+            this(organizationId, environmentId, filters, from, to, page, perPage, false, null);
         }
     }
 
@@ -155,36 +171,57 @@ public class SearchObservabilityLogsUseCase {
             : entrypointScopeProvider.entrypointsAdding(effectiveApiTypes);
         var scope = accessibleApiScope.computeScope(accessibleApis, effectiveApiTypes, userApiFilter, addingEntrypoints);
 
+        LogsPage result;
         if (scope.apiIds().isEmpty()) {
-            return new Output(
-                pageRequest.export() ? LogsPage.EMPTY_UNCOUNTED : LogsPage.EMPTY,
-                page,
-                perPage,
-                exportLimits,
-                endUserDisplayed
-            );
+            result = pageRequest.export() ? LogsPage.EMPTY_UNCOUNTED : LogsPage.EMPTY;
+        } else {
+            var query = LogsSearchQuery.builder()
+                .apiIds(scope.apiIds())
+                .apisById(scope.apisById())
+                .conditions(effectiveConditions)
+                .from(input.from.toEpochMilli())
+                .to(input.to.toEpochMilli())
+                .page(page)
+                .perPage(perPage)
+                .maxRows(pageRequest.maxRows())
+                .displaysEndUser(endUserDisplayed)
+                .recordType(recordType)
+                .entrypointScope(entrypointScope)
+                .trafficScope(scope.trafficScope())
+                .textApiIds(
+                    recordType == RecordType.GUARDRAIL_DECISION ? apisNamed(searchText(effectiveConditions), scope.apisById()) : Set.of()
+                )
+                .build();
+
+            result = logsDataPort.searchLogs(input.organizationId, input.environmentId, query);
         }
 
-        var query = LogsSearchQuery.builder()
-            .apiIds(scope.apiIds())
-            .apisById(scope.apisById())
-            .conditions(effectiveConditions)
-            .from(input.from.toEpochMilli())
-            .to(input.to.toEpochMilli())
-            .page(page)
-            .perPage(perPage)
-            .maxRows(pageRequest.maxRows())
-            .displaysEndUser(endUserDisplayed)
-            .recordType(recordType)
-            .entrypointScope(entrypointScope)
-            .trafficScope(scope.trafficScope())
-            .textApiIds(
-                recordType == RecordType.GUARDRAIL_DECISION ? apisNamed(searchText(effectiveConditions), scope.apisById()) : Set.of()
-            )
-            .build();
-
-        var result = logsDataPort.searchLogs(input.organizationId, input.environmentId, query);
+        // Once the page is read: a page refused or failing reads nothing. A page whose filters leave no API in scope is
+        // recorded all the same, with no rows.
+        if (pageRequest.export()) {
+            recordExportPage(input, conditions, recordType, pageRequest, result);
+        }
         return new Output(result, page, perPage, exportLimits, endUserDisplayed);
+    }
+
+    private void recordExportPage(
+        Input input,
+        List<FilterCondition> conditions,
+        RecordType recordType,
+        LogsPageRequest pageRequest,
+        LogsPage result
+    ) {
+        var read = new ExportPageRead(
+            conditions,
+            input.from.toString(),
+            input.to.toString(),
+            recordType,
+            pageRequest.page(),
+            pageRequest.perPage(),
+            result.data().size(),
+            pageRequest.maxRows()
+        );
+        exportAudit.audit(input.organizationId, input.environmentId, input.auditInfo.actor(), read, TimeProvider.instantNow());
     }
 
     /** An export reads request logs only. */

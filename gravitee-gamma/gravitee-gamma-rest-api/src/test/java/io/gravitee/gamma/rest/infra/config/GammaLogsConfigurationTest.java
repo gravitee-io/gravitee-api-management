@@ -25,6 +25,9 @@ import io.gravitee.apim.core.analytics.query_service.AnalyticsQueryService;
 import io.gravitee.apim.core.api.crud_service.ApiCrudService;
 import io.gravitee.apim.core.api_product.query_service.ApiProductQueryService;
 import io.gravitee.apim.core.application.crud_service.ApplicationCrudService;
+import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
+import io.gravitee.apim.core.audit.model.AuditActor;
+import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.gateway.query_service.InstanceQueryService;
 import io.gravitee.apim.core.log.crud_service.AggregatedMessageLogCrudService;
 import io.gravitee.apim.core.log.crud_service.AuthzDecisionLogsCrudService;
@@ -101,6 +104,7 @@ class GammaLogsConfigurationTest {
             ObservabilityFilterValidator.class,
             EntrypointScopeProvider.class,
             EndUserDisplayDomainService.class,
+            AuditDomainService.class,
             PermissionService.class
         )) {
             registerMock(parent, type);
@@ -160,7 +164,12 @@ class GammaLogsConfigurationTest {
                 Instant.parse("2026-06-11T00:00:00Z"),
                 6,
                 1_000,
-                true
+                true,
+                AuditInfo.builder()
+                    .organizationId("org-1")
+                    .environmentId("env-1")
+                    .actor(AuditActor.builder().userId("user-1").build())
+                    .build()
             );
 
             assertThatThrownBy(() -> gamma.getBean(SearchObservabilityLogsUseCase.class).execute(sixthPage))
@@ -181,7 +190,8 @@ class GammaLogsConfigurationTest {
             Instant.parse("2026-06-11T00:00:00Z"),
             1,
             1_000,
-            true
+            true,
+            AuditInfo.builder().organizationId("org-1").environmentId("env-1").actor(AuditActor.builder().userId("user-1").build()).build()
         );
 
         @Test

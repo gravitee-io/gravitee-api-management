@@ -15,6 +15,7 @@
  */
 package io.gravitee.gamma.rest.resources.observability.logs;
 
+import io.gravitee.apim.plugin.gamma.api.audit.CurrentAuditInfo;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.gamma.rest.core.observability.filter.model.FilterCondition;
 import io.gravitee.gamma.rest.core.observability.logs.exception.LogDetailNotFoundException;
@@ -54,7 +55,9 @@ import java.util.List;
  * <ul>
  *   <li>{@code POST /search?page=&perPage=} — paginated logs listing. Body carries an optional
  *       {@code timeRange}, optional filter conditions and an optional {@code export} flag (one page
- *       of an export: uncounted, refused rather than clamped). Pagination is 1-based in the query
+ *       of an export: uncounted, refused rather than clamped, recorded as a {@code LOGS_EXPORT_PAGE_READ}
+ *       entry of the environment audit trail once read, unless the audit store fails: the failure is
+ *       logged and the page is still served). Pagination is 1-based in the query
  *       string. Response is the shared paginated envelope plus the export limits and the end-user
  *       setting: {@code { data, pagination, exportLimits, endUserDisplayed }}.</li>
  *   <li>{@code GET /{requestId}?apiId=} — single merged log detail. {@code apiId} is required as a
@@ -67,10 +70,11 @@ import java.util.List;
  * <ul>
  *   <li><b>Search:</b> no environment-level guard: the rows are the APIs where the caller holds
  *       {@code API_LOG[READ]}, narrowed by {@code AccessibleApiScopeDomainService}; none gives an
- *       empty page. An export page needs the {@code logsRead} capability (the requests of at least
- *       one API of the environment readable, the rule of {@code LogsReadDomainService}); without
- *       it, 403 before anything is read. The gate rests on the capability, never on what the
- *       search matches:
+ *       empty page. An export page also needs a caller that is a Gravitee user, whom its audit entry
+ *       names; anyone else gets 401. And it needs the {@code logsRead} capability (the requests of
+ *       at least one API of the environment readable, the rule of {@code LogsReadDomainService});
+ *       without it, 403 before anything is read, with no audit entry. The gate rests on the
+ *       capability, never on what the search matches:
  *       <pre>{@code
  * { "http_status": 403,
  *   "message": "Export mode needs read access to the logs of at least one API of this environment",
@@ -107,6 +111,8 @@ public class LogsResource {
         @QueryParam("perPage") Integer perPage,
         SearchLogsRequestDto request
     ) {
+        var export = request != null && request.exportMode();
+        var auditInfo = export ? CurrentAuditInfo.identifiedCaller() : null;
         List<FilterCondition> filters = RequestEntries.map(
             request != null ? request.filters() : null,
             "filters",
@@ -123,7 +129,8 @@ public class LogsResource {
                 request != null && request.timeRange() != null ? request.timeRange().to() : null,
                 page,
                 perPage,
-                request != null && request.exportMode()
+                export,
+                auditInfo
             )
         );
 

@@ -40,8 +40,8 @@ public final class CurrentAuditInfo {
     }
 
     /**
-     * For an action that must name who did it, such as a live session keeping the id of its creator: a caller that is
-     * not a Gravitee user is refused rather than recorded as nobody.
+     * For an action that must name who did it, such as a live session keeping the id of its creator or an audited read
+     * of the logs: a caller that is not a Gravitee user is refused rather than recorded as nobody.
      *
      * @throws UnauthorizedAccessException when nothing identifies the caller
      */

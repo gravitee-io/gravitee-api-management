@@ -31,6 +31,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import io.gravitee.apim.core.observability.model.AdditionalMetricField;
 import io.gravitee.common.http.HttpStatusCode;
+import io.gravitee.gamma.rest.core.guardrail.GuardrailAuditFixture;
 import io.gravitee.gamma.rest.core.observability.analytics.model.DataKind;
 import io.gravitee.gamma.rest.core.observability.analytics.port.service_provider.ObservabilityAnalyticsDataPort;
 import io.gravitee.gamma.rest.core.observability.capabilities.domain_service.LogsReadDomainService;
@@ -39,6 +40,7 @@ import io.gravitee.gamma.rest.core.observability.filter.domain_service.Observabi
 import io.gravitee.gamma.rest.core.observability.filter.model.ApiType;
 import io.gravitee.gamma.rest.core.observability.filter.model.FilterCondition;
 import io.gravitee.gamma.rest.core.observability.logs.domain_service.AccessibleApiScopeDomainService;
+import io.gravitee.gamma.rest.core.observability.logs.domain_service.LogsExportAuditDomainService;
 import io.gravitee.gamma.rest.core.observability.logs.exception.InvalidLogsExportException;
 import io.gravitee.gamma.rest.core.observability.logs.model.AuthzDecision;
 import io.gravitee.gamma.rest.core.observability.logs.model.ExportLimits;
@@ -612,6 +614,22 @@ class LogsResourceTest extends AbstractResourceTest {
         }
 
         @Test
+        void should_hand_an_export_page_the_caller_its_audit_entry_names() {
+            when(searchLogsUseCase.execute(any())).thenReturn(
+                new SearchObservabilityLogsUseCase.Output(LogsPage.uncounted(List.of()), 1, 1_000, DEFAULT_EXPORT_LIMITS, false)
+            );
+
+            search(1, 1_000, body(true));
+
+            var captor = ArgumentCaptor.forClass(SearchObservabilityLogsUseCase.Input.class);
+            verify(searchLogsUseCase).execute(captor.capture());
+            var auditInfo = captor.getValue().auditInfo();
+            assertThat(auditInfo.organizationId()).isEqualTo(ORGANIZATION);
+            assertThat(auditInfo.environmentId()).isEqualTo(ENVIRONMENT);
+            assertThat(auditInfo.actor().userId()).isEqualTo(USER_NAME);
+        }
+
+        @Test
         void should_search_the_screen_page_when_the_flag_is_absent() {
             when(searchLogsUseCase.execute(any())).thenReturn(searchOutput(LogsPage.EMPTY, 1, 20));
 
@@ -756,6 +774,7 @@ class LogsResourceTest extends AbstractResourceTest {
                 new EntrypointScopeProviderAdapter(),
                 new EndUserDisplayDomainService(organizationId -> false),
                 () -> DEFAULT_EXPORT_LIMITS,
+                new LogsExportAuditDomainService(new GuardrailAuditFixture().service),
                 new LogsReadDomainService(analyticsDataPort)
             );
         }
@@ -821,6 +840,7 @@ class LogsResourceTest extends AbstractResourceTest {
             new EntrypointScopeProviderAdapter(),
             new EndUserDisplayDomainService(organizationId -> false),
             () -> DEFAULT_EXPORT_LIMITS,
+            new LogsExportAuditDomainService(new GuardrailAuditFixture().service),
             new LogsReadDomainService(mock(ObservabilityAnalyticsDataPort.class))
         );
 

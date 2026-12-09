@@ -29,6 +29,7 @@ import static org.mockito.Mockito.when;
 
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.observability.model.AdditionalMetricField;
+import io.gravitee.gamma.rest.core.guardrail.GuardrailAuditFixture;
 import io.gravitee.gamma.rest.core.observability.analytics.port.service_provider.ObservabilityAnalyticsDataPort;
 import io.gravitee.gamma.rest.core.observability.capabilities.domain_service.LogsReadDomainService;
 import io.gravitee.gamma.rest.core.observability.exception.InvalidObservabilityQueryException;
@@ -47,6 +48,7 @@ import io.gravitee.gamma.rest.core.observability.filter.model.StaticFilters;
 import io.gravitee.gamma.rest.core.observability.filter.port.service_provider.EntrypointScopeProvider;
 import io.gravitee.gamma.rest.core.observability.filter.port.service_provider.FilterRegistry;
 import io.gravitee.gamma.rest.core.observability.logs.domain_service.AccessibleApiScopeDomainService;
+import io.gravitee.gamma.rest.core.observability.logs.domain_service.LogsExportAuditDomainService;
 import io.gravitee.gamma.rest.core.observability.logs.model.EntrypointScope;
 import io.gravitee.gamma.rest.core.observability.logs.model.ExportLimits;
 import io.gravitee.gamma.rest.core.observability.logs.model.LogEntry;
@@ -115,6 +117,7 @@ class SearchObservabilityLogsUseCaseTest {
             entrypointScopeProvider,
             new EndUserDisplayDomainService(organizationId -> false),
             () -> DEFAULT_EXPORT_LIMITS,
+            new LogsExportAuditDomainService(new GuardrailAuditFixture().service),
             new LogsReadDomainService(mock(ObservabilityAnalyticsDataPort.class))
         );
 
@@ -894,6 +897,7 @@ class SearchObservabilityLogsUseCaseTest {
                 new EntrypointScopeProviderAdapter(),
                 new EndUserDisplayDomainService(ORG_ID::equals),
                 () -> DEFAULT_EXPORT_LIMITS,
+                new LogsExportAuditDomainService(new GuardrailAuditFixture().service),
                 new LogsReadDomainService(mock(ObservabilityAnalyticsDataPort.class))
             );
             when(logsDataPort.loadAccessibleApis(ORG_ID, ENV_ID)).thenReturn(
