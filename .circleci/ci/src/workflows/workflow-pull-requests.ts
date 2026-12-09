@@ -81,6 +81,7 @@ export class PullRequestsWorkflow {
     addValidationJob: boolean,
     shouldBuildDockerImages: boolean,
   ): workflow.WorkflowJob[] {
+    const modules = changedModules(environment.changedFiles);
     dynamicConfig.importOrb(orbs.keeper);
 
     const dangerJSJob = DangerJsJob.create(dynamicConfig);
@@ -94,7 +95,7 @@ export class PullRequestsWorkflow {
     ];
     const requires: string[] = [];
 
-    if (!filterJobs || shouldBuildHelm(environment.changedFiles)) {
+    if (!filterJobs || shouldBuildHelm(modules)) {
       const apimChartsTestJob = TestApimChartsJob.create(dynamicConfig, environment);
       dynamicConfig.addJob(apimChartsTestJob);
       jobs.push(
@@ -107,7 +108,7 @@ export class PullRequestsWorkflow {
       requires.push('Helm Chart - Lint & Test');
     }
 
-    if (!filterJobs || shouldBuildBackend(environment.changedFiles)) {
+    if (!filterJobs || shouldBuildBackend(modules)) {
       const setupJob = SetupJob.create(dynamicConfig);
       dynamicConfig.addJob(setupJob);
 
@@ -131,7 +132,7 @@ export class PullRequestsWorkflow {
         }),
       );
 
-      if (!filterJobs || shouldTestDefinition(environment.changedFiles)) {
+      if (!filterJobs || shouldTestDefinition(modules)) {
         const testDefinitionJob = TestDefinitionJob.create(dynamicConfig, environment);
         dynamicConfig.addJob(testDefinitionJob);
 
@@ -155,7 +156,7 @@ export class PullRequestsWorkflow {
         requires.push('Test definition');
       }
 
-      if (!filterJobs || shouldTestGateway(environment.changedFiles)) {
+      if (!filterJobs || shouldTestGateway(modules)) {
         const testGatewayJob = TestGatewayJob.create(dynamicConfig, environment);
         dynamicConfig.addJob(testGatewayJob);
 
@@ -179,7 +180,7 @@ export class PullRequestsWorkflow {
         requires.push('Test gateway');
       }
 
-      if (!filterJobs || shouldTestRestApi(environment.changedFiles)) {
+      if (!filterJobs || shouldTestRestApi(modules)) {
         const testRestApiJob = TestRestApiJob.create(dynamicConfig, environment);
         dynamicConfig.addJob(testRestApiJob);
 
@@ -203,7 +204,7 @@ export class PullRequestsWorkflow {
         requires.push('Test rest-api');
       }
 
-      if (!filterJobs || shouldTestIntegrationTests(environment.changedFiles)) {
+      if (!filterJobs || shouldTestIntegrationTests(modules)) {
         // Force validation workflow in case only integration tests have change
         // addValidationJob = true;
         const testIntegrationJob = TestIntegrationJob.create(dynamicConfig, environment);
@@ -219,7 +220,7 @@ export class PullRequestsWorkflow {
         requires.push('Integration tests');
       }
 
-      if (!filterJobs || shouldTestPlugin(environment.changedFiles)) {
+      if (!filterJobs || shouldTestPlugin(modules)) {
         const testPluginsJob = TestPluginJob.create(dynamicConfig, environment);
         dynamicConfig.addJob(testPluginsJob);
 
@@ -243,7 +244,7 @@ export class PullRequestsWorkflow {
         requires.push('Test plugins');
       }
 
-      if (!filterJobs || shouldTestRepository(environment.changedFiles)) {
+      if (!filterJobs || shouldTestRepository(modules)) {
         const testRepositoryJob = TestRepositoryJob.create(dynamicConfig, environment);
         dynamicConfig.addJob(testRepositoryJob);
 
@@ -268,7 +269,7 @@ export class PullRequestsWorkflow {
       }
     }
 
-    if (!filterJobs || shouldBuildConsole(environment.changedFiles)) {
+    if (!filterJobs || shouldBuildConsole(modules)) {
       const webuiLintTestJob = WebuiLintTestJob.create(dynamicConfig, environment);
       dynamicConfig.addJob(webuiLintTestJob);
 
@@ -320,7 +321,7 @@ export class PullRequestsWorkflow {
       );
     }
 
-    if (!filterJobs || shouldBuildPortal(environment.changedFiles)) {
+    if (!filterJobs || shouldBuildPortal(modules)) {
       const webuiLintTestJob = WebuiLintTestJob.create(dynamicConfig, environment);
       dynamicConfig.addJob(webuiLintTestJob);
 
@@ -385,7 +386,7 @@ export class PullRequestsWorkflow {
     }
 
     // Force validation workflow in case only distribution pom.xml has changed
-    if (environment.changedFiles.some((file) => file.includes('gravitee-apim-distribution'))) {
+    if (modules.some((file) => file.includes('gravitee-apim-distribution'))) {
       addValidationJob = true;
       requires.push('Build backend');
     }
@@ -557,6 +558,15 @@ export class PullRequestsWorkflow {
       ...AikidoScanDockerImagesJob.workflowJobs(dynamicConfig, environment, false, ''),
     ];
   }
+}
+
+/**
+ * The top-level directories a change touches. Every rule below matches identifiers as substrings,
+ * so it runs on these rather than on full paths, where a nested `package.json` or `.gitignore`
+ * would wake the whole product.
+ */
+function changedModules(changedFiles: string[]): string[] {
+  return [...new Set(changedFiles.map((file) => file.split('/')[0]))];
 }
 
 function shouldBuildAll(changedFiles: string[]): boolean {
