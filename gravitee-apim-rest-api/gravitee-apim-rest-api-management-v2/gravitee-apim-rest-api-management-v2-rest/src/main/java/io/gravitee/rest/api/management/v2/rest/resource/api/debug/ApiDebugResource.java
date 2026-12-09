@@ -16,6 +16,7 @@
 package io.gravitee.rest.api.management.v2.rest.resource.api.debug;
 
 import io.gravitee.apim.core.debug.use_case.DebugApiUseCase;
+import io.gravitee.apim.infra.json.jackson.PlanGatewayDetailsPayloadMask;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.management.v2.rest.mapper.DebugApiMapper;
 import io.gravitee.rest.api.management.v2.rest.model.DebugHttpRequest;
@@ -24,6 +25,7 @@ import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.rest.annotation.Permission;
 import io.gravitee.rest.api.rest.annotation.Permissions;
+import io.gravitee.rest.api.service.common.GraviteeContext;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
@@ -47,6 +49,10 @@ public class ApiDebugResource extends AbstractResource {
         var output = debugApiUseCase.execute(
             new DebugApiUseCase.Input(apiId, DebugApiMapper.INSTANCE.map(debugHttpRequest), getAuditInfo())
         );
-        return Response.accepted(DebugApiMapper.INSTANCE.map(output.debugApiEvent())).build();
+        var debugEvent = DebugApiMapper.INSTANCE.map(output.debugApiEvent());
+        if (!canReadFullApiPlan(apiId)) {
+            debugEvent.setPayload(PlanGatewayDetailsPayloadMask.maskEvent(debugEvent.getPayload()));
+        }
+        return Response.accepted(debugEvent).build();
     }
 }
