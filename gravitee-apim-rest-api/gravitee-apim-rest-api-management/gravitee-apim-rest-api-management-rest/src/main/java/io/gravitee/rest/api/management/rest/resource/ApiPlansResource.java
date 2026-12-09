@@ -193,7 +193,7 @@ public class ApiPlansResource extends AbstractResource {
         }
 
         if (!canReadFullPlan(GraviteeContext.getExecutionContext(), planEntity.getApi())) {
-            keepFieldsLeftOutOfSummary(updatePlanEntity, planEntity);
+            updatePlanEntity.keepGatewayDetailsOf(planEntity);
         }
 
         planEntity = planService.update(executionContext, updatePlanEntity);
@@ -341,15 +341,6 @@ public class ApiPlansResource extends AbstractResource {
         }
 
         return Response.ok(filterSensitiveData(planService.deprecate(executionContext, plan))).build();
-    }
-
-    private static void keepFieldsLeftOutOfSummary(UpdatePlanEntity updatePlanEntity, PlanEntity storedPlan) {
-        updatePlanEntity.setSecurityDefinition(storedPlan.getSecurityDefinition());
-        updatePlanEntity.setFlows(storedPlan.getFlows());
-        updatePlanEntity.setPaths(storedPlan.getPaths());
-        updatePlanEntity.setTags(storedPlan.getTags());
-        updatePlanEntity.setSelectionRule(storedPlan.getSelectionRule());
-        updatePlanEntity.setExcludedGroups(storedPlan.getExcludedGroups());
     }
 
     private PlanEntity filterSensitiveData(PlanEntity entity) {

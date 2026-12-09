@@ -220,4 +220,17 @@ public class UpdatePlanEntity {
     public int hashCode() {
         return id != null ? id.hashCode() : 0;
     }
+
+    /**
+     * Takes the plan gateway details (security definition, flows, paths, tags, selection rule and excluded groups) from the stored
+     * plan. A caller who can only read the plan summary does not get them, so what it sends back for them is not its own.
+     */
+    public void keepGatewayDetailsOf(PlanEntity storedPlan) {
+        setSecurityDefinition(storedPlan.getSecurityDefinition());
+        setFlows(storedPlan.getFlows());
+        setPaths(storedPlan.getPaths());
+        setTags(storedPlan.getTags());
+        setSelectionRule(storedPlan.getSelectionRule());
+        setExcludedGroups(storedPlan.getExcludedGroups());
+    }
 }
