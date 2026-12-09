@@ -56,6 +56,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ApiEventsResourceTest extends ApiResourceTest {
 
@@ -68,6 +70,9 @@ class ApiEventsResourceTest extends ApiResourceTest {
 
     private static final String DEPLOYMENT_PAYLOAD = """
         {"id":"my-api","definition":"{\\"properties\\":[{\\"key\\":\\"secret\\",\\"value\\":\\"ciphertext\\",\\"encrypted\\":true}]}"}""";
+
+    private static final String PLANS_PAYLOAD = """
+        {"id":"my-api","definition":"{\\"plans\\":[{\\"id\\":\\"plan\\",\\"security\\":\\"API_KEY\\",\\"securityDefinition\\":\\"plan-secret\\",\\"selectionRule\\":\\"plan-rule\\"}]}"}""";
 
     @Inject
     EventQueryServiceInMemory eventQueryService;
@@ -144,6 +149,41 @@ class ApiEventsResourceTest extends ApiResourceTest {
                             .properties(Map.of("API_ID", API, "USER", "user-id"))
                     )
                 );
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = { "API_PLAN", "API_GATEWAY_DEFINITION" })
+        public void should_leave_the_plan_gateway_details_out_of_the_payload_without_plan_gateway_read(String permission) {
+            eventQueryService.initWith(
+                List.of(EventFixtures.anApiEvent(API).toBuilder().environments(Set.of(ENVIRONMENT)).payload(PLANS_PAYLOAD).build())
+            );
+            denyRead(RolePermission.valueOf(permission));
+
+            final Response response = target.request().get();
+
+            assertThat(response)
+                .hasStatus(OK_200)
+                .asEntity(EventsResponse.class)
+                .satisfies(events ->
+                    assertThat(events.getData().getFirst().getPayload())
+                        .doesNotContain("plan-secret")
+                        .doesNotContain("plan-rule")
+                        .contains("API_KEY")
+                );
+        }
+
+        @Test
+        public void should_return_the_plan_gateway_details_in_the_payload_with_plan_gateway_read() {
+            eventQueryService.initWith(
+                List.of(EventFixtures.anApiEvent(API).toBuilder().environments(Set.of(ENVIRONMENT)).payload(PLANS_PAYLOAD).build())
+            );
+
+            final Response response = target.request().get();
+
+            assertThat(response)
+                .hasStatus(OK_200)
+                .asEntity(EventsResponse.class)
+                .satisfies(events -> assertThat(events.getData().getFirst().getPayload()).isEqualTo(PLANS_PAYLOAD));
         }
 
         @Test
@@ -307,6 +347,38 @@ class ApiEventsResourceTest extends ApiResourceTest {
     @Nested
     class GetApiEvent {
 
+        @ParameterizedTest
+        @ValueSource(strings = { "API_PLAN", "API_GATEWAY_DEFINITION" })
+        public void should_leave_the_plan_gateway_details_out_of_the_payload_without_plan_gateway_read(String permission) {
+            eventQueryService.initWith(
+                List.of(EventFixtures.anApiEvent(API).toBuilder().environments(Set.of(ENVIRONMENT)).payload(PLANS_PAYLOAD).build())
+            );
+            denyRead(RolePermission.valueOf(permission));
+
+            final Response response = rootTarget().path("event-id").request().get();
+
+            assertThat(response)
+                .hasStatus(OK_200)
+                .asEntity(Event.class)
+                .satisfies(event ->
+                    assertThat(event.getPayload()).doesNotContain("plan-secret").doesNotContain("plan-rule").contains("API_KEY")
+                );
+        }
+
+        @Test
+        public void should_return_the_plan_gateway_details_in_the_payload_with_plan_gateway_read() {
+            eventQueryService.initWith(
+                List.of(EventFixtures.anApiEvent(API).toBuilder().environments(Set.of(ENVIRONMENT)).payload(PLANS_PAYLOAD).build())
+            );
+
+            final Response response = rootTarget().path("event-id").request().get();
+
+            assertThat(response)
+                .hasStatus(OK_200)
+                .asEntity(Event.class)
+                .satisfies(event -> assertThat(event.getPayload()).isEqualTo(PLANS_PAYLOAD));
+        }
+
         @Test
         public void should_mask_encrypted_property_values_in_the_payload() {
             eventQueryService.initWith(
@@ -320,5 +392,16 @@ class ApiEventsResourceTest extends ApiResourceTest {
                 .asEntity(Event.class)
                 .satisfies(event -> assertThat(event.getPayload()).doesNotContain("ciphertext").contains(ENCRYPTED_VALUE_MASK));
         }
+    }
+
+    private void denyRead(RolePermission permission) {
+        when(
+            permissionService.hasPermission(
+                eq(GraviteeContext.getExecutionContext()),
+                eq(permission),
+                eq(API),
+                eq(RolePermissionAction.READ)
+            )
+        ).thenReturn(false);
     }
 }
