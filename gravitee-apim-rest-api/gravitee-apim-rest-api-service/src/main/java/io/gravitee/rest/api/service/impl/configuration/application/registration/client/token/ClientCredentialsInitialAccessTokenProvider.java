@@ -22,6 +22,7 @@ import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.model.configuration.application.registration.KeyStoreEntity;
 import io.gravitee.rest.api.model.configuration.application.registration.TrustStoreEntity;
 import io.gravitee.rest.api.service.impl.configuration.application.registration.client.DynamicClientRegistrationException;
+import io.gravitee.rest.api.service.impl.configuration.application.registration.client.common.HttpClientSettings;
 import io.gravitee.rest.api.service.impl.configuration.application.registration.client.common.SecureHttpClientUtils;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -36,7 +37,6 @@ import org.apache.http.NameValuePair;
 import org.apache.http.client.entity.UrlEncodedFormEntity;
 import org.apache.http.client.methods.HttpPost;
 import org.apache.http.impl.client.CloseableHttpClient;
-import org.apache.http.impl.client.HttpClients;
 import org.apache.http.message.BasicNameValuePair;
 import org.apache.http.util.EntityUtils;
 
@@ -52,20 +52,31 @@ public class ClientCredentialsInitialAccessTokenProvider implements InitialAcces
     private final String clientId;
     private final String clientSecret;
     private final List<String> scopes;
+    private final HttpClientSettings httpClientSettings;
 
-    public ClientCredentialsInitialAccessTokenProvider(final String clientId, final String clientSecret) {
-        this(clientId, clientSecret, Collections.emptyList());
+    public ClientCredentialsInitialAccessTokenProvider(
+        final String clientId,
+        final String clientSecret,
+        final HttpClientSettings httpClientSettings
+    ) {
+        this(clientId, clientSecret, Collections.emptyList(), httpClientSettings);
     }
 
-    public ClientCredentialsInitialAccessTokenProvider(final String clientId, final String clientSecret, final List<String> scopes) {
+    public ClientCredentialsInitialAccessTokenProvider(
+        final String clientId,
+        final String clientSecret,
+        final List<String> scopes,
+        final HttpClientSettings httpClientSettings
+    ) {
         this.clientId = clientId;
         this.clientSecret = clientSecret;
         this.scopes = scopes;
+        this.httpClientSettings = httpClientSettings;
     }
 
     @Override
     public String get(Map<String, String> attributes, TrustStoreEntity trustStore, KeyStoreEntity keyStore) {
-        CloseableHttpClient httpClient = HttpClients.createDefault();
+        CloseableHttpClient httpClient = null;
 
         String tokenEndpoint = attributes.get("token_endpoint");
 
@@ -88,7 +99,7 @@ public class ClientCredentialsInitialAccessTokenProvider implements InitialAcces
         try {
             tokenRequest.setEntity(new UrlEncodedFormEntity(tokenRequestParams));
 
-            httpClient = SecureHttpClientUtils.createHttpClient(trustStore, keyStore);
+            httpClient = SecureHttpClientUtils.createHttpClient(trustStore, keyStore, httpClientSettings);
 
             return httpClient.execute(tokenRequest, response -> {
                 int status = response.getStatusLine().getStatusCode();
@@ -127,10 +138,12 @@ public class ClientCredentialsInitialAccessTokenProvider implements InitialAcces
         } catch (Exception ex) {
             throw new DynamicClientRegistrationException("Unexpected error while generating an access_token: " + ex.getMessage(), ex);
         } finally {
-            try {
-                httpClient.close();
-            } catch (IOException e) {
-                log.error("Unable to close HTTP client", e);
+            if (httpClient != null) {
+                try {
+                    httpClient.close();
+                } catch (IOException e) {
+                    log.error("Unable to close HTTP client", e);
+                }
             }
         }
     }
