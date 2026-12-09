@@ -181,20 +181,8 @@ public class ApiResource extends AbstractResource {
     @ApiResponse(responseCode = "500", description = "Internal server error")
     public Response getApi() {
         final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
-        ApiEntity apiEntity = apiService.findById(executionContext, api);
-
-        if (!canManageApi(apiEntity)) {
-            throw new ForbiddenAccessException();
-        }
-
-        if (hasPermission(executionContext, RolePermission.API_DEFINITION, api, RolePermissionAction.READ)) {
-            setPictures(apiEntity);
-            if (!canUpdateApiDefinition(executionContext, api)) {
-                apiEntity.setProperties(EncryptedPropertyMask.mask(apiEntity.getProperties()));
-            }
-        } else {
-            filterSensitiveData(apiEntity);
-        }
+        final ApiEntity apiEntity = findManageableApi(executionContext);
+        filterForResponse(executionContext, apiEntity);
         return Response.ok(apiEntity).tag(Long.toString(apiEntity.getUpdatedAt().getTime())).lastModified(apiEntity.getUpdatedAt()).build();
     }
 
@@ -274,8 +262,8 @@ public class ApiResource extends AbstractResource {
         @Context HttpHeaders headers,
         @Parameter(required = true) @QueryParam("action") LifecycleAction action
     ) {
-        final Response responseApi = getApi();
-        Response.ResponseBuilder builder = evaluateIfMatch(headers, responseApi.getEntityTag().getValue());
+        final ApiEntity apiEntity = findManageableApi(GraviteeContext.getExecutionContext());
+        Response.ResponseBuilder builder = evaluateIfMatch(headers, Long.toString(apiEntity.getUpdatedAt().getTime()));
 
         if (builder != null) {
             return builder.build();
@@ -285,7 +273,6 @@ public class ApiResource extends AbstractResource {
             throw new BadRequestException("Valid LifecycleAction is required");
         }
 
-        final ApiEntity apiEntity = (ApiEntity) responseApi.getEntity();
         ApiEntity updatedApi = null;
         switch (action) {
             case START:
@@ -321,8 +308,8 @@ public class ApiResource extends AbstractResource {
         @Context HttpHeaders headers,
         @Parameter(name = "api", required = true) @Valid @NotNull final UpdateApiEntity apiToUpdate
     ) {
-        final Response responseApi = getApi();
-        Response.ResponseBuilder builder = evaluateIfMatch(headers, responseApi.getEntityTag().getValue());
+        final ApiEntity currentApi = findManageableApi(GraviteeContext.getExecutionContext());
+        Response.ResponseBuilder builder = evaluateIfMatch(headers, Long.toString(currentApi.getUpdatedAt().getTime()));
 
         if (builder != null) {
             return builder.build();
@@ -336,7 +323,6 @@ public class ApiResource extends AbstractResource {
             throw new BadRequestException("Invalid image format : " + e.getMessage());
         }
 
-        final ApiEntity currentApi = (ApiEntity) responseApi.getEntity();
         // Force context-path if user is not the primary_owner or an administrator
         if (
             !hasPermission(
@@ -560,7 +546,7 @@ public class ApiResource extends AbstractResource {
     private Response updateApiWithDefinitionOrUrl(Object apiDefinitionOrUrl) {
         // Validate and sanitize inline images if present. Invalid images are ignored and treated as null.
         Object sanitizedPayload = sanitizeInlineImages(apiDefinitionOrUrl);
-        final ApiEntity apiEntity = (ApiEntity) getApi().getEntity();
+        final ApiEntity apiEntity = findManageableApi(GraviteeContext.getExecutionContext());
 
         ApiEntity updatedApi = apiDuplicatorService.updateWithImportedDefinition(
             GraviteeContext.getExecutionContext(),
@@ -720,7 +706,7 @@ public class ApiResource extends AbstractResource {
         @QueryParam("page") @NotNull String page,
         @QueryParam("definitionVersion") @DefaultValue("1.0.0") String definitionVersion
     ) {
-        final ApiEntity apiEntity = (ApiEntity) getApi().getEntity();
+        final ApiEntity apiEntity = findManageableApi(GraviteeContext.getExecutionContext());
         ApiEntity updatedApi = apiService.importPathMappingsFromPage(
             GraviteeContext.getExecutionContext(),
             apiEntity,
@@ -790,13 +776,12 @@ public class ApiResource extends AbstractResource {
         @Parameter(required = true) @NotNull @Valid @QueryParam("action") ReviewAction action,
         @Parameter(name = "review") @Valid final ReviewEntity reviewEntity
     ) {
-        final Response responseApi = getApi();
-        Response.ResponseBuilder builder = evaluateIfMatch(headers, responseApi.getEntityTag().getValue());
+        final ApiEntity apiEntity = findManageableApi(GraviteeContext.getExecutionContext());
+        Response.ResponseBuilder builder = evaluateIfMatch(headers, Long.toString(apiEntity.getUpdatedAt().getTime()));
         if (builder != null) {
             return builder.build();
         }
 
-        final ApiEntity apiEntity = (ApiEntity) responseApi.getEntity();
         ApiEntity updatedApi = null;
         checkApiReviewWorkflow(apiEntity, action);
         switch (action) {
@@ -871,7 +856,7 @@ public class ApiResource extends AbstractResource {
         }
     )
     public Response duplicateAPI(@Parameter(name = "api", required = true) @Valid @NotNull final DuplicateApiEntity duplicateApiEntity) {
-        final ApiEntity apiEntity = (ApiEntity) getApi().getEntity(); // call this method to check READ permission on source API.
+        final ApiEntity apiEntity = findManageableApi(GraviteeContext.getExecutionContext());
         final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
         if (
             apiEntity
@@ -1066,6 +1051,32 @@ public class ApiResource extends AbstractResource {
             .replaceAll(" ", "-")
             .replaceAll("[^\\w\\s\\.]", "-")
             .replaceAll("-+", "-");
+    }
+
+    /**
+     * Loads the API and refuses a caller who cannot manage it. The entity is not filtered for the caller: the update endpoints work
+     * on it, and a filtered copy would make them write back as empty the fields the caller cannot read.
+     */
+    private ApiEntity findManageableApi(final ExecutionContext executionContext) {
+        final ApiEntity apiEntity = apiService.findById(executionContext, api);
+        if (!canManageApi(apiEntity)) {
+            throw new ForbiddenAccessException();
+        }
+        return apiEntity;
+    }
+
+    /**
+     * Removes from an API returned in a response what the caller cannot read.
+     */
+    private void filterForResponse(final ExecutionContext executionContext, final ApiEntity apiEntity) {
+        if (hasPermission(executionContext, RolePermission.API_DEFINITION, api, RolePermissionAction.READ)) {
+            setPictures(apiEntity);
+            if (!canUpdateApiDefinition(executionContext, api)) {
+                apiEntity.setProperties(EncryptedPropertyMask.mask(apiEntity.getProperties()));
+            }
+        } else {
+            filterSensitiveData(apiEntity);
+        }
     }
 
     private void filterSensitiveData(ApiEntity entity) {
