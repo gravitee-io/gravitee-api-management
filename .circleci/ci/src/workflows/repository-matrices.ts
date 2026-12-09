@@ -1,0 +1,107 @@
+/*
+ * Copyright (C) 2015 The Gravitee team (http://gravitee.io)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+import { Config, reusable } from '@circleci/circleci-config-sdk';
+import { ElasticTestContainerJob, JdbcTestContainerJob, MongoTestContainerJob, RedisTestContainerJob } from '../jobs/test-container';
+import { CircleCIEnvironment } from '../pipelines';
+
+/** The engine family a matrix exercises, each run by its own containerised job. */
+export type RepositoryEngine = 'jdbc' | 'mongo' | 'search' | 'redis';
+
+export type RepositoryMatrix = {
+  engine: RepositoryEngine;
+  /** The workflow job name, templated on the matrix parameters. */
+  name: string;
+  /** Every cell of the matrix: what the scheduled repositories_tests pipeline runs. */
+  matrix: Record<string, string[]>;
+};
+
+/**
+ * Every engine version the repository modules are tested against, in one place, so that the
+ * scheduled pipeline and anything else that runs a part of it read the same list.
+ */
+export const REPOSITORY_MATRICES: RepositoryMatrix[] = [
+  {
+    engine: 'jdbc',
+    name: 'Management repository tests - JDBC - << matrix.jdbcType >>',
+    matrix: {
+      jdbcType: [
+        'postgresql~13',
+        'postgresql~14',
+        'postgresql~15',
+        'postgresql~16',
+        'postgresql~17',
+        'mariadb~10.4',
+        'mariadb~10.5',
+        'mariadb~10.6',
+        'mariadb~10.11',
+        'mariadb~11.0',
+        'mariadb~11.1',
+        'mariadb~11.2',
+        'mysql~8.0',
+        'mysql~8.2',
+        'sqlserver~2017-latest',
+        'sqlserver~2019-latest',
+        'sqlserver~2022-latest',
+      ],
+    },
+  },
+  {
+    engine: 'mongo',
+    name: 'Management repository tests - Mongo << matrix.mongoVersion >>',
+    matrix: {
+      mongoVersion: ['4.4', '5.0', '6.0', '7.0', '8.0'],
+    },
+  },
+  {
+    engine: 'search',
+    name: 'Analytics repository tests - ElasticSearch << matrix.engineVersion >>',
+    matrix: {
+      engineType: ['elasticsearch'],
+      engineVersion: ['7.17.29', '8.19.12', '9.3.1'],
+    },
+  },
+  {
+    engine: 'search',
+    name: 'Analytics repository tests - OpenSearch << matrix.engineVersion >>',
+    matrix: {
+      engineType: ['opensearch'],
+      engineVersion: ['1', '2', '3'],
+    },
+  },
+  {
+    engine: 'redis',
+    name: 'Rate Limit repository tests - Redis << matrix.redisVersion >>',
+    matrix: {
+      redisVersion: ['6.2.6-v9', '7.0.6-RC9', '7.2.0-v7', 'latest'],
+    },
+  },
+];
+
+/** The containerised job that runs the repository module of an engine, registered on the config. */
+export function repositoryTestJobFor(
+  engine: RepositoryEngine,
+  dynamicConfig: Config,
+  environment: CircleCIEnvironment,
+): reusable.ParameterizedJob {
+  const job = {
+    jdbc: JdbcTestContainerJob,
+    mongo: MongoTestContainerJob,
+    search: ElasticTestContainerJob,
+    redis: RedisTestContainerJob,
+  }[engine].create(dynamicConfig, environment);
+  dynamicConfig.addJob(job);
+  return job;
+}
