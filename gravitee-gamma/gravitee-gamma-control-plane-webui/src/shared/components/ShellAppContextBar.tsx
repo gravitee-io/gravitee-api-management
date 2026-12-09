@@ -179,9 +179,14 @@ function isPlainLeftClick(event: MouseEvent): boolean {
     return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && !event.defaultPrevented;
 }
 
+function isOnConsoleOrigin(href: string): boolean {
+    return new URL(href, window.location.href).origin === window.location.origin;
+}
+
 /**
  * Behaves as the links of Graphene's menus, which Graphene does not export: a plain click selects the item without
- * following the link, while a modified click, or cmd/ctrl/shift+Enter, opens it in a new tab.
+ * following the link, while a modified click, or cmd/ctrl/shift+Enter, opens it in a new tab. cmd/ctrl/shift+Enter opens
+ * only a link on the console's own origin; on any other, it selects the item, as Enter does.
  */
 function MenuLink({ href, onClick, onKeyDown, children, ...props }: ComponentProps<'a'> & { readonly href: string }) {
     return (
@@ -195,7 +200,9 @@ function MenuLink({ href, onClick, onKeyDown, children, ...props }: ComponentPro
                 }
             }}
             onKeyDown={event => {
-                if (event.key === 'Enter' && (event.metaKey || event.ctrlKey || event.shiftKey)) {
+                const isModifiedEnter = event.key === 'Enter' && (event.metaKey || event.ctrlKey || event.shiftKey);
+                // window.open runs a javascript: URL, which React only blocks in the rendered href.
+                if (isModifiedEnter && isOnConsoleOrigin(href)) {
                     event.preventDefault();
                     window.open(href, '_blank', 'noopener');
                 }
