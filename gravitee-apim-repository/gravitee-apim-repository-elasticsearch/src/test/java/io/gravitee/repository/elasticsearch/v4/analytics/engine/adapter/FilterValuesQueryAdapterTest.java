@@ -18,6 +18,8 @@ package io.gravitee.repository.elasticsearch.v4.analytics.engine.adapter;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.gravitee.repository.analytics.engine.api.query.TrafficScope;
+import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Aggs;
+import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Limits;
 import io.gravitee.repository.elasticsearch.v4.shared.EntrypointScopeClause;
 import io.gravitee.repository.log.v4.model.analytics.FilterValuesQuery;
 import io.vertx.core.json.JsonArray;
@@ -94,6 +96,17 @@ class FilterValuesQueryAdapterTest {
 
         var cardinality = result.getJsonObject("aggs").getJsonObject("total_count").getJsonObject("cardinality");
         assertThat(cardinality.getString("field")).isEqualTo("api-id");
+    }
+
+    /** OBS-253: the filter dropdowns page on this count, so it is asked at the highest precision Elasticsearch offers. */
+    @Test
+    void should_count_the_values_at_the_highest_precision() {
+        var query = FilterValuesQuery.builder().esFieldName("api-id").size(10).build();
+
+        var result = new JsonObject(adapter.adapt(query));
+
+        var cardinality = result.getJsonObject("aggs").getJsonObject("total_count").getJsonObject("cardinality");
+        assertThat(cardinality.getInteger(Aggs.PRECISION_THRESHOLD)).isEqualTo(Limits.MAX_CARDINALITY_PRECISION);
     }
 
     @Test

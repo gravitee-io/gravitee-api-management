@@ -648,7 +648,7 @@ public class GetFilterValuesUseCase {
                 .stream()
                 .map(fv -> new FilterValue(analyticsContext.apiNamesById().getOrDefault(fv.value(), fv.value()), fv.value()))
                 .toList();
-            return new Output(new FilterValuesPage(resolvedValues, esPage.afterKey()));
+            return new Output(new FilterValuesPage(resolvedValues, esPage.afterKey(), esPage.totalFilteredCount()));
         }
 
         var ids = esPage.data().stream().map(FilterValue::value).toList();
@@ -660,7 +660,7 @@ public class GetFilterValuesUseCase {
             .map(fv -> new FilterValue(namesByIds.getOrDefault(fv.value(), fv.value()), fv.value()))
             .toList();
 
-        return new Output(new FilterValuesPage(resolvedValues, esPage.afterKey()));
+        return new Output(new FilterValuesPage(resolvedValues, esPage.afterKey(), esPage.totalFilteredCount()));
     }
 
     private Output handleDirectValueKeyword(
