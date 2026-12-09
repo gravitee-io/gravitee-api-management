@@ -403,6 +403,32 @@ public class PlanCrudServiceImplTest {
     }
 
     @Nested
+    class FindByCrossIds {
+
+        @Test
+        void should_return_plans_of_the_environment_for_cross_ids() throws TechnicalException {
+            when(planRepository.findByCrossIds("env-id", List.of("cross-1", "cross-2"))).thenReturn(
+                Set.of(planV4().id("plan-1").crossId("cross-1").build(), planV4().id("plan-2").crossId("cross-2").build())
+            );
+
+            var plans = service.findByCrossIds("env-id", List.of("cross-1", "cross-2"));
+
+            Assertions.assertThat(plans)
+                .extracting(io.gravitee.apim.core.plan.model.Plan::getId)
+                .containsExactlyInAnyOrder("plan-1", "plan-2");
+        }
+
+        @Test
+        void should_throw_when_technical_exception_occurs() throws TechnicalException {
+            when(planRepository.findByCrossIds(any(), any())).thenThrow(TechnicalException.class);
+
+            Throwable throwable = catchThrowable(() -> service.findByCrossIds("env-id", List.of("cross-1")));
+
+            assertThat(throwable).isInstanceOf(TechnicalDomainException.class);
+        }
+    }
+
+    @Nested
     class Create {
 
         @Test
