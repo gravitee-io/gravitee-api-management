@@ -39,6 +39,8 @@ import io.gravitee.fetcher.api.ResourceNotFoundException;
 import io.gravitee.plugin.core.api.PluginManager;
 import io.gravitee.plugin.fetcher.FetcherPlugin;
 import io.gravitee.repository.exceptions.TechnicalException;
+import io.gravitee.repository.management.api.ApiRepository;
+import io.gravitee.repository.management.api.EnvironmentRepository;
 import io.gravitee.repository.management.api.PageRepository;
 import io.gravitee.repository.management.api.search.PageCriteria;
 import io.gravitee.repository.management.model.*;
@@ -132,6 +134,14 @@ public class PageServiceImpl extends AbstractService implements PageService, App
     @Lazy
     @Autowired
     private PageRepository pageRepository;
+
+    @Lazy
+    @Autowired
+    private EnvironmentRepository environmentRepository;
+
+    @Lazy
+    @Autowired
+    private ApiRepository apiRepository;
 
     @Autowired
     private ApiSearchService apiSearchService;
@@ -442,6 +452,18 @@ public class PageServiceImpl extends AbstractService implements PageService, App
 
         private static PageOwner of(PageEntity page) {
             return new PageOwner(page.getReferenceType(), page.getReferenceId());
+        }
+
+        // An import without an API belongs to the environment. The repositories ignore a null criterion, so an owner without an id
+        // would match every owner's pages.
+        private static PageOwner ofImport(ExecutionContext executionContext, String apiId) {
+            PageOwner owner = StringUtils.isEmpty(apiId)
+                ? new PageOwner(PageReferenceType.ENVIRONMENT.name(), executionContext.getEnvironmentId())
+                : new PageOwner(PageReferenceType.API.name(), apiId);
+            if (!owner.isDefined()) {
+                throw new TechnicalManagementException("Unable to import documentation pages without an environment or an API");
+            }
+            return owner;
         }
 
         private boolean isDefined() {
@@ -1743,7 +1765,7 @@ public class PageServiceImpl extends AbstractService implements PageService, App
     }
 
     @Override
-    public long execAutoFetch(ExecutionContext executionContext) {
+    public long execAutoFetch() {
         log.debug("Auto Fetch pages");
         List<Page> autoFetchPages;
         try {
@@ -1752,14 +1774,39 @@ public class PageServiceImpl extends AbstractService implements PageService, App
             throw new TechnicalManagementException("An error occurs while trying to fetch pages", ex);
         }
 
+        Map<String, Optional<ExecutionContext>> contextsByEnvironment = new HashMap<>();
         long nbOfFetchedPages = autoFetchPages
             .stream()
-            .map(page -> executeAutoFetchSafely(executionContext, page))
+            .map(page -> executeAutoFetchSafely(page, contextsByEnvironment))
             .flatMap(Collection::stream)
             .count();
 
         log.debug("{} pages fetched", nbOfFetchedPages);
         return nbOfFetchedPages;
+    }
+
+    // The run has no request: each page is fetched in its owner's environment, which is where its imported pages and audits belong.
+    private Optional<ExecutionContext> ownerExecutionContext(Page page, Map<String, Optional<ExecutionContext>> contextsByEnvironment)
+        throws TechnicalException {
+        if (page.getReferenceType() == null || StringUtils.isBlank(page.getReferenceId())) {
+            return Optional.empty();
+        }
+        Optional<String> environmentId = switch (page.getReferenceType()) {
+            case ENVIRONMENT -> Optional.of(page.getReferenceId());
+            case API -> apiRepository.findById(page.getReferenceId()).map(Api::getEnvironmentId);
+            default -> Optional.empty();
+        };
+        if (environmentId.isEmpty()) {
+            return Optional.empty();
+        }
+        Optional<ExecutionContext> context = contextsByEnvironment.get(environmentId.get());
+        if (context == null) {
+            context = environmentRepository
+                .findById(environmentId.get())
+                .map(environment -> new ExecutionContext(environment.getOrganizationId(), environment.getId()));
+            contextsByEnvironment.put(environmentId.get(), context);
+        }
+        return context;
     }
 
     private boolean isFetchRequired(Page pageItem) throws FetcherException {
@@ -1785,12 +1832,17 @@ public class PageServiceImpl extends AbstractService implements PageService, App
         return fetchRequired;
     }
 
-    private List<PageEntity> executeAutoFetchSafely(ExecutionContext executionContext, Page page) {
+    private List<PageEntity> executeAutoFetchSafely(Page page, Map<String, Optional<ExecutionContext>> contextsByEnvironment) {
         try {
             if (page.getSource() == null || !isFetchRequired(page)) {
                 return emptyList();
             }
-            return executeAutoFetch(executionContext, page);
+            Optional<ExecutionContext> executionContext = ownerExecutionContext(page, contextsByEnvironment);
+            if (executionContext.isEmpty()) {
+                log.warn("Unable to auto fetch page '{}': its environment cannot be resolved from its owner", page.getId());
+                return emptyList();
+            }
+            return executeAutoFetch(executionContext.get(), page);
         } catch (Exception e) {
             log.error("Unable to auto fetch page '{}': {}: {}", page.getId(), e.getClass().getSimpleName(), e.getMessage(), e);
             return emptyList();
@@ -1808,7 +1860,8 @@ public class PageServiceImpl extends AbstractService implements PageService, App
             pageEntity.setAccessControls(convertToEntities(page.getAccessControls()));
             pageEntity.setLastContributor(SYSTEM_CONTRIBUTOR);
             pageEntity.setVisibility(Visibility.valueOf(page.getVisibility()));
-            return fetchPages(executionContext, page.getReferenceId(), pageEntity);
+            String apiId = PageReferenceType.API.equals(page.getReferenceType()) ? page.getReferenceId() : null;
+            return fetchPages(executionContext, apiId, pageEntity);
         } else {
             PageEntity fetchedPage = fetch(executionContext, page, SYSTEM_CONTRIBUTOR);
             if (fetchedPage != null) {
@@ -2003,6 +2056,7 @@ public class PageServiceImpl extends AbstractService implements PageService, App
         final String apiId,
         final String src
     ) throws TechnicalException {
+        PageOwner owner = PageOwner.ofImport(executionContext, apiId);
         String[] pathElements = parentPath.split("/");
         String pwd = "";
         List<PageEntity> createdPages = new ArrayList<>();
@@ -2017,8 +2071,8 @@ public class PageServiceImpl extends AbstractService implements PageService, App
                     List<Page> pages = pageRepository.search(
                         new PageCriteria.Builder()
                             .parent(parentId)
-                            .referenceId(apiId)
-                            .referenceType(PageReferenceType.API.name())
+                            .referenceId(owner.referenceId())
+                            .referenceType(owner.referenceType())
                             .name(pathElement)
                             .type(FOLDER.name())
                             .build()
@@ -2049,8 +2103,8 @@ public class PageServiceImpl extends AbstractService implements PageService, App
         List<Page> pages = pageRepository.search(
             new PageCriteria.Builder()
                 .parent(parentId)
-                .referenceId(apiId)
-                .referenceType(PageReferenceType.API.name())
+                .referenceId(owner.referenceId())
+                .referenceType(owner.referenceType())
                 .name(newPageEntity.getName())
                 .type(newPageEntity.getType().name())
                 .build()
@@ -2078,14 +2132,14 @@ public class PageServiceImpl extends AbstractService implements PageService, App
 
     private Page upsertRootPage(final ExecutionContext executionContext, String apiId, ImportPageEntity rootPage) {
         try {
-            // root page exists ?
+            PageOwner owner = PageOwner.ofImport(executionContext, apiId);
             List<Page> searchResult = pageRepository.search(
-                new PageCriteria.Builder().referenceId(apiId).referenceType(PageReferenceType.API.name()).type(ROOT.name()).build()
+                new PageCriteria.Builder().referenceId(owner.referenceId()).referenceType(owner.referenceType()).type(ROOT.name()).build()
             );
 
             Page page = convert(rootPage);
-            page.setReferenceId(apiId);
-            page.setReferenceType(PageReferenceType.API);
+            page.setReferenceId(owner.referenceId());
+            page.setReferenceType(PageReferenceType.valueOf(owner.referenceType()));
 
             if (page.getSource() != null) {
                 Fetcher fetcher = getFetcher(page.getSource());
