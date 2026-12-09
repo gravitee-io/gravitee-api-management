@@ -35,7 +35,7 @@ export type RepositoryMatrix = {
    */
   pullRequest?: {
     matrix: Record<string, string[]>;
-    when: (changedFiles: string[]) => boolean;
+    when: (changedFiles: string[], changedVersionProperties: string[]) => boolean;
   };
 };
 
