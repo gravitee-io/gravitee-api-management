@@ -526,6 +526,27 @@ class PortalPageContentsResourceTest extends AbstractPortalNavigationResourceTes
         }
 
         @Test
+        void should_return_400_when_body_is_empty() {
+            // Given
+            when(
+                permissionService.hasPermission(
+                    GraviteeContext.getExecutionContext(),
+                    RolePermission.ENVIRONMENT_DOCUMENTATION,
+                    ENVIRONMENT,
+                    RolePermissionAction.UPDATE
+                )
+            ).thenReturn(true);
+
+            // When
+            Response response = target.path(CONTENT_ID).path("configuration").request().method("PATCH", Entity.json(""));
+
+            // Then
+            assertThat(response).hasStatus(BAD_REQUEST_400);
+            var storedContent = (OpenApiPageContent) portalPageContentCrudService.storage().getFirst();
+            assertThat(storedContent.getViewerSettings()).isEqualTo(new RedocConfiguration());
+        }
+
+        @Test
         void should_return_403_when_insufficient_permissions() {
             // Given
             when(

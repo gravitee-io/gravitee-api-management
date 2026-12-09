@@ -203,6 +203,20 @@ class ApiDocumentationNavigationItemResource_PatchContentConfigurationTest exten
     }
 
     @Test
+    void should_return_400_when_body_is_empty() {
+        var page = anOpenApiPageOwnedBy(API_ID);
+
+        Response response = rootTarget(page.getId().json())
+            .path("content")
+            .path("configuration")
+            .request()
+            .method("PATCH", Entity.json(""));
+
+        assertThat(response).hasStatus(BAD_REQUEST_400);
+        assertThat(storedContentOf(page).getViewerSettings()).isEqualTo(ORIGINAL_CONFIGURATION);
+    }
+
+    @Test
     void should_not_touch_the_content() {
         var page = anOpenApiPageOwnedBy(API_ID);
 

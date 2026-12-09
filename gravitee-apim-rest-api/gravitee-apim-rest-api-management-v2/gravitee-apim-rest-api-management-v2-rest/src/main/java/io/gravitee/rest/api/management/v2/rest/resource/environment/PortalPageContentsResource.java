@@ -35,6 +35,7 @@ import io.gravitee.rest.api.rest.annotation.Permissions;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import jakarta.inject.Inject;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
 import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.GET;
@@ -122,7 +123,7 @@ public class PortalPageContentsResource extends AbstractResource {
     @Permissions({ @Permission(value = RolePermission.ENVIRONMENT_DOCUMENTATION, acls = RolePermissionAction.UPDATE) })
     public io.gravitee.rest.api.management.v2.rest.model.PortalPageContent updatePortalPageContentConfiguration(
         @PathParam("portalPageContentId") String portalPageContentId,
-        @Valid io.gravitee.rest.api.management.v2.rest.model.PortalPageOpenApiConfiguration configuration
+        @Valid @NotNull io.gravitee.rest.api.management.v2.rest.model.PortalPageOpenApiConfiguration configuration
     ) {
         final var executionContext = getExecutionContext();
         var result = updatePortalPageContentConfigurationUseCase.execute(
