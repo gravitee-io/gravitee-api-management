@@ -182,7 +182,7 @@
     <gravitee-reporter-tcp.version>5.0.3</gravitee-reporter-tcp.version>
     <gravitee-reporter-cloud.version>4.0.0</gravitee-reporter-cloud.version>
     <gravitee-reporter-otel.version>1.4.0</gravitee-reporter-otel.version>
-    <gravitee-reporter-datadog.version>8.2.0</gravitee-reporter-datadog.version>
+    <gravitee-reporter-datadog.version>9.0.0</gravitee-reporter-datadog.version>
     <!--    Version of policy-ratelimit is also used for policy-quota, policy-spikearrest and
     gateway-services-ratelimit    -->
 
