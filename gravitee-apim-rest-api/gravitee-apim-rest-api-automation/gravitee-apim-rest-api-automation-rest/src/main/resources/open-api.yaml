@@ -60,7 +60,10 @@ paths:
       tags:
         - APIs
       summary: Create or update APIs from APISpec
-      description: Create/update APIs from API Spec
+      description: |-
+        Create/update APIs from API Spec.
+
+        Updating an existing API replaces its plans with the ones of the spec, so it also requires API_PLAN[READ] and API_GATEWAY_DEFINITION[READ] on that API.
       parameters:
         - $ref: "#/components/parameters/orgIdParam"
         - $ref: "#/components/parameters/envIdParam"
