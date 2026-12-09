@@ -333,7 +333,10 @@ public class Plan implements GenericPlanEntity {
      */
     private boolean isOwnedBy(String ownerId, ReferenceType ownerType) {
         if (referenceId == null) {
-            return ownerId == null || (ownerId.equals(apiId) && ownerType == ReferenceType.API);
+            if (ownerId == null) {
+                return ownerType == null || ownerType == ReferenceType.API;
+            }
+            return ownerId.equals(apiId) && ownerType == ReferenceType.API;
         }
         return referenceId.equals(ownerId) && referenceType == ownerType;
     }
