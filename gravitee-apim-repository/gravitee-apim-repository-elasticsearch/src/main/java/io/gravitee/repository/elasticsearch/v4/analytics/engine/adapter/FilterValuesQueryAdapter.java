@@ -17,7 +17,10 @@ package io.gravitee.repository.elasticsearch.v4.analytics.engine.adapter;
 
 import com.google.common.net.InetAddresses;
 import io.gravitee.repository.analytics.engine.api.query.TrafficScope;
+import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Aggs;
+import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Limits;
 import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Query;
+import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Tokens;
 import io.gravitee.repository.elasticsearch.v4.log.adapter.connection.RequestV2MetricsV4Fields;
 import io.gravitee.repository.elasticsearch.v4.shared.EntrypointScopeClause;
 import io.gravitee.repository.log.v4.model.analytics.FilterValuesQuery;
@@ -105,8 +108,11 @@ public class FilterValuesQueryAdapter {
             JsonObject.of(
                 "filter_values",
                 JsonObject.of("composite", composite),
-                "total_count",
-                JsonObject.of("cardinality", JsonObject.of("field", query.esFieldName()))
+                FilterValuesResponseAdapter.TOTAL_COUNT_AGG_NAME,
+                JsonObject.of(
+                    Aggs.CARDINALITY,
+                    JsonObject.of(Tokens.FIELD, query.esFieldName(), Aggs.PRECISION_THRESHOLD, Limits.MAX_CARDINALITY_PRECISION)
+                )
             )
         );
 

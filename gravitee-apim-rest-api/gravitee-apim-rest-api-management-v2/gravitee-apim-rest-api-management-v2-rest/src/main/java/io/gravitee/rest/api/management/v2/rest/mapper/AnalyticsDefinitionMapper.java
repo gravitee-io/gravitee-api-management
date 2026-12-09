@@ -18,7 +18,6 @@ package io.gravitee.rest.api.management.v2.rest.mapper;
 import io.gravitee.apim.core.analytics_engine.model.FilterValue;
 import io.gravitee.apim.core.analytics_engine.model.FilterValuesPage;
 import io.gravitee.apim.core.observability.model.NumberRange;
-import io.gravitee.rest.api.management.v2.rest.model.Pagination;
 import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.ApiName;
 import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.ApiSpec;
 import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.ApiSpecsResponse;
@@ -33,6 +32,8 @@ import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.FilterValu
 import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.MetricSpec;
 import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.MetricSpecsResponse;
 import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.ObservabilityFilterName;
+import io.gravitee.rest.api.management.v2.rest.pagination.PaginationInfo;
+import io.gravitee.rest.api.management.v2.rest.resource.param.PaginationParam;
 import java.util.List;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
@@ -108,11 +109,11 @@ public interface AnalyticsDefinitionMapper {
 
     default FilterValuesResponse toFilterValuesResponse(FilterValuesPage page, int pageNumber, int perPage) {
         var data = mapFilterValues(page.data());
-        var pagination = new Pagination()
-            .page(pageNumber)
-            .perPage(perPage)
-            .pageItemsCount(data.size())
-            .totalCount(page.totalFilteredCount());
+        var pagination = PaginationInfo.computePaginationInfo(
+            page.totalFilteredCount(),
+            data.size(),
+            new PaginationParam(pageNumber, perPage)
+        );
         return new FilterValuesResponse().data(data).pagination(pagination);
     }
 }
