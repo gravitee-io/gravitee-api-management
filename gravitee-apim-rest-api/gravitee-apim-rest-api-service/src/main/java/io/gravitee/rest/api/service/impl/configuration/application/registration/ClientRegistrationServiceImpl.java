@@ -47,6 +47,7 @@ import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.impl.AbstractService;
 import io.gravitee.rest.api.service.impl.configuration.application.registration.client.DiscoveryBasedDynamicClientRegistrationProviderClient;
 import io.gravitee.rest.api.service.impl.configuration.application.registration.client.DynamicClientRegistrationProviderClient;
+import io.gravitee.rest.api.service.impl.configuration.application.registration.client.common.HttpClientSettings;
 import io.gravitee.rest.api.service.impl.configuration.application.registration.client.register.ClientRegistrationRequest;
 import io.gravitee.rest.api.service.impl.configuration.application.registration.client.register.ClientRegistrationResponse;
 import io.gravitee.rest.api.service.impl.configuration.application.registration.client.token.ClientCredentialsInitialAccessTokenProvider;
@@ -63,6 +64,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.stereotype.Component;
 
 /**
@@ -83,6 +85,11 @@ public class ClientRegistrationServiceImpl extends AbstractService implements Cl
 
     @Autowired
     private AuditService auditService;
+
+    @Autowired
+    private ConfigurableEnvironment environment;
+
+    private HttpClientSettings httpClientSettings;
 
     private final ObjectMapper mapper = new ObjectMapper();
 
@@ -347,19 +354,28 @@ public class ClientRegistrationServiceImpl extends AbstractService implements Cl
         return ClientRegistrationMapper.INSTANCE.toClientRegistrationRequest(new ClientRegistrationRequest(), application);
     }
 
+    private HttpClientSettings httpClientSettings() {
+        if (httpClientSettings == null) {
+            httpClientSettings = HttpClientSettings.from(environment);
+        }
+        return httpClientSettings;
+    }
+
     private DynamicClientRegistrationProviderClient getDCRClient(
         final boolean forceRefresh,
         final ClientRegistrationProviderEntity clientRegistrationProvider
     ) {
         // Get provider client
         try {
+            HttpClientSettings clientSettings = httpClientSettings();
             InitialAccessTokenProvider atProvider;
 
             if (clientRegistrationProvider.getInitialAccessTokenType() == InitialAccessTokenType.CLIENT_CREDENTIALS) {
                 atProvider = new ClientCredentialsInitialAccessTokenProvider(
                     clientRegistrationProvider.getClientId(),
                     clientRegistrationProvider.getClientSecret(),
-                    clientRegistrationProvider.getScopes()
+                    clientRegistrationProvider.getScopes(),
+                    clientSettings
                 );
             } else {
                 atProvider = new PlainInitialAccessTokenProvider(clientRegistrationProvider.getInitialAccessToken());
@@ -371,7 +387,8 @@ public class ClientRegistrationServiceImpl extends AbstractService implements Cl
                         clientRegistrationProvider.getDiscoveryEndpoint(),
                         atProvider,
                         clientRegistrationProvider.getTrustStore(),
-                        clientRegistrationProvider.getKeyStore()
+                        clientRegistrationProvider.getKeyStore(),
+                        clientSettings
                     );
 
                 // Provider ID may be null when we are trying to test a client registration provider
@@ -386,7 +403,8 @@ public class ClientRegistrationServiceImpl extends AbstractService implements Cl
                         clientRegistrationProvider.getDiscoveryEndpoint(),
                         atProvider,
                         clientRegistrationProvider.getTrustStore(),
-                        clientRegistrationProvider.getKeyStore()
+                        clientRegistrationProvider.getKeyStore(),
+                        clientSettings
                     )
                 );
             }
