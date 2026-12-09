@@ -27,8 +27,8 @@ public interface IntegrationMongoRepositoryCustom {
      */
     Optional<IntegrationMongo> updateAllButAgentState(IntegrationMongo integration);
 
-    /** @return false when no integration has this id, or when its agent state records another organization */
-    boolean updateAgentState(String integrationId, String recordedOrganizationId, IntegrationMongo.AgentState agentState);
+    /** @return false when no integration has this id, or when its agent state no longer has this revision and organization */
+    boolean updateAgentState(String integrationId, long revision, String recordedOrganizationId, IntegrationMongo.AgentState agentState);
 
     Page<IntegrationMongo> findAllByEnvironmentId(String environmentId, Pageable pageable);
 

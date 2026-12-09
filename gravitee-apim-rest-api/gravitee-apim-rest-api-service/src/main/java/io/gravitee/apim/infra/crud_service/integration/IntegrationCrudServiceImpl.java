@@ -25,6 +25,7 @@ import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.impl.AbstractService;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import lombok.CustomLog;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
@@ -36,6 +37,8 @@ import org.springframework.stereotype.Service;
 @CustomLog
 @Service
 public class IntegrationCrudServiceImpl extends AbstractService implements IntegrationCrudService {
+
+    static final int AGENT_STATE_WRITE_ATTEMPTS = 5;
 
     private final IntegrationRepository integrationRepository;
 
@@ -92,16 +95,42 @@ public class IntegrationCrudServiceImpl extends AbstractService implements Integ
     }
 
     @Override
-    public boolean updateAgentState(String integrationId, String recordedOrganizationId, IntegrationAgentState agentState) {
+    public Optional<IntegrationAgentState> updateAgentState(String integrationId, UnaryOperator<IntegrationAgentState> change) {
         try {
-            return integrationRepository.updateAgentState(
-                integrationId,
-                recordedOrganizationId,
-                IntegrationAdapter.INSTANCE.toRepository(agentState)
-            );
+            for (int attempt = 0; attempt < AGENT_STATE_WRITE_ATTEMPTS; attempt++) {
+                var stored = integrationRepository
+                    .findByIntegrationId(integrationId)
+                    .filter(integration -> !integration.isA2aIntegration());
+                if (stored.isEmpty()) {
+                    return Optional.empty();
+                }
+                var storedState = stored.get().getAgentState();
+                var revision = storedState != null ? storedState.getRevision() : 0;
+                var recordedOrganizationId = storedState != null ? storedState.getRecordedOrganizationId() : null;
+                var changed = change.apply(
+                    IntegrationAdapter.SPECIFIC_API_INTEGRATION_ADAPTER.toEntity(stored.get()).agentStateOrInitial()
+                );
+                if (
+                    integrationRepository.updateAgentState(
+                        integrationId,
+                        revision,
+                        recordedOrganizationId,
+                        IntegrationAdapter.INSTANCE.toRepository(changed)
+                    )
+                ) {
+                    return Optional.of(changed);
+                }
+            }
         } catch (TechnicalException e) {
             throw new TechnicalManagementException("An error occurred when updating the agent state of integration: " + integrationId, e);
         }
+        throw new IllegalStateException(
+            "The agent state of integration " +
+                integrationId +
+                " kept changing: not written after " +
+                AGENT_STATE_WRITE_ATTEMPTS +
+                " attempts"
+        );
     }
 
     @Override

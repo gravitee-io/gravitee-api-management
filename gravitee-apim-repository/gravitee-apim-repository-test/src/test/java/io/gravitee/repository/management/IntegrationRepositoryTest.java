@@ -25,6 +25,7 @@ import io.gravitee.repository.management.model.integration.A2aWellKnownUrl;
 import io.gravitee.repository.management.model.integration.IntegrationAgentState;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.assertj.core.api.Condition;
@@ -157,6 +158,14 @@ public class IntegrationRepositoryTest extends AbstractManagementRepositoryTest 
                     .identityReported(true)
                     .recordedOrganizationId("org-1")
                     .lastOrganizationId("org-2")
+                    .productPlanSettings(
+                        Map.of(
+                            "evtapiprod-7qx2l",
+                            new IntegrationAgentState.ProductPlanSetting(List.of("OAUTH2", "MTLS"), "ATTRIBUTE"),
+                            "evtapiprod-9mwk4",
+                            new IntegrationAgentState.ProductPlanSetting(List.of(), "UNREADABLE")
+                        )
+                    )
                     .build()
             )
             .build();
@@ -164,11 +173,16 @@ public class IntegrationRepositoryTest extends AbstractManagementRepositoryTest 
 
         assertThat(integrationRepository.findByIntegrationId(integration.getId())).hasValue(integration);
 
-        var newState = integration.getAgentState().toBuilder().lastOrganizationId("org-1").build();
-        assertThat(integrationRepository.updateAgentState(integration.getId(), "org-1", newState)).isTrue();
+        var newState = integration
+            .getAgentState()
+            .toBuilder()
+            .lastOrganizationId("org-1")
+            .productPlanSettings(Map.of("evtapiprod-7qx2l", new IntegrationAgentState.ProductPlanSetting(List.of("OAUTH2"), "BUILT_IN")))
+            .build();
+        assertThat(integrationRepository.updateAgentState(integration.getId(), 0, "org-1", newState)).isTrue();
 
         assertThat(integrationRepository.findByIntegrationId(integration.getId())).hasValue(
-            integration.toBuilder().agentState(newState).build()
+            integration.toBuilder().agentState(newState.toBuilder().revision(1).build()).build()
         );
     }
 
@@ -192,10 +206,10 @@ public class IntegrationRepositoryTest extends AbstractManagementRepositoryTest 
         assertThat(integrationRepository.findByIntegrationId(integration.getId()).orElseThrow().getAgentState()).isEqualTo(state);
 
         var newState = state.toBuilder().lastOrganizationId("org-2").build();
-        assertThat(integrationRepository.updateAgentState(integration.getId(), "org-1", newState)).isTrue();
+        assertThat(integrationRepository.updateAgentState(integration.getId(), 0, "org-1", newState)).isTrue();
 
         assertThat(integrationRepository.findByIntegrationId(integration.getId())).hasValue(
-            integration.toBuilder().name("renamed").agentState(newState).build()
+            integration.toBuilder().name("renamed").agentState(newState.toBuilder().revision(1).build()).build()
         );
     }
 
@@ -213,26 +227,109 @@ public class IntegrationRepositoryTest extends AbstractManagementRepositoryTest 
         var other = first.toBuilder().recordedOrganizationId("org-2").lastOrganizationId("org-2").build();
 
         // no state yet
-        assertThat(integrationRepository.updateAgentState(integration.getId(), "org-1", first)).isFalse();
-        assertThat(integrationRepository.updateAgentState(integration.getId(), null, oldAgent)).isTrue();
+        assertThat(integrationRepository.updateAgentState(integration.getId(), 0, "org-1", first)).isFalse();
+        assertThat(integrationRepository.updateAgentState(integration.getId(), 0, null, oldAgent)).isTrue();
         // a state without a recorded organization
-        assertThat(integrationRepository.updateAgentState(integration.getId(), "org-1", first)).isFalse();
-        assertThat(integrationRepository.updateAgentState(integration.getId(), null, first)).isTrue();
+        assertThat(integrationRepository.updateAgentState(integration.getId(), 1, "org-1", first)).isFalse();
+        assertThat(integrationRepository.updateAgentState(integration.getId(), 1, null, first)).isTrue();
         // a state with a recorded organization
-        assertThat(integrationRepository.updateAgentState(integration.getId(), null, other)).isFalse();
-        assertThat(integrationRepository.updateAgentState(integration.getId(), "org-2", other)).isFalse();
-        assertThat(integrationRepository.findByIntegrationId(integration.getId()).orElseThrow().getAgentState()).isEqualTo(first);
+        assertThat(integrationRepository.updateAgentState(integration.getId(), 2, null, other)).isFalse();
+        assertThat(integrationRepository.updateAgentState(integration.getId(), 2, "org-2", other)).isFalse();
+        assertThat(integrationRepository.findByIntegrationId(integration.getId()).orElseThrow().getAgentState()).isEqualTo(
+            first.toBuilder().revision(2).build()
+        );
 
         var reconnected = first.toBuilder().lastOrganizationId("org-2").build();
-        assertThat(integrationRepository.updateAgentState(integration.getId(), "org-1", reconnected)).isTrue();
-        assertThat(integrationRepository.findByIntegrationId(integration.getId()).orElseThrow().getAgentState()).isEqualTo(reconnected);
+        assertThat(integrationRepository.updateAgentState(integration.getId(), 2, "org-1", reconnected)).isTrue();
+        assertThat(integrationRepository.findByIntegrationId(integration.getId()).orElseThrow().getAgentState()).isEqualTo(
+            reconnected.toBuilder().revision(3).build()
+        );
+    }
+
+    @Test
+    public void should_refuse_a_connection_write_read_before_a_plan_setting_write_and_keep_both_after_its_retry()
+        throws TechnicalException {
+        var integration = anIntegrationWithAnAgentState();
+        var connectionRead = agentStateOf(integration);
+
+        var settingsRead = agentStateOf(integration);
+        assertThat(
+            integrationRepository.updateAgentState(integration.getId(), settingsRead.getRevision(), "org-1", withSettings(settingsRead))
+        ).isTrue();
+
+        assertThat(
+            integrationRepository.updateAgentState(integration.getId(), connectionRead.getRevision(), "org-1", withMtls(connectionRead))
+        ).isFalse();
+        var reread = agentStateOf(integration);
+        assertThat(integrationRepository.updateAgentState(integration.getId(), reread.getRevision(), "org-1", withMtls(reread))).isTrue();
+
+        assertBothChangesKept(integration);
+    }
+
+    @Test
+    public void should_refuse_a_plan_setting_write_read_before_a_connection_write_and_keep_both_after_its_retry()
+        throws TechnicalException {
+        var integration = anIntegrationWithAnAgentState();
+        var settingsRead = agentStateOf(integration);
+
+        var connectionRead = agentStateOf(integration);
+        assertThat(
+            integrationRepository.updateAgentState(integration.getId(), connectionRead.getRevision(), "org-1", withMtls(connectionRead))
+        ).isTrue();
+
+        assertThat(
+            integrationRepository.updateAgentState(integration.getId(), settingsRead.getRevision(), "org-1", withSettings(settingsRead))
+        ).isFalse();
+        var reread = agentStateOf(integration);
+        assertThat(
+            integrationRepository.updateAgentState(integration.getId(), reread.getRevision(), "org-1", withSettings(reread))
+        ).isTrue();
+
+        assertBothChangesKept(integration);
+    }
+
+    private Integration anIntegrationWithAnAgentState() throws TechnicalException {
+        var integration = creatIntegration(UUID.random().toString(), new Date(1_470_157_767_000L)).toBuilder().provider("solace").build();
+        integrationRepository.create(integration);
+        var connected = IntegrationAgentState.builder()
+            .capabilities(Set.of("identity"))
+            .identityReported(true)
+            .recordedOrganizationId("org-1")
+            .lastOrganizationId("org-1")
+            .build();
+        assertThat(integrationRepository.updateAgentState(integration.getId(), 0, null, connected)).isTrue();
+        return integration;
+    }
+
+    private IntegrationAgentState agentStateOf(Integration integration) throws TechnicalException {
+        return integrationRepository.findByIntegrationId(integration.getId()).orElseThrow().getAgentState();
+    }
+
+    private static IntegrationAgentState withMtls(IntegrationAgentState state) {
+        return state.toBuilder().capabilities(Set.of("identity", "mtls")).build();
+    }
+
+    private static IntegrationAgentState withSettings(IntegrationAgentState state) {
+        return state
+            .toBuilder()
+            .productPlanSettings(
+                Map.of("evtapiprod-7qx2l", new IntegrationAgentState.ProductPlanSetting(List.of("OAUTH2", "MTLS"), "ATTRIBUTE"))
+            )
+            .build();
+    }
+
+    private void assertBothChangesKept(Integration integration) throws TechnicalException {
+        var stored = agentStateOf(integration);
+        assertThat(stored.getCapabilities()).containsExactlyInAnyOrder("identity", "mtls");
+        assertThat(stored.getProductPlanSettings()).containsOnlyKeys("evtapiprod-7qx2l");
+        assertThat(stored.getRevision()).isEqualTo(3);
     }
 
     @Test
     public void should_not_update_the_agent_state_of_an_unknown_integration() throws TechnicalException {
         var state = IntegrationAgentState.builder().capabilities(Set.of("identity")).build();
 
-        assertThat(integrationRepository.updateAgentState("not-existing-id", null, state)).isFalse();
+        assertThat(integrationRepository.updateAgentState("not-existing-id", 0, null, state)).isFalse();
         assertThat(integrationRepository.findByIntegrationId("not-existing-id")).isEmpty();
     }
 
@@ -301,6 +398,29 @@ public class IntegrationRepositoryTest extends AbstractManagementRepositoryTest 
         assertThat(updated.getProvider()).isEqualTo(integration.getProvider());
         assertThat(updated.getEnvironmentId()).isEqualTo(integration.getEnvironmentId());
         assertThat(updated.getCreatedAt()).isEqualTo(integration.getCreatedAt());
+    }
+
+    @Test
+    public void should_store_plan_settings_of_products_whose_id_is_not_a_valid_document_key() throws TechnicalException {
+        var integration = creatIntegration(UUID.random().toString(), new Date(1_470_157_767_000L)).toBuilder().provider("solace").build();
+        integrationRepository.create(integration);
+        var state = IntegrationAgentState.builder()
+            .capabilities(Set.of("identity"))
+            .productPlanSettings(
+                Map.of(
+                    "product.1",
+                    new IntegrationAgentState.ProductPlanSetting(List.of("OAUTH2", "MTLS"), "ATTRIBUTE"),
+                    "$product-2",
+                    new IntegrationAgentState.ProductPlanSetting(List.of(), "UNREADABLE")
+                )
+            )
+            .build();
+
+        assertThat(integrationRepository.updateAgentState(integration.getId(), 0, null, state)).isTrue();
+
+        assertThat(integrationRepository.findByIntegrationId(integration.getId()).orElseThrow().getAgentState()).isEqualTo(
+            state.toBuilder().revision(1).build()
+        );
     }
 
     @Test

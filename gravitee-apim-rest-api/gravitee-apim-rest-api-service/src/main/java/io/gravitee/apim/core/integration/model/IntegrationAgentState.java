@@ -15,6 +15,8 @@
  */
 package io.gravitee.apim.core.integration.model;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -25,12 +27,14 @@ import java.util.Set;
  * @param identityReported whether the agent has ever reported the {@link #IDENTITY} capability
  * @param recordedOrganizationId the first provider organization an {@link #IDENTITY} agent read for this integration
  * @param lastOrganizationId the organization of the latest read by an {@link #IDENTITY} agent, null when that read failed
+ * @param productPlanSettings the plan setting the agent applied per provider product id, null when it reported none
  */
 public record IntegrationAgentState(
     Set<String> capabilities,
     boolean identityReported,
     String recordedOrganizationId,
-    String lastOrganizationId
+    String lastOrganizationId,
+    Map<String, ProductPlanSetting> productPlanSettings
 ) {
     public static final String MTLS = "mtls";
     public static final String IDENTITY = "identity";
@@ -41,7 +45,7 @@ public record IntegrationAgentState(
     public static final String AGENT_DOWNGRADED_MESSAGE = "Agent downgraded: upgrade the agent";
 
     public static IntegrationAgentState initial() {
-        return new IntegrationAgentState(null, false, null, null);
+        return new IntegrationAgentState(null, false, null, null, null);
     }
 
     /**
@@ -52,14 +56,41 @@ public record IntegrationAgentState(
     public IntegrationAgentState connected(Set<String> newCapabilities, String organizationId) {
         var reportsIdentity = newCapabilities != null && newCapabilities.contains(IDENTITY);
         if (!reportsIdentity) {
-            return new IntegrationAgentState(newCapabilities, identityReported, recordedOrganizationId, lastOrganizationId);
+            return new IntegrationAgentState(
+                newCapabilities,
+                identityReported,
+                recordedOrganizationId,
+                lastOrganizationId,
+                productPlanSettings
+            );
         }
         return new IntegrationAgentState(
             newCapabilities,
             true,
             recordedOrganizationId == null ? organizationId : recordedOrganizationId,
-            organizationId
+            organizationId,
+            productPlanSettings
         );
+    }
+
+    /**
+     * Records the plan settings of a report, keyed by the provider's product id. A report without settings (null) changes nothing.
+     * Otherwise the report is the full list: a product it does not name loses its stored setting, and a named product whose setting
+     * is unreadable keeps its last plan types. An entry without product id or setting is skipped.
+     */
+    public IntegrationAgentState withProductPlanSettings(Map<String, ProductPlanSetting> reported) {
+        if (reported == null) {
+            return this;
+        }
+        var stored = productPlanSettings != null ? productPlanSettings : Map.<String, ProductPlanSetting>of();
+        var settings = new HashMap<String, ProductPlanSetting>();
+        reported.forEach((productId, setting) -> {
+            if (productId != null && setting != null) {
+                var last = stored.get(productId);
+                settings.put(productId, last != null ? last.replacedBy(setting) : setting);
+            }
+        });
+        return new IntegrationAgentState(capabilities, identityReported, recordedOrganizationId, lastOrganizationId, settings);
     }
 
     public boolean reportsIdentity() {

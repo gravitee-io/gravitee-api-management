@@ -19,6 +19,7 @@ import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
 import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import java.util.*;
+import java.util.function.UnaryOperator;
 
 public class IntegrationCrudServiceInMemory implements IntegrationCrudService, InMemoryAlternative<Integration> {
 
@@ -62,11 +63,12 @@ public class IntegrationCrudServiceInMemory implements IntegrationCrudService, I
     }
 
     @Override
-    public boolean updateAgentState(String integrationId, String recordedOrganizationId, IntegrationAgentState agentState) {
-        return findApiIntegrationById(integrationId)
-            .filter(integration -> Objects.equals(integration.agentStateOrInitial().recordedOrganizationId(), recordedOrganizationId))
-            .map(integration -> update(integration.withAgentState(agentState)))
-            .isPresent();
+    public Optional<IntegrationAgentState> updateAgentState(String integrationId, UnaryOperator<IntegrationAgentState> change) {
+        return findApiIntegrationById(integrationId).map(integration -> {
+            var changed = change.apply(integration.agentStateOrInitial());
+            update(integration.withAgentState(changed));
+            return changed;
+        });
     }
 
     @Override
