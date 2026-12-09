@@ -1183,6 +1183,41 @@ public class ApiPlansResourceTest extends AbstractResourceTest {
         }
 
         @Test
+        public void should_keep_stored_gateway_details_of_federated_plan_for_a_caller_who_cannot_read_them() {
+            var storedPlan = aFederatedPlan()
+                .toBuilder()
+                .id(PLAN)
+                .referenceId(API)
+                .referenceType(GenericPlanEntity.ReferenceType.API)
+                .excludedGroups(List.of("stored-group"))
+                .build();
+            storedPlan.getPlanSecurity().setConfiguration("{\"stored\":\"config\"}");
+            when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN)).thenReturn(storedPlan);
+            when(updateFederatedPlanUseCase.execute(any())).thenReturn(new UpdateFederatedPlanUseCase.Output(storedPlan));
+            withoutGatewayDefinitionRead();
+
+            final Response response = target.request().put(Entity.json(PlanFixtures.anUpdatePlanFederated()));
+
+            assertThat(response).hasStatus(OK_200);
+            var inputCaptor = ArgumentCaptor.forClass(UpdateFederatedPlanUseCase.Input.class);
+            verify(updateFederatedPlanUseCase).execute(inputCaptor.capture());
+            var updated = inputCaptor.getValue().planToUpdate();
+            assertThat(updated.getFederatedPlanDefinition().getSecurity().getConfiguration()).isEqualTo("{\"stored\":\"config\"}");
+            assertThat(updated.getExcludedGroups()).containsExactly("stored-group");
+        }
+
+        private void withoutGatewayDefinitionRead() {
+            when(
+                permissionService.hasPermission(
+                    eq(GraviteeContext.getExecutionContext()),
+                    eq(RolePermission.API_GATEWAY_DEFINITION),
+                    eq(API),
+                    eq(RolePermissionAction.READ)
+                )
+            ).thenReturn(false);
+        }
+
+        @Test
         public void should_return_bad_request_when_setting_definition_to_v2_on_v4_plan() {
             when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN)).thenReturn(
                 PlanFixtures.aPlanEntityV2()
