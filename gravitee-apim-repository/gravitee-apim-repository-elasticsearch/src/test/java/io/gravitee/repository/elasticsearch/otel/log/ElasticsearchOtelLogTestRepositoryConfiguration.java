@@ -15,6 +15,8 @@
  */
 package io.gravitee.repository.elasticsearch.otel.log;
 
+import static io.gravitee.repository.elasticsearch.TestConfiguration.DEFAULT_ELASTICSEARCH_VERSION;
+
 import io.gravitee.elasticsearch.client.Client;
 import io.gravitee.elasticsearch.client.http.HttpClient;
 import io.gravitee.elasticsearch.client.http.HttpClientConfiguration;
@@ -53,7 +55,7 @@ public class ElasticsearchOtelLogTestRepositoryConfiguration {
     static final String ES_NETWORK_ALIAS = "elasticsearch";
     static final int OTEL_COLLECTOR_OTLP_HTTP_PORT = 4318;
     private static final int ES_HTTP_PORT = 9200;
-    private static final String ES_IMAGE = "docker.elastic.co/elasticsearch/elasticsearch:8.17.2";
+    private static final String ES_IMAGE = "docker.elastic.co/elasticsearch/elasticsearch:" + DEFAULT_ELASTICSEARCH_VERSION;
     // The elasticsearch exporter exposes mapping.mode: otel from 0.116+. The snake_case OTel-native field
     // layout it produces (trace_id, span_id, attributes.*, resource.attributes.*, event_name, body.*) is
     // what ElasticsearchOtelLogRepository parses. Pin to a known-good recent build for reproducibility.
