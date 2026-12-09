@@ -20,6 +20,7 @@ import io.gravitee.gamma.rest.resources.gravitee_plugin.PluginResource;
 import io.gravitee.gamma.rest.resources.guardrail.GuardrailsResource;
 import io.gravitee.gamma.rest.resources.live_session.LiveSessionsResource;
 import io.gravitee.gamma.rest.resources.observability.GammaObservabilityResource;
+import io.gravitee.gamma.rest.resources.settings.SettingsResource;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.container.ResourceContext;
 import jakarta.ws.rs.core.Context;
@@ -82,5 +83,14 @@ public class GammaRootResource {
     @Path("/organizations/{orgId}/plugins")
     public PluginResource getPluginResource() {
         return resourceContext.getResource(PluginResource.class);
+    }
+
+    /**
+     * Settings of the organization, which its members need to use its features. See {@link SettingsResource} for the
+     * contract.
+     */
+    @Path("/organizations/{orgId}/settings")
+    public SettingsResource getSettingsResource() {
+        return resourceContext.getResource(SettingsResource.class);
     }
 }
