@@ -30,6 +30,8 @@ export type CircleCIEnvironment = {
   dockerTagAsLatest?: boolean;
   graviteeioVersion: string;
   changedFiles: string[];
+  /** The version properties the branch changes in the root pom. Absent off a pull request. */
+  changedVersionProperties?: string[];
   apimVersionPath: string;
   /**
    * Every tag the repository carries, read once in `index.ts` for the actions that need it — which
