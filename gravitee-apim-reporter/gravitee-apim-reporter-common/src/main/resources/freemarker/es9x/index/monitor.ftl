@@ -1,12 +1,12 @@
 <#if index??>
-{ "${bulkOperation}" : { "_index" : "${index}" } }
+{ "${bulkOperation?json_string}" : { "_index" : "${index?json_string}" } }
 </#if>
 <@compress single_line=true>
 {
-  "@timestamp":"${@timestamp}",
+  "@timestamp":"${@timestamp?json_string}",
   <#if !index??>
       "type": "monitor",
-      "date" : "${date}",
+      "date" : "${date?json_string}",
   </#if>
   "os":{
     "cpu":{
@@ -45,7 +45,7 @@
       "non_heap_committed_in_bytes":${non_heap_committed_in_bytes},
       "pools":{
 <#list pools as pool>
-      "${pool.getName()}":{
+      "${pool.getName()?json_string}":{
           "used_in_bytes":${pool.getUsed()},
           "max_in_bytes":${pool.getMax()},
           "peak_used_in_bytes":${pool.getPeakUsed()},
@@ -63,7 +63,7 @@
       "collectors":{
 
 <#list collectors as collector>
-        "${collector.getName()}":{
+        "${collector.getName()?json_string}":{
           "collection_count":${collector.getCollectionCount()},
           "collection_time_in_millis":${collector.getCollectionTime()}
         }
@@ -73,6 +73,6 @@
       }
     }
   },
-  "gateway":"${gateway}",
-  "hostname":"${hostname}"
+  "gateway":"${gateway?json_string}",
+  "hostname":"${hostname?json_string}"
 }</@compress>
