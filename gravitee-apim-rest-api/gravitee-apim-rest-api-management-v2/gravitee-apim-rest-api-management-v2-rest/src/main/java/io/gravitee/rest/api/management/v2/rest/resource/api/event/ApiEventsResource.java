@@ -20,6 +20,7 @@ import static io.gravitee.rest.api.management.v2.rest.pagination.PaginationInfo.
 import io.gravitee.apim.core.event.query_service.EventQueryService;
 import io.gravitee.apim.core.event.use_case.SearchApiEventUseCase;
 import io.gravitee.apim.core.event.use_case.SearchEventsUseCase;
+import io.gravitee.apim.infra.json.jackson.PlanGatewayDetailsPayloadMask;
 import io.gravitee.rest.api.management.v2.rest.mapper.ApiEventMapper;
 import io.gravitee.rest.api.management.v2.rest.model.*;
 import io.gravitee.rest.api.management.v2.rest.resource.AbstractResource;
@@ -61,9 +62,15 @@ public class ApiEventsResource extends AbstractResource {
         var input = buildInput(paginationParam, params);
 
         var output = searchEventsUseCase.execute(input);
+        var canReadFullPlan = canReadFullApiPlan(apiId);
 
         return new EventsResponse()
-            .data(ApiEventMapper.INSTANCE.map(output.data()))
+            .data(
+                ApiEventMapper.INSTANCE.map(output.data())
+                    .stream()
+                    .map(event -> readable(event, canReadFullPlan))
+                    .toList()
+            )
             .pagination(computePaginationInfo(output.total(), output.data().size(), paginationParam))
             .links(computePaginationLinks(output.total(), paginationParam));
     }
@@ -100,6 +107,18 @@ public class ApiEventsResource extends AbstractResource {
             .execute(input)
             .apiEvent()
             .map(ApiEventMapper.INSTANCE::map)
+            .map(event -> readable(event, canReadFullApiPlan(apiId)))
             .orElseThrow(() -> new NotFoundException("Not API event with id: " + eventId + " found"));
+    }
+
+    /**
+     * Leaves the plan gateway details out of the event payload for a caller without API_PLAN[READ] and API_GATEWAY_DEFINITION[READ],
+     * like the plan endpoints.
+     */
+    private static Event readable(Event event, boolean canReadFullPlan) {
+        if (!canReadFullPlan) {
+            event.setPayload(PlanGatewayDetailsPayloadMask.maskEvent(event.getPayload()));
+        }
+        return event;
     }
 }

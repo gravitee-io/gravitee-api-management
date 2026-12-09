@@ -16,6 +16,7 @@
 package io.gravitee.rest.api.management.rest.resource;
 
 import io.gravitee.apim.infra.json.jackson.EncryptedPropertyPayloadMask;
+import io.gravitee.apim.infra.json.jackson.PlanGatewayDetailsPayloadMask;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.repository.management.model.Event;
 import io.gravitee.rest.api.model.EventEntity;
@@ -40,6 +41,10 @@ import jakarta.ws.rs.core.Response;
 @Tag(name = "API Events")
 public class ApiEventResource extends AbstractResource {
 
+    static final String PLANS_NOTE =
+        " Without both API_PLAN[READ] and API_GATEWAY_DEFINITION[READ], the plans in the event payload leave out their security" +
+        " definition, flows, paths, selection rule and tags.";
+
     @Inject
     private EventService eventService;
 
@@ -53,7 +58,10 @@ public class ApiEventResource extends AbstractResource {
 
     @GET
     @Produces(MediaType.APPLICATION_JSON)
-    @Operation(summary = "Get an API event with its id", description = "User must have the READ API_EVENT permission to use this service")
+    @Operation(
+        summary = "Get an API event with its id",
+        description = "User must have the READ API_EVENT permission to use this service." + PLANS_NOTE
+    )
     @ApiResponse(
         responseCode = "200",
         description = "API event",
@@ -70,6 +78,9 @@ public class ApiEventResource extends AbstractResource {
         ) {
             if (!canUpdateApiDefinition(executionContext, api)) {
                 eventById.setPayload(EncryptedPropertyPayloadMask.mask(eventById.getPayload()));
+            }
+            if (!canReadFullPlan(executionContext, api)) {
+                eventById.setPayload(PlanGatewayDetailsPayloadMask.maskEvent(eventById.getPayload()));
             }
             return Response.ok(eventById).build();
         }
