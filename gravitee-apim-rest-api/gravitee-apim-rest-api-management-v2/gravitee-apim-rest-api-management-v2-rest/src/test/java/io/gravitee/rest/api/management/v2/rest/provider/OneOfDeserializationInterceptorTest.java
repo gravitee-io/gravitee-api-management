@@ -76,6 +76,18 @@ class OneOfDeserializationInterceptorTest {
         assertThatThrownBy(() -> interceptor.aroundReadFrom(context)).isSameAs(readFailure);
     }
 
+    @Test
+    void should_rethrow_a_json_mapping_exception_carrying_the_generated_message_unchanged() throws IOException {
+        // Jackson already wraps a oneOf mismatch inside an array with the field path, which the 400 reports as location
+        var alreadyMapped = new JsonMappingException(
+            null,
+            OneOfDeserializationInterceptor.GENERATED_MISMATCH_PREFIX + "Listener: 0 classes match result, expected 1"
+        );
+        var context = contextFailingWith(alreadyMapped);
+
+        assertThatThrownBy(() -> interceptor.aroundReadFrom(context)).isSameAs(alreadyMapped);
+    }
+
     private static ReaderInterceptorContext contextFailingWith(IOException readerFailure) throws IOException {
         var context = mock(ReaderInterceptorContext.class);
         when(context.proceed()).thenThrow(readerFailure);
