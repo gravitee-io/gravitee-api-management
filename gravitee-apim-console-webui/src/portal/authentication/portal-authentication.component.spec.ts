@@ -354,31 +354,36 @@ describe('PortalAuthenticationComponent', () => {
   });
 
   describe('skip login with single identity provider', () => {
-    it('should show the skip login toggle when exactly one identity provider is active', async () => {
+    it('should enable the skip login toggle when exactly one identity provider is active', async () => {
       await init();
       await load([google, github], [fakeIdentityProviderActivation({ identityProvider: 'google' })], settingsWith({}));
 
       const toggle = await harness.getSkipLoginToggle();
-      expect(toggle).not.toBeNull();
       expect(await toggle.getAriaLabel()).toBe('Skip Login display when single IdP');
+      expect(await toggle.isDisabled()).toBe(false);
+      expect(await harness.isSkipLoginLabelDisabled()).toBe(false);
     });
 
-    it('should hide the skip login toggle when no identity provider is active', async () => {
+    it('should disable the skip login toggle when no identity provider is active', async () => {
       await init();
       await load([google], [], settingsWith({ localLogin: true }));
 
-      expect(await harness.getSkipLoginToggle()).toBeNull();
+      expect(await (await harness.getSkipLoginToggle()).isDisabled()).toBe(true);
+      expect(await harness.isSkipLoginLabelDisabled()).toBe(true);
     });
 
-    it('should hide the skip login toggle when two identity providers are active', async () => {
+    it('should disable the skip login toggle and display its stored value when two identity providers are active', async () => {
       await init();
       await load(
         [google, github],
         [fakeIdentityProviderActivation({ identityProvider: 'google' }), fakeIdentityProviderActivation({ identityProvider: 'github' })],
-        settingsWith({}),
+        settingsWith({ skipLoginWithSingleIdp: true }),
       );
 
-      expect(await harness.getSkipLoginToggle()).toBeNull();
+      const toggle = await harness.getSkipLoginToggle();
+      expect(await toggle.isDisabled()).toBe(true);
+      expect(await toggle.isChecked()).toBe(true);
+      expect(await harness.isSkipLoginLabelDisabled()).toBe(true);
     });
 
     it('should not count an activated identity provider that is not allowed for portal authentication', async () => {
@@ -389,7 +394,7 @@ describe('PortalAuthenticationComponent', () => {
         settingsWith({}),
       );
 
-      expect(await harness.getSkipLoginToggle()).not.toBeNull();
+      expect(await (await harness.getSkipLoginToggle()).isDisabled()).toBe(false);
     });
 
     it('should explain when the skip login setting takes effect', async () => {
@@ -439,7 +444,7 @@ describe('PortalAuthenticationComponent', () => {
       expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
     });
 
-    it('should keep the stored skip login value while the toggle is hidden', async () => {
+    it('should keep the stored skip login value while the toggle is disabled', async () => {
       await init();
       const settings = settingsWith({ skipLoginWithSingleIdp: true });
       const activations = [
@@ -447,7 +452,7 @@ describe('PortalAuthenticationComponent', () => {
         fakeIdentityProviderActivation({ identityProvider: 'github' }),
       ];
       await load([google, github], activations, settings);
-      expect(await harness.getSkipLoginToggle()).toBeNull();
+      expect(await (await harness.getSkipLoginToggle()).isDisabled()).toBe(true);
 
       await (await harness.getForceLoginToggle()).toggle();
       await harness.submit();
@@ -461,7 +466,7 @@ describe('PortalAuthenticationComponent', () => {
       await load([google, github], activations, saveRequest.request.body);
     });
 
-    it('should save the latest stored skip login value while the toggle is hidden', async () => {
+    it('should save the latest stored skip login value while the toggle is disabled', async () => {
       await init();
       const activations = [
         fakeIdentityProviderActivation({ identityProvider: 'google' }),
@@ -492,7 +497,7 @@ describe('PortalAuthenticationComponent', () => {
       await load([google], [], saveRequest.request.body);
     });
 
-    it('should hide the skip login toggle while a second identity provider is active and show it again, still on', async () => {
+    it('should disable the skip login toggle while a second identity provider is active and enable it again, still on', async () => {
       await init();
       const settings = settingsWith({ skipLoginWithSingleIdp: true });
       await load([google, github], [fakeIdentityProviderActivation({ identityProvider: 'google' })], settings);
@@ -506,13 +511,15 @@ describe('PortalAuthenticationComponent', () => {
         [fakeIdentityProviderActivation({ identityProvider: 'google' }), fakeIdentityProviderActivation({ identityProvider: 'github' })],
         settings,
       );
-      expect(await harness.getSkipLoginToggle()).toBeNull();
+      expect(await (await harness.getSkipLoginToggle()).isDisabled()).toBe(true);
+      expect(await (await harness.getSkipLoginToggle()).isChecked()).toBe(true);
       httpTestingController.expectNone({ method: 'POST', url: `${CONSTANTS_TESTING.env.baseURL}/settings` });
 
       await harness.clickActivation('github');
       await (await rootLoader.getHarness(GioConfirmDialogHarness)).confirm();
       httpTestingController.expectOne({ method: 'PUT', url: `${CONSTANTS_TESTING.env.baseURL}/identities` }).flush([]);
       await load([google, github], [fakeIdentityProviderActivation({ identityProvider: 'google' })], settings);
+      expect(await (await harness.getSkipLoginToggle()).isDisabled()).toBe(false);
       expect(await (await harness.getSkipLoginToggle()).isChecked()).toBe(true);
     });
 
