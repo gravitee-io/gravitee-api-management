@@ -47,6 +47,31 @@ export const toChangedPaths = (stdout: string): string[] =>
 const diffArgs = (from: string, to: string) => ['--no-pager', 'diff', '--name-only', `${from}...${to}`];
 const removeDuplicate = (path: string, index: number, arr: string[]) => arr.indexOf(path) === index;
 
+/**
+ * The version properties a branch changes in the root pom, where the database drivers are pinned.
+ * @param from sha of the commit where to start
+ * @param to sha of the commit where to stop. Choose HEAD if undefined
+ * @return {string[]} Property names, such as `postgresql.version`, each listed once
+ */
+export const changedVersionProperties = async (from: string, to = 'HEAD'): Promise<string[]> =>
+  toChangedVersionProperties(await run('git', ['--no-pager', 'diff', '-U0', `${from}...${to}`, '--', ':(top)pom.xml']));
+
+const VERSION_PROPERTY_LINE = /^([+-])\s*<([A-Za-z0-9_.-]+\.version)>([^<]*)</;
+
+// A property whose line only moved is removed and added with the same value: it did not change.
+export const toChangedVersionProperties = (stdout: string): string[] => {
+  const values = { '-': new Map<string, string>(), '+': new Map<string, string>() };
+  stdout.split('\n').forEach((line) => {
+    const match = VERSION_PROPERTY_LINE.exec(line);
+    if (match) {
+      values[match[1] as '-' | '+'].set(match[2], match[3]);
+    }
+  });
+  return [...new Set([...values['-'].keys(), ...values['+'].keys()])].filter(
+    (property) => values['-'].get(property) !== values['+'].get(property),
+  );
+};
+
 export const remoteTags = async (): Promise<string[]> =>
   refsUnder(await run('git', ['ls-remote', '--tags', '--refs', 'origin']), 'refs/tags/');
 

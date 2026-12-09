@@ -28,23 +28,37 @@ function touchesRepositoryMatrix(changedFiles: string[], enginePaths: string[]):
   return touchesAnyOf(changedFiles, [...SHARED_REPOSITORY_PATHS, ...REPOSITORY_MATRIX_DEFINITION_PATHS, ...enginePaths]);
 }
 
-export function shouldTestJdbcMatrix(changedFiles: string[]): boolean {
-  return touchesRepositoryMatrix(changedFiles, [`${REPOSITORY_MODULES}jdbc/`]);
+// The root pom pins the drivers, so a bump there changes what the engine's tests run against.
+function bumpsAnyOf(changedVersionProperties: string[], driverProperties: string[]): boolean {
+  return changedVersionProperties.some((property) => driverProperties.includes(property));
 }
 
-export function shouldTestMongoMatrix(changedFiles: string[]): boolean {
-  return touchesRepositoryMatrix(changedFiles, [`${REPOSITORY_MODULES}mongodb/`]);
+export function shouldTestJdbcMatrix(changedFiles: string[], changedVersionProperties: string[] = []): boolean {
+  return (
+    touchesRepositoryMatrix(changedFiles, [`${REPOSITORY_MODULES}jdbc/`]) ||
+    bumpsAnyOf(changedVersionProperties, ['postgresql.version', 'mariadb-java-client.version', 'mssql-jdbc.version'])
+  );
 }
 
-export function shouldTestSearchMatrix(changedFiles: string[]): boolean {
+export function shouldTestMongoMatrix(changedFiles: string[], changedVersionProperties: string[] = []): boolean {
+  return (
+    touchesRepositoryMatrix(changedFiles, [`${REPOSITORY_MODULES}mongodb/`]) ||
+    bumpsAnyOf(changedVersionProperties, ['mongo.version', 'spring-data-mongodb.version'])
+  );
+}
+
+export function shouldTestSearchMatrix(changedFiles: string[], changedVersionProperties: string[] = []): boolean {
   // The reporter modules seed the analytics fixtures through their index templates.
-  return touchesRepositoryMatrix(changedFiles, [
-    `${REPOSITORY_MODULES}elasticsearch/`,
-    'gravitee-apim-reporter/gravitee-apim-reporter-common/',
-    'gravitee-apim-reporter/gravitee-apim-reporter-elasticsearch/',
-  ]);
+  return (
+    touchesRepositoryMatrix(changedFiles, [
+      `${REPOSITORY_MODULES}elasticsearch/`,
+      'gravitee-apim-reporter/gravitee-apim-reporter-common/',
+      'gravitee-apim-reporter/gravitee-apim-reporter-elasticsearch/',
+    ]) || bumpsAnyOf(changedVersionProperties, ['gravitee-common-elasticsearch.version'])
+  );
 }
 
-export function shouldTestRedisMatrix(changedFiles: string[]): boolean {
-  return touchesRepositoryMatrix(changedFiles, [`${REPOSITORY_MODULES}redis/`]);
+export function shouldTestRedisMatrix(changedFiles: string[], changedVersionProperties: string[] = []): boolean {
+  // The Redis client is vertx-redis-client, versioned with Vert.x.
+  return touchesRepositoryMatrix(changedFiles, [`${REPOSITORY_MODULES}redis/`]) || bumpsAnyOf(changedVersionProperties, ['vertx.version']);
 }
