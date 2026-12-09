@@ -15,9 +15,9 @@
  */
 package io.gravitee.rest.api.management.v2.rest.provider;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doAnswer;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -27,14 +27,11 @@ import io.gravitee.rest.api.management.v2.rest.model.PortalPageOpenApiConfigurat
 import jakarta.ws.rs.ext.ReaderInterceptorContext;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.concurrent.atomic.AtomicReference;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class OneOfDeserializationInterceptorTest {
 
@@ -46,19 +43,23 @@ class OneOfDeserializationInterceptorTest {
         // Jersey reads a stream: reading a String would wrap any IOException into a JsonMappingException
         var body = new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8));
 
-        assertThatThrownBy(() -> objectMapper.readValue(body, PortalPageOpenApiConfiguration.class))
+        var thrown = catchThrowable(() -> objectMapper.readValue(body, PortalPageOpenApiConfiguration.class));
+
+        assertThat(thrown).isInstanceOf(IOException.class);
+        assertThat(thrown)
             .as(
                 "openapi-generator now reports a oneOf mismatch as a JsonMappingException: delete OneOfDeserializationInterceptor, its registration and this test"
             )
-            .isInstanceOf(IOException.class)
-            .isNotInstanceOf(JsonMappingException.class)
-            .hasMessageStartingWith("Failed deserialization for PortalPageOpenApiConfiguration");
+            .isNotInstanceOf(JsonMappingException.class);
+        assertThat(thrown)
+            .as("openapi-generator changed its oneOf mismatch message: update OneOfDeserializationInterceptor.GENERATED_MISMATCH_PREFIX")
+            .hasMessageStartingWith(OneOfDeserializationInterceptor.GENERATED_MISMATCH_PREFIX);
     }
 
     @Test
-    void should_turn_an_io_exception_raised_by_the_deserializer_into_a_json_mapping_exception() throws IOException {
+    void should_turn_a_generated_one_of_mismatch_into_a_json_mapping_exception() throws IOException {
         var mismatch = new IOException("Failed deserialization for PortalPageOpenApiConfiguration: 2 classes match result, expected 1");
-        var context = contextReading(new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8)), InputStream::readAllBytes, mismatch);
+        var context = contextFailingWith(mismatch);
 
         assertThatThrownBy(() -> interceptor.aroundReadFrom(context))
             .isInstanceOf(JsonMappingException.class)
@@ -66,20 +67,12 @@ class OneOfDeserializationInterceptorTest {
             .hasCause(mismatch);
     }
 
-    static Stream<Arguments> bodyReads() {
-        return Stream.of(
-            Arguments.of("read()", (BodyRead) InputStream::read),
-            Arguments.of("read(byte[], int, int)", (BodyRead) body -> body.read(new byte[8], 0, 8)),
-            Arguments.of("skip(long)", (BodyRead) body -> body.skip(1)),
-            Arguments.of("available()", (BodyRead) InputStream::available)
-        );
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("bodyReads")
-    void should_rethrow_an_io_exception_raised_while_reading_the_body_unchanged(String method, BodyRead bodyRead) throws IOException {
-        var readFailure = new IOException("Early EOF");
-        var context = contextReading(failingBody(readFailure), bodyRead, null);
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = "Early EOF")
+    void should_rethrow_any_other_io_exception_unchanged(String message) throws IOException {
+        var readFailure = new IOException(message);
+        var context = contextFailingWith(readFailure);
 
         assertThatThrownBy(() -> interceptor.aroundReadFrom(context)).isSameAs(readFailure);
     }
@@ -87,66 +80,14 @@ class OneOfDeserializationInterceptorTest {
     @Test
     void should_rethrow_a_json_processing_exception_unchanged() throws IOException {
         var parseFailure = new JsonParseException(null, "Unexpected character");
-        var context = contextReading(
-            new ByteArrayInputStream("{".getBytes(StandardCharsets.UTF_8)),
-            InputStream::readAllBytes,
-            parseFailure
-        );
+        var context = contextFailingWith(parseFailure);
 
         assertThatThrownBy(() -> interceptor.aroundReadFrom(context)).isSameAs(parseFailure);
     }
 
-    @FunctionalInterface
-    interface BodyRead {
-        void on(InputStream body) throws IOException;
-    }
-
-    private static InputStream failingBody(IOException failure) {
-        return new InputStream() {
-            @Override
-            public int read() throws IOException {
-                throw failure;
-            }
-
-            @Override
-            public int read(byte[] b, int off, int len) throws IOException {
-                throw failure;
-            }
-
-            @Override
-            public long skip(long n) throws IOException {
-                throw failure;
-            }
-
-            @Override
-            public int available() throws IOException {
-                throw failure;
-            }
-        };
-    }
-
-    /**
-     * A context whose reader reads the body the interceptor hands over with {@code bodyRead}, then fails with
-     * {@code readerFailure} if any.
-     */
-    private static ReaderInterceptorContext contextReading(InputStream body, BodyRead bodyRead, IOException readerFailure)
-        throws IOException {
+    private static ReaderInterceptorContext contextFailingWith(IOException readerFailure) throws IOException {
         var context = mock(ReaderInterceptorContext.class);
-        var currentBody = new AtomicReference<>(body);
-        when(context.getInputStream()).thenAnswer(invocation -> currentBody.get());
-        doAnswer(invocation -> {
-            currentBody.set(invocation.getArgument(0));
-            return null;
-        })
-            .when(context)
-            .setInputStream(any());
-        when(context.proceed()).thenAnswer(invocation -> {
-            bodyRead.on(currentBody.get());
-            if (readerFailure != null) {
-                throw readerFailure;
-            }
-            return null;
-        });
+        when(context.proceed()).thenThrow(readerFailure);
         return context;
     }
 }
