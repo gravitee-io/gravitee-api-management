@@ -21,12 +21,14 @@ import io.gravitee.exchange.api.command.Reply;
 import io.gravitee.exchange.api.command.noreply.NoReply;
 import io.reactivex.rxjava3.core.Single;
 import java.util.Optional;
+import lombok.CustomLog;
 import org.springframework.beans.factory.ListableBeanFactory;
 
 /**
  * Forwards a Cockpit command to the handler a Gamma module publishes for it. The connector reads its handlers once, when it
  * starts, and a module can load later, so the module handler is looked up when the command arrives.
  */
+@CustomLog
 public class ModuleCommandHandler implements CommandHandler<Command<?>, Reply<?>> {
 
     private final String type;
@@ -48,7 +50,10 @@ public class ModuleCommandHandler implements CommandHandler<Command<?>, Reply<?>
             moduleHandler()
                 .map(moduleHandler -> moduleHandler.handle(command))
                 .orElseGet(() -> Single.just(new NoReply(command.getId(), "No module handles command type '%s'".formatted(type))))
-        );
+        ).onErrorReturn(error -> {
+            log.error("Gamma module failed to handle Cockpit command [{}] of type [{}]", command.getId(), type, error);
+            return new NoReply(command.getId(), "The module failed to handle command type '%s'".formatted(type));
+        });
     }
 
     @SuppressWarnings("unchecked")
