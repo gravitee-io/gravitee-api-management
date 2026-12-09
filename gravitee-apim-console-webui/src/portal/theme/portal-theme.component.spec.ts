@@ -238,6 +238,23 @@ describe('PortalThemeComponent', () => {
     });
   });
 
+  describe('with a current theme that sets only the primary color', () => {
+    it('should fill the form with the stored values and the defaults for the omitted ones', async () => {
+      const partialFixture = TestBed.createComponent(PortalThemeComponent);
+      const partialHarness = await TestbedHarnessEnvironment.harnessForFixture(partialFixture, PortalThemeHarness);
+      partialFixture.autoDetectChanges();
+      expectDefaultTheme(defaultTheme);
+      expectCurrentTheme({
+        ...currentTheme,
+        definition: { color: { primary: '#ee000a' } } as ThemePortalNext['definition'],
+      });
+
+      expect(await partialHarness.getPrimaryColor()).toStrictEqual('#ee000a');
+      expect(await partialHarness.getSecondaryColor()).toStrictEqual(defaultTheme.definition.color.secondary);
+      expect(await partialHarness.getFont()).toStrictEqual('"Roboto", sans-serif');
+    });
+  });
+
   function expectDefaultTheme(theme: ThemePortalNext) {
     const req = httpTestingController.expectOne({
       method: 'GET',
