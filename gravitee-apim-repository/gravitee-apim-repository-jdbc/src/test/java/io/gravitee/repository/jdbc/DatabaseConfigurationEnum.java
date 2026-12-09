@@ -16,10 +16,10 @@
 package io.gravitee.repository.jdbc;
 
 public enum DatabaseConfigurationEnum {
-    MARIADB("mariadb", "10.4"),
-    MYSQL("mysql", "8.0"),
-    SQLSERVER("mcr.microsoft.com/mssql/server", "2017-latest"),
-    POSTGRESQL("postgres", "13");
+    MARIADB("mariadb", "11.2"),
+    MYSQL("mysql", "8.2"),
+    SQLSERVER("mcr.microsoft.com/mssql/server", "2022-latest"),
+    POSTGRESQL("postgres", "17");
 
     private String dockerImageName;
     private String defaultTag;
