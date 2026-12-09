@@ -751,8 +751,8 @@ search:
 #httpClient:
 #  timeout: 10000 # in milliseconds
 #  proxy:
-#    exclude-hosts: # list of hosts to exclude from proxy (wildcard hosts are supported)
-#      - '*.internal.com'
+#    exclude-hosts: # list of hosts to exclude from proxy, matched ignoring case
+#      - '*.internal.com' # subdomains only: list internal.com on its own to exclude the domain itself
 #      - internal.mycompany.com
 #    type: HTTP #HTTP, SOCK4, SOCK5
 #    http:
