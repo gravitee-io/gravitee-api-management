@@ -51,6 +51,7 @@ import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Single;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.core.net.NetServer;
+import io.vertx.rxjava3.core.RxHelper;
 import io.vertx.rxjava3.core.Vertx;
 import io.vertx.rxjava3.core.http.ServerWebSocket;
 import java.nio.charset.StandardCharsets;
@@ -343,6 +344,9 @@ class WebSocketConnectorTest {
     private void connect() {
         new WebSocketConnector(configuration, sharedConfiguration, new HttpClientFactory(), new WebSocketClientFactory())
             .connect(ctx)
+            // The gateway subscribes on an event loop. From the test thread, the backend handshake can complete before the
+            // connector registers its handlers, and Vert.x drops the error and close events raised in between.
+            .subscribeOn(RxHelper.scheduler(vertx.getOrCreateContext()))
             .test()
             .awaitDone(TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .assertComplete();
