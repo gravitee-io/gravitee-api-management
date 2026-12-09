@@ -252,7 +252,8 @@ public abstract class AbstractResource {
     }
 
     /**
-     * Whether the caller sees an API plan in full; other plan readers get a summary without its security configuration.
+     * Whether the caller sees an API plan in full; other plan readers get a summary without its security configuration, and
+     * other readers of the API definition get its plans without their security configuration.
      */
     protected boolean canReadFullApiPlan(String apiId) {
         return (

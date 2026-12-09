@@ -753,7 +753,7 @@ public class ApiResource extends AbstractResource {
         ExecutionContext executionContext = GraviteeContext.getExecutionContext();
         apiLicenseService.checkLicense(executionContext, apiId);
 
-        var output = getApiDefinitionUseCase.execute(new GetApiDefinitionUseCase.Input(apiId));
+        var output = getApiDefinitionUseCase.execute(new GetApiDefinitionUseCase.Input(apiId, canReadFullApiPlan(apiId)));
         if (output.apiDefinition() == null) {
             return Response.status(Response.Status.BAD_REQUEST)
                 .entity(
@@ -792,9 +792,9 @@ public class ApiResource extends AbstractResource {
     ) {
         var auditInfo = getAuditInfo();
         var excluded = stream(excludeAdditionalData).flatMap(ApiResource::mapExcludedExportParams).toList();
-        var input = canUpdateApiDefinition(GraviteeContext.getExecutionContext(), apiId)
-            ? ExportApiUseCase.Input.withEncryptedValues(apiId, auditInfo, excluded)
-            : ExportApiUseCase.Input.of(apiId, auditInfo, excluded);
+        var input = (canUpdateApiDefinition(GraviteeContext.getExecutionContext(), apiId)
+                ? ExportApiUseCase.Input.withEncryptedValues(apiId, auditInfo, excluded)
+                : ExportApiUseCase.Input.of(apiId, auditInfo, excluded)).withPlanSecurityConfiguration(canReadFullApiPlan(apiId));
         var export = exportApiUseCase.execute(input);
         maskPageSources(export.definition());
 
@@ -1173,7 +1173,9 @@ public class ApiResource extends AbstractResource {
             .filter(Objects::nonNull)
             .toList();
 
-        var exported = exportApiUseCase.execute(ExportApiUseCase.Input.withEncryptedValues(sourceApi.getId(), auditInfo, excluded));
+        var exported = exportApiUseCase.execute(
+            ExportApiUseCase.Input.withEncryptedValues(sourceApi.getId(), auditInfo, excluded).withPlanSecurityConfiguration(true)
+        );
         var toImport = exportedForImport(exported.definition());
 
         var api = toImport.getApi();

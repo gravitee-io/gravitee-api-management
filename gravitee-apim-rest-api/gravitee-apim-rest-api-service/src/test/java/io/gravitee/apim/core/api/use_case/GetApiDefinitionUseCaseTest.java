@@ -23,6 +23,7 @@ import static fixtures.core.model.PlanFixtures.aPlanNativeV4;
 import static fixtures.core.model.PlanFixtures.aPlanV2;
 import static io.gravitee.apim.core.utils.EncryptedValueMask.ENCRYPTED_VALUE_MASK;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.api.Assertions.*;
 
 import inmemory.ApiCrudServiceInMemory;
@@ -34,6 +35,7 @@ import io.gravitee.definition.model.v4.flow.Flow;
 import io.gravitee.definition.model.v4.flow.selector.HttpSelector;
 import io.gravitee.definition.model.v4.nativeapi.NativeApi;
 import io.gravitee.definition.model.v4.nativeapi.NativeFlow;
+import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import io.gravitee.definition.model.v4.plan.PlanStatus;
 import io.gravitee.definition.model.v4.property.Property;
 import java.util.List;
@@ -71,7 +73,7 @@ class GetApiDefinitionUseCaseTest {
             apiCrudServiceInMemory.create(API);
 
             // When
-            var output = getApiDefinitionUseCase.execute(new GetApiDefinitionUseCase.Input(API_ID));
+            var output = getApiDefinitionUseCase.execute(new GetApiDefinitionUseCase.Input(API_ID, true));
 
             // Then
             assertThat(output.apiDefinition()).isEqualTo(API.getApiDefinitionHttpV4());
@@ -103,7 +105,7 @@ class GetApiDefinitionUseCaseTest {
             apiCrudServiceInMemory.create(API);
 
             // When
-            var output = getApiDefinitionUseCase.execute(new GetApiDefinitionUseCase.Input(API_ID));
+            var output = getApiDefinitionUseCase.execute(new GetApiDefinitionUseCase.Input(API_ID, true));
 
             // Then
             assertThat(output.apiDefinition()).isEqualTo(API.getApiDefinitionHttpV4());
@@ -131,7 +133,7 @@ class GetApiDefinitionUseCaseTest {
             apiCrudServiceInMemory.create(API);
 
             // When
-            var output = getApiDefinitionUseCase.execute(new GetApiDefinitionUseCase.Input(API_ID));
+            var output = getApiDefinitionUseCase.execute(new GetApiDefinitionUseCase.Input(API_ID, true));
 
             // Then
             assertNotNull(output);
@@ -162,7 +164,7 @@ class GetApiDefinitionUseCaseTest {
             apiCrudServiceInMemory.create(API);
 
             // When
-            var output = getApiDefinitionUseCase.execute(new GetApiDefinitionUseCase.Input(API_ID));
+            var output = getApiDefinitionUseCase.execute(new GetApiDefinitionUseCase.Input(API_ID, true));
 
             // Then
             assertThat(output.apiDefinition()).isEqualTo(API.getApiDefinitionNativeV4());
@@ -190,7 +192,7 @@ class GetApiDefinitionUseCaseTest {
             apiCrudServiceInMemory.create(API);
 
             // When
-            var output = getApiDefinitionUseCase.execute(new GetApiDefinitionUseCase.Input(API_ID));
+            var output = getApiDefinitionUseCase.execute(new GetApiDefinitionUseCase.Input(API_ID, true));
 
             // Then
             assertThat(output.apiDefinition()).isEqualTo(API.getApiDefinition());
@@ -220,7 +222,7 @@ class GetApiDefinitionUseCaseTest {
             apiCrudServiceInMemory.create(API);
 
             // When
-            var output = getApiDefinitionUseCase.execute(new GetApiDefinitionUseCase.Input(API_ID));
+            var output = getApiDefinitionUseCase.execute(new GetApiDefinitionUseCase.Input(API_ID, true));
 
             // Then
             assertThat(output.apiDefinition()).isEqualTo(API.getApiDefinition());
@@ -251,7 +253,7 @@ class GetApiDefinitionUseCaseTest {
             apiCrudServiceInMemory.create(api);
 
             // When
-            var output = getApiDefinitionUseCase.execute(new GetApiDefinitionUseCase.Input(API_ID));
+            var output = getApiDefinitionUseCase.execute(new GetApiDefinitionUseCase.Input(API_ID, true));
 
             // Then
             assertThat(((io.gravitee.definition.model.v4.Api) output.apiDefinition()).getProperties())
@@ -269,13 +271,100 @@ class GetApiDefinitionUseCaseTest {
             apiCrudServiceInMemory.create(api);
 
             // When
-            var output = getApiDefinitionUseCase.execute(new GetApiDefinitionUseCase.Input(API_ID));
+            var output = getApiDefinitionUseCase.execute(new GetApiDefinitionUseCase.Input(API_ID, true));
 
             // Then
             assertThat(((io.gravitee.definition.model.Api) output.apiDefinition()).getProperties().getValues()).containsEntry(
                 "secret",
                 ENCRYPTED_VALUE_MASK
             );
+        }
+    }
+
+    @Nested
+    class WithPlanSecurityConfiguration {
+
+        private static final String JWT_CONFIGURATION =
+            "{\"signature\":\"HMAC_HS256\",\"publicKeyResolver\":\"GIVEN_KEY\",\"resolverParameter\":\"signing-key\"}";
+        private static final PlanSecurity JWT_TYPE_ONLY = PlanSecurity.builder().type("jwt").build();
+
+        @Test
+        void should_return_v4_plan_security_type_without_its_configuration_when_not_requested() {
+            // Given
+            apiCrudServiceInMemory.create(aMessageApiV4().toBuilder().id(API_ID).environmentId(ENV_ID).build());
+            var plan = publishedPlan(aPlanHttpV4());
+            plan.getPlanDefinitionHttpV4().setSecurity(jwtSecurity());
+            planQueryServiceInMemory.initWith(List.of(plan));
+
+            // When
+            var output = getApiDefinitionUseCase.execute(new GetApiDefinitionUseCase.Input(API_ID, false));
+
+            // Then
+            assertThat(((io.gravitee.definition.model.v4.Api) output.apiDefinition()).getPlans())
+                .extracting(io.gravitee.definition.model.v4.plan.Plan::getSecurity)
+                .containsExactly(JWT_TYPE_ONLY);
+        }
+
+        @Test
+        void should_return_native_plan_security_type_without_its_configuration_when_not_requested() {
+            // Given
+            apiCrudServiceInMemory.create(aNativeApi().toBuilder().id(API_ID).environmentId(ENV_ID).build());
+            var plan = publishedPlan(aPlanNativeV4());
+            plan.getPlanDefinitionNativeV4().setSecurity(jwtSecurity());
+            planQueryServiceInMemory.initWith(List.of(plan));
+
+            // When
+            var output = getApiDefinitionUseCase.execute(new GetApiDefinitionUseCase.Input(API_ID, false));
+
+            // Then
+            assertThat(((NativeApi) output.apiDefinition()).getPlans())
+                .extracting(io.gravitee.definition.model.v4.nativeapi.NativePlan::getSecurity)
+                .containsExactly(JWT_TYPE_ONLY);
+        }
+
+        @Test
+        void should_return_v2_plan_security_type_without_its_definition_when_not_requested() {
+            // Given
+            apiCrudServiceInMemory.create(aProxyApiV2().toBuilder().id(API_ID).environmentId(ENV_ID).build());
+            var plan = publishedPlan(aPlanV2());
+            plan.getPlanDefinitionV2().setSecurity("JWT");
+            plan.getPlanDefinitionV2().setSecurityDefinition(JWT_CONFIGURATION);
+            planQueryServiceInMemory.initWith(List.of(plan));
+
+            // When
+            var output = getApiDefinitionUseCase.execute(new GetApiDefinitionUseCase.Input(API_ID, false));
+
+            // Then
+            assertThat(((io.gravitee.definition.model.Api) output.apiDefinition()).getPlans())
+                .extracting(io.gravitee.definition.model.Plan::getSecurity, io.gravitee.definition.model.Plan::getSecurityDefinition)
+                .containsExactly(tuple("JWT", null));
+        }
+
+        @Test
+        void should_return_plan_security_configuration_when_requested() {
+            // Given
+            apiCrudServiceInMemory.create(aMessageApiV4().toBuilder().id(API_ID).environmentId(ENV_ID).build());
+            var plan = publishedPlan(aPlanHttpV4());
+            plan.getPlanDefinitionHttpV4().setSecurity(jwtSecurity());
+            planQueryServiceInMemory.initWith(List.of(plan));
+
+            // When
+            var output = getApiDefinitionUseCase.execute(new GetApiDefinitionUseCase.Input(API_ID, true));
+
+            // Then
+            assertThat(((io.gravitee.definition.model.v4.Api) output.apiDefinition()).getPlans())
+                .extracting(definition -> definition.getSecurity().getConfiguration())
+                .containsExactly(JWT_CONFIGURATION);
+        }
+
+        private io.gravitee.apim.core.plan.model.Plan publishedPlan(io.gravitee.apim.core.plan.model.Plan plan) {
+            var published = plan.toBuilder().referenceId(API_ID).build();
+            published.setPlanStatus(PlanStatus.PUBLISHED);
+            return published;
+        }
+
+        private static PlanSecurity jwtSecurity() {
+            return PlanSecurity.builder().type("jwt").configuration(JWT_CONFIGURATION).build();
         }
     }
 }

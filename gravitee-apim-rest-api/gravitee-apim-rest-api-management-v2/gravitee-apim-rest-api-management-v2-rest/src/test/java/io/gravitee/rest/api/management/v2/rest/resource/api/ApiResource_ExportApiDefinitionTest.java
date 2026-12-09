@@ -152,6 +152,34 @@ class ApiResource_ExportApiDefinitionTest extends ApiResourceTest {
     }
 
     @Test
+    void should_export_plan_security_configuration_when_caller_can_read_the_gateway_definition() {
+        when(exportApiUseCase.execute(any())).thenReturn(new ExportApiUseCase.Output(fakeExportApiEntity(fakeApiEntityV4())));
+
+        Response response = rootTarget().request().get();
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        verify(exportApiUseCase).execute(argThat(ExportApiUseCase.Input::includePlanSecurityConfiguration));
+    }
+
+    @Test
+    void should_export_plan_security_type_only_when_caller_cannot_read_the_gateway_definition() {
+        when(
+            permissionService.hasPermission(
+                GraviteeContext.getExecutionContext(),
+                RolePermission.API_GATEWAY_DEFINITION,
+                API,
+                RolePermissionAction.READ
+            )
+        ).thenReturn(false);
+        when(exportApiUseCase.execute(any())).thenReturn(new ExportApiUseCase.Output(fakeExportApiEntity(fakeApiEntityV4())));
+
+        Response response = rootTarget().request().get();
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        verify(exportApiUseCase).execute(argThat(input -> !input.includePlanSecurityConfiguration()));
+    }
+
+    @Test
     void should_not_export_v2_apis() {
         when(exportApiUseCase.execute(any())).thenThrow(new ApiDefinitionVersionNotSupportedException("2.0.0"));
         Response response = rootTarget().request().get();
