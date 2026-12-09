@@ -22,7 +22,9 @@ import io.gravitee.repository.management.model.flow.Flow;
 import io.gravitee.repository.management.model.integration.IntegrationAgentState;
 import io.gravitee.repository.mongodb.management.internal.model.*;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.mapstruct.*;
 
@@ -237,6 +239,38 @@ public interface GraviteeMapper {
     IntegrationMongo map(Integration toMap);
 
     IntegrationMongo.AgentState map(IntegrationAgentState toMap);
+
+    default List<IntegrationMongo.ProductPlanSetting> toProductPlanSettingList(
+        Map<String, IntegrationAgentState.ProductPlanSetting> settings
+    ) {
+        if (settings == null) {
+            return null;
+        }
+        return settings
+            .entrySet()
+            .stream()
+            .map(entry -> {
+                var setting = new IntegrationMongo.ProductPlanSetting();
+                setting.setProductId(entry.getKey());
+                setting.setPlanTypes(entry.getValue().getPlanTypes());
+                setting.setSource(entry.getValue().getSource());
+                return setting;
+            })
+            .toList();
+    }
+
+    default Map<String, IntegrationAgentState.ProductPlanSetting> toProductPlanSettingMap(
+        List<IntegrationMongo.ProductPlanSetting> settings
+    ) {
+        if (settings == null) {
+            return null;
+        }
+        var map = new HashMap<String, IntegrationAgentState.ProductPlanSetting>();
+        settings.forEach(setting ->
+            map.put(setting.getProductId(), new IntegrationAgentState.ProductPlanSetting(setting.getPlanTypes(), setting.getSource()))
+        );
+        return map;
+    }
 
     // Invitation mapping
     Invitation map(InvitationMongo toMap);
