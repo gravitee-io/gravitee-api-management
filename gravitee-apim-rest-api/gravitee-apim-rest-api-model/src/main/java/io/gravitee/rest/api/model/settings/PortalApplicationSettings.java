@@ -30,6 +30,9 @@ public class PortalApplicationSettings {
     private ClientRegistration registration = new ClientRegistration();
     private ApplicationTypes types = new ApplicationTypes();
 
+    @ParameterKey(value = Key.APPLICATION_DEFAULT_APPLICATION_ENABLED, keepWhenAbsent = true)
+    private Enabled defaultApplication;
+
     public ClientRegistration getRegistration() {
         return registration;
     }
@@ -40,6 +43,14 @@ public class PortalApplicationSettings {
 
     public ApplicationTypes getTypes() {
         return types;
+    }
+
+    public Enabled getDefaultApplication() {
+        return defaultApplication;
+    }
+
+    public void setDefaultApplication(Enabled defaultApplication) {
+        this.defaultApplication = defaultApplication;
     }
 
     public static class ApplicationTypes {

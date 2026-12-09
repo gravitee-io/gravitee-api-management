@@ -62,6 +62,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
@@ -657,6 +658,66 @@ class ConfigServiceTest {
         assertThat(APPLICATION_DEFAULT_APPLICATION_ENABLED.defaultValue()).isEqualTo("true");
         assertThat(APPLICATION_DEFAULT_APPLICATION_ENABLED.scopes()).containsExactly(KeyScope.ENVIRONMENT);
         assertThat(APPLICATION_DEFAULT_APPLICATION_ENABLED.isOverridable()).isFalse();
+    }
+
+    @Test
+    void should_read_default_application_creation_as_on_when_never_stored() {
+        givenStoredEnvironmentSettings(new HashMap<>());
+
+        PortalSettingsEntity portalSettings = configService.getPortalSettings(GraviteeContext.getExecutionContext());
+
+        assertThat(portalSettings.getApplication().getDefaultApplication().isEnabled()).isTrue();
+    }
+
+    @Test
+    void should_read_the_environment_default_application_setting() {
+        givenStoredEnvironmentSettings(Map.of(APPLICATION_DEFAULT_APPLICATION_ENABLED.key(), List.of("false")));
+
+        PortalSettingsEntity portalSettings = configService.getPortalSettings(GraviteeContext.getExecutionContext());
+
+        assertThat(portalSettings.getApplication().getDefaultApplication().isEnabled()).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void should_save_the_default_application_setting_when_sent(boolean enabled) {
+        PortalSettingsEntity settings = new PortalSettingsEntity();
+        settings.getApplication().setDefaultApplication(new Enabled(enabled));
+
+        configService.save(GraviteeContext.getExecutionContext(), settings);
+
+        verify(mockParameterService).save(
+            GraviteeContext.getExecutionContext(),
+            APPLICATION_DEFAULT_APPLICATION_ENABLED,
+            Boolean.toString(enabled),
+            "DEFAULT",
+            ParameterReferenceType.ENVIRONMENT
+        );
+    }
+
+    @Test
+    void should_keep_the_stored_value_when_a_save_leaves_the_setting_out() {
+        configService.save(GraviteeContext.getExecutionContext(), new PortalSettingsEntity());
+
+        verify(mockParameterService, never()).save(
+            any(),
+            eq(APPLICATION_DEFAULT_APPLICATION_ENABLED),
+            nullable(String.class),
+            any(),
+            any()
+        );
+    }
+
+    private void givenStoredEnvironmentSettings(Map<String, List<String>> storedValues) {
+        when(
+            mockParameterService.findAll(
+                eq(GraviteeContext.getExecutionContext()),
+                any(List.class),
+                any(Function.class),
+                eq("DEFAULT"),
+                eq(ParameterReferenceType.ENVIRONMENT)
+            )
+        ).thenReturn(storedValues);
     }
 
     @Test
