@@ -25,7 +25,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { catchError, map, tap } from 'rxjs/operators';
-import { EMPTY, forkJoin } from 'rxjs';
+import { EMPTY, forkJoin, of } from 'rxjs';
 import { MatSelectModule } from '@angular/material/select';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { isEqual } from 'lodash';
@@ -147,13 +147,20 @@ export class PortalThemeComponent implements OnInit {
       this.portalThemeForm.disable();
     }
 
-    forkJoin([this.uiPortalThemeService.getDefaultTheme('PORTAL_NEXT'), this.uiPortalThemeService.getCurrentTheme('PORTAL_NEXT')])
+    forkJoin([
+      this.uiPortalThemeService.getDefaultTheme('PORTAL_NEXT').pipe(catchError(() => of({ definition: {} } as ThemePortalNext))),
+      this.uiPortalThemeService.getCurrentTheme('PORTAL_NEXT'),
+    ])
       .pipe(
         tap(([defaultTheme, currentTheme]: [ThemePortalNext, ThemePortalNext]) => {
           this.defaultValues = this.convertThemeToThemeVM(defaultTheme);
           this.initialTheme = currentTheme;
           this.portalThemeForm.patchValue(this.convertThemeToThemeVM(currentTheme, this.defaultValues));
           this.initialFormValue$.set(this.portalThemeForm.getRawValue());
+        }),
+        catchError(err => {
+          this.snackBarService.error(err.error?.message ?? err.message);
+          return EMPTY;
         }),
         takeUntilDestroyed(this.destroyRef),
       )
