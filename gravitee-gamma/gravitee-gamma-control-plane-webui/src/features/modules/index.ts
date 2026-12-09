@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 export { isAccountModule, modulePath, type GammaModule, type GammaModuleResponse, type GammaModuleScope } from './modules.types';
-export { HOME_ICON, MODULE_ICONS } from './modules.icons';
+export { HOME_ICON, MODULE_ICONS, PRODUCT_WITHOUT_MODULE_ICONS } from './modules.icons';
 export { useGammaModules } from './hooks/useGammaModules';
 export { useModulesStore } from './modules.store';
 export {
@@ -22,6 +22,7 @@ export {
     MODULE_CATALOG,
     PORTALS_MODULE_ID,
     findModuleProduct,
+    findProductsToOffer,
     getModuleLabel,
     orderByCatalog,
     type ModuleId,
