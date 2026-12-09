@@ -17,6 +17,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { HttpTestingController } from '@angular/common/http/testing';
+import { MatSnackBarHarness } from '@angular/material/snack-bar/testing';
 
 import { PortalThemeComponent, ThemeVM } from './portal-theme.component';
 import { PortalThemeHarness } from './portal-theme.harness';
@@ -252,6 +253,33 @@ describe('PortalThemeComponent', () => {
       expect(await partialHarness.getPrimaryColor()).toStrictEqual('#ee000a');
       expect(await partialHarness.getSecondaryColor()).toStrictEqual(defaultTheme.definition.color.secondary);
       expect(await partialHarness.getFont()).toStrictEqual('"Roboto", sans-serif');
+    });
+  });
+
+  describe('when a theme request fails', () => {
+    it('should fill the form with the current theme when the default theme cannot be loaded', async () => {
+      const failingDefaultFixture = TestBed.createComponent(PortalThemeComponent);
+      const failingDefaultHarness = await TestbedHarnessEnvironment.harnessForFixture(failingDefaultFixture, PortalThemeHarness);
+      failingDefaultFixture.autoDetectChanges();
+      httpTestingController
+        .expectOne({ method: 'GET', url: `${CONSTANTS_TESTING.env.v2BaseURL}/ui/themes/_default?type=PORTAL_NEXT` })
+        .flush({ message: 'Default theme unavailable' }, { status: 500, statusText: 'Internal Server Error' });
+      expectCurrentTheme(currentTheme);
+
+      expect(await failingDefaultHarness.getPrimaryColor()).toStrictEqual(currentTheme.definition.color.primary);
+      expect(await failingDefaultHarness.getFont()).toStrictEqual('"Roboto", sans-serif');
+    });
+
+    it('should show an error when the current theme cannot be loaded', async () => {
+      const failingCurrentFixture = TestBed.createComponent(PortalThemeComponent);
+      failingCurrentFixture.autoDetectChanges();
+      expectDefaultTheme(defaultTheme);
+      httpTestingController
+        .expectOne({ method: 'GET', url: `${CONSTANTS_TESTING.env.v2BaseURL}/ui/themes/_current?type=PORTAL_NEXT` })
+        .flush({ message: 'Current theme unavailable' }, { status: 500, statusText: 'Internal Server Error' });
+
+      const snackBar = await TestbedHarnessEnvironment.documentRootLoader(failingCurrentFixture).getHarness(MatSnackBarHarness);
+      expect(await snackBar.getMessage()).toEqual('Current theme unavailable');
     });
   });
 
