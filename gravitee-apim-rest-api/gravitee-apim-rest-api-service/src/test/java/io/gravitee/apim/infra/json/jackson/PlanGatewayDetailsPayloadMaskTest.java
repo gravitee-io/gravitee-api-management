@@ -62,6 +62,65 @@ class PlanGatewayDetailsPayloadMaskTest {
     }
 
     @Test
+    void should_remove_the_gateway_details_from_the_plans_of_a_deployment_event() throws Exception {
+        var gatewayDefinition = """
+            {"id":"api","flows":[{"name":"api-flow"}],"plans":[{"id":"v2-plan","name":"Plan","security":"API_KEY",\
+            "securityDefinition":"{\\"propagateApiKey\\":true}","flows":[{"name":"plan-flow"}],"paths":{"/":[]},\
+            "selectionRule":"rule","tags":["tag"],"status":"PUBLISHED"},{"id":"v4-plan","name":"Plan","mode":"STANDARD",\
+            "security":{"type":"JWT","configuration":{"nice":"config"}},"flows":[{"name":"plan-flow"}],"status":"PUBLISHED"}]}""";
+        var payload = mapper.createObjectNode().put("id", "api").put("definition", gatewayDefinition).toString();
+
+        JsonNode masked = mapper.readTree(PlanGatewayDetailsPayloadMask.maskEvent(payload));
+
+        assertThat(masked.get("id").asText()).isEqualTo("api");
+        JsonNode definition = mapper.readTree(masked.get("definition").asText());
+        assertThat(definition.at("/plans/0").fieldNames()).toIterable().containsExactlyInAnyOrder("id", "name", "security", "status");
+        assertThat(definition.at("/plans/0/security").asText()).isEqualTo("API_KEY");
+        assertThat(definition.at("/plans/1").fieldNames())
+            .toIterable()
+            .containsExactlyInAnyOrder("id", "name", "mode", "security", "status");
+        assertThat(definition.at("/plans/1/security").fieldNames()).toIterable().containsExactly("type");
+        assertThat(definition.at("/flows/0/name").asText()).isEqualTo("api-flow");
+    }
+
+    @Test
+    void should_remove_the_gateway_details_from_the_plans_of_a_v2_api_debug_event() throws Exception {
+        var payload = """
+            {"id":"api","plans":[{"id":"plan","name":"Plan","security":"API_KEY","securityDefinition":"{}",\
+            "flows":[{"name":"plan-flow"}],"status":"PUBLISHED"}],"response":{"statusCode":200}}""";
+
+        JsonNode masked = mapper.readTree(PlanGatewayDetailsPayloadMask.maskEvent(payload));
+
+        assertThat(masked.at("/plans/0").fieldNames()).toIterable().containsExactlyInAnyOrder("id", "name", "security", "status");
+        assertThat(masked.at("/response/statusCode").asInt()).isEqualTo(200);
+    }
+
+    @Test
+    void should_remove_the_gateway_details_from_the_plans_of_a_v4_api_debug_event() throws Exception {
+        var payload = """
+            {"apiDefinition":{"id":"api","plans":[{"id":"plan","name":"Plan","mode":"STANDARD",\
+            "security":{"type":"API_KEY","configuration":{"nice":"config"}},"flows":[{"name":"plan-flow"}],"status":"PUBLISHED"}]},\
+            "request":{"path":"/"}}""";
+
+        JsonNode masked = mapper.readTree(PlanGatewayDetailsPayloadMask.maskEvent(payload));
+
+        JsonNode plan = masked.at("/apiDefinition/plans/0");
+        assertThat(plan.fieldNames()).toIterable().containsExactlyInAnyOrder("id", "name", "mode", "security", "status");
+        assertThat(plan.get("security").fieldNames()).toIterable().containsExactly("type");
+        assertThat(masked.at("/request/path").asText()).isEqualTo("/");
+    }
+
+    @Test
+    void should_return_an_event_payload_without_plan_gateway_details_exactly_as_given() {
+        var definition = "{\"id\":\"api\",\"plans\":[{\"id\":\"plan\",\"security\":\"KEY_LESS\"}]}";
+        var payload = mapper.createObjectNode().put("id", "api").put("definition", definition).toString();
+
+        assertThat(PlanGatewayDetailsPayloadMask.maskEvent(payload)).isSameAs(payload);
+        assertThat(PlanGatewayDetailsPayloadMask.maskEvent("not json")).isEqualTo("not json");
+        assertThat(PlanGatewayDetailsPayloadMask.maskEvent(null)).isNull();
+    }
+
+    @Test
     void should_return_text_that_is_not_json_as_given() {
         assertThat(PlanGatewayDetailsPayloadMask.mask("not json")).isEqualTo("not json");
         assertThat(PlanGatewayDetailsPayloadMask.mask(null)).isNull();
