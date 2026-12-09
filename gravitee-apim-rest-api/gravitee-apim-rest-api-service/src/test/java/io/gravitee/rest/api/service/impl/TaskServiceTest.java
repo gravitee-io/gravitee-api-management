@@ -16,6 +16,8 @@
 package io.gravitee.rest.api.service.impl;
 
 import static java.util.Collections.emptyList;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.Assert.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -38,14 +40,19 @@ import io.gravitee.repository.management.model.Workflow;
 import io.gravitee.rest.api.model.*;
 import io.gravitee.rest.api.model.common.PageableImpl;
 import io.gravitee.rest.api.model.pagedresult.Metadata;
+import io.gravitee.rest.api.model.permissions.RoleScope;
+import io.gravitee.rest.api.model.subscription.SubscriptionQuery;
 import io.gravitee.rest.api.service.*;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.promotion.PromotionTasksService;
 import java.util.*;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
@@ -131,13 +138,13 @@ public class TaskServiceTest {
         roleEntityWithPerm.setId("API_PO");
         roleEntityWithPerm.setName("PO");
         roleEntityWithPerm.setPermissions(withPerm);
-        roleEntityWithPerm.setScope(io.gravitee.rest.api.model.permissions.RoleScope.API);
+        roleEntityWithPerm.setScope(RoleScope.API);
 
         RoleEntity roleEntityWithoutPerm = new RoleEntity();
         roleEntityWithoutPerm.setId("API_USER");
         roleEntityWithoutPerm.setName("USER");
         roleEntityWithoutPerm.setPermissions(withoutPerm);
-        roleEntityWithoutPerm.setScope(io.gravitee.rest.api.model.permissions.RoleScope.API);
+        roleEntityWithoutPerm.setScope(RoleScope.API);
 
         when(roleService.findById("API_PO")).thenReturn(roleEntityWithPerm);
 
@@ -314,5 +321,175 @@ public class TaskServiceTest {
         Metadata metadata = taskService.getMetadata(GraviteeContext.getExecutionContext(), Arrays.asList(taskSubscription, taskWorkflow));
 
         assertEquals(metadata.toMap(), Collections.emptyMap());
+    }
+
+    @Test
+    public void should_split_pending_subscription_search_into_batches_of_at_most_500_apis_when_user_manages_subscriptions_on_1050_apis() {
+        SecurityContextHolder.setContext(new SecurityContextImpl(mock(Authentication.class)));
+        Set<String> managedApiIds = apiIds(1050);
+        givenUserManagesSubscriptionsOnApis(managedApiIds);
+
+        taskService.findAll(GraviteeContext.getExecutionContext(), "user");
+
+        ArgumentCaptor<SubscriptionQuery> queryCaptor = ArgumentCaptor.forClass(SubscriptionQuery.class);
+        verify(subscriptionService, atLeastOnce()).search(eq(GraviteeContext.getExecutionContext()), queryCaptor.capture());
+        List<Collection<String>> apiBatches = queryCaptor
+            .getAllValues()
+            .stream()
+            .map(SubscriptionQuery::getApis)
+            .filter(Objects::nonNull)
+            .collect(Collectors.toList());
+        assertThat(apiBatches).allSatisfy(batch -> assertThat(batch).hasSizeLessThanOrEqualTo(500));
+        assertThat(apiBatches.stream().flatMap(Collection::stream).collect(Collectors.toList())).containsExactlyInAnyOrderElementsOf(
+            managedApiIds
+        );
+    }
+
+    @Test
+    public void should_split_review_workflow_lookup_into_batches_of_at_most_500_apis_when_user_reviews_1050_apis() {
+        SecurityContextHolder.setContext(new SecurityContextImpl(mock(Authentication.class)));
+        Map<String, char[]> reviewPermission = new HashMap<>();
+        reviewPermission.put("REVIEWS", new char[] { 'R', 'U' });
+        givenUserHoldsApiReviewerRole(reviewPermission);
+        Set<String> expectedApiIds = apiIds(1050);
+        when(membershipService.getMembershipsByMemberAndReference(any(), any(), any())).thenReturn(
+            memberships(expectedApiIds, MembershipReferenceType.API, "API_REVIEWER")
+        );
+
+        taskService.findAll(GraviteeContext.getExecutionContext(), "user");
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Collection<String>> idsCaptor = ArgumentCaptor.forClass(Collection.class);
+        verify(workflowService, atLeastOnce()).findByReferencesAndType(
+            eq(WorkflowReferenceType.API),
+            idsCaptor.capture(),
+            eq(WorkflowType.REVIEW)
+        );
+        List<Collection<String>> apiBatches = idsCaptor.getAllValues();
+        assertThat(apiBatches).allSatisfy(batch -> assertThat(batch).hasSizeLessThanOrEqualTo(500));
+        assertThat(apiBatches.stream().flatMap(Collection::stream).collect(Collectors.toList())).containsExactlyInAnyOrderElementsOf(
+            expectedApiIds
+        );
+    }
+
+    @Test
+    public void should_return_pending_subscription_tasks_newest_first_when_user_manages_subscriptions_on_1050_apis() {
+        SecurityContextHolder.setContext(new SecurityContextImpl(mock(Authentication.class)));
+        givenUserManagesSubscriptionsOnApis(apiIds(1050));
+        when(subscriptionService.search(eq(GraviteeContext.getExecutionContext()), any(SubscriptionQuery.class))).thenReturn(
+            List.of(
+                pendingSubscription("sub-e", "api800", 5000L),
+                pendingSubscription("sub-d", "api300", 3000L),
+                pendingSubscription("sub-a", "api7", 1000L)
+            ),
+            List.of(
+                pendingSubscription("sub-b", "api512", 4000L),
+                pendingSubscription("sub-c", "api1049", 2000L),
+                pendingSubscription("sub-f", "api1", 1500L)
+            ),
+            emptyList()
+        );
+
+        List<TaskEntity> tasks = taskService.findAll(GraviteeContext.getExecutionContext(), "user");
+
+        assertThat(tasks)
+            .extracting(task -> ((SubscriptionEntity) task.getData()).getId())
+            .containsExactly("sub-e", "sub-b", "sub-d", "sub-c", "sub-f", "sub-a");
+    }
+
+    @Test
+    public void should_produce_a_single_in_review_task_when_latest_review_workflow_is_in_review() {
+        assertSingleTaskFromLatestReviewWorkflow(
+            WorkflowState.IN_REVIEW.name(),
+            WorkflowState.REQUEST_FOR_CHANGES.name(),
+            TaskType.IN_REVIEW
+        );
+    }
+
+    @Test
+    public void should_produce_a_single_request_for_changes_task_when_latest_review_workflow_requests_changes() {
+        assertSingleTaskFromLatestReviewWorkflow(
+            WorkflowState.REQUEST_FOR_CHANGES.name(),
+            WorkflowState.IN_REVIEW.name(),
+            TaskType.REQUEST_FOR_CHANGES
+        );
+    }
+
+    private void assertSingleTaskFromLatestReviewWorkflow(String latestState, String olderState, TaskType expectedTaskType) {
+        SecurityContextHolder.setContext(new SecurityContextImpl(mock(Authentication.class)));
+        Map<String, char[]> reviewAndDefinitionPermissions = new HashMap<>();
+        reviewAndDefinitionPermissions.put("REVIEWS", new char[] { 'R', 'U' });
+        reviewAndDefinitionPermissions.put("DEFINITION", new char[] { 'R', 'U' });
+        givenUserHoldsApiReviewerRole(reviewAndDefinitionPermissions);
+        when(membershipService.getMembershipsByMemberAndReference(any(), any(), any())).thenReturn(
+            memberships(Set.of("reviewed-api"), MembershipReferenceType.API, "API_REVIEWER")
+        );
+        when(workflowService.findByReferencesAndType(eq(WorkflowReferenceType.API), any(), eq(WorkflowType.REVIEW))).thenReturn(
+            List.of(reviewWorkflow("latest-workflow", latestState, 2000L), reviewWorkflow("older-workflow", olderState, 1000L))
+        );
+
+        List<TaskEntity> tasks = taskService.findAll(GraviteeContext.getExecutionContext(), "user");
+
+        assertThat(tasks)
+            .extracting(TaskEntity::getType, task -> ((Workflow) task.getData()).getId())
+            .containsExactly(tuple(expectedTaskType, "latest-workflow"));
+    }
+
+    private SubscriptionEntity pendingSubscription(String id, String apiId, long createdAt) {
+        SubscriptionEntity subscription = new SubscriptionEntity();
+        subscription.setId(id);
+        subscription.setApi(apiId);
+        subscription.setStatus(SubscriptionStatus.PENDING);
+        subscription.setCreatedAt(new Date(createdAt));
+        return subscription;
+    }
+
+    private Workflow reviewWorkflow(String id, String state, long createdAt) {
+        Workflow workflow = new Workflow();
+        workflow.setId(id);
+        workflow.setReferenceType("API");
+        workflow.setReferenceId("reviewed-api");
+        workflow.setType("REVIEW");
+        workflow.setState(state);
+        workflow.setCreatedAt(new Date(createdAt));
+        return workflow;
+    }
+
+    private void givenUserHoldsApiReviewerRole(Map<String, char[]> permissions) {
+        givenRoleExists("API_REVIEWER", "REVIEWER", RoleScope.API, permissions);
+    }
+
+    private void givenRoleExists(String id, String name, RoleScope scope, Map<String, char[]> permissions) {
+        RoleEntity role = new RoleEntity();
+        role.setId(id);
+        role.setName(name);
+        role.setPermissions(permissions);
+        role.setScope(scope);
+        when(roleService.findById(id)).thenReturn(role);
+    }
+
+    private void givenUserManagesSubscriptionsOnApis(Set<String> apiIds) {
+        when(membershipService.getMembershipsByMemberAndReference(any(), any(), any())).thenReturn(
+            memberships(apiIds, MembershipReferenceType.API, "API_PO")
+        );
+    }
+
+    private static Set<String> apiIds(int count) {
+        return IntStream.range(0, count)
+            .mapToObj(i -> "api" + i)
+            .collect(Collectors.toSet());
+    }
+
+    private Set<MembershipEntity> memberships(Set<String> referenceIds, MembershipReferenceType referenceType, String roleId) {
+        Set<MembershipEntity> memberships = new HashSet<>();
+        for (String referenceId : referenceIds) {
+            MembershipEntity membership = new MembershipEntity();
+            membership.setId(referenceId);
+            membership.setReferenceId(referenceId);
+            membership.setReferenceType(referenceType);
+            membership.setRoleId(roleId);
+            memberships.add(membership);
+        }
+        return memberships;
     }
 }

@@ -42,12 +42,14 @@ import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.exceptions.UnauthorizedAccessException;
 import io.gravitee.rest.api.service.promotion.PromotionTasksService;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -63,6 +65,11 @@ public class TaskServiceImpl extends AbstractService implements TaskService {
 
     private final Logger LOGGER = LoggerFactory.getLogger(TaskServiceImpl.class);
     private static final int NUMBER_OF_PENDING_USERS_TO_SEARCH = 100;
+    private static final int MAX_IDS_PER_QUERY = 500;
+    private static final Comparator<SubscriptionEntity> NEWEST_SUBSCRIPTION_FIRST = Comparator.comparing(
+        SubscriptionEntity::getCreatedAt,
+        Comparator.nullsLast(Comparator.reverseOrder())
+    );
 
     @Autowired
     private SubscriptionService subscriptionService;
@@ -111,14 +118,14 @@ public class TaskServiceImpl extends AbstractService implements TaskService {
 
             // search for PENDING subscriptions
             Set<String> apiIds = getApisForAPermission(executionContext, userMembershipsAndPermissions, SUBSCRIPTION.getName());
-            final List<TaskEntity> tasks;
-            if (apiIds.isEmpty()) {
-                tasks = new ArrayList<>();
-            } else {
-                SubscriptionQuery query = new SubscriptionQuery();
-                query.setStatuses(singleton(PENDING));
-                query.setApis(apiIds);
-                tasks = subscriptionService.search(executionContext, query).stream().map(this::convert).collect(toList());
+            final List<TaskEntity> tasks = new ArrayList<>();
+            if (!apiIds.isEmpty()) {
+                List<SubscriptionEntity> pendingApiSubscriptions = searchPendingSubscriptionsNewestFirst(
+                    executionContext,
+                    apiIds,
+                    SubscriptionQuery::setApis
+                );
+                tasks.addAll(pendingApiSubscriptions.stream().map(this::convert).collect(toList()));
             }
 
             if (isEnvironmentAdmin()) {
@@ -133,7 +140,7 @@ public class TaskServiceImpl extends AbstractService implements TaskService {
                 }
             }
 
-            // search for IN_REVIEW and REQUEST_FOR_CHANGES apis using a single batch query
+            // Batch API IDs to stay within SQL Server's bind-parameter limit when loading review workflows.
             final Set<String> reviewApiIds = getApisForAPermission(executionContext, userMembershipsAndPermissions, REVIEWS.getName());
             final Set<String> definitionApiIds = getApisForAPermission(
                 executionContext,
@@ -146,12 +153,12 @@ public class TaskServiceImpl extends AbstractService implements TaskService {
             allWorkflowApiIds.addAll(definitionApiIds);
 
             if (!allWorkflowApiIds.isEmpty()) {
-                final List<Workflow> allWorkflows = workflowService.findByReferencesAndType(API, allWorkflowApiIds, WorkflowType.REVIEW);
-
                 // Keep only the latest (first) workflow per API since results are ordered by createdAt desc
                 Map<String, Workflow> latestWorkflowByApi = new HashMap<>();
-                for (Workflow wf : allWorkflows) {
-                    latestWorkflowByApi.putIfAbsent(wf.getReferenceId(), wf);
+                for (Set<String> workflowApiIdsBatch : splitIntoBatches(allWorkflowApiIds)) {
+                    for (Workflow wf : workflowService.findByReferencesAndType(API, workflowApiIdsBatch, WorkflowType.REVIEW)) {
+                        latestWorkflowByApi.putIfAbsent(wf.getReferenceId(), wf);
+                    }
                 }
 
                 for (String apiId : reviewApiIds) {
@@ -177,6 +184,31 @@ public class TaskServiceImpl extends AbstractService implements TaskService {
             LOGGER.error("Error retrieving user tasks {}", e.getMessage());
             throw new TechnicalManagementException("Error retreiving user tasks", e);
         }
+    }
+
+    private List<SubscriptionEntity> searchPendingSubscriptionsNewestFirst(
+        ExecutionContext executionContext,
+        Set<String> ids,
+        BiConsumer<? super SubscriptionQuery, ? super Set<String>> referenceIdsSetter
+    ) {
+        List<SubscriptionEntity> pendingSubscriptions = new ArrayList<>();
+        for (Set<String> idsBatch : splitIntoBatches(ids)) {
+            SubscriptionQuery query = new SubscriptionQuery();
+            query.setStatuses(singleton(PENDING));
+            referenceIdsSetter.accept(query, idsBatch);
+            pendingSubscriptions.addAll(subscriptionService.search(executionContext, query));
+        }
+        pendingSubscriptions.sort(NEWEST_SUBSCRIPTION_FIRST);
+        return pendingSubscriptions;
+    }
+
+    private static List<Set<String>> splitIntoBatches(Set<String> ids) {
+        List<String> idList = new ArrayList<>(ids);
+        List<Set<String>> batches = new ArrayList<>();
+        for (int from = 0; from < idList.size(); from += MAX_IDS_PER_QUERY) {
+            batches.add(new HashSet<>(idList.subList(from, Math.min(from + MAX_IDS_PER_QUERY, idList.size()))));
+        }
+        return batches;
     }
 
     private List<MembershipAndPermissions> getUserMembershipsAndPermissions(final String userId) {
