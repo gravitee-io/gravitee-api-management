@@ -1108,6 +1108,9 @@ paths:
 
                 **Export mode**: `export: true` in the body reads one page of an export of the request logs, with
                 the same filters, scope, end-user setting and name lookups as the search:
+                - A caller without the `logsRead` capability of `GET …/observability/capabilities` (no API of the
+                  environment whose requests they read) is refused with 403 (`observability.export.no_log_access`),
+                  before any setting, limit or search is read.
                 - `page` defaults to 1 and `perPage` to `exportLimits.pageSize`; either of zero or less is refused
                   with 400 (`observability.export.invalid_page`), and `perPage` above the page size too
                   (`observability.export.page_size_exceeded`).
@@ -1413,6 +1416,23 @@ paths:
                                         http_status: 400
                                         message: "Invalid time range: 'from' must be before 'to'."
                                         technicalCode: "observability.query.invalid_time_range"
+                "403":
+                    description: |
+                        An export page whose caller lacks the `logsRead` capability of
+                        `GET …/observability/capabilities`, the same rule: no API of the environment whose requests
+                        they read (an organization admin included, on an environment with no API)
+                        (`observability.export.no_log_access`). Refused before any setting, limit or search is read.
+                        The gate rests on the capability, never on what the search matches: a caller with the
+                        capability whose filters match nothing gets an empty page. A search page is not refused: such
+                        a caller gets an empty one.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                            example:
+                                http_status: 403
+                                message: "Export mode needs read access to the logs of at least one API of this environment"
+                                technicalCode: "observability.export.no_log_access"
 
     /organizations/{orgId}/environments/{envId}/observability/analytics/measures:
         parameters:

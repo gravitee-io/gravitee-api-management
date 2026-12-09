@@ -67,7 +67,15 @@ import java.util.List;
  * <ul>
  *   <li><b>Search:</b> no environment-level guard: the rows are the APIs where the caller holds
  *       {@code API_LOG[READ]}, narrowed by {@code AccessibleApiScopeDomainService}; none gives an
- *       empty page.</li>
+ *       empty page. An export page needs the {@code logsRead} capability (the requests of at least
+ *       one API of the environment readable, the rule of {@code LogsReadDomainService}); without
+ *       it, 403 before anything is read. The gate rests on the capability, never on what the
+ *       search matches:
+ *       <pre>{@code
+ * { "http_status": 403,
+ *   "message": "Export mode needs read access to the logs of at least one API of this environment",
+ *   "technicalCode": "observability.export.no_log_access" }
+ *       }</pre></li>
  *   <li><b>Detail:</b> {@code API_LOG[READ]} on the given {@code apiId}, with 404 collapse.</li>
  * </ul>
  *

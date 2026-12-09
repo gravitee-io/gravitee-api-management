@@ -17,6 +17,7 @@ package io.gravitee.gamma.rest.core.observability.logs.use_case;
 
 import io.gravitee.apim.core.UseCase;
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.gamma.rest.core.observability.capabilities.domain_service.LogsReadDomainService;
 import io.gravitee.gamma.rest.core.observability.exception.InvalidObservabilityQueryException;
 import io.gravitee.gamma.rest.core.observability.filter.domain_service.EndUserDisplayDomainService;
 import io.gravitee.gamma.rest.core.observability.filter.domain_service.ObservabilityFilterValidator;
@@ -31,6 +32,7 @@ import io.gravitee.gamma.rest.core.observability.filter.model.StaticFilters;
 import io.gravitee.gamma.rest.core.observability.filter.port.service_provider.EntrypointScopeProvider;
 import io.gravitee.gamma.rest.core.observability.logs.domain_service.AccessibleApiScopeDomainService;
 import io.gravitee.gamma.rest.core.observability.logs.exception.InvalidLogsExportException;
+import io.gravitee.gamma.rest.core.observability.logs.exception.LogsExportForbiddenException;
 import io.gravitee.gamma.rest.core.observability.logs.model.ApiReference;
 import io.gravitee.gamma.rest.core.observability.logs.model.EntrypointScope;
 import io.gravitee.gamma.rest.core.observability.logs.model.ExportLimits;
@@ -68,6 +70,7 @@ public class SearchObservabilityLogsUseCase {
     private final EntrypointScopeProvider entrypointScopeProvider;
     private final EndUserDisplayDomainService endUserDisplay;
     private final ExportLimitsPort exportLimitsPort;
+    private final LogsReadDomainService logsRead;
 
     /**
      * @param export reads one page of an export: uncounted, refused rather than clamped, and cut at the export's cap
@@ -108,6 +111,9 @@ public class SearchObservabilityLogsUseCase {
     }
 
     public Output execute(Input input) {
+        if (input.export && !logsRead.readsLogs(input.organizationId, input.environmentId)) {
+            throw LogsExportForbiddenException.noLogAccess();
+        }
         var exportLimits = exportLimitsPort.exportLimits();
         var pageRequest = input.export
             ? LogsPageRequest.export(input.page, input.perPage, exportLimits)
