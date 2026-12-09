@@ -30,7 +30,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class OneOfDeserializationInterceptorTest {
 
@@ -54,7 +58,7 @@ class OneOfDeserializationInterceptorTest {
     @Test
     void should_turn_an_io_exception_raised_by_the_deserializer_into_a_json_mapping_exception() throws IOException {
         var mismatch = new IOException("Failed deserialization for PortalPageOpenApiConfiguration: 2 classes match result, expected 1");
-        var context = contextReading(new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8)), mismatch);
+        var context = contextReading(new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8)), InputStream::readAllBytes, mismatch);
 
         assertThatThrownBy(() -> interceptor.aroundReadFrom(context))
             .isInstanceOf(JsonMappingException.class)
@@ -62,16 +66,20 @@ class OneOfDeserializationInterceptorTest {
             .hasCause(mismatch);
     }
 
-    @Test
-    void should_rethrow_an_io_exception_raised_while_reading_the_body_unchanged() throws IOException {
+    static Stream<Arguments> bodyReads() {
+        return Stream.of(
+            Arguments.of("read()", (BodyRead) InputStream::read),
+            Arguments.of("read(byte[], int, int)", (BodyRead) body -> body.read(new byte[8], 0, 8)),
+            Arguments.of("skip(long)", (BodyRead) body -> body.skip(1)),
+            Arguments.of("available()", (BodyRead) InputStream::available)
+        );
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("bodyReads")
+    void should_rethrow_an_io_exception_raised_while_reading_the_body_unchanged(String method, BodyRead bodyRead) throws IOException {
         var readFailure = new IOException("Early EOF");
-        var failingBody = new InputStream() {
-            @Override
-            public int read() throws IOException {
-                throw readFailure;
-            }
-        };
-        var context = contextReading(failingBody, null);
+        var context = contextReading(failingBody(readFailure), bodyRead, null);
 
         assertThatThrownBy(() -> interceptor.aroundReadFrom(context)).isSameAs(readFailure);
     }
@@ -79,15 +87,50 @@ class OneOfDeserializationInterceptorTest {
     @Test
     void should_rethrow_a_json_processing_exception_unchanged() throws IOException {
         var parseFailure = new JsonParseException(null, "Unexpected character");
-        var context = contextReading(new ByteArrayInputStream("{".getBytes(StandardCharsets.UTF_8)), parseFailure);
+        var context = contextReading(
+            new ByteArrayInputStream("{".getBytes(StandardCharsets.UTF_8)),
+            InputStream::readAllBytes,
+            parseFailure
+        );
 
         assertThatThrownBy(() -> interceptor.aroundReadFrom(context)).isSameAs(parseFailure);
     }
 
+    @FunctionalInterface
+    interface BodyRead {
+        void on(InputStream body) throws IOException;
+    }
+
+    private static InputStream failingBody(IOException failure) {
+        return new InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw failure;
+            }
+
+            @Override
+            public int read(byte[] b, int off, int len) throws IOException {
+                throw failure;
+            }
+
+            @Override
+            public long skip(long n) throws IOException {
+                throw failure;
+            }
+
+            @Override
+            public int available() throws IOException {
+                throw failure;
+            }
+        };
+    }
+
     /**
-     * A context whose reader consumes the body the interceptor hands over, then fails with {@code readerFailure} if any.
+     * A context whose reader reads the body the interceptor hands over with {@code bodyRead}, then fails with
+     * {@code readerFailure} if any.
      */
-    private static ReaderInterceptorContext contextReading(InputStream body, IOException readerFailure) throws IOException {
+    private static ReaderInterceptorContext contextReading(InputStream body, BodyRead bodyRead, IOException readerFailure)
+        throws IOException {
         var context = mock(ReaderInterceptorContext.class);
         var currentBody = new AtomicReference<>(body);
         when(context.getInputStream()).thenAnswer(invocation -> currentBody.get());
@@ -98,7 +141,7 @@ class OneOfDeserializationInterceptorTest {
             .when(context)
             .setInputStream(any());
         when(context.proceed()).thenAnswer(invocation -> {
-            currentBody.get().readAllBytes();
+            bodyRead.on(currentBody.get());
             if (readerFailure != null) {
                 throw readerFailure;
             }
