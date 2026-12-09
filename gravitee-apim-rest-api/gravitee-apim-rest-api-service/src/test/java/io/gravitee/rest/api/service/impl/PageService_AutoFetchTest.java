@@ -156,6 +156,8 @@ public class PageService_AutoFetchTest {
         pageSource.setType("type");
         pageSource.setConfiguration("{}");
         when(mockPage.getSource()).thenReturn(pageSource);
+        when(mockPage.getReferenceType()).thenReturn(PageReferenceType.ENVIRONMENT);
+        when(mockPage.getReferenceId()).thenReturn("envId");
         when(pageRepository.search(any())).thenReturn(Arrays.asList(mockPage));
 
         FetcherPlugin fetcherPlugin = mock(FetcherPlugin.class);
@@ -220,6 +222,8 @@ public class PageService_AutoFetchTest {
         pageSource.setType("type");
         pageSource.setConfiguration("{\"autoFetch\": true, \"fetchCron\" : \"* 10 * * * *\"}");
         when(mockPage.getSource()).thenReturn(pageSource);
+        when(mockPage.getReferenceType()).thenReturn(PageReferenceType.ENVIRONMENT);
+        when(mockPage.getReferenceId()).thenReturn("envId");
         when(mockPage.getUpdatedAt()).thenReturn(new Date(Instant.now().toEpochMilli()));
         when(pageRepository.search(any())).thenReturn(Arrays.asList(mockPage));
 

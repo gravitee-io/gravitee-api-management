@@ -21,6 +21,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.plugin.core.api.PluginManager;
@@ -261,6 +263,16 @@ class PageService_EnvironmentImportTest {
             assertThat(page.getReferenceId()).isEqualTo(API_ID);
         });
         assertThat(pagesNamed("added")).hasSize(1);
+    }
+
+    @Test
+    void should_load_the_api_of_an_api_import_once_per_auto_fetch_run() throws Exception {
+        pageService.importFiles(TENANT_A_CONTEXT, API_ID, anImport());
+        makeEveryPageDueForAutoFetch();
+
+        pageService.execAutoFetch();
+
+        verify(apiRepository, times(1)).findById(API_ID);
     }
 
     private List<Page> pagesNamed(String name) {

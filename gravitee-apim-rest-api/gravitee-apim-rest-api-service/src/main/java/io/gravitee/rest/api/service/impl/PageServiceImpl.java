@@ -1774,10 +1774,10 @@ public class PageServiceImpl extends AbstractService implements PageService, App
             throw new TechnicalManagementException("An error occurs while trying to fetch pages", ex);
         }
 
-        Map<String, Optional<ExecutionContext>> contextsByEnvironment = new HashMap<>();
+        AutoFetchContexts contexts = new AutoFetchContexts();
         long nbOfFetchedPages = autoFetchPages
             .stream()
-            .map(page -> executeAutoFetchSafely(page, contextsByEnvironment))
+            .map(page -> executeAutoFetchSafely(page, contexts))
             .flatMap(Collection::stream)
             .count();
 
@@ -1785,28 +1785,50 @@ public class PageServiceImpl extends AbstractService implements PageService, App
         return nbOfFetchedPages;
     }
 
-    // The run has no request: each page is fetched in its owner's environment, which is where its imported pages and audits belong.
-    private Optional<ExecutionContext> ownerExecutionContext(Page page, Map<String, Optional<ExecutionContext>> contextsByEnvironment)
-        throws TechnicalException {
-        if (page.getReferenceType() == null || StringUtils.isBlank(page.getReferenceId())) {
-            return Optional.empty();
+    // The run has no request: each page is fetched in its owner's environment, which is where its imported pages and audits
+    // belong. Lookups are cached for the run, as an import marks each of its pages for auto-fetch.
+    private final class AutoFetchContexts {
+
+        private final Map<String, Optional<String>> environmentIdsByApi = new HashMap<>();
+        private final Map<String, Optional<ExecutionContext>> contextsByEnvironment = new HashMap<>();
+
+        private Optional<ExecutionContext> of(Page page) throws TechnicalException {
+            Optional<String> environmentId = switch (page.getReferenceType()) {
+                case ENVIRONMENT -> Optional.of(page.getReferenceId());
+                case API -> environmentIdOfApi(page.getReferenceId());
+            };
+            if (environmentId.isEmpty()) {
+                log.warn("Skipping auto-fetch of page '{}': its API '{}' no longer exists", page.getId(), page.getReferenceId());
+                return Optional.empty();
+            }
+            Optional<ExecutionContext> context = executionContextOf(environmentId.get());
+            if (context.isEmpty()) {
+                log.warn("Skipping auto-fetch of page '{}': its environment '{}' no longer exists", page.getId(), environmentId.get());
+            }
+            return context;
         }
-        Optional<String> environmentId = switch (page.getReferenceType()) {
-            case ENVIRONMENT -> Optional.of(page.getReferenceId());
-            case API -> apiRepository.findById(page.getReferenceId()).map(Api::getEnvironmentId);
-            default -> Optional.empty();
-        };
-        if (environmentId.isEmpty()) {
-            return Optional.empty();
+
+        private Optional<String> environmentIdOfApi(String apiId) throws TechnicalException {
+            Optional<String> environmentId = environmentIdsByApi.get(apiId);
+            if (environmentId == null) {
+                environmentId = apiRepository.findById(apiId).map(Api::getEnvironmentId);
+                environmentIdsByApi.put(apiId, environmentId);
+            }
+            return environmentId;
         }
-        Optional<ExecutionContext> context = contextsByEnvironment.get(environmentId.get());
-        if (context == null) {
-            context = environmentRepository
-                .findById(environmentId.get())
-                .map(environment -> new ExecutionContext(environment.getOrganizationId(), environment.getId()));
-            contextsByEnvironment.put(environmentId.get(), context);
+
+        private Optional<ExecutionContext> executionContextOf(String environmentId) throws TechnicalException {
+            Optional<ExecutionContext> context = contextsByEnvironment.get(environmentId);
+            if (context == null) {
+                context = environmentRepository.findById(environmentId).map(ExecutionContext::new);
+                contextsByEnvironment.put(environmentId, context);
+            }
+            return context;
         }
-        return context;
+    }
+
+    private static boolean hasOwner(Page page) {
+        return page.getReferenceType() != null && StringUtils.isNotBlank(page.getReferenceId());
     }
 
     private boolean isFetchRequired(Page pageItem) throws FetcherException {
@@ -1832,14 +1854,26 @@ public class PageServiceImpl extends AbstractService implements PageService, App
         return fetchRequired;
     }
 
-    private List<PageEntity> executeAutoFetchSafely(Page page, Map<String, Optional<ExecutionContext>> contextsByEnvironment) {
+    private List<PageEntity> executeAutoFetchSafely(Page page, AutoFetchContexts contexts) {
         try {
-            if (page.getSource() == null || !isFetchRequired(page)) {
+            if (page.getSource() == null) {
                 return emptyList();
             }
-            Optional<ExecutionContext> executionContext = ownerExecutionContext(page, contextsByEnvironment);
+            if (!hasOwner(page)) {
+                log.warn(
+                    "Skipping auto-fetch of {} page '{}' ('{}'): it has no owner. It was most likely left by an environment documentation " +
+                        "import made by an older version: re-import the documentation, then delete this page or turn off its auto-fetch",
+                    page.getType(),
+                    page.getId(),
+                    page.getName()
+                );
+                return emptyList();
+            }
+            if (!isFetchRequired(page)) {
+                return emptyList();
+            }
+            Optional<ExecutionContext> executionContext = contexts.of(page);
             if (executionContext.isEmpty()) {
-                log.warn("Unable to auto fetch page '{}': its environment cannot be resolved from its owner", page.getId());
                 return emptyList();
             }
             return executeAutoFetch(executionContext.get(), page);
