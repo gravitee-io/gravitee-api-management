@@ -24,7 +24,19 @@ import java.util.Collections;
 
 public class PageService_AutoFetchFilesMockFetcher implements FilesFetcher {
 
+    private static final String[] DEFAULT_FILES = { "/docs/readme.md", "/intro.md" };
+
+    private static String[] files = DEFAULT_FILES;
+
     private final PageService_AutoFetchFilesFetcherConfiguration configuration;
+
+    public static void forceFiles(String... forcedFiles) {
+        files = forcedFiles;
+    }
+
+    public static void resetFiles() {
+        files = DEFAULT_FILES;
+    }
 
     public PageService_AutoFetchFilesMockFetcher(PageService_AutoFetchFilesFetcherConfiguration configuration) {
         this.configuration = configuration;
@@ -40,7 +52,7 @@ public class PageService_AutoFetchFilesMockFetcher implements FilesFetcher {
 
     @Override
     public String[] files() {
-        return new String[] { "/docs/readme.md", "/intro.md" };
+        return files.clone();
     }
 
     @Override

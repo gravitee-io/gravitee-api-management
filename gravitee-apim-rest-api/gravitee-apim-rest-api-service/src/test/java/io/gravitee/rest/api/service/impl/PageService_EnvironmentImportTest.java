@@ -44,6 +44,7 @@ import io.gravitee.rest.api.service.AuditService;
 import io.gravitee.rest.api.service.GraviteeDescriptorService;
 import io.gravitee.rest.api.service.PageRevisionService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
+import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.search.SearchEngineService;
 import io.gravitee.rest.api.service.spring.ImportConfiguration;
 import io.gravitee.rest.api.service.v4.ApiSearchService;
@@ -57,6 +58,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -135,6 +137,11 @@ class PageService_EnvironmentImportTest {
         lenient().when(apiRepository.findById(API_ID)).thenReturn(Optional.of(Api.builder().id(API_ID).environmentId(ENVIRONMENT).build()));
     }
 
+    @AfterEach
+    void resetSourceFiles() {
+        PageService_AutoFetchFilesMockFetcher.resetFiles();
+    }
+
     @Test
     void should_store_root_page_under_the_environment_when_importing_at_environment_level() {
         pageService.importFiles(TENANT_A_CONTEXT, anImport());
@@ -184,32 +191,45 @@ class PageService_EnvironmentImportTest {
     }
 
     @Test
+    void should_refuse_an_environment_import_without_environment_id() {
+        Throwable thrown = catchThrowable(() -> pageService.importFiles(new ExecutionContext(ORGANIZATION, ""), anImport()));
+
+        assertThat(thrown).isInstanceOf(TechnicalManagementException.class);
+        assertThat(store).isEmpty();
+    }
+
+    // Imported pages are also auto-fetched one by one; only a run through the ROOT page creates the source's new files.
+    @Test
     void should_auto_fetch_an_environment_import_in_place_in_its_own_environment() {
         pageService.importFiles(TENANT_A_CONTEXT, anImport());
         Set<String> idsAfterImport = Set.copyOf(store.keySet());
+        PageService_AutoFetchFilesMockFetcher.forceFiles("/docs/readme.md", "/intro.md", "/docs/added.md");
         makeEveryPageDueForAutoFetch();
 
         pageService.execAutoFetch();
         makeEveryPageDueForAutoFetch();
         pageService.execAutoFetch();
 
-        assertThat(store.keySet()).containsExactlyInAnyOrderElementsOf(idsAfterImport);
+        assertThat(store.keySet()).containsAll(idsAfterImport);
         assertThat(importedPages())
-            .hasSize(3)
+            .hasSize(4)
             .allSatisfy(page -> assertOwnedByTenantA(page));
+        assertThat(pagesNamed("added")).hasSize(1);
     }
 
     @Test
     void should_refetch_an_environment_import_in_place() {
         pageService.importFiles(TENANT_A_CONTEXT, anImport());
         Set<String> idsAfterImport = Set.copyOf(store.keySet());
+        PageService_AutoFetchFilesMockFetcher.forceFiles("/docs/readme.md", "/intro.md", "/docs/added.md");
 
         pageService.fetchAll(TENANT_A_CONTEXT, new PageQuery.Builder().build(), "user");
 
-        assertThat(store.keySet()).containsExactlyInAnyOrderElementsOf(idsAfterImport);
+        assertThat(store.keySet()).containsAll(idsAfterImport);
         assertThat(importedPages())
-            .hasSize(3)
+            .hasSize(4)
             .allSatisfy(page -> assertOwnedByTenantA(page));
+        assertThat(pagesNamed("added")).hasSize(1);
     }
 
     @Test
@@ -229,15 +249,26 @@ class PageService_EnvironmentImportTest {
     void should_update_api_import_in_place_on_auto_fetch() {
         pageService.importFiles(TENANT_A_CONTEXT, API_ID, anImport());
         Set<String> idsAfterImport = Set.copyOf(store.keySet());
+        PageService_AutoFetchFilesMockFetcher.forceFiles("/docs/readme.md", "/intro.md", "/docs/added.md");
         makeEveryPageDueForAutoFetch();
 
         pageService.execAutoFetch();
 
-        assertThat(store.keySet()).containsExactlyInAnyOrderElementsOf(idsAfterImport);
+        assertThat(store.keySet()).containsAll(idsAfterImport);
+        assertThat(importedPages()).hasSize(4);
         assertThat(store.values()).allSatisfy(page -> {
             assertThat(page.getReferenceType()).isEqualTo(PageReferenceType.API);
             assertThat(page.getReferenceId()).isEqualTo(API_ID);
         });
+        assertThat(pagesNamed("added")).hasSize(1);
+    }
+
+    private List<Page> pagesNamed(String name) {
+        return store
+            .values()
+            .stream()
+            .filter(page -> name.equals(page.getName()))
+            .toList();
     }
 
     private void assertOwnedByTenantA(Page page) {
