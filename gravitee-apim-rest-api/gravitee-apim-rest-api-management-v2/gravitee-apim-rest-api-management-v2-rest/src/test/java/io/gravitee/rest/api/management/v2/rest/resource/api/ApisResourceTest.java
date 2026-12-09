@@ -99,6 +99,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -824,6 +825,62 @@ class ApisResourceTest extends AbstractResourceTest {
             var response = target.queryParam("dryRun", true).request().put(Entity.json(readJSON("/crd/with-unknown-category.json")));
 
             assertThat(response).hasStatus(FORBIDDEN_403);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = { "API_PLAN", "API_GATEWAY_DEFINITION" })
+        void should_return_403_and_leave_the_api_unchanged_when_the_caller_cannot_read_the_plan_gateway_details(String permission) {
+            var existing = givenExistingApi();
+
+            when(
+                permissionService.hasPermission(
+                    eq(GraviteeContext.getExecutionContext()),
+                    eq(RolePermission.valueOf(permission)),
+                    eq(existing.getId()),
+                    eq(RolePermissionAction.READ)
+                )
+            ).thenReturn(false);
+
+            var response = target.queryParam("dryRun", false).request().put(Entity.json(readJSON("/crd/with-unknown-category.json")));
+
+            assertThat(response)
+                .hasStatus(FORBIDDEN_403)
+                .asError()
+                .hasMessage("Missing permission " + permission + "[READ] on [" + existing.getId() + "]");
+            Assertions.assertThat(apiCrudService.get(existing.getId()).getName()).isEqualTo("existing-name");
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = { "API_PLAN", "API_GATEWAY_DEFINITION" })
+        void should_return_403_on_dry_run_when_the_caller_cannot_read_the_plan_gateway_details(String permission) {
+            var existing = givenExistingApi();
+
+            when(
+                permissionService.hasPermission(
+                    eq(GraviteeContext.getExecutionContext()),
+                    eq(RolePermission.valueOf(permission)),
+                    eq(existing.getId()),
+                    eq(RolePermissionAction.READ)
+                )
+            ).thenReturn(false);
+
+            var response = target.queryParam("dryRun", true).request().put(Entity.json(readJSON("/crd/with-unknown-category.json")));
+
+            assertThat(response)
+                .hasStatus(FORBIDDEN_403)
+                .asError()
+                .hasMessage("Missing permission " + permission + "[READ] on [" + existing.getId() + "]");
+        }
+
+        @Test
+        void should_create_an_api_without_plan_gateway_read_on_it() {
+            when(
+                permissionService.hasPermission(any(), eq(RolePermission.API_GATEWAY_DEFINITION), any(), eq(RolePermissionAction.READ))
+            ).thenReturn(false);
+
+            var crdStatus = doImport("/crd/with-unknown-category.json", true);
+
+            Assertions.assertThat(crdStatus.getId()).isEqualTo("63cb34e5-e5cb-40cf-94ca-4687e7813473");
         }
 
         @Test

@@ -230,6 +230,8 @@ public class ApisResource extends AbstractResource {
         // The same lookup as the import: authorize against the API it would update
         var existing = apiQueryService.findByEnvironmentIdAndCrossId(environmentId, crossId);
         requireCreateOrUpdate(RolePermission.ENVIRONMENT_API, RolePermission.API_DEFINITION, existing.map(Api::getId).orElse(null));
+        // An update replaces the stored plans with the ones of the spec, so it needs the full plans, like the CRD export
+        existing.ifPresent(api -> checkCanReadFullApiPlan(api.getId()));
     }
 
     @POST

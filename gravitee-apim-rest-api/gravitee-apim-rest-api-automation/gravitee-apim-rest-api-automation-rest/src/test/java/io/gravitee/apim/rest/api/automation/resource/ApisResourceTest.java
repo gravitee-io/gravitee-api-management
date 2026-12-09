@@ -18,6 +18,7 @@ package io.gravitee.apim.rest.api.automation.resource;
 import static io.gravitee.rest.api.model.permissions.RolePermission.API_DEFINITION;
 import static io.gravitee.rest.api.model.permissions.RolePermission.ENVIRONMENT_API;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
+import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -35,6 +36,7 @@ import io.gravitee.apim.rest.api.automation.model.ApiV4State;
 import io.gravitee.apim.rest.api.automation.resource.base.AbstractResourceTest;
 import io.gravitee.definition.model.v4.flow.Flow;
 import io.gravitee.definition.model.v4.flow.step.Step;
+import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.service.common.IdBuilder;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.client.Entity;
@@ -48,6 +50,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ApisResourceTest extends AbstractResourceTest {
 
@@ -107,6 +111,38 @@ class ApisResourceTest extends AbstractResourceTest {
         void should_update_the_existing_api_with_update_on_it_and_no_create_on_the_environment() {
             givenExistingApi();
             when(permissionService.hasPermission(any(), eq(ENVIRONMENT_API), eq(ENVIRONMENT), eq(CREATE))).thenReturn(false);
+
+            assertThat(status(false)).isEqualTo(200);
+            verify(importApiCRDUseCase).execute(any());
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = { "API_PLAN", "API_GATEWAY_DEFINITION" })
+        void should_return_403_when_the_caller_cannot_read_the_plan_gateway_details_of_the_existing_api(String permission) {
+            givenExistingApi();
+            when(permissionService.hasPermission(any(), eq(RolePermission.valueOf(permission)), eq(EXISTING_API_ID), eq(READ))).thenReturn(
+                false
+            );
+
+            assertThat(status(false)).isEqualTo(403);
+            verify(importApiCRDUseCase, never()).execute(any());
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = { "API_PLAN", "API_GATEWAY_DEFINITION" })
+        void should_return_403_on_dry_run_when_the_caller_cannot_read_the_plan_gateway_details_of_the_existing_api(String permission) {
+            givenExistingApi();
+            when(permissionService.hasPermission(any(), eq(RolePermission.valueOf(permission)), eq(EXISTING_API_ID), eq(READ))).thenReturn(
+                false
+            );
+
+            assertThat(status(true)).isEqualTo(403);
+            verify(validateApiCRDDomainService, never()).validateAndSanitize(any());
+        }
+
+        @Test
+        void should_create_the_api_without_plan_gateway_read() {
+            when(permissionService.hasPermission(any(), eq(RolePermission.API_GATEWAY_DEFINITION), any(), eq(READ))).thenReturn(false);
 
             assertThat(status(false)).isEqualTo(200);
             verify(importApiCRDUseCase).execute(any());
