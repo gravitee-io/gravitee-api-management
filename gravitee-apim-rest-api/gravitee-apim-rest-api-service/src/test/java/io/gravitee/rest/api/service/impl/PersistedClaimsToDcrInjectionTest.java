@@ -71,6 +71,8 @@ import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.core.env.ConfigurableEnvironment;
+import org.springframework.core.env.StandardEnvironment;
 
 /**
  * Joins the two halves of the claims-to-DCR feature: a federated login captures whitelisted IdP claims onto the user,
@@ -131,6 +133,9 @@ public class PersistedClaimsToDcrInjectionTest {
     // A pure mapper: the real one, so the entity the login path builds is the one it would build in production.
     @Spy
     private UserConverter userConverter = new UserConverter();
+
+    @Spy
+    private ConfigurableEnvironment environment = new StandardEnvironment();
 
     private final WireMockServer wireMockServer = new WireMockServer(Options.DYNAMIC_PORT);
 
