@@ -34,8 +34,9 @@ public class TokenRepositoryTest extends AbstractManagementRepositoryTest {
     private static final String TOKEN123_HASH = "sha256:" + "1".repeat(64);
     private static final String TOKEN_MIGRATED_HASH = "sha256:" + "a".repeat(64);
     /**
-     * The tokens of the fixture without hash, by increasing id. Lowercase, and ordered the same whether or not the
-     * collation of the database ignores the underscores, so that the order holds on every engine.
+     * The tokens of the fixture without hash. Their order is left to the database: "order by id" and "id > ?" follow the
+     * collation of the column, which differs between engines (MySQL and MariaDB compare "token" and "to_be_deleted_1"
+     * case-insensitively, so "token" comes first), so the paging tests check the pages against the full listing instead.
      */
     private static final String[] TOKENS_WITHOUT_HASH = { "to_be_deleted_1", "to_be_deleted_2", "token", "token_to_delete" };
 
@@ -95,41 +96,48 @@ public class TokenRepositoryTest extends AbstractManagementRepositoryTest {
     }
 
     @Test
-    public void should_find_every_token_without_hash_in_id_order() throws Exception {
-        assertThat(tokenRepository.findWithoutTokenHash(null, 100))
-            .as("the tokens of the fixture that have no hash, by increasing id")
-            .extracting(Token::getId)
-            .containsExactly(TOKENS_WITHOUT_HASH);
+    public void should_find_every_token_without_hash() throws Exception {
+        assertThat(idsWithoutHashAfter(null, 100))
+            .as("the tokens of the fixture that have no hash, each once")
+            .containsExactlyInAnyOrder(TOKENS_WITHOUT_HASH);
     }
 
     @Test
     public void should_return_the_first_page_of_tokens_without_hash() throws Exception {
-        assertThat(tokenRepository.findWithoutTokenHash(null, 2))
-            .as("the first page starts at the lowest id")
-            .extracting(Token::getId)
-            .containsExactly("to_be_deleted_1", "to_be_deleted_2");
+        final List<String> all = idsWithoutHashAfter(null, 100);
+
+        assertThat(idsWithoutHashAfter(null, 2)).as("the first page starts the listing").containsExactlyElementsOf(all.subList(0, 2));
     }
 
     @Test
     public void should_return_the_page_after_an_id() throws Exception {
-        assertThat(tokenRepository.findWithoutTokenHash("to_be_deleted_2", 2))
-            .as("the page resumes after the given id")
-            .extracting(Token::getId)
-            .containsExactly("token", "token_to_delete");
+        final List<String> all = idsWithoutHashAfter(null, 100);
+
+        assertThat(idsWithoutHashAfter(all.get(1), 2))
+            .as("the page resumes right after the given id")
+            .containsExactlyElementsOf(all.subList(2, 4));
     }
 
     @Test
-    public void should_skip_the_hashed_tokens_between_the_ids_of_a_page() throws Exception {
-        // "token123" and "token_group" carry a hash and sort after "token", like "token_to_delete".
-        assertThat(tokenRepository.findWithoutTokenHash("token", 100))
-            .as("only the tokens without hash after the given id")
-            .extracting(Token::getId)
-            .containsExactly("token_to_delete");
+    public void should_return_only_the_tokens_without_hash_after_each_id() throws Exception {
+        // "token123" and "token_group" carry a hash and sort among the tokens without hash on every engine.
+        final List<String> all = idsWithoutHashAfter(null, 100);
+
+        final SoftAssertions softly = new SoftAssertions();
+        for (int i = 0; i < all.size(); i++) {
+            softly
+                .assertThat(idsWithoutHashAfter(all.get(i), 100))
+                .as("the tokens without hash after %s", all.get(i))
+                .containsExactlyElementsOf(all.subList(i + 1, all.size()));
+        }
+        softly.assertAll();
     }
 
     @Test
     public void should_return_an_empty_page_after_the_last_token_without_hash() throws Exception {
-        assertThat(tokenRepository.findWithoutTokenHash("token_to_delete", 2)).as("the page after the last one").isEmpty();
+        final List<String> all = idsWithoutHashAfter(null, 100);
+
+        assertThat(tokenRepository.findWithoutTokenHash(all.getLast(), 2)).as("the page after the last one").isEmpty();
     }
 
     @Test
@@ -154,7 +162,13 @@ public class TokenRepositoryTest extends AbstractManagementRepositoryTest {
             ids.add(afterId);
         }
 
-        assertThat(ids).as("every token without hash, once, by increasing id").containsExactly(TOKENS_WITHOUT_HASH);
+        assertThat(ids)
+            .as("every token without hash, once, in the order of the full listing")
+            .containsExactlyElementsOf(idsWithoutHashAfter(null, 100));
+    }
+
+    private List<String> idsWithoutHashAfter(String afterId, int limit) throws Exception {
+        return tokenRepository.findWithoutTokenHash(afterId, limit).stream().map(Token::getId).toList();
     }
 
     @Test
