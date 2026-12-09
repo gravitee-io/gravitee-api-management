@@ -1128,6 +1128,13 @@ paths:
                 - Rows come newest first, with the request id breaking ties, so the pages of one export neither
                   repeat nor skip a row over unchanged data. A search page has no such tie-break: requests sharing a
                   millisecond may repeat or be skipped across its page boundaries.
+                - Each page answered writes one `LOGS_EXPORT_PAGE_READ` entry in the audit trail of the environment:
+                  the caller, the filters as applied (a `PAYLOAD` text replaced by `<redacted>`), the time range, the
+                  record type, `page`, `perPage`, the rows served and the cap. A page whose filters leave no API in
+                  scope, or match nothing, is recorded with no rows. A page refused before the logs are read, or
+                  whose read fails, writes none; a page read again writes one more. If the audit store fails, the
+                  failure is logged and the page is still served without an entry. An export page needs a caller
+                  that is a Gravitee user (401 otherwise).
 
                 **Supported API types**: `HTTP_PROXY`, `LLM`, `MCP`, `A2A`, `MESSAGE`, `NATIVE`
                 and `AUTHZ`. Which requests of a `MESSAGE` API appear is the entrypoint scope's
@@ -1416,15 +1423,28 @@ paths:
                                         http_status: 400
                                         message: "Invalid time range: 'from' must be before 'to'."
                                         technicalCode: "observability.query.invalid_time_range"
+                "401":
+                    description: |
+                        Either an unauthenticated call, for any page (answered before the search, with no body), or
+                        an export page whose caller is not a Gravitee user, whom its audit entry could not name (the
+                        body below).
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                            example:
+                                http_status: 401
+                                message: "You must be authenticated to access this resource"
+                                technicalCode: "unauthorized"
                 "403":
                     description: |
                         An export page whose caller lacks the `logsRead` capability of
                         `GET …/observability/capabilities`, the same rule: no API of the environment whose requests
                         they read (an organization admin included, on an environment with no API)
-                        (`observability.export.no_log_access`). Refused before any setting, limit or search is read.
-                        The gate rests on the capability, never on what the search matches: a caller with the
-                        capability whose filters match nothing gets an empty page. A search page is not refused: such
-                        a caller gets an empty one.
+                        (`observability.export.no_log_access`). Refused before any setting or limit is read, with no
+                        audit entry. The gate rests on the capability, never on what the search matches: a caller
+                        with the capability whose filters match nothing gets a page, recorded with no rows. A search
+                        page is not refused: such a caller gets an empty one.
                     content:
                         application/json:
                             schema:
@@ -3276,7 +3296,9 @@ components:
                     default: false
                     description: |
                         Reads one page of an export rather than a page of the screen: uncounted, refused rather
-                        than clamped, cut at `exportLimits.cap` (see *Export mode* on the operation).
+                        than clamped, cut at `exportLimits.cap`, and recorded in the audit trail of the environment
+                        once read, unless the audit store fails: the failure is logged and the page is still served
+                        (see *Export mode* on the operation).
 
         TimeRange:
             type: object
