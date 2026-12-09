@@ -17,6 +17,7 @@ package io.gravitee.rest.api.service.impl.configuration.application.registration
 
 import io.gravitee.rest.api.model.configuration.application.registration.KeyStoreEntity;
 import io.gravitee.rest.api.model.configuration.application.registration.TrustStoreEntity;
+import io.gravitee.rest.api.service.builder.HttpProxySettings;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -26,17 +27,34 @@ import java.security.KeyStoreException;
 import java.util.Base64;
 import java.util.Enumeration;
 import javax.net.ssl.SSLContext;
+import org.apache.http.HttpHost;
+import org.apache.http.HttpRequest;
+import org.apache.http.auth.AuthScope;
+import org.apache.http.auth.UsernamePasswordCredentials;
+import org.apache.http.client.config.RequestConfig;
 import org.apache.http.conn.ssl.SSLConnectionSocketFactory;
+import org.apache.http.impl.client.BasicCredentialsProvider;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.HttpClientBuilder;
 import org.apache.http.impl.client.HttpClients;
+import org.apache.http.impl.conn.DefaultRoutePlanner;
+import org.apache.http.protocol.HttpContext;
 import org.apache.http.ssl.SSLContextBuilder;
 import org.apache.http.ssl.SSLContexts;
 
 public final class SecureHttpClientUtils {
 
-    public static CloseableHttpClient createHttpClient(TrustStoreEntity trustStore, KeyStoreEntity keyStore) throws Exception {
+    public static CloseableHttpClient createHttpClient(TrustStoreEntity trustStore, KeyStoreEntity keyStore, HttpClientSettings settings)
+        throws Exception {
         HttpClientBuilder builder = HttpClients.custom();
+        builder.setDefaultRequestConfig(
+            RequestConfig.custom()
+                .setConnectTimeout(settings.timeoutMillis())
+                .setConnectionRequestTimeout(settings.timeoutMillis())
+                .setSocketTimeout(settings.timeoutMillis())
+                .build()
+        );
+        configureProxy(builder, settings.proxy());
         SSLContextBuilder sslBuilder = SSLContexts.custom();
 
         boolean hasTrustStore = trustStore != null && trustStore.getType() != TrustStoreEntity.Type.NONE;
@@ -65,6 +83,44 @@ public final class SecureHttpClientUtils {
         }
 
         return builder.build();
+    }
+
+    private static void configureProxy(HttpClientBuilder builder, HttpProxySettings proxySettings) {
+        if (!proxySettings.isEnabled()) {
+            return;
+        }
+        builder.setRoutePlanner(new ProxySettingsRoutePlanner(proxySettings));
+
+        BasicCredentialsProvider proxyCredentials = new BasicCredentialsProvider();
+        proxySettings
+            .proxies()
+            .stream()
+            .filter(proxy -> proxy.username() != null)
+            .forEach(proxy ->
+                proxyCredentials.setCredentials(
+                    new AuthScope(proxy.host(), proxy.port()),
+                    new UsernamePasswordCredentials(proxy.username(), proxy.password())
+                )
+            );
+        builder.setDefaultCredentialsProvider(proxyCredentials);
+    }
+
+    static final class ProxySettingsRoutePlanner extends DefaultRoutePlanner {
+
+        private final HttpProxySettings proxySettings;
+
+        ProxySettingsRoutePlanner(HttpProxySettings proxySettings) {
+            super(null);
+            this.proxySettings = proxySettings;
+        }
+
+        @Override
+        protected HttpHost determineProxy(HttpHost target, HttpRequest request, HttpContext context) {
+            return proxySettings
+                .proxyFor(target.getSchemeName(), target.getHostName())
+                .map(proxy -> new HttpHost(proxy.host(), proxy.port()))
+                .orElse(null);
+        }
     }
 
     public static KeyStore loadKeyStore(TrustStoreEntity trustStore) throws Exception {

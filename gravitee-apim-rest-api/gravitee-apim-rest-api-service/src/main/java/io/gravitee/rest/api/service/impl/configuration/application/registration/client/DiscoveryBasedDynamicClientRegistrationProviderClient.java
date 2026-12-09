@@ -17,6 +17,7 @@ package io.gravitee.rest.api.service.impl.configuration.application.registration
 
 import io.gravitee.rest.api.model.configuration.application.registration.KeyStoreEntity;
 import io.gravitee.rest.api.model.configuration.application.registration.TrustStoreEntity;
+import io.gravitee.rest.api.service.impl.configuration.application.registration.client.common.HttpClientSettings;
 import io.gravitee.rest.api.service.impl.configuration.application.registration.client.common.SecureHttpClientUtils;
 import io.gravitee.rest.api.service.impl.configuration.application.registration.client.discovery.DiscoveryResponse;
 import io.gravitee.rest.api.service.impl.configuration.application.registration.client.token.InitialAccessTokenProvider;
@@ -43,8 +44,10 @@ public class DiscoveryBasedDynamicClientRegistrationProviderClient extends Dynam
         String discoveryEndpoint,
         InitialAccessTokenProvider initialAccessTokenProvider,
         TrustStoreEntity trustStore,
-        KeyStoreEntity keyStore
+        KeyStoreEntity keyStore,
+        HttpClientSettings httpClientSettings
     ) {
+        super(httpClientSettings);
         this.discoveryEndpoint = discoveryEndpoint;
         this.initialAccessTokenProvider = initialAccessTokenProvider;
         this.trustStore = trustStore;
@@ -54,7 +57,7 @@ public class DiscoveryBasedDynamicClientRegistrationProviderClient extends Dynam
 
     private void initialize() {
         try {
-            httpClient = SecureHttpClientUtils.createHttpClient(trustStore, keyStore);
+            httpClient = SecureHttpClientUtils.createHttpClient(trustStore, keyStore, httpClientSettings);
             DiscoveryResponse discovery = httpClient.execute(new HttpGet(discoveryEndpoint), response -> {
                 int status = response.getStatusLine().getStatusCode();
                 if (status >= 200 && status < 300) {
