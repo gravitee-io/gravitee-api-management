@@ -44,7 +44,7 @@ public class RedisTestRepositoryConfiguration {
 
     private static final Logger LOG = LoggerFactory.getLogger(RedisTestRepositoryConfiguration.class);
 
-    @Value("${redisImage:redis/redis-stack:6.2.6-v9}")
+    @Value("${redisImage:redis:8}")
     private String redisImage;
 
     @Bean(destroyMethod = "stop")
