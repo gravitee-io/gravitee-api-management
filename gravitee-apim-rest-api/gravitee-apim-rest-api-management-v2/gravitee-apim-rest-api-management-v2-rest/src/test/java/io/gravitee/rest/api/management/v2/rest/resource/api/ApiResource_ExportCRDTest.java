@@ -89,6 +89,17 @@ public class ApiResource_ExportCRDTest extends ApiResourceTest {
     }
 
     @Test
+    public void should_not_export_when_caller_cannot_read_the_plans() {
+        when(
+            permissionService.hasPermission(GraviteeContext.getExecutionContext(), RolePermission.API_PLAN, API, RolePermissionAction.READ)
+        ).thenReturn(false);
+
+        Response response = rootTarget().request().get();
+
+        assertThat(response.getStatus()).isEqualTo(FORBIDDEN_403);
+    }
+
+    @Test
     public void should_export() throws JsonProcessingException {
         Response response = rootTarget().request().get();
 
