@@ -17,10 +17,7 @@ package io.gravitee.rest.api.service.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.api.Assertions.fail;
 
-import io.gravitee.rest.api.service.common.ExecutionContext;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -30,32 +27,21 @@ import org.springframework.mock.env.MockEnvironment;
 
 class DefaultApplicationCreationPolicyTest {
 
-    private static final List<ExecutionContext> ACCESSIBLE_ENVIRONMENTS = List.of(
-        new ExecutionContext("DEFAULT", "DEFAULT"),
-        new ExecutionContext("DEFAULT", "OTHER")
-    );
-
     @Test
-    void should_enable_creation_when_the_installation_value_is_missing() {
-        assertThat(policyWith(new MockEnvironment()).environmentsWhereEnabled(() -> ACCESSIBLE_ENVIRONMENTS)).isEqualTo(
-            ACCESSIBLE_ENVIRONMENTS
-        );
+    void should_not_be_locked_when_the_installation_value_is_missing() {
+        assertThat(policyWith(new MockEnvironment()).isLockedByInstallation()).isFalse();
     }
 
     @ParameterizedTest
     @ValueSource(strings = { "true", "TRUE", "on", "yes", "1" })
-    void should_enable_creation_when_the_installation_value_is_on(String value) {
-        assertThat(policyWith(installationValue(value)).environmentsWhereEnabled(() -> ACCESSIBLE_ENVIRONMENTS)).isEqualTo(
-            ACCESSIBLE_ENVIRONMENTS
-        );
+    void should_not_be_locked_when_the_installation_value_is_on(String value) {
+        assertThat(policyWith(installationValue(value)).isLockedByInstallation()).isFalse();
     }
 
     @ParameterizedTest
     @ValueSource(strings = { "false", "FALSE", "off", "No", "0" })
-    void should_disable_creation_without_looking_up_environments_when_the_installation_value_is_off(String value) {
-        assertThat(
-            policyWith(installationValue(value)).environmentsWhereEnabled(() -> fail("accessible environments must not be looked up"))
-        ).isEmpty();
+    void should_be_locked_when_the_installation_value_is_off(String value) {
+        assertThat(policyWith(installationValue(value)).isLockedByInstallation()).isTrue();
     }
 
     @ParameterizedTest
