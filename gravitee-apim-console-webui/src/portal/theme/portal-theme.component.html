@@ -29,7 +29,7 @@
           mat-stroked-button
           type="button"
           (click)="restoreDefaultValues()"
-          [disabled]="isReadOnly"
+          [disabled]="isReadOnly || !defaultValues"
           matTooltip="Restore default values"
         >
           <mat-icon svgIcon="gio:refresh-ccw"></mat-icon>

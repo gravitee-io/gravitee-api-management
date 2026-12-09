@@ -73,6 +73,10 @@ export class PortalThemeHarness extends ComponentHarness {
     return (await this.getMonacoEditor()).setValue(css);
   }
 
+  async isRestoreDefaultsDisabled(): Promise<boolean> {
+    return (await this.getRestoreDefaultsButton()).isDisabled();
+  }
+
   async clickRestoreDefaults(): Promise<void> {
     return (await this.getRestoreDefaultsButton()).click();
   }

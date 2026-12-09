@@ -270,6 +270,19 @@ describe('PortalThemeComponent', () => {
       expect(await failingDefaultHarness.getFont()).toStrictEqual('"Roboto", sans-serif');
     });
 
+    it('should not offer to restore default values when the default theme cannot be loaded', async () => {
+      const failingDefaultFixture = TestBed.createComponent(PortalThemeComponent);
+      const failingDefaultHarness = await TestbedHarnessEnvironment.harnessForFixture(failingDefaultFixture, PortalThemeHarness);
+      failingDefaultFixture.autoDetectChanges();
+      httpTestingController
+        .expectOne({ method: 'GET', url: `${CONSTANTS_TESTING.env.v2BaseURL}/ui/themes/_default?type=PORTAL_NEXT` })
+        .flush({ message: 'Default theme unavailable' }, { status: 500, statusText: 'Internal Server Error' });
+      expectCurrentTheme(currentTheme);
+
+      expect(await failingDefaultHarness.isRestoreDefaultsDisabled()).toBe(true);
+      expect(await failingDefaultHarness.getPrimaryColor()).toStrictEqual(currentTheme.definition.color.primary);
+    });
+
     it('should show an error when the current theme cannot be loaded', async () => {
       const failingCurrentFixture = TestBed.createComponent(PortalThemeComponent);
       failingCurrentFixture.autoDetectChanges();

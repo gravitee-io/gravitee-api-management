@@ -132,7 +132,7 @@ export class PortalThemeComponent implements OnInit {
 
   private initialFormValue$: WritableSignal<ThemeVM> = signal({});
   private initialTheme: ThemePortalNext;
-  private defaultValues: ThemeVM;
+  protected defaultValues: ThemeVM | undefined;
   private destroyRef = inject(DestroyRef);
 
   constructor(
@@ -148,12 +148,12 @@ export class PortalThemeComponent implements OnInit {
     }
 
     forkJoin([
-      this.uiPortalThemeService.getDefaultTheme('PORTAL_NEXT').pipe(catchError(() => of({ definition: {} } as ThemePortalNext))),
+      this.uiPortalThemeService.getDefaultTheme('PORTAL_NEXT').pipe(catchError(() => of(undefined))),
       this.uiPortalThemeService.getCurrentTheme('PORTAL_NEXT'),
     ])
       .pipe(
-        tap(([defaultTheme, currentTheme]: [ThemePortalNext, ThemePortalNext]) => {
-          this.defaultValues = this.convertThemeToThemeVM(defaultTheme);
+        tap(([defaultTheme, currentTheme]: [ThemePortalNext | undefined, ThemePortalNext]) => {
+          this.defaultValues = defaultTheme ? this.convertThemeToThemeVM(defaultTheme) : undefined;
           this.initialTheme = currentTheme;
           this.portalThemeForm.patchValue(this.convertThemeToThemeVM(currentTheme, this.defaultValues));
           this.initialFormValue$.set(this.portalThemeForm.getRawValue());
