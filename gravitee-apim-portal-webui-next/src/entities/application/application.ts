@@ -85,6 +85,8 @@ export interface ApplicationSettingsOAuth {
 
 export interface ApplicationSettingsTls {
   client_certificate?: string;
+  /** Only sent on creation: a CSR as PEM text, or the base64 of its DER bytes. */
+  csr?: string;
 }
 
 export interface ApplicationLinks {

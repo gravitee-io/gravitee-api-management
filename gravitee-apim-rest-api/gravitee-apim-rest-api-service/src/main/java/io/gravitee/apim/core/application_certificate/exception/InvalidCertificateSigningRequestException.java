@@ -16,20 +16,30 @@
 package io.gravitee.apim.core.application_certificate.exception;
 
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import java.util.Map;
 
 public class InvalidCertificateSigningRequestException extends ValidationDomainException {
 
-    private InvalidCertificateSigningRequestException(String message) {
-        super(message, "clientCertificateRequest.invalid");
+    public static final String INVALID = "clientCertificateRequest.invalid";
+    public static final String TOO_LONG = "clientCertificateRequest.tooLong";
+
+    private InvalidCertificateSigningRequestException(String message, Map<String, String> parameters, String technicalCode) {
+        super(message, parameters, technicalCode);
     }
 
-    public static InvalidCertificateSigningRequestException notAPemRequest() {
-        return new InvalidCertificateSigningRequestException("The content is not a PEM-encoded certificate signing request (PKCS#10).");
+    public static InvalidCertificateSigningRequestException notAValidRequest() {
+        return new InvalidCertificateSigningRequestException(
+            "The content is not a valid certificate signing request (PKCS#10, PEM or base64-encoded DER).",
+            Map.of(),
+            INVALID
+        );
     }
 
     public static InvalidCertificateSigningRequestException tooLong(int maxLength) {
         return new InvalidCertificateSigningRequestException(
-            "The certificate signing request is longer than the " + maxLength + " characters allowed."
+            "The certificate signing request is longer than the " + maxLength + " characters allowed.",
+            Map.of("maxLength", String.valueOf(maxLength)),
+            TOO_LONG
         );
     }
 }

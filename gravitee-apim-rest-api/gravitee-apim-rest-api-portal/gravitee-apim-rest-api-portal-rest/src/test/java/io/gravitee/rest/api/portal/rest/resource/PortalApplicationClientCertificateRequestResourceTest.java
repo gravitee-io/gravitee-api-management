@@ -21,6 +21,7 @@ import static fixtures.core.model.CertificateSigningRequestFixtures.aCsrLongerTh
 import static fixtures.core.model.CertificateSigningRequestFixtures.aPrivateKey;
 import static fixtures.core.model.CertificateSigningRequestFixtures.anEcCsr;
 import static fixtures.core.model.CertificateSigningRequestFixtures.anRsaCsr;
+import static fixtures.core.model.CertificateSigningRequestFixtures.base64Der;
 import static jakarta.ws.rs.client.Entity.json;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -144,6 +145,32 @@ class PortalApplicationClientCertificateRequestResourceTest extends AbstractReso
             assertThat(clientCertificateRequestCrudService.storage())
                 .extracting(stored -> stored.getCsr().pem())
                 .containsExactly(second);
+        }
+    }
+
+    @Nested
+    class Der {
+
+        @Test
+        void should_answer_201_with_a_der_request_returned_as_pem() {
+            var pem = anRsaCsr();
+
+            var response = target().request().post(json(new SubmitClientCertificateRequestInput().csr(base64Der(pem))));
+
+            assertThat(response.getStatus()).isEqualTo(HttpStatusCode.CREATED_201);
+            var body = response.readEntity(PortalClientCertificateRequest.class);
+            assertThat(body.getCsr()).startsWith("-----BEGIN CERTIFICATE REQUEST-----\n").isEqualTo(pem.replace("\r\n", "\n"));
+            assertThat(clientCertificateRequestCrudService.storage())
+                .extracting(stored -> stored.getCsr().pem())
+                .containsExactly(body.getCsr());
+        }
+
+        @Test
+        void should_answer_400_to_a_der_certificate_and_store_nothing() {
+            var response = target().request().post(json(new SubmitClientCertificateRequestInput().csr(base64Der(aCertificate()))));
+
+            assertThat(response.getStatus()).isEqualTo(HttpStatusCode.BAD_REQUEST_400);
+            assertThat(clientCertificateRequestCrudService.storage()).isEmpty();
         }
     }
 

@@ -35,6 +35,7 @@ import {
   fakeBrowserApplicationType,
 } from '../../../../entities/application/application.fixture';
 import { BreadcrumbService } from '../../../../services/breadcrumb.service';
+import { ConfigService } from '../../../../services/config.service';
 import { ObservabilityBreakpointService } from '../../../../services/observability-breakpoint.service';
 import { AppTestingModule, TESTING_BASE_URL } from '../../../../testing/app-testing.module';
 import { applicationListBreadcrumb } from '../application-breadcrumbs';
@@ -600,6 +601,453 @@ describe('CreateApplicationComponent', () => {
       expect(req.request.body.settings.tls.client_certificate).toContain('BEGIN CERTIFICATE');
 
       req.flush(fakeApplication({ id: 'new-app-id' }));
+    });
+  });
+
+  describe('Certificate signing request', () => {
+    const PEM_CSR = '-----BEGIN CERTIFICATE REQUEST-----\nMIIBfake\n-----END CERTIFICATE REQUEST-----\n';
+    const DER_BYTES = new Uint8Array([0x30, 0x82, 0x01, 0x0a, 0xff, 0x00]);
+    const readAsArrayBuffer = FileReader.prototype.readAsArrayBuffer;
+
+    afterEach(() => {
+      FileReader.prototype.readAsArrayBuffer = readAsArrayBuffer;
+    });
+
+    async function createComponentWithCsrUpload(enabled: boolean): Promise<void> {
+      flushInitialApplicationTypes();
+      const configService = TestBed.inject(ConfigService);
+      configService.configuration = { ...configService.configuration, portalNext: { csrUpload: { enabled } } };
+
+      fixture = TestBed.createComponent(CreateApplicationComponent);
+      component = fixture.componentInstance;
+      harnessLoader = TestbedHarnessEnvironment.loader(fixture);
+      fixture.detectChanges();
+      flushInitialApplicationTypes();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    }
+
+    async function setName(name: string): Promise<void> {
+      const nameInput = await harnessLoader.getHarness(MatInputHarness.with({ selector: '[formControlName="name"]' }));
+      await nameInput.setValue(name);
+    }
+
+    /** Selects a file through the file input, as the browser does, and waits for it to be read. */
+    async function selectCsrFile(file: File): Promise<void> {
+      const fileRead = waitForNextFileRead();
+      chooseCsrFile(file);
+      await fileRead;
+      fixture.detectChanges();
+    }
+
+    function chooseCsrFile(file: File): void {
+      const input: HTMLInputElement = fixture.nativeElement.querySelector('[data-testid="csr-file-input"]');
+      Object.defineProperty(input, 'files', { value: [file], configurable: true });
+      input.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    }
+
+    interface HeldFileRead {
+      finish(): Promise<void>;
+      fail(): Promise<void>;
+    }
+
+    /** Holds the next file reads until the test finishes or fails each one, in the order it chooses. */
+    function holdFileReads(): HeldFileRead[] {
+      const held: HeldFileRead[] = [];
+      jest.spyOn(FileReader.prototype, 'readAsArrayBuffer').mockImplementation(function (this: FileReader, blob: Blob) {
+        held.push(holdFileRead(this, blob));
+      });
+      return held;
+    }
+
+    function holdFileRead(reader: FileReader, blob: Blob): HeldFileRead {
+      return {
+        finish: () =>
+          new Promise<void>(resolve => {
+            reader.addEventListener('loadend', () => setTimeout(resolve, 0));
+            readAsArrayBuffer.call(reader, blob);
+          }).then(() => fixture.detectChanges()),
+        fail: () =>
+          new Promise<void>(resolve => {
+            reader.onerror?.(new ProgressEvent('error'));
+            setTimeout(resolve, 0);
+          }).then(() => fixture.detectChanges()),
+      };
+    }
+
+    /** Resolves one task after the next file read ends, once the component's handling of the read content has settled. */
+    function waitForNextFileRead(): Promise<void> {
+      return new Promise(resolve => {
+        jest.spyOn(FileReader.prototype, 'readAsArrayBuffer').mockImplementationOnce(function (this: FileReader, blob: Blob) {
+          this.addEventListener('loadend', () => setTimeout(resolve, 0));
+          readAsArrayBuffer.call(this, blob);
+        });
+      });
+    }
+
+    function flushCreateWithError(error: { code: string; message: string }): void {
+      httpTestingController
+        .expectOne(`${TESTING_BASE_URL}/applications`)
+        .flush({ errors: [{ ...error, status: '400' }] }, { status: 400, statusText: 'Bad Request' });
+      fixture.detectChanges();
+    }
+
+    async function clickCreate(): Promise<void> {
+      const createButton = await harnessLoader.getHarness(MatButtonHarness.with({ text: /Create/ }));
+      await createButton.click();
+    }
+
+    describe('when CSR upload is disabled', () => {
+      beforeEach(async () => {
+        await createComponentWithCsrUpload(false);
+      });
+
+      it('should not offer a CSR', () => {
+        expect(fixture.nativeElement.querySelector('[data-testid="csr-field"]')).toBeNull();
+      });
+
+      it('should create an application with a PEM certificate as before', async () => {
+        await setName('Payments');
+        component.form.controls.clientCertificate.setValue('-----BEGIN CERTIFICATE-----\nMOCK\n-----END CERTIFICATE-----');
+        await clickCreate();
+
+        const req = httpTestingController.expectOne(`${TESTING_BASE_URL}/applications`);
+        expect(req.request.body.settings.tls).toEqual({
+          client_certificate: '-----BEGIN CERTIFICATE-----\nMOCK\n-----END CERTIFICATE-----',
+        });
+        req.flush(fakeApplication({ id: 'new-app-id' }));
+      });
+    });
+
+    describe('when CSR upload is enabled', () => {
+      beforeEach(async () => {
+        await createComponentWithCsrUpload(true);
+      });
+
+      it('should offer to upload or paste a CSR', () => {
+        expect(fixture.nativeElement.querySelector('[data-testid="csr-field"]')).toBeTruthy();
+        expect(fixture.nativeElement.querySelector('[data-testid="csr-file-input"]').getAttribute('accept')).toBe('.csr,.req,.pem');
+        expect(fixture.nativeElement.querySelector('textarea[formControlName="csr"]')).toBeTruthy();
+      });
+
+      it('should create an application with a pasted PEM CSR and no certificate', async () => {
+        await setName('Payments');
+        const textarea = await harnessLoader.getHarness(MatInputHarness.with({ selector: '[formControlName="csr"]' }));
+        await textarea.setValue(PEM_CSR);
+        await clickCreate();
+
+        const req = httpTestingController.expectOne(`${TESTING_BASE_URL}/applications`);
+        expect(req.request.body.settings.tls).toEqual({ csr: PEM_CSR.trim() });
+        req.flush(fakeApplication({ id: 'new-app-id' }));
+        expect(routerNavigateSpy).toHaveBeenCalledWith(['/dashboard/applications', 'new-app-id']);
+      });
+
+      it('should put an uploaded PEM .csr file in the text field and send it as text', async () => {
+        await setName('Payments');
+        await selectCsrFile(new File([PEM_CSR], 'payments.csr'));
+
+        expect(component.form.controls.csr.value).toBe(PEM_CSR);
+        expect(component.derCsrFile()).toBeNull();
+
+        await clickCreate();
+        const req = httpTestingController.expectOne(`${TESTING_BASE_URL}/applications`);
+        expect(req.request.body.settings.tls).toEqual({ csr: PEM_CSR.trim() });
+        req.flush(fakeApplication({ id: 'new-app-id' }));
+      });
+
+      it('should send a binary .req file as base64', async () => {
+        await setName('Payments');
+        await selectCsrFile(new File([DER_BYTES], 'payments.req'));
+
+        expect(fixture.nativeElement.querySelector('[data-testid="csr-der-file"]').textContent).toContain('payments.req');
+        expect(fixture.nativeElement.querySelector('textarea[formControlName="csr"]')).toBeNull();
+
+        await clickCreate();
+        const req = httpTestingController.expectOne(`${TESTING_BASE_URL}/applications`);
+        expect(req.request.body.settings.tls).toEqual({ csr: btoa(String.fromCharCode(...DER_BYTES)) });
+        req.flush(fakeApplication({ id: 'new-app-id' }));
+      });
+
+      it('should send both a certificate and a CSR when both are given', async () => {
+        await setName('Payments');
+        component.form.controls.clientCertificate.setValue('-----BEGIN CERTIFICATE-----\nMOCK\n-----END CERTIFICATE-----');
+        component.form.controls.csr.setValue(PEM_CSR);
+        await clickCreate();
+
+        const req = httpTestingController.expectOne(`${TESTING_BASE_URL}/applications`);
+        expect(req.request.body.settings.tls).toEqual({
+          client_certificate: '-----BEGIN CERTIFICATE-----\nMOCK\n-----END CERTIFICATE-----',
+          csr: PEM_CSR.trim(),
+        });
+        req.flush(fakeApplication({ id: 'new-app-id' }));
+      });
+
+      it('should send no CSR once the binary file is removed', async () => {
+        await setName('Payments');
+        await selectCsrFile(new File([DER_BYTES], 'payments.req'));
+        fixture.nativeElement.querySelector('[data-testid="csr-remove-file"]').click();
+        fixture.detectChanges();
+
+        expect(fixture.nativeElement.querySelector('[data-testid="csr-der-file"]')).toBeNull();
+        expect(fixture.nativeElement.querySelector('[data-testid="csr-textarea"]')).toBeTruthy();
+        await clickCreate();
+
+        const req = httpTestingController.expectOne(`${TESTING_BASE_URL}/applications`);
+        expect(req.request.body.settings.tls).toBeUndefined();
+        req.flush(fakeApplication({ id: 'new-app-id' }));
+      });
+
+      it('should read a PEM file saved with a byte order mark as PEM', async () => {
+        await setName('Payments');
+        await selectCsrFile(new File([new Uint8Array([0xef, 0xbb, 0xbf]), PEM_CSR], 'payments.pem'));
+
+        expect(component.derCsrFile()).toBeNull();
+        expect(component.form.controls.csr.value).toBe(PEM_CSR);
+
+        await clickCreate();
+        const req = httpTestingController.expectOne(`${TESTING_BASE_URL}/applications`);
+        expect(req.request.body.settings.tls).toEqual({ csr: PEM_CSR.trim() });
+        req.flush(fakeApplication({ id: 'new-app-id' }));
+      });
+
+      it('should send the PEM file chosen after a binary one, not the binary one', async () => {
+        await setName('Payments');
+        await selectCsrFile(new File([DER_BYTES], 'payments.req'));
+        await selectCsrFile(new File([PEM_CSR], 'payments.csr'));
+
+        expect(fixture.nativeElement.querySelector('[data-testid="csr-der-file"]')).toBeNull();
+
+        await clickCreate();
+        const req = httpTestingController.expectOne(`${TESTING_BASE_URL}/applications`);
+        expect(req.request.body.settings.tls).toEqual({ csr: PEM_CSR.trim() });
+        req.flush(fakeApplication({ id: 'new-app-id' }));
+      });
+
+      it('should refuse a pasted request that is not PEM', async () => {
+        await setName('Payments');
+        component.form.controls.csr.setValue('MIIBfakebase64');
+        fixture.detectChanges();
+
+        expect(component.form.controls.csr.hasError('notPem')).toBe(true);
+        const createButton = await harnessLoader.getHarness(MatButtonHarness.with({ text: /Create/ }));
+        expect(await createButton.isDisabled()).toBe(true);
+      });
+
+      it('should show the invalid request error, and not the general one, when the server refuses the CSR', async () => {
+        await setName('Payments');
+        await selectCsrFile(new File(['just some text'], 'notes.req'));
+        await clickCreate();
+
+        flushCreateWithError({ code: 'errors.clientCertificateRequest.invalid', message: 'Refused by the server' });
+
+        expect(fixture.nativeElement.querySelector('[data-testid="csr-error"]').textContent).toContain(
+          'This is not a valid certificate request',
+        );
+        expect(fixture.nativeElement.querySelector('.error-message')).toBeNull();
+        expect(routerNavigateSpy).not.toHaveBeenCalled();
+      });
+
+      it('should refuse a request longer than 16384 characters without calling the API', async () => {
+        await setName('Payments');
+        await selectCsrFile(new File([new Uint8Array(12_289).fill(0x30)], 'huge.req'));
+        await clickCreate();
+
+        httpTestingController.expectNone(`${TESTING_BASE_URL}/applications`);
+        expect(fixture.nativeElement.querySelector('[data-testid="csr-error"]').textContent).toContain('too long');
+      });
+
+      it('should send a request of exactly 16384 characters', async () => {
+        const derOf16384Base64Characters = new Uint8Array(12_288).fill(0x30);
+        await setName('Payments');
+        await selectCsrFile(new File([derOf16384Base64Characters], 'largest.req'));
+        await clickCreate();
+
+        const req = httpTestingController.expectOne(`${TESTING_BASE_URL}/applications`);
+        expect(req.request.body.settings.tls.csr).toHaveLength(16_384);
+        expect(fixture.nativeElement.querySelector('[data-testid="csr-error"]')).toBeNull();
+        req.flush(fakeApplication({ id: 'new-app-id' }));
+      });
+
+      describe('while a file is being read', () => {
+        it('should not create the application until the read ends', async () => {
+          await setName('Payments');
+          const reads = holdFileReads();
+          chooseCsrFile(new File([DER_BYTES], 'payments.req'));
+
+          const createButton = await harnessLoader.getHarness(MatButtonHarness.with({ text: /Create/ }));
+          expect(await createButton.isDisabled()).toBe(true);
+          component.onCreate();
+          httpTestingController.expectNone(`${TESTING_BASE_URL}/applications`);
+
+          await reads[0].finish();
+          expect(await createButton.isDisabled()).toBe(false);
+          await createButton.click();
+          const req = httpTestingController.expectOne(`${TESTING_BASE_URL}/applications`);
+          expect(req.request.body.settings.tls).toEqual({ csr: btoa(String.fromCharCode(...DER_BYTES)) });
+          req.flush(fakeApplication({ id: 'new-app-id' }));
+        });
+
+        it('should keep the latest file when an earlier read ends last', async () => {
+          await setName('Payments');
+          const reads = holdFileReads();
+          chooseCsrFile(new File([DER_BYTES], 'first.req'));
+          chooseCsrFile(new File([PEM_CSR], 'second.csr'));
+
+          await reads[1].finish();
+          await reads[0].finish();
+
+          expect(fixture.nativeElement.querySelector('[data-testid="csr-der-file"]')).toBeNull();
+          expect(component.form.controls.csr.value).toBe(PEM_CSR);
+          await clickCreate();
+          const req = httpTestingController.expectOne(`${TESTING_BASE_URL}/applications`);
+          expect(req.request.body.settings.tls).toEqual({ csr: PEM_CSR.trim() });
+          req.flush(fakeApplication({ id: 'new-app-id' }));
+        });
+
+        it('should not bring back a file removed before its read ended', async () => {
+          await setName('Payments');
+          await selectCsrFile(new File([DER_BYTES], 'first.req'));
+          const reads = holdFileReads();
+          chooseCsrFile(new File([DER_BYTES], 'second.req'));
+          fixture.nativeElement.querySelector('[data-testid="csr-remove-file"]').click();
+          fixture.detectChanges();
+
+          await reads[0].finish();
+
+          expect(fixture.nativeElement.querySelector('[data-testid="csr-der-file"]')).toBeNull();
+          await clickCreate();
+          const req = httpTestingController.expectOne(`${TESTING_BASE_URL}/applications`);
+          expect(req.request.body.settings.tls).toBeUndefined();
+          req.flush(fakeApplication({ id: 'new-app-id' }));
+        });
+
+        it('should drop the previous file and say so when the new file cannot be read', async () => {
+          await setName('Payments');
+          await selectCsrFile(new File([DER_BYTES], 'first.req'));
+          const reads = holdFileReads();
+          chooseCsrFile(new File([DER_BYTES], 'second.req'));
+
+          await reads[0].fail();
+
+          expect(fixture.nativeElement.querySelector('[data-testid="csr-der-file"]')).toBeNull();
+          expect(fixture.nativeElement.querySelector('[data-testid="csr-error"]').textContent).toContain('could not be read');
+          await clickCreate();
+          const req = httpTestingController.expectOne(`${TESTING_BASE_URL}/applications`);
+          expect(req.request.body.settings.tls).toBeUndefined();
+          req.flush(fakeApplication({ id: 'new-app-id' }));
+        });
+      });
+
+      describe('when the application was created without its CSR', () => {
+        beforeEach(async () => {
+          await setName('Payments');
+          component.form.controls.csr.setValue(PEM_CSR);
+          await clickCreate();
+          httpTestingController.expectOne(`${TESTING_BASE_URL}/applications`).flush(
+            {
+              errors: [
+                {
+                  code: 'errors.application.createdWithoutCertificateRequest',
+                  message: 'Application [created-app-id] was created, but …',
+                  parameters: { applicationId: 'created-app-id' },
+                  status: '500',
+                },
+              ],
+            },
+            { status: 500, statusText: 'Internal Server Error' },
+          );
+          fixture.detectChanges();
+        });
+
+        it('should say the application exists and not offer to create it again', async () => {
+          expect(fixture.nativeElement.querySelector('[data-testid="created-without-csr"]').textContent).toContain(
+            'Your application was created',
+          );
+          expect(fixture.nativeElement.textContent).not.toContain('There was an error creating your application');
+          const createButton = await harnessLoader.getHarness(MatButtonHarness.with({ text: /Create/ }));
+          expect(await createButton.isDisabled()).toBe(true);
+        });
+
+        it('should open the created application', () => {
+          fixture.nativeElement.querySelector('[data-testid="open-created-application"]').click();
+
+          expect(routerNavigateSpy).toHaveBeenCalledWith(['/dashboard/applications', 'created-app-id']);
+        });
+      });
+
+      describe('after the server refused the CSR', () => {
+        beforeEach(async () => {
+          await setName('Payments');
+          await selectCsrFile(new File(['just some text'], 'notes.req'));
+          await clickCreate();
+          flushCreateWithError({ code: 'errors.clientCertificateRequest.invalid', message: 'Refused by the server' });
+          expect(fixture.nativeElement.querySelector('[data-testid="csr-error"]')).toBeTruthy();
+        });
+
+        it('should clear the error when another file is chosen', async () => {
+          await selectCsrFile(new File([PEM_CSR], 'payments.csr'));
+
+          expect(fixture.nativeElement.querySelector('[data-testid="csr-error"]')).toBeNull();
+        });
+
+        it('should clear the error when the binary file is removed', () => {
+          fixture.nativeElement.querySelector('[data-testid="csr-remove-file"]').click();
+          fixture.detectChanges();
+
+          expect(fixture.nativeElement.querySelector('[data-testid="csr-error"]')).toBeNull();
+        });
+
+        it('should clear the error when the form is sent again', async () => {
+          await clickCreate();
+
+          expect(fixture.nativeElement.querySelector('[data-testid="csr-error"]')).toBeNull();
+          httpTestingController.expectOne(`${TESTING_BASE_URL}/applications`).flush(fakeApplication({ id: 'new-app-id' }));
+        });
+      });
+
+      it('should show the too long error when the server refuses the CSR for its length', async () => {
+        await setName('Payments');
+        component.form.controls.csr.setValue(PEM_CSR);
+        await clickCreate();
+
+        flushCreateWithError({
+          code: 'errors.clientCertificateRequest.tooLong',
+          message: 'The certificate signing request is longer than the 16384 characters allowed.',
+        });
+
+        expect(fixture.nativeElement.querySelector('[data-testid="csr-error"]').textContent).toContain('too long');
+        expect(fixture.nativeElement.querySelector('.error-message')).toBeNull();
+      });
+
+      it('should show the general error for another validation error, even if its message mentions the request', async () => {
+        const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation();
+        await setName('Payments');
+        component.form.controls.csr.setValue(PEM_CSR);
+        await clickCreate();
+
+        flushCreateWithError({ code: 'errors.validation', message: 'Something about the certificate signing request' });
+
+        expect(fixture.nativeElement.querySelector('[data-testid="csr-error"]')).toBeNull();
+        expect(fixture.nativeElement.querySelector('.error-message')).toBeTruthy();
+        consoleErrorSpy.mockRestore();
+      });
+
+      it('should show the general error when creation fails for another reason', async () => {
+        const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation();
+        await setName('Payments');
+        component.form.controls.csr.setValue(PEM_CSR);
+        await clickCreate();
+
+        httpTestingController
+          .expectOne(`${TESTING_BASE_URL}/applications`)
+          .flush({ errors: [{ message: 'Forbidden' }] }, { status: 403, statusText: 'Forbidden' });
+        fixture.detectChanges();
+
+        expect(fixture.nativeElement.querySelector('[data-testid="csr-error"]')).toBeNull();
+        expect(fixture.nativeElement.querySelector('.error-message')).toBeTruthy();
+        consoleErrorSpy.mockRestore();
+      });
     });
   });
 

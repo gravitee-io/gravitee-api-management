@@ -15,6 +15,7 @@
  */
 package fixtures.core.model;
 
+import java.io.StringReader;
 import java.io.StringWriter;
 import java.math.BigInteger;
 import java.security.KeyPair;
@@ -22,6 +23,7 @@ import java.security.KeyPairGenerator;
 import java.security.spec.ECGenParameterSpec;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Base64;
 import java.util.Date;
 import java.util.stream.IntStream;
 import javax.security.auth.x500.X500Principal;
@@ -34,6 +36,7 @@ import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
 import org.bouncycastle.openssl.jcajce.JcaPEMWriter;
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
 import org.bouncycastle.pkcs.jcajce.JcaPKCS10CertificationRequestBuilder;
+import org.bouncycastle.util.io.pem.PemReader;
 
 /**
  * Generates CSRs, certificates and keys at run time, so that no key material is committed.
@@ -71,6 +74,19 @@ public final class CertificateSigningRequestFixtures {
     /** A valid RSA-2048 CSR with enough subject alternative names to be longer than 16384 characters. */
     public static String aCsrLongerThan16384Characters() {
         return csr(RSA_2048, "SHA256withRSA", 400);
+    }
+
+    /** The DER bytes of a PEM object (a request, a certificate, a key), base64-encoded on one line, as a binary upload is sent. */
+    public static String base64Der(String pem) {
+        return Base64.getEncoder().encodeToString(der(pem));
+    }
+
+    public static byte[] der(String pem) {
+        try (var reader = new PemReader(new StringReader(pem))) {
+            return reader.readPemObject().getContent();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     public static String aCertificate() {
