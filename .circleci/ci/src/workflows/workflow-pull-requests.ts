@@ -56,6 +56,7 @@ import {
   GammaWebuiBuildJob,
 } from '../jobs';
 import { orbs } from '../orbs';
+import { expandedJobNames, REPOSITORY_MATRICES, repositoryTestJobFor } from './repository-matrices';
 
 export class PullRequestsWorkflow {
   static create(dynamicConfig: Config, environment: CircleCIEnvironment): Workflow {
@@ -298,6 +299,25 @@ export class PullRequestsWorkflow {
           }),
         );
         requires.push('Test repository');
+      }
+
+      // Only a pull request narrows the matrices to what it changed; an unfiltered build leaves them
+      // to the scheduled repositories_tests pipeline rather than run every subset at once.
+      if (filterJobs) {
+        REPOSITORY_MATRICES.forEach(({ engine, name, pullRequest }) => {
+          if (!pullRequest?.when(environment.changedFiles)) {
+            return;
+          }
+          jobs.push(
+            new workflow.WorkflowJob(repositoryTestJobFor(engine, dynamicConfig, environment), {
+              name,
+              context: config.jobContext,
+              requires: ['Build backend'],
+              matrix: pullRequest.matrix,
+            }),
+          );
+          requires.push(...expandedJobNames(name, pullRequest.matrix));
+        });
       }
     }
 
