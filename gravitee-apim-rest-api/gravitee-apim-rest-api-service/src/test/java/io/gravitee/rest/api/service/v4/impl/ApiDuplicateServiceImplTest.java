@@ -42,6 +42,7 @@ import io.gravitee.definition.model.v4.listener.http.Path;
 import io.gravitee.definition.model.v4.listener.tcp.TcpListener;
 import io.gravitee.rest.api.idp.api.authentication.UserDetails;
 import io.gravitee.rest.api.model.PrimaryOwnerEntity;
+import io.gravitee.rest.api.model.context.OriginContext;
 import io.gravitee.rest.api.model.v4.api.ApiEntity;
 import io.gravitee.rest.api.model.v4.api.DuplicateOptions;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
@@ -326,6 +327,18 @@ public class ApiDuplicateServiceImplTest {
         var captor = ArgumentCaptor.forClass(PlanEntity.class);
         verify(planService, times(sourceApi.getPlans().size())).createOrUpdatePlan(any(), captor.capture());
         Assertions.assertThat(captor.getAllValues()).extracting(PlanEntity::getHrid).containsOnlyNulls();
+    }
+
+    @Test
+    void should_create_a_management_api_when_the_source_is_kubernetes_managed() {
+        ApiEntity kubernetesApi = sourceApi
+            .toBuilder()
+            .originContext(new OriginContext.Kubernetes(OriginContext.Kubernetes.Mode.FULLY_MANAGED, "MANAGEMENT"))
+            .build();
+
+        ApiEntity duplicated = service.duplicate(GraviteeContext.getExecutionContext(), kubernetesApi, duplicateOptions);
+
+        assertThat(duplicated).hasOriginContext(new OriginContext.Management());
     }
 
     @Test
