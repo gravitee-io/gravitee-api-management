@@ -305,7 +305,7 @@ export class PullRequestsWorkflow {
       // to the scheduled repositories_tests pipeline rather than run every subset at once.
       if (filterJobs) {
         REPOSITORY_MATRICES.forEach(({ engine, name, pullRequest }) => {
-          if (!pullRequest?.when(environment.changedFiles)) {
+          if (!pullRequest?.when(environment.changedFiles, environment.changedVersionProperties ?? [])) {
             return;
           }
           jobs.push(
