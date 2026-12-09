@@ -16,6 +16,7 @@
 import {
   chainsDistributionRelease,
   changedFiles,
+  changedVersionProperties,
   coreVersionFromTag,
   diffRef,
   distributionVersionFromTag,
@@ -112,14 +113,15 @@ const supportBranches = isBridgeRun || isSupportBranchPush ? remoteSupportBranch
  *     - if the branch is supported ( CIRCLE_BRANCH is master or a support branch )
  *     - if we are working on a branch with changes committed on the base branch
  */
-const changed =
-  releasedByTag !== undefined || isSupportBranchOrMaster(CIRCLE_BRANCH)
-    ? Promise.resolve([])
-    : changedFiles(diffRef(GIT_COMMON_COMMIT_HASH, GIT_BASE_BRANCH));
+const comparedWithBase = releasedByTag === undefined && !isSupportBranchOrMaster(CIRCLE_BRANCH);
+const changed = comparedWithBase ? changedFiles(diffRef(GIT_COMMON_COMMIT_HASH, GIT_BASE_BRANCH)) : Promise.resolve([]);
+const versionProperties = comparedWithBase
+  ? changedVersionProperties(diffRef(GIT_COMMON_COMMIT_HASH, GIT_BASE_BRANCH))
+  : Promise.resolve([]);
 
-Promise.all([changed, dockerTagAsLatest, releasedTags, supportBranches, releaseDistributionAfter])
+Promise.all([changed, versionProperties, dockerTagAsLatest, releasedTags, supportBranches, releaseDistributionAfter])
   .then(
-    ([changes, tagAsLatest, tags, branches, distributionAfter]) =>
+    ([changes, properties, tagAsLatest, tags, branches, distributionAfter]) =>
       ({
         baseBranch: GIT_BASE_BRANCH,
         branch: CIRCLE_BRANCH,
@@ -136,6 +138,7 @@ Promise.all([changed, dockerTagAsLatest, releasedTags, supportBranches, releaseD
         releaseDistributionAfter: distributionAfter,
         graviteeioVersion: releasedByTag ?? CI_GRAVITEEIO_VERSION,
         changedFiles: changes,
+        changedVersionProperties: properties,
         apimVersionPath: APIM_VERSION_PATH ?? '/home/circleci/project/pom.xml',
         dockerTagAsLatest: tagAsLatest,
         releasedTags: tags,
