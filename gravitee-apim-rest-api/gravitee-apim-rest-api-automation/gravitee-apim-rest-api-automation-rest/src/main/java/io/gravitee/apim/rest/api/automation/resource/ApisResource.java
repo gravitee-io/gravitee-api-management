@@ -25,7 +25,6 @@ import io.gravitee.apim.core.api.model.crd.ApiCRDSpec;
 import io.gravitee.apim.core.api.model.crd.ApiCRDStatus;
 import io.gravitee.apim.core.api.use_case.ImportApiCRDUseCase;
 import io.gravitee.apim.core.exception.ValidationDomainException;
-import io.gravitee.apim.core.shared_policy_group.crud_service.SharedPolicyGroupCrudService;
 import io.gravitee.apim.core.utils.CollectionUtils;
 import io.gravitee.apim.rest.api.automation.helpers.CrdIdHelper;
 import io.gravitee.apim.rest.api.automation.helpers.SharedPolicyGroupIdHelper;
@@ -66,9 +65,6 @@ public class ApisResource extends AbstractResource {
 
     @Inject
     private ApiCRDTargetDomainService apiCRDTargetDomainService;
-
-    @Inject
-    private SharedPolicyGroupCrudService sharedPolicyGroupCrudService;
 
     @Context
     private ResourceContext resourceContext;
@@ -138,8 +134,8 @@ public class ApisResource extends AbstractResource {
 
         ApiCRDStatus apiCRDStatus = importApiCRDUseCase.execute(new ImportApiCRDUseCase.Input(auditInfo, apiCRDSpec)).status();
 
-        SharedPolicyGroupIdHelper.replaceSharedPolicyGroupIdWithHrid(spec, sharedPolicyGroupCrudService, executionContext);
-        return Response.ok(ApiMapper.INSTANCE.apiV4SpecAndStatusToApiV4State(spec, apiCRDStatus)).build();
+        // The import rewrites some values (listener paths, CORS headers): answer what it stored, so clients need no GET
+        return Response.ok(getApiResource().exportState(apiCRDStatus.getId(), false, apiCRDStatus.getErrors())).build();
     }
 
     private void authorizeImport(ApiCRDSpec spec, String environmentId) {
