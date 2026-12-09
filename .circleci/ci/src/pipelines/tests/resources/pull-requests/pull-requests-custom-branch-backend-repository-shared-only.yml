@@ -1,0 +1,1107 @@
+# This file is generated from the TypeScript sources in .circleci/ci.
+# Do not edit it by hand — run `npm run generate` instead.
+
+version: 2.1
+setup: false
+parameters:
+  gio_action:
+    type: string
+    default: pull_requests
+    description: ""
+  dry_run:
+    type: boolean
+    default: true
+    description: Run in dry run mode?
+  graviteeio_version:
+    type: string
+    default: ""
+    description: Version of APIM to be used in docker images
+  with_distribution:
+    type: boolean
+    default: false
+    description: "prepare_core_release only: release the distribution once the core is published"
+  apim_version_path:
+    type: string
+    default: /home/circleci/project/pom.xml
+    description: Path to pom.xml with APIM version
+commands:
+  cmd-install-yarn:
+    steps:
+      - run:
+          name: Enable Corepack and Set Yarn Version
+          command: |-
+            corepack enable || sudo corepack enable
+                    yarn set version 4.1.1
+  cmd-restore-maven-job-cache:
+    parameters:
+      jobName:
+        type: string
+        default: ""
+        description: The job name
+    steps:
+      - restore_cache:
+          keys:
+            - gravitee-api-management-v16-<< parameters.jobName >>-{{ .Branch }}-{{ checksum "pom.xml" }}
+            - gravitee-api-management-v16-<< parameters.jobName >>-{{ .Branch }}
+            - gravitee-api-management-v16-<< parameters.jobName >>-master-
+    description: Restore Maven cache for a dedicated job
+  cmd-save-maven-job-cache:
+    parameters:
+      jobName:
+        type: string
+        default: ""
+        description: The job name
+    steps:
+      - run:
+          name: Exclude all APIM artefacts from cache.
+          command: rm -rf ~/.m2/repository/io/gravitee/apim
+          when: always
+      - run:
+          name: Drop failed resolution markers from cache.
+          command: find ~/.m2 -name '*.lastUpdated' -delete
+          when: always
+      - save_cache:
+          key: gravitee-api-management-v16-<< parameters.jobName >>-{{ .Branch }}-{{ checksum "pom.xml" }}
+          paths:
+            - ~/.m2
+          when: always
+    description: Save Maven cache for a dedicated job
+  cmd-notify-on-failure:
+    steps:
+      - keeper/env-export:
+          secret-url: keeper://ZOz4db245GNaETVwmPBk8w/field/password
+          var-name: SLACK_ACCESS_TOKEN
+      - slack/notify:
+          channel: C02JENTV2AX
+          branch_pattern: master,[0-9]+\.[0-9]+\.x
+          event: fail
+          template: basic_fail_1
+  cmd-azure-artifacts-token:
+    steps:
+      - keeper/install
+      - run:
+          name: Get an Azure Artifacts token
+          command: |-
+            CLIENT_ID=$(ksm secret notation keeper://UryantA7MvZe8fkWwcUt8g/field/login)
+            CLIENT_SECRET=$(ksm secret notation keeper://UryantA7MvZe8fkWwcUt8g/field/password)
+            TENANT=$(ksm secret notation keeper://UryantA7MvZe8fkWwcUt8g/custom_field/tenant)
+
+            # --data-urlencode rather than -d, which sends its argument verbatim: a client secret holding
+            # a +, & or = is mangled by the form decoder on the other side. Entra secrets routinely do.
+            #
+            # The status is captured instead of being left to --fail. Steps run under `bash -eo pipefail`,
+            # where a failing command substitution aborts the step on the spot — the diagnostics below would
+            # never run, and the job would die without printing anything at all.
+            RESPONSE=$(curl -sS --retry 3 --retry-all-errors --retry-delay 5 --max-time 30 \
+              -w '\n%{http_code}' -X POST \
+              "https://login.microsoftonline.com/${TENANT}/oauth2/v2.0/token" \
+              --data-urlencode "client_id=${CLIENT_ID}" \
+              --data-urlencode "client_secret=${CLIENT_SECRET}" \
+              --data-urlencode "scope=499b84ac-1321-427f-aa17-267ca6975798/.default" \
+              --data-urlencode "grant_type=client_credentials") || RESPONSE=""
+
+            CODE=$(printf '%s' "$RESPONSE" | tail -1)
+            BODY=$(printf '%s' "$RESPONSE" | sed '$d')
+
+            if [ "$CODE" != "200" ]; then
+              echo "Entra refused to issue a token (HTTP ${CODE:-no answer})." >&2
+              # || true: a non-JSON body would make jq exit non-zero and, under pipefail, cut the two
+              # lines below — losing the diagnostics this branch exists to print.
+              printf '%s' "$BODY" | jq -r '.error_description // empty' >&2 || true
+              echo "Same secret as job-deploy-on-azure: if it expired, that job is failing too." >&2
+              exit 1
+            fi
+
+            TOKEN=$(printf '%s' "$BODY" | jq -r '.access_token // empty') || TOKEN=''
+            if [ -z "$TOKEN" ]; then
+              echo "Entra answered 200 with no access_token in the body." >&2
+              exit 1
+            fi
+
+            # The one value that has to reach the next steps, so it goes through BASH_ENV. It is a JWT —
+            # base64url and dots, nothing the shell can expand — and it never came from Keeper.
+            echo "export AZURE_ARTIFACTS_PAT='${TOKEN}'" >> "$BASH_ENV"
+    description: Get a short-lived Azure Artifacts token
+  cmd-install-jdk:
+    steps:
+      - restore_cache:
+          keys:
+            - gravitee-api-management-v16-temurin-25
+      - run:
+          name: Install JDK 25
+          command: |-
+            JDK_HOME=/usr/lib/jvm/temurin-25
+            CACHE_DIR="${HOME}/.cache/temurin"
+            TARBALL="${CACHE_DIR}/temurin-25.tar.gz"
+
+            if java -version 2>&1 | head -1 | grep -q '"25\.'; then
+              # Still export JAVA_HOME, so both paths leave the environment in the same state.
+              RESOLVED_HOME="$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")"
+              echo "JDK 25 already installed at ${RESOLVED_HOME}"
+              echo "export JAVA_HOME=${RESOLVED_HOME}" >> "$BASH_ENV"
+              exit 0
+            fi
+
+            # x64 is hardcoded because MachineResourceClass models no Arm variant, so a
+            # machine job cannot run on Arm without widening that type first.
+            # Resolve the latest GA of the feature release rather than pinning a build number:
+            # patch drift inside a major is harmless here, a stale pin is not. The cache key
+            # holds a major, so a pipeline that restores the cache stays on one patch anyway.
+            mkdir -p "${CACHE_DIR}"
+
+            if [ -f "${TARBALL}" ]; then
+              echo "Reusing the cached Temurin 25 archive"
+            else
+              META="$(curl --retry 3 --retry-all-errors --retry-delay 5 -fsSL \
+                "https://api.adoptium.net/v3/assets/latest/25/hotspot?os=linux&architecture=x64&image_type=jdk")"
+              JDK_URL="$(echo "${META}" | jq -r '.[0].binary.package.link')"
+              JDK_SHA="$(echo "${META}" | jq -r '.[0].binary.package.checksum')"
+
+              echo "Downloading $(echo "${META}" | jq -r '.[0].version.semver')"
+              curl --retry 3 --retry-all-errors --retry-delay 5 -fsSL "${JDK_URL}" -o "${TARBALL}"
+              # HTTPS gives transport security, not artifact provenance: verify before extracting as root.
+              echo "${JDK_SHA}  ${TARBALL}" | sha256sum -c -
+            fi
+
+            echo "Replacing $(java -version 2>&1 | head -1)"
+            sudo mkdir -p "${JDK_HOME}"
+            sudo tar -xzf "${TARBALL}" -C "${JDK_HOME}" --strip-components=1 --no-same-owner
+
+            echo "export JAVA_HOME=${JDK_HOME}" >> "$BASH_ENV"
+            echo "export PATH=${JDK_HOME}/bin:\$PATH" >> "$BASH_ENV"
+            source "$BASH_ENV"
+
+            java -version
+      - save_cache:
+          key: gravitee-api-management-v16-temurin-25
+          paths:
+            - ~/.cache/temurin
+          when: on_success
+    description: Install the JDK on machine executors, which ship an older one
+  cmd-workspace-install:
+    steps:
+      - restore_cache:
+          name: Restore Yarn workspace cache
+          keys:
+            - gravitee-api-management-v16-workspace-{{ .Branch }}-{{ checksum "yarn.lock" }}
+            - gravitee-api-management-v16-workspace-{{ .Branch }}
+      - run:
+          name: Install workspace dependencies
+          command: yarn install --frozen-lockfile
+      - save_cache:
+          name: Save Yarn workspace cache
+          key: gravitee-api-management-v16-workspace-{{ .Branch }}-{{ checksum "yarn.lock" }}
+          paths:
+            - ./node_modules
+jobs:
+  job-danger-js:
+    docker:
+      - image: cimg/node:24.22.1
+    resource_class: small
+    steps:
+      - checkout
+      - cmd-install-yarn
+      - keeper/env-export:
+          secret-url: keeper://TIlcGPFq4rN5GvgnZb9hng/field/password
+          var-name: DANGER_GITHUB_API_TOKEN
+      - run:
+          name: Run Danger JS
+          command: cd .circleci/danger && yarn install && yarn run danger
+  job-setup:
+    docker:
+      - image: cimg/base:stable
+    resource_class: small
+    steps:
+      - checkout
+      - keeper/install
+      - run:
+          name: Get the Maven settings
+          command: |-
+            ksm secret notation keeper://7CgijuGiFDSLynRJt1Dm9w/custom_field/xml_azure > .gravitee.settings.xml
+
+            # An empty or truncated file would only surface later, in another job, as an unreadable
+            # settings or a 401 blamed on the credentials.
+            if ! grep -q '</settings>' .gravitee.settings.xml; then
+              echo "The Maven settings read from Keeper are empty or truncated." >&2
+              exit 1
+            fi
+      - persist_to_workspace:
+          root: .
+          paths:
+            - .gravitee.settings.xml
+  job-validate:
+    docker:
+      - image: cimg/openjdk:25.0.3
+    resource_class: large
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - cmd-restore-maven-job-cache:
+          jobName: job-validate
+      - cmd-azure-artifacts-token
+      - run:
+          name: Validate project
+          command: mvn -s .gravitee.settings.xml validate -Dgravitee.archrules.skip=true --no-transfer-progress -Pall-modules -T 8
+      - run:
+          name: Validate distribution
+          command: mvn -s .gravitee.settings.xml -f gravitee-apim-distribution/pom.xml validate -nsu -Dgravitee.archrules.skip=true --no-transfer-progress -Pintegration-tests-modules -T 8
+      - cmd-notify-on-failure
+      - cmd-save-maven-job-cache:
+          jobName: job-validate
+  job-build:
+    docker:
+      - image: cimg/openjdk:25.0.3-node
+    resource_class: xlarge
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - cmd-restore-maven-job-cache:
+          jobName: job-build
+      - cmd-install-yarn
+      - cmd-azure-artifacts-token
+      - run:
+          name: Build core
+          command: mvn -s .gravitee.settings.xml clean install --no-transfer-progress --update-snapshots -DskipTests -Dskip.validation=true -Dgravitee.archrules.skip=false -T 8 -P all-modules -DwithJavadoc
+          environment:
+            BUILD_ID: "1234"
+            BUILD_NUMBER: "1234"
+            GIT_COMMIT: 784ff35ca
+            MAVEN_OPTS: -Xmx2048m
+      - run:
+          name: Build distribution
+          command: mvn -s .gravitee.settings.xml -f gravitee-apim-distribution/pom.xml clean install --no-transfer-progress -nsu -DskipTests -Dskip.validation=true -Dgravitee.archrules.skip=false -T 8 -Dbundle=dev -Pintegration-tests-modules -Dapim.core.version=4.2.0 -DwithJavadoc
+          environment:
+            MAVEN_OPTS: -Xmx2048m
+      - cmd-notify-on-failure
+      - save_cache:
+          paths:
+            - ~/.m2/repository/io/gravitee/apim
+            - ~/.m2/repository/io/gravitee/gamma
+          key: gravitee-api-management-v16-build-apim-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
+          when: on_success
+      - run:
+          name: Archive the compiled rest-api classes
+          command: tar -cf /tmp/rest-api-classes.tar ./gravitee-apim-rest-api/*/target/classes ./gravitee-apim-rest-api/*/target/test-classes ./gravitee-apim-rest-api/*/*/target/classes ./gravitee-apim-rest-api/*/*/target/test-classes
+      - save_cache:
+          paths:
+            - /tmp/rest-api-classes.tar
+          key: gravitee-api-management-v16-rest-api-classes-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
+          when: on_success
+      - cmd-save-maven-job-cache:
+          jobName: job-build
+      - persist_to_workspace:
+          root: ./
+          paths:
+            - ./gravitee-apim-rest-api/gravitee-apim-rest-api-management/gravitee-apim-rest-api-management-rest/target/classes/console-openapi.*
+            - ./gravitee-apim-distribution/gravitee-apim-distribution-standalone/gravitee-apim-distribution-standalone-rest-api/target/distribution
+            - ./gravitee-apim-distribution/gravitee-apim-distribution-standalone/gravitee-apim-distribution-standalone-gateway/target/distribution
+  job-check-graphene-versions:
+    docker:
+      - image: cimg/node:24.22.1
+    resource_class: small
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - restore_cache:
+          keys:
+            - gravitee-api-management-v16-check-graphene-versions-{{ checksum ".circleci/ci/package-lock.json" }}
+      - run:
+          name: Install CI project dependencies
+          command: npm ci --prefer-offline --no-audit --no-fund
+          working_directory: .circleci/ci
+      - save_cache:
+          paths:
+            - .circleci/ci/node_modules
+          key: gravitee-api-management-v16-check-graphene-versions-{{ checksum ".circleci/ci/package-lock.json" }}
+      - run:
+          name: Check graphene versions across bundled Gamma modules
+          command: npx ts-node src/graphene-versions/check.ts
+          working_directory: .circleci/ci
+  job-test-definition:
+    docker:
+      - image: cimg/openjdk:25.0.3
+    resource_class: small
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - cmd-restore-maven-job-cache:
+          jobName: job-test-definition
+      - restore_cache:
+          keys:
+            - gravitee-api-management-v16-build-apim-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
+      - cmd-azure-artifacts-token
+      - run:
+          name: Run definition tests
+          command: mvn --fail-fast -s .gravitee.settings.xml test --no-transfer-progress -Ddefinition-modules -Dskip.validation=true -Dgravitee.archrules.skip=true -T 2
+      - run:
+          name: Save test results
+          command: |-
+            mkdir -p ~/test-results/junit/
+            find . -type f -regex ".*/target/surefire-reports/.*xml" -exec cp {} ~/test-results/junit/ \;
+          when: always
+      - cmd-notify-on-failure
+      - cmd-save-maven-job-cache:
+          jobName: job-test-definition
+      - store_test_results:
+          path: ~/test-results
+      - persist_to_workspace:
+          root: .
+          paths:
+            - gravitee-apim-definition/gravitee-apim-definition-coverage/target/site/jacoco-aggregate/
+  job-sonarcloud-analysis:
+    parameters:
+      working_directory:
+        type: string
+        default: gravitee-apim-rest-api
+        description: Directory where the Sonarcloud analysis will be run
+      cache_type:
+        type: enum
+        default: backend
+        description: Type of cache to use
+        enum:
+          - backend
+          - frontend
+    docker:
+      - image: sonarsource/sonar-scanner-cli:11.2
+    resource_class: large
+    steps:
+      - checkout:
+          method: full
+      - attach_workspace:
+          at: .
+      - restore_cache:
+          keys:
+            - gravitee-api-management-v16-sonarcloud-analysis-<< parameters.cache_type >>
+      - keeper/env-export:
+          secret-url: keeper://9x9YgyU6DWzux4DPoHAzDQ/field/password
+          var-name: SONAR_TOKEN
+      - run:
+          name: Run Sonarcloud Analysis
+          command: sonar-scanner -Dsonar.projectVersion=4.2.0
+          working_directory: << parameters.working_directory >>
+          no_output_timeout: 30m
+      - cmd-notify-on-failure
+      - save_cache:
+          paths:
+            - /opt/sonar-scanner/.sonar/cache
+          key: gravitee-api-management-v16-sonarcloud-analysis-<< parameters.cache_type >>
+          when: always
+  job-test-gateway:
+    docker:
+      - image: cimg/openjdk:25.0.3
+    resource_class: large
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - cmd-restore-maven-job-cache:
+          jobName: job-test-gateway
+      - restore_cache:
+          keys:
+            - gravitee-api-management-v16-build-apim-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
+      - cmd-azure-artifacts-token
+      - run:
+          name: Run gateway tests
+          command: mvn --fail-fast -s .gravitee.settings.xml test --no-transfer-progress -Dgateway-modules -pl '!gravitee-apim-gateway/gravitee-apim-gateway-integration-tests' -Dskip.validation=true -Dgravitee.archrules.skip=true -T 8
+      - run:
+          name: Save test results
+          command: |-
+            mkdir -p ~/test-results/junit/
+            find . -type f -regex ".*/target/surefire-reports/.*xml" -exec cp {} ~/test-results/junit/ \;
+          when: always
+      - cmd-notify-on-failure
+      - cmd-save-maven-job-cache:
+          jobName: job-test-gateway
+      - store_test_results:
+          path: ~/test-results
+      - persist_to_workspace:
+          root: .
+          paths:
+            - gravitee-apim-gateway/gravitee-apim-gateway-coverage/target/site/jacoco-aggregate/
+  job-test-gateway-integration:
+    docker:
+      - image: cimg/openjdk:25.0.3
+    resource_class: large
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - cmd-restore-maven-job-cache:
+          jobName: job-test-gateway-integration
+      - restore_cache:
+          keys:
+            - gravitee-api-management-v16-build-apim-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
+      - cmd-azure-artifacts-token
+      - run:
+          name: Run gateway integration tests
+          command: mvn --fail-fast -s .gravitee.settings.xml test --no-transfer-progress -nsu -pl gravitee-apim-gateway/gravitee-apim-gateway-integration-tests -Dskip.validation=true -Dgravitee.archrules.skip=true -Dsurefire.rerunFailingTestsCount=3 -Dsurefire.exitTimeout=300 -T 8
+      - run:
+          name: Save test results
+          command: |-
+            mkdir -p ~/test-results/junit/
+            find . -type f -regex ".*/target/surefire-reports/.*xml" -exec cp {} ~/test-results/junit/ \;
+          when: always
+      - cmd-notify-on-failure
+      - cmd-save-maven-job-cache:
+          jobName: job-test-gateway-integration
+      - store_test_results:
+          path: ~/test-results
+  job-test-rest-api:
+    machine:
+      image: ubuntu-2204:current
+      docker_layer_caching: false
+    resource_class: large
+    steps:
+      - checkout
+      - cmd-install-jdk
+      - attach_workspace:
+          at: .
+      - cmd-restore-maven-job-cache:
+          jobName: job-test-rest-api
+      - restore_cache:
+          keys:
+            - gravitee-api-management-v16-build-apim-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
+      - cmd-azure-artifacts-token
+      - restore_cache:
+          keys:
+            - gravitee-api-management-v16-rest-api-classes-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
+      - run:
+          name: Restore the compiled rest-api classes
+          command: tar -xf /tmp/rest-api-classes.tar
+      - run:
+          name: Run Rest API tests
+          command: mvn --fail-fast -s .gravitee.settings.xml dependency:properties jacoco:prepare-agent surefire:test --no-transfer-progress -Drest-api-modules -pl '!.,!gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer' -nsu -T 8
+      - run:
+          name: Aggregate coverage
+          command: mvn -s .gravitee.settings.xml org.jacoco:jacoco-maven-plugin:report-aggregate --no-transfer-progress -Drest-api-modules -pl '!.,!gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer' -nsu
+      - run:
+          name: Save test results
+          command: |-
+            mkdir -p ~/test-results/junit/
+            find . -type f -regex ".*/target/surefire-reports/.*xml" -exec cp {} ~/test-results/junit/ \;
+          when: always
+      - cmd-notify-on-failure
+      - cmd-save-maven-job-cache:
+          jobName: job-test-rest-api
+      - store_test_results:
+          path: ~/test-results
+      - persist_to_workspace:
+          root: .
+          paths:
+            - gravitee-apim-rest-api/gravitee-apim-rest-api-coverage/target/site/jacoco-aggregate/
+  job-test-plugin:
+    machine:
+      image: ubuntu-2204:current
+      docker_layer_caching: false
+    resource_class: medium
+    steps:
+      - checkout
+      - cmd-install-jdk
+      - attach_workspace:
+          at: .
+      - cmd-restore-maven-job-cache:
+          jobName: job-test-plugin
+      - restore_cache:
+          keys:
+            - gravitee-api-management-v16-build-apim-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
+      - cmd-azure-artifacts-token
+      - run:
+          name: Run plugin tests
+          command: mvn --fail-fast -s .gravitee.settings.xml test --no-transfer-progress -Dplugin-modules -Dskip.validation=true -Dgravitee.archrules.skip=true -T 2C
+      - run:
+          name: Save test results
+          command: |-
+            mkdir -p ~/test-results/junit/
+            find . -type f -regex ".*/target/surefire-reports/.*xml" -exec cp {} ~/test-results/junit/ \;
+          when: always
+      - cmd-notify-on-failure
+      - cmd-save-maven-job-cache:
+          jobName: job-test-plugin
+      - store_test_results:
+          path: ~/test-results
+      - persist_to_workspace:
+          root: .
+          paths:
+            - gravitee-apim-plugin/gravitee-apim-plugin-coverage/target/site/jacoco-aggregate/
+  job-test-reporter:
+    machine:
+      image: ubuntu-2204:current
+      docker_layer_caching: false
+    resource_class: medium
+    steps:
+      - checkout
+      - cmd-install-jdk
+      - attach_workspace:
+          at: .
+      - cmd-restore-maven-job-cache:
+          jobName: job-test-reporter
+      - restore_cache:
+          keys:
+            - gravitee-api-management-v16-build-apim-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
+      - cmd-azure-artifacts-token
+      - run:
+          name: Run reporter tests
+          command: mvn --fail-fast -s .gravitee.settings.xml test --no-transfer-progress -Dreporter-modules -Dskip.validation=true -Dgravitee.archrules.skip=true -T 2C
+      - run:
+          name: Save test results
+          command: |-
+            mkdir -p ~/test-results/junit/
+            find . -type f -regex ".*/target/surefire-reports/.*xml" -exec cp {} ~/test-results/junit/ \;
+          when: always
+      - cmd-notify-on-failure
+      - cmd-save-maven-job-cache:
+          jobName: job-test-reporter
+      - store_test_results:
+          path: ~/test-results
+      - persist_to_workspace:
+          root: .
+          paths:
+            - gravitee-apim-reporter/gravitee-apim-reporter-coverage/target/site/jacoco-aggregate/
+  job-test-repository:
+    machine:
+      image: ubuntu-2204:current
+      docker_layer_caching: false
+    resource_class: large
+    steps:
+      - checkout
+      - cmd-install-jdk
+      - attach_workspace:
+          at: .
+      - cmd-restore-maven-job-cache:
+          jobName: job-test-repository
+      - restore_cache:
+          keys:
+            - gravitee-api-management-v16-build-apim-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
+      - cmd-azure-artifacts-token
+      - run:
+          name: Run repository tests
+          command: mvn --fail-fast -s .gravitee.settings.xml verify --no-transfer-progress -Drepository-modules -Dskip.validation=true -Dgravitee.archrules.skip=true -T 2C
+      - run:
+          name: Save test results
+          command: |-
+            mkdir -p ~/test-results/junit/
+            find . -type f -regex ".*/target/surefire-reports/.*xml" -exec cp {} ~/test-results/junit/ \;
+          when: always
+      - cmd-notify-on-failure
+      - cmd-save-maven-job-cache:
+          jobName: job-test-repository
+      - store_test_results:
+          path: ~/test-results
+      - persist_to_workspace:
+          root: .
+          paths:
+            - gravitee-apim-repository/gravitee-apim-repository-coverage/target/site/jacoco-aggregate/
+  job-test-kafka-explorer:
+    machine:
+      image: ubuntu-2204:current
+      docker_layer_caching: false
+    resource_class: large
+    steps:
+      - checkout
+      - cmd-install-jdk
+      - attach_workspace:
+          at: .
+      - cmd-restore-maven-job-cache:
+          jobName: job-test-kafka-explorer
+      - restore_cache:
+          keys:
+            - gravitee-api-management-v16-build-apim-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
+      - cmd-azure-artifacts-token
+      - run:
+          name: Run Kafka Explorer tests
+          command: mvn --fail-fast -s .gravitee.settings.xml test --no-transfer-progress -Drest-api-modules -pl gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer -Dskip.validation=true -Dgravitee.archrules.skip=true -nsu
+      - run:
+          name: Save test results
+          command: |-
+            mkdir -p ~/test-results/junit/
+            find . -type f -regex ".*/target/surefire-reports/.*xml" -exec cp {} ~/test-results/junit/ \;
+          when: always
+      - cmd-notify-on-failure
+      - cmd-save-maven-job-cache:
+          jobName: job-test-kafka-explorer
+      - store_test_results:
+          path: ~/test-results
+  job-test-gamma:
+    docker:
+      - image: cimg/openjdk:25.0.3
+    resource_class: medium
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - cmd-restore-maven-job-cache:
+          jobName: job-test-gamma
+      - restore_cache:
+          keys:
+            - gravitee-api-management-v16-build-apim-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
+      - cmd-azure-artifacts-token
+      - run:
+          name: Run Gamma tests
+          command: mvn --fail-fast -s .gravitee.settings.xml test --no-transfer-progress -Dgamma-modules -Dskip.validation=true -Dgravitee.archrules.skip=true -Dskip.ui.build=true -nsu -T 4
+      - run:
+          name: Save test results
+          command: |-
+            mkdir -p ~/test-results/junit/
+            find . -type f -regex ".*/target/surefire-reports/.*xml" -exec cp {} ~/test-results/junit/ \;
+          when: always
+      - cmd-notify-on-failure
+      - cmd-save-maven-job-cache:
+          jobName: job-test-gamma
+      - store_test_results:
+          path: ~/test-results
+  job-test-gamma-ui:
+    docker:
+      - image: cimg/node:24.22.1
+    resource_class: large
+    steps:
+      - checkout
+      - cmd-install-yarn
+      - cmd-workspace-install
+      - run:
+          name: Run Prettier, ESLint and license check
+          command: yarn nx run-many --target=lint --projects=gravitee-gamma-module-apim,gravitee-gamma-module-platform,gravitee-gamma-module-portals
+      - run:
+          name: Run unit tests
+          command: yarn nx run-many --target=test --projects=gravitee-gamma-module-apim,gravitee-gamma-module-platform,gravitee-gamma-module-portals --maxWorkers=2 --workerIdleMemoryLimit=512MB --coverage
+      - cmd-notify-on-failure
+      - store_test_results:
+          path: gravitee-gamma/gravitee-gamma-module-apim/coverage/junit.xml
+      - store_artifacts:
+          path: gravitee-gamma/gravitee-gamma-module-apim/coverage/lcov.info
+      - store_test_results:
+          path: gravitee-gamma/gravitee-gamma-module-platform/coverage/junit.xml
+      - store_artifacts:
+          path: gravitee-gamma/gravitee-gamma-module-platform/coverage/lcov.info
+      - store_test_results:
+          path: gravitee-gamma/gravitee-gamma-module-portals/coverage/junit.xml
+      - store_artifacts:
+          path: gravitee-gamma/gravitee-gamma-module-portals/coverage/lcov.info
+  job-jdbc-test-container:
+    parameters:
+      jdbcType:
+        type: string
+        default: ""
+        description: "Type and version of the database to test. Example: mariadb:10.5"
+      strictPrimaryKey:
+        type: enum
+        default: "false"
+        description: Run MySQL/MariaDB containers with sql_require_primary_key=ON to exercise strict primary key migrations.
+        enum:
+          - "true"
+          - "false"
+    machine:
+      image: ubuntu-2204:2024.08.1
+      docker_layer_caching: false
+    resource_class: medium
+    steps:
+      - checkout
+      - cmd-install-jdk
+      - attach_workspace:
+          at: .
+      - cmd-restore-maven-job-cache:
+          jobName: job-jdbc-test-container
+      - cmd-azure-artifacts-token
+      - restore_cache:
+          keys:
+            - gravitee-api-management-v16-build-apim-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
+      - run:
+          name: Run Management repository tests with database << parameters.jdbcType >> (strictPrimaryKey=<< parameters.strictPrimaryKey >>)
+          command: |-
+            cd gravitee-apim-repository
+            mvn -pl 'gravitee-apim-repository-jdbc' -am -s ../.gravitee.settings.xml clean package --no-transfer-progress -Dskip.validation=true -DjdbcType=<< parameters.jdbcType>> -DstrictPrimaryKey=<< parameters.strictPrimaryKey >> -T 2C
+      - run:
+          name: Save test results
+          command: |-
+            mkdir -p ~/test-results/junit/
+            find . -type f -regex ".*/target/surefire-reports/.*xml" -exec cp {} ~/test-results/junit/ \;
+          when: always
+      - cmd-save-maven-job-cache:
+          jobName: job-jdbc-test-container
+      - store_test_results:
+          path: ~/test-results
+      - cmd-notify-on-failure
+  job-mongo-test-container:
+    parameters:
+      mongoVersion:
+        type: string
+        default: ""
+        description: Version of Mongo to test
+    machine:
+      image: ubuntu-2204:current
+      docker_layer_caching: false
+    resource_class: medium
+    steps:
+      - checkout
+      - cmd-install-jdk
+      - attach_workspace:
+          at: .
+      - cmd-restore-maven-job-cache:
+          jobName: job-mongo-test-container
+      - cmd-azure-artifacts-token
+      - restore_cache:
+          keys:
+            - gravitee-api-management-v16-build-apim-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
+      - run:
+          name: Run Management repository tests with MongoDB << parameters.mongoVersion >>
+          command: |-
+            cd gravitee-apim-repository
+            mvn -pl 'gravitee-apim-repository-mongodb' -am -s ../.gravitee.settings.xml clean package --no-transfer-progress -Dskip.validation=true -DmongoVersion=<< parameters.mongoVersion>> -T 2C
+      - run:
+          name: Save test results
+          command: |-
+            mkdir -p ~/test-results/junit/
+            find . -type f -regex ".*/target/surefire-reports/.*xml" -exec cp {} ~/test-results/junit/ \;
+          when: always
+      - cmd-save-maven-job-cache:
+          jobName: job-mongo-test-container
+      - store_test_results:
+          path: ~/test-results
+      - cmd-notify-on-failure
+  job-elastic-test-container:
+    parameters:
+      engineType:
+        type: enum
+        default: elasticsearch
+        description: Type of the search engine
+        enum:
+          - elasticsearch
+          - opensearch
+      engineVersion:
+        type: string
+        default: ""
+        description: Version of engine to test
+      indexMode:
+        type: enum
+        default: daily
+        description: Index mode the analytics are read with
+        enum:
+          - daily
+          - data_stream
+    machine:
+      image: ubuntu-2204:current
+      docker_layer_caching: false
+    resource_class: medium
+    steps:
+      - checkout
+      - cmd-install-jdk
+      - attach_workspace:
+          at: .
+      - cmd-restore-maven-job-cache:
+          jobName: job-elastic-test-container
+      - cmd-azure-artifacts-token
+      - restore_cache:
+          keys:
+            - gravitee-api-management-v16-build-apim-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
+      - run:
+          name: Run Analytics repository tests with engine << parameters.engineType >>, version << parameters.engineVersion >> and index mode << parameters.indexMode >>
+          command: |-
+            cd gravitee-apim-repository
+            mvn -pl 'gravitee-apim-repository-elasticsearch' -am -s ../.gravitee.settings.xml clean package --no-transfer-progress -Dskip.validation=true -D<< parameters.engineType >>.version=<< parameters.engineVersion >> -Dsearch.type=<< parameters.engineType >> -Danalytics.elasticsearch.index_mode=<< parameters.indexMode >> -T 2C
+      - run:
+          name: Save test results
+          command: |-
+            mkdir -p ~/test-results/junit/
+            find . -type f -regex ".*/target/surefire-reports/.*xml" -exec cp {} ~/test-results/junit/ \;
+          when: always
+      - cmd-save-maven-job-cache:
+          jobName: job-elastic-test-container
+      - store_test_results:
+          path: ~/test-results
+      - cmd-notify-on-failure
+  job-redis-test-container:
+    parameters:
+      redisImage:
+        type: string
+        default: ""
+        description: Redis Docker image to test
+    machine:
+      image: ubuntu-2204:current
+      docker_layer_caching: false
+    resource_class: medium
+    steps:
+      - checkout
+      - cmd-install-jdk
+      - attach_workspace:
+          at: .
+      - cmd-restore-maven-job-cache:
+          jobName: job-redis-test-container
+      - cmd-azure-artifacts-token
+      - restore_cache:
+          keys:
+            - gravitee-api-management-v16-build-apim-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
+      - run:
+          name: Run Rate-limit repository tests with Redis << parameters.redisImage >>
+          command: |-
+            cd gravitee-apim-repository
+            mvn -pl 'gravitee-apim-repository-redis' -am -s ../.gravitee.settings.xml clean package --no-transfer-progress -Dskip.validation=true -DredisImage=<< parameters.redisImage >>
+      - run:
+          name: Save test results
+          command: |-
+            mkdir -p ~/test-results/junit/
+            find . -type f -regex ".*/target/surefire-reports/.*xml" -exec cp {} ~/test-results/junit/ \;
+          when: always
+      - cmd-save-maven-job-cache:
+          jobName: job-redis-test-container
+      - store_test_results:
+          path: ~/test-results
+      - cmd-notify-on-failure
+  job-validate-workflow-status:
+    docker:
+      - image: cimg/base:stable
+    resource_class: small
+    steps:
+      - run:
+          name: Check workflow jobs
+          command: echo "Congratulations! If you can read this, everything is OK"
+workflows:
+  pull_requests:
+    jobs:
+      - job-danger-js:
+          name: Run Danger JS
+          context:
+            - cicd-orchestrator
+      - job-setup:
+          name: Setup
+          context:
+            - cicd-orchestrator
+      - job-validate:
+          name: Validate backend
+          context:
+            - cicd-orchestrator
+          requires:
+            - Setup
+      - job-build:
+          name: Build backend
+          context:
+            - cicd-orchestrator
+          requires:
+            - Validate backend
+      - job-check-graphene-versions:
+          name: Check graphene versions
+          context:
+            - cicd-orchestrator
+          requires:
+            - Build backend
+      - job-test-definition:
+          name: Test definition
+          context:
+            - cicd-orchestrator
+          requires:
+            - Build backend
+      - job-sonarcloud-analysis:
+          name: Sonar - gravitee-apim-definition
+          context:
+            - cicd-orchestrator
+          requires:
+            - Test definition
+          working_directory: gravitee-apim-definition
+          cache_type: backend
+      - job-test-gateway:
+          name: Test gateway
+          context:
+            - cicd-orchestrator
+          requires:
+            - Build backend
+      - job-sonarcloud-analysis:
+          name: Sonar - gravitee-apim-gateway
+          context:
+            - cicd-orchestrator
+          requires:
+            - Test gateway
+          working_directory: gravitee-apim-gateway
+          cache_type: backend
+      - job-test-gateway-integration:
+          name: Test gateway integration
+          context:
+            - cicd-orchestrator
+          requires:
+            - Build backend
+      - job-test-rest-api:
+          name: Test rest-api
+          context:
+            - cicd-orchestrator
+          requires:
+            - Build backend
+      - job-sonarcloud-analysis:
+          name: Sonar - gravitee-apim-rest-api
+          context:
+            - cicd-orchestrator
+          requires:
+            - Test rest-api
+          working_directory: gravitee-apim-rest-api
+          cache_type: backend
+      - job-test-plugin:
+          name: Test plugins
+          context:
+            - cicd-orchestrator
+          requires:
+            - Build backend
+      - job-sonarcloud-analysis:
+          name: Sonar - gravitee-apim-plugin
+          context:
+            - cicd-orchestrator
+          requires:
+            - Test plugins
+          working_directory: gravitee-apim-plugin
+          cache_type: backend
+      - job-test-reporter:
+          name: Test reporters
+          context:
+            - cicd-orchestrator
+          requires:
+            - Build backend
+      - job-sonarcloud-analysis:
+          name: Sonar - gravitee-apim-reporter
+          context:
+            - cicd-orchestrator
+          requires:
+            - Test reporters
+          working_directory: gravitee-apim-reporter
+          cache_type: backend
+      - job-test-repository:
+          name: Test repository
+          context:
+            - cicd-orchestrator
+          requires:
+            - Build backend
+      - job-sonarcloud-analysis:
+          name: Sonar - gravitee-apim-repository
+          context:
+            - cicd-orchestrator
+          requires:
+            - Test repository
+          working_directory: gravitee-apim-repository
+          cache_type: backend
+      - job-test-kafka-explorer:
+          name: Test kafka-explorer
+          context:
+            - cicd-orchestrator
+          requires:
+            - Build backend
+      - job-test-gamma:
+          name: Test gamma
+          context:
+            - cicd-orchestrator
+          requires:
+            - Build backend
+      - job-test-gamma-ui:
+          name: Test gamma UI
+          context:
+            - cicd-orchestrator
+      - job-jdbc-test-container:
+          name: Management repository tests - JDBC - << matrix.jdbcType >>
+          context:
+            - cicd-orchestrator
+          requires:
+            - Build backend
+          matrix:
+            parameters:
+              jdbcType:
+                - postgresql~14
+                - mariadb~10.6
+                - mysql~8.0
+                - sqlserver~2017-latest
+      - job-mongo-test-container:
+          name: Management repository tests - Mongo << matrix.mongoVersion >>
+          context:
+            - cicd-orchestrator
+          requires:
+            - Build backend
+          matrix:
+            parameters:
+              mongoVersion:
+                - "4.4"
+      - job-elastic-test-container:
+          name: Analytics repository tests - ElasticSearch << matrix.engineVersion >>
+          context:
+            - cicd-orchestrator
+          requires:
+            - Build backend
+          matrix:
+            parameters:
+              engineType:
+                - elasticsearch
+              engineVersion:
+                - 7.17.29
+      - job-elastic-test-container:
+          name: Analytics repository tests - OpenSearch << matrix.engineVersion >>
+          context:
+            - cicd-orchestrator
+          requires:
+            - Build backend
+          matrix:
+            parameters:
+              engineType:
+                - opensearch
+              engineVersion:
+                - "1"
+      - job-elastic-test-container:
+          name: Analytics repository tests - ElasticSearch << matrix.engineVersion >> - data streams
+          context:
+            - cicd-orchestrator
+          requires:
+            - Build backend
+          matrix:
+            parameters:
+              engineType:
+                - elasticsearch
+              engineVersion:
+                - 8.19.25
+              indexMode:
+                - data_stream
+      - job-elastic-test-container:
+          name: Analytics repository tests - OpenSearch << matrix.engineVersion >> - data streams
+          context:
+            - cicd-orchestrator
+          requires:
+            - Build backend
+          matrix:
+            parameters:
+              engineType:
+                - opensearch
+              engineVersion:
+                - "2"
+              indexMode:
+                - data_stream
+      - job-redis-test-container:
+          name: Rate Limit repository tests - Redis << matrix.redisImage >>
+          context:
+            - cicd-orchestrator
+          requires:
+            - Build backend
+          matrix:
+            parameters:
+              redisImage:
+                - redis/redis-stack:6.2.6-v20
+      - job-validate-workflow-status:
+          name: Validate workflow status
+          requires:
+            - Build backend
+            - Check graphene versions
+            - Test definition
+            - Test gateway
+            - Test gateway integration
+            - Test rest-api
+            - Test plugins
+            - Test reporters
+            - Test repository
+            - Test kafka-explorer
+            - Test gamma
+            - Test gamma UI
+            - Management repository tests - JDBC - postgresql~14
+            - Management repository tests - JDBC - mariadb~10.6
+            - Management repository tests - JDBC - mysql~8.0
+            - Management repository tests - JDBC - sqlserver~2017-latest
+            - Management repository tests - Mongo 4.4
+            - Analytics repository tests - ElasticSearch 7.17.29
+            - Analytics repository tests - OpenSearch 1
+            - Analytics repository tests - ElasticSearch 8.19.25 - data streams
+            - Analytics repository tests - OpenSearch 2 - data streams
+            - Rate Limit repository tests - Redis redis/redis-stack:6.2.6-v20
+orbs:
+  keeper: gravitee-io/keeper@0.7.3
+  slack: circleci/slack@4.12.5
