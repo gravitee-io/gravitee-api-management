@@ -16,6 +16,13 @@
 import { Config, reusable } from '../../circleci-config';
 import { ElasticTestContainerJob, JdbcTestContainerJob, MongoTestContainerJob, RedisTestContainerJob } from '../../jobs/test-container';
 import { CircleCIEnvironment } from '../../pipelines';
+import {
+  shouldTestJdbcMatrix,
+  shouldTestJdbcStrictPrimaryKey,
+  shouldTestMongoMatrix,
+  shouldTestRedisMatrix,
+  shouldTestSearchMatrix,
+} from './changed-files';
 
 /** The engine family a matrix exercises, each run by its own containerised job. */
 export type RepositoryEngine = 'jdbc' | 'mongo' | 'search' | 'redis';
@@ -26,6 +33,16 @@ export type RepositoryMatrix = {
   name: string;
   /** Every cell of the matrix: what the scheduled repositories_tests pipeline runs. */
   matrix: Record<string, string[]>;
+  /**
+   * The cells a pull request runs when it touches what they test: the oldest version of each
+   * engine and index mode. The default `Test repository` job runs the newest of the engines it
+   * covers, and the scheduled pipeline runs the rest. Absent, the matrix never runs on a pull
+   * request.
+   */
+  pullRequest?: {
+    matrix: Record<string, string[]>;
+    when: (changedFiles: string[]) => boolean;
+  };
 };
 
 /**
@@ -56,6 +73,10 @@ export const REPOSITORY_MATRICES: RepositoryMatrix[] = [
         'sqlserver~2025-latest',
       ],
     },
+    pullRequest: {
+      matrix: { jdbcType: ['postgresql~14', 'mariadb~10.6', 'mysql~8.0', 'sqlserver~2017-latest'] },
+      when: shouldTestJdbcMatrix,
+    },
   },
   // Reproduces MySQL HeatWave / Group Replication strict-PK behaviour so the changelog
   // migrations are exercised against sql_require_primary_key=ON. Scoped to MySQL only —
@@ -74,6 +95,10 @@ export const REPOSITORY_MATRICES: RepositoryMatrix[] = [
       jdbcType: ['mysql~8.4'],
       strictPrimaryKey: ['true'],
     },
+    pullRequest: {
+      matrix: { jdbcType: ['mysql~8.4'], strictPrimaryKey: ['true'] },
+      when: shouldTestJdbcStrictPrimaryKey,
+    },
   },
   {
     engine: 'mongo',
@@ -81,6 +106,7 @@ export const REPOSITORY_MATRICES: RepositoryMatrix[] = [
     matrix: {
       mongoVersion: ['4.4', '5.0', '6.0', '7.0', '8.0'],
     },
+    pullRequest: { matrix: { mongoVersion: ['4.4'] }, when: shouldTestMongoMatrix },
   },
   {
     engine: 'search',
@@ -89,6 +115,7 @@ export const REPOSITORY_MATRICES: RepositoryMatrix[] = [
       engineType: ['elasticsearch'],
       engineVersion: ['7.17.29', '8.19.25', '9.5.6'],
     },
+    pullRequest: { matrix: { engineType: ['elasticsearch'], engineVersion: ['7.17.29'] }, when: shouldTestSearchMatrix },
   },
   {
     engine: 'search',
@@ -97,6 +124,7 @@ export const REPOSITORY_MATRICES: RepositoryMatrix[] = [
       engineType: ['opensearch'],
       engineVersion: ['1', '2', '3'],
     },
+    pullRequest: { matrix: { engineType: ['opensearch'], engineVersion: ['1'] }, when: shouldTestSearchMatrix },
   },
   {
     engine: 'search',
@@ -106,6 +134,10 @@ export const REPOSITORY_MATRICES: RepositoryMatrix[] = [
       engineVersion: ['8.19.25', '9.5.6'],
       indexMode: ['data_stream'],
     },
+    pullRequest: {
+      matrix: { engineType: ['elasticsearch'], engineVersion: ['8.19.25'], indexMode: ['data_stream'] },
+      when: shouldTestSearchMatrix,
+    },
   },
   {
     engine: 'search',
@@ -114,6 +146,10 @@ export const REPOSITORY_MATRICES: RepositoryMatrix[] = [
       engineType: ['opensearch'],
       engineVersion: ['2', '3'],
       indexMode: ['data_stream'],
+    },
+    pullRequest: {
+      matrix: { engineType: ['opensearch'], engineVersion: ['2'], indexMode: ['data_stream'] },
+      when: shouldTestSearchMatrix,
     },
   },
   {
@@ -128,6 +164,7 @@ export const REPOSITORY_MATRICES: RepositoryMatrix[] = [
         'redis:8',
       ],
     },
+    pullRequest: { matrix: { redisImage: ['redis/redis-stack:6.2.6-v20'] }, when: shouldTestRedisMatrix },
   },
 ];
 
@@ -145,4 +182,15 @@ export function repositoryTestJobFor(
   }[engine].create(dynamicConfig, environment);
   dynamicConfig.addJob(job);
   return job;
+}
+
+/** The names CircleCI gives the jobs of a matrix, which is what a `requires` has to list. */
+export function expandedJobNames(name: string, matrix: Record<string, string[]>): string[] {
+  return Object.entries(matrix)
+    .filter(([parameter]) => name.includes(`<< matrix.${parameter} >>`))
+    .reduce(
+      (names, [parameter, values]) =>
+        names.flatMap((partial) => values.map((value) => partial.replace(`<< matrix.${parameter} >>`, value))),
+      [name],
+    );
 }
