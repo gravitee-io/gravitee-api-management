@@ -19,6 +19,7 @@ import static io.gravitee.rest.api.model.parameters.Key.ALERT_ENABLED;
 import static io.gravitee.rest.api.model.parameters.Key.API_LABELS_DICTIONARY;
 import static io.gravitee.rest.api.model.parameters.Key.API_PRODUCT_PRIMARY_OWNER_MODE;
 import static io.gravitee.rest.api.model.parameters.Key.APPLICATION_DEFAULT_APPLICATION_ENABLED;
+import static io.gravitee.rest.api.model.parameters.Key.APPLICATION_TYPE_SIMPLE_ENABLED;
 import static io.gravitee.rest.api.model.parameters.Key.COMPANY_NAME;
 import static io.gravitee.rest.api.model.parameters.Key.CONSOLE_AUTHENTICATION_LOCALLOGIN_ENABLED;
 import static io.gravitee.rest.api.model.parameters.Key.CONSOLE_SCHEDULER_NOTIFICATIONS;
@@ -66,6 +67,7 @@ import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -99,6 +101,7 @@ import io.gravitee.rest.api.service.ParameterService;
 import io.gravitee.rest.api.service.ReCaptchaService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import io.gravitee.rest.api.service.exceptions.DefaultApplicationCreationLockedException;
 import io.gravitee.rest.api.service.validator.SenderSettingsValidator;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
@@ -121,8 +124,10 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.Spy;
+import org.mockito.invocation.Invocation;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.env.ConfigurableEnvironment;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /**
  * @author Nicolas GERAUD (nicolas.geraud at graviteesource.com)
@@ -165,6 +170,11 @@ class ConfigServiceTest {
     public void setup() {
         GraviteeContext.cleanContext();
         Mockito.reset(mockParameterService);
+        ReflectionTestUtils.setField(
+            configService,
+            "defaultApplicationCreationPolicy",
+            new DefaultApplicationCreationPolicy(true, mockParameterService)
+        );
     }
 
     @AfterEach
@@ -706,6 +716,108 @@ class ConfigServiceTest {
             any(),
             any()
         );
+    }
+
+    @Test
+    void should_report_the_setting_off_and_read_only_while_the_installation_locks_it() {
+        lockDefaultApplicationCreation();
+        givenStoredEnvironmentSettings(Map.of(APPLICATION_DEFAULT_APPLICATION_ENABLED.key(), List.of("true")));
+
+        PortalSettingsEntity settings = configService.getPortalSettings(GraviteeContext.getExecutionContext());
+
+        assertThat(settings.getApplication().getDefaultApplication().isEnabled()).isFalse();
+        assertThat(settings.getMetadata().get(PortalSettingsEntity.METADATA_READONLY)).contains(
+            APPLICATION_DEFAULT_APPLICATION_ENABLED.key()
+        );
+    }
+
+    @Test
+    void should_leave_the_setting_editable_when_the_installation_value_is_on() {
+        givenStoredEnvironmentSettings(Map.of(APPLICATION_DEFAULT_APPLICATION_ENABLED.key(), List.of("false")));
+
+        PortalSettingsEntity settings = configService.getPortalSettings(GraviteeContext.getExecutionContext());
+
+        assertThat(settings.getApplication().getDefaultApplication().isEnabled()).isFalse();
+        assertThat(settings.getMetadata().get(PortalSettingsEntity.METADATA_READONLY)).isNullOrEmpty();
+    }
+
+    @Test
+    void should_store_nothing_when_turning_the_setting_on_while_locked() {
+        lockDefaultApplicationCreation();
+        PortalSettingsEntity settings = new PortalSettingsEntity();
+        settings.getApplication().setDefaultApplication(new Enabled(true));
+        settings.getApplication().getTypes().setSimpleType(new Enabled(false));
+
+        assertThatThrownBy(() -> configService.save(GraviteeContext.getExecutionContext(), settings))
+            .isInstanceOf(DefaultApplicationCreationLockedException.class)
+            .hasMessage("Default application creation is disabled for this installation, so it cannot be turned on for this environment.");
+        assertThat(saveCalls()).isEmpty();
+        verifyNoInteractions(portalAddressDomainService, defaultPortalDomainService);
+    }
+
+    @Test
+    void should_save_other_settings_and_keep_the_stored_value_when_saving_off_while_locked() {
+        lockDefaultApplicationCreation();
+        PortalSettingsEntity settings = new PortalSettingsEntity();
+        settings.getApplication().setDefaultApplication(new Enabled(false));
+        settings.getApplication().getTypes().setSimpleType(new Enabled(false));
+
+        configService.save(GraviteeContext.getExecutionContext(), settings);
+
+        verify(mockParameterService, never()).save(
+            any(),
+            eq(APPLICATION_DEFAULT_APPLICATION_ENABLED),
+            nullable(String.class),
+            any(),
+            any()
+        );
+        verify(mockParameterService).save(
+            GraviteeContext.getExecutionContext(),
+            APPLICATION_TYPE_SIMPLE_ENABLED,
+            "false",
+            "DEFAULT",
+            ParameterReferenceType.ENVIRONMENT
+        );
+    }
+
+    @Test
+    void should_save_other_settings_while_locked_when_the_setting_is_left_out() {
+        lockDefaultApplicationCreation();
+        PortalSettingsEntity settings = new PortalSettingsEntity();
+        settings.getApplication().getTypes().setSimpleType(new Enabled(false));
+
+        configService.save(GraviteeContext.getExecutionContext(), settings);
+
+        verify(mockParameterService, never()).save(
+            any(),
+            eq(APPLICATION_DEFAULT_APPLICATION_ENABLED),
+            nullable(String.class),
+            any(),
+            any()
+        );
+        verify(mockParameterService).save(
+            GraviteeContext.getExecutionContext(),
+            APPLICATION_TYPE_SIMPLE_ENABLED,
+            "false",
+            "DEFAULT",
+            ParameterReferenceType.ENVIRONMENT
+        );
+    }
+
+    private void lockDefaultApplicationCreation() {
+        ReflectionTestUtils.setField(
+            configService,
+            "defaultApplicationCreationPolicy",
+            new DefaultApplicationCreationPolicy(false, mockParameterService)
+        );
+    }
+
+    private List<Invocation> saveCalls() {
+        return mockingDetails(mockParameterService)
+            .getInvocations()
+            .stream()
+            .filter(invocation -> invocation.getMethod().getName().equals("save"))
+            .toList();
     }
 
     private void givenStoredEnvironmentSettings(Map<String, List<String>> storedValues) {

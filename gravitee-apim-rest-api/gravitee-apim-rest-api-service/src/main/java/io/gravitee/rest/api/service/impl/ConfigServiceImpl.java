@@ -52,12 +52,14 @@ import io.gravitee.rest.api.service.ParameterService;
 import io.gravitee.rest.api.service.ReCaptchaService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import io.gravitee.rest.api.service.exceptions.DefaultApplicationCreationLockedException;
 import io.gravitee.rest.api.service.validator.SenderSettingsValidator;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import lombok.CustomLog;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -95,6 +97,9 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
 
     @Autowired
     private AccessPointQueryService accessPointQueryService;
+
+    @Autowired
+    private DefaultApplicationCreationPolicy defaultApplicationCreationPolicy;
 
     @Lazy
     @Autowired
@@ -147,6 +152,7 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
         );
         enhanceFromConfigFile(portalConfigEntity);
         enhanceUrlFromService(executionContext, portalConfigEntity);
+        applyInstallationLocks(portalConfigEntity);
 
         return portalConfigEntity;
     }
@@ -396,6 +402,7 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
 
     @Override
     public void save(ExecutionContext executionContext, PortalSettingsEntity portalSettingsEntity) {
+        rejectDefaultApplicationWhileLocked(portalSettingsEntity);
         portalAddressDomainService.validatePortalUrl(executionContext.getEnvironmentId(), portalSettingsEntity.getPortal().getUrl());
         Email storedEmail = loadStoredEmail(
             executionContext,
@@ -406,7 +413,14 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
         validateSenderSettings(portalSettingsEntity.getEmail(), storedEmail, false);
         Object[] objects = getObjectArray(portalSettingsEntity);
         var previousPortalUrl = portalAddressDomainService.portalUrl(executionContext.getEnvironmentId());
-        saveConfigByReference(executionContext, objects, executionContext.getEnvironmentId(), ParameterReferenceType.ENVIRONMENT);
+        saveConfigByReference(
+            executionContext,
+            objects,
+            executionContext.getEnvironmentId(),
+            ParameterReferenceType.ENVIRONMENT,
+            false,
+            keysLockedByInstallation()
+        );
         // ParameterService memoizes each key for the request: forget the portal URL read above, so the saved one is resolved.
         GraviteeContext.getCurrentParameters().remove(Key.PORTAL_URL);
         ensureDefaultPortal(executionContext);
@@ -443,7 +457,8 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
             objects,
             executionContext.getOrganizationId(),
             ParameterReferenceType.ORGANIZATION,
-            trialInstance
+            trialInstance,
+            Set.of()
         );
     }
 
@@ -482,17 +497,9 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
         ExecutionContext executionContext,
         Object[] objects,
         String referenceId,
-        ParameterReferenceType referenceType
-    ) {
-        saveConfigByReference(executionContext, objects, referenceId, referenceType, false);
-    }
-
-    private void saveConfigByReference(
-        ExecutionContext executionContext,
-        Object[] objects,
-        String referenceId,
         ParameterReferenceType referenceType,
-        boolean isTrialInstance
+        boolean isTrialInstance,
+        Set<Key> keysKeptAsStored
     ) {
         for (Object o : objects) {
             for (Field f : o.getClass().getDeclaredFields()) {
@@ -505,7 +512,7 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
                     boolean accessible = f.isAccessible();
                     f.setAccessible(true);
                     try {
-                        if (isKeptAsStored(parameterKey, f.get(o))) {
+                        if (isKeptAsStored(parameterKey, f.get(o), keysKeptAsStored)) {
                             continue;
                         }
                         if (Enabled.class.isAssignableFrom(f.getType())) {
@@ -549,8 +556,28 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
         }
     }
 
-    private boolean isKeptAsStored(ParameterKey parameterKey, Object value) {
-        return parameterKey.keepWhenAbsent() && value == null;
+    private boolean isKeptAsStored(ParameterKey parameterKey, Object value, Set<Key> keysKeptAsStored) {
+        return keysKeptAsStored.contains(parameterKey.value()) || (parameterKey.keepWhenAbsent() && value == null);
+    }
+
+    private Set<Key> keysLockedByInstallation() {
+        return defaultApplicationCreationPolicy.isLockedByInstallation() ? Set.of(Key.APPLICATION_DEFAULT_APPLICATION_ENABLED) : Set.of();
+    }
+
+    private void applyInstallationLocks(PortalSettingsEntity portalSettingsEntity) {
+        if (defaultApplicationCreationPolicy.isLockedByInstallation()) {
+            portalSettingsEntity
+                .getMetadata()
+                .add(PortalSettingsEntity.METADATA_READONLY, Key.APPLICATION_DEFAULT_APPLICATION_ENABLED.key());
+            portalSettingsEntity.getApplication().setDefaultApplication(new Enabled(false));
+        }
+    }
+
+    private void rejectDefaultApplicationWhileLocked(PortalSettingsEntity portalSettingsEntity) {
+        Enabled defaultApplication = portalSettingsEntity.getApplication().getDefaultApplication();
+        if (defaultApplicationCreationPolicy.isLockedByInstallation() && defaultApplication != null && defaultApplication.isEnabled()) {
+            throw new DefaultApplicationCreationLockedException();
+        }
     }
 
     private Object[] getObjectArray(PortalSettingsEntity portalConfigEntity) {
