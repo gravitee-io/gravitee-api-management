@@ -21,6 +21,7 @@ import static io.gravitee.common.http.HttpStatusCode.NOT_FOUND_404;
 import static io.gravitee.common.http.HttpStatusCode.OK_200;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -173,5 +174,42 @@ public class PortalSettingsResourceTest extends AbstractResourceTest {
 
         assertEquals(FORBIDDEN_403, response.getStatus());
         verify(configService, never()).save(any(ExecutionContext.class), any(PortalSettingsEntity.class));
+    }
+
+    @Test
+    public void should_pass_the_default_application_setting_to_the_service() {
+        final Response response = envTarget()
+            .request()
+            .post(Entity.json("{\"application\": {\"defaultApplication\": {\"enabled\": false}}}"));
+
+        assertEquals(OK_200, response.getStatus(), response.readEntity(String.class));
+        ArgumentCaptor<PortalSettingsEntity> saved = ArgumentCaptor.forClass(PortalSettingsEntity.class);
+        verify(configService).save(any(ExecutionContext.class), saved.capture());
+        assertFalse(saved.getValue().getApplication().getDefaultApplication().isEnabled());
+    }
+
+    @Test
+    public void should_pass_no_default_application_setting_when_the_request_leaves_it_out() {
+        final Response response = envTarget()
+            .request()
+            .post(Entity.json("{\"application\": {\"types\": {\"simple\": {\"enabled\": true}}}}"));
+
+        assertEquals(OK_200, response.getStatus(), response.readEntity(String.class));
+        ArgumentCaptor<PortalSettingsEntity> saved = ArgumentCaptor.forClass(PortalSettingsEntity.class);
+        verify(configService).save(any(ExecutionContext.class), saved.capture());
+        assertNull(saved.getValue().getApplication().getDefaultApplication());
+    }
+
+    @Test
+    public void should_return_the_default_application_setting() {
+        PortalSettingsEntity settings = new PortalSettingsEntity();
+        settings.getApplication().setDefaultApplication(new Enabled(false));
+        when(configService.getPortalSettings(any(ExecutionContext.class))).thenReturn(settings);
+
+        final Response response = envTarget().request().get();
+
+        assertEquals(OK_200, response.getStatus());
+        JsonNode application = response.readEntity(JsonNode.class).get("application");
+        assertFalse(application.get("defaultApplication").get("enabled").asBoolean());
     }
 }

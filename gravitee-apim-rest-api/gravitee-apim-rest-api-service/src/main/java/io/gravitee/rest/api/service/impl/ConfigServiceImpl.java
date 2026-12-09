@@ -535,6 +535,9 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
                     boolean accessible = f.isAccessible();
                     f.setAccessible(true);
                     try {
+                        if (isKeptAsStored(parameterKey, f.get(o))) {
+                            continue;
+                        }
                         if (Enabled.class.isAssignableFrom(f.getType())) {
                             final String value = f.get(o) == null ? null : Boolean.toString(((Enabled) f.get(o)).isEnabled());
                             parameterService.save(executionContext, parameterKey.value(), value, referenceId, referenceType);
@@ -568,11 +571,16 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
                         }
                     } catch (IllegalAccessException e) {
                         log.error("Unable to set parameter {}. Use the default value", parameterKey.value().key(), e);
+                    } finally {
+                        f.setAccessible(accessible);
                     }
-                    f.setAccessible(accessible);
                 }
             }
         }
+    }
+
+    private boolean isKeptAsStored(ParameterKey parameterKey, Object value) {
+        return parameterKey.keepWhenAbsent() && value == null;
     }
 
     private Object[] getObjectArray(PortalSettingsEntity portalConfigEntity) {
