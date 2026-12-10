@@ -93,6 +93,16 @@ describe('Core release workflow tests', () => {
     expect(generated.split('job-promote-release:')[1].split('\n  job-')[0]).toContain('bash .circleci/scripts/promote-to-view.sh');
   });
 
+  it('should attach the workspace holding the Maven settings before the promotion runs', function () {
+    const promoteJob = generateCoreReleaseConfig(environment).stringify().split('job-promote-release:')[1].split('\n  job-')[0];
+
+    const attach = promoteJob.indexOf('attach_workspace');
+    const promote = promoteJob.indexOf('promote-to-view.sh');
+
+    expect(attach).toBeGreaterThanOrEqual(0);
+    expect(promote).toBeGreaterThan(attach);
+  });
+
   it('should pin without waiting for the promotion', function () {
     const generated = generateCoreReleaseConfig(environment).stringify();
 
