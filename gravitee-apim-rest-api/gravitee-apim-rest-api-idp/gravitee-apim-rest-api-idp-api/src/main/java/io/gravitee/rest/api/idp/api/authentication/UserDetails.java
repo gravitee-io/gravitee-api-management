@@ -45,6 +45,7 @@ public class UserDetails extends User implements org.springframework.security.co
     private boolean isSystem;
     private String organizationId;
     private String gcat;
+    private String logoutUrl;
 
     /**
      * The user creation date
@@ -322,5 +323,14 @@ public class UserDetails extends User implements org.springframework.security.co
 
     public void setGcat(String gcat) {
         this.gcat = gcat;
+    }
+
+    @JsonIgnore
+    public String getLogoutUrl() {
+        return logoutUrl;
+    }
+
+    public void setLogoutUrl(String logoutUrl) {
+        this.logoutUrl = logoutUrl;
     }
 }
