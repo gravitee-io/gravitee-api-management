@@ -129,8 +129,7 @@ From the repository root:
 
 Both packaging commands write directly to `gravitee-apim-portal-webui/dist/next/`.
 The Portal Docker image and the full APIM distribution ZIP both include this directory.
-If you build Classic afterwards, run `yarn portal:package` from the workspace root to
-package Next again from the existing Angular output in `gravitee-apim-portal-webui-next/dist/angular/`.
+Classic and Next can be built in either order. Each packaging step replaces only its own directory.
 
 Deploy the same build at the deployment root or at its explicit `next/` route. The proxy
 strips the deployment prefix before forwarding requests to the Portal UI. With

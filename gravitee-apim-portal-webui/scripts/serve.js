@@ -1,14 +1,16 @@
 const compression = require('compression');
 const express = require('express');
 const { createProxyMiddleware } = require('http-proxy-middleware');
+
 const app = express();
+const root = 'dist/classic';
 
 app.use(compression());
-app.use(express.static('dist/'));
-app.use('/portal', createProxyMiddleware({ target: 'http://localhost:8083', changeOrigin: true }));
+app.use(express.static(root));
+app.use(createProxyMiddleware({ pathFilter: '/portal', target: 'http://localhost:8083', changeOrigin: true }));
 
-app.all('/*', function (req, res) {
-  res.sendFile('index.html', { root: 'dist/' });
+app.get('/{*path}', function (req, res) {
+  res.sendFile('index.html', { root });
 });
 
 app.listen(4100, function () {

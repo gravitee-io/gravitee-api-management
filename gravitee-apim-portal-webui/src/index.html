@@ -22,9 +22,16 @@
     <title>Loading...</title>
     <base href="/" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="stylesheet" href="css/gravitee-theme.generated.css" />
     <script src="webcomponents/webcomponents-loader.js"></script>
     <script src="redoc/redoc.standalone.js"></script>
     <style>
+      :root {
+        --gv-theme-logo: url('images/gravitee-logo-cyan.svg');
+        --gv-theme-optional-logo: url('images/gravitee-logo-white.svg');
+        --gv-theme-favicon: 'images/gravitee-favicon.png';
+      }
+
       #gravitee-bootstrap-error {
         display: none;
         position: fixed;

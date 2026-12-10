@@ -14,8 +14,8 @@
           "builder": "@angular/build:application",
           "options": {
             "outputPath": {
-              "base": "dist",
-              "browser": ""
+              "base": "dist/angular",
+              "browser": "browser"
             },
             "index": "src/index.html",
             "polyfills": ["src/polyfills.ts"],
@@ -23,7 +23,12 @@
             "assets": [
               "src/favicon.ico",
               "src/favicon.png",
-              "src/assets",
+              {
+                "glob": "**/*",
+                "input": "src/assets",
+                "output": "assets/",
+                "ignore": ["config.*.json"]
+              },
               {
                 "glob": "**/*.js",
                 "input": "node_modules/@webcomponents/webcomponentsjs",
@@ -33,11 +38,6 @@
                 "glob": "redoc.standalone.js",
                 "input": "node_modules/redoc/bundles",
                 "output": "redoc/"
-              },
-              {
-                "glob": "asciidoctor.js",
-                "input": "node_modules/@asciidoctor/core/dist/browser",
-                "output": "@asciidoctor/"
               },
               {
                 "glob": "*",
@@ -94,7 +94,10 @@
                   "with": "src/assets/config.prod.json"
                 }
               ],
-              "optimization": true,
+              "optimization": {
+                "styles": { "minify": true, "inlineCritical": false },
+                "scripts": true
+              },
               "outputHashing": "all",
               "sourceMap": false,
               "namedChunks": false,

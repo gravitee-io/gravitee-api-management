@@ -59,7 +59,7 @@ bootstrapApplication(AppComponent, {
       provide: TRANSLATE_HTTP_LOADER_CONFIG,
       // v18 reads `resources` only: a bare prefix makes the loader issue no request at all and
       // return an empty object, and failOnError keeps a missing file from passing unnoticed.
-      useValue: { resources: [{ prefix: './assets/i18n/', suffix: '.json' }], failOnError: true },
+      useValue: { resources: [{ prefix: 'assets/i18n/', suffix: '.json' }], failOnError: true },
     },
     {
       provide: APP_INITIALIZER,
