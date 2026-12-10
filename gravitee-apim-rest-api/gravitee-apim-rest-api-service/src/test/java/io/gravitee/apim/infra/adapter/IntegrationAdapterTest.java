@@ -17,11 +17,17 @@ package io.gravitee.apim.infra.adapter;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import fixtures.core.model.ApiFixtures;
 import io.gravitee.apim.core.integration.model.IntegrationApi;
+import io.gravitee.apim.core.plan.model.factory.PlanModelFactory;
 import io.gravitee.integration.api.model.Api;
 import io.gravitee.integration.api.model.Metadata;
+import io.gravitee.integration.api.model.Plan;
+import io.gravitee.integration.api.model.PlanSecurityType;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 class IntegrationAdapterTest {
 
@@ -40,5 +46,35 @@ class IntegrationAdapterTest {
         assertThat(integrationApi.metadata()).containsExactly(
             new IntegrationApi.Metadata("name1", "value1", io.gravitee.apim.core.metadata.model.Metadata.MetadataFormat.STRING)
         );
+    }
+
+    @Test
+    void should_carry_the_stable_id_of_a_provider_plan_to_the_federated_plan() {
+        var source = Api.builder()
+            .plans(List.of(new Plan("plan-v2", "Product 1", null, PlanSecurityType.OAUTH2, List.of(), "product-1")))
+            .build();
+
+        var plan = IntegrationAdapter.INSTANCE.map(source, "integration-id").plans().get(0);
+
+        assertThat(plan.stableId()).isEqualTo("product-1");
+        assertThat(
+            PlanModelFactory.fromIntegration(plan, ApiFixtures.aFederatedApi()).getFederatedPlanDefinition().getStableId()
+        ).isEqualTo("product-1");
+    }
+
+    @Test
+    void should_have_no_stable_id_when_the_agent_sends_none() {
+        var source = Api.builder().plans(List.of(new Plan("plan-v1", "Product 1", null, PlanSecurityType.OAUTH2, List.of()))).build();
+
+        var plan = IntegrationAdapter.INSTANCE.map(source, "integration-id").plans().get(0);
+
+        assertThat(plan.stableId()).isNull();
+        assertThat(PlanModelFactory.fromIntegration(plan, ApiFixtures.aFederatedApi()).getFederatedPlanDefinition().getStableId()).isNull();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = PlanSecurityType.class, names = { "MTLS", "UNKNOWN" })
+    void should_map_a_plan_type_apim_does_not_ingest_to_no_type(PlanSecurityType type) {
+        assertThat(IntegrationAdapter.INSTANCE.map(type)).isNull();
     }
 }

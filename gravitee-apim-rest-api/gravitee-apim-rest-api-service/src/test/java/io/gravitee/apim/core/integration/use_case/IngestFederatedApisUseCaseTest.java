@@ -968,6 +968,15 @@ class IngestFederatedApisUseCaseTest {
     class PlanCreation {
 
         @Test
+        void should_skip_a_plan_without_type_and_create_the_other_plans() {
+            givenAnIngestJob(INGEST_JOB);
+
+            ingest(new IntegrationApi.Plan("plan-mtls", "mTLS plan", null, null, List.of(), null), aPlanOfProvider("plan-v1"));
+
+            assertThat(planCrudService.storage()).extracting(Plan::getId).containsExactly(API_ID + "plan-v1");
+        }
+
+        @Test
         void should_create_all_plans_associated() {
             // Given
             givenAnIngestJob(INGEST_JOB);
@@ -1244,6 +1253,22 @@ class IngestFederatedApisUseCaseTest {
                     .assertThat(planCrudService.storage())
                     .doesNotContain(Plan.builder().id("environment-idintegration-idasset-uidplan1").build())
             );
+        }
+
+        @Test
+        void should_skip_a_plan_without_type_and_update_the_other_plans() {
+            givenAnIngestJob(INGEST_JOB);
+            givenAnExistingIngestedApi();
+            givenExistingPlans(aFederatedPlan("plan-v1"));
+
+            ingest(
+                new IntegrationApi.Plan("plan-mtls", "mTLS plan", null, null, List.of(), null),
+                aPlanOfProvider("plan-v1", null, "Renamed plan")
+            );
+
+            assertThat(planCrudService.storage())
+                .extracting(Plan::getId, Plan::getName)
+                .containsExactly(tuple(API_ID + "plan-v1", "Renamed plan"));
         }
 
         @Test

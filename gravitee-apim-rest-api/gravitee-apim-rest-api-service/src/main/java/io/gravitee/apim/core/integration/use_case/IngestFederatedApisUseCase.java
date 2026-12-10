@@ -161,7 +161,7 @@ public class IngestFederatedApisUseCase {
                 bulk.get()
             );
 
-            stream(integrationApi.plans())
+            ingestablePlans(integrationApi)
                 .map(plan -> PlanModelFactory.fromIntegration(plan, federatedApi))
                 .forEach(p -> createPlanDomainService.create(p, List.of(), federatedApi, bulk.auditInfo()));
 
@@ -194,7 +194,7 @@ public class IngestFederatedApisUseCase {
             UnaryOperator<Api> updater = update(federatedApi);
             updateFederatedApiDomainService.update(federatedApi.getId(), updater, auditInfo, primaryOwner, bulk.get());
             Collection<Plan> plans = planCrudService.findByApiId(federatedApi.getId());
-            List<Plan> ingestedPlans = stream(integrationApi.plans())
+            List<Plan> ingestedPlans = ingestablePlans(integrationApi)
                 .map(plan -> PlanModelFactory.fromIntegration(plan, federatedApi))
                 .toList();
             Map<String, Plan> followedPlans = followedPlans(plans, ingestedPlans);
@@ -270,6 +270,19 @@ public class IngestFederatedApisUseCase {
         } catch (Exception e) {
             log.warn("An error occurred while updating api {}", federatedApi, e);
         }
+    }
+
+    /**
+     * A plan type APIM cannot ingest maps to no type: skipped so the rest of the API, and of the batch, is still ingested.
+     */
+    private static Stream<IntegrationApi.Plan> ingestablePlans(IntegrationApi integrationApi) {
+        return stream(integrationApi.plans()).filter(plan -> {
+            if (plan.type() == null) {
+                log.warn("Plan [{}] of API [{}] ignored: its type is not supported", plan.id(), integrationApi.id());
+                return false;
+            }
+            return true;
+        });
     }
 
     /**
