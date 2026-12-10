@@ -20,6 +20,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 import { MyAccountPage } from './MyAccountPage';
 import { useAuthStore } from '../../features/auth/auth.store';
+import { leaveTo } from '../../features/auth/leaveTo';
 import { TEST_MANAGEMENT_BASE, buildUser } from '../../testing/factories';
 import { respondWith, seedBootstrap, seedEnvironments, seedUser, trackHandler } from '../../testing/helpers';
 import { server } from '../../testing/server';
@@ -353,6 +354,21 @@ describe('MyAccountPage', () => {
 
         await waitFor(() => expect(deleted.callCount).toBe(1));
         await waitFor(() => expect(logout.callCount).toBe(1));
+        expect(useAuthStore.getState().user).toBeNull();
+    });
+
+    it('should end the Cloud session too when a user signed in from Cloud deletes their account', async () => {
+        const user = userEvent.setup();
+        trackHandler('delete', `${TEST_MANAGEMENT_BASE}/user`, { redirectUrl: 'https://ai-hub.gravitee.io/logout' }, 200);
+        trackHandler('post', `${TEST_MANAGEMENT_BASE}/user/logout`, null, 200);
+        renderPage();
+
+        await user.click(await screen.findByRole('button', { name: 'Delete my account' }));
+        const dialog = screen.getByRole('dialog');
+        await user.type(within(dialog).getByRole('textbox'), 'Test User');
+        await user.click(within(dialog).getByRole('button', { name: 'Yes, delete my account' }));
+
+        await waitFor(() => expect(leaveTo).toHaveBeenCalledWith('https://ai-hub.gravitee.io/logout'));
         expect(useAuthStore.getState().user).toBeNull();
     });
 });
