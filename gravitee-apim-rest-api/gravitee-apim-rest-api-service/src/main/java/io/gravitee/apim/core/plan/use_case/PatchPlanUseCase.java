@@ -78,6 +78,15 @@ public class PatchPlanUseCase {
         FIELD_FLOWS
     );
 
+    /** The fields left out of the plan summary: a caller who cannot read them can neither read nor write them through a patch. */
+    private static final Set<String> GATEWAY_DETAIL_FIELDS = Set.of(
+        FIELD_SECURITY_CONFIGURATION,
+        FIELD_FLOWS,
+        FIELD_SELECTION_RULE,
+        FIELD_TAGS,
+        FIELD_EXCLUDED_GROUPS
+    );
+
     private static final Set<String> NON_NULLABLE_FIELDS = Set.of(
         FIELD_NAME,
         FIELD_VALIDATION,
@@ -126,6 +135,9 @@ public class PatchPlanUseCase {
         var patchNode = parseBody(input.patchBody());
 
         enforceAllowList(input.patchType(), patchNode);
+        if (input.withoutPlanGatewayDetails()) {
+            rejectGatewayDetails(input.patchType(), patchNode);
+        }
 
         var explicitNulls = collectExplicitNulls(input.patchType(), patchNode);
         rejectNullOnNonNullableFields(explicitNulls);
@@ -263,6 +275,25 @@ public class PatchPlanUseCase {
         var fieldNames = mergePatchNode.fieldNames();
         while (fieldNames.hasNext()) {
             validateField(fieldNames.next());
+        }
+    }
+
+    private void rejectGatewayDetails(PatchType patchType, JsonNode patchNode) {
+        if (patchType == PatchType.JSON_PATCH) {
+            for (JsonNode op : patchNode) {
+                rejectGatewayDetail(extractTopLevelField(op.path("path").asText()));
+                if (op.has("from")) {
+                    rejectGatewayDetail(extractTopLevelField(op.path("from").asText()));
+                }
+            }
+        } else {
+            patchNode.fieldNames().forEachRemaining(this::rejectGatewayDetail);
+        }
+    }
+
+    private void rejectGatewayDetail(String field) {
+        if (GATEWAY_DETAIL_FIELDS.contains(field)) {
+            throw new PlanPatchNotAllowedException(field, "it requires API_PLAN[READ] and API_GATEWAY_DEFINITION[READ]");
         }
     }
 
@@ -534,8 +565,20 @@ public class PatchPlanUseCase {
         MERGE_PATCH,
     }
 
+    /**
+     * @param withoutPlanGatewayDetails the caller cannot read the plan gateway details (security configuration, flows, selection rule,
+     *                                  tags and excluded groups): a patch reading or writing them is rejected
+     */
     @Builder
-    public record Input(String apiId, String planId, PatchType patchType, String patchBody, boolean dryRun, AuditInfo auditInfo) {
+    public record Input(
+        String apiId,
+        String planId,
+        PatchType patchType,
+        String patchBody,
+        boolean dryRun,
+        AuditInfo auditInfo,
+        boolean withoutPlanGatewayDetails
+    ) {
         public Input {
             Objects.requireNonNull(apiId, "apiId must not be null");
             Objects.requireNonNull(planId, "planId must not be null");
