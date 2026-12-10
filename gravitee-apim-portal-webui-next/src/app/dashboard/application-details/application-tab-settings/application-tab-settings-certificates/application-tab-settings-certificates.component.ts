@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, DestroyRef, inject, input, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -29,7 +30,6 @@ import { SubmitCsrDialogComponent, SubmitCsrDialogData } from './submit-csr-dial
 import { BannerComponent } from '../../../../../components/banner/banner.component';
 import { ConfirmDialogComponent, ConfirmDialogData } from '../../../../../components/confirm-dialog/confirm-dialog.component';
 import { PaginatedTableComponent, TableAction, TableColumn } from '../../../../../components/paginated-table/paginated-table.component';
-import { TableCellDirective } from '../../../../../components/paginated-table/table-cell.directive';
 import {
   ClientCertificate,
   ClientCertificateDownload,
@@ -40,9 +40,7 @@ import { ApplicationCertificateService } from '../../../../../services/applicati
 import { ConfigService } from '../../../../../services/config.service';
 
 interface CertificateTableRow {
-  /** Absent on the row of a pending certificate signing request. */
-  certificate?: ClientCertificate;
-  isPendingRequest: boolean;
+  certificate: ClientCertificate;
   id: string;
   name: string;
   createdAt: string;
@@ -51,9 +49,14 @@ interface CertificateTableRow {
   daysRemaining: string;
 }
 
+interface PendingRequest {
+  name: string;
+  createdAt?: string;
+}
+
 @Component({
   selector: 'app-application-tab-settings-certificates',
-  imports: [MatTabsModule, MatButtonModule, MatIconModule, PaginatedTableComponent, TableCellDirective, BannerComponent],
+  imports: [DatePipe, MatTabsModule, MatButtonModule, MatIconModule, PaginatedTableComponent, BannerComponent],
   templateUrl: './application-tab-settings-certificates.component.html',
   styleUrl: './application-tab-settings-certificates.component.scss',
 })
@@ -75,12 +78,13 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
   canManage = computed(() => this.userApplicationPermissions().DEFINITION?.includes('U') ?? false);
   isCsrUploadEnabled = computed(() => this.configService.configuration?.portalNext?.csrUpload?.enabled === true);
   canSubmitCsr = computed(() => this.canManage() && !this.isManagedByKubernetes() && this.isCsrUploadEnabled());
-  pendingRequestRow = computed(() => {
+  /** Shown above the active certificates, outside their pagination: the request is not a certificate. */
+  pendingRequest = computed(() => {
     const request = this.certificateRequest();
-    return request?.status === 'PENDING' ? this.toPendingRequestRow(request) : null;
+    return request?.status === 'PENDING' ? this.toPendingRequest(request) : null;
   });
-  hasActiveContent = computed(() => this.certificates().length > 0 || this.pendingRequestRow() !== null);
-  activeCount = computed(() => this.activeCertificates().length + (this.pendingRequestRow() ? 1 : 0));
+  hasActiveContent = computed(() => this.certificates().length > 0 || this.pendingRequest() !== null);
+  activeCount = computed(() => this.activeCertificates().length + (this.pendingRequest() ? 1 : 0));
 
   certificates = signal<ClientCertificate[]>([]);
   currentPage = signal(1);
@@ -90,11 +94,7 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
 
   activeCertificates = computed(() => this.certificates().filter(cert => this.isActiveCertificate(cert)));
   historyCertificates = computed(() => this.certificates().filter(c => c.status === 'REVOKED'));
-  activeRows = computed(() => {
-    const rows = this.activeCertificates().map(cert => this.toTableRow(cert));
-    const pendingRow = this.pendingRequestRow();
-    return pendingRow && this.currentPage() === 1 ? [pendingRow, ...rows] : rows;
-  });
+  activeRows = computed(() => this.activeCertificates().map(cert => this.toTableRow(cert)));
   historyRows = computed(() => this.historyCertificates().map(cert => this.toTableRow(cert)));
   // Counts every certificate, not only this page's: the server picks the latest one that is not revoked, and a 404 says there is none.
   canDownload = computed(
@@ -115,7 +115,6 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
       icon: 'delete',
       ariaLabel: $localize`:@@deleteCertificateAriaLabel:Delete certificate`,
       color: 'warn',
-      isVisible: row => !row.isPendingRequest,
     },
   ];
 
@@ -279,15 +278,10 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
       });
   }
 
-  private toPendingRequestRow(request: ClientCertificateRequest): CertificateTableRow {
+  private toPendingRequest(request: ClientCertificateRequest): PendingRequest {
     return {
-      id: request.id,
-      isPendingRequest: true,
       name: request.subject || $localize`:@@certificateRequestRowName:Certificate signing request`,
-      createdAt: request.createdAt ?? '',
-      endsAt: '—',
-      status: $localize`:@@certificateRequestPendingStatus:Pending`,
-      daysRemaining: '—',
+      createdAt: request.createdAt,
     };
   }
 
@@ -343,9 +337,8 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
   }
 
   private handleCertificateAction(event: { actionId: string; row: CertificateTableRow }): void {
-    const certificate = event.row.certificate;
-    if (certificate && (event.actionId === 'delete-certificate-button' || event.actionId === 'delete-history-certificate-button')) {
-      this.deleteCertificate(certificate);
+    if (event.actionId === 'delete-certificate-button' || event.actionId === 'delete-history-certificate-button') {
+      this.deleteCertificate(event.row.certificate);
     }
   }
 
@@ -371,7 +364,6 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
   private toTableRow(cert: ClientCertificate): CertificateTableRow {
     return {
       certificate: cert,
-      isPendingRequest: false,
       id: cert.id,
       name: cert.name,
       createdAt: cert.createdAt ?? '',

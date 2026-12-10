@@ -352,6 +352,11 @@ describe('ApplicationTabSettingsCertificatesComponent', () => {
       );
     }
 
+    function getPendingRequestText(): string | null {
+      const pendingRequest: HTMLElement | null = fixture.nativeElement.querySelector('[data-testid="certificate-request"]');
+      return pendingRequest ? pendingRequest.textContent!.replace(/\s+/g, ' ').trim() : null;
+    }
+
     function setCsrUploadEnabled(enabled: boolean): void {
       configService.configuration = { portalNext: { csrUpload: { enabled } } };
     }
@@ -425,23 +430,21 @@ describe('ApplicationTabSettingsCertificatesComponent', () => {
       );
       expect(fixture.componentInstance.activeCertificates()).toEqual([certificate]);
       httpTestingController.expectNone(req => req.url.includes('/certificates'));
-      expect(getRowTexts()[0]).toContain('Pending');
-      expect(getRowTexts()[1]).toContain('My Certificate');
+      expect(getPendingRequestText()).toContain('Pending');
+      expect(getRowTexts()).toHaveLength(1);
+      expect(getRowTexts()[0]).toContain('My Certificate');
     });
 
-    it('should show a pending request first among the active certificates, without a delete action', async () => {
+    it('should show a pending request above the active certificates, outside their table', async () => {
       setCsrUploadEnabled(true);
       await initWithCertificates([fakeCertificate()], 1, PENDING_REQUEST);
 
-      const rows = getRowTexts();
-      expect(rows).toHaveLength(2);
-      expect(rows[0]).toContain('CN=payments.example.test,O=Example,C=CH');
-      expect(rows[0]).toContain('Pending');
-      expect(rows[1]).toContain('My Certificate');
+      expect(getPendingRequestText()).toContain('CN=payments.example.test,O=Example,C=CH');
+      expect(getPendingRequestText()).toContain('Submitted 2026-12-08');
       expect(fixture.nativeElement.querySelector('[data-testid="certificate-request-status"]').textContent).toContain('Pending');
-      const firstRowActions = fixture.nativeElement.querySelectorAll('tr.paginated-table__row')[0].querySelectorAll('button');
-      expect(firstRowActions).toHaveLength(0);
-      expect(fixture.nativeElement.querySelectorAll('[data-testid="paginated-table-action-delete-certificate-button"]')).toHaveLength(1);
+      const rows = getRowTexts();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toContain('My Certificate');
       expect(fixture.nativeElement.querySelector('.certificates__tab-count').textContent.trim()).toBe('2');
     });
 
@@ -450,29 +453,33 @@ describe('ApplicationTabSettingsCertificatesComponent', () => {
       const harness = await initWithCertificates([], 0, PENDING_REQUEST);
 
       expect(await harness.getEmptyState()).toBeNull();
-      expect(getRowTexts()).toHaveLength(1);
-      expect(getRowTexts()[0]).toContain('Pending');
+      expect(getPendingRequestText()).toContain('Pending');
+      expect(getRowTexts()).toHaveLength(0);
+      const activeTab: HTMLElement = fixture.nativeElement.querySelector('.mat-mdc-tab-body-active');
+      expect(activeTab.querySelector('app-paginated-table')).toBeNull();
     });
 
     it('should name a request whose subject cannot be read', async () => {
       setCsrUploadEnabled(true);
       await initWithCertificates([], 0, { ...PENDING_REQUEST, subject: undefined });
 
-      expect(getRowTexts()[0]).toContain('Certificate signing request');
+      expect(getPendingRequestText()).toContain('Certificate signing request');
     });
 
     it('should name a request whose subject is empty', async () => {
       setCsrUploadEnabled(true);
       await initWithCertificates([], 0, { ...PENDING_REQUEST, subject: '' });
 
-      expect(getRowTexts()[0]).toContain('Certificate signing request');
+      expect(getPendingRequestText()).toContain('Certificate signing request');
     });
 
-    it('should show the pending request on the first page only', async () => {
+    it('should keep the pages of active certificates to the page size when a request is pending', async () => {
       setCsrUploadEnabled(true);
       const certificates = Array.from({ length: 10 }, (_, index) => fakeCertificate({ id: `cert-${index}`, name: `Certificate ${index}` }));
       await initWithCertificates(certificates, 12, PENDING_REQUEST);
-      expect(getRowTexts()[0]).toContain('Pending');
+      expect(getRowTexts()).toHaveLength(10);
+      expect(getRowTexts()[0]).toContain('Certificate 0');
+      expect(getPendingRequestText()).toContain('Pending');
 
       fixture.componentInstance.onPageChange(2);
       httpTestingController
@@ -486,7 +493,8 @@ describe('ApplicationTabSettingsCertificatesComponent', () => {
       fixture.detectChanges();
 
       expect(getRowTexts()).toHaveLength(2);
-      expect(fixture.nativeElement.querySelector('[data-testid="certificate-request-status"]')).toBeNull();
+      expect(getRowTexts()[0]).toContain('Certificate 10');
+      expect(getPendingRequestText()).toContain('Pending');
     });
 
     it('should not show an issued request', async () => {
@@ -546,7 +554,7 @@ describe('ApplicationTabSettingsCertificatesComponent', () => {
       secondRead.flush(PENDING_REQUEST);
       fixture.detectChanges();
 
-      expect(getRowTexts()[0]).toContain('Pending');
+      expect(getPendingRequestText()).toContain('Pending');
     });
 
     it('should keep the confirmation until it is dismissed', async () => {

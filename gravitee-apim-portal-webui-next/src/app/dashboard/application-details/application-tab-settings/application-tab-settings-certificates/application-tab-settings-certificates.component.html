@@ -112,27 +112,33 @@
           <span i18n="@@activeCertificatesTab">Active certificates</span>
           <span class="certificates__tab-count next-gen-caption">{{ activeCount() }}</span>
         </ng-template>
-        <app-paginated-table
-          [columns]="tableColumns"
-          [rows]="activeRows()"
-          [totalElements]="totalElements()"
-          [currentPage]="currentPage()"
-          [pageSize]="pageSize"
-          [navigable]="false"
-          [actions]="canManage() ? activeActions : []"
-          (pageChange)="onPageChange($event)"
-          (actionClick)="onActiveAction($event)"
-        >
-          <ng-template appTableCell="status" let-row>
-            @if (row.isPendingRequest) {
-              <span class="certificates__pending" data-testid="certificate-request-status">
-                <mat-icon aria-hidden="true">schedule</mat-icon>{{ row.status }}
+        @if (pendingRequest(); as request) {
+          <div class="certificates__pending-request" data-testid="certificate-request">
+            <mat-icon aria-hidden="true">schedule</mat-icon>
+            <div class="certificates__pending-request__text">
+              <span class="next-gen-body" data-testid="certificate-request-name">{{ request.name }}</span>
+              <span class="next-gen-small certificates__pending-request__details">
+                <span data-testid="certificate-request-status" i18n="@@certificateRequestPendingStatus">Pending</span>
+                @if (request.createdAt) {
+                  <span i18n="@@certificateRequestSubmittedAt">Submitted {{ request.createdAt | date: 'yyyy-MM-dd' }}</span>
+                }
               </span>
-            } @else {
-              {{ row.status }}
-            }
-          </ng-template>
-        </app-paginated-table>
+            </div>
+          </div>
+        }
+        @if (totalElements() > 0) {
+          <app-paginated-table
+            [columns]="tableColumns"
+            [rows]="activeRows()"
+            [totalElements]="totalElements()"
+            [currentPage]="currentPage()"
+            [pageSize]="pageSize"
+            [navigable]="false"
+            [actions]="canManage() ? activeActions : []"
+            (pageChange)="onPageChange($event)"
+            (actionClick)="onActiveAction($event)"
+          />
+        }
       </mat-tab>
       <mat-tab>
         <ng-template mat-tab-label>
