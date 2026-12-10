@@ -442,6 +442,63 @@ class PatchPlanUseCaseTest {
     }
 
     @Nested
+    class RejectGatewayDetailsWithoutRead {
+
+        private PatchPlanUseCase.Output execute(PatchPlanUseCase.PatchType patchType, String body) {
+            return useCase.execute(baseInput().patchType(patchType).patchBody(body).withoutPlanGatewayDetails(true).build());
+        }
+
+        @ParameterizedTest
+        @ValueSource(
+            strings = {
+                "[{\"op\":\"replace\",\"path\":\"/security/configuration\",\"value\":{}}]",
+                "[{\"op\":\"add\",\"path\":\"/flows/-\",\"value\":{}}]",
+                "[{\"op\":\"replace\",\"path\":\"/selectionRule\",\"value\":\"rule\"}]",
+                "[{\"op\":\"replace\",\"path\":\"/tags\",\"value\":[]}]",
+                "[{\"op\":\"replace\",\"path\":\"/excludedGroups\",\"value\":[]}]",
+                "[{\"op\":\"test\",\"path\":\"/security/configuration\",\"value\":{}}]",
+                "[{\"op\":\"copy\",\"from\":\"/security\",\"path\":\"/description\"}]",
+                "[{\"op\":\"move\",\"from\":\"/selectionRule\",\"path\":\"/name\"}]",
+            }
+        )
+        void json_patch_reading_or_writing_a_gateway_detail_is_rejected_and_nothing_is_saved(String body) {
+            var stored = planCrudService.storage().get(0);
+
+            assertThatThrownBy(() -> execute(PatchPlanUseCase.PatchType.JSON_PATCH, body)).isInstanceOfSatisfying(
+                PlanPatchNotAllowedException.class,
+                ex -> assertThat(ex.getMessage()).contains("API_PLAN[READ] and API_GATEWAY_DEFINITION[READ]")
+            );
+            assertThat(planCrudService.storage().get(0)).isEqualTo(stored);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = { "security", "flows", "selectionRule", "tags", "excludedGroups" })
+        void merge_patch_of_a_gateway_detail_is_rejected(String field) {
+            assertThatThrownBy(() -> execute(PatchPlanUseCase.PatchType.MERGE_PATCH, "{\"" + field + "\":null}")).isInstanceOfSatisfying(
+                PlanPatchNotAllowedException.class,
+                ex -> assertThat(ex.getParameters()).containsEntry("field", field)
+            );
+        }
+
+        @Test
+        void json_patch_of_a_summary_field_is_applied() {
+            var output = execute(
+                PatchPlanUseCase.PatchType.JSON_PATCH,
+                "[{\"op\":\"replace\",\"path\":\"/description\",\"value\":\"new\"}]"
+            );
+
+            assertThat(output.plan().getDescription()).isEqualTo("new");
+        }
+
+        @Test
+        void merge_patch_of_a_summary_field_is_applied() {
+            var output = execute(PatchPlanUseCase.PatchType.MERGE_PATCH, "{\"name\":\"Renamed\"}");
+
+            assertThat(output.plan().getName()).isEqualTo("Renamed");
+        }
+    }
+
+    @Nested
     class RejectMalformedPatch {
 
         @Test
