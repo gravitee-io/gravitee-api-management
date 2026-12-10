@@ -24,7 +24,7 @@
   ,"@timestamp":"${@timestamp?json_string}"
   ,"request-id":"${metrics.getRequestId()?json_string}"
   ,"api-id":"${metrics.getApiId()?json_string}"
-  ,"api-name":"${metrics.getApiName()?j_string}"
+  ,"api-name":"${metrics.getApiName()?json_string}"
   <#if metrics.getOrganizationId()??>
     ,"org-id":"${metrics.getOrganizationId()?json_string}"
   </#if>
@@ -48,7 +48,7 @@
   ,"application-id":"${metrics.getApplicationId()?json_string}"
   </#if>
   <#if (metrics.getEntrypointId())??>
-  ,"entrypoint-id":"${metrics.getEntrypointId()?j_string}"
+  ,"entrypoint-id":"${metrics.getEntrypointId()?json_string}"
   </#if>
   <#if (metrics.getSchemaVersion())??>
   ,"schema-version":${metrics.getSchemaVersion()?c}
@@ -77,7 +77,7 @@
   <#if metrics.getCustomMetrics()??>
   ,"custom": {
   <#list metrics.getCustomMetrics() as propKey, propValue>
-    "${propKey?json_string}":"${propValue?j_string}"<#sep>,</#sep>
+    "${propKey?json_string}":"${propValue?json_string}"<#sep>,</#sep>
   </#list>
   }
   </#if>
@@ -96,12 +96,12 @@
     </#if>
     <#if (metrics.keywordAdditionalMetrics())??>
       <#list metrics.keywordAdditionalMetrics() as propKey, propValue>
-        <#assign additionalMetrics = additionalMetrics + ['"' + propKey?json_string + '":"' + propValue?j_string + '"']>
+        <#assign additionalMetrics = additionalMetrics + ['"' + propKey?json_string + '":"' + propValue?json_string + '"']>
       </#list>
     </#if>
     <#if (metrics.keywordListAdditionalMetrics())??>
       <#list metrics.keywordListAdditionalMetrics() as propKey, propValues>
-        <#assign additionalMetrics = additionalMetrics + ['"' + propKey?json_string + '":[' + propValues?map(v -> '"' + v?j_string + '"')?join(',') + ']']>
+        <#assign additionalMetrics = additionalMetrics + ['"' + propKey?json_string + '":[' + propValues?map(v -> '"' + v?json_string + '"')?join(',') + ']']>
       </#list>
     </#if>
     <#if (metrics.boolAdditionalMetrics())??>
@@ -116,12 +116,12 @@
     </#if>
     <#if (metrics.stringAdditionalMetrics())??>
       <#list metrics.stringAdditionalMetrics() as propKey, propValue>
-        <#assign additionalMetrics = additionalMetrics + ['"' + propKey?json_string + '":"' + propValue?j_string + '"']>
+        <#assign additionalMetrics = additionalMetrics + ['"' + propKey?json_string + '":"' + propValue?json_string + '"']>
       </#list>
     </#if>
     <#if (metrics.jsonAdditionalMetrics())??>
       <#list metrics.jsonAdditionalMetrics() as propKey, propValue>
-        <#assign additionalMetrics = additionalMetrics + ['"' + propKey?json_string + '":"' + propValue?j_string + '"']>
+        <#assign additionalMetrics = additionalMetrics + ['"' + propKey?json_string + '":"' + propValue?json_string + '"']>
       </#list>
     </#if>
       ${additionalMetrics?join(',')}

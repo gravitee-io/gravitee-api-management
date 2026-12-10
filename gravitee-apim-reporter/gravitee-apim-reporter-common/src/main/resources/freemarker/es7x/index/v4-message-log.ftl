@@ -14,7 +14,7 @@
   ,"date" : "${date?json_string}"
   </#if>
   ,"api-id":"${log.getApiId()?json_string}"
-  ,"api-name":"${log.getApiName()?j_string}"
+  ,"api-name":"${log.getApiName()?json_string}"
   ,"request-id":"${log.getRequestId()?json_string}"
   <#if log.getClientIdentifier()??>
   ,"client-identifier":"${log.getClientIdentifier()?json_string}"
@@ -32,7 +32,7 @@
     ,"error":"${log.getMessage().isError()?c}"
     </#if>
     <#if log.getMessage().getPayload()??>
-    ,"payload":"${log.getMessage().getPayload()?j_string}"
+    ,"payload":"${log.getMessage().getPayload()?json_string}"
     </#if>
     <#if log.getMessage().getHeaders()??>
     ,"headers":{
@@ -40,7 +40,7 @@
         "${headerKey?json_string}": [
         <#list headerValue as value>
           <#if value??>
-            "${value?j_string}"
+            "${value?json_string}"
             <#sep>,</#sep>
           </#if>
         </#list>
@@ -52,7 +52,7 @@
     <#if log.getMessage().getMetadata()??>
     ,"metadata":{
     <#list log.getMessage().getMetadata() as metadataKey, metadataValue>
-      "${metadataKey?json_string}": "${metadataValue?j_string}"
+      "${metadataKey?json_string}": "${metadataValue?json_string}"
       <#sep>,</#sep>
     </#list>
     }

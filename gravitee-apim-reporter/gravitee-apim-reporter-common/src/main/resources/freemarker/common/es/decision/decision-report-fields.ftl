@@ -133,12 +133,12 @@
     </#if>
     <#if (report.keywordAdditionalMetrics())??>
       <#list report.keywordAdditionalMetrics() as propKey, propValue>
-        <#assign additionalMetrics = additionalMetrics + ['"' + propKey?json_string + '":"' + propValue?j_string + '"']>
+        <#assign additionalMetrics = additionalMetrics + ['"' + propKey?json_string + '":"' + propValue?json_string + '"']>
       </#list>
     </#if>
     <#if (report.keywordListAdditionalMetrics())??>
       <#list report.keywordListAdditionalMetrics() as propKey, propValues>
-        <#assign additionalMetrics = additionalMetrics + ['"' + propKey?json_string + '":[' + propValues?map(v -> '"' + v?j_string + '"')?join(',') + ']']>
+        <#assign additionalMetrics = additionalMetrics + ['"' + propKey?json_string + '":[' + propValues?map(v -> '"' + v?json_string + '"')?join(',') + ']']>
       </#list>
     </#if>
     <#if (report.boolAdditionalMetrics())??>
@@ -153,12 +153,12 @@
     </#if>
     <#if (report.stringAdditionalMetrics())??>
       <#list report.stringAdditionalMetrics() as propKey, propValue>
-        <#assign additionalMetrics = additionalMetrics + ['"' + propKey?json_string + '":"' + propValue?j_string + '"']>
+        <#assign additionalMetrics = additionalMetrics + ['"' + propKey?json_string + '":"' + propValue?json_string + '"']>
       </#list>
     </#if>
     <#if (report.jsonAdditionalMetrics())??>
       <#list report.jsonAdditionalMetrics() as propKey, propValue>
-        <#assign additionalMetrics = additionalMetrics + ['"' + propKey?json_string + '":"' + propValue?j_string + '"']>
+        <#assign additionalMetrics = additionalMetrics + ['"' + propKey?json_string + '":"' + propValue?json_string + '"']>
       </#list>
     </#if>
       ${additionalMetrics?join(',')}
