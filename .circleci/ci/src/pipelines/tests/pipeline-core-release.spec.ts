@@ -83,6 +83,22 @@ describe('Core release workflow tests', () => {
     expect(generated.indexOf('Pin the core')).toBeGreaterThan(generated.indexOf('Publish release'));
   });
 
+  // A rerun of the publish job redeploys, and the feed refuses a release it already holds: the
+  // promotion has to be a job of its own for a failure of Azure there to be rerun alone.
+  it('should promote to the public view in a job of its own, once the release is published', function () {
+    const generated = generateCoreReleaseConfig(environment).stringify();
+
+    expect(generated).toMatch(/name: Promote the release to the public view\n\s+requires:\n\s+- Publish release/);
+    expect(generated.split('job-publish-release:')[1].split('\n  job-')[0]).not.toContain('promote-to-view.sh');
+    expect(generated.split('job-promote-release:')[1].split('\n  job-')[0]).toContain('bash .circleci/scripts/promote-to-view.sh');
+  });
+
+  it('should pin without waiting for the promotion', function () {
+    const generated = generateCoreReleaseConfig(environment).stringify();
+
+    expect(generated).toMatch(/name: Pin the core\n\s+requires:\n\s+- Publish release\n/);
+  });
+
   it('should refuse to believe a pin edit that did not take', function () {
     const generated = generateCoreReleaseConfig(environment).stringify();
 
