@@ -111,6 +111,14 @@
             "registryUrls": ["https://pkgs.dev.azure.com/graviteeio/packages/_packaging/gravitee/maven/v1"]
         },
         {
+            // The symmetric case: third-party artifacts are not on the Azure feed, which has no upstream,
+            // so looking them up there first only adds a not-found per artifact and per branch.
+            // io.confluent is published outside Central and keeps the default registries.
+            "matchDatasources": ["maven"],
+            "matchPackageNames": ["!com.graviteesource{/,}**", "!io.gravitee{/,}**", "!io.confluent{/,}**"],
+            "registryUrls": ["https://repo.maven.apache.org/maven2"]
+        },
+        {
             // A prerelease stays on its own channel. Moving from alpha to beta, or out of a
             // prerelease altogether, is a decision about the release line rather than a dependency
             // update — it is taken once, by hand, when the line itself moves. matchCurrentVersion
