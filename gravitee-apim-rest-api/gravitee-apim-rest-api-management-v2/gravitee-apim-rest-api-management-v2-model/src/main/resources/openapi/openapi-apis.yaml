@@ -375,6 +375,10 @@ paths:
                 validator-sanitised values, including plugin-default-injected resource configuration.
 
                 User must have API_DEFINITION[UPDATE] or API_GATEWAY_DEFINITION[UPDATE] permissions.
+
+                For a caller without API_DEFINITION[READ], the definition details that the API read leaves out (listeners, endpoint groups,
+                flows, properties, services, resources and response templates) can only be replaced as a whole: a copy or move from them, a
+                test on them or an operation inside them is rejected with 400, and the response leaves them out.
             operationId: patchApi
             parameters:
                 - name: dryRun
