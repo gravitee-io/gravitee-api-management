@@ -1500,6 +1500,9 @@ paths:
 
                 Users without the API_GATEWAY_DEFINITION[READ] permission get the plan summary in the response, as when they read the plan.
 
+                Without both API_PLAN[READ] and API_GATEWAY_DEFINITION[READ], an operation whose path or from targets security, flows,
+                selectionRule, tags or excludedGroups (test included), or a merge patch with one of these fields, is rejected with 400.
+
                 User must have the API_PLAN[UPDATE] permission.
             operationId: patchApiPlan
             parameters:
