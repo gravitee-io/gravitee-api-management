@@ -24,6 +24,7 @@ import {
   CloseJiraReleaseJob,
   ConsoleWebuiBuildJob,
   GammaWebuiBuildJob,
+  PromoteReleaseJob,
   PublishReleaseJob,
   PackageBundleJob,
   PortalWebuiBuildJob,
@@ -96,6 +97,9 @@ export class FullReleaseWorkflow {
 
     const publishReleaseJob = PublishReleaseJob.create(dynamicConfig, environment);
     dynamicConfig.addJob(publishReleaseJob);
+
+    const promoteReleaseJob = PromoteReleaseJob.create(dynamicConfig, environment);
+    dynamicConfig.addJob(promoteReleaseJob);
 
     // Until three newer lines are released: an older one is not deployed on SaaS any more. The line comes
     // from the version, since a release can be started from any branch.
@@ -337,6 +341,12 @@ export class FullReleaseWorkflow {
         context: config.jobContext,
         name: 'Publish release',
         requires: afterImagesPublished,
+      }),
+
+      new workflow.WorkflowJob(promoteReleaseJob, {
+        context: config.jobContext,
+        name: 'Promote the release to the public view',
+        requires: ['Publish release'],
       }),
 
       // Trigger gravitee-apim-api-docs ingestion (fire-and-forget; the docs

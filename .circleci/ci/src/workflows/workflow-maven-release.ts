@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import { Config, Workflow, workflow } from '@circleci/circleci-config-sdk';
-import { PublishReleaseJob, ReleaseCommitAndPrepareNextVersionJob, SetupJob } from '../jobs';
+import { PromoteReleaseJob, PublishReleaseJob, ReleaseCommitAndPrepareNextVersionJob, SetupJob } from '../jobs';
 import { CircleCIEnvironment } from '../pipelines';
 import { config } from '../config';
 
@@ -30,6 +30,9 @@ export class WorkflowMavenRelease {
 
     const publishReleaseJob = PublishReleaseJob.create(dynamicConfig, environment);
     dynamicConfig.addJob(publishReleaseJob);
+
+    const promoteReleaseJob = PromoteReleaseJob.create(dynamicConfig, environment);
+    dynamicConfig.addJob(promoteReleaseJob);
 
     return new Workflow(WorkflowMavenRelease.workflowName, [
       // Setup
@@ -47,6 +50,12 @@ export class WorkflowMavenRelease {
         context: config.jobContext,
         name: 'Publish release',
         requires: ['Commit and prepare next version'],
+      }),
+
+      new workflow.WorkflowJob(promoteReleaseJob, {
+        context: config.jobContext,
+        name: 'Promote the release to the public view',
+        requires: ['Publish release'],
       }),
     ]);
   }
