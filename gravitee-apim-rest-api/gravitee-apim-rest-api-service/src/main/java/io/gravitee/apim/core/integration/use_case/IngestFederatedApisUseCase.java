@@ -63,6 +63,7 @@ import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -220,15 +221,15 @@ public class IngestFederatedApisUseCase {
                 .stream()
                 .filter(plan -> !keptPlanIds.contains(plan.getId()))
                 .toList();
-            Map<String, Plan> existingPlanMap = plans.stream().collect(Collectors.toMap(Plan::getId, p -> p));
             // Removals are decided on every plan the agent sent, so holding a new plan back never removes an existing one.
-            Map<String, Plan> integrationPlanMap = ingestablePlans(integrationApi, keptProviderIds)
+            List<Plan> ingestedPlans = ingestablePlans(integrationApi, keptProviderIds)
                 .map(plan -> PlanModelFactory.fromIntegration(plan, federatedApi))
                 .filter(plan -> !keptPlanIds.contains(plan.getId()))
-                .collect(Collectors.toMap(Plan::getId, p -> p));
+                .toList();
+            Map<String, Plan> followedPlans = followedPlans(plans, ingestedPlans);
 
-            removePlansNoLongerSent(plans, integrationPlanMap, federatedApi, auditInfo, bulk);
-            createOrUpdatePlans(integrationPlanMap, existingPlanMap, federatedApi, integration, bulk);
+            removePlansNoLongerSent(plans, followedPlans, federatedApi, auditInfo, bulk);
+            createOrUpdatePlans(plans, followedPlans, ingestedPlans, federatedApi, integration, bulk);
             ingestPages(integrationApi, federatedApi, bulk);
         } catch (Exception e) {
             log.warn("An error occurred while updating api {}", federatedApi, e);
@@ -279,13 +280,13 @@ public class IngestFederatedApisUseCase {
 
     private void removePlansNoLongerSent(
         Collection<Plan> plans,
-        Map<String, Plan> integrationPlanMap,
+        Map<String, Plan> followedPlans,
         Api federatedApi,
         AuditInfo auditInfo,
         ApiIndexerDomainService.Bulk bulk
     ) {
         for (Plan existing : plans) {
-            if (!integrationPlanMap.containsKey(existing.getId())) {
+            if (!followedPlans.containsKey(existing.getId())) {
                 // A plan whose subscriptions cannot be closed is kept until a later ingest, so the other plans and the pages of
                 // the API are still updated.
                 try {
@@ -316,36 +317,53 @@ public class IngestFederatedApisUseCase {
     }
 
     private void createOrUpdatePlans(
-        Map<String, Plan> integrationPlanMap,
-        Map<String, Plan> existingPlanMap,
+        Collection<Plan> existingPlans,
+        Map<String, Plan> followedPlans,
+        List<Plan> ingestedPlans,
         Api federatedApi,
         Integration.ApiIntegration integration,
         ApiIndexerDomainService.Bulk bulk
     ) {
-        for (String integratedPlanId : integrationPlanMap.keySet()) {
-            Plan planToUpdate = integrationPlanMap.get(integratedPlanId);
-            if (existingPlanMap.containsKey(integratedPlanId)) {
-                var storedType = securityType(existingPlanMap.get(integratedPlanId));
-                var incomingType = securityType(planToUpdate);
-                if (!Objects.equals(storedType, incomingType)) {
-                    log.warn(
-                        "Not updating plan {} of API {}: the provider sent type {} for a plan stored as {}",
-                        integratedPlanId,
-                        federatedApi.getId(),
-                        incomingType,
-                        storedType
-                    );
-                    continue;
-                }
-                log.debug("Plan has been updated in provider, so update in APIM");
-                // An existing plan keeps the validation mode its API owner set: ingest only sets it on creation.
-                var toUpdate = planToUpdate.toBuilder().validation(null).build();
-                updatePlanDomainService.update(toUpdate, List.of(), Map.of(), null, bulk.auditInfo());
-            } else if (isOffered(planToUpdate, integration)) {
+        var existingById = existingPlans.stream().collect(Collectors.toMap(Plan::getId, p -> p));
+        followedPlans.forEach((existingId, ingested) -> {
+            var storedType = securityType(existingById.get(existingId));
+            var incomingType = securityType(ingested);
+            if (!Objects.equals(storedType, incomingType)) {
+                log.warn(
+                    "Not updating plan {} of API {}: the provider sent type {} for a plan stored as {}",
+                    existingId,
+                    federatedApi.getId(),
+                    incomingType,
+                    storedType
+                );
+                return;
+            }
+            log.debug("Plan has been updated in provider, so update in APIM");
+            // An existing plan keeps the validation mode its API owner set: ingest only sets it on creation.
+            var toUpdate = ingested.toBuilder().id(existingId).validation(null).build();
+            updatePlanDomainService.update(toUpdate, List.of(), Map.of(), null, bulk.auditInfo());
+        });
+        for (Plan ingested : ingestedPlans) {
+            if (!followedPlans.containsValue(ingested) && isOffered(ingested, integration)) {
                 log.debug("New plan in provider, so create in APIM");
-                createPlanDomainService.create(planToUpdate, List.of(), federatedApi, bulk.auditInfo());
+                createPlanDomainService.create(withFreeId(ingested, existingById.keySet()), List.of(), federatedApi, bulk.auditInfo());
             }
         }
+    }
+
+    /**
+     * A plan keeps the id generated from its first provider id while it follows the next versions: when the provider sends
+     * that first version again, the new plan gets another id.
+     */
+    private static Plan withFreeId(Plan ingested, Set<String> takenIds) {
+        if (!takenIds.contains(ingested.getId())) {
+            return ingested;
+        }
+        return ingested
+            .toBuilder()
+            .federatedPlanDefinition(ingested.getFederatedPlanDefinition().toBuilder().build())
+            .build()
+            .setPlanId(UuidString.generateRandom());
     }
 
     /** Stored plans may carry the enum name ("API_KEY") or the label ("api-key"): both read as the label. */
@@ -412,8 +430,79 @@ public class IngestFederatedApisUseCase {
         return false;
     }
 
+    /**
+     * Maps the id of each existing plan to keep to the ingested plan it now follows. A plan follows the ingested plan with its
+     * provider id. Otherwise, per security type, a plan the provider no longer sends follows a new plan when exactly one plan
+     * leaves and exactly one arrives with their stable id or, for a plan ingested before the provider sent stable ids, when it is
+     * the only plan of its type leaving and the only new plan of that type carries a stable id. A closed plan never follows a new
+     * plan.
+     */
+    private static Map<String, Plan> followedPlans(Collection<Plan> existingPlans, List<Plan> ingestedPlans) {
+        var ingestedByProviderId = ingestedPlans.stream().collect(Collectors.toMap(IngestFederatedApisUseCase::providerId, p -> p));
+        var followed = new HashMap<String, Plan>();
+        existingPlans.forEach(existing -> {
+            var ingested = ingestedByProviderId.get(providerId(existing));
+            if (ingested != null) {
+                followed.put(existing.getId(), ingested);
+            }
+        });
+
+        var removed = existingPlans
+            .stream()
+            .filter(plan -> !followed.containsKey(plan.getId()) && !plan.isClosed())
+            .toList();
+        var added = ingestedPlans
+            .stream()
+            .filter(plan -> !followed.containsValue(plan))
+            .toList();
+        followed.putAll(successors(removed, added));
+        return followed;
+    }
+
+    private static Map<String, Plan> successors(List<Plan> removed, List<Plan> added) {
+        var successors = new HashMap<String, Plan>();
+        var addedByType = groupBy(added, plan -> new Lineage(null, securityType(plan)));
+        groupBy(removed, plan -> new Lineage(null, securityType(plan))).forEach((type, leaving) -> {
+            var arriving = addedByType.getOrDefault(type, List.of());
+            if (leaving.size() == 1 && arriving.size() == 1 && stableId(leaving.get(0)) == null && stableId(arriving.get(0)) != null) {
+                successors.put(leaving.get(0).getId(), arriving.get(0));
+            }
+        });
+
+        var addedByLineage = groupBy(withStableId(added), IngestFederatedApisUseCase::lineage);
+        groupBy(withStableId(removed), IngestFederatedApisUseCase::lineage).forEach((lineage, leaving) -> {
+            var arriving = addedByLineage.getOrDefault(lineage, List.of());
+            if (leaving.size() == 1 && arriving.size() == 1) {
+                successors.put(leaving.get(0).getId(), arriving.get(0));
+            }
+        });
+        return successors;
+    }
+
+    /** The versions of a provider plan share its stable id and its security type. */
+    private record Lineage(String stableId, String securityType) {}
+
+    private static Lineage lineage(Plan plan) {
+        return new Lineage(stableId(plan), securityType(plan));
+    }
+
+    private static List<Plan> withStableId(List<Plan> plans) {
+        return plans
+            .stream()
+            .filter(plan -> stableId(plan) != null)
+            .toList();
+    }
+
+    private static Map<Lineage, List<Plan>> groupBy(List<Plan> plans, Function<Plan, Lineage> key) {
+        return plans.stream().collect(Collectors.groupingBy(key));
+    }
+
     private static String providerId(Plan plan) {
         return plan.getFederatedPlanDefinition().getProviderId();
+    }
+
+    private static String stableId(Plan plan) {
+        return plan.getFederatedPlanDefinition().getStableId();
     }
 
     /**
