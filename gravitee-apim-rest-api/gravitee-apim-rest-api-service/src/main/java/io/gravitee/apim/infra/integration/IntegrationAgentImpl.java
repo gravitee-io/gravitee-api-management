@@ -19,6 +19,7 @@ import static io.gravitee.apim.core.integration.model.IntegrationSubscription.ap
 import static io.gravitee.apim.core.integration.model.IntegrationSubscription.oAuth;
 
 import io.gravitee.apim.core.exception.TechnicalDomainException;
+import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
 import io.gravitee.apim.core.integration.exception.IntegrationDiscoveryException;
 import io.gravitee.apim.core.integration.exception.IntegrationIngestionException;
 import io.gravitee.apim.core.integration.exception.IntegrationSubscriptionException;
@@ -36,6 +37,7 @@ import io.gravitee.exchange.api.controller.ExchangeController;
 import io.gravitee.exchange.api.controller.metrics.ChannelMetric;
 import io.gravitee.integration.api.command.discover.DiscoverCommand;
 import io.gravitee.integration.api.command.discover.DiscoverReply;
+import io.gravitee.integration.api.command.hello.HelloCommand;
 import io.gravitee.integration.api.command.ingest.StartIngestCommand;
 import io.gravitee.integration.api.command.ingest.StartIngestReply;
 import io.gravitee.integration.api.command.subscribe.SubscribeCommand;
@@ -52,6 +54,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import lombok.CustomLog;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
@@ -60,10 +63,24 @@ import org.springframework.stereotype.Component;
 @CustomLog
 public class IntegrationAgentImpl implements IntegrationAgent {
 
-    private final Optional<ExchangeController> exchangeController;
+    static final String SUBSCRIPTION_VALUES_NOT_SUPPORTED =
+        "The federation agent of this API does not support subscription form values yet. Please contact the API administrator.";
 
-    public IntegrationAgentImpl(@Qualifier("integrationExchangeController") Optional<ExchangeController> exchangeController) {
+    /** Providers whose agent restricts the access it grants with the subscription values. */
+    private static final Set<String> PROVIDERS_RESTRICTING_ACCESS_WITH_VALUES = Set.of("solace");
+
+    private final Optional<ExchangeController> exchangeController;
+    private final IntegrationAgentCapabilities agentCapabilities;
+    private final IntegrationCrudService integrationCrudService;
+
+    public IntegrationAgentImpl(
+        @Qualifier("integrationExchangeController") Optional<ExchangeController> exchangeController,
+        IntegrationAgentCapabilities agentCapabilities,
+        IntegrationCrudService integrationCrudService
+    ) {
         this.exchangeController = exchangeController;
+        this.agentCapabilities = agentCapabilities;
+        this.integrationCrudService = integrationCrudService;
     }
 
     @Override
@@ -95,9 +112,40 @@ public class IntegrationAgentImpl implements IntegrationAgent {
         String integrationId,
         FederatedApi api,
         SubscriptionParameter subscriptionParameter,
-        String subscriptionId,
+        SubscriptionEntity subscription,
         BaseApplicationEntity application,
         Map<String, String> providerMetadata
+    ) {
+        return Single.defer(() -> {
+            var subscriptionValues = subscriptionValues(subscription);
+            if (!subscriptionValues.isEmpty() && !agentCapabilities.supports(integrationId, HelloCommand.CAPABILITY_SUBSCRIPTION_VALUES)) {
+                // An agent that does not know subscription values would subscribe without them: the values are only
+                // information for the other providers, but restrict the access granted by some.
+                if (restrictsAccessWithValues(integrationId)) {
+                    return Single.error(new IntegrationSubscriptionException(SUBSCRIPTION_VALUES_NOT_SUPPORTED));
+                }
+                subscriptionValues = Map.of();
+            }
+            return sendSubscription(
+                integrationId,
+                api,
+                subscriptionParameter,
+                subscription,
+                application,
+                providerMetadata,
+                subscriptionValues
+            );
+        });
+    }
+
+    private Single<IntegrationSubscription> sendSubscription(
+        String integrationId,
+        FederatedApi api,
+        SubscriptionParameter subscriptionParameter,
+        SubscriptionEntity subscription,
+        BaseApplicationEntity application,
+        Map<String, String> providerMetadata,
+        Map<String, String> subscriptionValues
     ) {
         Map<String, String> metadata = api.getServer() != null ? new HashMap<>(api.getServer()) : new HashMap<>();
         metadata.putAll(providerMetadata);
@@ -123,12 +171,16 @@ public class IntegrationAgentImpl implements IntegrationAgent {
         var payload = new SubscribeCommand.Payload(
             api.getProviderId(),
             Subscription.builder()
-                .graviteeSubscriptionId(subscriptionId)
+                .graviteeSubscriptionId(subscription.getId())
                 .graviteeApplicationId(application.getId())
                 .graviteeApplicationName(application.getName())
                 .type(type)
                 .metadata(metadata)
-                .build()
+                .build(),
+            null,
+            null,
+            null,
+            subscriptionValues.isEmpty() ? null : subscriptionValues
         );
 
         return sendSubscribeCommand(new SubscribeCommand(payload), integrationId).flatMap(reply -> {
@@ -169,6 +221,38 @@ public class IntegrationAgentImpl implements IntegrationAgent {
                 ? Completable.error(new IntegrationSubscriptionException(reply.getErrorDetails()))
                 : Completable.complete()
         );
+    }
+
+    /**
+     * Until the provider accepts it, the metadata of a federated subscription holds the values entered in the subscription
+     * form, possibly changed since by the API publisher or the application, and never a federation reserved key
+     * (SubscriptionValidationService#mergeFederatedMetadata). They are sent as stored: filtering them on the current form
+     * would drop values the admin removed from the form in the meantime, and the agent would subscribe with fewer filters,
+     * or none.
+     * A subscription restored after being closed also holds the keys the provider returned at its first acceptance. They
+     * are only sent to an agent that declared the subscription values capability, which ignores the keys it does not use;
+     * the Solace agent returns no key when it accepts a subscription.
+     */
+    private Map<String, String> subscriptionValues(SubscriptionEntity subscription) {
+        if (subscription.getMetadata() == null) {
+            return Map.of();
+        }
+        var values = new HashMap<String, String>();
+        subscription
+            .getMetadata()
+            .forEach((key, value) -> {
+                if (value != null) {
+                    values.put(key, value);
+                }
+            });
+        return values;
+    }
+
+    private boolean restrictsAccessWithValues(String integrationId) {
+        return integrationCrudService
+            .findApiIntegrationById(integrationId)
+            .map(integration -> PROVIDERS_RESTRICTING_ACCESS_WITH_VALUES.contains(integration.provider()))
+            .orElse(true);
     }
 
     @Override

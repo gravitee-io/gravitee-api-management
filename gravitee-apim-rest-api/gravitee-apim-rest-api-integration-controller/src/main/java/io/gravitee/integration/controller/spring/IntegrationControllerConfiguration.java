@@ -25,6 +25,7 @@ import io.gravitee.apim.core.integration.use_case.CheckIntegrationUseCase;
 import io.gravitee.apim.core.integration.use_case.IngestFederatedApisUseCase;
 import io.gravitee.apim.core.license.domain_service.LicenseDomainService;
 import io.gravitee.apim.core.user.crud_service.UserCrudService;
+import io.gravitee.apim.infra.integration.IntegrationAgentCapabilities;
 import io.gravitee.exchange.api.configuration.IdentifyConfiguration;
 import io.gravitee.exchange.api.controller.ControllerCommandHandlersFactory;
 import io.gravitee.exchange.api.controller.ExchangeController;
@@ -75,9 +76,10 @@ public class IntegrationControllerConfiguration {
     @Bean("integrationControllerCommandHandlerFactory")
     public IntegrationControllerCommandHandlerFactory integrationControllerCommandHandlerFactory(
         final CheckIntegrationUseCase checkIntegrationUseCase,
-        final @Lazy IngestFederatedApisUseCase ingestFederatedApisUseCase
+        final @Lazy IngestFederatedApisUseCase ingestFederatedApisUseCase,
+        final IntegrationAgentCapabilities agentCapabilities
     ) {
-        return new IntegrationControllerCommandHandlerFactory(checkIntegrationUseCase, ingestFederatedApisUseCase);
+        return new IntegrationControllerCommandHandlerFactory(checkIntegrationUseCase, ingestFederatedApisUseCase, agentCapabilities);
     }
 
     @Bean("integrationExchangeController")
