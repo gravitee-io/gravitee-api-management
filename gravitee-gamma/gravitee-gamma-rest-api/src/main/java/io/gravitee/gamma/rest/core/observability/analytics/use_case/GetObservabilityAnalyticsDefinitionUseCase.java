@@ -121,14 +121,19 @@ public class GetObservabilityAnalyticsDefinitionUseCase {
         );
     }
 
-    /** The end user is offered as a facet and a filter only where the organization displays it. */
+    /** The end-user fields are offered as facets and filters only where the organization displays the end user. */
     private List<MetricDefinition> shown(String organizationId, Collection<MetricDefinition> metrics) {
         if (endUserDisplay.displaysEndUser(organizationId)) {
             return List.copyOf(metrics);
         }
-        return metrics
-            .stream()
-            .map(metric -> metric.without(StaticFilters.USER.name()))
-            .toList();
+        return metrics.stream().map(GetObservabilityAnalyticsDefinitionUseCase::withoutEndUser).toList();
+    }
+
+    private static MetricDefinition withoutEndUser(MetricDefinition metric) {
+        var shown = metric;
+        for (var endUser : StaticFilters.endUser()) {
+            shown = shown.without(endUser);
+        }
+        return shown;
     }
 }

@@ -521,6 +521,40 @@ class SearchEnvironmentLogsUseCaseTest {
         }
 
         @ParameterizedTest
+        @MethodSource("nativePrincipalFiltersProvider")
+        void should_intersect_native_principal_filters(List<Filter> filters, String[] expectedPrincipals) {
+            var request = new SearchLogsRequest(null, filters, 1, 10);
+
+            when_searching(request);
+
+            var filtersCaptor = ArgumentCaptor.forClass(SearchLogsFilters.class);
+            verify(connectionLogsCrudService).searchApiConnectionLogs(any(), filtersCaptor.capture(), any(), any());
+
+            assertThat(filtersCaptor.getValue().nativePrincipals()).containsExactlyInAnyOrder(expectedPrincipals);
+        }
+
+        static Stream<Arguments> nativePrincipalFiltersProvider() {
+            return Stream.of(
+                Arguments.of(List.of(), new String[] {}),
+                Arguments.of(
+                    List.of(new Filter(new StringFilter(FilterName.NATIVE_PRINCIPAL, Operator.EQ, "orders-service"))),
+                    new String[] { "orders-service" }
+                ),
+                Arguments.of(
+                    List.of(new Filter(new ArrayFilter(FilterName.NATIVE_PRINCIPAL, Operator.IN, List.of("orders-service", "alice")))),
+                    new String[] { "orders-service", "alice" }
+                ),
+                Arguments.of(
+                    List.of(
+                        new Filter(new StringFilter(FilterName.NATIVE_PRINCIPAL, Operator.EQ, "orders-service")),
+                        new Filter(new ArrayFilter(FilterName.NATIVE_PRINCIPAL, Operator.IN, List.of("orders-service", "alice")))
+                    ),
+                    new String[] { "orders-service" }
+                )
+            );
+        }
+
+        @ParameterizedTest
         @MethodSource("httpStatusFiltersProvider")
         void should_intersect_http_status_filters(List<Filter> filters, Integer[] expectedStatuses) {
             var request = new SearchLogsRequest(null, filters, 1, 10);

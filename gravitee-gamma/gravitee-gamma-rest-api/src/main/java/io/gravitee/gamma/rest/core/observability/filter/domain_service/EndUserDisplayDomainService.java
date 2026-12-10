@@ -25,7 +25,8 @@ import lombok.RequiredArgsConstructor;
 
 /**
  * The organization decides whether the end user of a call is shown at all ({@code logging.user.displayed}, off by
- * default). Every read that can name the {@code USER} field asks here, so the catalog, the queries and the logs agree.
+ * default). Every read that can name an end-user field ({@link StaticFilters#isEndUser}) asks here, so the catalog, the
+ * queries and the logs agree.
  *
  * @author GraviteeSource Team
  */
@@ -50,8 +51,9 @@ public class EndUserDisplayDomainService {
     }
 
     private static void require(BooleanSupplier displaysEndUser, Stream<String> fieldNames) {
-        if (fieldNames.anyMatch(StaticFilters::isEndUser) && !displaysEndUser.getAsBoolean()) {
-            throw UnsupportedObservabilityFilterException.endUserNotDisplayed();
+        var named = fieldNames.filter(StaticFilters::isEndUser).findFirst();
+        if (named.isPresent() && !displaysEndUser.getAsBoolean()) {
+            throw UnsupportedObservabilityFilterException.endUserNotDisplayed(named.get());
         }
     }
 }

@@ -26,6 +26,7 @@ import io.gravitee.apim.core.analytics.model.Term;
 import io.gravitee.apim.core.analytics.model.Timestamp;
 import io.gravitee.apim.core.analytics.query_service.AnalyticsQueryService;
 import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
+import io.gravitee.apim.core.analytics_engine.model.FilterSpec;
 import io.gravitee.apim.core.api.crud_service.ApiCrudService;
 import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.definition.model.v4.ApiType;
@@ -54,7 +55,7 @@ public class SearchHistogramAnalyticsUseCase {
 
     public Output execute(ExecutionContext executionContext, Input input) {
         if (input.namesEndUser()) {
-            endUserDisplaySetting.requireDisplayed(executionContext.getOrganizationId());
+            endUserDisplaySetting.requireDisplayed(executionContext.getOrganizationId(), FilterSpec.Name.USER);
         }
         Api api = apiCrudService.get(input.api);
         ApiAnalyticsSpecification.forSearchHistogramAnalytics().throwIfNotSatisfied(api, executionContext, input.from(), input.to());

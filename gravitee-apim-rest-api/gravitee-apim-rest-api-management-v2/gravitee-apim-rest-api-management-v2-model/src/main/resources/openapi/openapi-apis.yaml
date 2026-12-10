@@ -8809,7 +8809,7 @@ components:
                     example: 2.6.1
                 principal:
                     type: string
-                    description: The authenticated Kafka principal, validated by the broker or by an OAuth2/JWT plan. Present only when the API reports it (`analytics.reportPrincipal`). Visible in detail view only.
+                    description: The authenticated Kafka principal, validated by the broker or by an OAuth2/JWT plan. Present only when the API reports it (`analytics.reportPrincipal`) and the organization setting `logging.user.displayed` is on. Visible in detail view only.
                     example: orders-service
                 securityType:
                     type: string

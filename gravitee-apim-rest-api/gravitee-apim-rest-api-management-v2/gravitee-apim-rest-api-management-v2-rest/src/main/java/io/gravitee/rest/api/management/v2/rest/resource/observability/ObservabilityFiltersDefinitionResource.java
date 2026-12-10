@@ -40,8 +40,8 @@ public class ObservabilityFiltersDefinitionResource extends AbstractResource {
     /**
      * @param signals optional, repeatable. Narrows the catalog to the filters advertised for those signals, so a
      *                consumer only offers filters its own query path can honour. Omitting it returns the whole
-     *                catalog, which is the historical behaviour. {@code USER} is listed only while the organization
-     *                displays the end user ({@code logging.user.displayed}).
+     *                catalog, which is the historical behaviour. {@code USER} and {@code NATIVE_PRINCIPAL} are listed
+     *                only while the organization displays the end user ({@code logging.user.displayed}).
      */
     @GET
     @Produces(MediaType.APPLICATION_JSON)

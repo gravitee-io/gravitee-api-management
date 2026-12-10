@@ -23,6 +23,7 @@ import io.gravitee.apim.core.observability.model.NumberRange;
 import io.gravitee.apim.core.observability.model.Signal;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
@@ -150,6 +151,14 @@ public record FilterSpec(
         public boolean isIdentifying() {
             return this == CONSUMER_IP || this == USER || this == NATIVE_CLIENT_ID || this == NATIVE_PRINCIPAL || this == AUTHZ_SUBJECT_ID;
         }
+
+        /**
+         * Names who made the call, shown only while the organization displays the end user ({@code logging.user.displayed}):
+         * the end user of an HTTP call and the authenticated principal of a native Kafka connection.
+         */
+        public boolean isEndUser() {
+            return this == USER || this == NATIVE_PRINCIPAL;
+        }
     }
 
     /** The data a query reads: the requests themselves as soon as one condition or facet identifies a caller. */
@@ -170,18 +179,20 @@ public record FilterSpec(
         return identifyingCondition || identifyingFacet ? ApiDataKind.PER_REQUEST : ApiDataKind.AGGREGATES;
     }
 
-    /** Whether a condition, a per-metric condition or a facet names the end user ({@code USER}). */
-    static boolean namesEndUser(List<Filter> filters, Stream<List<Filter>> metricFilters, List<FacetName> facets) {
+    /** The first end-user field ({@link Name#isEndUser()}) a condition, a per-metric condition or a facet names. */
+    static Optional<Name> endUserNamed(List<Filter> filters, Stream<List<Filter>> metricFilters, List<FacetName> facets) {
         var namedByCondition = Stream.concat(Stream.ofNullable(filters), metricFilters)
             .filter(Objects::nonNull)
             .flatMap(List::stream)
-            .anyMatch(filter -> filter.name() == Name.USER);
-        return (
-            namedByCondition ||
-            Stream.ofNullable(facets)
-                .flatMap(List::stream)
-                .anyMatch(facet -> facet == FacetSpec.Name.USER)
-        );
+            .map(Filter::name)
+            .filter(Name.class::isInstance)
+            .map(Name.class::cast);
+        var namedByFacet = Stream.ofNullable(facets)
+            .flatMap(List::stream)
+            .filter(FacetSpec.Name.class::isInstance)
+            .map(FacetSpec.Name.class::cast)
+            .map(facet -> Name.valueOf(facet.name()));
+        return Stream.concat(namedByCondition, namedByFacet).filter(Name::isEndUser).findFirst();
     }
 
     /**

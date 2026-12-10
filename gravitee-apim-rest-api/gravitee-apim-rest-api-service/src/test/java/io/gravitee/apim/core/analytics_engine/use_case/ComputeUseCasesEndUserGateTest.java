@@ -67,7 +67,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * While the organization does not display the end user ({@code logging.user.displayed}), every entry point of the three
- * compute use cases refuses a request naming {@code USER} before loading a scope, validating or querying anything.
+ * compute use cases refuses a request naming {@code USER} or {@code NATIVE_PRINCIPAL} before loading a scope, validating
+ * or querying anything.
  */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class ComputeUseCasesEndUserGateTest {
@@ -76,6 +77,7 @@ class ComputeUseCasesEndUserGateTest {
     private static final TimeRange TIME_RANGE = new TimeRange(Instant.parse("2025-01-01T00:00:00Z"), Instant.parse("2025-01-02T00:00:00Z"));
     private static final Filter USER_CONDITION = new Filter(FilterSpec.Name.USER, FilterOperator.EQ, "alice");
     private static final Filter GATEWAY_CONDITION = new Filter(FilterSpec.Name.GATEWAY, FilterOperator.EQ, "gw-1");
+    private static final Filter PRINCIPAL_CONDITION = new Filter(FilterSpec.Name.NATIVE_PRINCIPAL, FilterOperator.EQ, "orders-service");
     private static final Set<String> AUTHORIZED_APIS = Set.of("api-1");
 
     private final ParametersQueryService parametersQueryService = mock(ParametersQueryService.class);
@@ -265,12 +267,75 @@ class ComputeUseCasesEndUserGateTest {
         }
     }
 
+    /**
+     * The Kafka principal of a native connection identifies its caller as the end user of an HTTP call does: it follows the
+     * same organization setting, and the refusal names the field the request used.
+     */
+    @Nested
+    class KafkaPrincipal {
+
+        @Test
+        void should_refuse_a_principal_condition_while_the_organization_does_not_display_the_end_user() {
+            var request = measuresRequest(List.of(PRINCIPAL_CONDITION), List.of());
+
+            assertRefusedBeforeAnyRead(
+                () -> measures.execute(new ComputeMeasuresUseCase.Input(AUDIT_INFO, request)),
+                FilterSpec.Name.NATIVE_PRINCIPAL
+            );
+        }
+
+        @Test
+        void should_refuse_a_principal_per_metric_condition_on_authorized_apis_while_the_organization_does_not_display_the_end_user() {
+            var request = measuresRequest(List.of(), List.of(PRINCIPAL_CONDITION));
+
+            assertRefusedBeforeAnyRead(
+                () -> measures.executeForApis(AUDIT_INFO, request, AUTHORIZED_APIS),
+                FilterSpec.Name.NATIVE_PRINCIPAL
+            );
+        }
+
+        @Test
+        void should_refuse_a_principal_facet_while_the_organization_does_not_display_the_end_user() {
+            var request = facetsRequest(List.of(), List.of(), List.of(FacetSpec.Name.NATIVE_PRINCIPAL));
+
+            assertRefusedBeforeAnyRead(
+                () -> facets.execute(new ComputeFacetsUseCase.Input(AUDIT_INFO, request)),
+                FilterSpec.Name.NATIVE_PRINCIPAL
+            );
+        }
+
+        @Test
+        void should_refuse_a_principal_facet_on_authorized_apis_while_the_organization_does_not_display_the_end_user() {
+            var request = timeSeriesRequest(List.of(), List.of(), List.of(FacetSpec.Name.NATIVE_PRINCIPAL));
+
+            assertRefusedBeforeAnyRead(
+                () -> timeSeries.executeForApis(AUDIT_INFO, request, AUTHORIZED_APIS),
+                FilterSpec.Name.NATIVE_PRINCIPAL
+            );
+        }
+
+        @Test
+        void should_compute_a_principal_facet_while_the_organization_displays_the_end_user() {
+            givenTheOrganizationDisplaysTheEndUser();
+            var request = facetsRequest(List.of(PRINCIPAL_CONDITION), List.of(), List.of(FacetSpec.Name.NATIVE_PRINCIPAL));
+
+            facets.execute(new ComputeFacetsUseCase.Input(AUDIT_INFO, request));
+
+            verify(validator).validateFacetsRequest(request);
+            verify(contextLoader).load(AUDIT_INFO, AnalyticsScope.MANAGEMENT, ApiDataKind.PER_REQUEST);
+        }
+    }
+
     private void assertRefusedBeforeAnyRead(ThrowingCallable compute) {
+        assertRefusedBeforeAnyRead(compute, FilterSpec.Name.USER);
+    }
+
+    private void assertRefusedBeforeAnyRead(ThrowingCallable compute, FilterSpec.Name refusedFilter) {
         assertThatThrownBy(compute)
             .isInstanceOfSatisfying(InvalidQueryException.class, refusal ->
                 assertThat(refusal.getTechnicalCode()).isEqualTo("observability.filter.end_user_not_displayed")
             )
-            .hasMessage("Filter 'USER' needs the organization setting 'logging.user.displayed'");
+            .hasMessage("Filter '" + refusedFilter.name() + "' needs the organization setting 'logging.user.displayed'");
         verifyNoInteractions(contextLoader, validator, queryContextProvider);
     }
 

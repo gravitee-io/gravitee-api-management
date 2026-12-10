@@ -42,8 +42,18 @@ class EndUserDisplayDomainServiceTest {
     }
 
     @Test
+    void should_refuse_the_kafka_principal_naming_it_when_the_organization_does_not_display_the_end_user() {
+        assertThatThrownBy(() -> service.requireDisplayedIfNamed("org-hiding", Stream.of("API", "NATIVE_PRINCIPAL")))
+            .isInstanceOfSatisfying(UnsupportedObservabilityFilterException.class, exception ->
+                assertThat(exception.getTechnicalCode()).isEqualTo("observability.filter.end_user_not_displayed")
+            )
+            .hasMessage("Filter 'NATIVE_PRINCIPAL' needs the organization setting 'logging.user.displayed'");
+    }
+
+    @Test
     void should_accept_the_end_user_field_when_the_organization_displays_it() {
         assertThatCode(() -> service.requireDisplayedIfNamed(DISPLAYING_ORG, Stream.of("USER"))).doesNotThrowAnyException();
+        assertThatCode(() -> service.requireDisplayedIfNamed(DISPLAYING_ORG, Stream.of("NATIVE_PRINCIPAL"))).doesNotThrowAnyException();
     }
 
     /** The setting is read only when a field names the end user: most analytics and filter requests name none. */

@@ -79,6 +79,11 @@ public record FacetSpec(Name name, String label, String type, List<Object> enumV
         public boolean isIdentifying() {
             return FilterSpec.Name.valueOf(name()).isIdentifying();
         }
+
+        /** Classified as the filter on the same field: see {@link FilterSpec.Name#isEndUser()}. */
+        public boolean isEndUser() {
+            return FilterSpec.Name.valueOf(name()).isEndUser();
+        }
     }
 
     public enum Type {

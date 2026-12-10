@@ -22,6 +22,7 @@ import io.gravitee.apim.core.analytics.model.EndUserField;
 import io.gravitee.apim.core.analytics.model.GroupByAnalytics;
 import io.gravitee.apim.core.analytics.query_service.AnalyticsQueryService;
 import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
+import io.gravitee.apim.core.analytics_engine.model.FilterSpec;
 import io.gravitee.apim.core.api.crud_service.ApiCrudService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import java.time.Instant;
@@ -46,7 +47,7 @@ public class SearchGroupByAnalyticsUseCase {
 
     public Output execute(ExecutionContext executionContext, Input input) {
         if (input.namesEndUser()) {
-            endUserDisplaySetting.requireDisplayed(executionContext.getOrganizationId());
+            endUserDisplaySetting.requireDisplayed(executionContext.getOrganizationId(), FilterSpec.Name.USER);
         }
         ApiAnalyticsSpecification.forSearchGroupByAnalytics().throwIfNotSatisfied(
             apiCrudService.get(input.api()),

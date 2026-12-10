@@ -31,10 +31,13 @@ import io.gravitee.repository.analytics.engine.api.result.FacetBucketResult;
 import io.gravitee.repository.analytics.engine.api.result.FacetsResult;
 import io.gravitee.repository.analytics.engine.api.result.MetricFacetsResult;
 import io.gravitee.repository.log.v4.api.AnalyticsRepository;
+import io.gravitee.repository.management.model.Parameter;
+import io.gravitee.repository.management.model.ParameterReferenceType;
 import io.gravitee.rest.api.management.v2.rest.model.NativeApiLog;
 import io.gravitee.rest.api.management.v2.rest.model.NativeApiLogsResponse;
 import io.gravitee.rest.api.management.v2.rest.model.NativeApiLogsSummary;
 import io.gravitee.rest.api.management.v2.rest.resource.api.ApiResourceTest;
+import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.model.v4.log.SearchLogsResponse;
@@ -158,6 +161,37 @@ class NativeApiLogsResourceTest extends ApiResourceTest {
         assertThat(body.getClientId()).isEqualTo(CLIENT_ID);
         assertThat(body.getBrokerId()).isEqualTo(BROKER_ID);
         assertThat(body.getConnectionDurationMs()).isEqualTo(CONNECTION_DURATION_MS);
+    }
+
+    @Test
+    void getLog_leaves_the_kafka_principal_out_while_the_organization_does_not_display_end_users() {
+        givenPermission(RolePermission.API_NATIVE_ANALYTICS, true);
+        when(
+            nativeApiLogCrudService.findLog(any(ExecutionContext.class), eq(API), eq(REQUEST_ID), eq(FROM_MILLIS), eq(TO_MILLIS))
+        ).thenReturn(optionalLog());
+
+        Response response = getLog(FROM_MILLIS, TO_MILLIS);
+
+        assertThat(response).hasStatus(OK_200);
+        var body = response.readEntity(NativeApiLog.class);
+        assertThat(body.getPrincipal()).isNull();
+        assertThat(body.getClientId()).isEqualTo(CLIENT_ID);
+    }
+
+    @Test
+    void getLog_returns_the_kafka_principal_while_the_organization_displays_end_users() {
+        givenPermission(RolePermission.API_NATIVE_ANALYTICS, true);
+        parametersQueryService.initWith(
+            List.of(new Parameter(Key.LOGGING_USER_DISPLAYED.key(), ORGANIZATION, ParameterReferenceType.ORGANIZATION, "true"))
+        );
+        when(
+            nativeApiLogCrudService.findLog(any(ExecutionContext.class), eq(API), eq(REQUEST_ID), eq(FROM_MILLIS), eq(TO_MILLIS))
+        ).thenReturn(optionalLog());
+
+        Response response = getLog(FROM_MILLIS, TO_MILLIS);
+
+        assertThat(response).hasStatus(OK_200);
+        assertThat(response.readEntity(NativeApiLog.class).getPrincipal()).isEqualTo(PRINCIPAL);
     }
 
     @Test

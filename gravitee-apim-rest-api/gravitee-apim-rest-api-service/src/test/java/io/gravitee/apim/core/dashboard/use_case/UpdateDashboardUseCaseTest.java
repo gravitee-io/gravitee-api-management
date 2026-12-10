@@ -53,6 +53,8 @@ class UpdateDashboardUseCaseTest {
 
     private static final String END_USER_REFUSAL =
         "Dashboard widgets name the end user (USER) while the organization setting 'logging.user.displayed' is off: remove them or enable the setting";
+    private static final String KAFKA_PRINCIPAL_REFUSAL =
+        "Dashboard widgets name the end user (NATIVE_PRINCIPAL) while the organization setting 'logging.user.displayed' is off: remove them or enable the setting";
 
     private static final String DASHBOARD_ID = "dashboard-id";
 
@@ -216,6 +218,22 @@ class UpdateDashboardUseCaseTest {
             });
             assertThat(dashboardCrudServiceInMemory.storage()).containsExactly(existing);
             assertThat(auditCrudServiceInMemory.storage()).isEmpty();
+        }
+
+        @ParameterizedTest
+        @MethodSource("fixtures.core.model.DashboardWidgetFixtures#namingTheKafkaPrincipal")
+        void should_refuse_a_widget_naming_the_kafka_principal_while_the_organization_does_not_display_the_end_user(
+            DashboardWidget widget
+        ) {
+            var updatedDashboard = Dashboard.builder().name("Alice").widgets(List.of(widget)).build();
+
+            assertThatThrownBy(() ->
+                useCase.execute(new UpdateDashboardUseCase.Input(DASHBOARD_ID, updatedDashboard, auditInfo()))
+            ).isInstanceOfSatisfying(InvalidQueryException.class, refusal -> {
+                assertThat(refusal.getTechnicalCode()).isEqualTo("observability.filter.end_user_not_displayed");
+                assertThat(refusal.getMessage()).isEqualTo(KAFKA_PRINCIPAL_REFUSAL);
+            });
+            assertThat(dashboardCrudServiceInMemory.storage()).containsExactly(existing);
         }
 
         /** The end-user check runs before the dashboard's own validation, so a hidden end user is refused first. */

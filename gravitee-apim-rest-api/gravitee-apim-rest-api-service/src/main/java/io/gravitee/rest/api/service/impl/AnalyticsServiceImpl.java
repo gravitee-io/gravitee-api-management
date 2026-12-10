@@ -17,6 +17,7 @@ package io.gravitee.rest.api.service.impl;
 
 import io.gravitee.apim.core.analytics.model.EndUserField;
 import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
+import io.gravitee.apim.core.analytics_engine.model.FilterSpec;
 import io.gravitee.repository.analytics.AnalyticsException;
 import io.gravitee.repository.analytics.api.AnalyticsRepository;
 import io.gravitee.repository.analytics.query.AggregationType;
@@ -508,7 +509,7 @@ public class AnalyticsServiceImpl implements AnalyticsService {
      */
     private void requireEndUserDisplayedIfNamed(ExecutionContext executionContext, Stream<String> fields) {
         if (fields.anyMatch(EndUserField::names)) {
-            endUserDisplaySetting.requireDisplayed(executionContext.getOrganizationId());
+            endUserDisplaySetting.requireDisplayed(executionContext.getOrganizationId(), FilterSpec.Name.USER);
         }
     }
 

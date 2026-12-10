@@ -112,7 +112,7 @@ class ObservabilityFiltersDefinitionResourceTest extends AbstractResourceTest {
     }
 
     @Test
-    void should_leave_the_end_user_out_while_the_organization_does_not_display_it() {
+    void should_leave_the_end_user_and_the_kafka_principal_out_while_the_organization_does_not_display_the_end_user() {
         var response = rootTarget().request().get();
 
         assertThat(response)
@@ -120,8 +120,8 @@ class ObservabilityFiltersDefinitionResourceTest extends AbstractResourceTest {
             .asEntity(FilterSpecsResponse.class)
             .extracting(FilterSpecsResponse::getData)
             .satisfies(filters -> {
-                assertThat(names(filters)).doesNotContain("USER");
-                assertThat(filters).hasSize(69);
+                assertThat(names(filters)).doesNotContain("USER", "NATIVE_PRINCIPAL");
+                assertThat(filters).hasSize(68);
             });
     }
 
@@ -252,8 +252,7 @@ class ObservabilityFiltersDefinitionResourceTest extends AbstractResourceTest {
                     "TENANT",
                     "NATIVE_CLIENT_ID",
                     "NATIVE_CLIENT_SOFTWARE_NAME",
-                    "NATIVE_CLIENT_SOFTWARE_VERSION",
-                    "NATIVE_PRINCIPAL"
+                    "NATIVE_CLIENT_SOFTWARE_VERSION"
                 );
                 // The filters APIM-14817 reported as offered-but-ignored on the logs screen.
                 assertThat(names(filters)).doesNotContain("GATEWAY", "HTTP_ENDPOINT_RESPONSE_TIME", "GEO_IP_COUNTRY");

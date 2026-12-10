@@ -20,6 +20,7 @@ import io.gravitee.apim.core.observability.model.AdditionalMetricField;
 import io.gravitee.apim.core.observability.model.NumberRange;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
@@ -57,8 +58,9 @@ public record TimeSeriesRequest(
         );
     }
 
-    public boolean namesEndUser() {
-        return FilterSpec.namesEndUser(
+    /** The first end-user field this request names, as a condition, a per-metric condition or a facet. */
+    public Optional<FilterSpec.Name> endUserNamed() {
+        return FilterSpec.endUserNamed(
             filters,
             Stream.ofNullable(metrics).flatMap(List::stream).map(FacetMetricMeasuresRequest::filters),
             facets

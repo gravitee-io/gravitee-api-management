@@ -228,6 +228,7 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
         var builder = LogDetail.builder().requestId(requestId).apiId(apiId).apiName(api.map(Api::getName).orElse(null)).apiType(apiType);
 
         metricsOpt.ifPresent(metrics -> {
+            var displaysEndUser = endUserDisplay.displaysEndUser(organizationId);
             builder
                 .timestamp(parseTimestamp(metrics.getTimestamp()))
                 .transactionId(metrics.getTransactionId())
@@ -246,7 +247,7 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
                 .applicationId(metrics.getApplicationId())
                 .gateway(metrics.getGateway())
                 .remoteAddress(metrics.getRemoteAddress())
-                .user(endUserDisplay.displaysEndUser(organizationId) ? metrics.getUser() : null)
+                .user(displaysEndUser ? metrics.getUser() : null)
                 .requestContentLength(metrics.getRequestContentLength())
                 .responseContentLength(metrics.getResponseContentLength())
                 .gatewayLatency(metrics.getGatewayLatency())
@@ -257,7 +258,7 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
                 .errorComponentName(metrics.getErrorComponentName())
                 .errorComponentType(metrics.getErrorComponentType())
                 .warnings(mapWarnings(metrics.getWarnings()))
-                .additionalMetrics(metrics.getAdditionalMetrics())
+                .additionalMetrics(shownAdditionalMetrics(metrics.getAdditionalMetrics(), displaysEndUser))
                 .customMetrics(metrics.getCustomMetrics());
 
             var nativeMetrics = NativeMetrics.from(metrics.getAdditionalMetrics());
@@ -267,7 +268,7 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
                 .clientId(nativeMetrics.clientId())
                 .clientSoftwareName(nativeMetrics.clientSoftwareName())
                 .clientSoftwareVersion(nativeMetrics.clientSoftwareVersion())
-                .principal(nativeMetrics.principal())
+                .principal(displaysEndUser ? nativeMetrics.principal() : null)
                 .brokerId(nativeMetrics.brokerId())
                 .connectionDurationMs(nativeMetrics.connectionDurationMs());
 
@@ -774,7 +775,7 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
             .errorComponentName(log.getErrorComponentName())
             .errorComponentType(log.getErrorComponentType())
             .warnings(mapWarnings(log.getWarnings()))
-            .additionalMetrics(log.getAdditionalMetrics())
+            .additionalMetrics(shownAdditionalMetrics(log.getAdditionalMetrics(), displaysEndUser))
             .customMetrics(log.getCustomMetrics())
             .mcpMethod(log.getMcpMethod())
             .apiProductId(log.getApiProductId())
@@ -783,10 +784,20 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
             .clientId(nativeMetrics.clientId())
             .clientSoftwareName(nativeMetrics.clientSoftwareName())
             .clientSoftwareVersion(nativeMetrics.clientSoftwareVersion())
-            .principal(nativeMetrics.principal())
+            .principal(displaysEndUser ? nativeMetrics.principal() : null)
             .brokerId(nativeMetrics.brokerId())
             .connectionDurationMs(nativeMetrics.connectionDurationMs())
             .build();
+    }
+
+    /** The raw map carries the Kafka principal too: it leaves with the {@code principal} field while the end user is hidden. */
+    private static Map<String, Object> shownAdditionalMetrics(Map<String, Object> additionalMetrics, boolean displaysEndUser) {
+        if (displaysEndUser || additionalMetrics == null || !additionalMetrics.containsKey(NativeApiMetricKeys.PRINCIPAL)) {
+            return additionalMetrics;
+        }
+        var shown = new LinkedHashMap<>(additionalMetrics);
+        shown.remove(NativeApiMetricKeys.PRINCIPAL);
+        return shown;
     }
 
     /**

@@ -164,7 +164,7 @@ public class PlatformAnalyticsResource_Admin_GetTest extends AbstractResourceTes
     public void should_answer_400_when_the_end_user_is_refused() {
         when(apiAuthorizationServiceV4.findIdsByEnvironment(GraviteeContext.getCurrentEnvironment())).thenReturn(Set.of("api-1"));
         when(analyticsService.execute(any(ExecutionContext.class), any(CountQuery.class))).thenThrow(
-            InvalidQueryException.forEndUserNotDisplayed()
+            InvalidQueryException.forEndUserNotDisplayed("USER")
         );
 
         final Response response = envTarget()

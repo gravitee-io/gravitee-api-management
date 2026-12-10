@@ -30,7 +30,8 @@ import lombok.RequiredArgsConstructor;
 /**
  * Whether an organization shows the end user of a call, the identity a JWT or OAuth2 plan reports as {@code user}: the
  * organization setting {@code logging.user.displayed}, off by default, that the Console logs already honour. While it is off,
- * a request naming {@code USER} is refused and the catalogs leave {@code USER} out.
+ * a request naming an end-user field ({@link FilterSpec.Name#isEndUser()}: {@code USER}, and {@code NATIVE_PRINCIPAL} for
+ * the authenticated principal of a native Kafka connection) is refused and the catalogs leave those fields out.
  *
  * @author GraviteeSource Team
  */
@@ -47,9 +48,10 @@ public class EndUserDisplaySettingDomainService {
         );
     }
 
-    public void requireDisplayed(String organizationId) {
+    /** @param named the end-user field the request names, quoted by the refusal */
+    public void requireDisplayed(String organizationId, FilterSpec.Name named) {
         if (!isDisplayed(organizationId)) {
-            throw InvalidQueryException.forEndUserNotDisplayed();
+            throw InvalidQueryException.forEndUserNotDisplayed(named.name());
         }
     }
 
@@ -59,7 +61,7 @@ public class EndUserDisplaySettingDomainService {
         }
         return specs
             .stream()
-            .filter(spec -> spec.name() != FilterSpec.Name.USER)
+            .filter(spec -> !spec.name().isEndUser())
             .toList();
     }
 
@@ -69,7 +71,7 @@ public class EndUserDisplaySettingDomainService {
         }
         return specs
             .stream()
-            .filter(spec -> spec.name() != FacetSpec.Name.USER)
+            .filter(spec -> !spec.name().isEndUser())
             .toList();
     }
 

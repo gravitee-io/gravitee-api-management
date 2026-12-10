@@ -927,6 +927,36 @@ class GetObservabilityAnalyticsDefinitionUseCaseTest {
             assertThat(metric.filters()).containsExactly("API", "USER");
         }
 
+        @Test
+        void should_leave_the_kafka_principal_out_of_the_facets_and_filters_while_the_organization_does_not_display_the_end_user() {
+            fixture.ports.givenBuiltInMetric(
+                new MetricDefinition(
+                    "NATIVE_CONNECTIONS_SUMMARY",
+                    "Connections",
+                    "NUMBER",
+                    List.of(ApiType.NATIVE),
+                    List.of("COUNT"),
+                    List.of(
+                        DimensionDefinition.builtIn("API", "API", List.of(ApiType.NATIVE)),
+                        DimensionDefinition.builtIn("NATIVE_PRINCIPAL", "Kafka Principal", List.of(ApiType.NATIVE))
+                    ),
+                    List.of("API", "NATIVE_PRINCIPAL"),
+                    CatalogOrigin.BUILT_IN
+                )
+            );
+
+            var metric = execute(Set.of(ApiType.NATIVE))
+                .families()
+                .stream()
+                .flatMap(family -> family.metrics().stream())
+                .filter(candidate -> candidate.name().equals("NATIVE_CONNECTIONS_SUMMARY"))
+                .findFirst()
+                .orElseThrow();
+
+            assertThat(metric.facets()).extracting(DimensionDefinition::name).containsExactly("API");
+            assertThat(metric.filters()).containsExactly("API");
+        }
+
         private static MetricDefinition metricOf(AnalyticsDefinition definition) {
             return definition
                 .families()

@@ -361,10 +361,19 @@ public enum StaticFilters {
         return WITHOUT_VALUE_LISTING;
     }
 
-    /** Served only when the organization displays the end user ({@code logging.user.displayed}). */
+    /**
+     * Served only when the organization displays the end user ({@code logging.user.displayed}): the end user of an HTTP
+     * call and the authenticated principal of a native Kafka connection, which names its caller just as much.
+     */
     public static boolean isEndUser(String name) {
-        return USER.name().equals(name);
+        return name != null && END_USER.contains(name);
     }
+
+    public static Set<String> endUser() {
+        return END_USER;
+    }
+
+    private static final Set<String> END_USER = Set.of(USER.name(), NATIVE_PRINCIPAL.name());
 
     /** Fields holding a person or a client identifier, as the platform catalog classifies them (pinned by a test). */
     private static final Set<String> IDENTIFYING = Set.of(
