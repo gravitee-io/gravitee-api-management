@@ -8821,6 +8821,7 @@ components:
                         - subscription
                         - tcp
                         - kafka
+                        - mqtt
                 schema:
                     type: string
                     description: Schema of the connector.

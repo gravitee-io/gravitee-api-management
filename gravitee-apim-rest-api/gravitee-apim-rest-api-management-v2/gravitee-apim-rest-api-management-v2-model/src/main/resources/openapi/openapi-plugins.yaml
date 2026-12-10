@@ -620,6 +620,7 @@ components:
                 - SUBSCRIPTION
                 - TCP
                 - KAFKA
+                - MQTT
         ConnectorFeature:
             type: string
             description: A feature used by a connector
