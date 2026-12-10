@@ -1067,6 +1067,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApplicationCertificateRequest"
+        "403":
+          description: The user lacks the permission.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "404":
           description: The application does not exist in this environment, or has no certificate signing request.
           content:

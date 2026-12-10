@@ -48,10 +48,12 @@ public class ClientCertificateDomainServiceImpl implements ClientCertificateDoma
     public ClientCertificate create(String applicationId, ClientCertificate certificate, Date currentCertificateEndsAt) {
         log.debug("Creating client certificate for application [{}]", applicationId);
         if (currentCertificateEndsAt != null) {
-            validateGracePeriod(applicationId, certificate, currentCertificateEndsAt);
             clientCertificateCrudService
                 .findMostRecentActiveByApplicationId(applicationId)
-                .ifPresent(current -> endForReplacement(applicationId, current, currentCertificateEndsAt));
+                .ifPresent(current -> {
+                    validateGracePeriod(applicationId, certificate, currentCertificateEndsAt);
+                    endForReplacement(applicationId, current, currentCertificateEndsAt);
+                });
         }
         var created = clientCertificateCrudService.create(applicationId, certificate);
         mtlsSubscriptionSyncDomainService.updateActiveMTLSSubscriptions(applicationId);

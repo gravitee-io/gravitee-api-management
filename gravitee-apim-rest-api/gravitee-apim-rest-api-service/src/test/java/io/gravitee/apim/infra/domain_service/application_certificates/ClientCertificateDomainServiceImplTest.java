@@ -254,6 +254,20 @@ class ClientCertificateDomainServiceImplTest {
         }
 
         @Test
+        void should_ignore_a_past_end_date_when_the_application_has_no_active_certificate() {
+            var created = service.create(
+                APPLICATION_ID,
+                buildClientCertificate(null, "First Certificate", null),
+                Date.from(Instant.now().minus(1, ChronoUnit.HOURS))
+            );
+
+            assertThat(clientCertificateCrudService.storage())
+                .singleElement()
+                .satisfies(stored -> assertThat(stored.id()).isEqualTo(created.id()));
+            verify(mtlsSubscriptionSyncDomainService, times(1)).updateActiveMTLSSubscriptions(APPLICATION_ID);
+        }
+
+        @Test
         void should_end_the_current_certificate_before_creating_the_new_one() {
             var crudService = mock(ClientCertificateCrudService.class);
             var current = certificateCreatedAt(
