@@ -102,6 +102,46 @@ class ClientCertificateRequestCrudServiceImplTest {
         }
     }
 
+    @Nested
+    class Update {
+
+        @Test
+        void should_store_the_new_status() throws TechnicalException {
+            when(repository.update(any())).thenAnswer(invocation -> invocation.getArgument(0));
+            var issued = new ClientCertificateRequest(
+                REQUEST.getId(),
+                APPLICATION_ID,
+                "DEFAULT",
+                new CertificateSigningRequest(PEM),
+                ClientCertificateRequestStatus.ISSUED,
+                REQUEST.getCreatedBy(),
+                REQUEST.getCreatedAt(),
+                new Date(1764670600000L)
+            );
+
+            var updated = cut.update(issued);
+
+            var captor = ArgumentCaptor.forClass(io.gravitee.repository.management.model.ClientCertificateRequest.class);
+            verify(repository).update(captor.capture());
+            assertThat(captor.getValue().getStatus()).isEqualTo(
+                io.gravitee.repository.management.model.ClientCertificateRequestStatus.ISSUED
+            );
+            assertThat(captor.getValue().getUpdatedAt()).isEqualTo(new Date(1764670600000L));
+            assertThat(captor.getValue().getCsr()).isEqualTo(PEM);
+            assertThat(updated).isEqualTo(issued);
+        }
+
+        @Test
+        void should_wrap_a_storage_failure() throws TechnicalException {
+            when(repository.update(any())).thenThrow(new TechnicalException("down"));
+
+            assertThatThrownBy(() -> cut.update(REQUEST))
+                .isInstanceOf(TechnicalDomainException.class)
+                .hasMessageContaining(APPLICATION_ID)
+                .hasCauseInstanceOf(TechnicalException.class);
+        }
+    }
+
     @Test
     void should_delete_the_request_of_an_application() throws TechnicalException {
         cut.deleteByApplicationId(APPLICATION_ID);

@@ -24,5 +24,7 @@ public interface ClientCertificateRequestCrudService {
     /** An application has at most one request. */
     Optional<ClientCertificateRequest> findByApplicationId(String applicationId);
 
+    ClientCertificateRequest update(ClientCertificateRequest request);
+
     void deleteByApplicationId(String applicationId);
 }

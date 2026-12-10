@@ -67,6 +67,7 @@ public class RoleScopesResourceTest extends AbstractResourceTest {
             "AUTHZ_SCIM_CONNECTION",
             "AUTHZ_SCIM_SYNC",
             "CATEGORY",
+            "CLIENT_CERTIFICATE",
             "CLIENT_REGISTRATION_PROVIDER",
             "CLUSTER",
             "CREDENTIAL",

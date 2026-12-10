@@ -19,6 +19,7 @@ import io.gravitee.apim.core.application_certificate.crud_service.ClientCertific
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.MtlsSubscriptionSyncDomainService;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
+import java.util.Date;
 import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -38,7 +39,23 @@ public class ClientCertificateDomainServiceImpl implements ClientCertificateDoma
 
     @Override
     public ClientCertificate create(String applicationId, ClientCertificate certificate) {
+        return create(applicationId, certificate, null);
+    }
+
+    @Override
+    public ClientCertificate create(String applicationId, ClientCertificate certificate, Date currentCertificateEndsAt) {
         log.debug("Creating client certificate for application [{}]", applicationId);
+        if (currentCertificateEndsAt != null) {
+            clientCertificateCrudService
+                .findMostRecentActiveByApplicationId(applicationId)
+                .ifPresent(current -> {
+                    log.debug("Ending client certificate [{}] of application [{}] for its replacement", current.id(), applicationId);
+                    clientCertificateCrudService.update(
+                        current.id(),
+                        new ClientCertificate(current.name(), current.startsAt(), currentCertificateEndsAt)
+                    );
+                });
+        }
         var created = clientCertificateCrudService.create(applicationId, certificate);
         mtlsSubscriptionSyncDomainService.updateActiveMTLSSubscriptions(applicationId);
         return created;

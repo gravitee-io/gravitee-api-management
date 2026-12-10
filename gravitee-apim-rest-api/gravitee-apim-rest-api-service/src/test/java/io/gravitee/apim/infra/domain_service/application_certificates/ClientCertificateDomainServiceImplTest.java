@@ -19,9 +19,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -30,15 +33,18 @@ import io.gravitee.apim.core.application_certificate.crud_service.ClientCertific
 import io.gravitee.apim.core.application_certificate.domain_service.MtlsSubscriptionSyncDomainService;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus;
+import io.gravitee.rest.api.service.exceptions.ClientCertificateDateBoundsInvalidException;
 import io.gravitee.rest.api.service.exceptions.ClientCertificateLastRemovalException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Date;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -180,6 +186,132 @@ class ClientCertificateDomainServiceImplTest {
 
         verify(mtlsSubscriptionSyncDomainService).validateCertificateRemoval(APPLICATION_ID, "cert-id");
         verify(mtlsSubscriptionSyncDomainService, never()).updateActiveMTLSSubscriptions(anyString());
+    }
+
+    @Nested
+    class CreateWithGracePeriod {
+
+        private final Date graceEnd = Date.from(Instant.now().plus(30, ChronoUnit.DAYS));
+
+        @Test
+        void should_end_the_most_recent_active_certificate_on_the_given_date() {
+            var older = certificateCreatedAt("older-id", Instant.now().minus(60, ChronoUnit.DAYS), null, ClientCertificateStatus.ACTIVE);
+            var current = certificateCreatedAt(
+                "current-id",
+                Instant.now().minus(10, ChronoUnit.DAYS),
+                null,
+                ClientCertificateStatus.ACTIVE
+            );
+            clientCertificateCrudService.initWith(List.of(older, current));
+
+            var created = service.create(APPLICATION_ID, buildClientCertificate(null, "New Certificate", null), graceEnd);
+
+            assertThat(clientCertificateCrudService.storage()).hasSize(3);
+            assertThat(clientCertificateCrudService.findById("current-id")).satisfies(stored -> {
+                assertThat(stored.endsAt()).isEqualTo(graceEnd);
+                assertThat(stored.status()).isEqualTo(ClientCertificateStatus.ACTIVE_WITH_END);
+                assertThat(stored.name()).isEqualTo(current.name());
+                assertThat(stored.startsAt()).isEqualTo(current.startsAt());
+            });
+            assertThat(clientCertificateCrudService.findById("older-id").endsAt()).isNull();
+            assertThat(clientCertificateCrudService.findById(created.id()).name()).isEqualTo("New Certificate");
+            verify(mtlsSubscriptionSyncDomainService, times(1)).updateActiveMTLSSubscriptions(APPLICATION_ID);
+        }
+
+        @Test
+        void should_leave_the_current_certificate_unchanged_without_an_end_date() {
+            var current = certificateCreatedAt(
+                "current-id",
+                Instant.now().minus(10, ChronoUnit.DAYS),
+                null,
+                ClientCertificateStatus.ACTIVE
+            );
+            clientCertificateCrudService.initWith(List.of(current));
+
+            service.create(APPLICATION_ID, buildClientCertificate(null, "New Certificate", null), null);
+
+            assertThat(clientCertificateCrudService.storage()).hasSize(2);
+            assertThat(clientCertificateCrudService.findById("current-id")).isEqualTo(current);
+            verify(mtlsSubscriptionSyncDomainService, times(1)).updateActiveMTLSSubscriptions(APPLICATION_ID);
+        }
+
+        @Test
+        void should_only_create_when_the_application_has_no_active_certificate() {
+            var revoked = certificateCreatedAt(
+                "revoked-id",
+                Instant.now().minus(60, ChronoUnit.DAYS),
+                Date.from(Instant.now().minus(1, ChronoUnit.DAYS)),
+                ClientCertificateStatus.REVOKED
+            );
+            clientCertificateCrudService.initWith(List.of(revoked));
+
+            service.create(APPLICATION_ID, buildClientCertificate(null, "First Certificate", null), graceEnd);
+
+            assertThat(clientCertificateCrudService.storage()).hasSize(2);
+            assertThat(clientCertificateCrudService.findById("revoked-id")).isEqualTo(revoked);
+            verify(mtlsSubscriptionSyncDomainService, times(1)).updateActiveMTLSSubscriptions(APPLICATION_ID);
+        }
+
+        @Test
+        void should_end_the_current_certificate_before_creating_the_new_one() {
+            var crudService = mock(ClientCertificateCrudService.class);
+            var current = certificateCreatedAt(
+                "current-id",
+                Instant.now().minus(10, ChronoUnit.DAYS),
+                null,
+                ClientCertificateStatus.ACTIVE
+            );
+            when(crudService.findMostRecentActiveByApplicationId(APPLICATION_ID)).thenReturn(Optional.of(current));
+            var serviceWithMock = new ClientCertificateDomainServiceImpl(crudService, mtlsSubscriptionSyncDomainService);
+
+            serviceWithMock.create(APPLICATION_ID, buildClientCertificate(null, "New Certificate", null), graceEnd);
+
+            var order = inOrder(crudService, mtlsSubscriptionSyncDomainService);
+            order.verify(crudService).update(eq("current-id"), any());
+            order.verify(crudService).create(eq(APPLICATION_ID), any());
+            order.verify(mtlsSubscriptionSyncDomainService).updateActiveMTLSSubscriptions(APPLICATION_ID);
+        }
+
+        @Test
+        void should_write_nothing_when_the_end_date_is_refused() {
+            var crudService = mock(ClientCertificateCrudService.class);
+            var current = certificateCreatedAt(
+                "current-id",
+                Instant.now().minus(10, ChronoUnit.DAYS),
+                null,
+                ClientCertificateStatus.ACTIVE
+            );
+            when(crudService.findMostRecentActiveByApplicationId(APPLICATION_ID)).thenReturn(Optional.of(current));
+            when(crudService.update(eq("current-id"), any())).thenThrow(new ClientCertificateDateBoundsInvalidException());
+            var serviceWithMock = new ClientCertificateDomainServiceImpl(crudService, mtlsSubscriptionSyncDomainService);
+
+            assertThatThrownBy(() ->
+                serviceWithMock.create(APPLICATION_ID, buildClientCertificate(null, "New Certificate", null), graceEnd)
+            ).isInstanceOf(ClientCertificateDateBoundsInvalidException.class);
+
+            verify(crudService, never()).create(anyString(), any());
+            verify(mtlsSubscriptionSyncDomainService, never()).updateActiveMTLSSubscriptions(anyString());
+        }
+    }
+
+    private ClientCertificate certificateCreatedAt(String id, Instant createdAt, Date endsAt, ClientCertificateStatus status) {
+        return new ClientCertificate(
+            id,
+            "cross-id-" + id,
+            APPLICATION_ID,
+            "Certificate " + id,
+            Date.from(createdAt),
+            endsAt,
+            Date.from(createdAt),
+            Date.from(createdAt),
+            "PEM_CONTENT",
+            Date.from(Instant.now().plus(365, ChronoUnit.DAYS)),
+            "CN=Test",
+            "CN=Issuer",
+            "fingerprint-" + id,
+            ENVIRONMENT_ID,
+            status
+        );
     }
 
     private ClientCertificate buildClientCertificate(String id, String name, ClientCertificateStatus status) {

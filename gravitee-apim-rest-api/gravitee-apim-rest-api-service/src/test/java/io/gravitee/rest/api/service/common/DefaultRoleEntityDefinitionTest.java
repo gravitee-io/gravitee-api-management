@@ -23,6 +23,9 @@ import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.DE
 import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.DEFAULT_ROLE_ENVIRONMENT_USER;
 import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.ROLE_API_OWNER;
 import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.ROLE_API_REVIEWER;
+import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.ROLE_ENVIRONMENT_API_PUBLISHER;
+import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.ROLE_ENVIRONMENT_EDGE_MANAGER;
+import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.ROLE_ENVIRONMENT_FEDERATION_AGENT;
 import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.apiPrimaryOwnerPermissions;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -44,6 +47,17 @@ class DefaultRoleEntityDefinitionTest {
             EnvironmentPermission.HITL_RULES.getName(),
             EnvironmentPermission.HITL_NOTIFICATIONS.getName()
         );
+    }
+
+    @Test
+    void no_default_environment_role_grants_the_client_certificate_permission() {
+        // The environment ADMIN system role holds every environment permission; a signing service gets a custom role.
+        String clientCertificate = EnvironmentPermission.CLIENT_CERTIFICATE.getName();
+
+        assertThat(DEFAULT_ROLE_ENVIRONMENT_USER.getPermissions()).doesNotContainKey(clientCertificate);
+        assertThat(ROLE_ENVIRONMENT_API_PUBLISHER.getPermissions()).doesNotContainKey(clientCertificate);
+        assertThat(ROLE_ENVIRONMENT_FEDERATION_AGENT.getPermissions()).doesNotContainKey(clientCertificate);
+        assertThat(ROLE_ENVIRONMENT_EDGE_MANAGER.getPermissions()).doesNotContainKey(clientCertificate);
     }
 
     @Test

@@ -101,7 +101,7 @@ public class ApplicationClientCertificatesResource extends AbstractResource {
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(
         summary = "Create a client certificate for an application",
-        description = "User must have the APPLICATION_DEFINITION[CREATE] permission to use this service"
+        description = "With currentCertificateEndsAt, the application's current certificate (its most recent active one) ends on that date, in the same operation. A pending certificate signing request of the application is marked ISSUED. User must have the APPLICATION_DEFINITION[CREATE] permission on the application, or the ENVIRONMENT_CLIENT_CERTIFICATE[CREATE] permission (for a signing service), to use this service"
     )
     @ApiResponse(
         responseCode = "201",
@@ -109,11 +109,20 @@ public class ApplicationClientCertificatesResource extends AbstractResource {
         content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ClientCertificate.class))
     )
     @ApiResponse(responseCode = "500", description = "Internal server error")
-    @Permissions({ @Permission(value = RolePermission.APPLICATION_DEFINITION, acls = RolePermissionAction.CREATE) })
+    @Permissions(
+        {
+            @Permission(value = RolePermission.APPLICATION_DEFINITION, acls = RolePermissionAction.CREATE),
+            @Permission(value = RolePermission.ENVIRONMENT_CLIENT_CERTIFICATE, acls = RolePermissionAction.CREATE),
+        }
+    )
     public Response createApplicationClientCertificate(@Valid @NotNull final CreateClientCertificate createClientCertificate) {
         var created = createClientCertificateUseCase
             .execute(
-                new CreateClientCertificateUseCase.Input(application, ClientCertificateMapper.INSTANCE.toDomain(createClientCertificate))
+                new CreateClientCertificateUseCase.Input(
+                    application,
+                    ClientCertificateMapper.INSTANCE.toDomain(createClientCertificate),
+                    createClientCertificate.currentCertificateEndsAt()
+                )
             )
             .clientCertificate();
         return Response.created(this.getLocationHeader(created.id())).entity(ClientCertificateMapper.INSTANCE.toDto(created)).build();

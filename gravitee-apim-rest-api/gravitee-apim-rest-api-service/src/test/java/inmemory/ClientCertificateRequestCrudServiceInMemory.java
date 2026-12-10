@@ -47,6 +47,17 @@ public class ClientCertificateRequestCrudServiceInMemory
     }
 
     @Override
+    public ClientCertificateRequest update(ClientCertificateRequest request) {
+        for (int i = 0; i < storage.size(); i++) {
+            if (storage.get(i).getId().equals(request.getId())) {
+                storage.set(i, request);
+                return request;
+            }
+        }
+        throw new TechnicalDomainException("Request " + request.getId() + " not found");
+    }
+
+    @Override
     public void deleteByApplicationId(String applicationId) {
         storage.removeIf(request -> applicationId.equals(request.getApplicationId()));
     }
