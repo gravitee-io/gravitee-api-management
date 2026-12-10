@@ -16,6 +16,7 @@
 package io.gravitee.integration.controller.command.hello;
 
 import io.gravitee.apim.core.integration.use_case.CheckIntegrationUseCase;
+import io.gravitee.apim.infra.integration.IntegrationAgentCapabilities;
 import io.gravitee.exchange.api.command.CommandHandler;
 import io.gravitee.exchange.api.command.hello.HelloReply;
 import io.gravitee.exchange.api.command.hello.HelloReplyPayload;
@@ -31,6 +32,7 @@ import lombok.RequiredArgsConstructor;
 public class HelloCommandHandler implements CommandHandler<HelloCommand, HelloReply> {
 
     private final CheckIntegrationUseCase checkIntegrationUseCase;
+    private final IntegrationAgentCapabilities agentCapabilities;
     private final IntegrationCommandContext integrationCommandContext;
 
     @Override
@@ -53,6 +55,7 @@ public class HelloCommandHandler implements CommandHandler<HelloCommand, HelloRe
 
             if (result.success()) {
                 integrationCommandContext.setIntegrationId(payload.getTargetId());
+                agentCapabilities.register(payload.getTargetId(), payload.getCapabilities());
                 return new HelloReply(command.getId(), HelloReplyPayload.builder().targetId(payload.getTargetId()).build());
             }
 

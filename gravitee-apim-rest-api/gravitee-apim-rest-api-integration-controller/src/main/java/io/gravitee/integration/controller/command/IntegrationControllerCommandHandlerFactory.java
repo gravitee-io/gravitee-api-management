@@ -17,6 +17,7 @@ package io.gravitee.integration.controller.command;
 
 import io.gravitee.apim.core.integration.use_case.CheckIntegrationUseCase;
 import io.gravitee.apim.core.integration.use_case.IngestFederatedApisUseCase;
+import io.gravitee.apim.infra.integration.IntegrationAgentCapabilities;
 import io.gravitee.exchange.api.command.Command;
 import io.gravitee.exchange.api.command.CommandHandler;
 import io.gravitee.exchange.api.command.Reply;
@@ -32,13 +33,14 @@ public class IntegrationControllerCommandHandlerFactory implements ControllerCom
 
     private final CheckIntegrationUseCase checkIntegrationUseCase;
     private final IngestFederatedApisUseCase ingestFederatedApisUseCase;
+    private final IntegrationAgentCapabilities agentCapabilities;
 
     @Override
     public List<CommandHandler<? extends Command<?>, ? extends Reply<?>>> buildCommandHandlers(
         final ControllerCommandContext controllerCommandContext
     ) {
         return List.of(
-            new HelloCommandHandler(checkIntegrationUseCase, (IntegrationCommandContext) controllerCommandContext),
+            new HelloCommandHandler(checkIntegrationUseCase, agentCapabilities, (IntegrationCommandContext) controllerCommandContext),
             new IngestCommandHandler(ingestFederatedApisUseCase, (IntegrationCommandContext) controllerCommandContext)
         );
     }

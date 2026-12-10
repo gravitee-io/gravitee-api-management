@@ -28,6 +28,8 @@ import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.apim.core.integration.model.IntegrationSubscription;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
+import io.gravitee.apim.core.subscription_form.domain_service.SubscriptionFormResolutionDomainService;
+import io.gravitee.apim.core.subscription_form.model.SubscriptionForm;
 import io.gravitee.apim.infra.adapter.IntegrationAdapter;
 import io.gravitee.definition.model.federation.FederatedApi;
 import io.gravitee.definition.model.federation.SubscriptionParameter;
@@ -36,6 +38,7 @@ import io.gravitee.exchange.api.controller.ExchangeController;
 import io.gravitee.exchange.api.controller.metrics.ChannelMetric;
 import io.gravitee.integration.api.command.discover.DiscoverCommand;
 import io.gravitee.integration.api.command.discover.DiscoverReply;
+import io.gravitee.integration.api.command.hello.HelloCommand;
 import io.gravitee.integration.api.command.ingest.StartIngestCommand;
 import io.gravitee.integration.api.command.ingest.StartIngestReply;
 import io.gravitee.integration.api.command.subscribe.SubscribeCommand;
@@ -52,6 +55,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import lombok.CustomLog;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
@@ -61,9 +65,17 @@ import org.springframework.stereotype.Component;
 public class IntegrationAgentImpl implements IntegrationAgent {
 
     private final Optional<ExchangeController> exchangeController;
+    private final IntegrationAgentCapabilities agentCapabilities;
+    private final SubscriptionFormResolutionDomainService subscriptionFormResolutionDomainService;
 
-    public IntegrationAgentImpl(@Qualifier("integrationExchangeController") Optional<ExchangeController> exchangeController) {
+    public IntegrationAgentImpl(
+        @Qualifier("integrationExchangeController") Optional<ExchangeController> exchangeController,
+        IntegrationAgentCapabilities agentCapabilities,
+        SubscriptionFormResolutionDomainService subscriptionFormResolutionDomainService
+    ) {
         this.exchangeController = exchangeController;
+        this.agentCapabilities = agentCapabilities;
+        this.subscriptionFormResolutionDomainService = subscriptionFormResolutionDomainService;
     }
 
     @Override
@@ -95,10 +107,19 @@ public class IntegrationAgentImpl implements IntegrationAgent {
         String integrationId,
         FederatedApi api,
         SubscriptionParameter subscriptionParameter,
-        String subscriptionId,
+        SubscriptionEntity subscription,
         BaseApplicationEntity application,
         Map<String, String> providerMetadata
     ) {
+        var subscriptionValues = subscriptionValues(subscription);
+        // An agent that does not know subscription values would subscribe without them.
+        if (!subscriptionValues.isEmpty() && !agentCapabilities.supports(integrationId, HelloCommand.CAPABILITY_SUBSCRIPTION_VALUES)) {
+            return Single.error(
+                new IntegrationSubscriptionException(
+                    "The agent of this integration does not support subscription form values. Upgrade the agent to subscribe with these values."
+                )
+            );
+        }
         Map<String, String> metadata = api.getServer() != null ? new HashMap<>(api.getServer()) : new HashMap<>();
         metadata.putAll(providerMetadata);
         SubscriptionType type;
@@ -123,12 +144,16 @@ public class IntegrationAgentImpl implements IntegrationAgent {
         var payload = new SubscribeCommand.Payload(
             api.getProviderId(),
             Subscription.builder()
-                .graviteeSubscriptionId(subscriptionId)
+                .graviteeSubscriptionId(subscription.getId())
                 .graviteeApplicationId(application.getId())
                 .graviteeApplicationName(application.getName())
                 .type(type)
                 .metadata(metadata)
-                .build()
+                .build(),
+            null,
+            null,
+            null,
+            subscriptionValues.isEmpty() ? null : subscriptionValues
         );
 
         return sendSubscribeCommand(new SubscribeCommand(payload), integrationId).flatMap(reply -> {
@@ -168,6 +193,30 @@ public class IntegrationAgentImpl implements IntegrationAgent {
                 ? Completable.error(new IntegrationSubscriptionException(reply.getErrorDetails()))
                 : Completable.complete()
         );
+    }
+
+    /**
+     * The values the consumer entered in the subscription form of the API: the other keys of the subscription metadata
+     * are written by the server or the provider.
+     */
+    private Map<String, String> subscriptionValues(SubscriptionEntity subscription) {
+        if (subscription.getMetadata() == null || subscription.getMetadata().isEmpty()) {
+            return Map.of();
+        }
+        Set<String> formFieldKeys = subscriptionFormResolutionDomainService
+            .resolveForApi(subscription.getEnvironmentId(), subscription.getApiId())
+            .map(SubscriptionForm::getValidationConstraints)
+            .map(constraints -> constraints.byFieldKey().keySet())
+            .orElse(Set.of());
+        var values = new HashMap<String, String>();
+        subscription
+            .getMetadata()
+            .forEach((key, value) -> {
+                if (value != null && formFieldKeys.contains(key)) {
+                    values.put(key, value);
+                }
+            });
+        return values;
     }
 
     @Override

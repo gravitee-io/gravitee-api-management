@@ -49,7 +49,7 @@ public interface IntegrationAgent {
      * @param integrationId The Integration id.
      * @param api The Federated API to subscribe.
      * @param subscriptionParameter The Federated Plan to subscribe.
-     * @param subscriptionId The Subscription id.
+     * @param subscription The Subscription, whose subscription form values are sent to the Agent.
      * @param application The Application that subscribes to the API.
      * @return {String} The API Key created
      */
@@ -57,7 +57,7 @@ public interface IntegrationAgent {
         String integrationId,
         FederatedApi api,
         SubscriptionParameter subscriptionParameter,
-        String subscriptionId,
+        SubscriptionEntity subscription,
         BaseApplicationEntity application,
         Map<String, String> providerMetadata
     );
