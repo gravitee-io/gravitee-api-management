@@ -22,7 +22,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.JsonMappingException;
-import io.gravitee.rest.api.management.v2.rest.model.PortalPageOpenApiConfiguration;
+import io.gravitee.rest.api.management.v2.rest.model.UpdateTheme;
 import jakarta.ws.rs.ext.ReaderInterceptorContext;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -38,11 +38,11 @@ class OneOfDeserializationInterceptorTest {
 
     @Test
     void should_still_get_a_plain_io_exception_from_a_generated_one_of_deserializer() {
-        var objectMapper = new ObjectMapperResolver().getContext(PortalPageOpenApiConfiguration.class);
+        var objectMapper = new ObjectMapperResolver().getContext(UpdateTheme.class);
         // Jersey reads a stream: reading a String would wrap any IOException into a JsonMappingException
         var body = new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8));
 
-        var thrown = catchThrowable(() -> objectMapper.readValue(body, PortalPageOpenApiConfiguration.class));
+        var thrown = catchThrowable(() -> objectMapper.readValue(body, UpdateTheme.class));
 
         assertThat(thrown).isInstanceOf(IOException.class);
         assertThat(thrown)
@@ -57,7 +57,7 @@ class OneOfDeserializationInterceptorTest {
 
     @Test
     void should_turn_a_generated_one_of_mismatch_into_a_json_mapping_exception() throws IOException {
-        var mismatch = new IOException("Failed deserialization for PortalPageOpenApiConfiguration: 2 classes match result, expected 1");
+        var mismatch = new IOException("Failed deserialization for UpdateTheme: 2 classes match result, expected 1");
         var context = contextFailingWith(mismatch);
 
         assertThatThrownBy(() -> interceptor.aroundReadFrom(context))
