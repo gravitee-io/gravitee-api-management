@@ -1855,6 +1855,9 @@ public class PageServiceImpl extends AbstractService implements PageService, App
             if (page.getSource() == null) {
                 return emptyList();
             }
+            if (!isFetchRequired(page)) {
+                return emptyList();
+            }
             if (!hasOwner(page)) {
                 log.warn(
                     "Skipping auto-fetch of {} page '{}' ('{}'): it has no owner. It was most likely left by an environment documentation " +
@@ -1863,9 +1866,6 @@ public class PageServiceImpl extends AbstractService implements PageService, App
                     page.getId(),
                     page.getName()
                 );
-                return emptyList();
-            }
-            if (!isFetchRequired(page)) {
                 return emptyList();
             }
             Optional<ExecutionContext> executionContext = contexts.of(page);
