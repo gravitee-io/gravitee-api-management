@@ -18,6 +18,7 @@ package io.gravitee.gamma.rest.core.live_session.port.repository;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionNotFoundException;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
+import io.gravitee.gamma.rest.core.live_session.model.LiveSessionSearchQuery;
 import java.time.Instant;
 import java.util.Optional;
 
@@ -54,6 +55,13 @@ public interface LiveSessionRepository {
      * @param pageNumber counted from 1
      */
     Page<LiveSession> findByApiId(String apiId, int pageNumber, int pageSize);
+
+    /**
+     * The sessions the query keeps, in the order of {@link #findByApiId}.
+     *
+     * @param pageNumber counted from 1
+     */
+    Page<LiveSession> search(LiveSessionSearchQuery query, int pageNumber, int pageSize);
 
     void delete(String sessionId);
 

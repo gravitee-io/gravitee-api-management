@@ -30,7 +30,7 @@ public class LiveSessionAlreadyRunningExceptionMapper implements ExceptionMapper
     public Response toResponse(LiveSessionAlreadyRunningException exception) {
         return Response.status(Response.Status.CONFLICT)
             .type(MediaType.APPLICATION_JSON_TYPE)
-            .entity(LiveSessionConflictDto.from(exception.getMessage(), exception.getRunning()))
+            .entity(LiveSessionConflictDto.from(exception.getMessage(), exception.getRunning(), exception.getDecidedAt()))
             .build();
     }
 }

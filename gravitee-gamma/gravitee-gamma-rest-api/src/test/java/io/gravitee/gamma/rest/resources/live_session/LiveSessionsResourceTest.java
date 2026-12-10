@@ -26,6 +26,7 @@ import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.DEPLO
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.NOW;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.TEN_MINUTES;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.USER_ID;
+import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aClockMovingAtEachReadFrom;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.paths;
 import static jakarta.ws.rs.client.Entity.json;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -37,6 +38,7 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.JsonNode;
 import fixtures.core.model.ApiFixtures;
 import io.gravitee.apim.core.api.model.Api;
+import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
@@ -744,6 +746,22 @@ class LiveSessionsResourceTest extends AbstractLiveSessionResourceTest {
 
             // Then
             assertThat(response.getStatus()).isEqualTo(CONFLICT_409);
+        }
+
+        /** The clock passes the end of the running session between the decision of the conflict and its answer. */
+        @Test
+        void should_answer_the_running_session_with_the_status_it_had_when_the_conflict_was_decided() {
+            // Given
+            fixture.givenADeployedApi();
+            fixture.givenAStartedSession();
+            TimeProvider.overrideClock(aClockMovingAtEachReadFrom(NOW.plusMillis(TEN_MINUTES - 1)));
+
+            // When
+            var response = start(aRequest());
+
+            // Then
+            assertThat(response.getStatus()).isEqualTo(CONFLICT_409);
+            assertThat(response.readEntity(JsonNode.class).at("/session/status").asText()).isEqualTo("RUNNING");
         }
 
         @Test

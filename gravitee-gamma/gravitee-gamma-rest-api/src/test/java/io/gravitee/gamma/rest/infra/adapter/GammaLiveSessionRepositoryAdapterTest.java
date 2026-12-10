@@ -29,6 +29,7 @@ import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
 import io.gravitee.apim.core.exception.TechnicalDomainException;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession.Filters;
+import io.gravitee.gamma.rest.core.live_session.model.LiveSessionSearchQuery;
 import io.gravitee.gamma.rest.core.live_session.port.LiveSessionRepositoryContractTest;
 import io.gravitee.gamma.rest.core.live_session.port.repository.LiveSessionRepository;
 import io.gravitee.gamma.rest.infra.adapter.inmemory.InMemoryLiveSessionSpi;
@@ -225,6 +226,18 @@ class GammaLiveSessionRepositoryAdapterTest extends LiveSessionRepositoryContrac
 
             // When
             var thrown = catchThrowable(() -> adapter.findByApiId(API_ID, 1, 10));
+
+            // Then
+            shouldReport(thrown, API_ID);
+        }
+
+        @Test
+        void should_report_the_sessions_it_cannot_search() {
+            // Given
+            spi.failWith(failure);
+
+            // When
+            var thrown = catchThrowable(() -> adapter.search(LiveSessionSearchQuery.builder().apiId(API_ID).build(), 1, 10));
 
             // Then
             shouldReport(thrown, API_ID);
