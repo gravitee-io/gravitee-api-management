@@ -17,6 +17,7 @@ package io.gravitee.rest.api.service.impl;
 
 import static java.util.stream.Collectors.toMap;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.lenient;
@@ -37,6 +38,7 @@ import io.gravitee.rest.api.model.alert.NewAlertTriggerEntity;
 import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import io.gravitee.rest.api.service.exceptions.OrganizationNotFoundException;
+import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -196,22 +198,41 @@ class AlertService_OrganizationFilterTest extends AlertServiceTest {
         when(environmentService.findById(executionContext.getEnvironmentId())).thenReturn(
             EnvironmentEntity.builder().id(executionContext.getEnvironmentId()).organizationId(REQUEST_ORGANIZATION).build()
         );
-        var missingOrganizationAlert = alertOn(AlertReferenceType.API);
+        var missingOrganizationApiAlert = alertOn(AlertReferenceType.API);
+        var missingOrganizationApplicationAlert = alertOn(AlertReferenceType.APPLICATION);
         var otherOrganizationAlert = alertOn(AlertReferenceType.API);
         when(alertTriggerRepository.findAll()).thenReturn(
-            Set.of(getAlertTriggerFromNew(missingOrganizationAlert), getAlertTriggerFromNew(otherOrganizationAlert, ENVIRONMENT_ID))
+            Set.of(
+                getAlertTriggerFromNew(missingOrganizationApiAlert),
+                getAlertTriggerFromNew(missingOrganizationApplicationAlert),
+                getAlertTriggerFromNew(otherOrganizationAlert, ENVIRONMENT_ID)
+            )
         );
 
         connectionListener().doOnConnect();
 
         var triggers = ArgumentCaptor.forClass(Trigger.class);
-        verify(triggerProvider, times(2)).unregister(triggers.capture());
+        verify(triggerProvider, times(3)).unregister(triggers.capture());
         var patterns = triggers
             .getAllValues()
             .stream()
             .collect(toMap(Trigger::getId, trigger -> organizationFilter(trigger.getFilters()).getPattern()));
-        assertThat(REQUEST_ORGANIZATION).matches(patterns.get(missingOrganizationAlert.getId()));
+        assertThat(REQUEST_ORGANIZATION).matches(patterns.get(missingOrganizationApiAlert.getId()));
+        assertThat(REQUEST_ORGANIZATION).matches(patterns.get(missingOrganizationApplicationAlert.getId()));
         assertThat(ENVIRONMENT_COCKPIT_ID).matches(patterns.get(otherOrganizationAlert.getId()));
+        verify(organizationService, times(1)).findById(REQUEST_ORGANIZATION);
+    }
+
+    @Test
+    void should_stop_resyncing_on_other_organization_lookup_failures_on_multi_tenant() throws Exception {
+        when(installationTypeDomainService.isMultiTenant()).thenReturn(true);
+        when(organizationService.findById(REQUEST_ORGANIZATION)).thenThrow(new TechnicalManagementException("repository unavailable"));
+        when(environmentService.findById(executionContext.getEnvironmentId())).thenReturn(
+            EnvironmentEntity.builder().id(executionContext.getEnvironmentId()).organizationId(REQUEST_ORGANIZATION).build()
+        );
+        when(alertTriggerRepository.findAll()).thenReturn(Set.of(getAlertTriggerFromNew(alertOn(AlertReferenceType.API))));
+
+        assertThatThrownBy(() -> connectionListener().doOnConnect()).isInstanceOf(TechnicalManagementException.class);
     }
 
     private void organization(String id, String cockpitId) {
