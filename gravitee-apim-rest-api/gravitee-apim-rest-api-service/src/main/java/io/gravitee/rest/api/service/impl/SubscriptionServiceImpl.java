@@ -128,6 +128,7 @@ import io.gravitee.rest.api.service.exceptions.PlanRestrictedException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionConsumerStatusNotUpdatableException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionFailureCustomerStatusRequiredException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionFailureException;
+import io.gravitee.rest.api.service.exceptions.SubscriptionMetadataNotUpdatableException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotClosedException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotFoundException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotPausableException;
@@ -1108,10 +1109,16 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
             if (!subscriptionConfigEntity.isUpdateMetadata()) {
                 subscriptionConfigEntity.setMetadata(subscription.getMetadata());
             }
+            boolean federated = isFederated(planEntity);
+            Map<String, String> federatedMetadata = federated
+                ? federatedMetadataAfterConsumerUpdate(planEntity, subscriptionConfigEntity.getMetadata(), subscription)
+                : null;
 
             subscriptionValidationService.validateAndSanitize(planEntity, subscriptionConfigEntity);
 
-            Subscription.Status newSubscriptionStatus = planEntity.getPlanValidation() == MANUAL ? PENDING : subscription.getStatus();
+            Subscription.Status newSubscriptionStatus = requiresNewValidation(planEntity, subscription)
+                ? PENDING
+                : subscription.getStatus();
 
             Subscription previousSubscription = new Subscription(subscription);
             subscription.setUpdatedAt(new Date());
@@ -1124,7 +1131,7 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
             );
             subscription.setFailureCause(null);
             setSubscriptionConfig(subscriptionConfigEntity.getConfiguration(), subscription);
-            subscription.setMetadata(subscriptionConfigEntity.getMetadata());
+            subscription.setMetadata(federated ? federatedMetadata : subscriptionConfigEntity.getMetadata());
 
             subscription = updateUnlessAlreadySubscribed(subscription, subscription.getPlan());
             String referenceId = planEntity.getReferenceId();
@@ -1149,6 +1156,51 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
                 ex
             );
         }
+    }
+
+    /**
+     * The provider's agent identifies what it grants and revokes with some keys of a federated subscription metadata, so
+     * these keys keep their stored value. Once the provider has granted the access, the values the API publisher approved
+     * are kept as stored too: the consumer cannot change them, and they are not sanitized again.
+     */
+    private Map<String, String> federatedMetadataAfterConsumerUpdate(
+        GenericPlanEntity plan,
+        Map<String, String> requestedMetadata,
+        Subscription subscription
+    ) {
+        if (isGrantedByProvider(subscription)) {
+            if (!sameMetadata(requestedMetadata, subscription.getMetadata())) {
+                throw new SubscriptionMetadataNotUpdatableException(subscription.getId());
+            }
+            return subscription.getMetadata();
+        }
+        return subscriptionValidationService.mergeFederatedMetadata(plan, requestedMetadata, subscription.getMetadata());
+    }
+
+    private static boolean isGrantedByProvider(Subscription subscription) {
+        return subscription.getStatus() == Subscription.Status.ACCEPTED || subscription.getStatus() == Subscription.Status.PAUSED;
+    }
+
+    private static boolean isFederated(GenericPlanEntity plan) {
+        return plan.getDefinitionVersion() == DefinitionVersion.FEDERATED;
+    }
+
+    private static boolean sameMetadata(Map<String, String> metadata, Map<String, String> storedMetadata) {
+        return Objects.equals(metadata != null ? metadata : Map.of(), storedMetadata != null ? storedMetadata : Map.of());
+    }
+
+    /**
+     * A federated provider has already granted the access of an accepted or paused subscription: validating it again
+     * would subscribe again on the provider.
+     */
+    private static boolean requiresNewValidation(GenericPlanEntity plan, Subscription subscription) {
+        if (plan.getPlanValidation() != MANUAL) {
+            return false;
+        }
+        if (!isFederated(plan)) {
+            return true;
+        }
+        return !isGrantedByProvider(subscription);
     }
 
     /**
@@ -1228,11 +1280,28 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
             ) {
                 final GenericPlanEntity genericPlanEntity = planSearchService.findById(executionContext, subscription.getPlan());
 
+                boolean federated = isFederated(genericPlanEntity);
+                Map<String, String> federatedMetadata = null;
+                if (federated) {
+                    Map<String, String> requestedMetadata = updateSubscription.getMetadata();
+                    // The Management API v2 model turns an absent metadata into an empty map: both leave it unchanged.
+                    federatedMetadata = requestedMetadata == null || requestedMetadata.isEmpty()
+                        ? subscription.getMetadata()
+                        : subscriptionValidationService.mergeFederatedMetadata(
+                            genericPlanEntity,
+                            requestedMetadata,
+                            subscription.getMetadata()
+                        );
+                    // Otherwise validateAndSanitize would sanitize the requested map a second time, reserved keys included, which the
+                    // merge keeps as stored.
+                    updateSubscription.setMetadata(null);
+                }
+
                 subscriptionValidationService.validateAndSanitize(genericPlanEntity, updateSubscription, subscription.getApplication());
 
                 Subscription previousSubscription = new Subscription(subscription);
                 setSubscriptionConfig(updateSubscription.getConfiguration(), subscription);
-                subscription.setMetadata(updateSubscription.getMetadata());
+                subscription.setMetadata(federated ? federatedMetadata : updateSubscription.getMetadata());
                 subscription.setUpdatedAt(new Date());
                 subscription.setStartingAt(updateSubscription.getStartingAt());
                 subscription.setEndingAt(updateSubscription.getEndingAt());

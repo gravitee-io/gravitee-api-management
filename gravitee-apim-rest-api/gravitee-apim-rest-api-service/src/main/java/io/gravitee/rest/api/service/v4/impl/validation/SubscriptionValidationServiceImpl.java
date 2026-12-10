@@ -37,6 +37,7 @@ import io.gravitee.rest.api.service.v4.EntrypointConnectorPluginService;
 import io.gravitee.rest.api.service.v4.exception.SubscriptionEntrypointIdMissingException;
 import io.gravitee.rest.api.service.v4.validation.SubscriptionMetadataSanitizer;
 import io.gravitee.rest.api.service.v4.validation.SubscriptionValidationService;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -131,6 +132,42 @@ public class SubscriptionValidationServiceImpl extends TransactionalService impl
         if (!errors.isEmpty()) {
             throw new SubscriptionFormValidationException(errors);
         }
+    }
+
+    @Override
+    public Map<String, String> mergeFederatedMetadata(
+        final GenericPlanEntity genericPlanEntity,
+        final Map<String, String> requestedMetadata,
+        final Map<String, String> storedMetadata
+    ) {
+        Map<String, String> requested = requestedMetadata != null ? requestedMetadata : Map.of();
+        Map<String, String> stored = storedMetadata != null ? storedMetadata : Map.of();
+        Set<String> reservedKeys = federationReservedKeys(genericPlanEntity);
+
+        List<String> errors = requested
+            .keySet()
+            .stream()
+            .filter(key -> reservedKeys.contains(key) && !Objects.equals(requested.get(key), stored.get(key)))
+            .sorted()
+            .map(key -> "Field '" + key + "' is reserved for the federated API provider")
+            .toList();
+        if (!errors.isEmpty()) {
+            throw new SubscriptionFormValidationException(errors);
+        }
+
+        Map<String, String> otherKeys = new HashMap<>();
+        requested.forEach((key, value) -> {
+            if (!reservedKeys.contains(key)) {
+                otherKeys.put(key, value);
+            }
+        });
+        Map<String, String> merged = new HashMap<>(subscriptionMetadataSanitizer.sanitizeAndValidate(otherKeys));
+        stored.forEach((key, value) -> {
+            if (reservedKeys.contains(key)) {
+                merged.put(key, value);
+            }
+        });
+        return merged;
     }
 
     private Set<String> federationReservedKeys(final GenericPlanEntity genericPlanEntity) {

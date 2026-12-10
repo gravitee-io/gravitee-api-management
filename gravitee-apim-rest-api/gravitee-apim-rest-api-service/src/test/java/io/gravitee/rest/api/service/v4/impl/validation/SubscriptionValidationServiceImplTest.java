@@ -650,6 +650,90 @@ public class SubscriptionValidationServiceImplTest {
     }
 
     @Nested
+    class Federated_metadata_update {
+
+        @BeforeEach
+        void beforeEach() {
+            planEntity.setDefinitionVersion(DefinitionVersion.FEDERATED);
+            planEntity.setEnvironmentId(SubscriptionFormFixtures.ENVIRONMENT_ID);
+            planEntity.setReferenceType(GenericPlanEntity.ReferenceType.API);
+            planEntity.setReferenceId("api-1");
+        }
+
+        @Test
+        void should_replace_the_other_keys_and_keep_the_reserved_keys_that_are_not_sent() {
+            var merged = cut.mergeFederatedMetadata(
+                planEntity,
+                Map.of("airport", "KSFO", "notes", "any key"),
+                Map.of("airport", "KABQ", "region", "EU", "planId", "provider-plan")
+            );
+
+            assertThat(merged).isEqualTo(Map.of("airport", "KSFO", "notes", "any key", "planId", "provider-plan"));
+        }
+
+        @Test
+        void should_accept_an_unchanged_reserved_key() {
+            var merged = cut.mergeFederatedMetadata(
+                planEntity,
+                Map.of("airport", "KSFO", "planId", "provider-plan"),
+                Map.of("airport", "KABQ", "planId", "provider-plan")
+            );
+
+            assertThat(merged).isEqualTo(Map.of("airport", "KSFO", "planId", "provider-plan"));
+        }
+
+        @Test
+        void should_only_sanitize_the_keys_that_are_not_reserved() {
+            cut.mergeFederatedMetadata(planEntity, Map.of("airport", "KSFO", "planId", "provider-plan"), Map.of("planId", "provider-plan"));
+
+            verify(subscriptionMetadataSanitizer).sanitizeAndValidate(Map.of("airport", "KSFO"));
+        }
+
+        @Test
+        void should_keep_only_the_reserved_keys_when_no_metadata_is_sent() {
+            var merged = cut.mergeFederatedMetadata(planEntity, null, Map.of("airport", "KABQ", "planId", "provider-plan"));
+
+            assertThat(merged).isEqualTo(Map.of("planId", "provider-plan"));
+        }
+
+        @Test
+        void should_reject_a_changed_reserved_key() {
+            assertThatThrownBy(() ->
+                cut.mergeFederatedMetadata(planEntity, Map.of("planId", "another-plan"), Map.of("planId", "provider-plan"))
+            )
+                .isInstanceOf(SubscriptionFormValidationException.class)
+                .extracting(e -> ((SubscriptionFormValidationException) e).getErrors())
+                .satisfies(errors -> assertThat(errors).containsExactly("Field 'planId' is reserved for the federated API provider"));
+        }
+
+        @Test
+        void should_reject_a_new_reserved_key() {
+            assertThatThrownBy(() -> cut.mergeFederatedMetadata(planEntity, Map.of("consumerKey", "another-client"), Map.of()))
+                .isInstanceOf(SubscriptionFormValidationException.class)
+                .extracting(e -> ((SubscriptionFormValidationException) e).getErrors())
+                .satisfies(errors -> assertThat(errors).containsExactly("Field 'consumerKey' is reserved for the federated API provider"));
+        }
+
+        @Test
+        void should_reject_a_server_key_of_the_federated_api() {
+            apiCrudService.initWith(
+                List.of(
+                    ApiFixtures.aFederatedApi()
+                        .toBuilder()
+                        .id("api-1")
+                        .apiDefinitionValue(FederatedApi.builder().id("api-1").server(Map.of("region", "eu-west-1")).build())
+                        .build()
+                )
+            );
+
+            assertThatThrownBy(() -> cut.mergeFederatedMetadata(planEntity, Map.of("region", "us-east-1"), Map.of()))
+                .isInstanceOf(SubscriptionFormValidationException.class)
+                .extracting(e -> ((SubscriptionFormValidationException) e).getErrors())
+                .satisfies(errors -> assertThat(errors).containsExactly("Field 'region' is reserved for the federated API provider"));
+        }
+    }
+
+    @Nested
     class Subscription_form_metadata_on_update_configuration {
 
         private static SubscriptionFormFieldConstraints required_email_constraints() {
