@@ -149,6 +149,7 @@ class ApiHistoryControllerAjs {
   private eventPage: number;
   private eventPageSize = 100;
   public hasNextEventPageToLoad = false;
+  public rollbackOffered = false;
 
   constructor(
     private readonly $mdDialog,
@@ -224,6 +225,7 @@ class ApiHistoryControllerAjs {
       if (toDeployEventTimeline) {
         this.eventsTimeline.unshift(toDeployEventTimeline);
       }
+      this.refreshRollbackOffered();
     });
     this.studio = document.querySelector('gv-policy-studio');
     if (this.hasDesign()) {
@@ -292,6 +294,7 @@ class ApiHistoryControllerAjs {
 
         this.setEventToStudio(_eventTimeline, this.eventSelectedPayloadDefinition);
       }
+      this.refreshRollbackOffered();
     }
   }
 
@@ -305,6 +308,7 @@ class ApiHistoryControllerAjs {
 
   clearDataSelected() {
     this.eventsSelected = [];
+    this.rollbackOffered = false;
   }
 
   isEventSelectedForComparaison(_event) {
@@ -423,6 +427,15 @@ class ApiHistoryControllerAjs {
     return this.api?.definition_context?.origin?.toLowerCase() !== 'kubernetes';
   }
 
+  // ng-if, not ng-show: the angular-permission directive on the button removes ng-hide when the user is authorized.
+  refreshRollbackOffered() {
+    const selected = this.eventsSelected?.[0];
+    const latestPublished = this.events?.[0];
+    const hasPendingChanges = !!this.eventsTimeline?.[0]?.isCurrentAPI;
+    const isOlderDeployment = !!selected?.event && selected.event.id !== latestPublished?.id;
+    this.rollbackOffered = !!selected && !selected.isCurrentAPI && (isOlderDeployment || hasPendingChanges) && this.canRollback();
+  }
+
   rollback(_apiPayload) {
     const _apiDefinition = JSON.parse(_apiPayload.definition);
     _apiDefinition.id = this.api.id;
@@ -452,6 +465,7 @@ class ApiHistoryControllerAjs {
       })
       .then(response => {
         this.events = response.data;
+        this.refreshRollbackOffered();
       })
       .then(() => this.ngApiV2Service.get(this.api.id).toPromise()) // To update the deploy banner
       .catch(err => {
