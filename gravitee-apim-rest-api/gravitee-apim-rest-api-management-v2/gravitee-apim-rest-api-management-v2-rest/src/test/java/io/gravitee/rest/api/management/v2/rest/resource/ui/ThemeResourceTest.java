@@ -144,6 +144,13 @@ public class ThemeResourceTest extends AbstractResourceTest {
         }
 
         @Test
+        public void should_return_400_when_body_matches_no_or_several_theme_types() {
+            final Response response = rootTarget().request().put(Entity.json("{}"));
+
+            MAPIAssertions.assertThat(response).hasStatus(BAD_REQUEST_400);
+        }
+
+        @Test
         public void should_not_update_non_existing_theme() {
             final Response response = rootTarget().request().put(Entity.json(new UpdateThemePortal().id(THEME_ID)));
             MAPIAssertions.assertThat(response)
