@@ -19,6 +19,7 @@ import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.API_I
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.ENVIRONMENT_ID;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.NOW;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.SESSION_ID;
+import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.TEN_MINUTES;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.USER_ID;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aLiveSession;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -27,7 +28,10 @@ import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
 import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionNotFoundException;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
+import io.gravitee.gamma.rest.core.live_session.model.LiveSessionSearchQuery;
+import io.gravitee.gamma.rest.core.live_session.model.LiveSessionStatus;
 import io.gravitee.gamma.rest.core.live_session.port.repository.LiveSessionRepository;
+import java.time.Instant;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -43,6 +47,31 @@ public abstract class LiveSessionRepositoryContractTest {
 
     /** Changes the name of a stored session the way another request would, since the port has no rename. */
     protected abstract void renameInTheStore(String sessionId, String name) throws Exception;
+
+    /** A session of ten minutes created at {@code NOW} has expired then, one created two milliseconds later still runs. */
+    private static final Instant SEARCHED_AT = NOW.plusMillis(TEN_MINUTES + 1);
+
+    private static LiveSessionSearchQuery.LiveSessionSearchQueryBuilder searched() {
+        return LiveSessionSearchQuery.builder().apiId(API_ID).environmentId(ENVIRONMENT_ID).statuses(Set.of());
+    }
+
+    /**
+     * At {@code SEARCHED_AT}: the newest runs, the one before was stopped while still within its longer duration, so only
+     * its stop keeps it from running, and the oldest expired.
+     */
+    private void createOneSessionOfEachStatus() {
+        repository().create(aLiveSession().id("expired").createdAt(NOW).build());
+        repository().create(
+            aLiveSession()
+                .id("stopped")
+                .createdAt(NOW.plusMillis(1))
+                .duration(2 * TEN_MINUTES)
+                .stoppedAt(NOW.plusMillis(1))
+                .stoppedBy(USER_ID)
+                .build()
+        );
+        repository().create(aLiveSession().id("running").createdAt(NOW.plusMillis(2)).build());
+    }
 
     @Test
     void should_answer_the_created_session_as_it_was_given() {
@@ -229,6 +258,165 @@ public abstract class LiveSessionRepositoryContractTest {
         // Then
         assertThat(page.getContent()).isEmpty();
         assertThat(page.getTotalElements()).isZero();
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "RUNNING, running", "STOPPED, stopped", "EXPIRED, expired" })
+    void should_search_the_sessions_of_one_status(LiveSessionStatus status, String expectedId) {
+        // Given
+        createOneSessionOfEachStatus();
+
+        // When
+        var page = repository().search(searched().statuses(Set.of(status)).now(SEARCHED_AT).build(), 1, 10);
+
+        // Then
+        assertThat(page.getContent()).extracting(LiveSession::id).containsExactly(expectedId);
+    }
+
+    @Test
+    void should_search_every_session_but_the_running_ones_when_searching_the_stopped_and_expired_ones() {
+        // Given
+        createOneSessionOfEachStatus();
+
+        // When
+        var page = repository().search(
+            searched().statuses(Set.of(LiveSessionStatus.STOPPED, LiveSessionStatus.EXPIRED)).now(SEARCHED_AT).build(),
+            1,
+            10
+        );
+
+        // Then
+        assertThat(page.getContent()).extracting(LiveSession::id).containsExactly("stopped", "expired");
+        assertThat(page.getTotalElements()).isEqualTo(2);
+    }
+
+    @Test
+    void should_search_no_running_session_once_every_session_has_ended() {
+        // Given
+        createOneSessionOfEachStatus();
+
+        // When
+        var page = repository().search(
+            searched().statuses(Set.of(LiveSessionStatus.RUNNING)).now(SEARCHED_AT.plusMillis(1)).build(),
+            1,
+            10
+        );
+
+        // Then
+        assertThat(page.getContent()).isEmpty();
+        assertThat(page.getTotalElements()).isZero();
+    }
+
+    @Test
+    void should_search_every_session_within_its_duration_as_running() {
+        // Given
+        repository().create(aLiveSession().id("first").createdAt(NOW).build());
+        repository().create(aLiveSession().id("second").createdAt(NOW.plusMillis(1)).build());
+
+        // When
+        var page = repository().search(searched().statuses(Set.of(LiveSessionStatus.RUNNING)).now(NOW.plusMillis(1)).build(), 1, 10);
+
+        // Then
+        assertThat(page.getContent()).extracting(LiveSession::id).containsExactly("second", "first");
+    }
+
+    @Test
+    void should_search_the_sessions_created_by_one_user() {
+        // Given
+        repository().create(aLiveSession().id("mine").createdBy(USER_ID).build());
+        repository().create(aLiveSession().id("theirs").createdBy("other-user").build());
+
+        // When
+        var page = repository().search(searched().createdBy(USER_ID).build(), 1, 10);
+
+        // Then
+        assertThat(page.getContent()).extracting(LiveSession::id).containsExactly("mine");
+    }
+
+    @Test
+    void should_search_the_sessions_stopped_by_one_user() {
+        // Given
+        repository().create(aLiveSession().id("mine").stoppedAt(NOW).stoppedBy(USER_ID).build());
+        repository().create(aLiveSession().id("theirs").stoppedAt(NOW).stoppedBy("other-user").build());
+
+        // When
+        var page = repository().search(searched().stoppedBy(USER_ID).build(), 1, 10);
+
+        // Then
+        assertThat(page.getContent()).extracting(LiveSession::id).containsExactly("mine");
+    }
+
+    @Test
+    void should_search_the_sessions_whose_name_contains_the_text_ignoring_case() {
+        // Given
+        repository().create(aLiveSession().id("checkout").name("Slow checkout").build());
+        repository().create(aLiveSession().id("login").name("Login").build());
+
+        // When
+        var page = repository().search(searched().q("CHECK").build(), 1, 10);
+
+        // Then
+        assertThat(page.getContent()).extracting(LiveSession::id).containsExactly("checkout");
+    }
+
+    @ParameterizedTest(name = "page {0}")
+    @CsvSource({ "1, 'c,b'", "2, 'a'", "3, ''" })
+    void should_search_the_page_asked_for_and_count_every_session_kept(int pageNumber, String expectedIds) {
+        // Given
+        repository().create(aLiveSession().id("a").createdAt(NOW.minusMillis(2)).build());
+        repository().create(aLiveSession().id("b").createdAt(NOW.minusMillis(1)).build());
+        repository().create(aLiveSession().id("c").createdAt(NOW).build());
+        repository().create(aLiveSession().id("running").createdAt(NOW.plusMillis(3)).build());
+
+        // When
+        var page = repository().search(searched().statuses(Set.of(LiveSessionStatus.EXPIRED)).now(SEARCHED_AT).build(), pageNumber, 2);
+
+        // Then
+        assertThat(String.join(",", page.getContent().stream().map(LiveSession::id).toList())).isEqualTo(expectedIds);
+        assertThat(page.getPageNumber()).isEqualTo(pageNumber);
+        assertThat(page.getTotalElements()).isEqualTo(3);
+    }
+
+    @Test
+    void should_search_without_filter_what_the_list_returns() {
+        // Given
+        repository().create(aLiveSession().id("b").createdAt(NOW).build());
+        repository().create(aLiveSession().id("c").createdAt(NOW).build());
+        repository().create(aLiveSession().id("a").createdAt(NOW.plusMillis(1)).build());
+
+        // When
+        var page = repository().search(searched().build(), 1, 10);
+
+        // Then
+        assertThat(page.getContent()).isEqualTo(repository().findByApiId(API_ID, 1, 10).getContent());
+    }
+
+    @Test
+    void should_leave_the_sessions_of_another_api_out_of_the_search() {
+        // Given
+        repository().create(aLiveSession().id("searched").build());
+        repository().create(aLiveSession().id("of-another-api").apiId("another-api").build());
+
+        // When
+        var page = repository().search(searched().build(), 1, 10);
+
+        // Then
+        assertThat(page.getContent()).extracting(LiveSession::id).containsExactly("searched");
+        assertThat(page.getTotalElements()).isOne();
+    }
+
+    @Test
+    void should_leave_the_sessions_of_the_same_api_in_another_environment_out_of_the_search() {
+        // Given
+        repository().create(aLiveSession().id("searched").build());
+        repository().create(aLiveSession().id("of-another-environment").environmentId("another-environment").build());
+
+        // When
+        var page = repository().search(searched().build(), 1, 10);
+
+        // Then
+        assertThat(page.getContent()).extracting(LiveSession::id).containsExactly("searched");
+        assertThat(page.getTotalElements()).isOne();
     }
 
     @Test

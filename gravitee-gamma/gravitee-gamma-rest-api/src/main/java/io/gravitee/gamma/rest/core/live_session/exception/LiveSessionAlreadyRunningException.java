@@ -17,16 +17,22 @@ package io.gravitee.gamma.rest.core.live_session.exception;
 
 import io.gravitee.apim.core.exception.ConflictDomainException;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSessionWithUsers;
+import java.time.Instant;
 import lombok.Getter;
 
-/** Carries the running session, so that a caller can show it without a second request. */
+/**
+ * Carries the running session and the instant it was found running at, so that a caller can show it as it was then,
+ * without a second request.
+ */
 @Getter
 public class LiveSessionAlreadyRunningException extends ConflictDomainException {
 
     private final transient LiveSessionWithUsers running;
+    private final Instant decidedAt;
 
-    public LiveSessionAlreadyRunningException(LiveSessionWithUsers running) {
+    public LiveSessionAlreadyRunningException(LiveSessionWithUsers running, Instant decidedAt) {
         super("A live session is already running on API '" + running.session().apiId() + "'.");
         this.running = running;
+        this.decidedAt = decidedAt;
     }
 }

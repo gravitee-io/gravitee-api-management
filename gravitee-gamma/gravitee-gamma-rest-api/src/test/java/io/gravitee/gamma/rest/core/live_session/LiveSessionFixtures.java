@@ -19,8 +19,12 @@ import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.gamma.rest.core.live_session.model.NewLiveSessionCommand;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.IntStream;
 
 /** Live sessions with valid defaults, for the tests to change the one thing they are about. */
@@ -81,6 +85,27 @@ public final class LiveSessionFixtures {
         return IntStream.rangeClosed(1, count)
             .mapToObj(i -> "/path-" + i)
             .toList();
+    }
+
+    /** One millisecond later at each read, from {@code first}: two reads of the clock never give the same instant. */
+    public static Clock aClockMovingAtEachReadFrom(Instant first) {
+        var reads = new AtomicLong();
+        return new Clock() {
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return first.plusMillis(reads.getAndIncrement());
+            }
+        };
     }
 
     /** A session of {@link #API_ID} that started at {@link #NOW} for ten minutes. */

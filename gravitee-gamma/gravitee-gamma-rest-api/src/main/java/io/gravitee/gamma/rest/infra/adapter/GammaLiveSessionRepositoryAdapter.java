@@ -18,11 +18,15 @@ package io.gravitee.gamma.rest.infra.adapter;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionNotFoundException;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
+import io.gravitee.gamma.rest.core.live_session.model.LiveSessionSearchQuery;
+import io.gravitee.gamma.rest.core.live_session.model.LiveSessionStatus;
 import io.gravitee.gamma.rest.core.live_session.port.repository.LiveSessionRepository;
+import io.gravitee.repository.management.api.search.LiveSessionCriteria;
 import io.gravitee.repository.management.api.search.builder.PageableBuilder;
 import java.time.Instant;
 import java.util.Date;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 
 /**
@@ -98,6 +102,21 @@ public class GammaLiveSessionRepositoryAdapter implements LiveSessionRepository 
     }
 
     @Override
+    public Page<LiveSession> search(LiveSessionSearchQuery query, int pageNumber, int pageSize) {
+        var page = RepositoryCalls.wrap(
+            // the core counts pages from one, the SPI from zero
+            () ->
+                liveSessionRepository.search(
+                    toCriteria(query),
+                    new PageableBuilder().pageNumber(pageNumber - 1).pageSize(pageSize).build()
+                ),
+            "Failed to search the live sessions of API '%s'".formatted(query.apiId())
+        );
+        var sessions = page.getContent().stream().map(GammaLiveSessionRepositoryAdapter::toCore).toList();
+        return new Page<>(sessions, pageNumber, sessions.size(), page.getTotalElements());
+    }
+
+    @Override
     public void delete(String sessionId) {
         RepositoryCalls.wrap(
             () -> {
@@ -117,6 +136,30 @@ public class GammaLiveSessionRepositoryAdapter implements LiveSessionRepository 
             },
             "Failed to delete the live sessions of API '%s'".formatted(apiId)
         );
+    }
+
+    private static LiveSessionCriteria toCriteria(LiveSessionSearchQuery query) {
+        return LiveSessionCriteria.builder()
+            .apiId(query.apiId())
+            .environmentId(query.environmentId())
+            .statuses(
+                query.statuses() == null
+                    ? null
+                    : query.statuses().stream().map(GammaLiveSessionRepositoryAdapter::toRepository).collect(Collectors.toSet())
+            )
+            .now(toDate(query.now()))
+            .query(query.q())
+            .createdBy(query.createdBy())
+            .stoppedBy(query.stoppedBy())
+            .build();
+    }
+
+    private static LiveSessionCriteria.Status toRepository(LiveSessionStatus status) {
+        return switch (status) {
+            case RUNNING -> LiveSessionCriteria.Status.RUNNING;
+            case STOPPED -> LiveSessionCriteria.Status.STOPPED;
+            case EXPIRED -> LiveSessionCriteria.Status.EXPIRED;
+        };
     }
 
     private static LiveSession toCore(io.gravitee.repository.management.model.LiveSession source) {

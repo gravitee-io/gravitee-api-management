@@ -186,7 +186,7 @@ public class ValidateLiveSessionDomainService {
             .findLatestByApiId(apiId)
             .filter(session -> session.isRunningAt(now))
             .ifPresent(running -> {
-                throw new LiveSessionAlreadyRunningException(liveSessionUsers.withUsers(running));
+                throw new LiveSessionAlreadyRunningException(liveSessionUsers.withUsers(running), now);
             });
     }
 }
