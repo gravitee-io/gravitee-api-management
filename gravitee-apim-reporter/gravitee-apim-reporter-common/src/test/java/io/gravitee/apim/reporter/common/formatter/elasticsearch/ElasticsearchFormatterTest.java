@@ -54,7 +54,7 @@ class ElasticsearchFormatterTest extends AbstractFormatterTest {
 
     private static final String GENERATED_ID = "<generated>";
 
-    /** Rejects what Elasticsearch would also reject, and a second field of the same name, which a forged one would be. */
+    /** Also fails on a field present twice in a document, which a default parser silently accepts. */
     private static final ObjectMapper STRICT_JSON = new ObjectMapper().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
 
     private static final ObjectReader STRICT_JSON_LINES = STRICT_JSON.readerFor(JsonNode.class);
@@ -251,11 +251,11 @@ class ElasticsearchFormatterTest extends AbstractFormatterTest {
     @ParameterizedTest(name = "es{0}x bulk={1} {3}")
     void should_escape_quotes_and_backslashes_in_every_string_field(int elasticsearchVersion, boolean bulk, String className, String input)
         throws IOException {
-        Node node = when(mock(Node.class).id()).thenReturn(HostileStrings.poison("gateway-id")).getMock();
+        Node node = when(mock(Node.class).id()).thenReturn(SpecialCharacterStrings.appendTo("gateway-id")).getMock();
         var versionedFormatter = new ElasticsearchFormatter<Reportable>(node, elasticsearchVersion);
-        var reportable = HostileStrings.poison(readGiven(input, className));
+        var reportable = SpecialCharacterStrings.appendTo(readGiven(input, className));
         Map<String, Object> options = bulk
-            ? Map.of("index", HostileStrings.poison("gravitee-index"), "pipeline", HostileStrings.poison("pipeline"))
+            ? Map.of("index", SpecialCharacterStrings.appendTo("gravitee-index"), "pipeline", SpecialCharacterStrings.appendTo("pipeline"))
             : null;
 
         var lines = STRICT_JSON_LINES.<JsonNode>readValues(versionedFormatter.format(reportable, options).getBytes()).readAll();
@@ -264,9 +264,12 @@ class ElasticsearchFormatterTest extends AbstractFormatterTest {
         lines.forEach(line -> collectStrings(line, strings));
         assertThat(lines).hasSize(bulk ? 2 : 1);
         assertThat(strings)
-            .doesNotContain("forged")
-            .noneMatch(s -> s.contains("\\\""))
-            .anyMatch(s -> s.endsWith(HostileStrings.MARK));
+            .doesNotContain("extra")
+            .noneMatch(s -> s.contains("\\\""));
+        assertThat(strings)
+            .filteredOn(s -> s.contains("a\"b"))
+            .isNotEmpty()
+            .allMatch(s -> s.endsWith(SpecialCharacterStrings.MARK));
     }
 
     @Test
