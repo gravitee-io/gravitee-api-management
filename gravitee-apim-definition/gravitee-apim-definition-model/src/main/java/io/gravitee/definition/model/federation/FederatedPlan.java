@@ -39,6 +39,9 @@ public class FederatedPlan implements Serializable {
     @JsonProperty(required = true)
     private String providerId;
 
+    /** Identifier the provider keeps across the versions of the plan, when it has one. */
+    private String stableId;
+
     @JsonProperty(required = true)
     private PlanSecurity security;
 
@@ -85,6 +88,8 @@ public class FederatedPlan implements Serializable {
 
     public FederatedPlan update(FederatedPlan plan) {
         return toBuilder()
+            .providerId(plan.getProviderId() == null ? providerId : plan.getProviderId())
+            .stableId(plan.getStableId() == null ? stableId : plan.getStableId())
             .mode(plan.getMode())
             .status(plan.getStatus())
             .security(security.toBuilder().configuration(plan.getSecurity().getConfiguration()).build())

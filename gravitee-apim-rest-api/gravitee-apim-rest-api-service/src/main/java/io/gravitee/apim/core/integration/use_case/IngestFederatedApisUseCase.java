@@ -61,8 +61,10 @@ import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
@@ -192,13 +194,13 @@ public class IngestFederatedApisUseCase {
             UnaryOperator<Api> updater = update(federatedApi);
             updateFederatedApiDomainService.update(federatedApi.getId(), updater, auditInfo, primaryOwner, bulk.get());
             Collection<Plan> plans = planCrudService.findByApiId(federatedApi.getId());
-            Map<String, Plan> existingPlanMap = plans.stream().collect(Collectors.toMap(Plan::getId, p -> p));
-            Map<String, Plan> integrationPlanMap = stream(integrationApi.plans())
+            List<Plan> ingestedPlans = stream(integrationApi.plans())
                 .map(plan -> PlanModelFactory.fromIntegration(plan, federatedApi))
-                .collect(Collectors.toMap(Plan::getId, p -> p));
+                .toList();
+            Map<String, Plan> followedPlans = followedPlans(plans, ingestedPlans);
 
             for (Plan existing : plans) {
-                if (!integrationPlanMap.containsKey(existing.getId())) {
+                if (!followedPlans.containsKey(existing.getId())) {
                     log.debug("Plan has been removed in provider, so close and delete all subscriptions from APIM");
                     // The provider already dropped the plan: unsubscribing would revoke access it may have moved to another plan
                     subscriptionQueryService
@@ -215,14 +217,15 @@ public class IngestFederatedApisUseCase {
                     deletePlanDomainService.delete(existing, bulk.auditInfo());
                 }
             }
-            for (String integratedPlanId : integrationPlanMap.keySet()) {
-                Plan planToUpdate = integrationPlanMap.get(integratedPlanId);
-                if (existingPlanMap.containsKey(integratedPlanId)) {
-                    log.debug("Plan has been updated in provider, so update in APIM");
-                    updatePlanDomainService.update(planToUpdate, List.of(), Map.of(), null, bulk.auditInfo());
-                } else {
+            followedPlans.forEach((existingId, ingested) -> {
+                log.debug("Plan has been updated in provider, so update in APIM");
+                var planToUpdate = ingested.toBuilder().id(existingId).build();
+                updatePlanDomainService.update(planToUpdate, List.of(), Map.of(), null, bulk.auditInfo());
+            });
+            for (Plan ingested : ingestedPlans) {
+                if (!followedPlans.containsValue(ingested)) {
                     log.debug("New plan in provider, so create in APIM");
-                    createPlanDomainService.create(planToUpdate, List.of(), federatedApi, bulk.auditInfo());
+                    createPlanDomainService.create(ingested, List.of(), federatedApi, bulk.auditInfo());
                 }
             }
             var ingestedPagesNames = integrationApi.pages().stream().map(IntegrationApi.Page::filename).toList();
@@ -267,6 +270,68 @@ public class IngestFederatedApisUseCase {
         } catch (Exception e) {
             log.warn("An error occurred while updating api {}", federatedApi, e);
         }
+    }
+
+    /**
+     * Maps the id of each existing plan to keep to the ingested plan it now follows. A plan follows the ingested plan with its
+     * provider id. A plan the provider no longer sends follows a new plan of the same security type when exactly one plan leaves
+     * and exactly one arrives with their stable id or, for a plan ingested before the provider sent stable ids, when it is the
+     * only plan leaving and the only new plan carries a stable id. A closed plan never follows a new plan.
+     */
+    private static Map<String, Plan> followedPlans(Collection<Plan> existingPlans, List<Plan> ingestedPlans) {
+        var ingestedByProviderId = ingestedPlans.stream().collect(Collectors.toMap(IngestFederatedApisUseCase::providerId, p -> p));
+        var followed = new HashMap<String, Plan>();
+        existingPlans.forEach(existing -> {
+            var ingested = ingestedByProviderId.get(providerId(existing));
+            if (ingested != null) {
+                followed.put(existing.getId(), ingested);
+            }
+        });
+
+        var removed = existingPlans
+            .stream()
+            .filter(plan -> !followed.containsKey(plan.getId()) && !plan.isClosed())
+            .toList();
+        var added = ingestedPlans
+            .stream()
+            .filter(plan -> !followed.containsValue(plan))
+            .toList();
+        followed.putAll(successors(removed, added));
+        return followed;
+    }
+
+    private static Map<String, Plan> successors(List<Plan> removed, List<Plan> added) {
+        if (removed.size() == 1 && added.size() == 1 && stableId(removed.get(0)) == null && stableId(added.get(0)) != null) {
+            return isSameSecurityType(removed.get(0), added.get(0)) ? Map.of(removed.get(0).getId(), added.get(0)) : Map.of();
+        }
+
+        var removedByStableId = groupByStableId(removed);
+        var addedByStableId = groupByStableId(added);
+        return removedByStableId
+            .entrySet()
+            .stream()
+            .filter(entry -> entry.getValue().size() == 1 && addedByStableId.getOrDefault(entry.getKey(), List.of()).size() == 1)
+            .filter(entry -> isSameSecurityType(entry.getValue().get(0), addedByStableId.get(entry.getKey()).get(0)))
+            .collect(Collectors.toMap(entry -> entry.getValue().get(0).getId(), entry -> addedByStableId.get(entry.getKey()).get(0)));
+    }
+
+    private static Map<String, List<Plan>> groupByStableId(List<Plan> plans) {
+        return plans
+            .stream()
+            .filter(plan -> stableId(plan) != null)
+            .collect(Collectors.groupingBy(IngestFederatedApisUseCase::stableId));
+    }
+
+    private static boolean isSameSecurityType(Plan removed, Plan added) {
+        return Objects.equals(removed.getPlanSecurity().getType(), added.getPlanSecurity().getType());
+    }
+
+    private static String providerId(Plan plan) {
+        return plan.getFederatedPlanDefinition().getProviderId();
+    }
+
+    private static String stableId(Plan plan) {
+        return plan.getFederatedPlanDefinition().getStableId();
     }
 
     /**
