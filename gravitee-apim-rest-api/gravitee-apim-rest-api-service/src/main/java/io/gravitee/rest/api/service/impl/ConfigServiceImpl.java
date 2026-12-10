@@ -501,58 +501,72 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
         boolean isTrialInstance,
         Set<Key> keysKeptAsStored
     ) {
-        for (Object o : objects) {
-            for (Field f : o.getClass().getDeclaredFields()) {
-                ParameterKey parameterKey = f.getAnnotation(ParameterKey.class);
-                if (parameterKey != null) {
-                    // do not save parameters that are hidden for trial instances
-                    if (isTrialInstance && parameterKey.value().isHiddenForTrial()) {
-                        continue;
-                    }
-                    boolean accessible = f.isAccessible();
-                    f.setAccessible(true);
-                    try {
-                        if (isKeptAsStored(parameterKey, f.get(o), keysKeptAsStored)) {
-                            continue;
-                        }
-                        if (Enabled.class.isAssignableFrom(f.getType())) {
-                            final String value = f.get(o) == null ? null : Boolean.toString(((Enabled) f.get(o)).isEnabled());
-                            parameterService.save(executionContext, parameterKey.value(), value, referenceId, referenceType);
-                        } else if (Boolean.class.isAssignableFrom(f.getType())) {
-                            final String value = f.get(o) == null ? null : Boolean.toString((Boolean) f.get(o));
-                            parameterService.save(executionContext, parameterKey.value(), value, referenceId, referenceType);
-                        } else if (Integer.class.isAssignableFrom(f.getType())) {
-                            final String value = f.get(o) == null ? null : Integer.toString((Integer) f.get(o));
-                            parameterService.save(executionContext, parameterKey.value(), value, referenceId, referenceType);
-                        } else if (Double.class.isAssignableFrom(f.getType())) {
-                            final String value = f.get(o) == null ? null : Double.toString((Double) f.get(o));
-                            parameterService.save(executionContext, parameterKey.value(), value, referenceId, referenceType);
-                        } else if (Long.class.isAssignableFrom(f.getType())) {
-                            final String value = f.get(o) == null ? null : Long.toString((Long) f.get(o));
-                            parameterService.save(executionContext, parameterKey.value(), value, referenceId, referenceType);
-                        } else if (List.class.isAssignableFrom(f.getType())) {
-                            parameterService.save(executionContext, parameterKey.value(), (List) f.get(o), referenceId, referenceType);
-                        } else if (Map.class.isAssignableFrom(f.getType())) {
-                            parameterService.save(executionContext, parameterKey.value(), (Map) f.get(o), referenceId, referenceType);
-                        } else {
-                            final String value = (String) f.get(o);
-                            if (!parameterKey.sensitive() || !SENSITIVE_VALUE.equals(value)) {
-                                parameterService.save(
-                                    executionContext,
-                                    parameterKey.value(),
-                                    (String) f.get(o),
-                                    referenceId,
-                                    referenceType
-                                );
-                            }
-                        }
-                    } catch (IllegalAccessException e) {
-                        log.error("Unable to set parameter {}. Use the default value", parameterKey.value().key(), e);
-                    } finally {
-                        f.setAccessible(accessible);
-                    }
-                }
+        for (Object settings : objects) {
+            for (Field field : parameterFieldsToSave(settings, isTrialInstance)) {
+                saveParameter(executionContext, settings, field, referenceId, referenceType, keysKeptAsStored);
             }
+        }
+    }
+
+    private List<Field> parameterFieldsToSave(Object settings, boolean isTrialInstance) {
+        return Arrays.stream(settings.getClass().getDeclaredFields())
+            .filter(field -> field.isAnnotationPresent(ParameterKey.class))
+            .filter(field -> !(isTrialInstance && field.getAnnotation(ParameterKey.class).value().isHiddenForTrial()))
+            .toList();
+    }
+
+    private void saveParameter(
+        ExecutionContext executionContext,
+        Object settings,
+        Field field,
+        String referenceId,
+        ParameterReferenceType referenceType,
+        Set<Key> keysKeptAsStored
+    ) {
+        ParameterKey parameterKey = field.getAnnotation(ParameterKey.class);
+        boolean accessible = field.isAccessible();
+        field.setAccessible(true);
+        try {
+            Object value = field.get(settings);
+            if (!isKeptAsStored(parameterKey, value, keysKeptAsStored)) {
+                saveValue(executionContext, parameterKey, field.getType(), value, referenceId, referenceType);
+            }
+        } catch (IllegalAccessException e) {
+            log.error("Unable to set parameter {}. Use the default value", parameterKey.value().key(), e);
+        } finally {
+            field.setAccessible(accessible);
+        }
+    }
+
+    private void saveValue(
+        ExecutionContext executionContext,
+        ParameterKey parameterKey,
+        Class<?> type,
+        Object value,
+        String referenceId,
+        ParameterReferenceType referenceType
+    ) {
+        if (Enabled.class.isAssignableFrom(type)) {
+            final String stored = value == null ? null : Boolean.toString(((Enabled) value).isEnabled());
+            parameterService.save(executionContext, parameterKey.value(), stored, referenceId, referenceType);
+        } else if (Boolean.class.isAssignableFrom(type)) {
+            final String stored = value == null ? null : Boolean.toString((Boolean) value);
+            parameterService.save(executionContext, parameterKey.value(), stored, referenceId, referenceType);
+        } else if (Integer.class.isAssignableFrom(type)) {
+            final String stored = value == null ? null : Integer.toString((Integer) value);
+            parameterService.save(executionContext, parameterKey.value(), stored, referenceId, referenceType);
+        } else if (Double.class.isAssignableFrom(type)) {
+            final String stored = value == null ? null : Double.toString((Double) value);
+            parameterService.save(executionContext, parameterKey.value(), stored, referenceId, referenceType);
+        } else if (Long.class.isAssignableFrom(type)) {
+            final String stored = value == null ? null : Long.toString((Long) value);
+            parameterService.save(executionContext, parameterKey.value(), stored, referenceId, referenceType);
+        } else if (List.class.isAssignableFrom(type)) {
+            parameterService.save(executionContext, parameterKey.value(), (List) value, referenceId, referenceType);
+        } else if (Map.class.isAssignableFrom(type)) {
+            parameterService.save(executionContext, parameterKey.value(), (Map) value, referenceId, referenceType);
+        } else if (!parameterKey.sensitive() || !SENSITIVE_VALUE.equals(value)) {
+            parameterService.save(executionContext, parameterKey.value(), (String) value, referenceId, referenceType);
         }
     }
 
