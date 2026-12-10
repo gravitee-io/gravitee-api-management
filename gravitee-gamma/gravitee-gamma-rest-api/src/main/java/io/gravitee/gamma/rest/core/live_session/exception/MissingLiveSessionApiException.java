@@ -20,6 +20,6 @@ import io.gravitee.apim.core.exception.ValidationDomainException;
 public class MissingLiveSessionApiException extends ValidationDomainException {
 
     public MissingLiveSessionApiException() {
-        super("'apiId' is required to list the live sessions of an API.");
+        super("'apiId' is required to read the live sessions of an API.");
     }
 }

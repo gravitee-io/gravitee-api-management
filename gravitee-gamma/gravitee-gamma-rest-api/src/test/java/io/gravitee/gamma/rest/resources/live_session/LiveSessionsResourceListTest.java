@@ -50,7 +50,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 class LiveSessionsResourceListTest extends AbstractLiveSessionResourceTest {
 
-    private static final String MISSING_API = "'apiId' is required to list the live sessions of an API.";
+    private static final String MISSING_API = "'apiId' is required to read the live sessions of an API.";
 
     private Response list(UnaryOperator<WebTarget> query) {
         return query.apply(rootTarget()).request().get();
