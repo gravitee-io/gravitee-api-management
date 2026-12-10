@@ -749,5 +749,9 @@ describe('LogsFiltersController', () => {
       expect(controller.httpStatus[404]).toBe('NOT FOUND');
       expect(controller.httpStatus[500]).toBe('INTERNAL SERVER ERROR');
     });
+
+    it('should offer the 499 status the gateway reports when a client closes the request', () => {
+      expect(controller.httpStatus[499]).toBe('CLIENT CLOSED REQUEST');
+    });
   });
 });
