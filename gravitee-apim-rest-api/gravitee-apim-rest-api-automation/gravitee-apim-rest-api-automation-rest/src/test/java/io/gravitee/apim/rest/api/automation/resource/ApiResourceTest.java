@@ -371,40 +371,12 @@ class ApiResourceTest extends AbstractResourceTest {
         void should_read_the_hrid_of_a_shared_policy_group_step_from_its_stored_cross_id() {
             try (var ctx = mockStatic(GraviteeContext.class)) {
                 ctx.when(GraviteeContext::getExecutionContext).thenReturn(new ExecutionContext(ORGANIZATION, ENVIRONMENT));
-                sharedPolicyGroupCrudService.initWith(
-                    List.of(
-                        SharedPolicyGroup.builder()
-                            .id("spg-id")
-                            .crossId("spg-cross-id")
-                            .hrid("ns-spg")
-                            .environmentId(ENVIRONMENT)
-                            .organizationId(ORGANIZATION)
-                            .build()
-                    )
-                );
+                var crossId = givenSharedPolicyGroupImportedWithHrid("ns-spg");
                 // GKO 4.12 wrote the step with a blank hrid next to the group's crossId
-                var flow = List.of(
-                    Flow.builder()
-                        .request(
-                            List.of(
-                                Step.builder()
-                                    .name("Shared policy group")
-                                    .policy(SharedPolicyGroupPolicyPlugin.SHARED_POLICY_GROUP_POLICY_ID)
-                                    .configuration(
-                                        """
-                                        {
-                                            "hrid": "",
-                                            "sharedPolicyGroupId": "spg-cross-id"
-                                        }
-                                        """
-                                    )
-                                    .build()
-                            )
-                        )
-                        .build()
-                );
-                when(exportApiCRDUseCase.execute(any(ExportApiCRDUseCase.Input.class))).thenReturn(
-                    new ExportApiCRDUseCase.Output(ApiCRDSpec.builder().id(API_ID).crossId(API_CROSS_ID).hrid(HRID).flows(flow).build())
+                givenExportedSharedPolicyGroupStep(
+                    """
+                    { "hrid": "", "sharedPolicyGroupId": "%s" }
+                    """.formatted(crossId)
                 );
 
                 var state = expectEntity(HRID, false);
@@ -414,6 +386,90 @@ class ApiResourceTest extends AbstractResourceTest {
                     .asInstanceOf(MAP)
                     .containsExactly(Map.entry("hrid", "ns-spg"));
             }
+        }
+
+        @Test
+        void should_keep_the_blank_hrid_of_a_shared_policy_group_step_when_a_put_of_the_stored_hrid_would_name_another_group() {
+            try (var ctx = mockStatic(GraviteeContext.class)) {
+                ctx.when(GraviteeContext::getExecutionContext).thenReturn(new ExecutionContext(ORGANIZATION, ENVIRONMENT));
+                // SharedPolicyGroupHRIDUpgrader gave the groups it found their random crossId as hrid
+                var crossId = UUID.randomUUID().toString();
+                givenSharedPolicyGroup(crossId, crossId);
+                givenExportedSharedPolicyGroupStep(
+                    """
+                    { "hrid": "", "sharedPolicyGroupId": "%s" }
+                    """.formatted(crossId)
+                );
+
+                var state = expectEntity(HRID, false);
+
+                assertThat(state.getFlows().getFirst().getRequest().getFirst())
+                    .extracting(StepV4::getConfiguration)
+                    .asInstanceOf(MAP)
+                    .containsExactly(Map.entry("hrid", ""));
+            }
+        }
+
+        @Test
+        void should_prefer_the_stored_hrid_of_a_shared_policy_group_step_to_the_one_built_from_its_name() {
+            try (var ctx = mockStatic(GraviteeContext.class)) {
+                ctx.when(GraviteeContext::getExecutionContext).thenReturn(new ExecutionContext(ORGANIZATION, ENVIRONMENT));
+                var crossId = givenSharedPolicyGroupImportedWithHrid("ns-spg");
+                // The console writes no hrid
+                givenExportedSharedPolicyGroupStep(
+                    """
+                    { "sharedPolicyGroupId": "%s" }
+                    """.formatted(crossId)
+                );
+
+                var state = expectEntityFromUUIDWithPopulatedHRIDs(API_ID);
+
+                assertThat(state.getFlows().getFirst().getRequest().getFirst())
+                    .extracting(StepV4::getConfiguration)
+                    .asInstanceOf(MAP)
+                    .containsExactly(Map.entry("hrid", "ns-spg"));
+            }
+        }
+
+        private String givenSharedPolicyGroupImportedWithHrid(String hrid) {
+            var crossId = HRIDToUUID.sharedPolicyGroup().context(auditInfo).hrid(hrid).crossId();
+            givenSharedPolicyGroup(crossId, hrid);
+            return crossId;
+        }
+
+        private void givenSharedPolicyGroup(String crossId, String hrid) {
+            sharedPolicyGroupCrudService.initWith(
+                List.of(
+                    SharedPolicyGroup.builder()
+                        .id("spg-id")
+                        .crossId(crossId)
+                        .hrid(hrid)
+                        .environmentId(ENVIRONMENT)
+                        .organizationId(ORGANIZATION)
+                        .build()
+                )
+            );
+        }
+
+        private void givenExportedSharedPolicyGroupStep(String configuration) {
+            var flow = List.of(
+                Flow.builder()
+                    .request(
+                        List.of(
+                            Step.builder()
+                                .name("Shared policy group")
+                                .policy(SharedPolicyGroupPolicyPlugin.SHARED_POLICY_GROUP_POLICY_ID)
+                                .configuration(configuration)
+                                .build()
+                        )
+                    )
+                    .build()
+            );
+            when(exportApiCRDUseCase.execute(any(ExportApiCRDUseCase.Input.class))).thenReturn(
+                new ExportApiCRDUseCase.Output(
+                    ApiCRDSpec.builder().id(API_ID).crossId(API_CROSS_ID).hrid(HRID).name("Test HRID").flows(flow).build()
+                )
+            );
         }
 
         @ParameterizedTest
