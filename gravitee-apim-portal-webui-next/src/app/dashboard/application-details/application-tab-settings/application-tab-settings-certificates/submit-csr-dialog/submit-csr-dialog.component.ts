@@ -88,6 +88,7 @@ export class SubmitCsrDialogComponent {
       if (selection === this.csrFileSelection) {
         this.isReadingCsrFile.set(false);
         this.derCsrFile.set(null);
+        this.csrControl.setValue('');
         this.csrError.set('unreadable');
       }
       return;
@@ -121,17 +122,17 @@ export class SubmitCsrDialogComponent {
       return;
     }
 
-    this.isSubmitting.set(true);
+    this.setSubmitting(true);
     this.certService
       .submitCertificateRequest(this.data.applicationId, csr)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
-          this.isSubmitting.set(false);
+          this.setSubmitting(false);
           this.dialogRef.close(true);
         },
         error: err => {
-          this.isSubmitting.set(false);
+          this.setSubmitting(false);
           const csrError = toCsrError(err);
           if (csrError) {
             this.csrError.set(csrError);
@@ -140,6 +141,12 @@ export class SubmitCsrDialogComponent {
           }
         },
       });
+  }
+
+  /** Once the server has the request, closing the dialog would hide that it was stored. */
+  private setSubmitting(isSubmitting: boolean): void {
+    this.isSubmitting.set(isSubmitting);
+    this.dialogRef.disableClose = isSubmitting;
   }
 
   private clearErrors(): void {

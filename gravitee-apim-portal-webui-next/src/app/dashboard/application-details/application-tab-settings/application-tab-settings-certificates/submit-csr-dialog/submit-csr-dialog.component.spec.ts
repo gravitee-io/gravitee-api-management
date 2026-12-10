@@ -35,7 +35,7 @@ describe('SubmitCsrDialogComponent', () => {
   let fixture: ComponentFixture<SubmitCsrDialogComponent>;
   let harness: SubmitCsrDialogHarness;
   let httpTestingController: HttpTestingController;
-  let dialogRef: { close: jest.Mock };
+  let dialogRef: { close: jest.Mock; disableClose?: boolean };
 
   async function init(data: SubmitCsrDialogData = { applicationId: APPLICATION_ID }): Promise<void> {
     dialogRef = { close: jest.fn() };
@@ -290,6 +290,18 @@ describe('SubmitCsrDialogComponent', () => {
     expect(await harness.isSubmitDisabled()).toBe(true);
   });
 
+  it('should drop a pasted request when the file chosen to replace it cannot be read', async () => {
+    await (await harness.csrInput())!.setValue(PEM_CSR);
+    const reads = holdFileReads();
+    chooseCsrFile(new File([PEM_CSR], 'payments.csr'));
+    await reads[0].fail();
+
+    expect(await (await harness.csrInput())!.getValue()).toBe('');
+    expect(await harness.isSubmitDisabled()).toBe(true);
+    await harness.clickSubmit();
+    httpTestingController.expectNone(CSR_URL);
+  });
+
   it('should not allow submitting while a file is being read', async () => {
     const textarea = (await harness.csrInput())!;
     await textarea.setValue(PEM_CSR);
@@ -346,6 +358,28 @@ describe('SubmitCsrDialogComponent', () => {
     expect(await harness.isSubmitDisabled()).toBe(true);
 
     expectSubmitted(PEM_CSR.trim());
+  });
+
+  it('should not let the dialog be closed while the request is being sent', async () => {
+    await (await harness.csrInput())!.setValue(PEM_CSR);
+    await harness.clickSubmit();
+
+    expect(await harness.isCancelDisabled()).toBe(true);
+    expect(dialogRef.disableClose).toBe(true);
+
+    expectSubmitted(PEM_CSR.trim());
+    expect(dialogRef.close).toHaveBeenCalledWith(true);
+  });
+
+  it('should let the dialog be closed again when the request fails', async () => {
+    await (await harness.csrInput())!.setValue(PEM_CSR);
+    await harness.clickSubmit();
+    flushSubmitWithError({ message: 'Internal error' }, 500);
+
+    expect(await harness.isCancelDisabled()).toBe(false);
+    expect(dialogRef.disableClose).toBe(false);
+    await harness.clickCancel();
+    expect(dialogRef.close).toHaveBeenCalledWith(undefined);
   });
 
   it('should close without a result on cancel', async () => {

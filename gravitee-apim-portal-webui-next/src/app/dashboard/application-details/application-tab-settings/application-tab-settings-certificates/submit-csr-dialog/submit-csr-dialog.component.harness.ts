@@ -38,6 +38,10 @@ export class SubmitCsrDialogHarness extends ComponentHarness {
     return (await this.locateSubmitButton()).isDisabled();
   }
 
+  public async isCancelDisabled(): Promise<boolean> {
+    return (await this.locateCancelButton()).isDisabled();
+  }
+
   public async clickCancel(): Promise<void> {
     return (await this.locateCancelButton()).click();
   }

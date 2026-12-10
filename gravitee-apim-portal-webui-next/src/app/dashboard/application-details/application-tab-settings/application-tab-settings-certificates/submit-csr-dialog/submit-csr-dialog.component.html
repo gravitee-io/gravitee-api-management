@@ -98,7 +98,14 @@
 </mat-dialog-content>
 
 <mat-dialog-actions align="end">
-  <button mat-stroked-button [mat-dialog-close]="undefined" type="button" data-testid="csr-cancel-button" i18n="@@submitCsrDialogCancel">
+  <button
+    mat-stroked-button
+    [mat-dialog-close]="undefined"
+    [disabled]="isSubmitting()"
+    type="button"
+    data-testid="csr-cancel-button"
+    i18n="@@submitCsrDialogCancel"
+  >
     Cancel
   </button>
   <button
