@@ -67,6 +67,7 @@ export const httpStatuses: SelectOption[] = [
   { value: '429', label: '429 - Too Many Requests' },
   { value: '431', label: '431 - Request Header Fields Too Large' },
   { value: '451', label: '451 - Unavailable For Legal Reasons' },
+  { value: '499', label: '499 - Client Closed Request' },
   { value: '500', label: '500 - Internal Server Error' },
   { value: '501', label: '501 - Not Implemented' },
   { value: '502', label: '502 - Bad Gateway' },
