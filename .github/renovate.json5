@@ -155,6 +155,13 @@
             "addLabels": ["renovate-automerge"]
         },
         {
+            "description": "A third-party patch is proposed only once it is three days old, so that a compromised release can be pulled before it is merged without a review.",
+            "matchUpdateTypes": ["patch"],
+            // The Azure feed gives no release date: Gravitee artifacts would wait forever under the default minimumReleaseAgeBehaviour.
+            "matchPackageNames": ["!com.graviteesource{/,}**", "!io.gravitee{/,}**"],
+            "minimumReleaseAge": "3 days"
+        },
+        {
             "description": "The gbuddy pin pull request opens at once, so the update workflow can report on it, and does not wait behind the shared limit on Renovate branches.",
             "matchDepNames": ["@gravitee-io/gbuddy"],
             // The pin pull request waits for the workflow that regenerates the AI context files, then for a review
