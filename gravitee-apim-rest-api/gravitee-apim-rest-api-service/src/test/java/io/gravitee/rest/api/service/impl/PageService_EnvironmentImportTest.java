@@ -21,6 +21,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
@@ -235,7 +236,7 @@ class PageService_EnvironmentImportTest {
     }
 
     @Test
-    void should_skip_auto_fetch_of_a_root_page_without_owner() {
+    void should_skip_auto_fetch_of_a_root_page_without_owner() throws Exception {
         Page orphanRoot = anApiPage("orphan-root", "ROOT", null, autoFetchSourceConfiguration());
         orphanRoot.setReferenceId(null);
         orphanRoot.setUseAutoFetch(true);
@@ -245,6 +246,9 @@ class PageService_EnvironmentImportTest {
         pageService.execAutoFetch();
 
         assertThat(store.keySet()).containsExactly("orphan-root");
+        verify(apiRepository, never()).findById(any());
+        verify(environmentRepository, never()).findById(any());
+        verify(pageRepository, never()).update(any());
     }
 
     @Test
