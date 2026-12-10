@@ -406,6 +406,8 @@ paths:
                 Get the current deployment of an API.
 
                 User must have the API_DEFINITION[READ] permission.
+
+                Without both API_PLAN[READ] and API_GATEWAY_DEFINITION[READ], the plans of the deployment leave out their security configuration, flows, paths, selection rule and tags.
             operationId: getCurrentApiDeployment
             responses:
                 "200":
