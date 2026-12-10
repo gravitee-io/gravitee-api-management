@@ -102,14 +102,20 @@ public class ApiExportServiceImpl extends AbstractService implements ApiExportSe
     }
 
     @Override
-    public String exportAsMaskedJson(
+    public String exportAsRedactedJson(
         final ExecutionContext executionContext,
         final String apiId,
         String exportVersion,
+        Redaction redaction,
         String... filteredFields
     ) {
         ApiEntity apiEntity = getApi(executionContext, apiId, exportVersion, filteredFields);
-        apiEntity.setProperties(EncryptedPropertyMask.mask(apiEntity.getProperties()));
+        if (redaction.maskEncryptedValues()) {
+            apiEntity.setProperties(EncryptedPropertyMask.mask(apiEntity.getProperties()));
+        }
+        if (redaction.dropPlanSecurityConfiguration()) {
+            apiEntity.getMetadata().put(ApiSerializer.METADATA_WITHOUT_PLAN_SECURITY_DEFINITION, true);
+        }
         return toJson(apiEntity);
     }
 

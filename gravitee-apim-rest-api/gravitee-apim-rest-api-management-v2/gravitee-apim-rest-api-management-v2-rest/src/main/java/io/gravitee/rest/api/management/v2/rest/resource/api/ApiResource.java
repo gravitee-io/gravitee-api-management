@@ -50,6 +50,7 @@ import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.audit.model.Excludable;
 import io.gravitee.apim.core.documentation.domain_service.PageSourceDomainService;
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.plan.model.PlanSecurityConfigurationMask;
 import io.gravitee.apim.core.promotion.use_case.CreatePromotionUseCase;
 import io.gravitee.apim.infra.adapter.ApiAdapter;
 import io.gravitee.common.component.Lifecycle;
@@ -151,6 +152,7 @@ import io.gravitee.rest.api.service.v4.ApiImagesService;
 import io.gravitee.rest.api.service.v4.ApiLicenseService;
 import io.gravitee.rest.api.service.v4.ApiStateService;
 import io.gravitee.rest.api.service.v4.ApiWorkflowStateService;
+import io.gravitee.rest.api.service.v4.PlanSearchService;
 import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import jakarta.annotation.Nullable;
 import jakarta.inject.Inject;
@@ -234,6 +236,9 @@ public class ApiResource extends AbstractResource {
 
     @Context
     private ResourceContext resourceContext;
+
+    @Inject
+    private PlanSearchService planSearchService;
 
     @Inject
     private ParameterService parameterService;
@@ -861,6 +866,15 @@ public class ApiResource extends AbstractResource {
         if (holdsEncryptedProperty(currentEntity) && !canUpdateApiDefinition(GraviteeContext.getExecutionContext(), apiId)) {
             throw new MissingPermissionException(RolePermission.API_DEFINITION, RolePermissionAction.UPDATE, apiId);
         }
+        if (
+            copiesPlans(duplicateOptions) &&
+            !canReadFullApiPlan(apiId) &&
+            PlanSecurityConfigurationMask.holdsConfiguration(
+                planSearchService.findByApi(GraviteeContext.getExecutionContext(), apiId, false)
+            )
+        ) {
+            throw new MissingPermissionException(RolePermission.API_GATEWAY_DEFINITION, RolePermissionAction.READ, apiId);
+        }
 
         GenericApiEntity duplicate;
 
@@ -1371,6 +1385,13 @@ public class ApiResource extends AbstractResource {
 
     private GenericApiEntity getGenericApiEntityById(String apiId, boolean prepareData) {
         return getGenericApiEntityById(apiId, prepareData, true, true, true);
+    }
+
+    private static boolean copiesPlans(DuplicateApiOptions duplicateOptions) {
+        return (
+            duplicateOptions.getFilteredFields() == null ||
+            !duplicateOptions.getFilteredFields().contains(DuplicateApiOptions.FilteredFieldsEnum.PLANS)
+        );
     }
 
     private static boolean holdsEncryptedProperty(GenericApiEntity api) {

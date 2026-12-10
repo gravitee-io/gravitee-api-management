@@ -22,9 +22,22 @@ public interface ApiExportService {
     String exportAsJson(ExecutionContext executionContext, String apiId, String exportVersion, String... filteredFields);
 
     /**
-     * Exports the API like {@link #exportAsJson} with the value of every encrypted property masked, for a caller who cannot update the API.
+     * Exports the API like {@link #exportAsJson}, leaving out what the caller may not read.
      */
-    String exportAsMaskedJson(ExecutionContext executionContext, String apiId, String exportVersion, String... filteredFields);
+    String exportAsRedactedJson(
+        ExecutionContext executionContext,
+        String apiId,
+        String exportVersion,
+        Redaction redaction,
+        String... filteredFields
+    );
+
+    /**
+     * @param maskEncryptedValues masks the value of every encrypted property, for a caller who cannot update the API
+     * @param dropPlanSecurityConfiguration keeps the security type of every plan without its definition, for a caller who cannot
+     *                                      read the API gateway definition and its plans
+     */
+    record Redaction(boolean maskEncryptedValues, boolean dropPlanSecurityConfiguration) {}
 
     String exportAsCustomResourceDefinition(ExecutionContext executionContext, String apiId, ApiExportQuery exportQuery);
 }

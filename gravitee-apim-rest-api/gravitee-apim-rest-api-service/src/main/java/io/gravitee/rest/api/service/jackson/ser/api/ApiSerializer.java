@@ -47,6 +47,7 @@ public abstract class ApiSerializer extends StdSerializer<ApiEntity> {
 
     public static String METADATA_EXPORT_VERSION = "exportVersion";
     public static String METADATA_FILTERED_FIELDS_LIST = "filteredFieldsList";
+    public static String METADATA_WITHOUT_PLAN_SECURITY_DEFINITION = "withoutPlanSecurityDefinition";
     protected ApplicationContext applicationContext;
 
     protected ApiSerializer(Class<ApiEntity> t) {
@@ -252,7 +253,13 @@ public abstract class ApiSerializer extends StdSerializer<ApiEntity> {
                         .stream()
                         .filter(p -> !PlanStatus.CLOSED.equals(p.getStatus()))
                         .collect(Collectors.toSet());
+                boolean withoutPlanSecurityDefinition = Boolean.TRUE.equals(
+                    apiEntity.getMetadata().get(METADATA_WITHOUT_PLAN_SECURITY_DEFINITION)
+                );
                 plansToAdd.forEach(p -> {
+                    if (withoutPlanSecurityDefinition) {
+                        p.setSecurityDefinition(null);
+                    }
                     if (p.getExcludedGroups() != null) {
                         p.setExcludedGroups(
                             p

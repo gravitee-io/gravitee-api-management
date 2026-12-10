@@ -132,6 +132,17 @@ public abstract class AbstractResource {
         return hasPermission(executionContext, RolePermission.API_DEFINITION, apiId, RolePermissionAction.UPDATE);
     }
 
+    /**
+     * Whether the caller sees an API plan in full; other plan readers get a summary without its security configuration, and
+     * other readers of the API definition get its plans without their security configuration.
+     */
+    protected boolean canReadFullApiPlan(ExecutionContext executionContext, String apiId) {
+        return (
+            hasPermission(executionContext, RolePermission.API_GATEWAY_DEFINITION, apiId, RolePermissionAction.READ) &&
+            hasPermission(executionContext, RolePermission.API_PLAN, apiId, RolePermissionAction.READ)
+        );
+    }
+
     protected boolean canReadAPIConfiguration() {
         if (!isAdmin()) {
             return retrieveApiMembership().findFirst().isPresent();

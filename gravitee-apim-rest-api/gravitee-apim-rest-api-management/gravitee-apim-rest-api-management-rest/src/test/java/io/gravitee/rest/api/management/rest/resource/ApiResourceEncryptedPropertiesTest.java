@@ -36,6 +36,7 @@ import io.gravitee.rest.api.model.api.DuplicateApiEntity;
 import io.gravitee.rest.api.model.kubernetes.v1alpha1.ApiExportQuery;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
+import io.gravitee.rest.api.service.ApiExportService;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.Response;
@@ -64,8 +65,25 @@ class ApiResourceEncryptedPropertiesTest extends AbstractResourceTest {
         api.setUpdatedAt(new Date());
         api.setProperties(new Properties(List.of(new Property("secret", "ciphertext", true))));
         doReturn(api).when(apiService).findById(GraviteeContext.getExecutionContext(), API);
-        when(apiExportService.exportAsJson(any(), eq(API), anyString(), any(String[].class))).thenReturn("{\"with\":\"ciphertext\"}");
-        when(apiExportService.exportAsMaskedJson(any(), eq(API), anyString(), any(String[].class))).thenReturn("{\"with\":\"mask\"}");
+        // route by the redaction so the test reads this request's own response, not a shared-mock invocation count
+        when(
+            apiExportService.exportAsRedactedJson(
+                any(),
+                eq(API),
+                anyString(),
+                argThat(redaction -> !redaction.maskEncryptedValues()),
+                any(String[].class)
+            )
+        ).thenReturn("{\"with\":\"ciphertext\"}");
+        when(
+            apiExportService.exportAsRedactedJson(
+                any(),
+                eq(API),
+                anyString(),
+                argThat(ApiExportService.Redaction::maskEncryptedValues),
+                any(String[].class)
+            )
+        ).thenReturn("{\"with\":\"mask\"}");
     }
 
     @AfterEach

@@ -23,6 +23,8 @@ import io.gravitee.definition.model.Api;
 import io.gravitee.definition.model.ApiDefinition;
 import io.gravitee.definition.model.v4.nativeapi.NativeApi;
 import io.gravitee.definition.model.v4.plan.PlanSecurity;
+import io.gravitee.definition.model.v4.plan.PlanStatus;
+import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import java.util.Collection;
 
 /**
@@ -55,6 +57,20 @@ public final class PlanSecurityConfigurationMask {
                 // Federated APIs hold no plan security configuration
             }
         }
+    }
+
+    /**
+     * Whether a plan that is not closed holds a security configuration, which a copy of the plans would hand over.
+     */
+    public static boolean holdsConfiguration(Collection<? extends GenericPlanEntity> plans) {
+        return stream(plans)
+            .filter(plan -> plan.getPlanStatus() != PlanStatus.CLOSED)
+            .map(GenericPlanEntity::getPlanSecurity)
+            .anyMatch(security -> security != null && holdsConfiguration(security.getConfiguration()));
+    }
+
+    private static boolean holdsConfiguration(String configuration) {
+        return configuration != null && !configuration.replaceAll("\\s", "").matches("|\\{}");
     }
 
     public static GraviteeDefinition drop(GraviteeDefinition definition) {
