@@ -49,6 +49,7 @@ public interface JWTHelper {
         String ACTION = "action";
         String ORG = "org";
         String GCAT = "gcat";
+        String LOGOUT_URL = "logout_url";
     }
 
     /**
