@@ -200,10 +200,11 @@ public class IngestFederatedApisUseCase {
             for (Plan existing : plans) {
                 if (!integrationPlanMap.containsKey(existing.getId())) {
                     log.debug("Plan has been removed in provider, so close and delete all subscriptions from APIM");
+                    // The provider already dropped the plan: unsubscribing would revoke access it may have moved to another plan
                     subscriptionQueryService
                         .findActiveSubscriptionsByPlan(existing.getId())
                         .forEach(activeSubscription ->
-                            closeSubscriptionDomainService.closeSubscription(activeSubscription.getId(), federatedApi, auditInfo)
+                            closeSubscriptionDomainService.closeWithoutUnsubscribingFromProvider(activeSubscription.getId(), auditInfo)
                         );
 
                     //Delete all subscriptions

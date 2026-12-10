@@ -89,6 +89,13 @@ public class CloseSubscriptionDomainService {
         return closeSubscription(subscription, findSubscribedApi(subscription), auditInfo);
     }
 
+    /**
+     * Closes the subscription in Gravitee only: the access the provider of a federated API granted for it is left in place.
+     */
+    public SubscriptionEntity closeWithoutUnsubscribingFromProvider(String subscriptionId, AuditInfo auditInfo) {
+        return closeSubscription(subscriptionCrudService.get(subscriptionId), null, auditInfo);
+    }
+
     private Api findSubscribedApi(SubscriptionEntity subscription) {
         String apiId = subscription.referenceIdOrApiId();
         if (SubscriptionReferenceType.API_PRODUCT == subscription.getReferenceType() || apiId == null) {
