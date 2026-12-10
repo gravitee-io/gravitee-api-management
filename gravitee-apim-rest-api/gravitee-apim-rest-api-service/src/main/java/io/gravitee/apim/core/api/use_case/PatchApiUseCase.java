@@ -182,6 +182,9 @@ public class PatchApiUseCase {
         var patchNode = parseBody(input.patchBody());
 
         enforceAllowList(input.patchType(), patchNode);
+        if (input.withoutDefinitionRead() && input.patchType() == PatchType.JSON_PATCH) {
+            rejectDefinitionDetailReads(patchNode);
+        }
 
         var patchedNode = applyPatch(input.patchType(), patchNode, currentNode);
 
@@ -298,6 +301,44 @@ public class PatchApiUseCase {
             }
             index++;
         }
+    }
+
+    /**
+     * The definition details that the API read leaves out for a caller who cannot read the definition (see the Management API
+     * {@code ApiDefinitionFilter}): such a caller can neither read them through a patch nor probe them.
+     */
+    private static final Set<String> DEFINITION_DETAIL_FIELDS = Set.of(
+        FIELD_LISTENERS,
+        FIELD_ENDPOINT_GROUPS,
+        FIELD_FLOWS,
+        FIELD_PROPERTIES,
+        FIELD_SERVICES,
+        FIELD_RESOURCES,
+        FIELD_RESPONSE_TEMPLATES
+    );
+
+    /**
+     * For a caller who cannot read the API definition, a definition detail can only be written as a whole: a copy or move from it or a
+     * test on it would read it, and an operation on a pointer inside it would tell from its outcome what the field holds.
+     */
+    private void rejectDefinitionDetailReads(JsonNode patchArray) {
+        for (JsonNode op : patchArray) {
+            var opType = op.path("op").asText();
+            var path = op.path("path").asText();
+            if ("test".equals(opType) && isDefinitionDetail(path)) {
+                throw new ApiPatchNotAllowedException(path, "reading it requires API_DEFINITION[READ]");
+            }
+            if (("copy".equals(opType) || "move".equals(opType)) && isDefinitionDetail(op.path("from").asText())) {
+                throw new ApiPatchNotAllowedException(op.path("from").asText(), "reading it requires API_DEFINITION[READ]");
+            }
+            if (isDefinitionDetail(path) && !path.equals(JSON_PATCH_PATH_PREFIX + extractTopLevelField(path))) {
+                throw new ApiPatchNotAllowedException(path, "without API_DEFINITION[READ], only the whole field can be patched");
+            }
+        }
+    }
+
+    private boolean isDefinitionDetail(String pointer) {
+        return DEFINITION_DETAIL_FIELDS.contains(extractTopLevelField(pointer));
     }
 
     private void validateMoveOrCopyFromField(int opIndex, JsonNode op) {
@@ -918,8 +959,18 @@ public class PatchApiUseCase {
         MERGE_PATCH,
     }
 
+    /**
+     * @param withoutDefinitionRead the caller cannot read the API definition: a patch reading its definition details is rejected
+     */
     @Builder
-    public record Input(String apiId, PatchType patchType, String patchBody, boolean dryRun, AuditInfo auditInfo) {}
+    public record Input(
+        String apiId,
+        PatchType patchType,
+        String patchBody,
+        boolean dryRun,
+        AuditInfo auditInfo,
+        boolean withoutDefinitionRead
+    ) {}
 
     public record Output(Api api, PrimaryOwnerEntity primaryOwner, Workflow.State workflowState) {}
 
