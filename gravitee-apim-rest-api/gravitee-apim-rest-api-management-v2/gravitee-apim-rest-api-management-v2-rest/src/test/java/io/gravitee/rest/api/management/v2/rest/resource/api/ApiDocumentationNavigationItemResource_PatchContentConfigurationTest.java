@@ -53,12 +53,14 @@ import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.Response;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -186,6 +188,34 @@ class ApiDocumentationNavigationItemResource_PatchContentConfigurationTest exten
         assertThat(storedContentOf(page).getViewerSettings()).isEqualTo(ORIGINAL_CONFIGURATION);
     }
 
+    @ParameterizedTest
+    @MethodSource("missingOrUnknownViewers")
+    void should_return_400_when_viewer_is_missing_or_unknown(Map<String, Object> configuration) {
+        var page = anOpenApiPageOwnedBy(API_ID);
+
+        Response response = configure(page.getId(), configuration);
+
+        assertThat(response)
+            .hasStatus(BAD_REQUEST_400)
+            .asError()
+            .satisfies(error -> assertThat(error.getTechnicalCode()).isEqualTo("invalidValue"));
+        assertThat(storedContentOf(page).getViewerSettings()).isEqualTo(ORIGINAL_CONFIGURATION);
+    }
+
+    @Test
+    void should_return_400_when_body_is_empty() {
+        var page = anOpenApiPageOwnedBy(API_ID);
+
+        Response response = rootTarget(page.getId().json())
+            .path("content")
+            .path("configuration")
+            .request()
+            .method("PATCH", Entity.json(""));
+
+        assertThat(response).hasStatus(BAD_REQUEST_400);
+        assertThat(storedContentOf(page).getViewerSettings()).isEqualTo(ORIGINAL_CONFIGURATION);
+    }
+
     @Test
     void should_not_touch_the_content() {
         var page = anOpenApiPageOwnedBy(API_ID);
@@ -298,6 +328,10 @@ class ApiDocumentationNavigationItemResource_PatchContentConfigurationTest exten
         Response response = configure(page.getId(), SWAGGER_CONFIGURATION);
 
         assertThat(response).hasStatus(OK_200);
+    }
+
+    static Stream<Map<String, Object>> missingOrUnknownViewers() {
+        return Stream.of(Map.of(), Map.of("viewer", "FOO"));
     }
 
     private Response configure(PortalNavigationItemId id, Map<String, Object> configuration) {
