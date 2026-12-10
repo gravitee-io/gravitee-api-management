@@ -90,7 +90,7 @@ public class ApiExportService_ExportAsJsonTestSetup {
     private UserService userService;
 
     @Mock
-    private PlanService planService;
+    protected PlanService planService;
 
     @Mock
     protected GroupService groupService;

@@ -32,6 +32,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import fixtures.ApiFixtures;
+import fixtures.PlanFixtures;
 import io.gravitee.apim.core.api.model.ApiWithFlows;
 import io.gravitee.apim.core.api.model.import_definition.ApiDescriptor;
 import io.gravitee.apim.core.api.model.import_definition.GraviteeDefinition;
@@ -43,6 +44,7 @@ import io.gravitee.definition.model.v4.nativeapi.NativeEndpoint;
 import io.gravitee.definition.model.v4.nativeapi.NativeEndpointGroup;
 import io.gravitee.definition.model.v4.nativeapi.NativeEntrypoint;
 import io.gravitee.definition.model.v4.nativeapi.kafka.KafkaListener;
+import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import io.gravitee.definition.model.v4.property.Property;
 import io.gravitee.rest.api.management.v2.rest.mapper.DuplicateApiMapper;
 import io.gravitee.rest.api.management.v2.rest.model.ApiV2;
@@ -52,15 +54,18 @@ import io.gravitee.rest.api.management.v2.rest.model.Error;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.model.v4.api.ApiEntity;
+import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.ApiDuplicateException;
 import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
+import io.gravitee.rest.api.service.v4.PlanSearchService;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.Response;
 import java.util.List;
 import java.util.Set;
 import org.assertj.core.api.SoftAssertions;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -74,6 +79,9 @@ class ApiResource_DuplicateApiTest extends ApiResourceTest {
 
     @Inject
     private ImportApiDefinitionUseCase importApiDefinitionUseCase;
+
+    @Inject
+    private PlanSearchService planSearchService;
 
     @Override
     protected String contextPath() {
@@ -252,6 +260,121 @@ class ApiResource_DuplicateApiTest extends ApiResourceTest {
                     RolePermission.API_DEFINITION,
                     API,
                     RolePermissionAction.UPDATE
+                )
+            ).thenReturn(false);
+        }
+    }
+
+    @Nested
+    class PlanSecurityConfiguration {
+
+        private static final String JWT_CONFIGURATION = "{\"resolverParameter\":\"signing-key\"}";
+
+        @AfterEach
+        void resetPlans() {
+            reset(planSearchService);
+        }
+
+        @Test
+        void should_return_403_when_a_caller_who_cannot_read_the_gateway_definition_duplicates_plans_holding_a_security_configuration() {
+            denyGatewayDefinitionRead();
+            givenAV4ApiWithPlans(jwtPlanV4());
+
+            final Response response = rootTarget().request().post(Entity.json(aDuplicateApiOptions()));
+
+            assertThat(response.getStatus()).isEqualTo(FORBIDDEN_403);
+            assertThat(response.readEntity(Error.class).getTechnicalCode()).isEqualTo("permission.missing");
+            verifyNoInteractions(apiDuplicateService);
+        }
+
+        @Test
+        void should_return_403_when_a_caller_who_cannot_read_the_gateway_definition_duplicates_plans_of_a_v2_api() {
+            denyGatewayDefinitionRead();
+            when(apiSearchServiceV4.findGenericById(GraviteeContext.getExecutionContext(), API, true, true, true)).thenReturn(
+                ApiFixtures.aModelApiV2().toBuilder().id(API).build()
+            );
+            var plan = PlanFixtures.aPlanEntityV2();
+            plan.setSecurity(io.gravitee.rest.api.model.PlanSecurityType.JWT);
+            plan.setSecurityDefinition(JWT_CONFIGURATION);
+            when(planSearchService.findByApi(GraviteeContext.getExecutionContext(), API, false)).thenReturn(Set.of(plan));
+
+            final Response response = rootTarget().request().post(Entity.json(aDuplicateApiOptions()));
+
+            assertThat(response.getStatus()).isEqualTo(FORBIDDEN_403);
+            verifyNoInteractions(apiDuplicatorService);
+        }
+
+        @Test
+        void should_duplicate_without_plans_when_a_caller_who_cannot_read_the_gateway_definition_excludes_them() {
+            denyGatewayDefinitionRead();
+            givenAV4ApiWithPlans(jwtPlanV4());
+            when(apiDuplicateService.duplicate(any(), any(), any())).thenReturn(
+                ApiFixtures.aModelHttpApiV4().toBuilder().id("duplicate").build()
+            );
+
+            final Response response = rootTarget()
+                .request()
+                .post(
+                    Entity.json(
+                        new DuplicateApiOptions()
+                            .contextPath("/duplicate")
+                            .filteredFields(Set.of(DuplicateApiOptions.FilteredFieldsEnum.PLANS))
+                    )
+                );
+
+            assertThat(response.getStatus()).isEqualTo(OK_200);
+        }
+
+        @Test
+        void should_duplicate_plans_without_a_security_configuration_when_caller_cannot_read_the_gateway_definition() {
+            denyGatewayDefinitionRead();
+            var keyless = PlanFixtures.aPlanEntityV4()
+                .toBuilder()
+                .security(PlanSecurity.builder().type("key-less").configuration("{}").build())
+                .build();
+            givenAV4ApiWithPlans(keyless);
+            when(apiDuplicateService.duplicate(any(), any(), any())).thenReturn(
+                ApiFixtures.aModelHttpApiV4().toBuilder().id("duplicate").build()
+            );
+
+            final Response response = rootTarget().request().post(Entity.json(aDuplicateApiOptions()));
+
+            assertThat(response.getStatus()).isEqualTo(OK_200);
+        }
+
+        @Test
+        void should_duplicate_plans_holding_a_security_configuration_when_caller_can_read_the_gateway_definition() {
+            givenAV4ApiWithPlans(jwtPlanV4());
+            when(apiDuplicateService.duplicate(any(), any(), any())).thenReturn(
+                ApiFixtures.aModelHttpApiV4().toBuilder().id("duplicate").build()
+            );
+
+            final Response response = rootTarget().request().post(Entity.json(aDuplicateApiOptions()));
+
+            assertThat(response.getStatus()).isEqualTo(OK_200);
+        }
+
+        private void givenAV4ApiWithPlans(GenericPlanEntity... plans) {
+            when(apiSearchServiceV4.findGenericById(GraviteeContext.getExecutionContext(), API, true, true, true)).thenReturn(
+                ApiFixtures.aModelHttpApiV4().toBuilder().id(API).build()
+            );
+            when(planSearchService.findByApi(GraviteeContext.getExecutionContext(), API, false)).thenReturn(Set.of(plans));
+        }
+
+        private GenericPlanEntity jwtPlanV4() {
+            return PlanFixtures.aPlanEntityV4()
+                .toBuilder()
+                .security(PlanSecurity.builder().type("jwt").configuration(JWT_CONFIGURATION).build())
+                .build();
+        }
+
+        private void denyGatewayDefinitionRead() {
+            when(
+                permissionService.hasPermission(
+                    GraviteeContext.getExecutionContext(),
+                    RolePermission.API_GATEWAY_DEFINITION,
+                    API,
+                    RolePermissionAction.READ
                 )
             ).thenReturn(false);
         }

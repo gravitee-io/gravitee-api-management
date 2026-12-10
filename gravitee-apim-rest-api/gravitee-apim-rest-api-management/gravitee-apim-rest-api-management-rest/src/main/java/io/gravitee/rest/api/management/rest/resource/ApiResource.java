@@ -24,6 +24,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.gravitee.apim.core.api.model.property.EncryptedPropertyMask;
 import io.gravitee.apim.core.debug.use_case.DebugApiUseCase;
+import io.gravitee.apim.core.plan.model.PlanSecurityConfigurationMask;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.Proxy;
@@ -78,7 +79,9 @@ import io.gravitee.rest.api.service.exceptions.AbstractManagementException;
 import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
 import io.gravitee.rest.api.service.exceptions.MissingPermissionException;
+import io.gravitee.rest.api.service.impl.ApiDuplicatorServiceImpl;
 import io.gravitee.rest.api.service.promotion.PromotionService;
+import io.gravitee.rest.api.service.v4.PlanSearchService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -129,6 +132,9 @@ public class ApiResource extends AbstractResource {
 
     @Context
     private ResourceContext resourceContext;
+
+    @Inject
+    private PlanSearchService planSearchService;
 
     @Inject
     private NotifierService notifierService;
@@ -652,9 +658,13 @@ public class ApiResource extends AbstractResource {
         final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
         final ApiEntity apiEntity = apiService.findById(executionContext, api);
         final String[] excluded = exclude.split(",");
-        final String apiDefinition = canUpdateApiDefinition(executionContext, api)
-            ? apiExportService.exportAsJson(executionContext, api, version, excluded)
-            : apiExportService.exportAsMaskedJson(executionContext, api, version, excluded);
+        final String apiDefinition = apiExportService.exportAsRedactedJson(
+            executionContext,
+            api,
+            version,
+            new ApiExportService.Redaction(!canUpdateApiDefinition(executionContext, api), !canReadFullApiPlan(executionContext, api)),
+            excluded
+        );
         return Response.ok(apiDefinition)
             .header(HttpHeaders.CONTENT_DISPOSITION, format("attachment;filename=%s", getExportFilename(apiEntity, "json")))
             .build();
@@ -880,7 +890,21 @@ public class ApiResource extends AbstractResource {
         ) {
             throw new MissingPermissionException(RolePermission.API_DEFINITION, RolePermissionAction.UPDATE, api);
         }
+        if (
+            copiesPlans(duplicateApiEntity) &&
+            !canReadFullApiPlan(executionContext, api) &&
+            PlanSecurityConfigurationMask.holdsConfiguration(planSearchService.findByApi(executionContext, api, false))
+        ) {
+            throw new MissingPermissionException(RolePermission.API_GATEWAY_DEFINITION, RolePermissionAction.READ, api);
+        }
         return Response.ok(apiDuplicatorService.duplicate(executionContext, apiEntity, duplicateApiEntity)).build();
+    }
+
+    private static boolean copiesPlans(DuplicateApiEntity duplicateApiEntity) {
+        return (
+            duplicateApiEntity.getFilteredFields() == null ||
+            !duplicateApiEntity.getFilteredFields().contains(ApiDuplicatorServiceImpl.API_DEFINITION_FIELD_PLANS)
+        );
     }
 
     @POST

@@ -16,6 +16,7 @@
 package io.gravitee.rest.api.management.rest.resource;
 
 import io.gravitee.apim.infra.json.jackson.EncryptedPropertyPayloadMask;
+import io.gravitee.apim.infra.json.jackson.PlanSecurityPayloadMask;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.repository.management.model.Event;
 import io.gravitee.rest.api.model.EventEntity;
@@ -70,6 +71,9 @@ public class ApiEventResource extends AbstractResource {
         ) {
             if (!canUpdateApiDefinition(executionContext, api)) {
                 eventById.setPayload(EncryptedPropertyPayloadMask.mask(eventById.getPayload()));
+            }
+            if (!canReadFullApiPlan(executionContext, api)) {
+                eventById.setPayload(PlanSecurityPayloadMask.mask(eventById.getPayload()));
             }
             return Response.ok(eventById).build();
         }

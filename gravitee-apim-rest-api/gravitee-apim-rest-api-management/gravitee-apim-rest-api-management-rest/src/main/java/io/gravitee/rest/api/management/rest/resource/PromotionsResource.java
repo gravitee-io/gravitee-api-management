@@ -18,6 +18,7 @@ package io.gravitee.rest.api.management.rest.resource;
 import static java.util.stream.Collectors.toList;
 
 import io.gravitee.apim.infra.json.jackson.EncryptedPropertyPayloadMask;
+import io.gravitee.apim.infra.json.jackson.PlanSecurityPayloadMask;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.model.common.SortableImpl;
 import io.gravitee.rest.api.model.permissions.RolePermission;
@@ -102,6 +103,9 @@ public class PromotionsResource extends AbstractResource {
             .getContent();
         if (!canUpdateApiDefinition(apiExecutionContext, apiId)) {
             promotions.forEach(promotion -> promotion.setApiDefinition(EncryptedPropertyPayloadMask.mask(promotion.getApiDefinition())));
+        }
+        if (!canReadFullApiPlan(apiExecutionContext, apiId)) {
+            promotions.forEach(promotion -> promotion.setApiDefinition(PlanSecurityPayloadMask.mask(promotion.getApiDefinition())));
         }
 
         return Response.ok().entity(promotions).build();

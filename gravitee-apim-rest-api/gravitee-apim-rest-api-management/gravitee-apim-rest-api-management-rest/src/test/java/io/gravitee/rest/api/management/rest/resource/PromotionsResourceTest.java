@@ -46,7 +46,8 @@ class PromotionsResourceTest extends AbstractResourceTest {
     private static final String API_ID = "api-id";
     private static final String API_ENV_ID = "api-env-id";
     private static final String API_DEFINITION = """
-        {"id":"api-id","properties":[{"key":"secret","value":"ciphertext","encrypted":true}]}""";
+        {"id":"api-id","properties":[{"key":"secret","value":"ciphertext","encrypted":true}],\
+        "plans":[{"id":"plan-id","security":{"type":"jwt","configuration":{"resolverParameter":"signing-key"}}}]}""";
 
     @Override
     protected String contextPath() {
@@ -147,6 +148,31 @@ class PromotionsResourceTest extends AbstractResourceTest {
 
         assertThat(response.getStatus()).isEqualTo(HttpStatusCode.OK_200);
         assertThat(response.readEntity(String.class)).doesNotContain("ciphertext").contains(ENCRYPTED_VALUE_MASK);
+    }
+
+    @Test
+    void should_return_the_plan_security_configuration_to_a_caller_who_can_read_the_gateway_definition() {
+        Response response = search();
+
+        assertThat(response.getStatus()).isEqualTo(HttpStatusCode.OK_200);
+        assertThat(response.readEntity(String.class)).contains("signing-key");
+    }
+
+    @Test
+    void should_return_the_plan_security_type_only_to_a_caller_who_cannot_read_the_gateway_definition() {
+        when(
+            permissionService.hasPermission(
+                argThat(context -> API_ENV_ID.equals(context.getEnvironmentId())),
+                eq(RolePermission.API_GATEWAY_DEFINITION),
+                eq(API_ID),
+                eq(RolePermissionAction.READ)
+            )
+        ).thenReturn(false);
+
+        Response response = search();
+
+        assertThat(response.getStatus()).isEqualTo(HttpStatusCode.OK_200);
+        assertThat(response.readEntity(String.class)).doesNotContain("signing-key").contains("jwt");
     }
 
     private Response search() {
