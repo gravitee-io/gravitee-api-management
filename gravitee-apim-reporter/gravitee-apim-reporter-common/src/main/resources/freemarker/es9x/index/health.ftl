@@ -22,8 +22,8 @@
     "_id" : "${status.getId()?json_string}",
 </#if>
     "api":"${status.getApi()?json_string}",
-    "api-name":"${status.getApiName()?j_string}",
-    "endpoint":"${status.getEndpoint()?j_string}",
+    "api-name":"${status.getApiName()?json_string}",
+    "endpoint":"${status.getEndpoint()?json_string}",
     "available":${status.isAvailable()?c},
     "response-time":${status.getResponseTime()},
     "success":${status.isSuccess()?c},
@@ -34,17 +34,17 @@
         {"name": "${step.getName()?json_string}",
         "success":${step.isSuccess()?c},
         "request": {
-            "uri":"${step.getRequest().getUri()?j_string}",
+            "uri":"${step.getRequest().getUri()?json_string}",
             "method":"${step.getRequest().getMethod()?json_string}"
             <#if step.getRequest().getBody()??>
-            ,"body":"${step.getRequest().getBody()?j_string}"
+            ,"body":"${step.getRequest().getBody()?json_string}"
             </#if>
             <#if step.getRequest().getHeaders()??>
             ,"headers":{
                 <#list step.getRequest().getHeaders() as headerKey, headerValue>
                     "${headerKey?json_string}": [
                     <#list headerValue as value>
-                        "${value?j_string}"
+                        "${value?json_string}"
                         <#sep>,</#sep>
                     </#list>
                     ]
@@ -56,7 +56,7 @@
         "response": {
             "status":${step.getResponse().getStatus()}
             <#if step.getResponse().getBody()??>
-            ,"body":"${step.getResponse().getBody()?j_string}"
+            ,"body":"${step.getResponse().getBody()?json_string}"
             </#if>
             <#if step.getResponse().getHeaders()??>
             ,"headers":{
@@ -64,7 +64,7 @@
                 <#list step.getResponse().getHeaders() as headerKey, headerValue>
                     "${headerKey?json_string}": [
                     <#list headerValue as value>
-                        "${value?j_string}"
+                        "${value?json_string}"
                         <#sep>,</#sep>
                     </#list>
                     ]
