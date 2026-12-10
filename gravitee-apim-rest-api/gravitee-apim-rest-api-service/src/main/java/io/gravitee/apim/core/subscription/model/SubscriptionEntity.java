@@ -18,6 +18,7 @@ package io.gravitee.apim.core.subscription.model;
 import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.rest.api.model.context.OriginContext;
 import java.time.ZonedDateTime;
+import java.util.HashMap;
 import java.util.Map;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -163,12 +164,24 @@ public class SubscriptionEntity {
                     .processedAt(now)
                     .status(Status.ACCEPTED)
                     .reasonMessage(reasonMessage)
-                    .metadata(metadata != null ? metadata : this.metadata)
+                    .metadata(mergeMetadata(metadata))
                     .build();
             }
             case ACCEPTED -> this;
             default -> throw new IllegalStateException("Cannot accept subscription");
         };
+    }
+
+    /**
+     * A federated provider answers with its own keys only: replacing the stored map would lose the subscription form values.
+     */
+    private Map<String, String> mergeMetadata(Map<String, String> metadata) {
+        if (metadata == null) {
+            return this.metadata;
+        }
+        Map<String, String> merged = this.metadata != null ? new HashMap<>(this.metadata) : new HashMap<>();
+        merged.putAll(metadata);
+        return merged;
     }
 
     public boolean isAccepted() {

@@ -300,7 +300,7 @@ class AcceptSubscriptionUseCaseTest {
                 null,
                 INSTANT_NOW.atZone(ZoneId.systemDefault()),
                 null,
-                Map.of("key", "value", providerMetadataKey, providerMetadataValue)
+                Map.of("metadata1", "value1", "key", "value", providerMetadataKey, providerMetadataValue)
             );
     }
 
