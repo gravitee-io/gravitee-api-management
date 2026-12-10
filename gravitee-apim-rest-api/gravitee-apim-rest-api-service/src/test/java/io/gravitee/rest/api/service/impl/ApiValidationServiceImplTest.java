@@ -45,6 +45,7 @@ import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryS
 import io.gravitee.apim.core.member.domain_service.ValidateCRDMembersDomainService;
 import io.gravitee.apim.core.membership.model.Role;
 import io.gravitee.apim.core.notification.domain_service.ValidatePortalNotificationDomainService;
+import io.gravitee.apim.core.permission.domain_service.PermissionDomainService;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.apim.core.user.model.IdpSource;
 import io.gravitee.apim.core.validation.Validator;
@@ -96,7 +97,8 @@ public class ApiValidationServiceImplTest {
         apiQueryService,
         installationAccessQueryService,
         apiHostValidatorDomainService,
-        new io.gravitee.apim.core.api.domain_service.ApiPathIndex()
+        new io.gravitee.apim.core.api.domain_service.ApiPathIndex(),
+        mock(PermissionDomainService.class)
     );
 
     @Spy

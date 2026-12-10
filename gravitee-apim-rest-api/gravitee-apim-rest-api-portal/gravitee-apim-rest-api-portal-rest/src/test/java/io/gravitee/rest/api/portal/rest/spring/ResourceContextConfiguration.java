@@ -797,13 +797,15 @@ public class ResourceContextConfiguration {
     @Bean
     public VerifyApiPathDomainService verifyApiPathDomainService(
         ApiQueryService apiQueryService,
-        InstallationAccessQueryService installationAccessQueryService
+        InstallationAccessQueryService installationAccessQueryService,
+        PermissionDomainService permissionDomainService
     ) {
         return new VerifyApiPathDomainService(
             apiQueryService,
             installationAccessQueryService,
             new ApiHostValidatorDomainServiceImpl(),
-            new io.gravitee.apim.core.api.domain_service.ApiPathIndex()
+            new io.gravitee.apim.core.api.domain_service.ApiPathIndex(),
+            permissionDomainService
         );
     }
 

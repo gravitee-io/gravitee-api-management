@@ -41,7 +41,7 @@ import io.gravitee.definition.model.v4.nativeapi.NativeListener;
 import io.gravitee.definition.model.v4.nativeapi.kafka.KafkaListener;
 import io.gravitee.rest.api.model.v4.connector.ConnectorPluginEntity;
 import io.gravitee.rest.api.service.common.ExecutionContext;
-import io.gravitee.rest.api.service.impl.TransactionalService;
+import io.gravitee.rest.api.service.impl.AbstractService;
 import io.gravitee.rest.api.service.v4.EndpointConnectorPluginService;
 import io.gravitee.rest.api.service.v4.EntrypointConnectorPluginService;
 import io.gravitee.rest.api.service.v4.exception.*;
@@ -63,7 +63,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @CustomLog
-public class ListenerValidationServiceImpl extends TransactionalService implements ListenerValidationService {
+public class ListenerValidationServiceImpl extends AbstractService implements ListenerValidationService {
 
     private final VerifyApiPathDomainService verifyApiPathDomainService;
     private final EntrypointConnectorPluginService entrypointService;
@@ -175,7 +175,8 @@ public class ListenerValidationServiceImpl extends TransactionalService implemen
             new VerifyApiPathDomainService.Input(
                 executionContext.getEnvironmentId(),
                 apiId,
-                PathAdapter.INSTANCE.fromV4HttpListenerPathList(httpListener.getPaths())
+                PathAdapter.INSTANCE.fromV4HttpListenerPathList(httpListener.getPaths()),
+                new VerifyApiPathDomainService.Caller(executionContext.getOrganizationId(), getAuthenticatedUsername())
             )
         );
 

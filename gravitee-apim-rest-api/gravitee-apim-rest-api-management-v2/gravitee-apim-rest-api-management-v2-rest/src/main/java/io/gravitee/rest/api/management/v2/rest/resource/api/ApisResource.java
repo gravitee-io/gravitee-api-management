@@ -514,7 +514,8 @@ public class ApisResource extends AbstractResource {
                                 .overrideAccess(Boolean.TRUE.equals(p.getOverrideAccess()))
                                 .build()
                         )
-                        .toList()
+                        .toList(),
+                    getAuthenticatedUser()
                 )
             );
 

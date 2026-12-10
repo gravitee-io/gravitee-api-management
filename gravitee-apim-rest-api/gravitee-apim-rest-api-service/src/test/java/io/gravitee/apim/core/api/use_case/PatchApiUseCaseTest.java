@@ -49,6 +49,7 @@ import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryS
 import io.gravitee.apim.core.json_patch.domain_service.JsonPatchDomainService;
 import io.gravitee.apim.core.membership.domain_service.ApiPrimaryOwnerDomainService;
 import io.gravitee.apim.core.membership.model.PrimaryOwnerEntity;
+import io.gravitee.apim.core.permission.domain_service.PermissionDomainService;
 import io.gravitee.apim.infra.adapter.ApiAdapter;
 import io.gravitee.apim.infra.domain_service.json_patch.JsonMergePatchServiceImpl;
 import io.gravitee.apim.infra.domain_service.json_patch.JsonPatchServiceImpl;
@@ -3317,7 +3318,8 @@ class PatchApiUseCaseTest {
                     apiQueryService,
                     installationAccessQueryService,
                     mock(ApiHostValidatorDomainService.class),
-                    new ApiPathIndex()
+                    new ApiPathIndex(),
+                    mock(PermissionDomainService.class)
                 ),
                 entrypointService,
                 mock(EndpointConnectorPluginService.class),
