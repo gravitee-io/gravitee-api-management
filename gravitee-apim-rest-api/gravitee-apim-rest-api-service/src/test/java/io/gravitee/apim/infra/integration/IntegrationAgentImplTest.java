@@ -455,6 +455,43 @@ class IntegrationAgentImplTest {
         }
 
         @Test
+        void should_let_server_keys_win_over_subscription_metadata() {
+            agent
+                .unsubscribe(
+                    INTEGRATION_ID,
+                    ApiDefinitionFixtures.aFederatedApi()
+                        .toBuilder()
+                        .id("gravitee-api-id")
+                        .providerId("api-provider-id")
+                        .server(Map.of("k1", "server-value"))
+                        .build(),
+                    SubscriptionEntity.builder()
+                        .id("subscription-id")
+                        .clientId("client-id")
+                        .metadata(
+                            Map.of(
+                                "k1",
+                                "subscription-value",
+                                Subscription.METADATA_CONSUMER_KEY,
+                                "subscription-value",
+                                "aws-api-key-id",
+                                "apikey-123"
+                            )
+                        )
+                        .build()
+                )
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertComplete();
+
+            var captor = ArgumentCaptor.forClass(Command.class);
+            Mockito.verify(controller).sendCommand(captor.capture(), eq(INTEGRATION_ID));
+            assertThat(((UnsubscribeCommand) captor.getValue()).getPayload().subscription().metadata()).containsExactlyInAnyOrderEntriesOf(
+                Map.of("k1", "server-value", Subscription.METADATA_CONSUMER_KEY, "client-id", "aws-api-key-id", "apikey-123")
+            );
+        }
+
+        @Test
         void should_throw_when_command_fails() {
             when(controller.sendCommand(any(), any())).thenReturn(Single.just(new UnsubscribeReply("command-id", "Fail to unsubscribe")));
 

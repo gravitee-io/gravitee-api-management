@@ -149,15 +149,14 @@ public class IntegrationAgentImpl implements IntegrationAgent {
     @Override
     public Completable unsubscribe(String integrationId, FederatedApi api, SubscriptionEntity subscription) {
         var metadata = new HashMap<String, String>();
+        if (subscription.getMetadata() != null) {
+            metadata.putAll(subscription.getMetadata());
+        }
         if (api.getServer() != null) {
             metadata.putAll(api.getServer());
         }
         if (subscription.getClientId() != null) {
             metadata.put(Subscription.METADATA_CONSUMER_KEY, subscription.getClientId());
-        }
-        // let subscription metadata override previous metadata
-        if (subscription.getMetadata() != null) {
-            metadata.putAll(subscription.getMetadata());
         }
         var payload = new UnsubscribeCommand.Payload(
             api.getProviderId(),
