@@ -48,7 +48,12 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+<<<<<<< HEAD
 import org.springframework.beans.factory.annotation.Autowired;
+=======
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+>>>>>>> 64aa9ab (fix(rest-api): answer 400 to a oneOf request body that matches no or several schemas (#24220))
 
 /**
  * @author GraviteeSource Team
@@ -335,4 +340,206 @@ class PortalPageContentsResourceTest extends AbstractResourceTest {
             assertThat(response).hasStatus(FORBIDDEN_403);
         }
     }
+<<<<<<< HEAD
+=======
+
+    @Nested
+    class UpdatePortalPageContentConfiguration {
+
+        private static final String OPENAPI_CONTENT = "openapi: 3.0.3\ninfo:\n  title: Test";
+
+        @BeforeEach
+        void setUp() {
+            var content = PortalPageContentFixtures.anOpenApiPageContent(
+                PortalPageContentId.of(CONTENT_ID),
+                ORGANIZATION,
+                ENVIRONMENT,
+                OPENAPI_CONTENT,
+                new RedocConfiguration()
+            );
+
+            portalPageContentCrudService.initWith(List.of(content));
+            portalPageContentQueryService.initWith(List.of(content));
+        }
+
+        @Test
+        void should_update_portal_page_content_configuration_without_changing_content() {
+            // Given
+            when(
+                permissionService.hasPermission(
+                    GraviteeContext.getExecutionContext(),
+                    RolePermission.ENVIRONMENT_DOCUMENTATION,
+                    ENVIRONMENT,
+                    RolePermissionAction.UPDATE
+                )
+            ).thenReturn(true);
+
+            var configuration = Map.ofEntries(
+                Map.entry("viewer", "SWAGGER"),
+                Map.entry("displayOperationId", true),
+                Map.entry("docExpansion", "full"),
+                Map.entry("enableFiltering", true),
+                Map.entry("maxDisplayedTags", 10),
+                Map.entry("showCommonExtensions", true),
+                Map.entry("showExtensions", true),
+                Map.entry("showURL", true),
+                Map.entry("tryIt", true),
+                Map.entry("disableSyntaxHighlight", true),
+                Map.entry("tryItAnonymous", true),
+                Map.entry("tryItURL", "https://example.com"),
+                Map.entry("usePkce", true),
+                Map.entry("entrypointsAsServers", true),
+                Map.entry("contextPathAsServerPath", true)
+            );
+
+            // When
+            Response response = target.path(CONTENT_ID).path("configuration").request().method("PATCH", Entity.json(configuration));
+
+            // Then
+            assertThat(response)
+                .hasStatus(OK_200)
+                .asEntity(io.gravitee.rest.api.management.v2.rest.model.PortalPageContent.class)
+                .satisfies(result -> {
+                    assertThat(result.getId()).isEqualTo(CONTENT_ID);
+                    assertThat(result.getContent()).isEqualTo(OPENAPI_CONTENT);
+                    assertThat(result.getConfiguration().getActualInstance()).isInstanceOf(
+                        io.gravitee.rest.api.management.v2.rest.model.PortalPageSwaggerConfiguration.class
+                    );
+                });
+
+            var storedContent = (OpenApiPageContent) portalPageContentCrudService.storage().getFirst();
+            assertThat(storedContent.getContent().value()).isEqualTo(OPENAPI_CONTENT);
+            assertThat(storedContent.getViewerSettings().viewer()).isEqualTo(
+                io.gravitee.apim.core.portal_page.model.OpenApiConfiguration.Viewer.SWAGGER
+            );
+        }
+
+        @Test
+        void should_update_redoc_configuration_with_try_it_url() {
+            // Given
+            when(
+                permissionService.hasPermission(
+                    GraviteeContext.getExecutionContext(),
+                    RolePermission.ENVIRONMENT_DOCUMENTATION,
+                    ENVIRONMENT,
+                    RolePermissionAction.UPDATE
+                )
+            ).thenReturn(true);
+
+            var configuration = Map.of("viewer", "REDOC", "tryItURL", "https://redoc.example.com");
+
+            // When
+            Response response = target.path(CONTENT_ID).path("configuration").request().method("PATCH", Entity.json(configuration));
+
+            // Then
+            assertThat(response)
+                .hasStatus(OK_200)
+                .asEntity(io.gravitee.rest.api.management.v2.rest.model.PortalPageContent.class)
+                .satisfies(result -> {
+                    assertThat(result.getId()).isEqualTo(CONTENT_ID);
+                    assertThat(result.getContent()).isEqualTo(OPENAPI_CONTENT);
+                    assertThat(result.getConfiguration().getActualInstance()).isInstanceOfSatisfying(
+                        io.gravitee.rest.api.management.v2.rest.model.PortalPageRedocConfiguration.class,
+                        redocConfiguration -> assertThat(redocConfiguration.getTryItURL()).isEqualTo("https://redoc.example.com")
+                    );
+                });
+
+            var storedContent = (OpenApiPageContent) portalPageContentCrudService.storage().getFirst();
+            assertThat(storedContent.getContent().value()).isEqualTo(OPENAPI_CONTENT);
+            assertThat(storedContent.getViewerSettings()).isInstanceOfSatisfying(RedocConfiguration.class, redocConfiguration ->
+                assertThat(redocConfiguration.tryItUrl()).isEqualTo("https://redoc.example.com")
+            );
+        }
+
+        @Test
+        void should_keep_accepting_a_relative_try_it_url() {
+            // Given
+            when(
+                permissionService.hasPermission(
+                    GraviteeContext.getExecutionContext(),
+                    RolePermission.ENVIRONMENT_DOCUMENTATION,
+                    ENVIRONMENT,
+                    RolePermissionAction.UPDATE
+                )
+            ).thenReturn(true);
+
+            var configuration = Map.of("viewer", "REDOC", "tryItURL", "/petstore/v1");
+
+            // When
+            Response response = target.path(CONTENT_ID).path("configuration").request().method("PATCH", Entity.json(configuration));
+
+            // Then
+            assertThat(response).hasStatus(OK_200);
+            var storedContent = (OpenApiPageContent) portalPageContentCrudService.storage().getFirst();
+            assertThat(storedContent.getViewerSettings()).isEqualTo(new RedocConfiguration("/petstore/v1"));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = { "{}", "{\"viewer\":\"FOO\"}" })
+        void should_return_400_when_viewer_is_missing_or_unknown(String configuration) {
+            // Given
+            when(
+                permissionService.hasPermission(
+                    GraviteeContext.getExecutionContext(),
+                    RolePermission.ENVIRONMENT_DOCUMENTATION,
+                    ENVIRONMENT,
+                    RolePermissionAction.UPDATE
+                )
+            ).thenReturn(true);
+
+            // When
+            Response response = target.path(CONTENT_ID).path("configuration").request().method("PATCH", Entity.json(configuration));
+
+            // Then
+            assertThat(response)
+                .hasStatus(BAD_REQUEST_400)
+                .asError()
+                .satisfies(error -> assertThat(error.getTechnicalCode()).isEqualTo("invalidValue"));
+            var storedContent = (OpenApiPageContent) portalPageContentCrudService.storage().getFirst();
+            assertThat(storedContent.getViewerSettings()).isEqualTo(new RedocConfiguration());
+        }
+
+        @Test
+        void should_return_400_when_body_is_empty() {
+            // Given
+            when(
+                permissionService.hasPermission(
+                    GraviteeContext.getExecutionContext(),
+                    RolePermission.ENVIRONMENT_DOCUMENTATION,
+                    ENVIRONMENT,
+                    RolePermissionAction.UPDATE
+                )
+            ).thenReturn(true);
+
+            // When
+            Response response = target.path(CONTENT_ID).path("configuration").request().method("PATCH", Entity.json(""));
+
+            // Then
+            assertThat(response).hasStatus(BAD_REQUEST_400);
+            var storedContent = (OpenApiPageContent) portalPageContentCrudService.storage().getFirst();
+            assertThat(storedContent.getViewerSettings()).isEqualTo(new RedocConfiguration());
+        }
+
+        @Test
+        void should_return_403_when_insufficient_permissions() {
+            // Given
+            when(
+                permissionService.hasPermission(
+                    GraviteeContext.getExecutionContext(),
+                    RolePermission.ENVIRONMENT_DOCUMENTATION,
+                    ENVIRONMENT,
+                    RolePermissionAction.UPDATE
+                )
+            ).thenReturn(false);
+
+            var configuration = Map.of("viewer", "REDOC");
+
+            // When
+            Response response = target.path(CONTENT_ID).path("configuration").request().method("PATCH", Entity.json(configuration));
+
+            // Then
+            assertThat(response).hasStatus(FORBIDDEN_403);
+        }
+    }
+>>>>>>> 64aa9ab (fix(rest-api): answer 400 to a oneOf request body that matches no or several schemas (#24220))
 }

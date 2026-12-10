@@ -29,6 +29,7 @@ import io.gravitee.rest.api.rest.annotation.Permission;
 import io.gravitee.rest.api.rest.annotation.Permissions;
 import jakarta.inject.Inject;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
 import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.BeanParam;
 import jakarta.ws.rs.GET;
@@ -85,7 +86,35 @@ public class PortalPageContentsResource extends AbstractResource {
                 executionContext.getOrganizationId(),
                 executionContext.getEnvironmentId(),
                 portalPageContentId,
+<<<<<<< HEAD
                 PortalPageContentMapper.INSTANCE.map(updatePortalPageContent)
+=======
+                PortalPageContentMapper.INSTANCE.map(updatePortalPageContent),
+                new NavigationItemReference.PortalReference(resolvePortalId())
+            )
+        );
+
+        return PortalPageContentMapper.INSTANCE.map(result.portalPageContent());
+    }
+
+    @PATCH
+    @Path("/{portalPageContentId}/configuration")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    @Permissions({ @Permission(value = RolePermission.ENVIRONMENT_DOCUMENTATION, acls = RolePermissionAction.UPDATE) })
+    public io.gravitee.rest.api.management.v2.rest.model.PortalPageContent updatePortalPageContentConfiguration(
+        @PathParam("portalPageContentId") String portalPageContentId,
+        @Valid @NotNull io.gravitee.rest.api.management.v2.rest.model.PortalPageOpenApiConfiguration configuration
+    ) {
+        final var executionContext = getExecutionContext();
+        var result = updatePortalPageContentConfigurationUseCase.execute(
+            new UpdatePortalPageContentConfigurationUseCase.Input(
+                executionContext.getOrganizationId(),
+                executionContext.getEnvironmentId(),
+                portalPageContentId,
+                PortalPageContentMapper.INSTANCE.mapToConfiguration(configuration),
+                new NavigationItemReference.PortalReference(resolvePortalId())
+>>>>>>> 64aa9ab (fix(rest-api): answer 400 to a oneOf request body that matches no or several schemas (#24220))
             )
         );
 
