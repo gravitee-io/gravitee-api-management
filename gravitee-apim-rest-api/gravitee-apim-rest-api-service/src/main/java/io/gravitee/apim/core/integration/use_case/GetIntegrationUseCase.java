@@ -18,11 +18,13 @@ package io.gravitee.apim.core.integration.use_case;
 import static io.gravitee.apim.core.exception.NotAllowedDomainException.noLicenseForFederation;
 
 import io.gravitee.apim.core.UseCase;
+import io.gravitee.apim.core.application.query_service.ApplicationQueryService;
 import io.gravitee.apim.core.async_job.query_service.AsyncJobQueryService;
 import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
 import io.gravitee.apim.core.integration.exception.IntegrationNotFoundException;
 import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationView;
+import io.gravitee.apim.core.integration.model.MtlsRegistrationPrefix;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.license.domain_service.LicenseDomainService;
 import io.gravitee.apim.core.membership.domain_service.IntegrationPrimaryOwnerDomainService;
@@ -42,6 +44,7 @@ public class GetIntegrationUseCase {
     private final LicenseDomainService licenseDomainService;
     private final IntegrationAgent integrationAgent;
     private final IntegrationPrimaryOwnerDomainService integrationPrimaryOwnerDomainService;
+    private final ApplicationQueryService applicationQueryService;
 
     public Output execute(Input input) {
         var integrationId = input.integrationId();
@@ -68,14 +71,30 @@ public class GetIntegrationUseCase {
 
                 var pendingJob = asyncJobQueryService.findPendingJobFor(integrationId);
 
-                yield new Output(new IntegrationView(apiIntegration, agentStatus, pendingJob.orElse(null), primaryOwner));
+                var view = new IntegrationView(apiIntegration, agentStatus, pendingJob.orElse(null), primaryOwner);
+                if (apiIntegration.hasMtlsRegistrations()) {
+                    var reserved = applicationQueryService.findByClientIdPrefix(
+                        input.environmentId(),
+                        MtlsRegistrationPrefix.RESERVED_PREFIX
+                    );
+                    view.setReservedPrefixClientIdCount(reserved.size());
+                    // Names and client ids of the environment's applications are only for who may read them
+                    if (input.canReadApplications()) {
+                        view.setReservedPrefixClientIds(reserved);
+                    }
+                }
+                yield new Output(view);
             }
             case Integration.A2aIntegration a2aIntegration -> new Output(new IntegrationView(a2aIntegration, primaryOwner));
         };
     }
 
     @Builder
-    public record Input(String integrationId, String organizationId, String environmentId) {}
+    public record Input(String integrationId, String organizationId, String environmentId, boolean canReadApplications) {
+        public Input(String integrationId, String organizationId, String environmentId) {
+            this(integrationId, organizationId, environmentId, false);
+        }
+    }
 
     public record Output(IntegrationView integration) {}
 }

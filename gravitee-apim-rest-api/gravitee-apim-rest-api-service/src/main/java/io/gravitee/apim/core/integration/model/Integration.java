@@ -76,6 +76,11 @@ public sealed interface Integration {
             return new ApiIntegration(id, name, description, provider, environmentId, createdAt, updatedAt, groups, agentState);
         }
 
+        /** Whether the agent keeps an mTLS app registration per application, under the reserved prefix. */
+        public boolean hasMtlsRegistrations() {
+            return "solace".equals(provider);
+        }
+
         public IntegrationAgentState agentStateOrInitial() {
             return agentState != null ? agentState : IntegrationAgentState.initial();
         }
