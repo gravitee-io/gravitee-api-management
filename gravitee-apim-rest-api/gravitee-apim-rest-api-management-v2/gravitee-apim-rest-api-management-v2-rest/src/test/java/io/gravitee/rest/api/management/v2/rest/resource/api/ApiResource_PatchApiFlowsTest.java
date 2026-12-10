@@ -234,6 +234,99 @@ public class ApiResource_PatchApiFlowsTest extends ApiResourceTest {
     }
 
     @Nested
+    class CallerWithoutDefinitionRead {
+
+        @BeforeEach
+        void denyDefinitionRead() {
+            when(
+                permissionService.hasPermission(
+                    eq(GraviteeContext.getExecutionContext()),
+                    eq(RolePermission.API_DEFINITION),
+                    eq(API),
+                    eq(RolePermissionAction.READ)
+                )
+            ).thenReturn(false);
+        }
+
+        @ParameterizedTest
+        @MethodSource("io.gravitee.rest.api.management.v2.rest.resource.api.ApiResource_PatchApiFlowsTest#addFlowVariants")
+        void patch_writes_the_flows_but_the_response_leaves_the_definition_out(String body, String contentType) {
+            givenApiWithEveryDefinitionDetail();
+
+            var apiV4 = patchAndAssertOk(body, contentType);
+
+            Assertions.assertThat(capturePersistedFlows()).extracting(Flow::getName).containsExactly("added");
+            Assertions.assertThat(apiV4.getFlows()).isNullOrEmpty();
+            Assertions.assertThat(apiV4.getEndpointGroups()).isNullOrEmpty();
+            Assertions.assertThat(apiV4.getProperties()).isNullOrEmpty();
+            Assertions.assertThat(apiV4.getResources()).isNullOrEmpty();
+            Assertions.assertThat(apiV4.getResponseTemplates()).isNullOrEmpty();
+            Assertions.assertThat(apiV4.getServices()).isNull();
+        }
+
+        @ParameterizedTest
+        @MethodSource("io.gravitee.rest.api.management.v2.rest.resource.api.ApiResource_PatchApiFlowsTest#addFlowVariants")
+        void patch_returns_every_definition_detail_to_a_caller_who_can_read_the_definition(String body, String contentType) {
+            reset(permissionService);
+            when(permissionService.hasPermission(any(), any(), any(), any())).thenReturn(true);
+            givenApiWithEveryDefinitionDetail();
+
+            var apiV4 = patchAndAssertOk(body, contentType);
+
+            Assertions.assertThat(apiV4.getResources()).hasSize(1);
+            Assertions.assertThat(apiV4.getResponseTemplates()).isNotEmpty();
+            Assertions.assertThat(apiV4.getServices()).isNotNull();
+        }
+
+        private void givenApiWithEveryDefinitionDetail() {
+            var base = ApiFixtures.aProxyApiV4();
+            var definition = base
+                .getApiDefinitionHttpV4()
+                .toBuilder()
+                .flows(List.of(flow("stored", List.of(step("s0", "policy-0")))))
+                .resources(
+                    List.of(
+                        io.gravitee.definition.model.v4.resource.Resource.builder()
+                            .name("stored-resource")
+                            .type("cache")
+                            .enabled(true)
+                            .configuration("{}")
+                            .build()
+                    )
+                )
+                .responseTemplates(
+                    Map.of(
+                        "DEFAULT",
+                        Map.of("*/*", io.gravitee.definition.model.ResponseTemplate.builder().statusCode(400).body("stored").build())
+                    )
+                )
+                .services(
+                    io.gravitee.definition.model.v4.service.ApiServices.builder()
+                        .dynamicProperty(
+                            io.gravitee.definition.model.v4.service.Service.builder()
+                                .enabled(false)
+                                .type("http-dynamic-properties")
+                                .configuration("{}")
+                                .build()
+                        )
+                        .build()
+                )
+                .build();
+            apiCrudService.initWith(List.of(base.toBuilder().apiDefinitionValue(definition).build()));
+        }
+
+        @Test
+        void patch_reading_the_flows_returns_400() {
+            givenApiWithFlows(List.of(flow("stored", List.of(step("s0", "policy-0")))));
+            var body = "[{\"op\":\"copy\",\"from\":\"/flows/0/name\",\"path\":\"/description\"}]";
+
+            var response = rootTarget(API).queryParam("dryRun", "true").request().method("PATCH", Entity.entity(body, JSON_PATCH_TYPE));
+
+            assertThat(response).hasStatus(BAD_REQUEST_400);
+        }
+    }
+
+    @Nested
     class Validation {
 
         static Stream<Arguments> unknownSelectorTypeVariants() {
