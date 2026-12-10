@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import { Config, Workflow, workflow } from '../circleci-config';
-import { PinCoreJob, PrepareDistributionReleaseJob, PublishReleaseJob, SetupJob } from '../jobs';
+import { PinCoreJob, PrepareDistributionReleaseJob, PromoteReleaseJob, PublishReleaseJob, SetupJob } from '../jobs';
 import { CircleCIEnvironment } from '../pipelines';
 import { config } from '../config';
 import { CORE_TAG_FILTER, distributionReleaseVersion, parse } from '../utils';
@@ -46,6 +46,9 @@ export class WorkflowCoreRelease {
     const publishReleaseJob = PublishReleaseJob.create(dynamicConfig, environment, environment.tag);
     dynamicConfig.addJob(publishReleaseJob);
 
+    const promoteReleaseJob = PromoteReleaseJob.create(dynamicConfig, environment, environment.tag);
+    dynamicConfig.addJob(promoteReleaseJob);
+
     const pinCoreJob = PinCoreJob.create(dynamicConfig, environment);
     dynamicConfig.addJob(pinCoreJob);
 
@@ -56,6 +59,13 @@ export class WorkflowCoreRelease {
         context: config.jobContext,
         name: 'Publish release',
         requires: ['Setup'],
+        filters: WorkflowCoreRelease.tagOnly,
+      }),
+
+      new workflow.WorkflowJob(promoteReleaseJob, {
+        context: config.jobContext,
+        name: 'Promote the release to the public view',
+        requires: ['Publish release'],
         filters: WorkflowCoreRelease.tagOnly,
       }),
 
