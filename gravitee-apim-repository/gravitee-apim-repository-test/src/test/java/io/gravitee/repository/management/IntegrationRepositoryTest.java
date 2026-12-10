@@ -24,6 +24,7 @@ import io.gravitee.repository.management.model.Integration;
 import io.gravitee.repository.management.model.integration.IntegrationAgentState;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.assertj.core.api.Condition;
@@ -156,6 +157,14 @@ public class IntegrationRepositoryTest extends AbstractManagementRepositoryTest 
                     .identityReported(true)
                     .recordedOrganizationId("org-1")
                     .lastOrganizationId("org-2")
+                    .productPlanSettings(
+                        Map.of(
+                            "product-1",
+                            new IntegrationAgentState.ProductPlanSetting(List.of("OAUTH2", "MTLS"), "ATTRIBUTE"),
+                            "product-2",
+                            new IntegrationAgentState.ProductPlanSetting(List.of(), "UNREADABLE")
+                        )
+                    )
                     .build()
             )
             .build();
@@ -163,7 +172,12 @@ public class IntegrationRepositoryTest extends AbstractManagementRepositoryTest 
 
         assertThat(integrationRepository.findByIntegrationId(integration.getId())).hasValue(integration);
 
-        var newState = integration.getAgentState().toBuilder().lastOrganizationId("org-1").build();
+        var newState = integration
+            .getAgentState()
+            .toBuilder()
+            .lastOrganizationId("org-1")
+            .productPlanSettings(Map.of("product-1", new IntegrationAgentState.ProductPlanSetting(List.of("OAUTH2"), "BUILT_IN")))
+            .build();
         integrationRepository.updateAgentState(integration.getId(), newState);
 
         assertThat(integrationRepository.findByIntegrationId(integration.getId())).hasValue(
@@ -195,6 +209,27 @@ public class IntegrationRepositoryTest extends AbstractManagementRepositoryTest 
         assertThat(integrationRepository.findByIntegrationId(integration.getId())).hasValue(
             integration.toBuilder().name("renamed").agentState(newState).build()
         );
+    }
+
+    @Test
+    public void should_store_plan_settings_of_products_whose_id_is_not_a_valid_document_key() throws TechnicalException {
+        var integration = creatIntegration(UUID.random().toString(), new Date(1_470_157_767_000L)).toBuilder().provider("solace").build();
+        integrationRepository.create(integration);
+        var state = IntegrationAgentState.builder()
+            .capabilities(Set.of("identity"))
+            .productPlanSettings(
+                Map.of(
+                    "product.1",
+                    new IntegrationAgentState.ProductPlanSetting(List.of("OAUTH2", "MTLS"), "ATTRIBUTE"),
+                    "$product-2",
+                    new IntegrationAgentState.ProductPlanSetting(List.of(), "UNREADABLE")
+                )
+            )
+            .build();
+
+        integrationRepository.updateAgentState(integration.getId(), state);
+
+        assertThat(integrationRepository.findByIntegrationId(integration.getId()).orElseThrow().getAgentState()).isEqualTo(state);
     }
 
     @Test
