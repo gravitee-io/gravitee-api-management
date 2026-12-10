@@ -2734,6 +2734,7 @@ components:
         - SUBSCRIPTION
         - TCP
         - KAFKA
+        - MQTT
     LoadBalancer:
       description: Load Balancer to distribute traffic between endpoints.
       type: object
