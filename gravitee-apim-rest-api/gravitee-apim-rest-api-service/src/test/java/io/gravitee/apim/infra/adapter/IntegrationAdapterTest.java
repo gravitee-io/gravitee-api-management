@@ -16,7 +16,6 @@
 package io.gravitee.apim.infra.adapter;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.integration.api.model.Api;
@@ -47,14 +46,8 @@ class IntegrationAdapterTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = PlanSecurityType.class, names = { "API_KEY", "JWT", "OAUTH2" })
-    void should_map_supported_plan_security_types(PlanSecurityType type) {
-        assertThat(IntegrationAdapter.INSTANCE.map(type)).isEqualTo(IntegrationApi.PlanType.valueOf(type.name()));
-    }
-
-    @ParameterizedTest
-    @EnumSource(value = PlanSecurityType.class, names = { "API_KEY", "JWT", "OAUTH2" }, mode = EnumSource.Mode.EXCLUDE)
-    void should_reject_unsupported_plan_security_types(PlanSecurityType type) {
-        assertThatThrownBy(() -> IntegrationAdapter.INSTANCE.map(type)).isInstanceOf(IllegalArgumentException.class);
+    @EnumSource(value = PlanSecurityType.class, names = { "MTLS", "UNKNOWN" })
+    void should_map_a_plan_type_apim_does_not_ingest_to_no_type(PlanSecurityType type) {
+        assertThat(IntegrationAdapter.INSTANCE.map(type)).isNull();
     }
 }
