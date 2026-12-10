@@ -18,11 +18,15 @@ package io.gravitee.gateway.security.core;
 import io.gravitee.gateway.api.ExecutionContext;
 import io.gravitee.gateway.policy.AbstractPolicyResolver;
 import io.gravitee.gateway.policy.Policy;
+import io.gravitee.gateway.policy.PolicyInitializationException;
 import io.gravitee.gateway.policy.PolicyManager;
 import io.gravitee.gateway.policy.PolicyMetadata;
 import io.gravitee.gateway.policy.StreamType;
+import io.gravitee.gateway.policy.impl.InitializationFailedLegacyPolicy;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 /**
@@ -33,6 +37,7 @@ public class SecurityPolicyResolver extends AbstractPolicyResolver {
 
     protected static final String SECURITY_POLICY_STAGE = "SECURITY";
     private final AuthenticationHandlerSelector authenticationHandlerSelector;
+    private final Set<String> reportedInitializationFailures = ConcurrentHashMap.newKeySet();
 
     public SecurityPolicyResolver(final PolicyManager policyManager, final AuthenticationHandlerSelector authenticationHandlerSelector) {
         super(policyManager);
@@ -68,11 +73,16 @@ public class SecurityPolicyResolver extends AbstractPolicyResolver {
         return securityPolicies
             .stream()
             .map(securityPolicy -> {
-                if (securityPolicy instanceof HookAuthenticationPolicy) {
+                if (securityPolicy instanceof HookAuthenticationPolicy hookPolicy) {
                     try {
-                        return createHookAuthenticationPolicy((HookAuthenticationPolicy) securityPolicy);
-                    } catch (Exception ex) {
-                        logger.error("Unexpected error while loading authentication policy", ex);
+                        return createHookAuthenticationPolicy(hookPolicy);
+                    } catch (Exception | LinkageError ex) {
+                        final String policyId = hookPolicy.clazz().getName();
+                        return InitializationFailedLegacyPolicy.forStep(
+                            policyId,
+                            new PolicyInitializationException(policyId, ex),
+                            reportedInitializationFailures
+                        );
                     }
                 } else if (securityPolicy instanceof PluginAuthenticationPolicy) {
                     final PolicyMetadata policyMetadata = new PolicyMetadata(
@@ -80,7 +90,11 @@ public class SecurityPolicyResolver extends AbstractPolicyResolver {
                         ((PluginAuthenticationPolicy) securityPolicy).configuration()
                     );
                     policyMetadata.metadata().put(PolicyMetadata.MetadataKeys.STAGE, SECURITY_POLICY_STAGE);
-                    return create(StreamType.ON_REQUEST, policyMetadata);
+                    try {
+                        return create(StreamType.ON_REQUEST, policyMetadata);
+                    } catch (PolicyInitializationException e) {
+                        return InitializationFailedLegacyPolicy.forStep(policyMetadata.getName(), e, reportedInitializationFailures);
+                    }
                 }
 
                 return null;

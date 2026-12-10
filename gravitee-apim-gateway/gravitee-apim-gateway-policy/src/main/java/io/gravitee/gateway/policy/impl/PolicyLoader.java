@@ -31,6 +31,7 @@ import java.io.IOException;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -61,7 +62,10 @@ public class PolicyLoader {
         this.componentProvider = componentProvider;
     }
 
-    public Map<String, PolicyManifest> load(final Set<Policy> dependencies) {
+    /**
+     * Loads the policies and reports each one that cannot be loaded to {@code onLoadFailure}, keyed by policy id, instead of silently leaving it out.
+     */
+    public Map<String, PolicyManifest> load(final Set<Policy> dependencies, final BiConsumer<String, Throwable> onLoadFailure) {
         return dependencies
             .stream()
             .map(policy -> {
@@ -112,6 +116,7 @@ public class PolicyLoader {
                     return builder.build();
                 } catch (Exception ex) {
                     log.error("Unable to load policy metadata", ex);
+                    onLoadFailure.accept(policy.getName(), ex);
                     try {
                         classLoader.removeClassLoader(policyPlugin.policy().getCanonicalName());
                     } catch (IOException ioe) {
@@ -124,6 +129,7 @@ public class PolicyLoader {
                             "]. This error mainly occurs when the policy is linked to a missing resource, for example a cache or an oauth2 resource. Please check your policy configuration!",
                         error
                     );
+                    onLoadFailure.accept(policy.getName(), error);
                     try {
                         classLoader.removeClassLoader(policyPlugin.policy().getCanonicalName());
                     } catch (IOException ioe) {
@@ -136,19 +142,24 @@ public class PolicyLoader {
             .collect(Collectors.toMap(PolicyManifest::id, Function.identity()));
     }
 
-    public void activatePolicyContext(final Map<String, PolicyManifest> policies) {
-        // Activate policy context
+    /**
+     * Activates the policy contexts and reports each one that fails to {@code onActivationFailure}, keyed like {@code policies}.
+     * A failed policy stays in {@code policies} so that its context is still deactivated and its classloader closed on stop.
+     */
+    public void activatePolicyContext(final Map<String, PolicyManifest> policies, final BiConsumer<String, Throwable> onActivationFailure) {
         policies
-            .values()
+            .entrySet()
             .stream()
-            .filter(registeredPolicy -> registeredPolicy.context() != null)
-            .forEach(registeredPolicy -> {
+            .filter(entry -> entry.getValue().context() != null)
+            .forEach(entry -> {
+                final PolicyManifest registeredPolicy = entry.getValue();
                 try {
                     log.info("Activating context for {} [{}]", registeredPolicy.id(), registeredPolicy.context().getClass().getName());
 
                     registeredPolicy.context().onActivation();
                 } catch (Exception ex) {
-                    log.error("Unable to activate policy context", ex);
+                    log.error("Unable to activate policy context for {}", registeredPolicy.id(), ex);
+                    onActivationFailure.accept(entry.getKey(), ex);
                 }
             });
     }
