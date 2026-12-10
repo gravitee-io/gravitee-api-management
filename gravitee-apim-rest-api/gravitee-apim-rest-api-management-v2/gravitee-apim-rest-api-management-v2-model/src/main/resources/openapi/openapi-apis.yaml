@@ -703,6 +703,8 @@ paths:
                 This definition can be retrieved from `GET /environments/{envId}/apis/{apiId}/_export/definition`
 
                 User must have the API_DEFINITION[UPDATE] permission.
+
+                For a caller without both API_PLAN[READ] and API_GATEWAY_DEFINITION[READ], the plans of the definition are ignored and the stored plans are kept. For a caller without API_DEFINITION[READ], the response leaves out the definition details, like the API read.
             operationId: updateApiWithDefinition
             requestBody:
                 content:
@@ -764,6 +766,8 @@ paths:
                 The URL must be permitted by the configured import whitelist.
 
                 User must have the API_DEFINITION[UPDATE] permission.
+
+                For a caller without both API_PLAN[READ] and API_GATEWAY_DEFINITION[READ], the plans of the definition are ignored and the stored plans are kept.
             operationId: updateApiWithDefinitionFromUrl
             requestBody:
                 content:

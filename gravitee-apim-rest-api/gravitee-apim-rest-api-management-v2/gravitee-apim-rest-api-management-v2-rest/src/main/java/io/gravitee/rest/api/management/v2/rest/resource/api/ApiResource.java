@@ -411,11 +411,20 @@ public class ApiResource extends AbstractResource {
         verifyImage(apiToImport.getApiBackground(), "background");
 
         ImportDefinition importDefinition = ImportExportApiMapper.INSTANCE.toImportDefinition(apiToImport);
+        if (!canReadFullApiPlan(apiId)) {
+            // The caller exports the plans without their gateway details: what it sends back for them is not its own
+            importDefinition.setPlans(null);
+        }
 
         var audit = getAuditInfo();
         UpdateApiDefinitionFromImportUseCase.Output output = updateApiDefinitionUseCase.execute(
             new UpdateApiDefinitionFromImportUseCase.Input(apiId, importDefinition, audit)
         );
+
+        if (cannotReadApiDefinition(apiId)) {
+            // Like the other write responses: the API as the caller reads it
+            return apiResponseFor(apiId, getGenericApiEntityById(apiId, false));
+        }
 
         boolean isSynchronized = apiStateService.isSynchronized(
             GraviteeContext.getExecutionContext(),
