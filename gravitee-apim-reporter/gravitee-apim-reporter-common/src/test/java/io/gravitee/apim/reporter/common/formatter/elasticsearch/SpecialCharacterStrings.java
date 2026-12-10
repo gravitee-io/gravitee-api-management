@@ -33,87 +33,87 @@ import java.util.Set;
  * keys and values, header names and values — so a test sees every string a template may render, a field added later
  * included, without listing them.
  */
-final class HostileStrings {
+final class SpecialCharacterStrings {
 
-    /** Closes a JSON string and opens a field of its own when written unescaped; the apostrophe catches a JavaScript escaping. */
-    static final String MARK = "a\"b\\c'\",\"forged\":\"x";
+    /** Holds a quote, a backslash and an apostrophe, followed by what reads as an {@code "extra"} field if left unencoded. */
+    static final String MARK = "a\"b\\c'\",\"extra\":\"x";
 
     private static final String MODEL_PACKAGE = "io.gravitee.";
 
     private final Set<Object> visited = Collections.newSetFromMap(new IdentityHashMap<>());
 
-    private HostileStrings() {}
+    private SpecialCharacterStrings() {}
 
-    static <T> T poison(T reportable) {
-        new HostileStrings().poisonFields(reportable);
+    static <T> T appendTo(T reportable) {
+        new SpecialCharacterStrings().appendToFields(reportable);
         return reportable;
     }
 
-    static String poison(String value) {
+    static String appendTo(String value) {
         return (value == null ? "" : value) + MARK;
     }
 
-    private void poisonFields(Object bean) {
+    private void appendToFields(Object bean) {
         if (!visited.add(bean)) {
             return;
         }
         for (Class<?> type = bean.getClass(); type != null && isModel(type); type = type.getSuperclass()) {
             for (Field field : type.getDeclaredFields()) {
                 if (!Modifier.isStatic(field.getModifiers())) {
-                    poisonField(bean, field);
+                    appendToField(bean, field);
                 }
             }
         }
     }
 
-    private void poisonField(Object bean, Field field) {
+    private void appendToField(Object bean, Field field) {
         try {
             field.setAccessible(true);
             Object value = field.get(bean);
             if (field.getType() == String.class) {
-                field.set(bean, poison((String) value));
+                field.set(bean, appendTo((String) value));
             } else if (value != null) {
-                field.set(bean, poisonValue(value));
+                field.set(bean, appendToValue(value));
             }
         } catch (IllegalAccessException e) {
-            throw new IllegalStateException("Unable to poison " + field, e);
+            throw new IllegalStateException("Unable to append to " + field, e);
         }
     }
 
     @SuppressWarnings("unchecked")
-    private Object poisonValue(Object value) {
+    private Object appendToValue(Object value) {
         if (value instanceof String string) {
-            return poison(string);
+            return appendTo(string);
         }
         if (value instanceof HttpHeaders headers) {
-            return poisonHeaders(headers);
+            return appendToHeaders(headers);
         }
         if (value instanceof Map<?, ?> map) {
-            Map<Object, Object> poisoned = new LinkedHashMap<>();
-            map.forEach((key, entry) -> poisoned.put(poisonValue(key), entry == null ? null : poisonValue(entry)));
-            return poisoned;
+            Map<Object, Object> appended = new LinkedHashMap<>();
+            map.forEach((key, entry) -> appended.put(appendToValue(key), entry == null ? null : appendToValue(entry)));
+            return appended;
         }
         if (value instanceof Collection<?> collection) {
-            Collection<Object> poisoned = value instanceof Set ? new LinkedHashSet<>() : new ArrayList<>();
-            collection.forEach(element -> poisoned.add(element == null ? null : poisonValue(element)));
-            return poisoned;
+            Collection<Object> appended = value instanceof Set ? new LinkedHashSet<>() : new ArrayList<>();
+            collection.forEach(element -> appended.add(element == null ? null : appendToValue(element)));
+            return appended;
         }
         if (value instanceof Record record) {
-            return poisonRecord(record);
+            return appendToRecord(record);
         }
         if (isModel(value.getClass()) && !value.getClass().isEnum()) {
-            poisonFields(value);
+            appendToFields(value);
         }
         return value;
     }
 
-    private static HttpHeaders poisonHeaders(HttpHeaders headers) {
-        HttpHeaders poisoned = HttpHeaders.create();
-        headers.names().forEach(name -> headers.getAll(name).forEach(value -> poisoned.add(poison(name), poison(value))));
-        return poisoned;
+    private static HttpHeaders appendToHeaders(HttpHeaders headers) {
+        HttpHeaders appended = HttpHeaders.create();
+        headers.names().forEach(name -> headers.getAll(name).forEach(value -> appended.add(appendTo(name), appendTo(value))));
+        return appended;
     }
 
-    private Object poisonRecord(Record record) {
+    private Object appendToRecord(Record record) {
         try {
             RecordComponent[] components = record.getClass().getRecordComponents();
             Object[] values = new Object[components.length];
@@ -122,13 +122,13 @@ final class HostileStrings {
                 types[i] = components[i].getType();
                 components[i].getAccessor().setAccessible(true);
                 Object value = components[i].getAccessor().invoke(record);
-                values[i] = value == null ? null : poisonValue(value);
+                values[i] = value == null ? null : appendToValue(value);
             }
             var constructor = record.getClass().getDeclaredConstructor(types);
             constructor.setAccessible(true);
             return constructor.newInstance(values);
         } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("Unable to poison " + record.getClass(), e);
+            throw new IllegalStateException("Unable to append to " + record.getClass(), e);
         }
     }
 
