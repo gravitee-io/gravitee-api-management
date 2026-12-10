@@ -737,6 +737,40 @@ class ImportDefinitionUpdateDomainServiceTest {
         }
 
         @Test
+        void should_keep_every_stored_plan_when_the_definition_has_no_plans() {
+            var existingApi = ApiFixtures.aProxyApiV4()
+                .toBuilder()
+                .id(PROMOTED_API_ID)
+                .crossId(PROMOTED_API_CROSS_ID)
+                .environmentId(TARGET_ENVIRONMENT_ID)
+                .build();
+            apiCrudServiceInMemory.initWith(List.of(existingApi));
+            apiQueryServiceInMemory.initWith(List.of(existingApi));
+
+            var savedPlan = PlanFixtures.HttpV4.anApiKey()
+                .toBuilder()
+                .apiId(PROMOTED_API_ID)
+                .referenceType(GenericPlanEntity.ReferenceType.API)
+                .referenceId(PROMOTED_API_ID)
+                .environmentId(TARGET_ENVIRONMENT_ID)
+                .build();
+            importDefinitionUpdateInitializer.planDomainServiceInitializer.planCrudServiceInMemory.initWith(List.of(savedPlan));
+            importDefinitionUpdateInitializer.planDomainServiceInitializer.planQueryServiceInMemory.initWith(List.of(savedPlan));
+
+            // The Management API leaves out the plans of the definition imported by a caller who cannot read their gateway details
+            var importDefinition = ImportDefinition.builder()
+                .apiExport(ApiExport.builder().id(PROMOTED_API_ID).crossId(PROMOTED_API_CROSS_ID).name("api name").build())
+                .plans(null)
+                .build();
+
+            service.update(importDefinition, existingApi, AUDIT_INFO);
+
+            assertThat(
+                importDefinitionUpdateInitializer.planDomainServiceInitializer.planCrudServiceInMemory.findByApiId(PROMOTED_API_ID)
+            ).containsExactly(savedPlan);
+        }
+
+        @Test
         void should_delete_plan_absent_from_import_definition() {
             var existingApi = ApiFixtures.aProxyApiV4()
                 .toBuilder()
