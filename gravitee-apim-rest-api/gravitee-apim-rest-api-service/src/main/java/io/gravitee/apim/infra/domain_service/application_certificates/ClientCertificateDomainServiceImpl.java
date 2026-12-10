@@ -18,7 +18,9 @@ package io.gravitee.apim.infra.domain_service.application_certificates;
 import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateCrudService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.MtlsSubscriptionSyncDomainService;
+import io.gravitee.apim.core.application_certificate.exception.InvalidGracePeriodException;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
+import io.gravitee.common.utils.TimeProvider;
 import java.util.Date;
 import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
@@ -46,19 +48,35 @@ public class ClientCertificateDomainServiceImpl implements ClientCertificateDoma
     public ClientCertificate create(String applicationId, ClientCertificate certificate, Date currentCertificateEndsAt) {
         log.debug("Creating client certificate for application [{}]", applicationId);
         if (currentCertificateEndsAt != null) {
+            validateGracePeriod(applicationId, certificate, currentCertificateEndsAt);
             clientCertificateCrudService
                 .findMostRecentActiveByApplicationId(applicationId)
-                .ifPresent(current -> {
-                    log.debug("Ending client certificate [{}] of application [{}] for its replacement", current.id(), applicationId);
-                    clientCertificateCrudService.update(
-                        current.id(),
-                        new ClientCertificate(current.name(), current.startsAt(), currentCertificateEndsAt)
-                    );
-                });
+                .ifPresent(current -> endForReplacement(applicationId, current, currentCertificateEndsAt));
         }
         var created = clientCertificateCrudService.create(applicationId, certificate);
         mtlsSubscriptionSyncDomainService.updateActiveMTLSSubscriptions(applicationId);
         return created;
+    }
+
+    private static void validateGracePeriod(String applicationId, ClientCertificate certificate, Date currentCertificateEndsAt) {
+        if (currentCertificateEndsAt.toInstant().isBefore(TimeProvider.instantNow())) {
+            throw InvalidGracePeriodException.inThePast(applicationId);
+        }
+        if (certificate.startsAt() != null && currentCertificateEndsAt.before(certificate.startsAt())) {
+            throw InvalidGracePeriodException.beforeTheNewCertificateStarts(applicationId);
+        }
+    }
+
+    private void endForReplacement(String applicationId, ClientCertificate current, Date endsAt) {
+        if (current.certificateExpiration() != null && endsAt.after(current.certificateExpiration())) {
+            throw InvalidGracePeriodException.afterTheCurrentCertificateExpires(applicationId);
+        }
+        // An end date set earlier by an administrator is kept: the grace period never extends the current certificate.
+        if (current.endsAt() != null && !current.endsAt().after(endsAt)) {
+            return;
+        }
+        log.debug("Ending client certificate [{}] of application [{}] for its replacement", current.id(), applicationId);
+        clientCertificateCrudService.update(current.id(), new ClientCertificate(current.name(), current.startsAt(), endsAt));
     }
 
     @Override

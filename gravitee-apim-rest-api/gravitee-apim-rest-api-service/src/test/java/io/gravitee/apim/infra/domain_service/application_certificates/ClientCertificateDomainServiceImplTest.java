@@ -31,6 +31,7 @@ import static org.mockito.Mockito.when;
 import inmemory.ClientCertificateCrudServiceInMemory;
 import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateCrudService;
 import io.gravitee.apim.core.application_certificate.domain_service.MtlsSubscriptionSyncDomainService;
+import io.gravitee.apim.core.application_certificate.exception.InvalidGracePeriodException;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus;
 import io.gravitee.rest.api.service.exceptions.ClientCertificateDateBoundsInvalidException;
@@ -290,6 +291,117 @@ class ClientCertificateDomainServiceImplTest {
             ).isInstanceOf(ClientCertificateDateBoundsInvalidException.class);
 
             verify(crudService, never()).create(anyString(), any());
+            verify(mtlsSubscriptionSyncDomainService, never()).updateActiveMTLSSubscriptions(anyString());
+        }
+
+        @Test
+        void should_keep_an_earlier_end_date_of_the_current_certificate() {
+            var setByAnAdministrator = Date.from(Instant.now().plus(10, ChronoUnit.DAYS));
+            var current = certificateCreatedAt(
+                "current-id",
+                Instant.now().minus(10, ChronoUnit.DAYS),
+                setByAnAdministrator,
+                ClientCertificateStatus.ACTIVE_WITH_END
+            );
+            clientCertificateCrudService.initWith(List.of(current));
+
+            service.create(APPLICATION_ID, buildClientCertificate(null, "New Certificate", null), graceEnd);
+
+            assertThat(clientCertificateCrudService.storage()).hasSize(2);
+            assertThat(clientCertificateCrudService.findById("current-id")).isEqualTo(current);
+        }
+
+        @Test
+        void should_bring_a_later_end_date_of_the_current_certificate_forward() {
+            var current = certificateCreatedAt(
+                "current-id",
+                Instant.now().minus(10, ChronoUnit.DAYS),
+                Date.from(Instant.now().plus(60, ChronoUnit.DAYS)),
+                ClientCertificateStatus.ACTIVE_WITH_END
+            );
+            clientCertificateCrudService.initWith(List.of(current));
+
+            service.create(APPLICATION_ID, buildClientCertificate(null, "New Certificate", null), graceEnd);
+
+            assertThat(clientCertificateCrudService.findById("current-id").endsAt()).isEqualTo(graceEnd);
+        }
+
+        @Test
+        void should_refuse_an_end_date_in_the_past() {
+            var current = givenTheCurrentCertificate(Date.from(Instant.now().plus(365, ChronoUnit.DAYS)));
+
+            assertThatThrownBy(() ->
+                service.create(
+                    APPLICATION_ID,
+                    buildClientCertificate(null, "New Certificate", null),
+                    Date.from(Instant.now().minus(1, ChronoUnit.HOURS))
+                )
+            )
+                .isInstanceOf(InvalidGracePeriodException.class)
+                .hasMessage("The end date of the current certificate must not be in the past.");
+            assertNothingWritten(current);
+        }
+
+        @Test
+        void should_refuse_an_end_date_before_the_new_certificate_starts() {
+            var current = givenTheCurrentCertificate(Date.from(Instant.now().plus(365, ChronoUnit.DAYS)));
+            var startingLater = new ClientCertificate(
+                "New Certificate",
+                "PEM_CONTENT",
+                Date.from(Instant.now().plus(40, ChronoUnit.DAYS)),
+                null
+            );
+
+            assertThatThrownBy(() -> service.create(APPLICATION_ID, startingLater, graceEnd))
+                .isInstanceOf(InvalidGracePeriodException.class)
+                .hasMessage("The end date of the current certificate must not be before the new certificate starts.");
+            assertNothingWritten(current);
+        }
+
+        @Test
+        void should_refuse_an_end_date_after_the_current_certificate_expires() {
+            var current = givenTheCurrentCertificate(Date.from(Instant.now().plus(20, ChronoUnit.DAYS)));
+
+            assertThatThrownBy(() -> service.create(APPLICATION_ID, buildClientCertificate(null, "New Certificate", null), graceEnd))
+                .isInstanceOf(InvalidGracePeriodException.class)
+                .hasMessage("The end date of the current certificate must not be after the current certificate expires.");
+            assertNothingWritten(current);
+        }
+
+        @Test
+        void should_accept_an_end_date_on_the_day_the_current_certificate_expires() {
+            givenTheCurrentCertificate(graceEnd);
+
+            service.create(APPLICATION_ID, buildClientCertificate(null, "New Certificate", null), graceEnd);
+
+            assertThat(clientCertificateCrudService.findById("current-id").endsAt()).isEqualTo(graceEnd);
+        }
+
+        private ClientCertificate givenTheCurrentCertificate(Date certificateExpiration) {
+            var c = certificateCreatedAt("current-id", Instant.now().minus(10, ChronoUnit.DAYS), null, ClientCertificateStatus.ACTIVE);
+            var current = new ClientCertificate(
+                c.id(),
+                c.crossId(),
+                c.applicationId(),
+                c.name(),
+                c.startsAt(),
+                c.endsAt(),
+                c.createdAt(),
+                c.updatedAt(),
+                c.certificate(),
+                certificateExpiration,
+                c.subject(),
+                c.issuer(),
+                c.fingerprint(),
+                c.environmentId(),
+                c.status()
+            );
+            clientCertificateCrudService.initWith(List.of(current));
+            return current;
+        }
+
+        private void assertNothingWritten(ClientCertificate current) {
+            assertThat(clientCertificateCrudService.storage()).containsExactly(current);
             verify(mtlsSubscriptionSyncDomainService, never()).updateActiveMTLSSubscriptions(anyString());
         }
     }

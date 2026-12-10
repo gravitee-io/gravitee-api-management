@@ -30,6 +30,7 @@ import inmemory.ClientCertificateRequestCrudServiceInMemory;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService.CertificateInfo;
+import io.gravitee.apim.core.application_certificate.exception.ClientCertificateNotAllowedException;
 import io.gravitee.apim.core.application_certificate.model.CertificateSigningRequest;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequest;
@@ -177,6 +178,24 @@ class CreateClientCertificateUseCaseTest {
             assertThat(clientCertificateRequestCrudService.storage())
                 .singleElement()
                 .satisfies(stored -> assertThat(stored.getStatus()).isEqualTo(ClientCertificateRequestStatus.PENDING));
+        }
+
+        @Test
+        void should_refuse_an_archived_application() {
+            applicationCrudService.initWith(
+                List.of(
+                    BaseApplicationEntity.builder().id(APP_ID).name("Signed app").environmentId(ENVIRONMENT_ID).status("ARCHIVED").build()
+                )
+            );
+
+            assertThatThrownBy(() ->
+                createClientCertificateUseCase.execute(
+                    new CreateClientCertificateUseCase.Input(APP_ID, new ClientCertificate("Archived", "pem-content", null, null))
+                )
+            )
+                .isInstanceOf(ClientCertificateNotAllowedException.class)
+                .hasMessage("Application " + APP_ID + " is archived: a certificate cannot be added to it.");
+            verifyNoInteractions(clientCertificateDomainService, clientCertificateValidationDomainService);
         }
 
         @Test

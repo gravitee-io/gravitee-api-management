@@ -1107,7 +1107,13 @@ paths:
         "400":
           description: |-
             The certificate is not a valid PEM certificate, is a CA certificate, is already used by another application,
-            or a date is out of bounds.
+            or a date is out of bounds (including `currentCertificateEndsAt`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: The user lacks the permission, or the application is archived.
           content:
             application/json:
               schema:
@@ -3213,8 +3219,10 @@ components:
           format: date-time
           description: |-
             When the application's current certificate (its most recently created active one) is removed from
-            subscriptions: the grace period during which both certificates are accepted. If absent, the current
-            certificate is unchanged. Ignored when the application has no active certificate.
+            subscriptions: the grace period during which both certificates are accepted. It must not be in the past,
+            before the new certificate's `startsAt`, or after the current certificate expires. An earlier end date
+            already set on the current certificate is kept. If absent, the current certificate is unchanged. Ignored
+            when the application has no active certificate.
     ApplicationCertificate:
       type: object
       properties:

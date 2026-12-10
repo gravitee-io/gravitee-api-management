@@ -35,6 +35,7 @@ import inmemory.ClientCertificateRequestCrudServiceInMemory;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService.CertificateInfo;
+import io.gravitee.apim.core.application_certificate.exception.InvalidGracePeriodException;
 import io.gravitee.apim.core.application_certificate.model.CertificateSigningRequest;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequest;
@@ -242,6 +243,32 @@ class ApplicationResourceTest extends AbstractResourceTest {
 
             assertThat(response.getStatus()).isEqualTo(NOT_FOUND_404);
             verifyNoInteractions(clientCertificateDomainService);
+        }
+
+        @Test
+        void should_refuse_a_certificate_on_an_archived_application() {
+            applicationCrudService.initWith(
+                List.of(
+                    BaseApplicationEntity.builder().id(APPLICATION_ID).name("Payments").environmentId(ENV_ID).status("ARCHIVED").build()
+                )
+            );
+
+            var response = rootTarget("certificates").request().post(Entity.json(aCertificate()));
+
+            assertThat(response.getStatus()).isEqualTo(FORBIDDEN_403);
+            verifyNoInteractions(clientCertificateDomainService);
+        }
+
+        @Test
+        void should_return_400_when_the_end_date_of_the_current_certificate_is_refused() {
+            when(clientCertificateDomainService.create(eq(APPLICATION_ID), any(), any())).thenThrow(
+                InvalidGracePeriodException.inThePast(APPLICATION_ID)
+            );
+
+            var response = rootTarget("certificates").request().post(Entity.json(aCertificate().currentCertificateEndsAt(GRACE_END)));
+
+            assertThat(response.getStatus()).isEqualTo(BAD_REQUEST_400);
+            assertThat(response.readEntity(String.class)).contains("The end date of the current certificate must not be in the past.");
         }
 
         @Test

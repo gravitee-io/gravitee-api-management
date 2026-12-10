@@ -26,6 +26,8 @@ import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.RO
 import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.ROLE_ENVIRONMENT_API_PUBLISHER;
 import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.ROLE_ENVIRONMENT_EDGE_MANAGER;
 import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.ROLE_ENVIRONMENT_FEDERATION_AGENT;
+import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.ROLE_ENVIRONMENT_GAMMA_AUTHZ_ADMIN;
+import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.ROLE_ENVIRONMENT_GAMMA_IDENTITY_ADMIN;
 import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.apiPrimaryOwnerPermissions;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -58,6 +60,8 @@ class DefaultRoleEntityDefinitionTest {
         assertThat(ROLE_ENVIRONMENT_API_PUBLISHER.getPermissions()).doesNotContainKey(clientCertificate);
         assertThat(ROLE_ENVIRONMENT_FEDERATION_AGENT.getPermissions()).doesNotContainKey(clientCertificate);
         assertThat(ROLE_ENVIRONMENT_EDGE_MANAGER.getPermissions()).doesNotContainKey(clientCertificate);
+        assertThat(ROLE_ENVIRONMENT_GAMMA_IDENTITY_ADMIN.getPermissions()).doesNotContainKey(clientCertificate);
+        assertThat(ROLE_ENVIRONMENT_GAMMA_AUTHZ_ADMIN.getPermissions()).doesNotContainKey(clientCertificate);
     }
 
     @Test

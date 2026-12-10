@@ -20,6 +20,7 @@ import io.gravitee.apim.core.application.crud_service.ApplicationCrudService;
 import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateRequestCrudService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService;
+import io.gravitee.apim.core.application_certificate.exception.ClientCertificateNotAllowedException;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequestStatus;
 import io.gravitee.rest.api.service.common.GraviteeContext;
@@ -31,6 +32,8 @@ import lombok.RequiredArgsConstructor;
 @UseCase
 @RequiredArgsConstructor
 public class CreateClientCertificateUseCase {
+
+    private static final String ARCHIVED = "ARCHIVED";
 
     private final ClientCertificateDomainService clientCertificateDomainService;
     private final ClientCertificateValidationDomainService clientCertificateValidationDomainService;
@@ -67,12 +70,16 @@ public class CreateClientCertificateUseCase {
 
     /**
      * A caller holding the environment's CLIENT_CERTIFICATE permission is not a member of the application, so the
-     * permission check does not tie the application to the environment: this does.
+     * permission check does not tie the application to the environment: this does. Archiving deletes an application's
+     * certificates, so none is added afterwards.
      */
     private void ensureApplicationInEnvironment(String applicationId, String environmentId) {
         var application = applicationCrudService.findById(applicationId, environmentId);
         if (!Objects.equals(environmentId, application.getEnvironmentId())) {
             throw new ApplicationNotFoundException(applicationId);
+        }
+        if (ARCHIVED.equals(application.getStatus())) {
+            throw ClientCertificateNotAllowedException.archived(applicationId);
         }
     }
 
