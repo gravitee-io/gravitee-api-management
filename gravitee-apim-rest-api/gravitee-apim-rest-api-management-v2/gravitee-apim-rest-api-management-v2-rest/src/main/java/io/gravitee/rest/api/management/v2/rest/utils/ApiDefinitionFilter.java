@@ -57,9 +57,31 @@ public final class ApiDefinitionFilter {
         }
     }
 
-    private static void filterSensitiveData(ApiEntity apiEntity) {
-        List<Listener> listeners = apiEntity.getListeners();
+    /**
+     * Same as {@link #filterSensitiveData(GenericApiEntity)}, on the definition of an HTTP API returned by a write that answers with the
+     * definition (the API patch).
+     */
+    public static void filterSensitiveDefinitionData(io.gravitee.definition.model.v4.Api definition) {
+        filterHttpListeners(definition.getListeners());
+        definition.setEndpointGroups(null);
+        definition.setFlows(null);
+        definition.setProperties(null);
+        definition.setServices(null);
+        definition.setResources(null);
+        definition.setResponseTemplates(null);
+    }
 
+    private static void filterSensitiveData(ApiEntity apiEntity) {
+        filterHttpListeners(apiEntity.getListeners());
+        apiEntity.setEndpointGroups(null);
+        apiEntity.setFlows(null);
+        apiEntity.setProperties(null);
+        apiEntity.setServices(null);
+        apiEntity.setResources(null);
+        apiEntity.setResponseTemplates(null);
+    }
+
+    private static void filterHttpListeners(List<Listener> listeners) {
         stream(listeners)
             .filter(listener -> ListenerType.HTTP == listener.getType())
             .findFirst()
@@ -74,12 +96,6 @@ public final class ApiDefinitionFilter {
                 }
             });
         reduceEntrypointConfigurationsToLogging(listeners);
-        apiEntity.setEndpointGroups(null);
-        apiEntity.setFlows(null);
-        apiEntity.setProperties(null);
-        apiEntity.setServices(null);
-        apiEntity.setResources(null);
-        apiEntity.setResponseTemplates(null);
     }
 
     private static void filterSensitiveData(NativeApiEntity apiEntity) {
