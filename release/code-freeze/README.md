@@ -3,10 +3,10 @@
 Opening a minor: cutting `<major>.<minor>.x` off master, moving master on to the next minor, and
 giving the new line everything it needs to build, deploy and release on its own.
 
-`release/code-freeze.sh` runs the nine steps below in order; each is also runnable on its own, and
-the entry point takes a step number to resume from (`./release/code-freeze.sh 5`).
+`release/code-freeze.sh` runs the eight steps below in order; each is also runnable on its own, and
+the entry point takes a step number to resume from (`./release/code-freeze.sh 6`).
 
-**It asks before anything that leaves the machine** — the two pushes, the label, the chart, the
+**It asks before anything that leaves the machine** — the two pushes, the label, the
 `cloud-apim` pull request, each schedule, whose payload is printed first. `y` runs it, `s` skips it
 and carries on, anything else stops the freeze where it is; `-f` answers `y` to all of them.
 
@@ -17,10 +17,9 @@ version's life is [`../end-of-life/README.md`](../end-of-life/README.md).
 
 | | |
 |---|---|
-| `<major>.<minor>.x` | the support branch, at `<revision>-alpha.1-SNAPSHOT` |
+| `<major>.<minor>.x` | the support branch, at `<revision>-SNAPSHOT` as master had it |
 | `master` | moved on to `<major>.<minor+1>.0-SNAPSHOT` |
 | `apply-on-<major>-<minor>-x` | the GitHub label Mergify backports on |
-| `apim-<revision>-alpha.1.tgz` | the Helm chart, on the private OCI registry |
 | `<major>-<minor>-x` | the dev environment, through a pull request on `cloud-apim` |
 | 4 CircleCI schedules | Helm tests, Bridge Compatibility tests, Repository tests, and the nightly |
 
@@ -29,9 +28,8 @@ as an argument, so the freeze releases whatever master currently says it is.
 
 ## Prerequisites
 
-- `git`, `gh`, `az`, `helm`, `jq`, `curl` on the PATH — `_common.sh` refuses to go further without them.
+- `git`, `gh`, `jq`, `curl` on the PATH — `_common.sh` refuses to go further without them.
 - `release/.env` carrying `CIRCLECI_TOKEN`, for step 08.
-- Docker running, for the Helm push through Azure ACR.
 - `cloud-apim` cloned **beside** `gravitee-api-management`; step 00 clones it if it is missing.
 - Admin rights on the repository: step 03 pushes master directly, and master is protected.
 - **A Keeper record for the new environment, created beforehand**: step 06 asks for its UID and
@@ -44,17 +42,17 @@ as an argument, so the freeze releases whatever master currently says it is.
 |---|---|---|---|
 | 00 | `00-check-repos.sh` | Clones `cloud-apim` if absent | local |
 | 01 | `01-create-branch.sh` | Cuts `<major>.<minor>.x` off an up-to-date master | local |
-| 02 | `02-update-branch-version.sh` | Sets `-alpha.1` on both poms, **pins the core the branch will publish**, updates the portal OpenAPI and the chart; commits; pushes the branch | branch |
+| 02 | `02-push-branch.sh` | Pushes the branch as it was cut: no version is changed on it | branch |
 | 03 | `03-update-master-version.sh` | Bumps `<revision>` to the next minor on both poms, **moves the pin with it**, updates the portal OpenAPI and the chart; empties the chart's `artifacthub.io/changes`; adds the new line's Mergify backport rule; pushes master | master |
 | 04 | `04-create-github-label.sh` | `gh label create apply-on-<major>-<minor>-x` | GitHub |
-| 05 | `05-publish-helm-charts.sh` | `helm package` then `helm push` to `oci://graviteeio.azurecr.io/helm/` | Azure ACR |
-| 06 | `06-create-cloud-apim-env.sh` | Copies the previous environment, renames the version through `values.yaml`, **asks for the new Keeper record**, adds the otel-collector values, wires it into the three applicationsets, opens the pull request | cloud-apim |
+| 06 | `06-create-cloud-apim-env.sh` | Copies the previous environment, points its `apim` chart at `<major>.*` as master's does, renames the version through `values.yaml`, **asks for the new Keeper record**, adds the otel-collector values, wires it into the three applicationsets, opens the pull request | cloud-apim |
 | 07 | `07-update-google-oauth.sh` | **Manual.** Prints the origins and redirect URIs to add — Gamma console included — then waits on Enter | Google Cloud Console |
 | 08 | `08-create-circleci-triggers.sh` | Creates the branch's four scheduled pipelines, from the table it declares | CircleCI |
 
-Then, from the script's own closing summary, three things nobody has scripted: update the plugins
-that depend on the APIM BOM, release each library and plugin from alpha to its official version, and
-update those versions in the APIM pom.
+Then, from the script's own closing summary: put the line into a pre-release if one is wanted —
+`yarn prepare_pre_release <major>.<minor>`, see [the release README](../README.md) — and three
+things nobody has scripted: update the plugins that depend on the APIM BOM, release each library and
+plugin from alpha to its official version, and update those versions in the APIM pom.
 
 ## What the freeze does not do
 
@@ -65,8 +63,8 @@ does, because none of them fails loudly.
 
 Each branch pins the core it publishes itself — `set_core_pin` in `_common.sh` writes it and reads it
 back, because a `sed` that matches nothing exits 0. So a freeze leaves the new branch on
-`<major>.<minor>.0-alpha.1-SNAPSHOT` and master on `<major>.<minor+1>.0-SNAPSHOT`, and neither
-assembles a core the other publishes.
+`<major>.<minor>.0-SNAPSHOT` and master on `<major>.<minor+1>.0-SNAPSHOT`, and neither assembles a
+core the other publishes.
 
 What that does not do is make the new line releasable. A release refuses a SNAPSHOT pin — locally,
 through `assertPinIsReleasable`, before the pipeline is even triggered, and again in the publishing
@@ -133,7 +131,7 @@ opening 4.13 retires 4.9, once 4.13.0 is out. The freeze used to substitute the 
 new one in `.mergify.yml`, which retired it weeks early — a fix meant for it then had no backport rule
 and had to be carried by hand, with nothing to say so.
 
-The freeze now only adds, so the file carries five lines for as long as the alpha lasts. Removing the
+The freeze now only adds, so the file carries five lines until the new minor's first release. Removing the
 one that retires belongs to [the end-of-life runbook](../end-of-life/README.md), which the first
 release of the new minor triggers.
 
@@ -142,18 +140,14 @@ release of the new minor triggers.
 Creating the schedules is scripted, deleting them is not — the end-of-life runbook says the same and
 leaves the mirror script to this ticket.
 
-### Two substitutions that can quietly match nothing
+### A substitution that can quietly match nothing
 
-Both poms are edited with the root pom's values:
+Step 03 substitutes `<revision>${REVISION}</revision>` in both poms with the revision read from
+the **root** pom, so a distribution pom on another revision is skipped.
 
-- step 02 matches `<sha1 />` alone, so a pom already carrying the empty non-self-closing form is
-  skipped;
-- step 03 substitutes `<revision>${REVISION}</revision>` with the revision read from the **root**
-  pom, so a distribution pom on another revision is skipped.
-
-Today both poms carry `<revision>4.13.0</revision>` and `<sha1 />`, so both substitutions match.
-They are listed because the whole point of the two reactors is that those numbers stop agreeing, and
-a `sed` that matches nothing exits 0. The pin and the chart are the two writes that read themselves
+On master both poms carry the same revision, so the substitution matches. It is listed because the
+whole point of the two reactors is that those numbers stop agreeing, and a `sed` that matches nothing
+exits 0. The pin and the chart are the two writes that read themselves
 back; the others still do not.
 
 ### Nothing checks the result
@@ -182,16 +176,15 @@ this repository, which is why the inventory had missed them:
 
 ## Checks after the freeze
 
-- [ ] `<major>.<minor>.x` exists on the remote, at `<revision>-alpha.1-SNAPSHOT` in **both** poms.
+- [ ] `<major>.<minor>.x` exists on the remote, at `<revision>-SNAPSHOT` in **both** poms.
 - [ ] Master builds at `<major>.<minor+1>.0-SNAPSHOT` in **both** poms.
-- [ ] The new branch pins `<revision>-alpha.1-SNAPSHOT`, and master pins `<major>.<minor+1>.0-SNAPSHOT`.
+- [ ] The new branch pins `<revision>-SNAPSHOT`, and master pins `<major>.<minor+1>.0-SNAPSHOT`.
 - [ ] Releasing the new line for real is understood to need a core release first, which advances the
       pin on its own.
 - [ ] `.mergify.yml` names the new branch, and **still names the line that has not been retired yet**.
 - [ ] The bridge compatibility matrix names the new line, on the branch and on master.
 - [ ] The `apply-on-<major>-<minor>-x` label exists.
-- [ ] The chart is on the OCI registry under `apim-<revision>-alpha.1.tgz`, and names that version in
-      both `version` and `appVersion`.
+- [ ] The new environment's `Chart.yaml` in `cloud-apim` takes `apim` at `<major>.*`.
 - [ ] The `cloud-apim` pull request is open, and merged once reviewed.
 - [ ] The Google OAuth client carries the redirect URIs and origins step 07 prints for the new environment.
 - [ ] The new branch's four schedules exist, at the hours step 08 declares, and none is duplicated.

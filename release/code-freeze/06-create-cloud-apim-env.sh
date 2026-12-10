@@ -53,8 +53,15 @@ sed -i.bak "s|name: ${PREV_ENV_DIR_NAME}|name: ${ENV_DIR_NAME}|" "$CLOUD_APIM_RE
 rm -f "$CLOUD_APIM_REPO/$ENV_DIR_NAME/Chart.yaml.bak"
 sed -i.bak "s|description: ${PREV_ENV_DIR_NAME}|description: ${ENV_DIR_NAME}|" "$CLOUD_APIM_REPO/$ENV_DIR_NAME/Chart.yaml"
 rm -f "$CLOUD_APIM_REPO/$ENV_DIR_NAME/Chart.yaml.bak"
-sed -i.bak "s|version: ${MAJOR}\.${PREV_MINOR}\.\*|version: ${ALPHA_VERSION}|g" "$CLOUD_APIM_REPO/$ENV_DIR_NAME/Chart.yaml"
+# The apim chart follows the newest final one, as master's environment does: a range never matches a
+# pre-release, and the line publishes no chart before its first release. The images, not the chart,
+# are what follows the line — values.yaml tags them <major>.<minor>.x.
+sed -i.bak -E "s|version: ${MAJOR}\.${PREV_MINOR}[^[:space:]]*|version: ${MAJOR}.*|g" "$CLOUD_APIM_REPO/$ENV_DIR_NAME/Chart.yaml"
 rm -f "$CLOUD_APIM_REPO/$ENV_DIR_NAME/Chart.yaml.bak"
+if grep -nE "version: ${MAJOR}\.${PREV_MINOR}" "$CLOUD_APIM_REPO/$ENV_DIR_NAME/Chart.yaml"; then
+    echo "ERROR: $ENV_DIR_NAME/Chart.yaml still names ${MAJOR}.${PREV_MINOR} on the lines above." >&2
+    exit 1
+fi
 
 # values.yaml names the version in every separator the tooling around it needs: 4-12-x for hosts and
 # secrets, 4_12_x for indices, 4.12.x for image tags. The lookarounds keep 14.12 or 4.120 untouched.
