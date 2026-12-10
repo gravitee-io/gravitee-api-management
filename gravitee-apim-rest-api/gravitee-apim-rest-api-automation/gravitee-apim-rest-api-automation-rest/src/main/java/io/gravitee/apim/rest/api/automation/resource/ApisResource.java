@@ -26,7 +26,6 @@ import io.gravitee.apim.core.api.model.crd.ApiCRDStatus;
 import io.gravitee.apim.core.api.use_case.ImportApiCRDUseCase;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.shared_policy_group.crud_service.SharedPolicyGroupCrudService;
-import io.gravitee.apim.core.shared_policy_group.model.SharedPolicyGroup;
 import io.gravitee.apim.core.utils.CollectionUtils;
 import io.gravitee.apim.rest.api.automation.helpers.CrdIdHelper;
 import io.gravitee.apim.rest.api.automation.helpers.SharedPolicyGroupIdHelper;
@@ -139,12 +138,7 @@ public class ApisResource extends AbstractResource {
 
         ApiCRDStatus apiCRDStatus = importApiCRDUseCase.execute(new ImportApiCRDUseCase.Input(auditInfo, apiCRDSpec)).status();
 
-        SharedPolicyGroupIdHelper.replaceSharedPolicyGroupIdWithHrid(spec, crossId ->
-            sharedPolicyGroupCrudService
-                .findByEnvironmentIdAndCrossId(auditInfo.environmentId(), crossId)
-                .map(SharedPolicyGroup::getHrid)
-                .filter(hrid -> !hrid.isBlank())
-        );
+        SharedPolicyGroupIdHelper.replaceSharedPolicyGroupIdWithHrid(spec, sharedPolicyGroupCrudService, executionContext);
         return Response.ok(ApiMapper.INSTANCE.apiV4SpecAndStatusToApiV4State(spec, apiCRDStatus)).build();
     }
 
