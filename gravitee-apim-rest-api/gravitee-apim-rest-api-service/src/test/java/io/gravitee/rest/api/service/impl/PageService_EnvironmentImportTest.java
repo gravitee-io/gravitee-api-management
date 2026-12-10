@@ -80,6 +80,7 @@ class PageService_EnvironmentImportTest {
 
     private static final String ORGANIZATION = "ORG_A";
     private static final String ENVIRONMENT = "TENANT_A";
+    private static final String OTHER_ENVIRONMENT = "TENANT_B";
     private static final String API_ID = "api-1";
     private static final ExecutionContext TENANT_A_CONTEXT = new ExecutionContext(ORGANIZATION, ENVIRONMENT);
     private static final String SOURCE_TYPE = "files-fetcher";
@@ -179,7 +180,7 @@ class PageService_EnvironmentImportTest {
         store.put(apiRoot.getId(), apiRoot);
         store.put(apiIntro.getId(), apiIntro);
 
-        Throwable thrown = catchThrowable(() -> pageService.importFiles(TENANT_A_CONTEXT, anImport()));
+        pageService.importFiles(TENANT_A_CONTEXT, anImport());
 
         assertThat(store.get("api-root")).satisfies(root -> {
             assertThat(root.getReferenceType()).isEqualTo(PageReferenceType.API);
@@ -190,7 +191,33 @@ class PageService_EnvironmentImportTest {
             assertThat(intro.getReferenceId()).isEqualTo(API_ID);
             assertThat(intro.getContent()).isEqualTo("API content");
         });
-        assertThat(thrown).isNull();
+    }
+
+    @Test
+    void should_not_change_another_environment_import_when_importing_at_environment_level() {
+        storeTenantBPage("b-root", "ROOT", null, null);
+        storeTenantBPage("b-docs", "FOLDER", "docs", null);
+        storeTenantBPage("b-readme", "MARKDOWN", "readme", "b-docs");
+        storeTenantBPage("b-intro", "MARKDOWN", "intro", null);
+
+        pageService.importFiles(TENANT_A_CONTEXT, anImport());
+
+        assertThat(store.values())
+            .filteredOn(page -> page.getId().startsWith("b-"))
+            .hasSize(4)
+            .allSatisfy(page -> {
+                assertThat(page.getReferenceId()).isEqualTo(OTHER_ENVIRONMENT);
+                assertThat(page.getContent()).isEqualTo("Tenant B content");
+            });
+        List<Page> tenantAPages = store
+            .values()
+            .stream()
+            .filter(page -> ENVIRONMENT.equals(page.getReferenceId()))
+            .toList();
+        assertThat(tenantAPages).extracting(Page::getName).containsExactlyInAnyOrder(null, "docs", "readme", "intro");
+        assertThat(tenantAPages)
+            .filteredOn(page -> page.getParentId() != null)
+            .allSatisfy(page -> assertThat(store.get(page.getParentId()).getReferenceId()).isEqualTo(ENVIRONMENT));
     }
 
     @Test
@@ -332,6 +359,15 @@ class PageService_EnvironmentImportTest {
 
     private static String autoFetchSourceConfiguration() {
         return "{\"filepath\":\"/\",\"autoFetch\":true,\"fetchCron\":\"* * * * * *\"}";
+    }
+
+    private void storeTenantBPage(String id, String type, String name, String parentId) {
+        Page page = anApiPage(id, type, name, autoFetchSourceConfiguration());
+        page.setReferenceType(PageReferenceType.ENVIRONMENT);
+        page.setReferenceId(OTHER_ENVIRONMENT);
+        page.setParentId(parentId);
+        page.setContent("Tenant B content");
+        store.put(id, page);
     }
 
     private static Page anApiPage(String id, String type, String name, String sourceConfiguration) {
