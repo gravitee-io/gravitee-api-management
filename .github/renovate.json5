@@ -156,6 +156,18 @@
             "enabled": false
         },
         {
+            "description": "Support branches leave tests and build tooling alone, as they ship nothing to users. Matched before the lookup, so Renovate skips looking them up.",
+            "matchBaseBranches": ["/^\\d+\\.\\d+\\.x$/"],
+            "matchDepTypes": ["test", "build", "devDependencies"],
+            "enabled": false
+        },
+        {
+            "description": "Support branches keep the version ranges and tags they were released with.",
+            "matchBaseBranches": ["/^\\d+\\.\\d+\\.x$/"],
+            "matchUpdateTypes": ["pin", "digest", "pinDigest"],
+            "enabled": false
+        },
+        {
             "description": "Renovate has no credentials for the private Azure registry, so it can never look these images up.",
             "matchPackageNames": ["graviteeio.azurecr.io/**"],
             "enabled": false
