@@ -423,14 +423,21 @@ public class DefaultApiReactor extends AbstractApiReactor {
     /**
      * Reads the active runtime overlays once per request: the contributions kept here are the ones
      * {@link #prepareExecutionContext(MutableExecutionContext)} applies, so an overlay ending in between cannot pair the
-     * deployed tracer with the attributes of a session.
+     * deployed tracer with the attributes of a session. A request an overlay leaves out gets nothing from it.
      */
     @Override
     public TracingContext tracingContext(final MutableExecutionContext ctx) {
         if (runtimeOverlayContributions == null) {
             return tracingContext;
         }
-        var contributions = runtimeOverlayContributions.activeFor(api.getId());
+        var active = runtimeOverlayContributions.activeFor(api.getId());
+        if (active.isEmpty()) {
+            return tracingContext;
+        }
+        var contributions = active
+            .stream()
+            .filter(contribution -> contribution.appliesTo(ctx.request()))
+            .toList();
         if (contributions.isEmpty()) {
             return tracingContext;
         }
