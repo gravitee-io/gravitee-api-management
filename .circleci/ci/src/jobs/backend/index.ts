@@ -18,6 +18,7 @@ export * from './job-build-backend';
 export * from './job-check-graphene-versions';
 export * from './job-community-build-backend';
 export * from './job-deploy-distribution-resources';
+export * from './job-promote-release';
 export * from './job-publish-release';
 export * from './job-publish';
 export * from './job-test-definition';
