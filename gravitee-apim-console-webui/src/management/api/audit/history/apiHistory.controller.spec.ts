@@ -13,9 +13,16 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import angular, { IScope } from 'angular';
+
 import { of } from 'rxjs';
 
+import { readFileSync } from 'fs';
+import { join } from 'path';
+
 import ApiHistoryControllerAjs from './apiHistory.controller.ajs';
+
+const historyTemplate = readFileSync(join(__dirname, 'apiHistory.html'), 'utf8');
 
 describe('ApiHistoryControllerAjs', () => {
   let controller: ApiHistoryControllerAjs;
@@ -47,6 +54,84 @@ describe('ApiHistoryControllerAjs', () => {
     it('hides rollback for an API managed by automation', () => {
       (controller as any).api = { definition_context: { origin: 'kubernetes' } };
       expect(controller.canRollback()).toBe(false);
+    });
+  });
+
+  describe('rollbackOffered', () => {
+    const payload = JSON.stringify({ definition: JSON.stringify({ name: 'api', plans: [] }) });
+    const published = { id: 'event-2', payload };
+    const older = { event: { id: 'event-1', payload } };
+    const toDeploy = { isCurrentAPI: true, event: { payload } };
+
+    function select(origin: string, timeline: any[], selected: any) {
+      (controller as any).api = { definition_context: { origin } };
+      (controller as any).events = [published];
+      (controller as any).eventsTimeline = timeline;
+      (controller as any).studio = {};
+      controller.selectEvent(selected);
+    }
+
+    function compileHistory(historyController: ApiHistoryControllerAjs) {
+      const injector = angular.injector(['ng']);
+      const $compile = injector.get('$compile');
+      const $rootScope = injector.get('$rootScope');
+      const scope = $rootScope.$new() as IScope & { $ctrl: ApiHistoryControllerAjs };
+      scope.$ctrl = historyController;
+      const compiled = $compile(`<div>${historyTemplate}</div>`)(scope);
+      scope.$digest();
+      return compiled;
+    }
+
+    it('does not offer rollback the first time an older deployment of a managed API is selected', () => {
+      select('KUBERNETES', [{ event: published }, older], older);
+      expect(controller.rollbackOffered).toBe(false);
+    });
+
+    it('offers rollback for an older deployment of an API managed in the console', () => {
+      select('management', [{ event: published }, older], older);
+      expect(controller.rollbackOffered).toBe(true);
+    });
+
+    it('does not offer rollback for the latest published deployment', () => {
+      select('management', [{ event: published }], { event: published });
+      expect(controller.rollbackOffered).toBe(false);
+    });
+
+    it('offers rollback of the published deployment when undeployed changes exist', () => {
+      select('management', [toDeploy, { event: published }], { event: published });
+      expect(controller.rollbackOffered).toBe(true);
+    });
+
+    it('does not offer that rollback when the API is managed by automation', () => {
+      select('kubernetes', [toDeploy, { event: published }], { event: published });
+      expect(controller.rollbackOffered).toBe(false);
+    });
+
+    it('does not offer rollback for the undeployed changes row', () => {
+      select('management', [toDeploy, { event: published }], toDeploy);
+      expect(controller.rollbackOffered).toBe(false);
+    });
+
+    it('clears the offer when the selection is cleared', () => {
+      select('management', [{ event: published }, older], older);
+      controller.clearDataSelected();
+      expect(controller.rollbackOffered).toBe(false);
+    });
+
+    it('leaves the Rollback button out of the page after the first selection on a managed API', () => {
+      select('KUBERNETES', [{ event: published }, older], older);
+
+      const element = compileHistory(controller);
+      expect(element[0].querySelector('[data-testid="api-history-rollback-button"]')).toBeNull();
+      element.remove();
+    });
+
+    it('renders the Rollback button after the first selection on an API managed in the console', () => {
+      select('management', [{ event: published }, older], older);
+
+      const element = compileHistory(controller);
+      expect(element[0].querySelector('[data-testid="api-history-rollback-button"]')).not.toBeNull();
+      element.remove();
     });
   });
 
