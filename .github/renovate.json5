@@ -1,5 +1,5 @@
 {
-    "extends": ["github>gravitee-io/renovate-config","github>gravitee-io/renovate-config:automerge-patch","config:js-app"],
+    "extends": ["github>gravitee-io/renovate-config","config:js-app"],
     // Every x.y.x branch is a supported line: a new one is picked up when it is cut, and deleting it at end of support takes it out.
     "baseBranchPatterns": ["$default", "/^\\d+\\.\\d+\\.x$/"],
     "circleci": {
@@ -134,6 +134,25 @@
             "matchPackageNames": ["com.graviteesource{/,}**", "io.gravitee{/,}**"],
             "matchCurrentVersion": "/-beta\\./",
             "allowedVersions": "/-beta\\./"
+        },
+        {
+            "description": "Renovate never merges here, the shared preset's branch automerge included: every merge it makes restarts its whole job, which outruns the Mend time limit.",
+            "automerge": false
+        },
+        {
+            "description": "Mergify merges patch pull requests once the CI is green (see .mergify.yml). They stay out of the PR limits, as they need no more than an approval.",
+            "matchUpdateTypes": ["patch"],
+            // The gbuddy pin waits for its regeneration workflow and a review. Critical dependencies from the BOM review go in this list too, negated.
+            "matchDepNames": ["!@gravitee-io/gbuddy"],
+            "addLabels": ["renovate-automerge"],
+            "prConcurrentLimit": 0,
+            "prHourlyLimit": 0
+        },
+        {
+            "description": "Mergify also merges the minor updates of test and build dependencies, which the shared preset used to merge without a review.",
+            "matchUpdateTypes": ["minor"],
+            "matchDepTypes": ["provided", "test", "build", "import", "parent"],
+            "addLabels": ["renovate-automerge"]
         },
         {
             "description": "The gbuddy pin pull request opens at once, so the update workflow can report on it, and does not wait behind the shared limit on Renovate branches.",
