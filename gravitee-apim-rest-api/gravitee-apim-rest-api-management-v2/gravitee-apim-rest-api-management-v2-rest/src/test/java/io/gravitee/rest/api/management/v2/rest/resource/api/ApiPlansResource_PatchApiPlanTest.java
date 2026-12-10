@@ -252,6 +252,50 @@ public class ApiPlansResource_PatchApiPlanTest extends AbstractResourceTest {
         assertThat(response.readEntity(PlanV4.class).getSecurity().getConfiguration()).isNull();
     }
 
+    @Test
+    void should_return_400_and_leave_the_plan_unchanged_when_a_caller_who_cannot_read_the_gateway_details_copies_them() {
+        seedPlanWithSecurityConfiguration();
+        denyGatewayDefinitionRead();
+        var patchDoc = "[{\"op\":\"copy\",\"from\":\"/security\",\"path\":\"/description\"}]";
+
+        var response = rootTarget()
+            .path(PLAN)
+            .queryParam("dryRun", "true")
+            .request()
+            .method("PATCH", Entity.entity(patchDoc, JSON_PATCH_TYPE));
+
+        assertThat(response).hasStatus(BAD_REQUEST_400);
+        verify(updatePlanDomainService, never()).validate(any(), any(), any(), any());
+    }
+
+    @Test
+    void should_return_400_when_a_caller_who_cannot_read_the_gateway_details_patches_them() {
+        seedPlanWithSecurityConfiguration();
+        denyGatewayDefinitionRead();
+
+        var response = rootTarget()
+            .path(PLAN)
+            .request()
+            .method("PATCH", Entity.entity("{\"security\":{\"configuration\":{}}}", MERGE_PATCH_TYPE));
+
+        assertThat(response).hasStatus(BAD_REQUEST_400);
+        verify(updatePlanDomainService, never()).update(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void should_return_200_when_a_caller_who_can_read_the_gateway_details_tests_them() {
+        seedPlanWithSecurityConfiguration();
+        var patchDoc = "[{\"op\":\"test\",\"path\":\"/security/type\",\"value\":\"api-key\"}]";
+
+        var response = rootTarget()
+            .path(PLAN)
+            .queryParam("dryRun", "true")
+            .request()
+            .method("PATCH", Entity.entity(patchDoc, JSON_PATCH_TYPE));
+
+        assertThat(response).hasStatus(OK_200);
+    }
+
     private void seedPlanWithSecurityConfiguration() {
         var plan = PlanFixtures.aPlanHttpV4();
         planCrudServiceInMemory.reset();

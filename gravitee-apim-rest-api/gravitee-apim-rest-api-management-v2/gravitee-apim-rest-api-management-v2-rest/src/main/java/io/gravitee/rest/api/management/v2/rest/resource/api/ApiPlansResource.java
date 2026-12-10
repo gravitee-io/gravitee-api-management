@@ -395,6 +395,7 @@ public class ApiPlansResource extends AbstractResource {
                     .patchBody(body)
                     .dryRun(dryRun)
                     .auditInfo(getAuditInfo())
+                    .withoutPlanGatewayDetails(!canReadFullApiPlan(apiId))
                     .build()
             )
             .plan();
