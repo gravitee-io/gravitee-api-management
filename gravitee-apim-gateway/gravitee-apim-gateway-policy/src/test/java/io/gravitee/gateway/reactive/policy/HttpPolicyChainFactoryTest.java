@@ -21,6 +21,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.argThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -30,10 +31,13 @@ import static org.mockito.Mockito.when;
 import io.gravitee.definition.model.ExecutionMode;
 import io.gravitee.definition.model.flow.Flow;
 import io.gravitee.definition.model.flow.Step;
+import io.gravitee.gateway.policy.PolicyInitializationException;
 import io.gravitee.gateway.policy.PolicyMetadata;
 import io.gravitee.gateway.reactive.api.ExecutionPhase;
 import io.gravitee.gateway.reactive.api.policy.Policy;
 import io.gravitee.gateway.reactive.api.policy.http.HttpPolicy;
+import io.gravitee.gateway.reactive.core.context.DefaultExecutionContext;
+import io.gravitee.gateway.reactive.core.context.interruption.InterruptionFailureException;
 import io.gravitee.node.container.spring.SpringEnvironmentConfiguration;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -330,5 +334,37 @@ class HttpPolicyChainFactoryTest {
         step.setName(name);
         step.setEnabled(true);
         return step;
+    }
+
+    @Test
+    void should_reject_requests_reaching_a_step_whose_policy_cannot_be_initialized() {
+        final HttpPolicy nextPolicy = mock(HttpPolicy.class);
+        final Flow flow = mock(Flow.class);
+        final Step brokenStep = mock(Step.class);
+        final Step nextStep = mock(Step.class);
+        when(brokenStep.isEnabled()).thenReturn(true);
+        when(brokenStep.getPolicy()).thenReturn("broken");
+        when(nextStep.isEnabled()).thenReturn(true);
+        when(nextStep.getPolicy()).thenReturn("next");
+        when(flow.getPre()).thenReturn(List.of(brokenStep, nextStep));
+        when(
+            policyManager.create(eq(ExecutionPhase.REQUEST), argThat(metadata -> metadata != null && "broken".equals(metadata.getName())))
+        ).thenThrow(new PolicyInitializationException("broken", new IllegalStateException("Mock context failure")));
+        when(
+            policyManager.create(eq(ExecutionPhase.REQUEST), argThat(metadata -> metadata != null && "next".equals(metadata.getName())))
+        ).thenReturn(nextPolicy);
+
+        final HttpPolicyChain policyChain = cut.create("flowchain-test", flow, ExecutionPhase.REQUEST);
+
+        final DefaultExecutionContext ctx = TestExecutionContexts.httpExecutionContext();
+        policyChain
+            .execute(ctx)
+            .test()
+            .assertError(
+                error ->
+                    error instanceof InterruptionFailureException interruption &&
+                    "POLICY_INITIALIZATION_FAILED".equals(interruption.getExecutionFailure().key())
+            );
+        verify(nextPolicy, never()).onRequest(any());
     }
 }

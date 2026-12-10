@@ -19,6 +19,7 @@ import static org.reflections.ReflectionUtils.withModifier;
 import static org.reflections.ReflectionUtils.withParametersCount;
 
 import com.google.common.base.Predicate;
+import io.gravitee.gateway.policy.PolicyInitializationException;
 import io.gravitee.gateway.policy.PolicyManifest;
 import io.gravitee.gateway.policy.PolicyPluginFactory;
 import io.gravitee.policy.api.PolicyConfiguration;
@@ -62,23 +63,23 @@ public class PolicyPluginFactoryImpl implements PolicyPluginFactory {
     }
 
     private <T> T createInstance(Class<T> policyClass, PolicyConfiguration policyConfiguration) {
-        T policyInst = null;
-
         Constructor<T> constr = lookingForConstructor(policyClass);
 
-        if (constr != null) {
-            try {
-                if (constr.getParameterCount() > 0) {
-                    policyInst = constr.newInstance(policyConfiguration);
-                } else {
-                    policyInst = constr.newInstance();
-                }
-            } catch (IllegalAccessException | InstantiationException | InvocationTargetException ex) {
-                log.error("Unable to instantiate policy {}", policyClass.getName(), ex);
-            }
+        if (constr == null) {
+            throw new PolicyInitializationException(policyClass.getName(), new NoSuchMethodException("No usable constructor"));
         }
 
-        return policyInst;
+        try {
+            if (constr.getParameterCount() > 0) {
+                return constr.newInstance(policyConfiguration);
+            }
+            return constr.newInstance();
+        } catch (InvocationTargetException ex) {
+            throw new PolicyInitializationException(policyClass.getName(), ex.getCause());
+        } catch (IllegalAccessException | InstantiationException | LinkageError ex) {
+            // LinkageError: a failing static initializer surfaces as ExceptionInInitializerError, then NoClassDefFoundError.
+            throw new PolicyInitializationException(policyClass.getName(), ex);
+        }
     }
 
     private <T> Constructor<T> lookingForConstructor(Class<T> policyClass) {
