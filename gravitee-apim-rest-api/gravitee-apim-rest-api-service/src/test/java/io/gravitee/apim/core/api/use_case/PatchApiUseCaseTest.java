@@ -963,6 +963,59 @@ class PatchApiUseCaseTest {
     }
 
     @Nested
+    class DefinitionDetailsWithoutDefinitionRead {
+
+        PatchApiUseCase.Output executeWithoutDefinitionRead(String body) {
+            return cut.execute(
+                PatchApiUseCase.Input.builder()
+                    .apiId(API_ID)
+                    .patchType(PatchApiUseCase.PatchType.JSON_PATCH)
+                    .patchBody(body)
+                    .dryRun(true)
+                    .auditInfo(AuditInfoFixtures.anAuditInfo(ORGANIZATION_ID, ENVIRONMENT_ID, USER_ID))
+                    .withoutDefinitionRead(true)
+                    .build()
+            );
+        }
+
+        @ParameterizedTest
+        @ValueSource(
+            strings = {
+                "[{\"op\":\"copy\",\"from\":\"/flows/0/name\",\"path\":\"/description\"}]",
+                "[{\"op\":\"move\",\"from\":\"/flows\",\"path\":\"/tags\"}]",
+                "[{\"op\":\"test\",\"path\":\"/flows/0/name\",\"value\":\"flow\"}]",
+                "[{\"op\":\"copy\",\"from\":\"/properties/0/value\",\"path\":\"/description\"}]",
+                "[{\"op\":\"copy\",\"from\":\"/listeners/0/paths\",\"path\":\"/labels\"}]",
+                "[{\"op\":\"test\",\"path\":\"/resources/0/configuration\",\"value\":{}}]",
+                "[{\"op\":\"test\",\"path\":\"/endpointGroups/0/endpoints/0/configuration\",\"value\":{}}]",
+                "[{\"op\":\"test\",\"path\":\"/services\",\"value\":{}}]",
+                "[{\"op\":\"test\",\"path\":\"/responseTemplates\",\"value\":{}}]",
+                "[{\"op\":\"remove\",\"path\":\"/flows/0/request/0\"}]",
+                "[{\"op\":\"replace\",\"path\":\"/properties/0/value\",\"value\":\"new\"}]",
+            }
+        )
+        void reading_or_probing_a_definition_detail_is_rejected(String body) {
+            assertThatThrownBy(() -> executeWithoutDefinitionRead(body))
+                .isInstanceOf(ApiPatchNotAllowedException.class)
+                .hasMessageContaining("API_DEFINITION[READ]");
+            verify(updateApiDomainService, never()).validateV4(any(), any());
+        }
+
+        @Test
+        void writing_the_flows_or_reading_another_field_is_applied() {
+            stubValidateV4ReturnsArgument();
+
+            var output = executeWithoutDefinitionRead(
+                "[{\"op\":\"test\",\"path\":\"/name\",\"value\":\"" +
+                    ApiFixtures.aProxyApiV4().getName() +
+                    "\"},{\"op\":\"replace\",\"path\":\"/flows\",\"value\":[{\"name\":\"written\",\"enabled\":true}]}]"
+            );
+
+            assertThat(output.api().getApiDefinitionHttpV4().getFlows()).extracting(Flow::getName).containsExactly("written");
+        }
+    }
+
+    @Nested
     class JsonPatchSpecific {
 
         @Test
