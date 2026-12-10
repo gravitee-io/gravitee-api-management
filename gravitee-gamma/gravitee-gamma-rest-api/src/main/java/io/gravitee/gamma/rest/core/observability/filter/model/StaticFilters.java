@@ -369,7 +369,7 @@ public enum StaticFilters {
         return name != null && END_USER.contains(name);
     }
 
-    public static Set<String> endUser() {
+    public static Set<String> endUserNames() {
         return END_USER;
     }
 

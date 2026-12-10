@@ -46,9 +46,7 @@ public class SearchGroupByAnalyticsUseCase {
     private final EndUserDisplaySettingDomainService endUserDisplaySetting;
 
     public Output execute(ExecutionContext executionContext, Input input) {
-        if (input.namesEndUser()) {
-            endUserDisplaySetting.requireDisplayed(executionContext.getOrganizationId(), FilterSpec.Name.USER);
-        }
+        endUserDisplaySetting.requireDisplayedIfNamed(executionContext.getOrganizationId(), input.endUserNamed());
         ApiAnalyticsSpecification.forSearchGroupByAnalytics().throwIfNotSatisfied(
             apiCrudService.get(input.api()),
             executionContext,
@@ -123,8 +121,8 @@ public class SearchGroupByAnalyticsUseCase {
         Optional<AnalyticsQueryService.GroupByQuery.Order> order,
         Optional<String> query // new query parameter
     ) {
-        public boolean namesEndUser() {
-            return EndUserField.names(field);
+        public Optional<FilterSpec.Name> endUserNamed() {
+            return EndUserField.named(field);
         }
     }
 

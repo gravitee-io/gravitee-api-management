@@ -85,7 +85,7 @@ public class ComputeTimeSeriesUseCase {
     public record Output(TimeSeriesResponse response) {}
 
     public Output execute(Input input) {
-        input.request.endUserNamed().ifPresent(named -> endUserDisplaySetting.requireDisplayed(input.auditInfo.organizationId(), named));
+        endUserDisplaySetting.requireDisplayedIfNamed(input.auditInfo.organizationId(), input.request.endUserNamed());
         validator.validateTimeSeriesRequest(input.request);
         return compute(
             contextLoader.load(input.auditInfo, input.scope(), input.request.dataKind(queryContextProvider::identifiesCaller)),
@@ -100,7 +100,7 @@ public class ComputeTimeSeriesUseCase {
      * {@code NATIVE_PRINCIPAL}) is refused while the organization does not display the end user.
      */
     public Output executeForApis(AuditInfo auditInfo, TimeSeriesRequest request, Set<String> authorizedApiIds) {
-        request.endUserNamed().ifPresent(named -> endUserDisplaySetting.requireDisplayed(auditInfo.organizationId(), named));
+        endUserDisplaySetting.requireDisplayedIfNamed(auditInfo.organizationId(), request.endUserNamed());
         validator.validateTimeSeriesRequest(request);
         return compute(AnalyticsQueryContext.forApis(auditInfo, authorizedApiIds), request);
     }

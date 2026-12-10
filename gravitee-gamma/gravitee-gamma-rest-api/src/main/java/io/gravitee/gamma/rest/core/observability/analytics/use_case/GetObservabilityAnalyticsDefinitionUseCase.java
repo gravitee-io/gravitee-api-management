@@ -131,7 +131,7 @@ public class GetObservabilityAnalyticsDefinitionUseCase {
 
     private static MetricDefinition withoutEndUser(MetricDefinition metric) {
         var shown = metric;
-        for (var endUser : StaticFilters.endUser()) {
+        for (var endUser : StaticFilters.endUserNames()) {
             shown = shown.without(endUser);
         }
         return shown;

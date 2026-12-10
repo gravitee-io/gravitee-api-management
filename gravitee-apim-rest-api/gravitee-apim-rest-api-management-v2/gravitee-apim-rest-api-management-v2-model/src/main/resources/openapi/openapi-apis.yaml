@@ -4422,7 +4422,7 @@ components:
                     type: boolean
                     description: |-
                         Report the authenticated Kafka principal on connection analytics. Only applicable to Native v4 APIs; ignored on HTTP v4 requests and omitted from HTTP v4 responses.
-                        Absent means `false`, so an update that omits it turns reporting off. The gateway reports a principal validated by the broker (`DELEGATE_TO_BROKER`) or by an OAuth2 or JWT plan, never one from an API key plan. The value can be personal data, such as an OAuth token subject.
+                        Absent means `false`, so an update that omits it turns reporting off. The gateway reports a principal validated by the broker (`DELEGATE_TO_BROKER`) or by an OAuth2 or JWT plan, never one from an API key plan. The value can be personal data, such as an OAuth token subject: like the end user of an HTTP call, a reported principal is shown in logs and offered as a filter or facet only while the organization setting `logging.user.displayed` is on (off by default).
                 otelLogs:
                     $ref: "#/components/schemas/OtelLogsV4"
         Api:

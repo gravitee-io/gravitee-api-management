@@ -27,6 +27,7 @@ import fixtures.core.model.ApiFixtures;
 import fixtures.core.model.AuditInfoFixtures;
 import fixtures.repository.ConnectionLogFixtures;
 import io.gravitee.apim.core.analytics.model.ApiDataKind;
+import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
 import io.gravitee.apim.core.analytics_engine.model.FilterSpec;
 import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.api_product.query_service.ApiProductQueryService;
@@ -45,11 +46,13 @@ import io.gravitee.apim.core.logs_engine.model.StringFilter;
 import io.gravitee.apim.core.logs_engine.use_case.SearchEnvironmentLogsUseCase.Input;
 import io.gravitee.apim.core.observability.model.FilterOperator;
 import io.gravitee.apim.core.observability.model.Signal;
+import io.gravitee.apim.core.parameters.query_service.ParametersQueryService;
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
 import io.gravitee.apim.core.user.domain_service.UserContextLoader;
 import io.gravitee.apim.core.user.model.UserContext;
 import io.gravitee.apim.infra.domain_service.analytics_engine.definition.AnalyticsDefinitionYAMLQueryService;
 import io.gravitee.rest.api.model.analytics.SearchLogsFilters;
+import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.v4.log.connection.BaseConnectionLog;
 import java.util.List;
 import java.util.Map;
@@ -124,6 +127,9 @@ class ObservabilityLogsFilterCoverageTest {
         var applicationCrudService = mock(ApplicationCrudService.class);
         var instanceQueryService = mock(InstanceQueryService.class);
         var apiProductQueryService = mock(ApiProductQueryService.class);
+        // NATIVE_PRINCIPAL is a LOGS filter offered only while the organization displays end users.
+        var parametersQueryService = mock(ParametersQueryService.class);
+        when(parametersQueryService.findAsBoolean(eq(Key.LOGGING_USER_DISPLAYED), any())).thenReturn(true);
         useCase = new SearchEnvironmentLogsUseCase(
             connectionLogsCrudService,
             userContextLoader,
@@ -131,7 +137,8 @@ class ObservabilityLogsFilterCoverageTest {
             planCrudService,
             applicationCrudService,
             instanceQueryService,
-            apiProductQueryService
+            apiProductQueryService,
+            new EndUserDisplaySettingDomainService(parametersQueryService)
         );
         when(connectionLogsCrudService.searchApiConnectionLogs(any(), any(), any(), any())).thenReturn(
             new io.gravitee.rest.api.model.v4.log.SearchLogsResponse<>(1, List.of(LOG))

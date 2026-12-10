@@ -17,6 +17,8 @@ package io.gravitee.apim.core.logs_engine.use_case;
 
 import io.gravitee.apim.core.UseCase;
 import io.gravitee.apim.core.analytics.model.ApiDataKind;
+import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
+import io.gravitee.apim.core.analytics_engine.model.FilterSpec;
 import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.api_product.model.ApiProduct;
 import io.gravitee.apim.core.api_product.query_service.ApiProductQueryService;
@@ -85,6 +87,7 @@ public class SearchEnvironmentLogsUseCase {
     private final ApplicationCrudService applicationCrudService;
     private final InstanceQueryService instanceQueryService;
     private final ApiProductQueryService apiProductQueryService;
+    private final EndUserDisplaySettingDomainService endUserDisplaySetting;
 
     public SearchEnvironmentLogsUseCase(
         ConnectionLogsCrudService connectionLogsCrudService,
@@ -93,7 +96,8 @@ public class SearchEnvironmentLogsUseCase {
         PlanCrudService planCrudService,
         ApplicationCrudService applicationCrudService,
         InstanceQueryService instanceQueryService,
-        ApiProductQueryService apiProductQueryService
+        ApiProductQueryService apiProductQueryService,
+        EndUserDisplaySettingDomainService endUserDisplaySetting
     ) {
         this.connectionLogsCrudService = connectionLogsCrudService;
         this.userContextLoader = userContextLoader;
@@ -102,6 +106,7 @@ public class SearchEnvironmentLogsUseCase {
         this.applicationCrudService = applicationCrudService;
         this.instanceQueryService = instanceQueryService;
         this.apiProductQueryService = apiProductQueryService;
+        this.endUserDisplaySetting = endUserDisplaySetting;
     }
 
     public record Input(AuditInfo auditInfo, SearchLogsRequest request) {}
@@ -109,6 +114,7 @@ public class SearchEnvironmentLogsUseCase {
     public record Output(SearchLogsResponse response) {}
 
     public Output execute(Input input) {
+        endUserDisplaySetting.requireDisplayedIfNamed(input.auditInfo.organizationId(), endUserNamed(input.request));
         var executionContext = new ExecutionContext(input.auditInfo.organizationId(), input.auditInfo.environmentId());
         var pageable = buildPageable(input.request);
 
@@ -134,6 +140,20 @@ public class SearchEnvironmentLogsUseCase {
         var namedResponse = logNamesPostProcessor.mapLogNames(enrichedContext, response);
 
         return new Output(enrichWithApiProductNames(executionContext, namedResponse));
+    }
+
+    /**
+     * The end-user field a filter names: the logs engine has one, the principal of a native Kafka connection. This search
+     * reads HTTP APIs only, so such a filter matches nothing here, yet it is refused like everywhere else while the
+     * organization does not display end users ({@code logging.user.displayed}).
+     */
+    private static Optional<FilterSpec.Name> endUserNamed(SearchLogsRequest request) {
+        return Stream.ofNullable(request.filters())
+            .flatMap(List::stream)
+            .map(filter -> filterName(filter.actualInstance()))
+            .filter(name -> name == FilterName.NATIVE_PRINCIPAL)
+            .findFirst()
+            .map(name -> FilterSpec.Name.NATIVE_PRINCIPAL);
     }
 
     private Pageable buildPageable(SearchLogsRequest request) {

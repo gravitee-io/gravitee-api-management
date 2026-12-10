@@ -18,7 +18,10 @@ package io.gravitee.apim.core.analytics_engine.domain_service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import fixtures.core.model.FilterSpecFixtures;
@@ -32,6 +35,7 @@ import io.gravitee.apim.core.parameters.query_service.ParametersQueryService;
 import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
@@ -83,6 +87,16 @@ class EndUserDisplaySettingDomainServiceTest {
 
             assertThatCode(() -> service.requireDisplayed("org-displaying", FilterSpec.Name.USER)).doesNotThrowAnyException();
             assertThatCode(() -> service.requireDisplayed("org-displaying", FilterSpec.Name.NATIVE_PRINCIPAL)).doesNotThrowAnyException();
+        }
+
+        @Test
+        void should_refuse_the_field_named_only_when_one_is() {
+            assertThatThrownBy(() ->
+                service.requireDisplayedIfNamed("org-hiding", Optional.of(FilterSpec.Name.NATIVE_PRINCIPAL))
+            ).hasMessage("Filter 'NATIVE_PRINCIPAL' needs the organization setting 'logging.user.displayed'");
+
+            assertThatCode(() -> service.requireDisplayedIfNamed("org-hiding", Optional.empty())).doesNotThrowAnyException();
+            verify(parametersQueryService, times(1)).findAsBoolean(any(), any());
         }
     }
 

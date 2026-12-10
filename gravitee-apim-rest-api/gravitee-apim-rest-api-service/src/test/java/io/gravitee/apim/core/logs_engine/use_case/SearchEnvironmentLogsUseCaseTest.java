@@ -25,6 +25,8 @@ import fixtures.core.model.ApiFixtures;
 import fixtures.core.model.AuditInfoFixtures;
 import fixtures.repository.ConnectionLogFixtures;
 import io.gravitee.apim.core.analytics.model.ApiDataKind;
+import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
+import io.gravitee.apim.core.analytics_engine.exception.InvalidQueryException;
 import io.gravitee.apim.core.analytics_engine.model.FilterSpec;
 import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.api_product.model.ApiProduct;
@@ -48,6 +50,8 @@ import io.gravitee.apim.core.logs_engine.model.SearchLogsRequest;
 import io.gravitee.apim.core.logs_engine.model.StringFilter;
 import io.gravitee.apim.core.logs_engine.model.TimeRange;
 import io.gravitee.apim.core.logs_engine.use_case.SearchEnvironmentLogsUseCase.Input;
+import io.gravitee.apim.core.parameters.model.ParameterContext;
+import io.gravitee.apim.core.parameters.query_service.ParametersQueryService;
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.user.domain_service.UserContextLoader;
@@ -57,6 +61,8 @@ import io.gravitee.common.http.HttpMethod;
 import io.gravitee.rest.api.model.analytics.Range;
 import io.gravitee.rest.api.model.analytics.SearchLogsFilters;
 import io.gravitee.rest.api.model.common.Pageable;
+import io.gravitee.rest.api.model.parameters.Key;
+import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import io.gravitee.rest.api.model.v4.log.connection.BaseConnectionLog;
 import io.gravitee.rest.api.model.v4.log.connection.ConnectionDiagnosticModel;
 import io.gravitee.rest.api.service.common.ExecutionContext;
@@ -98,6 +104,7 @@ class SearchEnvironmentLogsUseCaseTest {
     private ApplicationCrudService applicationCrudService;
     private InstanceQueryService instanceQueryService;
     private ApiProductQueryService apiProductQueryService;
+    private ParametersQueryService parametersQueryService;
     private SearchEnvironmentLogsUseCase useCase;
 
     @BeforeEach
@@ -109,6 +116,7 @@ class SearchEnvironmentLogsUseCaseTest {
         applicationCrudService = mock(ApplicationCrudService.class);
         instanceQueryService = mock(InstanceQueryService.class);
         apiProductQueryService = mock(ApiProductQueryService.class);
+        parametersQueryService = mock(ParametersQueryService.class);
         useCase = new SearchEnvironmentLogsUseCase(
             connectionLogsCrudService,
             userContextLoader,
@@ -116,8 +124,18 @@ class SearchEnvironmentLogsUseCaseTest {
             planCrudService,
             applicationCrudService,
             instanceQueryService,
-            apiProductQueryService
+            apiProductQueryService,
+            new EndUserDisplaySettingDomainService(parametersQueryService)
         );
+    }
+
+    private void givenTheOrganizationDisplaysEndUsers() {
+        when(
+            parametersQueryService.findAsBoolean(
+                Key.LOGGING_USER_DISPLAYED,
+                new ParameterContext(null, AUDIT_INFO.organizationId(), ParameterReferenceType.ORGANIZATION)
+            )
+        ).thenReturn(true);
     }
 
     @Nested
@@ -523,6 +541,7 @@ class SearchEnvironmentLogsUseCaseTest {
         @ParameterizedTest
         @MethodSource("nativePrincipalFiltersProvider")
         void should_intersect_native_principal_filters(List<Filter> filters, String[] expectedPrincipals) {
+            givenTheOrganizationDisplaysEndUsers();
             var request = new SearchLogsRequest(null, filters, 1, 10);
 
             when_searching(request);
@@ -552,6 +571,40 @@ class SearchEnvironmentLogsUseCaseTest {
                     new String[] { "orders-service" }
                 )
             );
+        }
+
+        @ParameterizedTest
+        @MethodSource("nativePrincipalFilterProvider")
+        void should_refuse_a_native_principal_filter_while_the_organization_does_not_display_end_users(Filter filter) {
+            var request = new SearchLogsRequest(null, List.of(filter), 1, 10);
+
+            assertThatThrownBy(() -> when_searching(request))
+                .isInstanceOfSatisfying(InvalidQueryException.class, refusal ->
+                    assertThat(refusal.getTechnicalCode()).isEqualTo("observability.filter.end_user_not_displayed")
+                )
+                .hasMessage("Filter 'NATIVE_PRINCIPAL' needs the organization setting 'logging.user.displayed'");
+            verifyNoInteractions(connectionLogsCrudService);
+        }
+
+        static Stream<Filter> nativePrincipalFilterProvider() {
+            return Stream.of(
+                new Filter(new StringFilter(FilterName.NATIVE_PRINCIPAL, Operator.EQ, "orders-service")),
+                new Filter(new ArrayFilter(FilterName.NATIVE_PRINCIPAL, Operator.IN, List.of("orders-service")))
+            );
+        }
+
+        @Test
+        void should_not_read_the_end_user_setting_without_a_native_principal_filter() {
+            var request = new SearchLogsRequest(
+                null,
+                List.of(new Filter(new StringFilter(FilterName.NATIVE_CLIENT_ID, Operator.EQ, "orders-client"))),
+                1,
+                10
+            );
+
+            when_searching(request);
+
+            verifyNoInteractions(parametersQueryService);
         }
 
         @ParameterizedTest

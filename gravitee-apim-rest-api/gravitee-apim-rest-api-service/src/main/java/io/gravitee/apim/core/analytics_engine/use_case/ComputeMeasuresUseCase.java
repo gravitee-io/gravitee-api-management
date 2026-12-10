@@ -80,7 +80,7 @@ public class ComputeMeasuresUseCase {
     public record Output(MeasuresResponse response) {}
 
     public Output execute(Input input) {
-        input.request.endUserNamed().ifPresent(named -> endUserDisplaySetting.requireDisplayed(input.auditInfo.organizationId(), named));
+        endUserDisplaySetting.requireDisplayedIfNamed(input.auditInfo.organizationId(), input.request.endUserNamed());
         return compute(
             contextLoader.load(input.auditInfo, input.scope(), input.request.dataKind(queryContextProvider::identifiesCaller)),
             input.request
@@ -94,7 +94,7 @@ public class ComputeMeasuresUseCase {
      * {@code NATIVE_PRINCIPAL}) is refused while the organization does not display the end user.
      */
     public Output executeForApis(AuditInfo auditInfo, MeasuresRequest request, Set<String> authorizedApiIds) {
-        request.endUserNamed().ifPresent(named -> endUserDisplaySetting.requireDisplayed(auditInfo.organizationId(), named));
+        endUserDisplaySetting.requireDisplayedIfNamed(auditInfo.organizationId(), request.endUserNamed());
         return compute(AnalyticsQueryContext.forApis(auditInfo, authorizedApiIds), request);
     }
 

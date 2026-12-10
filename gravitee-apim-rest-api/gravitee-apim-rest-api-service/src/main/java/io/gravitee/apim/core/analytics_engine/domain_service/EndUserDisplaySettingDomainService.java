@@ -25,6 +25,7 @@ import io.gravitee.apim.core.parameters.query_service.ParametersQueryService;
 import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import java.util.List;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 
 /**
@@ -53,6 +54,11 @@ public class EndUserDisplaySettingDomainService {
         if (!isDisplayed(organizationId)) {
             throw InvalidQueryException.forEndUserNotDisplayed(named.name());
         }
+    }
+
+    /** Refuses the request if it names an end-user field while the organization hides it; reads the setting only then. */
+    public void requireDisplayedIfNamed(String organizationId, Optional<FilterSpec.Name> named) {
+        named.ifPresent(name -> requireDisplayed(organizationId, name));
     }
 
     public List<FilterSpec> shownFilters(String organizationId, List<FilterSpec> specs) {
