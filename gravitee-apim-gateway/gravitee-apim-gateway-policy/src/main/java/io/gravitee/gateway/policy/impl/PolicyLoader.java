@@ -157,7 +157,7 @@ public class PolicyLoader {
                     log.info("Activating context for {} [{}]", registeredPolicy.id(), registeredPolicy.context().getClass().getName());
 
                     registeredPolicy.context().onActivation();
-                } catch (Exception ex) {
+                } catch (Exception | LinkageError ex) {
                     log.error("Unable to activate policy context for {}", registeredPolicy.id(), ex);
                     onActivationFailure.accept(entry.getKey(), ex);
                 }
