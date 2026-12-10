@@ -21,6 +21,7 @@ import {
   BuildDockerWebUiImageJob,
   CloseJiraReleaseJob,
   ConsoleWebuiBuildJob,
+  PromoteReleaseJob,
   PublishReleaseJob,
   PackageBundleJob,
   PortalWebuiBuildJob,
@@ -79,6 +80,9 @@ export class FullReleaseWorkflow {
 
     const publishReleaseJob = PublishReleaseJob.create(dynamicConfig, environment);
     dynamicConfig.addJob(publishReleaseJob);
+
+    const promoteReleaseJob = PromoteReleaseJob.create(dynamicConfig, environment);
+    dynamicConfig.addJob(promoteReleaseJob);
 
     const productImages = [
       `Build APIM Portal docker image for APIM ${environment.graviteeioVersion}${environment.isDryRun ? ' - Dry Run' : ''}`,
@@ -179,6 +183,12 @@ export class FullReleaseWorkflow {
         context: config.jobContext,
         name: 'Publish release',
         requires: productImages,
+      }),
+
+      new workflow.WorkflowJob(promoteReleaseJob, {
+        context: config.jobContext,
+        name: 'Promote the release to the public view',
+        requires: ['Publish release'],
       }),
 
       // Trigger gravitee-apim-api-docs ingestion (fire-and-forget; the docs
