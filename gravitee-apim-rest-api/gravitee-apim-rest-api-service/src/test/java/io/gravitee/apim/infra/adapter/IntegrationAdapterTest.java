@@ -16,12 +16,16 @@
 package io.gravitee.apim.infra.adapter;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.integration.api.model.Api;
 import io.gravitee.integration.api.model.Metadata;
+import io.gravitee.integration.api.model.PlanSecurityType;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 class IntegrationAdapterTest {
 
@@ -40,5 +44,17 @@ class IntegrationAdapterTest {
         assertThat(integrationApi.metadata()).containsExactly(
             new IntegrationApi.Metadata("name1", "value1", io.gravitee.apim.core.metadata.model.Metadata.MetadataFormat.STRING)
         );
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = PlanSecurityType.class, names = { "API_KEY", "JWT", "OAUTH2" })
+    void should_map_supported_plan_security_types(PlanSecurityType type) {
+        assertThat(IntegrationAdapter.INSTANCE.map(type)).isEqualTo(IntegrationApi.PlanType.valueOf(type.name()));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = PlanSecurityType.class, names = { "API_KEY", "JWT", "OAUTH2" }, mode = EnumSource.Mode.EXCLUDE)
+    void should_reject_unsupported_plan_security_types(PlanSecurityType type) {
+        assertThatThrownBy(() -> IntegrationAdapter.INSTANCE.map(type)).isInstanceOf(IllegalArgumentException.class);
     }
 }
