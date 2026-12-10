@@ -18,6 +18,9 @@ import { act } from '@testing-library/react';
 import { resetAllStores, seedBootstrap } from './testing/helpers';
 import { server } from './testing/server';
 
+// jsdom cannot leave the page: the tests check where the console would go instead
+jest.mock('./features/auth/leaveTo');
+
 // jsdom ships no matchMedia; graphene's AppLayout needs it to resolve the "system" theme.
 window.matchMedia ??= (query: string): MediaQueryList =>
     ({
