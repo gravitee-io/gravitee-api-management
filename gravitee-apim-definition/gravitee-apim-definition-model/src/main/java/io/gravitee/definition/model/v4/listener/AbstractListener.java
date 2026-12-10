@@ -19,6 +19,7 @@ import static io.gravitee.definition.model.v4.listener.Listener.HTTP_LABEL;
 import static io.gravitee.definition.model.v4.listener.Listener.SUBSCRIPTION_LABEL;
 import static io.gravitee.definition.model.v4.listener.Listener.TCP_LABEL;
 import static io.gravitee.definition.model.v4.nativeapi.NativeListener.KAFKA_LABEL;
+import static io.gravitee.definition.model.v4.nativeapi.NativeListener.MQTT_LABEL;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -32,6 +33,7 @@ import io.gravitee.definition.model.v4.listener.subscription.SubscriptionListene
 import io.gravitee.definition.model.v4.listener.tcp.TcpListener;
 import io.gravitee.definition.model.v4.nativeapi.NativeEntrypoint;
 import io.gravitee.definition.model.v4.nativeapi.kafka.KafkaListener;
+import io.gravitee.definition.model.v4.nativeapi.mqtt.MqttListener;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import java.io.Serializable;
@@ -62,6 +64,8 @@ import lombok.experimental.SuperBuilder;
         @JsonSubTypes.Type(value = TcpListener.class, name = TCP_LABEL),
         @JsonSubTypes.Type(value = KafkaListener.class, name = "KAFKA"),
         @JsonSubTypes.Type(value = KafkaListener.class, name = KAFKA_LABEL),
+        @JsonSubTypes.Type(value = MqttListener.class, name = "MQTT"),
+        @JsonSubTypes.Type(value = MqttListener.class, name = MQTT_LABEL),
     }
 )
 public class AbstractListener<E extends AbstractEntrypoint> implements Serializable {

@@ -6144,6 +6144,7 @@ components:
                 - SUBSCRIPTION
                 - TCP
                 - KAFKA
+                - MQTT
         LoadBalancer:
             type: object
             properties:
