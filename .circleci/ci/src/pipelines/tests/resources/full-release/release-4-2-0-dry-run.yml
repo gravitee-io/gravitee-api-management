@@ -815,6 +815,8 @@ jobs:
           command: git checkout 4.2.0
       - cmd-restore-maven-job-cache:
           jobName: job-publish-release
+      - attach_workspace:
+          at: .
       - cmd-azure-artifacts-token
       - keeper/env-export:
           secret-url: keeper://TIlcGPFq4rN5GvgnZb9hng/field/password
