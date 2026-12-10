@@ -19,6 +19,8 @@ import static io.gravitee.apim.core.utils.CollectionUtils.stream;
 import static io.gravitee.rest.api.model.permissions.SystemRole.PRIMARY_OWNER;
 import static java.util.Collections.emptyList;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.apim.core.api.exception.ApiInvalidDefinitionVersionException;
 import io.gravitee.apim.core.api.exception.ApiInvalidTypeException;
 import io.gravitee.apim.core.api.model.UpdateNativeApi;
@@ -83,6 +85,7 @@ import io.gravitee.rest.api.management.v2.rest.model.UpdateApiV4;
 import io.gravitee.rest.api.management.v2.rest.model.UpdateGenericApi;
 import io.gravitee.rest.api.management.v2.rest.model.VerifyApiDeploymentResponse;
 import io.gravitee.rest.api.management.v2.rest.pagination.PaginationInfo;
+import io.gravitee.rest.api.management.v2.rest.provider.ObjectMapperResolver;
 import io.gravitee.rest.api.management.v2.rest.provider.YamlWriter;
 import io.gravitee.rest.api.management.v2.rest.resource.AbstractResource;
 import io.gravitee.rest.api.management.v2.rest.resource.api.analytics.ApiAnalyticsResource;
@@ -195,6 +198,7 @@ public class ApiResource extends AbstractResource {
         "json-patch+json"
     );
 
+    private static final ObjectMapper RESPONSE_MAPPER = new ObjectMapperResolver().getContext(Object.class);
     private static final String REVIEWS_ACTION_ASK = "ask";
     private static final String REVIEWS_ACTION_ACCEPT = "accept";
     private static final String REVIEWS_ACTION_REJECT = "reject";
@@ -731,7 +735,19 @@ public class ApiResource extends AbstractResource {
                 )
                 .build();
         }
+        if (!canReadFullApiPlan(apiId)) {
+            // Like the deployment events: the plans of the deployed definition come without their gateway details
+            return Response.ok(withoutPlanGatewayDetails(output.apiDefinition()), MediaType.APPLICATION_JSON).build();
+        }
         return Response.ok(output.apiDefinition()).build();
+    }
+
+    private static String withoutPlanGatewayDetails(Object apiDefinition) {
+        try {
+            return PlanGatewayDetailsPayloadMask.mask(RESPONSE_MAPPER.writeValueAsString(apiDefinition));
+        } catch (JsonProcessingException e) {
+            throw new TechnicalManagementException("An error occurs while trying to serialize the API definition", e);
+        }
     }
 
     @GET
