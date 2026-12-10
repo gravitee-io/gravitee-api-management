@@ -66,7 +66,7 @@ public abstract class DefaultPolicyManager extends LegacyPolicyManager {
         if (legacyMode) {
             super.initialize();
         } else {
-            policies.putAll(policyLoader.load(dependencies()));
+            policies.putAll(policyLoader.load(dependencies(), initializationFailures::put));
         }
     }
 
@@ -76,7 +76,7 @@ public abstract class DefaultPolicyManager extends LegacyPolicyManager {
         super.doStart();
 
         // Activate policy context
-        policyLoader.activatePolicyContext(policies);
+        policyLoader.activatePolicyContext(policies, initializationFailures::put);
     }
 
     @Override

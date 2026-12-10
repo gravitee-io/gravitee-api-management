@@ -16,6 +16,7 @@
 package io.gravitee.gateway.reactive.handlers.api.security.policy;
 
 import io.gravitee.definition.model.Plan;
+import io.gravitee.gateway.policy.PolicyInitializationException;
 import io.gravitee.gateway.policy.PolicyMetadata;
 import io.gravitee.gateway.reactive.api.ExecutionPhase;
 import io.gravitee.gateway.reactive.api.policy.base.BaseSecurityPolicy;
@@ -41,10 +42,13 @@ public class SecurityPolicyFactory {
         }
 
         String policyName = security.toLowerCase().replaceAll("_", "-");
-        final HttpPolicy policy = policyManager.create(
-            ExecutionPhase.REQUEST,
-            new PolicyMetadata(policyName, plan.getSecurityDefinition())
-        );
+        final HttpPolicy policy;
+        try {
+            policy = policyManager.create(ExecutionPhase.REQUEST, new PolicyMetadata(policyName, plan.getSecurityDefinition()));
+        } catch (PolicyInitializationException e) {
+            log.error("Security policy [{}] (plan [{}], api [{}]) cannot be initialized.", policyName, plan.getName(), plan.getApi(), e);
+            return null;
+        }
 
         if (policy instanceof BaseSecurityPolicy) {
             return (T) policy;
