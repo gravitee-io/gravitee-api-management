@@ -587,7 +587,8 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
                         .getVirtualHosts()
                         .stream()
                         .map(vh -> Path.builder().host(vh.getHost()).path(vh.getPath()).overrideAccess(vh.isOverrideEntrypoint()).build())
-                        .toList()
+                        .toList(),
+                    new VerifyApiPathDomainService.Caller(executionContext.getOrganizationId(), getAuthenticatedUsername())
                 )
             );
 
@@ -1174,7 +1175,8 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
                         .getVirtualHosts()
                         .stream()
                         .map(h -> Path.builder().host(h.getHost()).path(h.getPath()).overrideAccess(h.isOverrideEntrypoint()).build())
-                        .collect(toList())
+                        .collect(toList()),
+                    new VerifyApiPathDomainService.Caller(executionContext.getOrganizationId(), getAuthenticatedUsername())
                 )
             );
 
