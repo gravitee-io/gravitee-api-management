@@ -19,11 +19,14 @@ import static io.gravitee.apim.rest.api.automation.helpers.HRIDHelper.nameToHRID
 import static io.gravitee.apim.rest.api.automation.resource.ApisResource.HRID_FIELD;
 
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.shared_policy_group.crud_service.SharedPolicyGroupCrudService;
+import io.gravitee.apim.core.shared_policy_group.model.SharedPolicyGroup;
 import io.gravitee.apim.core.shared_policy_group.model.SharedPolicyGroupPolicyPlugin;
 import io.gravitee.apim.core.utils.CollectionUtils;
 import io.gravitee.apim.rest.api.automation.model.ApiV4Spec;
 import io.gravitee.apim.rest.api.automation.model.FlowV4;
 import io.gravitee.apim.rest.api.automation.model.StepV4;
+import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.HRIDToUUID;
 import jakarta.validation.Valid;
 import java.util.Map;
@@ -77,9 +80,24 @@ public class SharedPolicyGroupIdHelper {
     /**
      * Replaces the sharedPolicyGroupId of each shared policy group step, API and plan flows, with the hrid of
      * that group when the step has no hrid or a blank one (GKO 4.12 wrote "", the console writes none).
-     * A step whose crossId resolves to no hrid keeps the hrid it has. The sharedPolicyGroupId is always removed.
+     * The hrid is written only when a PUT of it names the same group, that is when the group's crossId derives
+     * from its hrid; otherwise the step keeps the hrid it has. The sharedPolicyGroupId is always removed.
      */
-    public static void replaceSharedPolicyGroupIdWithHrid(ApiV4Spec spec, Function<String, Optional<String>> hridOfCrossId) {
+    public static void replaceSharedPolicyGroupIdWithHrid(
+        ApiV4Spec spec,
+        SharedPolicyGroupCrudService sharedPolicyGroupCrudService,
+        ExecutionContext executionContext
+    ) {
+        replaceSharedPolicyGroupIdWithHrid(spec, crossId ->
+            sharedPolicyGroupCrudService
+                .findByEnvironmentIdAndCrossId(executionContext.getEnvironmentId(), crossId)
+                .map(SharedPolicyGroup::getHrid)
+                // SharedPolicyGroupHRIDUpgrader gave the groups it found their random crossId as hrid
+                .filter(hrid -> crossId.equals(HRIDToUUID.sharedPolicyGroup().context(executionContext).hrid(hrid).crossId()))
+        );
+    }
+
+    static void replaceSharedPolicyGroupIdWithHrid(ApiV4Spec spec, Function<String, Optional<String>> hridOfCrossId) {
         CollectionUtils.stream(spec.getFlows()).forEach(f -> replaceSharedPolicyGroupIdWithHrid(f, hridOfCrossId));
         if (spec.getPlans() != null) {
             CollectionUtils.stream(spec.getPlans())
