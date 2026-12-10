@@ -90,7 +90,13 @@ public class HttpPolicyChainFactory implements PolicyChainFactory<HttpPolicyChai
 
             for (Step step : steps) {
                 if (!step.isEnabled()) continue;
-                HttpPolicy policy = (HttpPolicy) policyManager.create(phase, buildPolicyMetadata(step));
+                HttpPolicy policy = InitializationFailedPolicy.createOrReject(
+                    () -> policyManager.create(phase, buildPolicyMetadata(step)),
+                    flowChainId,
+                    step.getName(),
+                    step.getPolicy(),
+                    phase
+                );
                 if (policy == null) continue;
                 policies.add(policy);
                 String name = step.getName();

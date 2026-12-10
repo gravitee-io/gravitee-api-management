@@ -23,6 +23,7 @@ import io.gravitee.gateway.reactive.api.ExecutionPhase;
 import io.gravitee.gateway.reactive.api.hook.HttpHook;
 import io.gravitee.gateway.reactive.api.policy.http.HttpPolicy;
 import io.gravitee.gateway.reactive.policy.HttpPolicyChain;
+import io.gravitee.gateway.reactive.policy.InitializationFailedPolicy;
 import io.gravitee.gateway.reactive.policy.PolicyManager;
 import io.gravitee.gateway.reactive.policy.tracing.TracingPolicyHook;
 import io.gravitee.node.api.cache.Cache;
@@ -82,7 +83,13 @@ public class DefaultSharedPolicyGroupPolicyChainFactory implements SharedPolicyG
             if (step.getPolicy().equals(SharedPolicyGroupPolicy.POLICY_ID)) {
                 log.warn("Nested Shared Policy Group is not supported. The Shared Policy Group {} will be ignored", step.getName());
             } else {
-                HttpPolicy policy = (HttpPolicy) policyManager.create(phase, buildPolicyMetadata(step));
+                HttpPolicy policy = InitializationFailedPolicy.createOrReject(
+                    () -> policyManager.create(phase, buildPolicyMetadata(step)),
+                    id,
+                    step.getName(),
+                    step.getPolicy(),
+                    phase
+                );
                 if (policy != null) {
                     policies.add(policy);
                     String name = step.getName();
