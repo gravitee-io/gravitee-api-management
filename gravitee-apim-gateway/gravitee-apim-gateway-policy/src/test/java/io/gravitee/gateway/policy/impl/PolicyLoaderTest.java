@@ -25,6 +25,7 @@ import io.gravitee.gateway.core.classloader.DefaultClassLoader;
 import io.gravitee.gateway.core.component.CustomComponentProvider;
 import io.gravitee.gateway.policy.PolicyManifest;
 import io.gravitee.gateway.policy.dummy.*;
+import io.gravitee.gateway.policy.fixtures.DummyActivationErrorPolicyContext;
 import io.gravitee.gateway.policy.fixtures.DummyActivationFailingPolicyContext;
 import io.gravitee.gateway.policy.fixtures.DummyErrorPolicyContext;
 import io.gravitee.gateway.policy.fixtures.DummyFailingPolicyContext;
@@ -63,6 +64,9 @@ class PolicyLoaderTest {
         );
         when(policyPluginManager.get("failing-activation")).thenReturn(
             new FixedContextPolicyPlugin<>("failing-activation", DummyPolicy.class, DummyActivationFailingPolicyContext.class)
+        );
+        when(policyPluginManager.get("error-activation")).thenReturn(
+            new FixedContextPolicyPlugin<>("error-activation", DummyPolicyWithConfig.class, DummyActivationErrorPolicyContext.class)
         );
         when(policyPluginManager.get("dummy-reactive")).thenReturn(
             new DummyPolicyPlugin("dummy-reactive", DummyReactivePolicy.class, DummyPolicyConfiguration.class, DummyPolicyContext.class)
@@ -164,5 +168,16 @@ class PolicyLoaderTest {
         assertThat(failures.keySet()).containsExactly("failing-activation");
         assertThat(failures.get("failing-activation")).isInstanceOf(IllegalStateException.class).hasMessage("Mock activation failure");
         assertThat(load.keySet()).containsExactlyInAnyOrder("failing-activation", "dummy-reactive");
+    }
+
+    @Test
+    void should_report_policy_whose_context_activation_fails_with_an_error() {
+        Map<String, Throwable> failures = new HashMap<>();
+        Map<String, PolicyManifest> load = new HashMap<>(policyLoader.load(Set.of(policy("error-activation")), failures::put));
+
+        policyLoader.activatePolicyContext(load, failures::put);
+
+        assertThat(failures.get("error-activation")).isInstanceOf(NoClassDefFoundError.class);
+        assertThat(load).containsKey("error-activation");
     }
 }
