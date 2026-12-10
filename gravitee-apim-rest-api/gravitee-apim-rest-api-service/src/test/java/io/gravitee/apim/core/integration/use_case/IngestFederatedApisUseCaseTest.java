@@ -89,6 +89,7 @@ import io.gravitee.apim.core.audit.model.event.ApiAuditEvent;
 import io.gravitee.apim.core.audit.model.event.MembershipAuditEvent;
 import io.gravitee.apim.core.audit.model.event.PageAuditEvent;
 import io.gravitee.apim.core.audit.model.event.PlanAuditEvent;
+import io.gravitee.apim.core.audit.model.event.SubscriptionAuditEvent;
 import io.gravitee.apim.core.category.domain_service.CreateCategoryApiDomainService;
 import io.gravitee.apim.core.documentation.domain_service.ClearIngestedApiDocumentationDomainService;
 import io.gravitee.apim.core.documentation.domain_service.CreateApiDocumentationDomainService;
@@ -1521,44 +1522,127 @@ class IngestFederatedApisUseCaseTest {
         }
 
         @Test
-        void should_keep_a_removed_plan_whose_subscriptions_the_agent_refuses_to_close_and_update_the_rest_of_the_api() {
+        void should_remove_a_dropped_plan_even_when_the_agent_refuses_to_unsubscribe() {
+            // Given
             givenAnIngestJob(INGEST_JOB);
-            givenExistingApi(ApiFixtures.aFederatedApi().toBuilder().id(ENVIRONMENT_ID + INTEGRATION_ID + "asset-uid").build());
-            givenExistingPlans(anExistingFederatedPlan("plan1"), anExistingFederatedPlan("plan2"));
-            subscriptionCrudService.initWith(
-                List.of(
-                    SubscriptionFixtures.aSubscription()
-                        .toBuilder()
-                        .id("sub-1")
-                        .planId("environment-idintegration-idasset-uidplan1")
-                        .status(SubscriptionEntity.Status.ACCEPTED)
-                        .build()
-                )
-            );
+            givenAnExistingIngestedApi();
+            givenExistingPlans(aFederatedPlan("plan1"), aFederatedPlan("plan2"));
+            subscriptionCrudService.initWith(List.of(anAcceptedSubscriptionOn("plan1")));
             integrationAgent.configureUnsubscribeFailureFor(
                 INTEGRATION_ID,
                 new IntegrationAgentRefusedException(INTEGRATION_ID, IntegrationAgentState.AGENT_DOWNGRADED_MESSAGE)
             );
+
+            // When
+            ingest(new IntegrationApi.Plan("plan2", "Renamed plan 2", null, IntegrationApi.PlanType.API_KEY, List.of()));
+
+            // Then
+            assertThat(planCrudService.storage())
+                .extracting(Plan::getId, Plan::getName)
+                .containsExactly(tuple("environment-idintegration-idasset-uidplan2", "Renamed plan 2"));
+            assertThat(subscriptionCrudService.storage()).isEmpty();
+        }
+
+        @Test
+        void should_close_subscriptions_in_gravitee_only_when_the_provider_replaces_a_plan() {
+            // Given
+            givenAnIngestJob(INGEST_JOB);
+            givenAnExistingIngestedApi();
+            givenExistingPlans(aFederatedPlan("plan-v1"));
+            subscriptionCrudService.initWith(List.of(anAcceptedSubscriptionOn("plan-v1")));
+
+            // When
+            ingest(aPlanOfProvider("plan-v2"));
+
+            // Then
+            assertThat(integrationAgent.closedSubscriptions(INTEGRATION_ID)).isNullOrEmpty();
+            assertThat(auditCrudService.storage())
+                .extracting(AuditEntity::getEvent)
+                .contains(SubscriptionAuditEvent.SUBSCRIPTION_CLOSED.name());
+            assertThat(subscriptionCrudService.storage()).isEmpty();
+            assertThat(planCrudService.storage())
+                .extracting(plan -> plan.getFederatedPlanDefinition().getProviderId())
+                .containsExactly("plan-v2");
+        }
+
+        @Test
+        void should_close_subscriptions_in_gravitee_only_when_the_provider_no_longer_sends_any_plan() {
+            // Given
+            givenAnIngestJob(INGEST_JOB);
+            givenAnExistingIngestedApi();
+            givenExistingPlans(aFederatedPlan("plan-v1"));
+            subscriptionCrudService.initWith(List.of(anAcceptedSubscriptionOn("plan-v1")));
+
+            // When
+            ingest();
+
+            // Then
+            assertThat(integrationAgent.closedSubscriptions(INTEGRATION_ID)).isNullOrEmpty();
+            assertThat(auditCrudService.storage())
+                .extracting(AuditEntity::getEvent)
+                .contains(SubscriptionAuditEvent.SUBSCRIPTION_CLOSED.name());
+            assertThat(subscriptionCrudService.storage()).isEmpty();
+            assertThat(planCrudService.storage()).isEmpty();
+        }
+
+        private void givenAnExistingIngestedApi() {
+            givenExistingApi(
+                ApiFixtures.aFederatedApi()
+                    .toBuilder()
+                    .id(ENVIRONMENT_ID + INTEGRATION_ID + "asset-uid")
+                    .originContext(new OriginContext.Integration(INTEGRATION_ID))
+                    .build()
+            );
+        }
+
+        private Plan aFederatedPlan(String providerPlanId) {
+            return Plan.builder()
+                .id("environment-idintegration-idasset-uid" + providerPlanId)
+                .name("Plan " + providerPlanId)
+                .environmentId(ENVIRONMENT_ID)
+                .createdAt(INSTANT_NOW.atZone(ZoneId.systemDefault()))
+                .definitionVersion(DefinitionVersion.FEDERATED)
+                .federatedPlanDefinition(
+                    FederatedPlan.builder()
+                        .id("environment-idintegration-idasset-uid" + providerPlanId)
+                        .providerId(providerPlanId)
+                        .security(PlanSecurity.builder().type(PlanSecurityType.API_KEY.getLabel()).build())
+                        .status(PlanStatus.PUBLISHED)
+                        .mode(PlanMode.STANDARD)
+                        .build()
+                )
+                .validation(Plan.PlanValidationType.MANUAL)
+                .referenceType(GenericPlanEntity.ReferenceType.API)
+                .referenceId("environment-idintegration-idasset-uid")
+                .build();
+        }
+
+        private SubscriptionEntity anAcceptedSubscriptionOn(String providerPlanId) {
+            return SubscriptionFixtures.aSubscription()
+                .toBuilder()
+                .id("sub-1")
+                .apiId("environment-idintegration-idasset-uid")
+                .referenceId("environment-idintegration-idasset-uid")
+                .planId("environment-idintegration-idasset-uid" + providerPlanId)
+                .applicationId(APPLICATION_ID)
+                .status(SubscriptionEntity.Status.ACCEPTED)
+                .build();
+        }
+
+        private IntegrationApi.Plan aPlanOfProvider(String providerPlanId) {
+            return new IntegrationApi.Plan(providerPlanId, "Plan " + providerPlanId, null, IntegrationApi.PlanType.API_KEY, List.of());
+        }
+
+        private void ingest(IntegrationApi.Plan... plans) {
             var apiToIngest = IntegrationApiFixtures.anIntegrationApiForIntegration(INTEGRATION_ID)
                 .toBuilder()
-                .plans(List.of(new IntegrationApi.Plan("plan2", "Renamed plan 2", null, IntegrationApi.PlanType.API_KEY, List.of())))
-                .pages(List.of())
+                .plans(List.of(plans))
                 .build();
-
+            TimeProvider.overrideClock(Clock.fixed(UPDATE_TIME, ZoneId.systemDefault()));
             useCase
                 .execute(new IngestFederatedApisUseCase.Input(ORGANIZATION_ID, INGEST_JOB_ID, List.of(apiToIngest), false))
                 .test()
                 .awaitDone(10, TimeUnit.SECONDS);
-
-            assertThat(planCrudService.storage())
-                .extracting(Plan::getId, Plan::getName)
-                .containsExactlyInAnyOrder(
-                    tuple("environment-idintegration-idasset-uidplan1", "My Plan 1"),
-                    tuple("environment-idintegration-idasset-uidplan2", "Renamed plan 2")
-                );
-            assertThat(subscriptionCrudService.storage())
-                .extracting(SubscriptionEntity::getId, SubscriptionEntity::getStatus)
-                .containsExactly(tuple("sub-1", SubscriptionEntity.Status.ACCEPTED));
         }
 
         @Test

@@ -286,14 +286,15 @@ public class IngestFederatedApisUseCase {
     ) {
         for (Plan existing : plans) {
             if (!integrationPlanMap.containsKey(existing.getId())) {
-                // A subscription the agent refuses to close (held or downgraded agent) keeps its plan until a later ingest,
-                // so the other plans and the pages of the API are still updated.
+                // A plan whose subscriptions cannot be closed is kept until a later ingest, so the other plans and the pages of
+                // the API are still updated.
                 try {
                     log.debug("Plan has been removed in provider, so close and delete all subscriptions from APIM");
+                    // The provider already dropped the plan: unsubscribing would revoke access it may have moved to another plan
                     subscriptionQueryService
                         .findActiveSubscriptionsByPlan(existing.getId())
                         .forEach(activeSubscription ->
-                            closeSubscriptionDomainService.closeSubscription(activeSubscription.getId(), federatedApi, auditInfo)
+                            closeSubscriptionDomainService.closeWithoutUnsubscribingFromProvider(activeSubscription.getId(), auditInfo)
                         );
 
                     //Delete all subscriptions
