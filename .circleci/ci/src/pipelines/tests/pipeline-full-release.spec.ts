@@ -94,6 +94,34 @@ describe('Full release tests', () => {
     expect(saved?.replace('<< parameters.thread >>', announcement?.thread ?? '')).toEqual(restored);
   });
 
+  it('should promote to the public view in a job of its own, once the release is published', () => {
+    const generated = parse(
+      generateFullReleaseConfig({
+        action: 'full_release',
+        sha1: '784ff35ca',
+        changedFiles: [],
+        buildNum: '1234',
+        buildId: '1234',
+        graviteeioVersion: '4.2.3',
+        branch: '4.2.x',
+        baseBranch: '4.2.x',
+        isDryRun: false,
+        apimVersionPath: './src/pipelines/tests/resources/common/pom-snapshot.xml',
+        releasedTags: ['4.2.0', '4.1.0'],
+      }).stringify(),
+    );
+    type WorkflowJob = { name: string; requires?: string[] };
+    const workflowJobs = (Object.values(generated.workflows) as { jobs: Record<string, WorkflowJob>[] }[])
+      .flatMap((w) => w.jobs)
+      .map((j) => Object.values(j)[0]);
+    const promotes = (job: string): boolean => JSON.stringify(generated.jobs[job]).includes('promote-to-view.sh');
+
+    // A rerun of the publish job deploys again, which the feed refuses: only a job of its own can be rerun.
+    expect(workflowJobs.find((j) => j.name === 'Promote the release to the public view')?.requires).toEqual(['Publish release']);
+    expect(promotes('job-promote-release')).toBe(true);
+    expect(promotes('job-publish-release')).toBe(false);
+  });
+
   it.each`
     baseBranch | branch            | isDryRun | dockerTagAsLatest | graviteeioVersion   | apimVersionPath                                              | expectedResult
     ${'4.2.x'} | ${'4.2.x'}        | ${true}  | ${false}          | ${'4.2.0'}          | ${'./src/pipelines/tests/resources/common/pom-snapshot.xml'} | ${'release-4-2-0-dry-run.yml'}

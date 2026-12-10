@@ -118,9 +118,14 @@ describe('Azure Artifacts token', () => {
     return { commands, shell };
   }
 
-  /** Maven reaching the network, as opposed to `mvn versions:set` and friends. */
+  /**
+   * Maven reaching the network, as opposed to `mvn versions:set` and friends. promote-to-view.sh
+   * runs Maven with the settings it reads from MAVEN_SETTINGS, and calls the feed itself.
+   */
   function resolvesWithSharedSettings(shell: string): boolean {
-    return new RegExp(`\\bmvn\\b[^\\n]*${config.maven.settingsFile.replaceAll('.', '\\.')}`).test(shell);
+    return (
+      new RegExp(`\\bmvn\\b[^\\n]*${config.maven.settingsFile.replaceAll('.', '\\.')}`).test(shell) || shell.includes('promote-to-view.sh')
+    );
   }
 
   it('fetches a token in every job resolving with the shared settings', () => {
