@@ -129,6 +129,7 @@ class AlertService_OrganizationFilterTest extends AlertServiceTest {
         assertThat(REQUEST_ORGANIZATION).matches(pattern);
         assertThat("another-organization").doesNotMatch(pattern);
         assertThat("").doesNotMatch(pattern);
+        assertThat(" ").doesNotMatch(pattern);
     }
 
     @ParameterizedTest
