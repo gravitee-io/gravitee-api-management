@@ -39,6 +39,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import org.slf4j.Logger;
 import org.springframework.util.ClassUtils;
@@ -58,6 +59,7 @@ public abstract class LegacyPolicyManager extends AbstractLifecycleComponent<Pol
     private LegacyClassLoader resourcesClassLoader;
 
     protected final Map<String, PolicyManifest> policies = new HashMap<>();
+    protected final Map<String, Throwable> initializationFailures = new ConcurrentHashMap<>();
 
     protected final ConfigurablePluginManager<PolicyPlugin<?>> policyPluginManager;
     protected final PolicyClassLoaderFactory policyClassLoaderFactory;
@@ -93,6 +95,7 @@ public abstract class LegacyPolicyManager extends AbstractLifecycleComponent<Pol
     protected void doStop() throws Exception {
         // Be sure to remove all references to policies.
         policies.clear();
+        initializationFailures.clear();
 
         this.resourcesClassLoader = null;
 
@@ -179,6 +182,7 @@ public abstract class LegacyPolicyManager extends AbstractLifecycleComponent<Pol
                 policies.put(policy.getName(), builder.build());
             } catch (Exception ex) {
                 log.error("Unable to load policy metadata", ex);
+                initializationFailures.put(policy.getName(), ex);
 
                 if (policyClassLoader != null) {
                     try {
@@ -194,6 +198,7 @@ public abstract class LegacyPolicyManager extends AbstractLifecycleComponent<Pol
                         "]. This error mainly occurs when the policy is linked to a missing resource, for example a cache or an oauth2 resource. Please check your policy configuration!",
                     error
                 );
+                initializationFailures.put(policy.getName(), error);
 
                 if (policyClassLoader != null) {
                     try {
@@ -212,6 +217,11 @@ public abstract class LegacyPolicyManager extends AbstractLifecycleComponent<Pol
 
     @Override
     public io.gravitee.gateway.policy.Policy create(StreamType streamType, PolicyMetadata policyMetadata) {
+        final Throwable loadFailure = initializationFailures.get(policyMetadata.getName());
+        if (loadFailure != null) {
+            throw new PolicyInitializationException(policyMetadata.getName(), loadFailure);
+        }
+
         PolicyManifest manifest = policies.get(policyMetadata.getName());
 
         if (manifest != null && manifest.accept(streamType)) {
