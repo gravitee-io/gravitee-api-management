@@ -39,7 +39,8 @@ public final class PlanSecurityConfigurationMask {
     }
 
     /**
-     * Drops the plan security configuration of the given definition in place, leaving the security objects it held unchanged.
+     * Drops the plan security configuration of the given definition in place: each V4 or native plan gets a new security object
+     * holding only its type, leaving the one it held before unmodified, and each V2 plan loses its security definition.
      */
     public static void dropInPlace(ApiDefinition definition) {
         switch (definition) {
