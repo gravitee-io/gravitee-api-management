@@ -34,6 +34,7 @@ import io.gravitee.rest.api.management.v2.rest.exceptionmapper.domain.Validation
 import io.gravitee.rest.api.management.v2.rest.provider.ByteArrayOutputStreamWriter;
 import io.gravitee.rest.api.management.v2.rest.provider.CommaSeparatedQueryParamConverterProvider;
 import io.gravitee.rest.api.management.v2.rest.provider.ObjectMapperResolver;
+import io.gravitee.rest.api.management.v2.rest.provider.OneOfDeserializationInterceptor;
 import io.gravitee.rest.api.management.v2.rest.provider.YamlWriter;
 import io.gravitee.rest.api.management.v2.rest.resource.OpenAPIResource;
 import io.gravitee.rest.api.management.v2.rest.resource.analytics.computation.AnalyticsComputationResource;
@@ -98,6 +99,7 @@ public class GraviteeManagementV2Application extends ResourceConfig {
         register(MultiPartFeature.class);
 
         register(ObjectMapperResolver.class);
+        register(OneOfDeserializationInterceptor.class);
 
         register(ManagementExceptionMapper.class);
         register(ConstraintValidationExceptionMapper.class);
