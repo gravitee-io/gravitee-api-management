@@ -120,6 +120,7 @@ public class TokenAuthenticationFilter extends GenericFilterBean {
                         userDetails.setLastname(jwt.getClaim(Claims.LASTNAME).asString());
                         userDetails.setOrganizationId(jwt.getClaim(Claims.ORG).asString());
                         userDetails.setGcat(jwt.getClaim(Claims.GCAT).asString());
+                        userDetails.setLogoutUrl(jwt.getClaim(Claims.LOGOUT_URL).asString());
 
                         SecurityContextHolder.getContext().setAuthentication(
                             new UsernamePasswordAuthenticationToken(userDetails, null, authorities)
