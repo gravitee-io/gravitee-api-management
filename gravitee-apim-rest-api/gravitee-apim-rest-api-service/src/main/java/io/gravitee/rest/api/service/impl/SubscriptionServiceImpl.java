@@ -128,6 +128,7 @@ import io.gravitee.rest.api.service.exceptions.PlanRestrictedException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionConsumerStatusNotUpdatableException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionFailureCustomerStatusRequiredException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionFailureException;
+import io.gravitee.rest.api.service.exceptions.SubscriptionMetadataNotUpdatableException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotClosedException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotFoundException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotPausableException;
@@ -1108,10 +1109,19 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
             if (!subscriptionConfigEntity.isUpdateMetadata()) {
                 subscriptionConfigEntity.setMetadata(subscription.getMetadata());
             }
+            // The provider's agent identifies what it grants and revokes with some keys of a federated subscription metadata.
+            if (
+                planEntity.getDefinitionVersion() == DefinitionVersion.FEDERATED &&
+                !sameMetadata(subscriptionConfigEntity.getMetadata(), subscription.getMetadata())
+            ) {
+                throw new SubscriptionMetadataNotUpdatableException(subscription.getId());
+            }
 
             subscriptionValidationService.validateAndSanitize(planEntity, subscriptionConfigEntity);
 
-            Subscription.Status newSubscriptionStatus = planEntity.getPlanValidation() == MANUAL ? PENDING : subscription.getStatus();
+            Subscription.Status newSubscriptionStatus = requiresNewValidation(planEntity, subscription)
+                ? PENDING
+                : subscription.getStatus();
 
             Subscription previousSubscription = new Subscription(subscription);
             subscription.setUpdatedAt(new Date());
@@ -1149,6 +1159,24 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
                 ex
             );
         }
+    }
+
+    private static boolean sameMetadata(Map<String, String> metadata, Map<String, String> storedMetadata) {
+        return Objects.equals(metadata != null ? metadata : Map.of(), storedMetadata != null ? storedMetadata : Map.of());
+    }
+
+    /**
+     * A federated provider has already granted the access of an accepted or paused subscription: validating it again
+     * would subscribe again on the provider.
+     */
+    private static boolean requiresNewValidation(GenericPlanEntity plan, Subscription subscription) {
+        if (plan.getPlanValidation() != MANUAL) {
+            return false;
+        }
+        if (plan.getDefinitionVersion() != DefinitionVersion.FEDERATED) {
+            return true;
+        }
+        return subscription.getStatus() != Subscription.Status.ACCEPTED && subscription.getStatus() != Subscription.Status.PAUSED;
     }
 
     /**
