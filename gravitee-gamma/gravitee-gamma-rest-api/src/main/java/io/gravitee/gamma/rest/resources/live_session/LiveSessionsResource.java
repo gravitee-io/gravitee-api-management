@@ -20,10 +20,12 @@ import io.gravitee.gamma.rest.core.live_session.exception.MissingLiveSessionApiE
 import io.gravitee.gamma.rest.core.live_session.exception.MissingLiveSessionFieldException;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.gamma.rest.core.live_session.use_case.ListLiveSessionsUseCase;
+import io.gravitee.gamma.rest.core.live_session.use_case.SearchLiveSessionsUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.StartLiveSessionUseCase;
 import io.gravitee.gamma.rest.resources.CurrentAuditInfo;
 import io.gravitee.gamma.rest.resources.dto.PaginatedResponseDto;
 import io.gravitee.gamma.rest.resources.live_session.dto.LiveSessionDto;
+import io.gravitee.gamma.rest.resources.live_session.dto.SearchLiveSessionsRequestDto;
 import io.gravitee.gamma.rest.resources.live_session.dto.StartLiveSessionRequestDto;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
@@ -67,6 +69,9 @@ public class LiveSessionsResource {
 
     @Inject
     private ListLiveSessionsUseCase listLiveSessionsUseCase;
+
+    @Inject
+    private SearchLiveSessionsUseCase searchLiveSessionsUseCase;
 
     /**
      * Checks the permission by hand: the API is in the body, where {@code @Permissions} does not look. It would read the
@@ -133,6 +138,60 @@ public class LiveSessionsResource {
                 .map(session -> LiveSessionDto.from(session, now))
                 .toList(),
             sessions.getTotalElements(),
+            page,
+            perPage
+        );
+    }
+
+    /**
+     * Checks the permission by hand: the API is in the body, where {@code @Permissions} does not look, for the reason the
+     * start gives. The page travels in the query string and the filters in the body, so that filters to come land in the
+     * body without growing the query string.
+     * <p>
+     * The bounds of the page and the statuses are checked by the use case, after the permission.
+     */
+    @POST
+    @Path("/_search")
+    @Consumes(MediaType.APPLICATION_JSON)
+    public PaginatedResponseDto<LiveSessionDto> searchLiveSessions(
+        @QueryParam("page") @DefaultValue("1") int page,
+        @QueryParam("perPage") @DefaultValue("10") int perPage,
+        SearchLiveSessionsRequestDto request
+    ) {
+        var environmentId = identifiedCaller().environmentId();
+        if (request == null || request.apiId() == null || request.apiId().isBlank()) {
+            throw new MissingLiveSessionApiException();
+        }
+        if (
+            !permissionService.hasPermission(
+                GraviteeContext.getExecutionContext(),
+                RolePermission.API_LIVE_SESSION,
+                request.apiId(),
+                RolePermissionAction.READ
+            )
+        ) {
+            throw new ForbiddenAccessException();
+        }
+        var found = searchLiveSessionsUseCase.execute(
+            SearchLiveSessionsUseCase.Input.builder()
+                .environmentId(environmentId)
+                .apiId(request.apiId())
+                .statuses(request.statuses())
+                .q(request.q())
+                .createdBy(request.createdBy())
+                .stoppedBy(request.stoppedBy())
+                .page(page)
+                .perPage(perPage)
+                .build()
+        );
+        return PaginatedResponseDto.of(
+            found
+                .page()
+                .getContent()
+                .stream()
+                .map(session -> LiveSessionDto.from(session, found.now()))
+                .toList(),
+            found.page().getTotalElements(),
             page,
             perPage
         );
