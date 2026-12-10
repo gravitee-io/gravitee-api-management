@@ -330,9 +330,4 @@ public class ApplicationResource extends AbstractResource {
     public ApplicationClientCertificatesResource getApplicationClientCertificatesResource() {
         return resourceContext.getResource(ApplicationClientCertificatesResource.class);
     }
-
-    @Path("certificate-request")
-    public ApplicationClientCertificateRequestResource getApplicationClientCertificateRequestResource() {
-        return resourceContext.getResource(ApplicationClientCertificateRequestResource.class);
-    }
 }

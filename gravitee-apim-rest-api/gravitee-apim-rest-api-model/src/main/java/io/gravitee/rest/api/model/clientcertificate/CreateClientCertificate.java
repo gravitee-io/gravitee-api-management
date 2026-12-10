@@ -35,13 +35,5 @@ public record CreateClientCertificate(
         description = "Date when this certificate will be removed from existing subscriptions. If null it will stay until the subscription is removed."
     )
     Date endsAt,
-    @NotNull @Schema(description = "The certificate in PEM format.") String certificate,
-    @Schema(
-        description = "Optional. The date when the application's current certificate (its most recent active one) will be removed from existing subscriptions: the grace period during which both certificates are accepted. Applied in the same operation as the creation. If null, the current certificate is left unchanged."
-    )
-    Date currentCertificateEndsAt
-) {
-    public CreateClientCertificate(String name, Date startsAt, Date endsAt, String certificate) {
-        this(name, startsAt, endsAt, certificate, null);
-    }
-}
+    @NotNull @Schema(description = "The certificate in PEM format.") String certificate
+) {}

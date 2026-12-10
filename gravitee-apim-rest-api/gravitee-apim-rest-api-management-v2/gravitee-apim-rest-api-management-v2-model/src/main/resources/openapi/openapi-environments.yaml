@@ -48,6 +48,10 @@ tags:
     description: Everything about Portal Next categories used to group APIs on the New Developer Portal
   - name: Portals
     description: Everything about the developer portals of an environment
+  - name: Application Certificates
+    description: |-
+      The certificate signing requests (CSR) of the environment's applications, and the certificates a signing service
+      issues for them.
 
 paths:
   # Environment Analytics
@@ -1038,6 +1042,82 @@ paths:
       responses:
         "204":
           description: Secret deleted
+        default:
+          $ref: "#/components/responses/Error"
+
+  # Application certificates
+  /applications/{applicationId}/certificate-request:
+    parameters:
+      - $ref: "#/components/parameters/applicationId"
+    get:
+      tags:
+        - Application Certificates
+      summary: Get the certificate signing request of an application
+      description: |-
+        The application's certificate signing request (CSR) in PEM format, with its status. A request submitted in DER
+        is returned converted to PEM. An application has at most one request: a new submission replaces it.
+
+        User must have the APPLICATION_DEFINITION[READ] permission on the application, or the
+        ENVIRONMENT_CLIENT_CERTIFICATE[READ] permission.
+      operationId: getApplicationCertificateRequest
+      responses:
+        "200":
+          description: The certificate signing request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApplicationCertificateRequest"
+        "404":
+          description: The application does not exist in this environment, or has no certificate signing request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /applications/{applicationId}/certificates:
+    parameters:
+      - $ref: "#/components/parameters/applicationId"
+    post:
+      tags:
+        - Application Certificates
+      summary: Add a certificate to an application
+      description: |-
+        Add a PEM certificate to the application, typically the one a signing service issued for its certificate signing
+        request. With `currentCertificateEndsAt`, the application's current certificate (its most recently created active
+        one) ends on that date in the same operation: the grace period during which both are accepted. A pending
+        certificate signing request of the application is marked ISSUED.
+
+        User must have the APPLICATION_DEFINITION[CREATE] permission on the application, or the
+        ENVIRONMENT_CLIENT_CERTIFICATE[CREATE] permission.
+      operationId: createApplicationCertificate
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateApplicationCertificate"
+        required: true
+      responses:
+        "201":
+          description: Certificate added
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApplicationCertificate"
+        "400":
+          description: |-
+            The certificate is not a valid PEM certificate, is a CA certificate, is already used by another application,
+            or a date is out of bounds.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: The application does not exist in this environment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         default:
           $ref: "#/components/responses/Error"
 
@@ -3078,6 +3158,109 @@ components:
         updatedAt:
           type: string
           format: date-time
+    ApplicationCertificateRequest:
+      type: object
+      properties:
+        id:
+          type: string
+        applicationId:
+          type: string
+        csr:
+          type: string
+          description: The PKCS#10 certificate signing request in PEM format.
+        status:
+          $ref: "#/components/schemas/ApplicationCertificateRequestStatus"
+        subject:
+          type: string
+          description: The subject of the request (RFC 2253). Absent when it cannot be read.
+          example: CN=payments.example.test,O=Example,C=CH
+        createdAt:
+          type: string
+          format: date-time
+          description: When the request was submitted.
+        updatedAt:
+          type: string
+          format: date-time
+    ApplicationCertificateRequestStatus:
+      type: string
+      description: PENDING until a certificate is added to the application, then ISSUED.
+      enum:
+        - PENDING
+        - ISSUED
+    CreateApplicationCertificate:
+      type: object
+      required:
+        - name
+        - certificate
+      properties:
+        name:
+          type: string
+          maxLength: 255
+          description: Name of the certificate.
+        certificate:
+          type: string
+          description: The certificate in PEM format.
+        startsAt:
+          type: string
+          format: date-time
+          description: When the certificate becomes available. If absent, it is available right away.
+        endsAt:
+          type: string
+          format: date-time
+          description: When the certificate is removed from subscriptions. If absent, it stays until removed.
+        currentCertificateEndsAt:
+          type: string
+          format: date-time
+          description: |-
+            When the application's current certificate (its most recently created active one) is removed from
+            subscriptions: the grace period during which both certificates are accepted. If absent, the current
+            certificate is unchanged. Ignored when the application has no active certificate.
+    ApplicationCertificate:
+      type: object
+      properties:
+        id:
+          type: string
+        applicationId:
+          type: string
+        name:
+          type: string
+        certificate:
+          type: string
+          description: The certificate in PEM format.
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+        certificateExpiration:
+          type: string
+          format: date-time
+          description: Expiration date read from the certificate itself.
+        subject:
+          type: string
+        issuer:
+          type: string
+        fingerprint:
+          type: string
+        status:
+          $ref: "#/components/schemas/ApplicationCertificateStatus"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ApplicationCertificateStatus:
+      type: string
+      description: |-
+        Computed from the dates. ACTIVE: available. ACTIVE_WITH_END: available until endsAt. SCHEDULED: startsAt not
+        reached yet. REVOKED: endsAt passed.
+      enum:
+        - ACTIVE
+        - ACTIVE_WITH_END
+        - SCHEDULED
+        - REVOKED
     ClusterGroups:
       type: array
       items:
@@ -4785,6 +4968,15 @@ components:
       name: secretId
       in: path
       description: The unique ID of the secret
+      required: true
+      schema:
+        type: string
+
+    # Application
+    applicationId:
+      name: applicationId
+      in: path
+      description: The unique ID of the application
       required: true
       schema:
         type: string

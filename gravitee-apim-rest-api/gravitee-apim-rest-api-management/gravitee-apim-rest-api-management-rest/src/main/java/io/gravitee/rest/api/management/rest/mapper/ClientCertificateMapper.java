@@ -16,13 +16,11 @@
 package io.gravitee.rest.api.management.rest.mapper;
 
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
-import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequest;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.rest.api.model.clientcertificate.CreateClientCertificate;
 import io.gravitee.rest.api.model.clientcertificate.UpdateClientCertificate;
 import org.mapstruct.Mapper;
-import org.mapstruct.Mapping;
 import org.mapstruct.factory.Mappers;
 
 /**
@@ -37,13 +35,6 @@ public interface ClientCertificateMapper {
     io.gravitee.rest.api.model.clientcertificate.ClientCertificate toDto(ClientCertificate domain);
 
     ClientCertificate toDomain(CreateClientCertificate dto);
-
-    @Mapping(target = "subject", source = "subject")
-    io.gravitee.rest.api.model.clientcertificate.ClientCertificateRequest toDto(ClientCertificateRequest domain, String subject);
-
-    default String toPem(io.gravitee.apim.core.application_certificate.model.CertificateSigningRequest csr) {
-        return csr == null ? null : csr.pem();
-    }
 
     ClientCertificate toDomain(UpdateClientCertificate dto);
 

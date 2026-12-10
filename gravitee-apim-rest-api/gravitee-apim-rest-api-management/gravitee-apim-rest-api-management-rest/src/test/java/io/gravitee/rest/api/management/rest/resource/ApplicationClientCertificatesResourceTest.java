@@ -17,7 +17,6 @@ package io.gravitee.rest.api.management.rest.resource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -32,18 +31,14 @@ import io.gravitee.common.http.HttpStatusCode;
 import io.gravitee.rest.api.model.clientcertificate.CreateClientCertificate;
 import io.gravitee.rest.api.model.clientcertificate.ValidateCertificateRequest;
 import io.gravitee.rest.api.model.clientcertificate.ValidateCertificateResponse;
-import io.gravitee.rest.api.model.permissions.RolePermission;
-import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.service.exceptions.ClientCertificateInvalidException;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.Response;
-import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 
 public class ApplicationClientCertificatesResourceTest extends AbstractResourceTest {
 
@@ -56,7 +51,7 @@ public class ApplicationClientCertificatesResourceTest extends AbstractResourceT
 
     @BeforeEach
     public void resetValidateMock() {
-        reset(validateClientCertificateUseCase, createClientCertificateUseCase);
+        reset(validateClientCertificateUseCase);
     }
 
     @Test
@@ -97,122 +92,6 @@ public class ApplicationClientCertificatesResourceTest extends AbstractResourceT
             soft.assertThat(response.getHeaderString("Location")).contains("new-cert-id");
         });
         verify(createClientCertificateUseCase).execute(any(CreateClientCertificateUseCase.Input.class));
-    }
-
-    @Test
-    public void should_pass_the_end_date_of_the_current_certificate() {
-        when(createClientCertificateUseCase.execute(any(CreateClientCertificateUseCase.Input.class))).thenReturn(
-            new CreateClientCertificateUseCase.Output(createClientCertificate("new-cert-id", "Issued by the signing service"))
-        );
-
-        final Response response = envTarget()
-            .request()
-            .post(
-                Entity.json(
-                    """
-                    {
-                      "name": "Issued by the signing service",
-                      "startsAt": 1767225600000,
-                      "endsAt": 1798761600000,
-                      "certificate": "-----BEGIN CERTIFICATE-----\\nMIIBkTCB+wIJAKHBfpE...\\n-----END CERTIFICATE-----",
-                      "currentCertificateEndsAt": 1768435200000
-                    }
-                    """
-                )
-            );
-
-        assertThat(response.getStatus()).isEqualTo(HttpStatusCode.CREATED_201);
-        var captor = ArgumentCaptor.forClass(CreateClientCertificateUseCase.Input.class);
-        verify(createClientCertificateUseCase).execute(captor.capture());
-        assertThat(captor.getValue().applicationId()).isEqualTo(APPLICATION_ID);
-        assertThat(captor.getValue().currentCertificateEndsAt()).isEqualTo(new Date(1768435200000L));
-        assertThat(captor.getValue().toCreate().name()).isEqualTo("Issued by the signing service");
-        assertThat(captor.getValue().toCreate().startsAt()).isEqualTo(new Date(1767225600000L));
-        assertThat(captor.getValue().toCreate().endsAt()).isEqualTo(new Date(1798761600000L));
-    }
-
-    @Test
-    public void should_leave_the_current_certificate_unchanged_without_its_end_date() {
-        when(createClientCertificateUseCase.execute(any(CreateClientCertificateUseCase.Input.class))).thenReturn(
-            new CreateClientCertificateUseCase.Output(createClientCertificate("new-cert-id", "My Certificate"))
-        );
-
-        final Response response = envTarget()
-            .request()
-            .post(
-                Entity.json(
-                    new CreateClientCertificate(
-                        "My Certificate",
-                        null,
-                        null,
-                        "-----BEGIN CERTIFICATE-----\nMIIBkTCB+wIJAKHBfpE...\n-----END CERTIFICATE-----"
-                    )
-                )
-            );
-
-        assertThat(response.getStatus()).isEqualTo(HttpStatusCode.CREATED_201);
-        var captor = ArgumentCaptor.forClass(CreateClientCertificateUseCase.Input.class);
-        verify(createClientCertificateUseCase).execute(captor.capture());
-        assertThat(captor.getValue().currentCertificateEndsAt()).isNull();
-    }
-
-    @Test
-    public void should_let_a_signing_service_with_the_environment_permission_only_post_a_certificate() {
-        givenACreatedCertificate();
-        grantOnly(RolePermission.ENVIRONMENT_CLIENT_CERTIFICATE, RolePermissionAction.CREATE, "DEFAULT");
-
-        assertThat(envTarget().request().post(Entity.json(aCertificate())).getStatus()).isEqualTo(HttpStatusCode.CREATED_201);
-    }
-
-    @Test
-    public void should_let_an_application_member_with_the_definition_permission_only_post_a_certificate() {
-        givenACreatedCertificate();
-        grantOnly(RolePermission.APPLICATION_DEFINITION, RolePermissionAction.CREATE, APPLICATION_ID);
-
-        assertThat(envTarget().request().post(Entity.json(aCertificate())).getStatus()).isEqualTo(HttpStatusCode.CREATED_201);
-    }
-
-    @Test
-    public void should_refuse_a_certificate_from_a_role_that_can_only_read_csrs() {
-        givenACreatedCertificate();
-        grantOnly(RolePermission.ENVIRONMENT_CLIENT_CERTIFICATE, RolePermissionAction.READ, "DEFAULT");
-
-        assertThat(envTarget().request().post(Entity.json(aCertificate())).getStatus()).isEqualTo(HttpStatusCode.FORBIDDEN_403);
-        verify(createClientCertificateUseCase, never()).execute(any());
-    }
-
-    @Test
-    public void should_not_list_certificates_with_the_environment_permission_only() {
-        grantOnly(RolePermission.ENVIRONMENT_CLIENT_CERTIFICATE, RolePermissionAction.READ, "DEFAULT");
-
-        assertThat(envTarget().request().get().getStatus()).isEqualTo(HttpStatusCode.FORBIDDEN_403);
-    }
-
-    private void givenACreatedCertificate() {
-        when(createClientCertificateUseCase.execute(any(CreateClientCertificateUseCase.Input.class))).thenReturn(
-            new CreateClientCertificateUseCase.Output(createClientCertificate("new-cert-id", "My Certificate"))
-        );
-    }
-
-    private static CreateClientCertificate aCertificate() {
-        return new CreateClientCertificate(
-            "My Certificate",
-            null,
-            null,
-            "-----BEGIN CERTIFICATE-----\nMIIBkTCB+wIJAKHBfpE...\n-----END CERTIFICATE-----"
-        );
-    }
-
-    /** Only this permission, with this action, is granted (on the environment for an ENVIRONMENT permission). */
-    private void grantOnly(RolePermission permission, RolePermissionAction action, String referenceId) {
-        when(permissionService.hasPermission(any(), any(), any(), any(RolePermissionAction[].class))).thenAnswer(invocation -> {
-            var acls = (RolePermissionAction[]) invocation.getRawArguments()[3];
-            return (
-                invocation.getArgument(1) == permission &&
-                referenceId.equals(invocation.getArgument(2)) &&
-                Arrays.asList(acls).contains(action)
-            );
-        });
     }
 
     @Test

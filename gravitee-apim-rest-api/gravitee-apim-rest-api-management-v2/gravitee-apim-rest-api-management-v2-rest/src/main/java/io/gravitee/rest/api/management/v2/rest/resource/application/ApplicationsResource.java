@@ -39,6 +39,8 @@ import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
+import jakarta.ws.rs.container.ResourceContext;
+import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.Response;
 import java.util.Optional;
 import lombok.CustomLog;
@@ -50,6 +52,9 @@ import lombok.CustomLog;
 @CustomLog
 @Path("/applications")
 public class ApplicationsResource extends AbstractResource {
+
+    @Context
+    private ResourceContext resourceContext;
 
     @Inject
     private ImportApplicationCRDUseCase importApplicationCRDUseCase;
@@ -88,6 +93,11 @@ public class ApplicationsResource extends AbstractResource {
         return dryRun
             ? Response.ok(validateCRDUseCase.execute(input).status()).build()
             : Response.ok(importApplicationCRDUseCase.execute(input).status()).build();
+    }
+
+    @Path("{applicationId}")
+    public ApplicationResource getApplicationResource() {
+        return resourceContext.getResource(ApplicationResource.class);
     }
 
     private void authorizeImport(String applicationId, String environmentId) {
