@@ -25,6 +25,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.gravitee.common.http.HttpMethod;
 import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.definition.model.v4.analytics.Analytics;
 import io.gravitee.definition.model.v4.analytics.tracing.MaskingType;
@@ -36,6 +37,7 @@ import io.gravitee.definition.model.v4.listener.http.HttpListener;
 import io.gravitee.gateway.api.runtimeoverlay.RuntimeOverlay;
 import io.gravitee.gateway.handlers.api.runtimeoverlay.RuntimeOverlayContribution;
 import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
+import io.gravitee.gateway.reactive.api.context.http.HttpBaseRequest;
 import io.gravitee.gateway.reactive.policy.tracing.LiveSessionBodyCaptureSettings;
 import io.gravitee.gateway.reactive.policy.tracing.TracingPolicyHook;
 import io.gravitee.node.api.Node;
@@ -59,6 +61,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -417,6 +420,56 @@ class TracingRuntimeOverlayContributorTest {
         // Then
         assertThat(contribution).isEmpty();
         verify(openTelemetryFactory, never()).createTracer(any(), any(), any(), any(), any(), anyMap(), any(RedactionConfig.class));
+    }
+
+    @Nested
+    class RequestFilter {
+
+        @ParameterizedTest
+        @CsvSource({ "GET, /orders/42, true", "POST, /orders/42, false", "GET, /customers, false" })
+        void should_contribute_to_the_requests_matching_the_filters_of_the_session(
+            final HttpMethod method,
+            final String uri,
+            final boolean expected
+        ) {
+            // Given
+            var session = new RuntimeOverlay<>("session-1", new TracingPayload("api-1", false, Set.of("GET"), Set.of("/orders"), Set.of()));
+
+            // When
+            var contribution = cut.contribute(session, api(true)).orElseThrow();
+
+            // Then
+            assertThat(contribution.appliesTo(request(method, uri))).isEqualTo(expected);
+        }
+
+        @Test
+        void should_contribute_to_every_request_of_a_session_without_filters() {
+            // When
+            var contribution = cut.contribute(SESSION, api(true)).orElseThrow();
+
+            // Then
+            assertThat(contribution.appliesTo(request(HttpMethod.DELETE, "/anything"))).isTrue();
+        }
+
+        @Test
+        void should_create_no_tracer_for_a_session_filtered_on_a_method_the_contract_does_not_name() {
+            // Given
+            var session = new RuntimeOverlay<>("session-1", new TracingPayload("api-1", false, Set.of("PROPFIND"), Set.of(), Set.of()));
+
+            // When
+            var thrown = catchThrowable(() -> cut.contribute(session, api(true)));
+
+            // Then
+            assertThat(thrown).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("PROPFIND");
+            verify(openTelemetryFactory, never()).createTracer(any(), any(), any(), any(), any(), anyMap(), any(RedactionConfig.class));
+        }
+
+        private HttpBaseRequest request(final HttpMethod method, final String uri) {
+            var request = mock(HttpBaseRequest.class);
+            when(request.method()).thenReturn(method);
+            when(request.uri()).thenReturn(uri);
+            return request;
+        }
     }
 
     @SuppressWarnings("unchecked")

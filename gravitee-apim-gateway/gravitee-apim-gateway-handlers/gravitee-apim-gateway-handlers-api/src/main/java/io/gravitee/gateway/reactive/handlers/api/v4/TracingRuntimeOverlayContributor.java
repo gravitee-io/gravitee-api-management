@@ -43,7 +43,8 @@ import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
 
 /**
- * Traces every request of an API under a live session, in verbose mode, with a tracer dedicated to the session.
+ * Traces the requests of an API selected by the filters of a live session, in verbose mode, with a tracer dedicated to
+ * the session.
  *
  * <p>The session forces verbose even when the gateway keeps it off, so the credentials carried by the verbose events
  * (credential headers, and the raw tokens the JWT and OAuth2 policies copy into context attributes) are always fully
@@ -52,6 +53,8 @@ import java.util.stream.Stream;
  *
  * <p>Known limitations:</p>
  * <ul>
+ *     <li>the response statuses of the session filters are not read: a session filtered on statuses only captures every
+ *     request;</li>
  *     <li>the gateway rules ({@code services.opentelemetry.redactionRules}) still come first, as gravitee-node puts them
  *     ahead: a broad partial gateway rule wins over the session rules;</li>
  *     <li>other credentials stay in clear: an API key sent as a query parameter, API key headers declared by plans,
@@ -151,6 +154,7 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
         if (!ApiTracerCreator.supportsLiveSessions(api, openTelemetryConfiguration)) {
             return Optional.empty();
         }
+        var requestFilter = LiveSessionRequestFilter.of(overlay.payload());
         var tracer = apiTracerCreator.create(
             api,
             ApiTracerCreator.V4_API_TYPE,
@@ -170,7 +174,11 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
             }
             throw failure;
         }
-        return Optional.of(new RuntimeOverlayContribution(tracingContext, internalAttributes(overlay.payload())));
+        return Optional.of(
+            new RuntimeOverlayContribution(tracingContext, internalAttributes(overlay.payload()), request ->
+                requestFilter.selects(request.method(), request.uri())
+            )
+        );
     }
 
     private Map<String, Object> internalAttributes(final TracingPayload payload) {
