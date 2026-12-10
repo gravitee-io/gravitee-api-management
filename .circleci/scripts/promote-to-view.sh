@@ -15,14 +15,16 @@
 # limitations under the License.
 #
 # Copy of src/scripts/promote-to-view.sh from gravitee-io/gravitee-circleci-orb 6.13.2: APIM does not run the
-# orb's publish job. Keep both in step, except for modules carrying a zip, which are promoted here.
+# orb's publish job. Keep both in step, except for modules carrying a zip, which are promoted here, and for the
+# retries and the skipping of modules already in the view, which let a rerun of the job finish what a failure left.
 #
 # Promotes the release just deployed to a view of the Azure Artifacts feed. Customers are given read access to that
 # view only, so it must hold what used to go to Maven Central and nothing more:
 #   - releases only, never a snapshot;
 #   - only from a public repository (private and internal ones are never promoted);
 #   - only the modules deployed to the feed. A plugin is promoted with its distribution zip: a view holds whole
-#     package versions, and a promotion only labels them, so it takes no storage.
+#     package versions, and a promotion only labels them, so it takes no storage;
+#   - none already in the view, so that running it again after a failure promotes only what is missing.
 #
 # A promotion cannot be undone version by version (only by deleting the whole view), hence the checks above and
 # the verification below: each promoted module must resolve through the view before the step succeeds.
@@ -42,7 +44,7 @@ OUT="${OUT:-/tmp/promote-to-view}"
 FEED_MAVEN="${FEED_MAVEN:-https://pkgs.dev.azure.com/graviteeio/packages/_packaging/gravitee}"
 FEED_API="${FEED_API:-https://pkgs.dev.azure.com/graviteeio/packages/_apis/packaging/feeds/gravitee/maven}"
 HELP_PLUGIN="org.apache.maven.plugins:maven-help-plugin:3.5.1"
-VERIFY_TIMEOUT="${VERIFY_TIMEOUT:-120}"
+VERIFY_TIMEOUT="${VERIFY_TIMEOUT:-600}"
 BATCH_SIZE=100
 
 # --- Pure functions (tested) -------------------------------------------------------------------------------------
@@ -75,9 +77,10 @@ repository_allows() { # <visibility>
 }
 
 # Decision for one module, from what the feed holds: "promote", or "skip" followed by the reason.
-module_decision() { # <version> <pom on the feed: yes|no>
+module_decision() { # <version> <pom on the feed: yes|no> <pom in the view: yes|no>
   if [[ "$1" == *-SNAPSHOT ]]; then echo "skip snapshot"
   elif [ "$2" != yes ]; then echo "skip not deployed to the feed"
+  elif [ "$3" = yes ]; then echo "skip already in the view"
   else echo "promote"
   fi
 }
@@ -92,8 +95,11 @@ batch_body() { # <view> <groupId:artifactId:version>...
 
 # --- Remote calls --------------------------------------------------------------------------------------------------
 
+# Azure Artifacts answers 503s and resets connections now and then: each one used to fail the release. --retry covers
+# the 408, 429 and 5xx answers, --retry-all-errors the transport errors; a 404 is an answer, never retried.
 feed_curl() {
-  curl -sS -u "ci:${AZURE_ARTIFACTS_PAT}" "$@"
+  curl -sS --connect-timeout 30 --max-time 120 --retry 6 --retry-all-errors --retry-max-time 600 \
+    -u "ci:${AZURE_ARTIFACTS_PAT}" "$@"
 }
 
 # Whether a file exists on the feed or one of its views ("gravitee" or "gravitee@<view>").
@@ -178,15 +184,16 @@ main() {
     exit 1
   fi
 
-  local gav version pom decision
+  local gav version pom in_view decision
   local -a selected=()
   while read -r gav; do
     version=${gav##*:}
-    pom=no
+    pom=no; in_view=no
     if [[ "$version" != *-SNAPSHOT ]]; then
       if exists "$FEED_MAVEN" "$(maven_path "$gav" pom)"; then pom=yes; fi
+      if [ "$pom" = yes ] && exists "$FEED_MAVEN@$VIEW" "$(maven_path "$gav" pom)"; then in_view=yes; fi
     fi
-    decision=$(module_decision "$version" "$pom")
+    decision=$(module_decision "$version" "$pom" "$in_view")
     if [ "$decision" = promote ]; then
       printf '%s\tpromote\t\n' "$gav" >> "$OUT/report.tsv"
       selected+=("$gav")
