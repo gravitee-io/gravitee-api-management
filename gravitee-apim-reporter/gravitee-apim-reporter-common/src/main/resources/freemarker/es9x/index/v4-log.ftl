@@ -16,9 +16,9 @@
   ,"_id" : "${documentId?json_string}"
   </#if>
   ,"api-id":"${log.getApiId()?json_string}"
-  ,"api-name":"${log.getApiName()?j_string}"
+  ,"api-name":"${log.getApiName()?json_string}"
   <#if log.getApiProductId()??>
-  ,"api-product-id":"${log.getApiProductId()?j_string}"
+  ,"api-product-id":"${log.getApiProductId()?json_string}"
   </#if>
   ,"request-id":"${log.getRequestId()?json_string}"
   <#assign traceId = (log.getEntrypointRequest().getTraceId())!(log.getEndpointRequest().getTraceId())!(log.getEntrypointResponse().getTraceId())!(log.getEndpointResponse().getTraceId())!"">
@@ -36,7 +36,7 @@
   ,"application-id":"${log.getApplicationId()?json_string}"
   </#if>
   <#if log.getApplicationName()??>
-  ,"application-name":"${log.getApplicationName()?j_string}"
+  ,"application-name":"${log.getApplicationName()?json_string}"
   </#if>
   <#if log.getPlanId()??>
   ,"plan-id":"${log.getPlanId()?json_string}"
@@ -48,7 +48,7 @@
   ,"error-key":"${log.getErrorKey()?json_string}"
   </#if>
   <#if log.getErrorMessage()??>
-  ,"error-message":"${log.getErrorMessage()?j_string}"
+  ,"error-message":"${log.getErrorMessage()?json_string}"
   </#if>
   ,"request-ended":"${log.isRequestEnded()?c}"
   <#if connectionPhase??>
@@ -57,9 +57,9 @@
   <#if log.getEntrypointRequest()??>
   ,"entrypoint-request": {
   "method":"${log.getEntrypointRequest().getMethod()?json_string}",
-  "uri":"${log.getEntrypointRequest().getUri()?j_string}"
+  "uri":"${log.getEntrypointRequest().getUri()?json_string}"
     <#if log.getEntrypointRequest().getBody()??>
-    ,"body":"${log.getEntrypointRequest().getBody()?j_string}"
+    ,"body":"${log.getEntrypointRequest().getBody()?json_string}"
     </#if>
     <#if log.getEntrypointRequest().isBodyTruncated()>
     ,"body-truncated":true
@@ -70,7 +70,7 @@
         "${headerKey?json_string}": [
         <#list headerValue as value>
           <#if value??>
-            "${value?j_string}"
+            "${value?json_string}"
             <#sep>,</#sep>
           </#if>
         </#list>
@@ -85,7 +85,7 @@
   ,"entrypoint-response": {
   "status":${log.getEntrypointResponse().getStatus()}
     <#if log.getEntrypointResponse().getBody()??>
-    ,"body":"${log.getEntrypointResponse().getBody()?j_string}"
+    ,"body":"${log.getEntrypointResponse().getBody()?json_string}"
     </#if>
     <#if log.getEntrypointResponse().isBodyTruncated()>
     ,"body-truncated":true
@@ -96,7 +96,7 @@
         "${headerKey?json_string}": [
         <#list headerValue as value>
           <#if value??>
-            "${value?j_string}"
+            "${value?json_string}"
             <#sep>,</#sep>
           </#if>
         </#list>
@@ -110,9 +110,9 @@
   <#if log.getEndpointRequest()??>
   ,"endpoint-request": {
   "method":"${log.getEndpointRequest().getMethod()?json_string}",
-  "uri":"${log.getEndpointRequest().getUri()?j_string}"
+  "uri":"${log.getEndpointRequest().getUri()?json_string}"
     <#if log.getEndpointRequest().getBody()??>
-    ,"body":"${log.getEndpointRequest().getBody()?j_string}"
+    ,"body":"${log.getEndpointRequest().getBody()?json_string}"
     </#if>
     <#if log.getEndpointRequest().isBodyTruncated()>
     ,"body-truncated":true
@@ -123,7 +123,7 @@
         "${headerKey?json_string}": [
         <#list headerValue as value>
           <#if value??>
-          "${value?j_string}"
+          "${value?json_string}"
             <#sep>,</#sep>
           </#if>
         </#list>
@@ -138,7 +138,7 @@
   ,"endpoint-response": {
   "status":${log.getEndpointResponse().getStatus()}
     <#if log.getEndpointResponse().getBody()??>
-    ,"body":"${log.getEndpointResponse().getBody()?j_string}"
+    ,"body":"${log.getEndpointResponse().getBody()?json_string}"
     </#if>
     <#if log.getEndpointResponse().isBodyTruncated()>
     ,"body-truncated":true
@@ -149,7 +149,7 @@
         "${headerKey?json_string}": [
         <#list headerValue as value>
           <#if value??>
-          "${value?j_string}"
+          "${value?json_string}"
             <#sep>,</#sep>
           </#if>
         </#list>
