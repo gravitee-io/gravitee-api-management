@@ -48,6 +48,7 @@ export class PromoteReleaseJob {
       }),
       // The publish job's cache: the effective POM resolves the same parents and plugins.
       new reusable.ReusedCommand(restoreMavenJobCacheCmd, { jobName: 'job-publish-release' }),
+      new commands.workspace.Attach({ at: '.' }),
       new reusable.ReusedCommand(azureArtifactsTokenCmd),
       new reusable.ReusedCommand(keeper.commands['env-export'], {
         'secret-url': config.secrets.githubApiToken,
