@@ -30,12 +30,20 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import io.gravitee.rest.api.model.OrganizationEntity;
+import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import io.gravitee.rest.api.service.EmailService;
+import io.gravitee.rest.api.service.OrganizationService;
 import io.gravitee.rest.api.service.ParameterService;
 import io.gravitee.rest.api.service.builder.EmailNotificationBuilder;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import io.gravitee.rest.api.service.exceptions.OrganizationNotFoundException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.notification.NotificationTemplateService;
 import io.gravitee.rest.api.service.spring.GraviteeJavaMailManager;
@@ -49,10 +57,15 @@ import org.apache.commons.mail2.jakarta.util.MimeMessageParser;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
+import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 
@@ -60,6 +73,11 @@ import org.springframework.mail.javamail.JavaMailSenderImpl;
 public class EmailServiceTest {
 
     private final ExecutionContext EXECUTION_CONTEXT = new ExecutionContext("DEFAULT", "DEFAULT");
+    private static final String PLATFORM_DEFAULT_FROM = "default@gravitee.io";
+    private static final String ORGANIZATION_ID = "org-1";
+    private static final ExecutionContext ORGANIZATION_CONTEXT = new ExecutionContext(ORGANIZATION_ID, "env-1");
+    private static final String BRANDED_EXAMPLE_COM =
+        "[{\"domains\":[\"example.com\"],\"from\":\"noreply@example.com\",\"subject\":\"[Example] %s\"}]";
     private final EmailNotificationBuilder.EmailTemplate TEMPLATE = EmailNotificationBuilder.EmailTemplate.API_API_STARTED;
 
     private EmailServiceImpl service;
@@ -73,17 +91,16 @@ public class EmailServiceTest {
     @Mock
     private ParameterService parameterService;
 
+    @Mock
+    private OrganizationService organizationService;
+
     @Spy
     private JavaMailSender mailSender = new JavaMailSenderImpl();
 
     @BeforeEach
     public void setUp() throws Exception {
-        service = new EmailServiceImpl(
-            mailManager,
-            notificationTemplateService,
-            parameterService,
-            new File("src/test/resources/template").getCanonicalPath()
-        );
+        service = serviceWithSesTenants("", "");
+        lenient().when(parameterService.isSystemConfigured(Key.EMAIL_HOST)).thenReturn(true);
 
         lenient()
             .when(parameterService.findAll(anyList(), anyString(), any(ParameterReferenceType.class), any(ExecutionContext.class)))
@@ -687,6 +704,337 @@ public class EmailServiceTest {
         assertThat(parsed.getBcc()).containsExactly(new InternetAddress("boss@example.org"));
     }
 
+    @Test
+    public void should_not_set_the_ses_tenant_header_when_no_tenant_is_configured() throws Exception {
+        service = serviceWithSesTenants("", "platform-tenant");
+        stubMailParameters(BRANDED_EXAMPLE_COM);
+        stubTemplateResolution("Approved");
+
+        service.sendEmailNotification(EXECUTION_CONTEXT, new EmailNotificationBuilder().template(TEMPLATE).to("alice@example.com").build());
+
+        assertThat(sesTenantOf(captureSentMimeMessage())).isNull();
+    }
+
+    @Test
+    public void should_set_the_organization_tenant_when_the_from_is_not_the_platform_default() throws Exception {
+        service = serviceWithSesTenants("customer-namespace", "platform-tenant");
+        stubMailParameters(BRANDED_EXAMPLE_COM);
+        stubTemplateResolution("Approved");
+
+        service.sendEmailNotification(EXECUTION_CONTEXT, new EmailNotificationBuilder().template(TEMPLATE).to("alice@example.com").build());
+
+        assertThat(sesTenantOf(captureSentMimeMessage())).isEqualTo("customer-namespace");
+    }
+
+    @Test
+    public void should_not_set_the_ses_tenant_header_when_the_smtp_host_is_not_set_in_gravitee_yml() throws Exception {
+        service = serviceWithSesTenants("customer-namespace", "platform-tenant");
+        when(parameterService.isSystemConfigured(Key.EMAIL_HOST)).thenReturn(false);
+        stubMailParameters(BRANDED_EXAMPLE_COM);
+        stubTemplateResolution("Approved");
+
+        service.sendEmailNotification(EXECUTION_CONTEXT, new EmailNotificationBuilder().template(TEMPLATE).to("alice@example.com").build());
+
+        assertThat(sesTenantOf(captureSentMimeMessage())).isNull();
+    }
+
+    @Test
+    public void should_set_the_default_tenant_when_the_from_is_the_platform_default() throws Exception {
+        service = serviceWithSesTenants("customer-namespace", "platform-tenant");
+        stubMailParameters("[]");
+        stubTemplateResolution("Approved");
+
+        service.sendEmailNotification(EXECUTION_CONTEXT, new EmailNotificationBuilder().template(TEMPLATE).to("alice@example.com").build());
+
+        assertThat(sesTenantOf(captureSentMimeMessage())).isEqualTo("platform-tenant");
+    }
+
+    @Test
+    public void should_not_set_the_ses_tenant_header_when_the_from_is_the_platform_default_and_no_default_tenant_is_configured()
+        throws Exception {
+        service = serviceWithSesTenants("customer-namespace", "");
+        stubMailParameters("[]");
+        stubTemplateResolution("Approved");
+
+        service.sendEmailNotification(EXECUTION_CONTEXT, new EmailNotificationBuilder().template(TEMPLATE).to("alice@example.com").build());
+
+        assertThat(sesTenantOf(captureSentMimeMessage())).isNull();
+    }
+
+    @Test
+    public void should_replace_the_cockpit_id_placeholder_with_the_sending_organization_cockpit_id() throws Exception {
+        service = serviceWithSesTenants("apim-{cockpitId}", "platform-tenant");
+        when(organizationService.findById(ORGANIZATION_ID)).thenReturn(anOrganizationWithCockpitId("org-cockpit-1"));
+        stubMailParameters(BRANDED_EXAMPLE_COM);
+        stubTemplateResolution(ORGANIZATION_ID, "Approved");
+
+        service.sendEmailNotification(
+            ORGANIZATION_CONTEXT,
+            new EmailNotificationBuilder().template(TEMPLATE).to("alice@example.com").build()
+        );
+
+        assertThat(sesTenantOf(captureSentMimeMessage())).isEqualTo("apim-org-cockpit-1");
+    }
+
+    @Test
+    public void should_set_each_split_message_its_own_ses_tenant() throws Exception {
+        service = serviceWithSesTenants("customer-namespace", "platform-tenant");
+        stubMailParameters(BRANDED_EXAMPLE_COM);
+        stubTemplateResolution("Approved");
+
+        service.sendEmailNotification(
+            EXECUTION_CONTEXT,
+            new EmailNotificationBuilder().template(TEMPLATE).to("alice@example.com", "bob@example.org").build()
+        );
+
+        ArgumentCaptor<MimeMessage> captor = ArgumentCaptor.forClass(MimeMessage.class);
+        verify(mailSender, times(2)).send(captor.capture());
+        assertThat(captor.getAllValues())
+            .extracting(message -> from(parse(message)), EmailServiceTest::sesTenantOrNull)
+            .containsExactlyInAnyOrder(tuple("noreply@example.com", "customer-namespace"), tuple(PLATFORM_DEFAULT_FROM, "platform-tenant"));
+    }
+
+    @Test
+    public void should_set_the_organization_tenant_when_the_from_is_set_at_environment_level() throws Exception {
+        service = serviceWithSesTenants("customer-namespace", "platform-tenant");
+        stubMailParametersWithFrom("team@customer.com");
+        stubTemplateResolution("Approved");
+
+        service.sendEmailNotification(EXECUTION_CONTEXT, new EmailNotificationBuilder().template(TEMPLATE).to("alice@example.com").build());
+
+        assertThat(sesTenantOf(captureSentMimeMessage())).isEqualTo("customer-namespace");
+    }
+
+    @Test
+    public void should_treat_a_from_with_a_display_name_as_the_platform_default_when_its_address_matches() throws Exception {
+        service = serviceWithSesTenants("customer-namespace", "platform-tenant");
+        stubMailParametersWithFrom("Gravitee <default@gravitee.io>");
+        stubTemplateResolution("Approved");
+
+        service.sendEmailNotification(EXECUTION_CONTEXT, new EmailNotificationBuilder().template(TEMPLATE).to("alice@example.com").build());
+
+        assertThat(sesTenantOf(captureSentMimeMessage())).isEqualTo("platform-tenant");
+    }
+
+    @Test
+    public void should_treat_a_from_as_the_platform_default_when_its_address_differs_only_by_case() throws Exception {
+        service = serviceWithSesTenants("customer-namespace", "platform-tenant");
+        stubMailParametersWithFrom("Default@Gravitee.IO");
+        stubTemplateResolution("Approved");
+
+        service.sendEmailNotification(EXECUTION_CONTEXT, new EmailNotificationBuilder().template(TEMPLATE).to("alice@example.com").build());
+
+        assertThat(sesTenantOf(captureSentMimeMessage())).isEqualTo("platform-tenant");
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = { " " })
+    public void should_log_an_error_and_send_without_ses_tenant_when_the_organization_has_no_cockpit_id(String cockpitId) throws Exception {
+        service = serviceWithSesTenants("{cockpitId}", "platform-tenant");
+        when(organizationService.findById(ORGANIZATION_ID)).thenReturn(anOrganizationWithCockpitId(cockpitId));
+        stubMailParameters(BRANDED_EXAMPLE_COM);
+        stubTemplateResolution(ORGANIZATION_ID, "Approved");
+
+        List<ILoggingEvent> logs = captureLogs(SesTenantResolver.class, () ->
+            service.sendEmailNotification(
+                ORGANIZATION_CONTEXT,
+                new EmailNotificationBuilder().template(TEMPLATE).to("alice@example.com").build()
+            )
+        );
+
+        assertThat(sesTenantOf(captureSentMimeMessage())).isNull();
+        assertThat(logs)
+            .filteredOn(event -> event.getLevel() == Level.ERROR)
+            .extracting(ILoggingEvent::getFormattedMessage)
+            .singleElement()
+            .asString()
+            .contains(ORGANIZATION_ID, "Cockpit ID", "X-SES-TENANT");
+    }
+
+    @Test
+    public void should_log_an_error_and_send_without_ses_tenant_when_the_organization_is_not_found() throws Exception {
+        service = serviceWithSesTenants("{cockpitId}", "platform-tenant");
+        when(organizationService.findById(ORGANIZATION_ID)).thenThrow(new OrganizationNotFoundException(ORGANIZATION_ID));
+        stubMailParameters(BRANDED_EXAMPLE_COM);
+        stubTemplateResolution(ORGANIZATION_ID, "Approved");
+
+        List<ILoggingEvent> logs = captureLogs(SesTenantResolver.class, () ->
+            service.sendEmailNotification(
+                ORGANIZATION_CONTEXT,
+                new EmailNotificationBuilder().template(TEMPLATE).to("alice@example.com").build()
+            )
+        );
+
+        assertThat(sesTenantOf(captureSentMimeMessage())).isNull();
+        assertThat(logs)
+            .filteredOn(event -> event.getLevel() == Level.ERROR)
+            .extracting(ILoggingEvent::getFormattedMessage)
+            .singleElement()
+            .asString()
+            .contains(ORGANIZATION_ID, "Cockpit ID", "X-SES-TENANT");
+        assertThat(logs)
+            .filteredOn(event -> event.getLevel() == Level.ERROR)
+            .singleElement()
+            .extracting(event -> event.getThrowableProxy().getClassName())
+            .isEqualTo(OrganizationNotFoundException.class.getName());
+    }
+
+    @Test
+    public void should_log_an_error_and_send_without_ses_tenant_when_the_context_has_no_organization() throws Exception {
+        service = serviceWithSesTenants("{cockpitId}", "platform-tenant");
+        stubMailParameters(BRANDED_EXAMPLE_COM);
+        stubTemplateResolution(null, "Approved");
+
+        List<ILoggingEvent> logs = captureLogs(SesTenantResolver.class, () ->
+            service.sendEmailNotification(
+                new ExecutionContext(null, "env-1"),
+                new EmailNotificationBuilder().template(TEMPLATE).to("alice@example.com").build()
+            )
+        );
+
+        assertThat(sesTenantOf(captureSentMimeMessage())).isNull();
+        assertThat(logs)
+            .filteredOn(event -> event.getLevel() == Level.ERROR)
+            .hasSize(1);
+        verify(organizationService, never()).findById(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "", "not an address <" })
+    public void should_warn_at_startup_when_a_tenant_is_set_but_the_platform_default_from_is_unusable(String platformDefaultFrom) {
+        List<ILoggingEvent> warnings = warningsWhenBuildingServiceWithSesTenants(
+            "customer-namespace",
+            "platform-tenant",
+            platformDefaultFrom
+        );
+
+        assertThat(warnings).extracting(ILoggingEvent::getFormattedMessage).singleElement().asString().contains("email.from");
+    }
+
+    @Test
+    public void should_warn_at_startup_when_a_default_tenant_is_set_without_a_tenant() {
+        List<ILoggingEvent> warnings = warningsWhenBuildingServiceWithSesTenants("", "platform-tenant", PLATFORM_DEFAULT_FROM);
+
+        assertThat(warnings).extracting(ILoggingEvent::getFormattedMessage).singleElement().asString().contains("email.ses.tenant");
+    }
+
+    @Test
+    public void should_not_warn_at_startup_when_the_ses_settings_are_consistent() {
+        assertThat(warningsWhenBuildingServiceWithSesTenants("customer-namespace", "platform-tenant", PLATFORM_DEFAULT_FROM)).isEmpty();
+        assertThat(warningsWhenBuildingServiceWithSesTenants("", "", "")).isEmpty();
+    }
+
+    @Test
+    public void should_keep_the_ses_rejection_text_when_a_tenanted_send_is_rejected() throws Exception {
+        service = serviceWithSesTenants("customer-namespace", "platform-tenant");
+        stubMailParameters(BRANDED_EXAMPLE_COM);
+        stubTemplateResolution("Approved");
+        doThrow(new MailSendException("554 Message rejected: Tenant not found")).when(mailSender).send(any(MimeMessage.class));
+
+        assertThatThrownBy(() ->
+            service.sendEmailNotification(
+                EXECUTION_CONTEXT,
+                new EmailNotificationBuilder().template(TEMPLATE).to("alice@example.com").build()
+            )
+        )
+            .isInstanceOf(TechnicalManagementException.class)
+            .rootCause()
+            .hasMessageContaining("554 Message rejected: Tenant not found");
+        assertThat(sesTenantOf(captureSentMimeMessage())).isEqualTo("customer-namespace");
+    }
+
+    @Test
+    public void should_set_the_organization_tenant_when_the_caller_provides_an_explicit_from() throws Exception {
+        service = serviceWithSesTenants("customer-namespace", "platform-tenant");
+        stubMailParameters("[]");
+        stubTemplateResolution("Approved");
+
+        service.sendEmailNotification(
+            EXECUTION_CONTEXT,
+            new EmailNotificationBuilder().template(TEMPLATE).from("team@customer.com").to("alice@example.com").build()
+        );
+
+        assertThat(sesTenantOf(captureSentMimeMessage())).isEqualTo("customer-namespace");
+    }
+
+    private static List<ILoggingEvent> captureLogs(Class<?> loggerClass, Runnable action) {
+        var logger = (Logger) LoggerFactory.getLogger(loggerClass);
+        var appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            action.run();
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+        return appender.list;
+    }
+
+    private static String sesTenantOrNull(MimeMessage message) {
+        try {
+            return sesTenantOf(message);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private static OrganizationEntity anOrganizationWithCockpitId(String cockpitId) {
+        OrganizationEntity organization = new OrganizationEntity();
+        organization.setId(ORGANIZATION_ID);
+        organization.setCockpitId(cockpitId);
+        return organization;
+    }
+
+    private EmailServiceImpl serviceWithSesTenants(String organizationTenant, String defaultTenant) throws Exception {
+        return serviceWithSesTenants(organizationTenant, defaultTenant, PLATFORM_DEFAULT_FROM);
+    }
+
+    private EmailServiceImpl serviceWithSesTenants(String organizationTenant, String defaultTenant, String platformDefaultFrom)
+        throws Exception {
+        return new EmailServiceImpl(
+            mailManager,
+            notificationTemplateService,
+            parameterService,
+            new SesTenantResolver(organizationService, parameterService, organizationTenant, defaultTenant, platformDefaultFrom),
+            new File("src/test/resources/template").getCanonicalPath()
+        );
+    }
+
+    private List<ILoggingEvent> warningsWhenBuildingServiceWithSesTenants(
+        String organizationTenant,
+        String defaultTenant,
+        String platformDefaultFrom
+    ) {
+        return captureLogs(SesTenantResolver.class, () -> {
+            try {
+                serviceWithSesTenants(organizationTenant, defaultTenant, platformDefaultFrom);
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        })
+            .stream()
+            .filter(event -> event.getLevel() == Level.WARN)
+            .toList();
+    }
+
+    private static String sesTenantOf(MimeMessage message) throws Exception {
+        return message.getHeader("X-SES-TENANT", null);
+    }
+
+    private MimeMessage captureSentMimeMessage() {
+        ArgumentCaptor<MimeMessage> captor = ArgumentCaptor.forClass(MimeMessage.class);
+        verify(mailSender).send(captor.capture());
+        return captor.getValue();
+    }
+
+    private void stubMailParametersWithFrom(String from) {
+        when(parameterService.findAll(anyList(), anyString(), any(ParameterReferenceType.class), any(ExecutionContext.class))).thenReturn(
+            Map.of("email.enabled", List.of("true"), "email.subject", List.of("[Gravitee.io] %s"), "email.from", List.of(from))
+        );
+    }
+
     private void stubMailParameters(String brandedSendersJson) {
         when(parameterService.findAll(anyList(), anyString(), any(ParameterReferenceType.class), any(ExecutionContext.class))).thenReturn(
             Map.of(
@@ -743,20 +1091,16 @@ public class EmailServiceTest {
     }
 
     private void stubTemplateResolution(String title) {
+        stubTemplateResolution(GraviteeContext.getCurrentOrganization(), title);
+    }
+
+    private void stubTemplateResolution(String organizationId, String title) {
         when(
-            notificationTemplateService.resolveTemplateWithParam(
-                eq(GraviteeContext.getCurrentOrganization()),
-                eq("API.API_STARTED.EMAIL.TITLE"),
-                anyMap()
-            )
+            notificationTemplateService.resolveTemplateWithParam(eq(organizationId), eq("API.API_STARTED.EMAIL.TITLE"), anyMap())
         ).thenReturn(title);
-        when(
-            notificationTemplateService.resolveTemplateWithParam(
-                eq(GraviteeContext.getCurrentOrganization()),
-                eq("API.API_STARTED.EMAIL"),
-                anyMap()
-            )
-        ).thenReturn("<html><body>Hello</body></html>");
+        when(notificationTemplateService.resolveTemplateWithParam(eq(organizationId), eq("API.API_STARTED.EMAIL"), anyMap())).thenReturn(
+            "<html><body>Hello</body></html>"
+        );
     }
 
     private MimeMessageParser captureSentMessage() throws Exception {
