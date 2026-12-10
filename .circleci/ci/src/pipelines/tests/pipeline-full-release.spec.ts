@@ -122,6 +122,31 @@ describe('Full release tests', () => {
     expect(promotes('job-publish-release')).toBe(false);
   });
 
+  it('should attach the workspace holding the Maven settings before the promotion runs', () => {
+    const generated = parse(
+      generateFullReleaseConfig({
+        action: 'full_release',
+        sha1: '784ff35ca',
+        changedFiles: [],
+        buildNum: '1234',
+        buildId: '1234',
+        graviteeioVersion: '4.2.3',
+        branch: '4.2.x',
+        baseBranch: '4.2.x',
+        isDryRun: false,
+        apimVersionPath: './src/pipelines/tests/resources/common/pom-snapshot.xml',
+        releasedTags: ['4.2.0', '4.1.0'],
+      }).stringify(),
+    );
+    const steps: unknown[] = generated.jobs['job-promote-release'].steps;
+
+    const attach = steps.findIndex((step) => JSON.stringify(step).includes('attach_workspace'));
+    const promote = steps.findIndex((step) => JSON.stringify(step).includes('promote-to-view.sh'));
+
+    expect(attach).toBeGreaterThanOrEqual(0);
+    expect(promote).toBeGreaterThan(attach);
+  });
+
   it.each`
     baseBranch | branch            | isDryRun | dockerTagAsLatest | graviteeioVersion   | apimVersionPath                                              | expectedResult
     ${'4.2.x'} | ${'4.2.x'}        | ${true}  | ${false}          | ${'4.2.0'}          | ${'./src/pipelines/tests/resources/common/pom-snapshot.xml'} | ${'release-4-2-0-dry-run.yml'}
