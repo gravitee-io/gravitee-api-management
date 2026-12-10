@@ -82,6 +82,7 @@ import io.gravitee.rest.api.service.exceptions.AlertUnavailableException;
 import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
 import io.gravitee.rest.api.service.exceptions.ApplicationNotFoundException;
 import io.gravitee.rest.api.service.exceptions.NodeAlertNotAllowedInCloudException;
+import io.gravitee.rest.api.service.exceptions.OrganizationNotFoundException;
 import io.gravitee.rest.api.service.exceptions.PlanNotFoundException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.impl.alert.EmailNotifierConfiguration;
@@ -619,13 +620,20 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
      * organization pattern accepts both. Cockpit ids are looked up once per organization through {@code cockpitIds}.
      */
     private String organizationPattern(String organizationId, Map<String, Optional<String>> cockpitIds) {
-        String cockpitId = cockpitIds
-            .computeIfAbsent(organizationId, id -> Optional.ofNullable(organizationService.findById(id).getCockpitId()))
-            .orElse(null);
+        String cockpitId = cockpitIds.computeIfAbsent(organizationId, this::findCockpitId).orElse(null);
         if (cockpitId == null || cockpitId.isBlank() || cockpitId.equals(organizationId)) {
             return Pattern.quote(organizationId);
         }
         return "(?:" + Pattern.quote(organizationId) + "|" + Pattern.quote(cockpitId) + ")";
+    }
+
+    private Optional<String> findCockpitId(String organizationId) {
+        try {
+            return Optional.ofNullable(organizationService.findById(organizationId).getCockpitId());
+        } catch (OrganizationNotFoundException e) {
+            log.warn("Organization [{}] not found, its alerts only match its APIM id", organizationId);
+            return Optional.empty();
+        }
     }
 
     private void setDefaultEmailNotifier(final ExecutionContext executionContext, Notification notification) {

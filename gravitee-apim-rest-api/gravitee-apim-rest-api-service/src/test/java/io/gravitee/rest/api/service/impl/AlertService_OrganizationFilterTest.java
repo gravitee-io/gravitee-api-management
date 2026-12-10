@@ -36,6 +36,7 @@ import io.gravitee.rest.api.model.alert.AlertReferenceType;
 import io.gravitee.rest.api.model.alert.NewAlertTriggerEntity;
 import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
+import io.gravitee.rest.api.service.exceptions.OrganizationNotFoundException;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -185,6 +186,32 @@ class AlertService_OrganizationFilterTest extends AlertServiceTest {
         assertThat(REQUEST_COCKPIT_ID).doesNotMatch(patterns.get(otherOrganizationAlert.getId()));
         verify(organizationService, times(1)).findById(REQUEST_ORGANIZATION);
         verify(organizationService, times(1)).findById(ENVIRONMENT_ORGANIZATION);
+    }
+
+    @Test
+    void should_keep_resyncing_and_match_the_apim_id_when_an_organization_is_not_found_on_multi_tenant() throws Exception {
+        when(installationTypeDomainService.isMultiTenant()).thenReturn(true);
+        when(organizationService.findById(REQUEST_ORGANIZATION)).thenThrow(new OrganizationNotFoundException(REQUEST_ORGANIZATION));
+        organization(ENVIRONMENT_ORGANIZATION, ENVIRONMENT_COCKPIT_ID);
+        when(environmentService.findById(executionContext.getEnvironmentId())).thenReturn(
+            EnvironmentEntity.builder().id(executionContext.getEnvironmentId()).organizationId(REQUEST_ORGANIZATION).build()
+        );
+        var missingOrganizationAlert = alertOn(AlertReferenceType.API);
+        var otherOrganizationAlert = alertOn(AlertReferenceType.API);
+        when(alertTriggerRepository.findAll()).thenReturn(
+            Set.of(getAlertTriggerFromNew(missingOrganizationAlert), getAlertTriggerFromNew(otherOrganizationAlert, ENVIRONMENT_ID))
+        );
+
+        connectionListener().doOnConnect();
+
+        var triggers = ArgumentCaptor.forClass(Trigger.class);
+        verify(triggerProvider, times(2)).unregister(triggers.capture());
+        var patterns = triggers
+            .getAllValues()
+            .stream()
+            .collect(toMap(Trigger::getId, trigger -> organizationFilter(trigger.getFilters()).getPattern()));
+        assertThat(REQUEST_ORGANIZATION).matches(patterns.get(missingOrganizationAlert.getId()));
+        assertThat(ENVIRONMENT_COCKPIT_ID).matches(patterns.get(otherOrganizationAlert.getId()));
     }
 
     private void organization(String id, String cockpitId) {
