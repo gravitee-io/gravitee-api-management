@@ -18,6 +18,7 @@ package io.gravitee.rest.api.management.rest.resource;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -194,6 +195,58 @@ public class CurrentUserResourceTest extends AbstractResourceTest {
         verify(userService, times(1)).delete(any(), eq(USER_NAME));
         assertThat(response).isNotNull();
         assertThat(response.getStatus()).isEqualTo(HttpStatusCode.NO_CONTENT_204);
+    }
+
+    @Test
+    public void shouldSendACloudSessionToItsLogoutPageWhenItsUserDeletesTheirAccount() {
+        Mockito.reset(userService);
+        final Authentication authentication = mock(Authentication.class);
+        final UserDetails userDetails = new UserDetails(USER_NAME, "PASSWORD", Collections.emptyList());
+        userDetails.setLogoutUrl("https://ai-hub.gravitee.io/logout");
+        when(authentication.getPrincipal()).thenReturn(userDetails);
+        SecurityContextHolder.setStrategyName(SecurityContextHolder.MODE_GLOBAL);
+        SecurityContextHolder.setContext(new SecurityContextImpl(authentication));
+        // The test container swaps in a plain principal whenever the user is resolved: the Cloud one is back for the deletion
+        doAnswer(invocation -> {
+            SecurityContextHolder.setContext(new SecurityContextImpl(authentication));
+            return null;
+        })
+            .when(userService)
+            .delete(any(), eq(USER_NAME));
+
+        final Response response = orgTarget().request().delete();
+
+        verify(userService, times(1)).delete(any(), eq(USER_NAME));
+        assertThat(response.getStatus()).isEqualTo(HttpStatusCode.OK_200);
+        assertThat(response.readEntity(JsonNode.class).get("redirectUrl").asText()).isEqualTo("https://ai-hub.gravitee.io/logout");
+    }
+
+    @Test
+    public void shouldSendACloudSessionToItsLogoutPageOnLogout() {
+        final Authentication authentication = mock(Authentication.class);
+        final UserDetails userDetails = new UserDetails(USER_NAME, "PASSWORD", Collections.emptyList());
+        userDetails.setLogoutUrl("https://ai-hub.gravitee.io/logout");
+        when(authentication.getPrincipal()).thenReturn(userDetails);
+        SecurityContextHolder.setStrategyName(SecurityContextHolder.MODE_GLOBAL);
+        SecurityContextHolder.setContext(new SecurityContextImpl(authentication));
+
+        final Response response = orgTarget().path("/logout").request().post(null);
+
+        assertThat(response.getStatus()).isEqualTo(HttpStatusCode.OK_200);
+        assertThat(response.readEntity(JsonNode.class).get("redirectUrl").asText()).isEqualTo("https://ai-hub.gravitee.io/logout");
+    }
+
+    @Test
+    public void shouldNotRedirectASessionThatDoesNotComeFromCloudOnLogout() {
+        final Authentication authentication = mock(Authentication.class);
+        when(authentication.getPrincipal()).thenReturn(new UserDetails(USER_NAME, "PASSWORD", Collections.emptyList()));
+        SecurityContextHolder.setStrategyName(SecurityContextHolder.MODE_GLOBAL);
+        SecurityContextHolder.setContext(new SecurityContextImpl(authentication));
+
+        final Response response = orgTarget().path("/logout").request().post(null);
+
+        assertThat(response.getStatus()).isEqualTo(HttpStatusCode.OK_200);
+        assertThat(response.readEntity(String.class)).isEmpty();
     }
 
     @Test

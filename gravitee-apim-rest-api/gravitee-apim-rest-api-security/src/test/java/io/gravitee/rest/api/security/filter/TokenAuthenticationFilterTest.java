@@ -121,6 +121,7 @@ public class TokenAuthenticationFilterTest {
         String jwt = JWT.create()
             .withSubject(USER_ID)
             .withClaim(JWTHelper.Claims.GCAT, GCAT)
+            .withClaim(JWTHelper.Claims.LOGOUT_URL, "https://ai-hub.gravitee.io/logout")
             .sign(Algorithm.HMAC256("JWT_SECRET_TOEKN_TEST"));
         when(request.getHeader(HttpHeaders.AUTHORIZATION)).thenReturn("Bearer " + jwt);
         when(authoritiesProvider.retrieveAuthorities(USER_ID)).thenReturn(Set.of());
@@ -129,6 +130,7 @@ public class TokenAuthenticationFilterTest {
 
         UserDetails principal = (UserDetails) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
         assertEquals(GCAT, principal.getGcat());
+        assertEquals("https://ai-hub.gravitee.io/logout", principal.getLogoutUrl());
     }
 
     @Test
@@ -149,6 +151,7 @@ public class TokenAuthenticationFilterTest {
 
         UserDetails principal = (UserDetails) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
         assertNull(principal.getGcat());
+        assertNull(principal.getLogoutUrl());
     }
 
     @Test
