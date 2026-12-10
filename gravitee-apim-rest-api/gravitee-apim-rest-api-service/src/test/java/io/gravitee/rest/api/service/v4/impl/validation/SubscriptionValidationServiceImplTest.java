@@ -41,6 +41,7 @@ import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.federation.FederatedApi;
 import io.gravitee.definition.model.v4.plan.PlanMode;
 import io.gravitee.definition.model.v4.plan.PlanSecurity;
+import io.gravitee.integration.api.model.Subscription;
 import io.gravitee.rest.api.model.NewSubscriptionEntity;
 import io.gravitee.rest.api.model.SubscriptionConfigurationEntity;
 import io.gravitee.rest.api.model.UpdateSubscriptionConfigurationEntity;
@@ -52,6 +53,8 @@ import io.gravitee.rest.api.service.v4.EntrypointConnectorPluginService;
 import io.gravitee.rest.api.service.v4.exception.SubscriptionEntrypointIdMissingException;
 import io.gravitee.rest.api.service.v4.validation.SubscriptionMetadataSanitizer;
 import io.gravitee.rest.api.service.v4.validation.SubscriptionValidationService;
+import java.lang.reflect.Modifier;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -63,6 +66,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -492,6 +496,22 @@ public class SubscriptionValidationServiceImplTest {
     @Nested
     class Federated_subscription_metadata {
 
+        /**
+         * Every metadata key of the federation contract: a contract version that adds one fails the test until it is reserved.
+         */
+        static Stream<String> federationContractMetadataKeys() {
+            return Arrays.stream(Subscription.class.getFields())
+                .filter(field -> Modifier.isStatic(field.getModifiers()) && field.getType() == String.class)
+                .filter(field -> field.getName().startsWith("METADATA_"))
+                .map(field -> {
+                    try {
+                        return (String) field.get(null);
+                    } catch (IllegalAccessException e) {
+                        throw new IllegalStateException(e);
+                    }
+                });
+        }
+
         private static SubscriptionFormFieldConstraints optional_airport_constraints() {
             return optional_constraints("airport");
         }
@@ -572,6 +592,21 @@ public class SubscriptionValidationServiceImplTest {
             assertThatThrownBy(() -> cut.validateAndSanitize(planEntity, subscription)).isInstanceOf(
                 SubscriptionFormValidationException.class
             );
+        }
+
+        @ParameterizedTest
+        @MethodSource("federationContractMetadataKeys")
+        void should_reject_form_fields_named_like_any_metadata_key_of_the_federation_contract(String contractKey) {
+            givenAFormWithFields("airport", contractKey);
+            var subscription = new NewSubscriptionEntity();
+            subscription.setMetadata(Map.of("airport", "KABQ", contractKey, "a-value"));
+
+            assertThatThrownBy(() -> cut.validateAndSanitize(planEntity, subscription))
+                .isInstanceOf(SubscriptionFormValidationException.class)
+                .extracting(e -> ((SubscriptionFormValidationException) e).getErrors())
+                .satisfies(errors ->
+                    assertThat(errors).containsExactly("Field '" + contractKey + "' is reserved for the federated API provider")
+                );
         }
 
         @ParameterizedTest
