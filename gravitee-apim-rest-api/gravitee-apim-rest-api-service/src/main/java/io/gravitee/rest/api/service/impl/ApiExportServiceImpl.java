@@ -135,6 +135,9 @@ public class ApiExportServiceImpl extends AbstractService implements ApiExportSe
             if (!exportQuery.isIncludeEncryptedValues()) {
                 apiEntity.setProperties(EncryptedPropertyMask.mask(apiEntity.getProperties()));
             }
+            if (!exportQuery.isIncludePlanSecurityConfiguration()) {
+                apiEntity.getMetadata().put(ApiSerializer.METADATA_WITHOUT_PLAN_SECURITY_DEFINITION, true);
+            }
 
             String json = objectMapper.writeValueAsString(apiEntity);
 

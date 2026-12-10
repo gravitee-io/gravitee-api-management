@@ -29,6 +29,7 @@ import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import fixtures.core.model.ApiCRDFixtures;
 import inmemory.ApiCRDExportDomainServiceInMemory;
 import io.gravitee.apim.core.api.model.crd.ApiCRDSpec;
+import io.gravitee.apim.core.api.model.crd.PlanCRD;
 import io.gravitee.apim.core.api.model.property.EncryptableProperty;
 import io.gravitee.apim.core.membership.model.Role;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
@@ -41,6 +42,7 @@ import io.gravitee.definition.model.v4.flow.execution.FlowExecution;
 import io.gravitee.definition.model.v4.flow.execution.FlowMode;
 import io.gravitee.definition.model.v4.listener.http.HttpListener;
 import io.gravitee.definition.model.v4.listener.http.Path;
+import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import io.gravitee.repository.management.model.Parameter;
 import io.gravitee.repository.management.model.ParameterReferenceType;
 import io.gravitee.repository.management.model.Plan;
@@ -57,6 +59,7 @@ import jakarta.ws.rs.client.ClientBuilder;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.Response;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.AfterEach;
@@ -152,6 +155,52 @@ public class ApiResource_ExportCRDTest extends ApiResourceTest {
         var yamlNode = YAML.readTree(response.readEntity(String.class));
         assertThat(yamlNode.at("/spec/properties/0/value").asText()).isEqualTo(ENCRYPTED_VALUE_MASK);
         assertThat(yamlNode.at("/spec/properties/0/encrypted").asBoolean()).isTrue();
+    }
+
+    @Test
+    public void should_export_plan_security_configuration_to_a_plan_reader_with_gateway_definition_access() throws JsonProcessingException {
+        apiCRDExportDomainService.initWith(List.of(aSpecWithAJwtPlan()));
+
+        Response response = rootTarget().request().get();
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(String.class)).contains("signing-key");
+    }
+
+    @Test
+    public void should_keep_only_the_plan_security_type_for_a_caller_without_gateway_definition_access() throws JsonProcessingException {
+        when(
+            permissionService.hasPermission(
+                GraviteeContext.getExecutionContext(),
+                RolePermission.API_GATEWAY_DEFINITION,
+                API,
+                RolePermissionAction.READ
+            )
+        ).thenReturn(false);
+        apiCRDExportDomainService.initWith(List.of(aSpecWithAJwtPlan()));
+
+        Response response = rootTarget().request().get();
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        var export = response.readEntity(String.class);
+        assertThat(export).doesNotContain("signing-key");
+        assertThat(YAML.readTree(export).at("/spec/plans/" + ApiCRDFixtures.PLAN_NAME + "/security/type").asText()).isEqualTo("JWT");
+    }
+
+    private static ApiCRDSpec aSpecWithAJwtPlan() {
+        return ApiCRDFixtures.newBaseSpec()
+            .id(API)
+            .plans(
+                Map.of(
+                    ApiCRDFixtures.PLAN_NAME,
+                    PlanCRD.builder()
+                        .name(ApiCRDFixtures.PLAN_NAME)
+                        .id(ApiCRDFixtures.PLAN_ID)
+                        .security(new PlanSecurity("jwt", "{\"resolverParameter\":\"signing-key\"}"))
+                        .build()
+                )
+            )
+            .build();
     }
 
     private static ApiCRDSpec aSpecWithAnEncryptedProperty() {

@@ -46,6 +46,11 @@ public class ApiExportQuery {
      */
     private boolean includeEncryptedValues;
 
+    /**
+     * Whether plans keep their security definition; only a caller who can read the API gateway definition and its plans may receive it.
+     */
+    private boolean includePlanSecurityConfiguration;
+
     public String[] getExcludedFields() {
         return exclude == null ? new String[] {} : exclude.split(",");
     }

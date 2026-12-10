@@ -318,6 +318,45 @@ public class ApiExportService_ExportAsCustomResourceTest extends ApiExportServic
     }
 
     @Test
+    void should_drop_plan_security_definitions_by_default() {
+        givenAJwtPlan();
+
+        String actualExport = apiExportService.exportAsCustomResourceDefinition(
+            GraviteeContext.getExecutionContext(),
+            API_ID,
+            ApiExportQuery.builder().build()
+        );
+
+        Assertions.assertThat(actualExport).doesNotContain("signing-key").contains("JWT");
+    }
+
+    @Test
+    void should_export_plan_security_definitions_when_requested() {
+        givenAJwtPlan();
+
+        String actualExport = apiExportService.exportAsCustomResourceDefinition(
+            GraviteeContext.getExecutionContext(),
+            API_ID,
+            ApiExportQuery.builder().includePlanSecurityConfiguration(true).build()
+        );
+
+        Assertions.assertThat(actualExport).contains("signing-key");
+    }
+
+    private void givenAJwtPlan() {
+        PlanEntity jwtPlan = new PlanEntity();
+        jwtPlan.setId("jwt-plan-id");
+        jwtPlan.setApi(API_ID);
+        jwtPlan.setName("jwt plan");
+        jwtPlan.setType(PlanType.API);
+        jwtPlan.setSecurity(PlanSecurityType.JWT);
+        jwtPlan.setSecurityDefinition("{\"resolverParameter\":\"signing-key\"}");
+        jwtPlan.setValidation(PlanValidationType.AUTO);
+        jwtPlan.setStatus(PlanStatus.PUBLISHED);
+        when(planService.findByApi(GraviteeContext.getExecutionContext(), API_ID)).thenReturn(Set.of(jwtPlan));
+    }
+
+    @Test
     public void shouldConvertAsCustomResourceDefinition_removingIds() throws Exception {
         ApiExportQuery exportQuery = ApiExportQuery.builder().removeIds(true).build();
         String actualExport = apiExportService.exportAsCustomResourceDefinition(GraviteeContext.getExecutionContext(), API_ID, exportQuery);

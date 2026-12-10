@@ -22,9 +22,12 @@ import fixtures.core.model.ApiCRDFixtures;
 import inmemory.ApiCRDExportDomainServiceInMemory;
 import io.gravitee.apim.core.api.model.crd.ApiCRDSpec;
 import io.gravitee.apim.core.api.model.crd.IDExportStrategy;
+import io.gravitee.apim.core.api.model.crd.PlanCRD;
 import io.gravitee.apim.core.api.model.property.EncryptableProperty;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import java.util.List;
+import java.util.Map;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -42,7 +45,14 @@ class ExportApiCRDUseCaseTest {
 
     @Test
     void should_export_as_a_crd() {
-        var input = new ExportApiCRDUseCase.Input(ApiCRDFixtures.API_ID, IDExportStrategy.ALL, AuditInfo.builder().build(), false, false);
+        var input = new ExportApiCRDUseCase.Input(
+            ApiCRDFixtures.API_ID,
+            IDExportStrategy.ALL,
+            AuditInfo.builder().build(),
+            false,
+            false,
+            true
+        );
         var output = useCase.execute(input);
         var spec = output.spec();
         SoftAssertions.assertSoftly(soft -> {
@@ -59,7 +69,14 @@ class ExportApiCRDUseCaseTest {
     @Test
     void should_mask_encrypted_property_values_unless_requested() {
         exportDomainService.initWith(List.of(aSpecWithAnEncryptedProperty()));
-        var input = new ExportApiCRDUseCase.Input(ApiCRDFixtures.API_ID, IDExportStrategy.ALL, AuditInfo.builder().build(), false, false);
+        var input = new ExportApiCRDUseCase.Input(
+            ApiCRDFixtures.API_ID,
+            IDExportStrategy.ALL,
+            AuditInfo.builder().build(),
+            false,
+            false,
+            true
+        );
 
         var properties = useCase.execute(input).spec().getProperties();
 
@@ -70,11 +87,71 @@ class ExportApiCRDUseCaseTest {
     @Test
     void should_export_encrypted_property_values_when_requested() {
         exportDomainService.initWith(List.of(aSpecWithAnEncryptedProperty()));
-        var input = new ExportApiCRDUseCase.Input(ApiCRDFixtures.API_ID, IDExportStrategy.ALL, AuditInfo.builder().build(), false, true);
+        var input = new ExportApiCRDUseCase.Input(
+            ApiCRDFixtures.API_ID,
+            IDExportStrategy.ALL,
+            AuditInfo.builder().build(),
+            false,
+            true,
+            true
+        );
 
         var properties = useCase.execute(input).spec().getProperties();
 
         assertThat(properties).extracting(EncryptableProperty::getValue).containsExactly("ciphertext");
+    }
+
+    @Test
+    void should_keep_only_the_plan_security_type_unless_the_configuration_is_requested() {
+        exportDomainService.initWith(List.of(aSpecWithAJwtPlan()));
+        var input = new ExportApiCRDUseCase.Input(
+            ApiCRDFixtures.API_ID,
+            IDExportStrategy.ALL,
+            AuditInfo.builder().build(),
+            false,
+            true,
+            false
+        );
+
+        var security = useCase.execute(input).spec().getPlans().get(ApiCRDFixtures.PLAN_NAME).getSecurity();
+
+        assertThat(security.getType()).isEqualTo("jwt");
+        assertThat(security.getConfiguration()).isNull();
+    }
+
+    @Test
+    void should_export_the_plan_security_configuration_when_requested() {
+        exportDomainService.initWith(List.of(aSpecWithAJwtPlan()));
+        var input = new ExportApiCRDUseCase.Input(
+            ApiCRDFixtures.API_ID,
+            IDExportStrategy.ALL,
+            AuditInfo.builder().build(),
+            false,
+            true,
+            true
+        );
+
+        var security = useCase.execute(input).spec().getPlans().get(ApiCRDFixtures.PLAN_NAME).getSecurity();
+
+        assertThat(security.getConfiguration()).isEqualTo(JWT_CONFIGURATION);
+    }
+
+    private static final String JWT_CONFIGURATION = "{\"resolverParameter\":\"signing-key\"}";
+
+    private static ApiCRDSpec aSpecWithAJwtPlan() {
+        return ApiCRDFixtures.anApiCRD()
+            .toBuilder()
+            .plans(
+                Map.of(
+                    ApiCRDFixtures.PLAN_NAME,
+                    PlanCRD.builder()
+                        .name(ApiCRDFixtures.PLAN_NAME)
+                        .id(ApiCRDFixtures.PLAN_ID)
+                        .security(new PlanSecurity("jwt", JWT_CONFIGURATION))
+                        .build()
+                )
+            )
+            .build();
     }
 
     private static ApiCRDSpec aSpecWithAnEncryptedProperty() {

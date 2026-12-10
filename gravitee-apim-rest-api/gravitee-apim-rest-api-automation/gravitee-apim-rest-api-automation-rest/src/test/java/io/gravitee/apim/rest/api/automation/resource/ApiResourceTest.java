@@ -228,6 +228,39 @@ class ApiResourceTest extends AbstractResourceTest {
         }
 
         @Test
+        void should_read_plan_security_configuration_when_caller_can_read_the_gateway_definition_and_plans() {
+            try (var ctx = mockStatic(GraviteeContext.class)) {
+                ctx.when(GraviteeContext::getExecutionContext).thenReturn(new ExecutionContext(ORGANIZATION, ENVIRONMENT));
+                reset(exportApiCRDUseCase);
+                when(exportApiCRDUseCase.execute(any(ExportApiCRDUseCase.Input.class))).thenReturn(
+                    new ExportApiCRDUseCase.Output(ApiCRDSpec.builder().id(API_ID).crossId(API_CROSS_ID).hrid(HRID).build())
+                );
+
+                expectEntity(HRID, false);
+
+                verify(exportApiCRDUseCase).execute(argThat(ExportApiCRDUseCase.Input::includePlanSecurityConfiguration));
+            }
+        }
+
+        @Test
+        void should_keep_only_the_plan_security_type_when_caller_cannot_read_the_gateway_definition() {
+            try (var ctx = mockStatic(GraviteeContext.class)) {
+                ctx.when(GraviteeContext::getExecutionContext).thenReturn(new ExecutionContext(ORGANIZATION, ENVIRONMENT));
+                when(
+                    permissionService.hasPermission(any(), eq(RolePermission.API_GATEWAY_DEFINITION), any(), eq(RolePermissionAction.READ))
+                ).thenReturn(false);
+                reset(exportApiCRDUseCase);
+                when(exportApiCRDUseCase.execute(any(ExportApiCRDUseCase.Input.class))).thenReturn(
+                    new ExportApiCRDUseCase.Output(ApiCRDSpec.builder().id(API_ID).crossId(API_CROSS_ID).hrid(HRID).build())
+                );
+
+                expectEntity(HRID, false);
+
+                verify(exportApiCRDUseCase).execute(argThat(input -> !input.includePlanSecurityConfiguration()));
+            }
+        }
+
+        @Test
         void should_get_api_from_known_guid() {
             try (var ctx = mockStatic(GraviteeContext.class)) {
                 ctx.when(GraviteeContext::getExecutionContext).thenReturn(new ExecutionContext(ORGANIZATION, ENVIRONMENT));

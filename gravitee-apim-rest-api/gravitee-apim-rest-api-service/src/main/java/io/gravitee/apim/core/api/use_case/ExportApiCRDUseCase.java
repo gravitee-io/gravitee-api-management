@@ -19,8 +19,12 @@ import io.gravitee.apim.core.UseCase;
 import io.gravitee.apim.core.api.domain_service.ApiCRDExportDomainService;
 import io.gravitee.apim.core.api.model.crd.ApiCRDSpec;
 import io.gravitee.apim.core.api.model.crd.IDExportStrategy;
+import io.gravitee.apim.core.api.model.crd.PlanCRD;
 import io.gravitee.apim.core.api.model.property.EncryptedPropertyMask;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.plan.model.PlanSecurityConfigurationMask;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 
 /**
@@ -37,13 +41,16 @@ public class ExportApiCRDUseCase {
 
     /**
      * @param includeEncryptedValues whether encrypted properties keep their ciphertext; only a caller who can update the API may receive it
+     * @param includePlanSecurityConfiguration whether plans keep their security configuration; only a caller who can read the API gateway
+     *                                         definition and its plans may receive it
      */
     public record Input(
         String apiId,
         IDExportStrategy idExportStrategy,
         AuditInfo auditInfo,
         boolean exportNotifications,
-        boolean includeEncryptedValues
+        boolean includeEncryptedValues,
+        boolean includePlanSecurityConfiguration
     ) {}
 
     public Output execute(Input input) {
@@ -51,6 +58,17 @@ public class ExportApiCRDUseCase {
         if (!input.includeEncryptedValues()) {
             spec = spec.toBuilder().properties(EncryptedPropertyMask.maskEncryptable(spec.getProperties())).build();
         }
+        if (!input.includePlanSecurityConfiguration() && spec.getPlans() != null) {
+            spec = spec.toBuilder().plans(withSecurityTypeOnly(spec.getPlans())).build();
+        }
         return new Output(spec);
+    }
+
+    private static Map<String, PlanCRD> withSecurityTypeOnly(Map<String, PlanCRD> plans) {
+        var result = new LinkedHashMap<String, PlanCRD>();
+        plans.forEach((name, plan) ->
+            result.put(name, plan.toBuilder().security(PlanSecurityConfigurationMask.typeOnly(plan.getSecurity())).build())
+        );
+        return result;
     }
 }

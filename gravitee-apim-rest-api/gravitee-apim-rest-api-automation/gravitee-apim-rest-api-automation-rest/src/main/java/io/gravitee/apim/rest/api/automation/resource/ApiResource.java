@@ -111,7 +111,9 @@ public class ApiResource extends AbstractResource {
             IDExportStrategy.ALL,
             buildAuditInfo(executionContext, userDetails),
             true,
-            hasPermission(executionContext, RolePermission.API_DEFINITION, apiId, RolePermissionAction.UPDATE)
+            hasPermission(executionContext, RolePermission.API_DEFINITION, apiId, RolePermissionAction.UPDATE),
+            hasPermission(executionContext, RolePermission.API_GATEWAY_DEFINITION, apiId, RolePermissionAction.READ) &&
+                hasPermission(executionContext, RolePermission.API_PLAN, apiId, RolePermissionAction.READ)
         );
 
         try {

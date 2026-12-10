@@ -692,6 +692,7 @@ public class ApiResource extends AbstractResource {
             .contextRefNamespace(exportParams.getManagementContextNamespace())
             .exclude(exportParams.getExclude())
             .includeEncryptedValues(canUpdateApiDefinition(executionContext, api))
+            .includePlanSecurityConfiguration(canReadFullApiPlan(executionContext, api))
             .build();
 
         final String apiDefinition = apiExportService.exportAsCustomResourceDefinition(executionContext, apiEntity.getId(), exportQuery);

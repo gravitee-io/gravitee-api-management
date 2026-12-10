@@ -838,7 +838,8 @@ public class ApiResource extends AbstractResource {
                 )
                 .build(),
             false,
-            canUpdateApiDefinition(GraviteeContext.getExecutionContext(), apiId)
+            canUpdateApiDefinition(GraviteeContext.getExecutionContext(), apiId),
+            canReadFullApiPlan(apiId)
         );
         var output = exportApiCRDUseCase.execute(input);
         var spec = ApiCRDMapper.INSTANCE.mapForKubernetes(output.spec());
