@@ -22,12 +22,18 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 import fixtures.definition.ApiDefinitionFixtures;
+import fixtures.definition.PlanFixtures;
 import io.gravitee.apim.core.api.use_case.GetApiDefinitionUseCase;
 import io.gravitee.common.http.HttpStatusCode;
 import io.gravitee.rest.api.model.permissions.RolePermission;
+import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import jakarta.ws.rs.core.Response;
+import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
 public class ApiResource_DeploymentsCurrentTest extends ApiResourceTest {
@@ -71,5 +77,67 @@ public class ApiResource_DeploymentsCurrentTest extends ApiResourceTest {
         ).thenReturn(false);
         final Response response = rootTarget(API + "/deployments/current").request().get();
         assertThat(response.getStatus()).isEqualTo(HttpStatusCode.FORBIDDEN_403);
+    }
+
+    @Test
+    public void should_return_the_plan_gateway_details_to_a_caller_who_can_read_them() {
+        givenAV4DeploymentWithAPlan();
+
+        final Response response = rootTarget(API + "/deployments/current").request().get();
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(String.class)).contains("stored-config", "stored-rule", "stored-tag");
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = RolePermission.class, names = { "API_PLAN", "API_GATEWAY_DEFINITION" })
+    public void should_leave_the_plan_gateway_details_of_a_v4_api_out_for_a_caller_who_cannot_read_them(RolePermission permission) {
+        givenAV4DeploymentWithAPlan();
+        denyRead(permission);
+
+        final Response response = rootTarget(API + "/deployments/current").request().get();
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(String.class))
+            .contains(PlanFixtures.HttpV4Definition.anApiKeyV4().getId())
+            .doesNotContain("stored-config", "stored-rule", "stored-tag");
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = RolePermission.class, names = { "API_PLAN", "API_GATEWAY_DEFINITION" })
+    public void should_leave_the_plan_gateway_details_of_a_v2_api_out_for_a_caller_who_cannot_read_them(RolePermission permission) {
+        var plan = PlanFixtures.anApiKeyV2();
+        plan.setSecurityDefinition("stored-config");
+        plan.setSelectionRule("stored-rule");
+        var api = ApiDefinitionFixtures.anApiV2();
+        api.setPlans(List.of(plan));
+        when(getApiDefinitionUseCase.execute(any())).thenReturn(new GetApiDefinitionUseCase.Output(api));
+        denyRead(permission);
+
+        final Response response = rootTarget(API + "/deployments/current").request().get();
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(String.class)).contains(plan.getId()).doesNotContain("stored-config", "stored-rule");
+    }
+
+    private void givenAV4DeploymentWithAPlan() {
+        var plan = PlanFixtures.HttpV4Definition.anApiKeyV4();
+        plan.getSecurity().setConfiguration("{\"stored\":\"stored-config\"}");
+        plan.setSelectionRule("stored-rule");
+        plan.setTags(Set.of("stored-tag"));
+        var api = ApiDefinitionFixtures.anApiV4();
+        api.setPlans(List.of(plan));
+        when(getApiDefinitionUseCase.execute(any())).thenReturn(new GetApiDefinitionUseCase.Output(api));
+    }
+
+    private void denyRead(RolePermission permission) {
+        when(
+            permissionService.hasPermission(
+                eq(GraviteeContext.getExecutionContext()),
+                eq(permission),
+                eq(API),
+                eq(RolePermissionAction.READ)
+            )
+        ).thenReturn(false);
     }
 }
