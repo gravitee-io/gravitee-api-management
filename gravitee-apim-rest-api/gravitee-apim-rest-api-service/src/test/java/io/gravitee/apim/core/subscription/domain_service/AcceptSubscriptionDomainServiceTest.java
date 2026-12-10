@@ -596,6 +596,42 @@ class AcceptSubscriptionDomainServiceTest {
             );
         }
 
+        @ParameterizedTest
+        @ValueSource(strings = { "api-key", "oauth2" })
+        void should_keep_subscription_form_metadata_along_with_integration_metadata_when_accepting(String securityType) {
+            // Given
+            Plan plan = PlanFixtures.HttpV4.anApiKey()
+                .toBuilder()
+                .definitionVersion(DefinitionVersion.FEDERATED)
+                .id("plan-published")
+                .federatedPlanDefinition(FederatedPlan.builder().security(PlanSecurity.builder().type(securityType).build()).build())
+                .build()
+                .setPlanStatus(PlanStatus.PUBLISHED);
+            SubscriptionEntity subscription = givenExistingSubscription(
+                SubscriptionFixtures.aSubscription()
+                    .toBuilder()
+                    .planId(plan.getId())
+                    .status(SubscriptionEntity.Status.PENDING)
+                    .metadata(Map.of("airport", "KABQ"))
+                    .build()
+            );
+            apiCrudService.create(
+                Api.builder().id(subscription.getApiId()).originContext(new OriginContext.Integration("integration-id")).build()
+            );
+            integrationCrudService.initWith(List.of(IntegrationFixture.anApiIntegration()));
+
+            // When
+            var result = accept(subscription, plan);
+
+            // Then
+            Map<String, String> expectedMetadata = Map.of("airport", "KABQ", "key", "value");
+            SoftAssertions.assertSoftly(softly -> {
+                softly.assertThat(result.getStatus()).isEqualTo(SubscriptionEntity.Status.ACCEPTED);
+                softly.assertThat(result.getMetadata()).isEqualTo(expectedMetadata);
+                softly.assertThat(subscriptionCrudService.get(subscription.getId()).getMetadata()).isEqualTo(expectedMetadata);
+            });
+        }
+
         @Test
         void should_trigger_rejection_notifications_for_subscriber_when_the_integration_fails() {
             // Given
