@@ -574,8 +574,12 @@ public class ApiResource extends AbstractResource {
             .patchBody(body)
             .dryRun(dryRun)
             .auditInfo(getAuditInfo())
+            .withoutDefinitionRead(cannotReadApiDefinition(apiId))
             .build();
         var output = patchApiUseCase.execute(input);
+        if (cannotReadApiDefinition(apiId)) {
+            ApiDefinitionFilter.filterSensitiveDefinitionData(output.api().getApiDefinitionHttpV4());
+        }
         var apiV4 = ApiMapper.INSTANCE.mapToV4(output.api(), uriInfo, null);
         apiV4.primaryOwner(ApiMapper.INSTANCE.map(output.primaryOwner()));
         apiV4.workflowState(output.workflowState() != null ? ApiWorkflowState.valueOf(output.workflowState().name()) : null);
