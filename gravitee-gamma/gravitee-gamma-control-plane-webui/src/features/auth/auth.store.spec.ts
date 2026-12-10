@@ -22,6 +22,7 @@ import { licenseService } from '@gravitee/gamma-modules-sdk';
 
 import { useAuthStore } from './auth.store';
 import type { SocialIdentityProvider } from './auth.types';
+import { leaveTo } from './leaveTo';
 import { TEST_ENVIRONMENTS, TEST_MANAGEMENT_BASE, TEST_MANAGEMENT_V2_ORGANIZATION_BASE, buildUser } from '../../testing/factories';
 import { respondWith, respondWithError, seedBootstrap, trackHandler } from '../../testing/helpers';
 import { server } from '../../testing/server';
@@ -31,6 +32,7 @@ const LICENSE: License = { tier: 'enterprise', packs: [], features: [], scope: '
 
 describe('authStore', () => {
     beforeEach(() => {
+        jest.mocked(leaveTo).mockClear();
         licenseService.setLicense(null);
     });
 
@@ -285,6 +287,26 @@ describe('authStore', () => {
         expect(useAuthStore.getState().user).toBeNull();
         expect(useEnvironmentStore.getState().environments).toEqual([]);
         expect(useEnvironmentStore.getState().initialized).toBe(false);
+    });
+
+    it('should send a session opened from Gravitee Cloud to its logout page, to end the Cloud session too', async () => {
+        useAuthStore.setState({ user: buildUser() });
+        server.use(
+            http.post(`${TEST_MANAGEMENT_BASE}/user/logout`, () => HttpResponse.json({ redirectUrl: 'https://ai-hub.gravitee.io/logout' })),
+        );
+
+        await useAuthStore.getState().logout();
+
+        expect(useAuthStore.getState().user).toBeNull();
+        expect(leaveTo).toHaveBeenCalledWith('https://ai-hub.gravitee.io/logout');
+    });
+
+    it('should stay in the console on logout when the session does not come from Gravitee Cloud', async () => {
+        useAuthStore.setState({ user: buildUser() });
+
+        await useAuthStore.getState().logout();
+
+        expect(leaveTo).not.toHaveBeenCalled();
     });
 
     describe('when signing in with an identity provider', () => {

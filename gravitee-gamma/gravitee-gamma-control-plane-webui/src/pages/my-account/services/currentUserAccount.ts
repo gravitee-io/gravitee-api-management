@@ -27,8 +27,10 @@ export async function updateCurrentUser(payload: UpdateCurrentUserPayload): Prom
     return normalizeCurrentUser(await managementApi.put<unknown>('/user', payload));
 }
 
-export async function deleteCurrentUser(): Promise<void> {
-    await managementApi.delete<void>('/user');
+/** Deletes the signed-in user, and returns the page that ends their Gravitee Cloud session when they came from Cloud. */
+export async function deleteCurrentUser(): Promise<string | undefined> {
+    const deleted = await managementApi.delete<{ redirectUrl?: string } | undefined>('/user');
+    return deleted?.redirectUrl;
 }
 
 export async function fetchConsoleAuthentication(): Promise<ConsoleAuthenticationSettings | undefined> {
