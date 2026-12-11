@@ -16,6 +16,7 @@
 import { METRICS_CONFIGURATION_LOCATION } from '@gravitee/gamma-ui-shared/observability';
 import {
     ActivityIcon,
+    PuzzleIcon,
     BarChart3Icon,
     CloudIcon,
     EyeIcon,
@@ -58,8 +59,13 @@ describe('platform navigation config', () => {
         expect(sectionKeys('Organization', 'Assets')).toEqual(['tenants', 'entrypoints-and-sharding-tags']);
     });
 
-    it('places Policy Studio under Organization / Design', () => {
-        expect(sectionKeys('Organization', 'Design')).toEqual(['policy-studio']);
+    it('places Policy Studio then Custom plugins under Organization / Design', () => {
+        expect(sectionKeys('Organization', 'Design')).toEqual(['policy-studio', 'custom-plugins']);
+        const designItems = NAV_SECTIONS.find(section => section.key === 'organization')?.groups.find(
+            group => group.label === 'Design',
+        )?.items;
+        expect(designItems?.find(item => item.key === 'custom-plugins')?.title).toBe('Custom plugins');
+        expect(designItems?.find(item => item.key === 'custom-plugins')?.icon).toBe(PuzzleIcon);
     });
 
     it('places Authentication, Management & Schedulers, CORS, SMTP, Templates, then Audit under Organization / System & Security', () => {
