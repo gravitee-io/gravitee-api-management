@@ -42,7 +42,7 @@ public class AmConnectionViewDomainService {
     ) {}
 
     public View forOrg(String orgId) {
-        var connection = amConnectionRepository.findByOrg(orgId);
+        var connection = amConnectionRepository.findByOrgWithoutToken(orgId);
         boolean hasToken = amConnectionRepository.hasTokenForOrg(orgId);
 
         String baseUrl = connection.map(c -> c.baseUrl() == null ? "" : c.baseUrl()).orElse("");
