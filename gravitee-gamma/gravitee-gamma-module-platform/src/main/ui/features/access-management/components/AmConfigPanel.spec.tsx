@@ -15,8 +15,6 @@
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import { useHasPermission } from '@gravitee/gamma-modules-sdk';
-
 import { AmConfigPanel } from './AmConfigPanel';
 import { AM_CONFIG_PANEL_TEST_IDS } from './amConfigPanelTestIds';
 import { resolveOrganizationId } from '../../../shared/api/apimClient';
@@ -25,7 +23,6 @@ import { loadAmConfig, saveAmConfig } from '../utils/amConfig';
 
 jest.mock('@gravitee/gamma-modules-sdk', () => ({
     useEnvironment: jest.fn(() => ({ id: 'gravitee-env-1' })),
-    useHasPermission: jest.fn(() => true),
 }));
 
 jest.mock('../../../shared/api/apimClient', () => ({
@@ -96,7 +93,6 @@ describe('AmConfigPanel', () => {
         });
         jest.mocked(resolveOrganizationId).mockResolvedValue('apim-org');
         jest.mocked(isAmUnavailable).mockReturnValue(false);
-        jest.mocked(useHasPermission).mockReturnValue(true);
         // A stored connection means the panel loads verified and lists environments; keep that empty.
         mockGetAmConnection.mockResolvedValue({ ...STORED_CONNECTION });
         mockListEnvironments.mockResolvedValue([]);
@@ -257,19 +253,5 @@ describe('AmConfigPanel', () => {
 
         await waitFor(() => expect(mockSaveAmConnection).toHaveBeenCalled());
         expect(mockSaveAmConnection.mock.calls[0][1]).toEqual(expect.objectContaining({ baseUrl: 'https://am.example/am' }));
-    });
-
-    it('lets only organization admins change or verify the connection', async () => {
-        jest.mocked(useHasPermission).mockReturnValue(false);
-        renderPanel();
-        await waitFor(() => expect(baseUrl().value).toBe('https://am.example'));
-
-        expect(jest.mocked(useHasPermission)).toHaveBeenCalledWith({ anyOf: ['organization-settings-u'] });
-        expect(baseUrl().disabled).toBe(true);
-        expect(org().disabled).toBe(true);
-        expect((screen.getByTestId(AM_CONFIG_PANEL_TEST_IDS.accessTokenInput) as HTMLInputElement).disabled).toBe(true);
-        expect((verifyButton() as HTMLButtonElement).disabled).toBe(true);
-        expect(saveButton().disabled).toBe(true);
-        expect(screen.getByTestId(AM_CONFIG_PANEL_TEST_IDS.readOnlyNotice).textContent).toContain('organization administrator');
     });
 });

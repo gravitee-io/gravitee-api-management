@@ -67,39 +67,13 @@ class AmResourcesPermissionsTest {
         return httpMethods().filter(m -> m.isAnnotationPresent(GET.class));
     }
 
-    static Stream<Method> connectionWriteMethods() {
-        return httpMethods().filter(m -> m.getDeclaringClass() == AmConnectionResource.class && !m.isAnnotationPresent(GET.class));
-    }
-
     @ParameterizedTest(name = "{0}")
-    @MethodSource("getMethods")
-    void every_read_endpoint_requires_the_am_configuration_permission(Method method) {
+    @MethodSource("httpMethods")
+    void every_endpoint_requires_the_am_configuration_permission(Method method) {
         var permissions = method.getDeclaredAnnotation(Permissions.class);
 
         assertThat(permissions).as("@Permissions on %s", method).isNotNull();
         assertThat(permissions.value()).extracting(Permission::value).containsOnly(RolePermission.ENVIRONMENT_AM_CONFIGURATION);
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("connectionWriteMethods")
-    void the_organization_connection_is_changed_and_tested_by_organization_admins_only(Method method) {
-        var permissions = method.getDeclaredAnnotation(Permissions.class);
-
-        assertThat(permissions).as("@Permissions on %s", method).isNotNull();
-        assertThat(permissions.value())
-            .singleElement()
-            .satisfies(p -> {
-                assertThat(p.value()).isEqualTo(RolePermission.ORGANIZATION_SETTINGS);
-                assertThat(p.acls()).containsExactly(RolePermissionAction.UPDATE);
-            });
-    }
-
-    @Test
-    void every_write_endpoint_is_on_the_connection() {
-        assertThat(httpMethods().filter(m -> !m.isAnnotationPresent(GET.class))).allSatisfy(m ->
-            assertThat(m.getDeclaringClass()).isEqualTo(AmConnectionResource.class)
-        );
-        assertThat(connectionWriteMethods()).hasSize(2);
     }
 
     @ParameterizedTest(name = "{0}")
