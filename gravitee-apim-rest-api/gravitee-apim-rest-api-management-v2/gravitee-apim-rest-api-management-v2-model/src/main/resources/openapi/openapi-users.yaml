@@ -27,6 +27,27 @@ tags:
       description: Everything about users memberships
 
 paths:
+    /users/_quota:
+        get:
+            tags:
+                - Users
+            summary: Get the organization's user quota
+            description: |
+                How many people the organization holds and how many its license allows. Service accounts and Cloud token
+                users are not counted.
+
+                User must have the ORGANIZATION_USERS[READ] permission.
+            operationId: getUserQuota
+            responses:
+                "200":
+                    description: The organization's user quota.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/UserQuota"
+                default:
+                    $ref: "#/components/responses/Error"
+
     /users/{userId}/apis:
         parameters:
             - $ref: "#/components/parameters/userIdParam"
@@ -133,6 +154,19 @@ paths:
 
 components:
     schemas:
+        UserQuota:
+            type: object
+            description: How many people the organization holds, and how many its license allows.
+            properties:
+                used:
+                    type: integer
+                    format: int64
+                    description: The organization's active and pending users, service accounts and Cloud token users aside. 0 when the license sets no limit.
+                limit:
+                    type: integer
+                    format: int32
+                    description: The maximum number of people the license allows. Absent when the license sets no limit.
+            required: [used]
         UserApi:
             type: object
             properties:
