@@ -283,7 +283,7 @@ class PolicyPluginResourceTest extends AbstractResourceTest {
             assertThat(response.readEntity(JsonNode.class).get("message").asText())
                 .as("error message, which does not echo the requested value")
                 .isEqualTo(
-                    "Invalid flow. Expected one of [http-proxy, http-message, native-kafka, mcp-proxy, llm-proxy, a2a-proxy, guardrail]."
+                    "Invalid flow. Expected one of [http-proxy, http-message, native-kafka, native-mqtt, mcp-proxy, llm-proxy, a2a-proxy, guardrail]."
                 );
         }
     }

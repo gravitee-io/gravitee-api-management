@@ -31,6 +31,7 @@ public enum PolicyFlowType {
     HTTP_PROXY("proxy", null, null),
     HTTP_MESSAGE("message", null, null),
     NATIVE_KAFKA(null, null, null),
+    NATIVE_MQTT(null, null, null),
     MCP_PROXY(null, ApiType.MCP_PROXY, "MCP"),
     LLM_PROXY(null, ApiType.LLM_PROXY, "LLM"),
     A2A_PROXY(null, ApiType.A2A_PROXY, "A2A"),

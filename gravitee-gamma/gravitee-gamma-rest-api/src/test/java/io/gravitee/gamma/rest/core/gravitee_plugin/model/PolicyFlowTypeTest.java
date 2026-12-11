@@ -42,6 +42,8 @@ class PolicyFlowTypeTest {
                     "http_message",
                     PolicyFlowType.NATIVE_KAFKA,
                     "native_kafka",
+                    PolicyFlowType.NATIVE_MQTT,
+                    "native_mqtt",
                     PolicyFlowType.MCP_PROXY,
                     "mcp_proxy",
                     PolicyFlowType.LLM_PROXY,
@@ -83,6 +85,7 @@ class PolicyFlowTypeTest {
                 PolicyFlowType.HTTP_PROXY,
                 PolicyFlowType.HTTP_MESSAGE,
                 PolicyFlowType.NATIVE_KAFKA,
+                PolicyFlowType.NATIVE_MQTT,
                 PolicyFlowType.GUARDRAIL,
             }) {
                 softly.assertThat(flow.guardrailPolicyApiType()).as("%s is no guardrail policy flow", flow).isEmpty();
