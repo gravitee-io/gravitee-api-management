@@ -19,6 +19,7 @@ LABEL maintainer="contact@graviteesource.com"
 
 ENV GAMMA_CONSOLE_BASE_HREF="/"
 ENV GAMMA_API_URL="http://localhost:8083/gamma"
+ENV GAMMA_PRODUCT_LINKS_ENABLED="true"
 
 COPY ./dist /usr/share/nginx/html/
 

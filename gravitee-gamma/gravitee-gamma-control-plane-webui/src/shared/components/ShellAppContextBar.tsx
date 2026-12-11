@@ -53,6 +53,7 @@ interface ShellAppContextBarProps {
  * Graphene's `AppContextBar`, with the products in two sections, "Your products" and "More from Gravitee", when the
  * organization does not have every product. Graphene's `AppSwitcher` has no sections, so its menu is composed here from
  * the same `DropdownMenu` parts and classes; with no other product, it reads as Graphene's.
+ * It can go back to Graphene's once https://github.com/gravitee-io/gravitee-ui-graphene/issues/573 ships.
  */
 export function ShellAppContextBar({
     apps,
@@ -200,7 +201,9 @@ function MenuLink({ href, onClick, onKeyDown, children, ...props }: ComponentPro
                 }
             }}
             onKeyDown={event => {
-                const isModifiedEnter = event.key === 'Enter' && (event.metaKey || event.ctrlKey || event.shiftKey);
+                const isEnter = event.key === 'Enter';
+                const hasModifier = event.metaKey || event.ctrlKey || event.shiftKey;
+                const isModifiedEnter = isEnter && hasModifier;
                 // window.open runs a javascript: URL, which React only blocks in the rendered href.
                 if (isModifiedEnter && isOnConsoleOrigin(href)) {
                     event.preventDefault();
