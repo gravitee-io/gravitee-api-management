@@ -18,6 +18,7 @@ package io.gravitee.apim.infra.domain_service.user;
 import io.gravitee.apim.core.user.crud_service.UserCrudService;
 import io.gravitee.apim.core.user.domain_service.AssignUserDefaultRolesDomainService;
 import io.gravitee.apim.core.user.domain_service.CreateUserDomainService;
+import io.gravitee.apim.core.user.domain_service.UserLimitDomainService;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.rest.api.service.common.ExecutionContext;
@@ -32,6 +33,7 @@ public class CreateUserDomainServiceImpl implements CreateUserDomainService {
 
     private final UserCrudService userCrudService;
     private final AssignUserDefaultRolesDomainService assignUserDefaultRolesDomainService;
+    private final UserLimitDomainService userLimitDomainService;
 
     @Override
     public BaseUserEntity createGraviteeUser(
@@ -40,6 +42,7 @@ public class CreateUserDomainServiceImpl implements CreateUserDomainService {
         Optional<String> firstname,
         Optional<String> lastname
     ) {
+        userLimitDomainService.ensureCanCreate(executionContext.getOrganizationId());
         var now = Date.from(TimeProvider.now().toInstant());
         var created = userCrudService.create(
             BaseUserEntity.createGraviteeUser(executionContext.getOrganizationId(), email, firstname, lastname, now)

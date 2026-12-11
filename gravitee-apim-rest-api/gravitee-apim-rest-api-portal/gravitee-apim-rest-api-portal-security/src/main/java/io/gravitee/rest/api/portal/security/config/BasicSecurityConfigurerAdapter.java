@@ -26,6 +26,7 @@ import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import io.gravitee.rest.api.security.authentication.AuthenticationProvider;
 import io.gravitee.rest.api.security.authentication.AuthenticationProviderManager;
 import io.gravitee.rest.api.security.authentication.GraviteeAuthenticationDetails;
+import io.gravitee.rest.api.security.authentication.GraviteeBasicAuthenticationEntryPoint;
 import io.gravitee.rest.api.security.config.SecureHeadersConfigurer;
 import io.gravitee.rest.api.security.cookies.CookieGenerator;
 import io.gravitee.rest.api.security.csrf.CookieCsrfSignedTokenRepository;
@@ -239,7 +240,11 @@ public class BasicSecurityConfigurerAdapter implements SecureHeadersConfigurer {
     }
 
     private HttpSecurity authentication(HttpSecurity security) throws Exception {
-        return security.httpBasic().authenticationDetailsSource(authenticationDetailsSource()).realmName("Gravitee.io Portal API").and();
+        return security
+            .httpBasic()
+            .authenticationDetailsSource(authenticationDetailsSource())
+            .authenticationEntryPoint(GraviteeBasicAuthenticationEntryPoint.portal("Gravitee.io Portal API"))
+            .and();
     }
 
     private HttpSecurity session(HttpSecurity security) throws Exception {
