@@ -51,6 +51,7 @@ class AdditionalMetricNamespaceTest {
                 Map.entry("webhook", Set.of(ApiType.MESSAGE)),
                 Map.entry("edge", Set.of(ApiType.EDGE)),
                 Map.entry("authz", Set.of(ApiType.AUTHZ)),
+                Map.entry("aihub", Set.of(ApiType.LLM, ApiType.MCP)),
                 Map.entry("failover", HTTP_FAMILY),
                 Map.entry("quota", HTTP_FAMILY)
             )

@@ -43,8 +43,8 @@ public final class AdditionalMetricNamespace {
     /**
      * The API kinds each Gravitee namespace writes for, every entry pinned by {@code AdditionalMetricNamespaceTest}:
      * the LLM endpoint and the PII and semantic-caching policies, the MCP entrypoint and endpoints, the native Kafka
-     * reactor, the webhook entrypoint, the Edge gateway, the AuthZ enforcement point, and the gateway core's failover
-     * and quota, written on every kind of the HTTP family.
+     * reactor, the webhook entrypoint, the Edge gateway, the AuthZ enforcement point, the AI Hub reactor's step on the
+     * hub's LLM and MCP APIs, and the gateway core's failover and quota, written on every kind of the HTTP family.
      */
     public static final Map<String, Set<ApiType>> GRAVITEE_API_TYPES = Map.ofEntries(
         Map.entry("llm-proxy", Set.of(ApiType.LLM)),
@@ -55,6 +55,7 @@ public final class AdditionalMetricNamespace {
         Map.entry("webhook", Set.of(ApiType.MESSAGE)),
         Map.entry("edge", Set.of(ApiType.EDGE)),
         Map.entry("authz", Set.of(ApiType.AUTHZ)),
+        Map.entry("aihub", Set.of(ApiType.LLM, ApiType.MCP)),
         Map.entry("failover", HTTP_FAMILY),
         Map.entry("quota", HTTP_FAMILY)
     );

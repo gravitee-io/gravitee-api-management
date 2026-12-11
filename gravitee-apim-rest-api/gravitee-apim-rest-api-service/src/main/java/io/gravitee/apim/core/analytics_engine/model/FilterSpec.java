@@ -142,7 +142,7 @@ public record FilterSpec(
 
         /** Holds a person or a client identifier: a query using it, as condition or facet, reads the requests themselves. */
         public boolean isIdentifying() {
-            return this == CONSUMER_IP || this == NATIVE_CLIENT_ID || this == AUTHZ_SUBJECT_ID;
+            return this == CONSUMER_IP || this == NATIVE_CLIENT_ID || this == AUTHZ_SUBJECT_ID || this == AI_HUB_USER_NAME;
         }
     }
 

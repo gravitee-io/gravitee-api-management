@@ -39,10 +39,15 @@ import org.junit.jupiter.api.Test;
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class IdentifyingFieldsCatalogTest {
 
-    private static final Set<FilterSpec.Name> IDENTIFYING = EnumSet.of(CONSUMER_IP, NATIVE_CLIENT_ID, AUTHZ_SUBJECT_ID);
+    /** AI_HUB_USER_NAME: the display name of the AI Hub caller, a person's name. */
+    private static final Set<FilterSpec.Name> IDENTIFYING = EnumSet.of(CONSUMER_IP, NATIVE_CLIENT_ID, AUTHZ_SUBJECT_ID, AI_HUB_USER_NAME);
 
-    /** A device identifier read by EDGE_MANAGER for Edge governance: counted with the aggregates by decision. */
-    private static final Set<FilterSpec.Name> AGGREGATES_BY_DECISION = EnumSet.of(EDGE_CLIENT);
+    /**
+     * Counted with the aggregates by decision: EDGE_CLIENT, a device identifier read by EDGE_MANAGER for Edge
+     * governance; AI_HUB_BUDGET, the AI Hub budgets a call is charged to, whose spend per budget is an aggregate, an
+     * OAuth client without a budget of its own counting as one.
+     */
+    private static final Set<FilterSpec.Name> AGGREGATES_BY_DECISION = EnumSet.of(EDGE_CLIENT, AI_HUB_BUDGET);
 
     /** Reviewed: none holds a person or a client identifier. */
     private static final Set<FilterSpec.Name> NOT_IDENTIFYING = EnumSet.of(
