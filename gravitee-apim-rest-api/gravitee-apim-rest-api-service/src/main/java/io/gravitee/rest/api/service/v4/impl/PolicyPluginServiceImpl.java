@@ -102,6 +102,7 @@ public class PolicyPluginServiceImpl extends AbstractPluginService<PolicyPlugin<
         var httpProxyFlowPhase = getFlowPhase(plugin, ApiProtocolType.HTTP_PROXY);
         var httpMessageFlowPhase = getFlowPhase(plugin, ApiProtocolType.HTTP_MESSAGE);
         var nativeKafkaFlowPhase = getFlowPhase(plugin, ApiProtocolType.NATIVE_KAFKA);
+        var nativeMqttFlowPhase = getFlowPhase(plugin, ApiProtocolType.NATIVE_MQTT);
         var mcpProxyFlowPhase = getFlowPhase(plugin, ApiProtocolType.MCP_PROXY);
         var llmProxyFlowPhase = getFlowPhase(plugin, ApiProtocolType.LLM_PROXY);
         var a2aProxyFlowPhase = getFlowPhase(plugin, ApiProtocolType.A2A_PROXY);
@@ -116,6 +117,7 @@ public class PolicyPluginServiceImpl extends AbstractPluginService<PolicyPlugin<
         entity.putFlowPhaseCompatibility(ApiProtocolType.HTTP_PROXY, httpProxyFlowPhase);
         entity.putFlowPhaseCompatibility(ApiProtocolType.HTTP_MESSAGE, httpMessageFlowPhase);
         entity.putFlowPhaseCompatibility(ApiProtocolType.NATIVE_KAFKA, nativeKafkaFlowPhase);
+        entity.putFlowPhaseCompatibility(ApiProtocolType.NATIVE_MQTT, nativeMqttFlowPhase);
         entity.putFlowPhaseCompatibility(ApiProtocolType.MCP_PROXY, mcpProxyFlowPhase);
         entity.putFlowPhaseCompatibility(ApiProtocolType.LLM_PROXY, llmProxyFlowPhase);
         entity.putFlowPhaseCompatibility(ApiProtocolType.A2A_PROXY, a2aProxyFlowPhase);

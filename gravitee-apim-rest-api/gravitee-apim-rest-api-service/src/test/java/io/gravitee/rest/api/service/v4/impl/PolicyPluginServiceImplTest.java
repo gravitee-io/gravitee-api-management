@@ -156,6 +156,8 @@ public class PolicyPluginServiceImplTest {
                 "PUBLISH",
                 "native_kafka",
                 "PUBLISH, SUBSCRIBE",
+                "native_mqtt",
+                "ENTRYPOINT_CONNECT,INTERACT,PUBLISH,SUBSCRIBE",
                 "mcp_proxy",
                 "REQUEST,RESPONSE",
                 "llm_proxy",
@@ -173,6 +175,10 @@ public class PolicyPluginServiceImplTest {
         assertEquals(Set.of(FlowPhase.REQUEST, FlowPhase.RESPONSE), policyPlugin.getFlowPhaseCompatibility(ApiProtocolType.HTTP_PROXY));
         assertEquals(Set.of(FlowPhase.PUBLISH), policyPlugin.getFlowPhaseCompatibility(ApiProtocolType.HTTP_MESSAGE));
         assertEquals(Set.of(FlowPhase.PUBLISH, FlowPhase.SUBSCRIBE), policyPlugin.getFlowPhaseCompatibility(ApiProtocolType.NATIVE_KAFKA));
+        assertEquals(
+            Set.of(FlowPhase.ENTRYPOINT_CONNECT, FlowPhase.INTERACT, FlowPhase.PUBLISH, FlowPhase.SUBSCRIBE),
+            policyPlugin.getFlowPhaseCompatibility(ApiProtocolType.NATIVE_MQTT)
+        );
         assertEquals(Set.of(FlowPhase.REQUEST, FlowPhase.RESPONSE), policyPlugin.getFlowPhaseCompatibility(ApiProtocolType.MCP_PROXY));
         assertEquals(Set.of(FlowPhase.REQUEST, FlowPhase.RESPONSE), policyPlugin.getFlowPhaseCompatibility(ApiProtocolType.LLM_PROXY));
         assertEquals(Set.of(FlowPhase.REQUEST, FlowPhase.RESPONSE), policyPlugin.getFlowPhaseCompatibility(ApiProtocolType.A2A_PROXY));
@@ -262,6 +268,17 @@ public class PolicyPluginServiceImplTest {
 
         String schema = cut.getSchema("my-policy", ApiProtocolType.HTTP_PROXY, null);
         assertEquals("http_proxy", schema);
+    }
+
+    @Test
+    void should_get_native_mqtt_schema_and_documentation() throws IOException {
+        when(pluginManager.getSchema(PLUGIN_ID, "native_mqtt.schema", false, true)).thenReturn("native-mqtt-schema");
+        when(pluginManager.getPluginDocumentation(PLUGIN_ID, "native_mqtt.documentation", true, true)).thenReturn(
+            new PluginDocumentation("native-mqtt-documentation", PluginDocumentation.Language.MARKDOWN)
+        );
+
+        assertThat(cut.getSchema(PLUGIN_ID, ApiProtocolType.NATIVE_MQTT, null)).isEqualTo("native-mqtt-schema");
+        assertThat(cut.getDocumentation(PLUGIN_ID, ApiProtocolType.NATIVE_MQTT).content()).isEqualTo("native-mqtt-documentation");
     }
 
     @Test

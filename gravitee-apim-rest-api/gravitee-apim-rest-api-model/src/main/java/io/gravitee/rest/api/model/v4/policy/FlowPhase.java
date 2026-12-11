@@ -21,10 +21,10 @@ import lombok.Getter;
 
 @Getter
 public enum FlowPhase {
-    ENTRYPOINT_CONNECT(ApiProtocolType.NATIVE_KAFKA),
-    INTERACT(ApiProtocolType.NATIVE_KAFKA),
-    PUBLISH(ApiProtocolType.NATIVE_KAFKA, ApiProtocolType.HTTP_MESSAGE),
-    SUBSCRIBE(ApiProtocolType.NATIVE_KAFKA, ApiProtocolType.HTTP_MESSAGE),
+    ENTRYPOINT_CONNECT(ApiProtocolType.NATIVE_KAFKA, ApiProtocolType.NATIVE_MQTT),
+    INTERACT(ApiProtocolType.NATIVE_KAFKA, ApiProtocolType.NATIVE_MQTT),
+    PUBLISH(ApiProtocolType.NATIVE_KAFKA, ApiProtocolType.NATIVE_MQTT, ApiProtocolType.HTTP_MESSAGE),
+    SUBSCRIBE(ApiProtocolType.NATIVE_KAFKA, ApiProtocolType.NATIVE_MQTT, ApiProtocolType.HTTP_MESSAGE),
     REQUEST(
         ApiProtocolType.NATIVE_KAFKA,
         ApiProtocolType.HTTP_PROXY,

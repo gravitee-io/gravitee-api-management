@@ -389,6 +389,7 @@ paths:
                           - HTTP_PROXY
                           - HTTP_MESSAGE
                           - NATIVE_KAFKA
+                          - NATIVE_MQTT
                           - A2A_PROXY
                           - MCP_PROXY
                           - LLM_PROXY
@@ -536,6 +537,11 @@ components:
                                   items:
                                       $ref: "#/components/schemas/FlowPhase"
                               NATIVE_KAFKA:
+                                  type: array
+                                  uniqueItems: true
+                                  items:
+                                      $ref: "#/components/schemas/FlowPhase"
+                              NATIVE_MQTT:
                                   type: array
                                   uniqueItems: true
                                   items:
