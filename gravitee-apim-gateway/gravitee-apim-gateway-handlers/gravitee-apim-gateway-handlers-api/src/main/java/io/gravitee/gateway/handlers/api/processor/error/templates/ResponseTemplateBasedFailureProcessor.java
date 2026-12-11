@@ -27,6 +27,8 @@ import io.gravitee.gateway.handlers.api.processor.error.SimpleFailureProcessor;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 
 /**
  * @author David BRASSELY (david.brassely at graviteesource.com)
@@ -45,68 +47,59 @@ public class ResponseTemplateBasedFailureProcessor extends SimpleFailureProcesso
 
     @Override
     protected void handleFailure(ExecutionContext context, ProcessorFailure failure) {
-        if (failure.key() != null) {
-            Map<String, ResponseTemplate> responseTemplates = templates.get(failure.key());
-
-            // No template associated to the error key, process the error message as usual
-            if (responseTemplates == null) {
-                // Try to fallback to default response template
-
-                Map<String, ResponseTemplate> defaultResponseTemplate = templates.get(DEFAULT_RESPONSE_TEMPLATE);
-                if (defaultResponseTemplate != null) {
-                    handleAcceptHeader(context, defaultResponseTemplate, failure);
-                } else {
-                    super.handleFailure(context, failure);
-                }
-            } else {
-                handleAcceptHeader(context, responseTemplates, failure);
-            }
-        } else {
-            // No error key, process the error message as usual
-            super.handleFailure(context, failure);
-        }
+        findTemplate(context, failure).ifPresentOrElse(
+            template -> handleTemplate(context, template, failure),
+            () -> super.handleFailure(context, failure)
+        );
     }
 
-    private void handleAcceptHeader(
-        final ExecutionContext context,
-        final Map<String, ResponseTemplate> templates,
-        final ProcessorFailure failure
-    ) {
+    @Override
+    protected void handleLateFailure(ExecutionContext context, ProcessorFailure failure) {
+        findTemplate(context, failure).ifPresentOrElse(
+            template -> propagateErrorKey(context, template, failure),
+            () -> super.handleLateFailure(context, failure)
+        );
+    }
+
+    private Optional<ResponseTemplate> findTemplate(final ExecutionContext context, final ProcessorFailure failure) {
+        if (failure.key() == null) {
+            return Optional.empty();
+        }
+
+        Map<String, ResponseTemplate> responseTemplates = templates.get(failure.key());
+        if (responseTemplates == null) {
+            responseTemplates = templates.get(DEFAULT_RESPONSE_TEMPLATE);
+        }
+        if (responseTemplates == null) {
+            return Optional.empty();
+        }
+
         // Extract the content-type from the request
         final List<MediaType> acceptMediaTypes = MediaType.parseMediaTypes(context.request().headers().getAll(HttpHeaderNames.ACCEPT));
 
-        // If no accept header, check if there is a template for type matching '*/*'
-        if (acceptMediaTypes == null || acceptMediaTypes.isEmpty()) {
-            handleWildcardTemplate(context, templates, failure);
-        } else {
+        if (acceptMediaTypes != null) {
+            // The parser returns null for a media type it cannot read
+            acceptMediaTypes.removeIf(Objects::isNull);
+
             // Check against the accepted media types from incoming request sort by the quality factor
             MediaType.sortByQualityValue(acceptMediaTypes);
 
             for (MediaType type : acceptMediaTypes) {
-                ResponseTemplate template = templates.get(type.toMediaString());
+                ResponseTemplate template = responseTemplates.get(type.toMediaString());
 
                 if (template != null) {
-                    handleTemplate(context, template, failure);
-                    return;
+                    return Optional.of(template);
                 }
             }
-
-            // No template matching the accepted media types, fallback to wildcard
-            handleWildcardTemplate(context, templates, failure);
         }
+
+        // No template matching the accepted media types, fallback to wildcard
+        return Optional.ofNullable(responseTemplates.get(WILDCARD_CONTENT_TYPE));
     }
 
-    private void handleWildcardTemplate(
-        final ExecutionContext context,
-        final Map<String, ResponseTemplate> templates,
-        final ProcessorFailure failure
-    ) {
-        ResponseTemplate template = templates.get(WILDCARD_CONTENT_TYPE);
-        if (template == null) {
-            // No template associated to the error key, process the error message as usual
-            super.handleFailure(context, failure);
-        } else {
-            handleTemplate(context, template, failure);
+    private static void propagateErrorKey(final ExecutionContext context, final ResponseTemplate template, final ProcessorFailure failure) {
+        if (template.isPropagateErrorKeyToLogs()) {
+            context.request().metrics().setErrorKey(failure.key());
         }
     }
 
@@ -114,9 +107,7 @@ public class ResponseTemplateBasedFailureProcessor extends SimpleFailureProcesso
         context.response().status(template.getStatusCode());
         context.response().reason(HttpResponseStatus.valueOf(template.getStatusCode()).reasonPhrase());
         context.response().headers().set(HttpHeaderNames.CONNECTION, HttpHeadersValues.CONNECTION_CLOSE);
-        if (template.isPropagateErrorKeyToLogs()) {
-            context.request().metrics().setErrorKey(failure.key());
-        }
+        propagateErrorKey(context, template, failure);
 
         if (template.getBody() != null && !template.getBody().isEmpty()) {
             context.response().headers().set(HttpHeaderNames.CONTENT_TYPE, context.request().headers().getFirst(HttpHeaderNames.ACCEPT));
