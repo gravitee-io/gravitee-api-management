@@ -217,6 +217,50 @@ class DebugApiUseCaseTest {
                 softly.assertThat(debugApiFromEvent.getServices()).usingRecursiveComparison().isEqualTo(healthcheckService(false));
             });
         }
+
+        @Test
+        @SneakyThrows
+        void should_debug_with_the_stored_plans_for_a_caller_who_cannot_read_their_gateway_details() {
+            instanceQueryService.initWith(List.of(validInstance()));
+            var storedPlan = fixtures.core.model.PlanFixtures.aPlanV2().setApiId(API_ID);
+            givenExistingPlan(storedPlan);
+            var api = givenExistingApiDefinition(ApiFixtures.aProxyApiV2().setTags(Set.of("valid-tag")), Api.class);
+            // The plan summaries the Console has for such a caller carry no plan definition
+            api.setPlans(List.of());
+
+            final DebugApiUseCase.Output output = cut.execute(
+                new DebugApiUseCase.Input(API_ID, aDebugApiV2(api, new HttpRequest("/", "GET")), AUDIT_INFO, true)
+            );
+
+            final DebugApiV2 debugApiFromEvent = GraviteeJacksonMapper.getInstance().readValue(
+                output.debugApiEvent().getPayload(),
+                DebugApiV2.class
+            );
+            assertThat(debugApiFromEvent.getPlans())
+                .extracting(io.gravitee.definition.model.Plan::getId)
+                .containsExactly(storedPlan.getId());
+        }
+
+        @Test
+        @SneakyThrows
+        void should_debug_with_the_plans_of_the_request_by_default() {
+            instanceQueryService.initWith(List.of(validInstance()));
+            givenExistingPlan(fixtures.core.model.PlanFixtures.aPlanV2().setApiId(API_ID));
+            var api = givenExistingApiDefinition(ApiFixtures.aProxyApiV2().setTags(Set.of("valid-tag")), Api.class);
+            api.setPlans(List.of(PlanFixtures.aKeylessV2()));
+
+            final DebugApiUseCase.Output output = cut.execute(
+                new DebugApiUseCase.Input(API_ID, aDebugApiV2(api, new HttpRequest("/", "GET")), AUDIT_INFO)
+            );
+
+            final DebugApiV2 debugApiFromEvent = GraviteeJacksonMapper.getInstance().readValue(
+                output.debugApiEvent().getPayload(),
+                DebugApiV2.class
+            );
+            assertThat(debugApiFromEvent.getPlans())
+                .extracting(io.gravitee.definition.model.Plan::getId)
+                .containsExactly(PlanFixtures.aKeylessV2().getId());
+        }
     }
 
     @Nested
