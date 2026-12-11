@@ -72,7 +72,7 @@ public interface PageService {
 
     void fetchAll(ExecutionContext executionContext, PageQuery query, String contributor);
 
-    long execAutoFetch(ExecutionContext executionContext);
+    long execAutoFetch();
 
     PageEntity fetch(ExecutionContext executionContext, String pageId, String contributor);
 
