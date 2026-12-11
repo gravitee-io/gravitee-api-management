@@ -16,10 +16,17 @@
 package io.gravitee.gamma.module.platform.core.am.use_case.connection;
 
 import io.gravitee.apim.core.UseCase;
+import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
+import io.gravitee.apim.core.audit.model.AuditActor;
+import io.gravitee.apim.core.audit.model.OrganizationAuditLogEntity;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.plugin.gamma.api.identity.AmConnection;
 import io.gravitee.apim.plugin.gamma.api.identity.AmConnectionRepository;
+import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.gamma.module.platform.core.am.domain_service.AmConnectionViewDomainService;
+import io.gravitee.gamma.module.platform.core.am.model.AmConnectionAuditEvent;
+import io.gravitee.gamma.module.platform.core.am.model.AmConnectionAuditValue;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 
 @UseCase
@@ -28,6 +35,7 @@ public class SaveAmConnectionUseCase {
 
     private final AmConnectionRepository amConnectionRepository;
     private final AmConnectionViewDomainService amConnectionViewDomainService;
+    private final AuditDomainService auditDomainService;
 
     public record Input(
         String orgId,
@@ -37,7 +45,8 @@ public class SaveAmConnectionUseCase {
         String environmentId,
         String defaultDomainId,
         String defaultDomainHrid,
-        String gatewayUrl
+        String gatewayUrl,
+        AuditActor actor
     ) {}
 
     public record Output(
@@ -51,14 +60,16 @@ public class SaveAmConnectionUseCase {
     ) {}
 
     public Output execute(Input input) {
-        // The DTO already enforces a non-blank baseUrl; the AM organization is just as required for
-        // a usable connection, so reject it here too rather than persist a half-configured one that
-        // every later AM call would fail on.
+        // The DTO checks the base URL format only, because _test accepts a request without one.
+        if (input.baseUrl() == null || input.baseUrl().isBlank()) {
+            throw new ValidationDomainException("AM base URL is required");
+        }
         if (input.amOrganizationId() == null || input.amOrganizationId().isBlank()) {
             throw new ValidationDomainException("AM organization is required");
         }
         // Store the trimmed org so the persisted value matches what TestAmConnectionUseCase verifies.
         var amOrganizationId = input.amOrganizationId().trim();
+        var before = amConnectionViewDomainService.forOrg(input.orgId());
         amConnectionRepository.save(
             input.orgId(),
             new AmConnection(
@@ -72,6 +83,20 @@ public class SaveAmConnectionUseCase {
             )
         );
         var view = amConnectionViewDomainService.forOrg(input.orgId());
+        var token = input.serviceAccountAccessToken();
+        boolean tokenChanged = token != null && (!token.isBlank() || before.hasAccessToken());
+        auditDomainService.createOrganizationAuditLog(
+            OrganizationAuditLogEntity.builder()
+                .organizationId(input.orgId())
+                .actor(input.actor())
+                .event(AmConnectionAuditEvent.AM_CONNECTION_UPDATED)
+                .properties(Map.of())
+                .createdAt(TimeProvider.now())
+                // No flag on the old side, so the diff always records the new tokenChanged value.
+                .oldValue(new AmConnectionAuditValue(before, null))
+                .newValue(new AmConnectionAuditValue(view, tokenChanged))
+                .build()
+        );
         return new Output(
             view.baseUrl(),
             view.hasAccessToken(),
