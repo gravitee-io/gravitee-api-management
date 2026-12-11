@@ -27,6 +27,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 public class AccessPointMapperTest {
@@ -57,6 +59,16 @@ public class AccessPointMapperTest {
         assertThat(reactableAccessPointMapped.getEnvironmentId()).isEqualTo(accessPoint.getReferenceId());
         assertThat(reactableAccessPointMapped.getHost()).isEqualTo(accessPoint.getHost());
         assertThat(reactableAccessPointMapped.getTarget().name()).isEqualTo(accessPoint.getTarget().name());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = AccessPointTarget.class, names = { "GATEWAY", "TCP_GATEWAY", "KAFKA_GATEWAY", "MQTT_GATEWAY" })
+    void should_map_every_gateway_target(AccessPointTarget target) {
+        accessPoint.setTarget(target);
+
+        ReactableAccessPoint reactableAccessPointMapped = cut.to(accessPoint);
+
+        assertThat(reactableAccessPointMapped.getTarget().name()).isEqualTo(target.name());
     }
 
     @Test
