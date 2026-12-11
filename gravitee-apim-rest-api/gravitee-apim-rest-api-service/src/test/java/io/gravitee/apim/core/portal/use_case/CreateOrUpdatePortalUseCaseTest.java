@@ -60,6 +60,7 @@ import io.gravitee.apim.core.portal_page.model.PortalNavigationItem;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationItemType;
 import io.gravitee.apim.core.theme.domain_service.CurrentThemeDomainService;
 import io.gravitee.apim.core.theme.model.Theme;
+import io.gravitee.apim.core.theme.model.ThemeAutomationMetadata;
 import io.gravitee.apim.core.theme.model.ThemeType;
 import io.gravitee.rest.api.service.common.HRIDToUUID;
 import java.net.URL;
@@ -608,6 +609,28 @@ class CreateOrUpdatePortalUseCaseTest {
                 assertThat(stored.isDefault()).isTrue();
             });
         assertThat(storedReferenceOf(folder)).isEqualTo(new NavigationItemReference.PortalReference(DEFAULT_PORTAL_ID));
+    }
+
+    @Test
+    void should_output_the_portal_as_a_get_reads_it() {
+        var themeHrid = "brand-theme";
+        var themeId = HRIDToUUID.portalTheme().context(AUDIT_INFO).hrid(themeHrid).id();
+        themeCrudService.initWith(
+            List.of(
+                aTheme(themeId, ThemeType.PORTAL_NEXT, false).toBuilder().automationMetadata(new ThemeAutomationMetadata(themeHrid)).build()
+            )
+        );
+        var portalId = PortalId.of(HRIDToUUID.portal().context(AUDIT_INFO).hrid("default-portal").id());
+        var portal = PortalFixtures.aPortal(portalId, AUDIT_INFO.environmentId(), AUDIT_INFO.organizationId(), "Default Portal");
+        // A deprecated navigation, as the Automation API turns it into the top navbar: the parent folder is not declared
+        var declared = PortalNavigationStructure.ofTopNavbar(
+            List.of(new NavigationPath("/projects/alpha", "Alpha"), new NavigationPath("/projects/beta", null))
+        );
+
+        var written = useCase.execute(inputFor(AUDIT_INFO, portal, declared, themeHrid));
+        var read = new GetPortalUseCase(portalCrudService, themeCrudService).execute(new GetPortalUseCase.Input(AUDIT_INFO, portalId));
+
+        assertThat(new GetPortalUseCase.Output(written.portal(), written.structure(), written.activeThemeHrid())).isEqualTo(read);
     }
 
     @Test
