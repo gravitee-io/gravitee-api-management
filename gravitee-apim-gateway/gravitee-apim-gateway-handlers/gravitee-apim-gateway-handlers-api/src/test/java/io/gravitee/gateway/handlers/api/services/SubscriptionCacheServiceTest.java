@@ -17,6 +17,7 @@ package io.gravitee.gateway.handlers.api.services;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -556,6 +557,69 @@ class SubscriptionCacheServiceTest {
             SecurityToken securityToken = SecurityToken.builder().tokenValue("unknown").tokenType("unknown").build();
             Optional<Subscription> subscriptionOpt = subscriptionService.getByApiAndSecurityToken(API_ID, securityToken, PLAN_ID);
             assertThat(subscriptionOpt).isEmpty();
+        }
+    }
+
+    @Nested
+    class UnregisterByApiPlansTest {
+
+        @Test
+        void should_unregister_subscriptions_of_the_given_plans_and_keep_the_others() {
+            Subscription removedPlanSubscription = buildAcceptedSubscriptionWithClientId(SUB_ID, API_ID, CLIENT_ID, PLAN_ID);
+            Subscription keptPlanSubscription = buildAcceptedSubscriptionWithClientId(SUB_ID_2, API_ID, "other-client-id", "other-plan-id");
+            subscriptionService.register(removedPlanSubscription);
+            subscriptionService.register(keptPlanSubscription);
+
+            subscriptionService.unregisterByApiPlans(API_ID, Set.of(PLAN_ID));
+
+            assertThat(subscriptionService.getById(SUB_ID)).isEmpty();
+            assertThat(subscriptionService.getByApiAndClientIdAndPlan(API_ID, CLIENT_ID, PLAN_ID)).isEmpty();
+            assertThat(subscriptionService.getById(SUB_ID_2)).contains(keptPlanSubscription);
+            assertThat(subscriptionService.getByApiAndClientIdAndPlan(API_ID, "other-client-id", "other-plan-id")).contains(
+                keptPlanSubscription
+            );
+            assertThat(cacheByApiId.get(API_ID)).contains(SUB_ID_2).doesNotContain(SUB_ID);
+        }
+
+        @Test
+        void should_keep_subscriptions_of_another_api_on_the_same_plan() {
+            Subscription otherApiSubscription = buildAcceptedSubscriptionWithClientId("other-sub", "other-api", CLIENT_ID, PLAN_ID);
+            subscriptionService.register(buildAcceptedSubscriptionWithClientId(SUB_ID, API_ID, CLIENT_ID, PLAN_ID));
+            subscriptionService.register(otherApiSubscription);
+
+            subscriptionService.unregisterByApiPlans(API_ID, Set.of(PLAN_ID));
+
+            assertThat(subscriptionService.getById(SUB_ID)).isEmpty();
+            assertThat(subscriptionService.getById("other-sub")).contains(otherApiSubscription);
+            assertThat(subscriptionService.getByApiAndClientIdAndPlan("other-api", CLIENT_ID, PLAN_ID)).contains(otherApiSubscription);
+        }
+
+        @Test
+        void should_unregister_certificate_subscription_of_a_removed_plan_from_trust_store() {
+            Subscription subscription = buildAcceptedSubscriptionWithClientCertificate(SUB_ID, API_ID, CLIENT_CERTIFICATE, PLAN_ID);
+            subscriptionService.register(subscription);
+
+            subscriptionService.unregisterByApiPlans(API_ID, Set.of(PLAN_ID));
+
+            verify(subscriptionTrustStoreLoaderManager, atLeastOnce()).unregisterSubscription(subscription);
+            assertThat(subscriptionService.getById(SUB_ID)).isEmpty();
+        }
+
+        @Test
+        void should_keep_subscriptions_without_plan() {
+            Subscription subscriptionWithoutPlan = buildAcceptedSubscription(SUB_ID, API_ID);
+            subscriptionService.register(subscriptionWithoutPlan);
+
+            subscriptionService.unregisterByApiPlans(API_ID, Set.of(PLAN_ID));
+
+            assertThat(subscriptionService.getById(SUB_ID)).contains(subscriptionWithoutPlan);
+        }
+
+        @Test
+        void should_do_nothing_when_the_api_has_no_subscription() {
+            subscriptionService.unregisterByApiPlans(API_ID, Set.of(PLAN_ID));
+
+            assertThat(cacheByApiId.get(API_ID)).isNull();
         }
     }
 
