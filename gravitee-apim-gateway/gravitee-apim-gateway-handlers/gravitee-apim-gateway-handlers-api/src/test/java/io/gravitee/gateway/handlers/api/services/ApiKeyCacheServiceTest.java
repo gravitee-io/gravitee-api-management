@@ -489,6 +489,68 @@ public class ApiKeyCacheServiceTest {
         }
     }
 
+    @Nested
+    class UnregisterByApiPlansTest {
+
+        @Test
+        void should_unregister_api_keys_of_the_given_plans_and_keep_the_others() {
+            ApiKey removedPlanKey = buildApiKeyOnPlan("my-api", "removed-plan-key", "plan-1");
+            ApiKey keptPlanKey = buildApiKeyOnPlan("my-api", "kept-plan-key", "plan-2");
+            apiKeyService.register(removedPlanKey);
+            apiKeyService.register(keptPlanKey);
+
+            apiKeyService.unregisterByApiPlans("my-api", Set.of("plan-1"));
+
+            assertAbsent(removedPlanKey);
+            assertCached(keptPlanKey);
+        }
+
+        @Test
+        void should_drop_the_api_scope_once_its_last_api_key_is_unregistered() {
+            apiKeyService.register(buildApiKeyOnPlan("my-api", "my-key", "plan-1"));
+
+            apiKeyService.unregisterByApiPlans("my-api", Set.of("plan-1"));
+
+            assertThat(cacheApiKeysByApi.containsKey("my-api")).isFalse();
+        }
+
+        @Test
+        void should_keep_api_keys_of_another_api_on_the_same_plan() {
+            ApiKey otherApiKey = buildApiKeyOnPlan("other-api", "my-key", "plan-1");
+            apiKeyService.register(buildApiKeyOnPlan("my-api", "my-key", "plan-1"));
+            apiKeyService.register(otherApiKey);
+
+            apiKeyService.unregisterByApiPlans("my-api", Set.of("plan-1"));
+
+            assertThat(apiKeyService.getByApiAndKey("my-api", "my-key")).isEmpty();
+            assertCached(otherApiKey);
+        }
+
+        @Test
+        void should_keep_api_keys_without_plan() {
+            ApiKey keyWithoutPlan = buildApiKeyOnPlan("my-api", "my-key", null);
+            apiKeyService.register(keyWithoutPlan);
+
+            apiKeyService.unregisterByApiPlans("my-api", Set.of("plan-1"));
+
+            assertCached(keyWithoutPlan);
+        }
+
+        @Test
+        void should_do_nothing_when_the_api_has_no_api_key() {
+            apiKeyService.unregisterByApiPlans("my-api", Set.of("plan-1"));
+
+            assertThat(cacheApiKeys.isEmpty()).isTrue();
+            assertThat(cacheApiKeysByApi.isEmpty()).isTrue();
+        }
+
+        private ApiKey buildApiKeyOnPlan(String api, String key, String plan) {
+            ApiKey apiKey = buildApiKey(api, key, true);
+            apiKey.setPlan(plan);
+            return apiKey;
+        }
+    }
+
     private ApiKey buildApiKey(String api, String key, boolean active) {
         return buildApiKey(api, key, active, null, "subscription");
     }

@@ -192,6 +192,27 @@ public class SubscriptionCacheService implements SubscriptionService {
         });
     }
 
+    /**
+     * Unregisters the subscriptions taken on the given plans of an API and keeps the subscriptions of its other plans.
+     * Driven by an API redeploy that removes plans: the subscription sync skips the closing of their subscriptions, as
+     * their plan is no longer deployed.
+     */
+    public void unregisterByApiPlans(final String apiId, final Set<String> planIds) {
+        Set<String> subscriptionsByApi = cacheKeysByApiId.get(apiId);
+        if (subscriptionsByApi == null) {
+            return;
+        }
+        log.debug("Unregistering subscriptions of plans {} of API [{}]", planIds, apiId);
+        // Iterates a copy, unregister() removes the ids from the API index
+        for (String subscriptionId : List.copyOf(subscriptionsByApi)) {
+            for (Subscription leg : getAllById(subscriptionId)) {
+                if (Objects.equals(apiId, leg.getApi()) && leg.getPlan() != null && planIds.contains(leg.getPlan())) {
+                    unregister(leg);
+                }
+            }
+        }
+    }
+
     @Override
     public void unregisterByApiId(final String apiId) {
         log.debug("Unregistering all subscriptions for API [{}]", apiId);
