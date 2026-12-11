@@ -16,13 +16,19 @@
 package io.gravitee.rest.api.management.v2.rest.resource.environment;
 
 import static assertions.MAPIAssertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
 
 import fixtures.core.model.SubscriptionFormFixtures;
 import inmemory.InMemoryAlternative;
 import inmemory.SubscriptionFormCrudServiceInMemory;
+import inmemory.SubscriptionFormElResolverInMemory;
 import inmemory.SubscriptionFormQueryServiceInMemory;
+import io.gravitee.apim.core.gravitee_markdown.GraviteeMarkdown;
+import io.gravitee.apim.core.subscription_form.domain_service.SubscriptionFormSchemaGenerator;
 import io.gravitee.apim.core.subscription_form.model.SubscriptionFormId;
+import io.gravitee.apim.infra.domain_service.subscription_form.SubscriptionFormSchemaGeneratorImpl;
 import io.gravitee.common.http.HttpStatusCode;
 import io.gravitee.rest.api.management.v2.rest.model.SubscriptionForm;
 import io.gravitee.rest.api.management.v2.rest.model.UpdateSubscriptionForm;
@@ -36,6 +42,7 @@ import jakarta.inject.Inject;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.client.WebTarget;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
@@ -56,6 +63,12 @@ class SubscriptionFormResourceTest extends AbstractResourceTest {
 
     @Inject
     SubscriptionFormQueryServiceInMemory subscriptionFormQueryService;
+
+    @Inject
+    SubscriptionFormElResolverInMemory subscriptionFormElResolver;
+
+    @Inject
+    SubscriptionFormSchemaGenerator subscriptionFormSchemaGenerator;
 
     @Override
     protected String contextPath() {
@@ -82,12 +95,26 @@ class SubscriptionFormResourceTest extends AbstractResourceTest {
         GraviteeContext.cleanContext();
 
         Stream.of(subscriptionFormCrudService, subscriptionFormQueryService).forEach(InMemoryAlternative::reset);
+        subscriptionFormElResolver.reset();
+        reset(subscriptionFormSchemaGenerator);
     }
 
     private io.gravitee.apim.core.subscription_form.model.SubscriptionForm givenAForm(boolean enabled) {
         var form = SubscriptionFormFixtures.aSubscriptionFormBuilder().environmentId(ENVIRONMENT).enabled(enabled).build();
         subscriptionFormQueryService.initWith(List.of(form));
         subscriptionFormCrudService.initWith(List.of(form));
+        return form;
+    }
+
+    private io.gravitee.apim.core.subscription_form.model.SubscriptionForm givenAFormWithDynamicOptionsAssignedTo(String apiId) {
+        var form = SubscriptionFormFixtures.aSubscriptionFormBuilder()
+            .environmentId(ENVIRONMENT)
+            .gmdContent(GraviteeMarkdown.of("<gmd-checkbox-group fieldKey=\"facility\" options=\"{#api.metadata['facilities']}:ZAB\"/>"))
+            .apiIds(List.of(apiId))
+            .build();
+        subscriptionFormQueryService.initWith(List.of(form));
+        var realSchemaGenerator = new SubscriptionFormSchemaGeneratorImpl();
+        when(subscriptionFormSchemaGenerator.generate(any())).thenAnswer(call -> realSchemaGenerator.generate(call.getArgument(0)));
         return form;
     }
 
@@ -109,6 +136,62 @@ class SubscriptionFormResourceTest extends AbstractResourceTest {
                     assertThat(result.getGmdContent()).isEqualTo(SubscriptionFormFixtures.GMD_CONTENT);
                     assertThat(result.getEnabled()).isFalse();
                 });
+        }
+
+        @Test
+        void should_resolve_the_dynamic_options_for_one_of_its_apis() {
+            var form = givenAFormWithDynamicOptionsAssignedTo("api-1");
+            subscriptionFormElResolver.withResolvedForApi("api-1", Map.of("{#api.metadata['facilities']}", List.of("ZAB", "ZBW")));
+
+            var response = rootTarget.path(form.getId().toString()).queryParam("apiId", "api-1").request().get();
+
+            assertThat(response)
+                .hasStatus(HttpStatusCode.OK_200)
+                .asEntity(SubscriptionForm.class)
+                .satisfies(result -> assertThat(result.getResolvedOptions()).containsEntry("facility", List.of("ZAB", "ZBW")));
+        }
+
+        @Test
+        void should_return_the_fallback_options_without_api() {
+            var form = givenAFormWithDynamicOptionsAssignedTo("api-1");
+            subscriptionFormElResolver.withResolvedForApi("api-1", Map.of("{#api.metadata['facilities']}", List.of("ZAB", "ZBW")));
+
+            var response = rootTarget.path(form.getId().toString()).request().get();
+
+            assertThat(response)
+                .hasStatus(HttpStatusCode.OK_200)
+                .asEntity(SubscriptionForm.class)
+                .satisfies(result -> assertThat(result.getResolvedOptions()).containsEntry("facility", List.of("ZAB")));
+        }
+
+        @Test
+        void should_return_403_when_the_user_cannot_read_the_metadata_of_the_api() {
+            var form = givenAFormWithDynamicOptionsAssignedTo("api-1");
+
+            shouldReturn403(RolePermission.API_METADATA, "api-1", RolePermissionAction.READ, () ->
+                rootTarget.path(form.getId().toString()).queryParam("apiId", "api-1").request().get()
+            );
+        }
+
+        @Test
+        void should_return_the_fallback_options_for_a_blank_api() {
+            var form = givenAFormWithDynamicOptionsAssignedTo("api-1");
+
+            var response = rootTarget.path(form.getId().toString()).queryParam("apiId", "").request().get();
+
+            assertThat(response)
+                .hasStatus(HttpStatusCode.OK_200)
+                .asEntity(SubscriptionForm.class)
+                .satisfies(result -> assertThat(result.getResolvedOptions()).containsEntry("facility", List.of("ZAB")));
+        }
+
+        @Test
+        void should_return_400_when_the_api_is_not_one_of_the_form() {
+            var form = givenAFormWithDynamicOptionsAssignedTo("api-1");
+
+            var response = rootTarget.path(form.getId().toString()).queryParam("apiId", "other-api").request().get();
+
+            assertThat(response).hasStatus(HttpStatusCode.BAD_REQUEST_400);
         }
 
         @Test

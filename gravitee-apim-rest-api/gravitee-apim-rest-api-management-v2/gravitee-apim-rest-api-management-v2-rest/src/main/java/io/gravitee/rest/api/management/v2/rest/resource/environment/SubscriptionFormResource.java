@@ -31,6 +31,7 @@ import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.rest.annotation.Permission;
 import io.gravitee.rest.api.rest.annotation.Permissions;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
 import jakarta.inject.Inject;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -42,6 +43,7 @@ import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.Response;
 import lombok.CustomLog;
 
@@ -76,9 +78,17 @@ public class SubscriptionFormResource extends AbstractResource {
     @GET
     @Produces(MediaType.APPLICATION_JSON)
     @Permissions({ @Permission(value = RolePermission.ENVIRONMENT_METADATA, acls = { RolePermissionAction.READ }) })
-    public Response getSubscriptionForm() {
+    public Response getSubscriptionForm(@QueryParam("apiId") String apiId) {
+        var previewApiId = apiId == null || apiId.isBlank() ? null : apiId;
+        // The options are values of the API's metadata: whoever cannot read them through the API cannot read them here.
+        if (
+            previewApiId != null &&
+            !hasPermission(GraviteeContext.getExecutionContext(), RolePermission.API_METADATA, previewApiId, RolePermissionAction.READ)
+        ) {
+            throw new ForbiddenAccessException();
+        }
         var output = getSubscriptionFormUseCase.execute(
-            new GetSubscriptionFormUseCase.Input(GraviteeContext.getCurrentEnvironment(), subscriptionFormId())
+            new GetSubscriptionFormUseCase.Input(GraviteeContext.getCurrentEnvironment(), subscriptionFormId(), previewApiId)
         );
         return Response.ok(mapper.toResponse(output)).build();
     }
