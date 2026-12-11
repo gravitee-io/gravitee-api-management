@@ -60,9 +60,10 @@ public class SaveAmConnectionUseCase {
     ) {}
 
     public Output execute(Input input) {
-        // The DTO already enforces a non-blank baseUrl; the AM organization is just as required for
-        // a usable connection, so reject it here too rather than persist a half-configured one that
-        // every later AM call would fail on.
+        // The DTO checks the base URL format only, because _test accepts a request without one.
+        if (input.baseUrl() == null || input.baseUrl().isBlank()) {
+            throw new ValidationDomainException("AM base URL is required");
+        }
         if (input.amOrganizationId() == null || input.amOrganizationId().isBlank()) {
             throw new ValidationDomainException("AM organization is required");
         }

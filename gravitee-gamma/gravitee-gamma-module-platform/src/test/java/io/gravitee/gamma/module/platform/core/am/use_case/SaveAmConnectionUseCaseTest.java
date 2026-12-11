@@ -265,4 +265,15 @@ class SaveAmConnectionUseCaseTest {
             .singleElement()
             .satisfies(audit -> assertThat(audit.getPatch()).contains(TOKEN_CHANGED));
     }
+
+    @Test
+    void should_reject_a_missing_base_url() {
+        assertThatThrownBy(() ->
+            useCase.execute(new SaveAmConnectionUseCase.Input("ORG", null, "secret-token", "am-org-1", null, null, null, null, ACTOR))
+        )
+            .isInstanceOf(ValidationDomainException.class)
+            .hasMessageContaining("AM base URL is required");
+
+        Mockito.verify(repository, never()).save(Mockito.any(), Mockito.any());
+    }
 }

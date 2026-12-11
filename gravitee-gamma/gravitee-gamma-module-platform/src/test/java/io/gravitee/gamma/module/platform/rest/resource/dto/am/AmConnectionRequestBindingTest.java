@@ -32,9 +32,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 // Guards the serialization + bean-validation layers the AmConnectionResource @InjectMocks wiring test
-// can't reach: the original /_test drop-bug lived in Jackson binding, and @NotBlank baseUrl is only
-// enforced on the save DTO. /_test deliberately takes the unannotated body (partial-body tolerance),
-// so it has no DTO constraint to assert here.
+// can't reach: the original /_test drop-bug lived in Jackson binding.
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class AmConnectionRequestBindingTest {
 
@@ -95,6 +93,13 @@ class AmConnectionRequestBindingTest {
         assertThat(validator.validate(req)).isEmpty();
     }
 
+    @Test
+    void accepts_a_request_without_a_base_url_so_test_can_fall_back_to_the_stored_one() {
+        var req = new AmConnectionRequest(null, null, null, null, null, null, null);
+
+        assertThat(validator.validate(req)).isEmpty();
+    }
+
     @ParameterizedTest
     @ValueSource(
         strings = {
@@ -110,6 +115,7 @@ class AmConnectionRequestBindingTest {
     @ParameterizedTest
     @ValueSource(
         strings = {
+            "",
             "  ",
             "ftp://am.example",
             "https://user:pw@am.example",

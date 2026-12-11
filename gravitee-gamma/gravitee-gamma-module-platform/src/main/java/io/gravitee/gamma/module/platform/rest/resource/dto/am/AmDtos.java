@@ -15,7 +15,6 @@
  */
 package io.gravitee.gamma.module.platform.rest.resource.dto.am;
 
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 
 /** Request/response DTOs for the Access Management settings endpoints. */
@@ -28,7 +27,7 @@ public final class AmDtos {
      * clears it, non-blank encrypts and replaces.
      */
     public record AmConnectionRequest(
-        @NotBlank @Pattern(
+        @Pattern(
             regexp = "(?i)https?://(\\[[0-9a-f:.]+]|[^/?#@\\s:\\[\\]]+)(:\\d{1,5})?(/[^?#\\s]*)?",
             message = "must be an http or https URL with a host, and no credentials, query or fragment"
         ) String baseUrl,

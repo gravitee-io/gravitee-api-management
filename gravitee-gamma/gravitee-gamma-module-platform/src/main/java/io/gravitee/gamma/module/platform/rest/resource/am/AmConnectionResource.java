@@ -99,7 +99,7 @@ public class AmConnectionResource {
     @POST
     @Path("/_test")
     @Permissions({ @Permission(value = RolePermission.ORGANIZATION_SETTINGS, acls = { RolePermissionAction.UPDATE }) })
-    public AmConnectionTestResultResponse test(@PathParam("orgId") String orgId, AmConnectionRequest req) {
+    public AmConnectionTestResultResponse test(@PathParam("orgId") String orgId, @Valid AmConnectionRequest req) {
         String inboundBaseUrl = req == null ? null : req.baseUrl();
         String inboundToken = req == null ? null : req.serviceAccountAccessToken();
         String inboundAmOrganizationId = req == null ? null : req.amOrganizationId();
