@@ -40,6 +40,8 @@ public enum Key {
     PORTAL_TCP_PORT("portal.tcpPort", "4082", new HashSet<>(Arrays.asList(ENVIRONMENT, ORGANIZATION, SYSTEM))),
     PORTAL_KAFKA_DOMAIN("portal.kafkaDomain", "{apiHost}", new HashSet<>(Arrays.asList(ENVIRONMENT, ORGANIZATION, SYSTEM))),
     PORTAL_KAFKA_PORT("portal.kafkaPort", "9092", new HashSet<>(Arrays.asList(ENVIRONMENT, ORGANIZATION, SYSTEM))),
+    PORTAL_MQTT_DOMAIN("portal.mqttDomain", "{apiHost}", new HashSet<>(Arrays.asList(ENVIRONMENT, ORGANIZATION, SYSTEM))),
+    PORTAL_MQTT_PORT("portal.mqttPort", "8883", new HashSet<>(Arrays.asList(ENVIRONMENT, ORGANIZATION, SYSTEM))),
     PORTAL_KAFKA_SASL_MECHANISMS(
         "portal.kafka.saslMechanisms",
         "PLAIN;SCRAM-SHA-256;SCRAM-SHA-512",

@@ -18,6 +18,9 @@ package io.gravitee.rest.api.service.v4.impl;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.gravitee.apim.core.access_point.model.AccessPoint;
@@ -30,6 +33,7 @@ import io.gravitee.definition.model.v4.listener.http.Path;
 import io.gravitee.definition.model.v4.listener.subscription.SubscriptionListener;
 import io.gravitee.definition.model.v4.listener.tcp.TcpListener;
 import io.gravitee.definition.model.v4.nativeapi.kafka.KafkaListener;
+import io.gravitee.definition.model.v4.nativeapi.mqtt.MqttListener;
 import io.gravitee.rest.api.model.EntrypointEntity;
 import io.gravitee.rest.api.model.api.ApiEntrypointEntity;
 import io.gravitee.rest.api.model.parameters.Key;
@@ -581,6 +585,91 @@ class ApiEntrypointServiceImplTest {
         assertThat(apiEntrypoints).hasSize(1);
         assertThat(apiEntrypoints.getFirst().getHost()).isEqualTo("kafka-host");
         assertThat(apiEntrypoints.getFirst().getTarget()).isEqualTo("kafka-host.kafka.domain:9092");
+    }
+
+    @Nested
+    class MqttNativeApi {
+
+        @BeforeEach
+        void mqttDefaults() {
+            lenient()
+                .when(parameterService.find(any(), eq(Key.PORTAL_MQTT_DOMAIN), any(), eq(ParameterReferenceType.ENVIRONMENT)))
+                .thenReturn("mqtt.domain");
+            lenient()
+                .when(parameterService.find(any(), eq(Key.PORTAL_MQTT_PORT), any(), eq(ParameterReferenceType.ENVIRONMENT)))
+                .thenReturn("8883");
+        }
+
+        @Test
+        void should_return_the_mqtts_address_from_the_mqtt_defaults() {
+            var apiEntrypoints = apiEntrypointService.getApiEntrypoints(GraviteeContext.getExecutionContext(), mqttApi(null));
+
+            assertThat(apiEntrypoints).extracting(ApiEntrypointEntity::getTarget).containsExactly("mqtts://sensors.mqtt.domain:8883");
+            assertThat(apiEntrypoints.getFirst().getHost()).isEqualTo("sensors");
+            verify(parameterService, never()).find(any(), eq(Key.PORTAL_KAFKA_DOMAIN), any(), any());
+        }
+
+        @Test
+        void should_return_one_mqtts_address_per_mqtt_gateway_access_point() {
+            when(accessPointQueryService.getMqttGatewayAccessPoints(any())).thenReturn(
+                List.of(
+                    AccessPoint.builder().host("mqtt.env.example.com").target(AccessPoint.Target.MQTT_GATEWAY).build(),
+                    AccessPoint.builder().host("{apiHost}-mqtt.example.com:443").target(AccessPoint.Target.MQTT_GATEWAY).build()
+                )
+            );
+
+            var apiEntrypoints = apiEntrypointService.getApiEntrypoints(GraviteeContext.getExecutionContext(), mqttApi(null));
+
+            assertThat(apiEntrypoints)
+                .extracting(ApiEntrypointEntity::getTarget)
+                .containsExactly("mqtts://sensors.mqtt.env.example.com:8883", "mqtts://sensors-mqtt.example.com:443");
+        }
+
+        @Test
+        void should_return_the_address_of_a_matching_mqtt_entrypoint_mapping() {
+            var entrypointEntity = new EntrypointEntity();
+            entrypointEntity.setTags(new String[] { "tag" });
+            entrypointEntity.setValue("mqtt-entrypoint:1883");
+            entrypointEntity.setTarget(EntrypointEntity.Target.MQTT);
+            var kafkaMapping = new EntrypointEntity();
+            kafkaMapping.setTags(new String[] { "tag" });
+            kafkaMapping.setValue("kafka-entrypoint:9042");
+            kafkaMapping.setTarget(EntrypointEntity.Target.KAFKA);
+            when(entrypointService.findAll(any())).thenReturn(List.of(kafkaMapping, entrypointEntity));
+
+            var apiEntrypoints = apiEntrypointService.getApiEntrypoints(GraviteeContext.getExecutionContext(), mqttApi(Set.of("tag")));
+
+            assertThat(apiEntrypoints).extracting(ApiEntrypointEntity::getTarget).containsExactly("mqtts://sensors.mqtt-entrypoint:1883");
+        }
+
+        @Test
+        void should_prefer_a_matching_mqtt_entrypoint_mapping_over_the_mqtt_gateway_access_points() {
+            lenient()
+                .when(accessPointQueryService.getMqttGatewayAccessPoints(any()))
+                .thenReturn(
+                    List.of(
+                        AccessPoint.builder().host("mqtt.env.example.com").target(AccessPoint.Target.MQTT_GATEWAY).build(),
+                        AccessPoint.builder().host("mqtt.other.example.com").target(AccessPoint.Target.MQTT_GATEWAY).build()
+                    )
+                );
+            var entrypointEntity = new EntrypointEntity();
+            entrypointEntity.setTags(new String[] { "tag" });
+            entrypointEntity.setValue("mqtt-entrypoint:1883");
+            entrypointEntity.setTarget(EntrypointEntity.Target.MQTT);
+            when(entrypointService.findAll(any())).thenReturn(List.of(entrypointEntity));
+
+            var apiEntrypoints = apiEntrypointService.getApiEntrypoints(GraviteeContext.getExecutionContext(), mqttApi(Set.of("tag")));
+
+            assertThat(apiEntrypoints).extracting(ApiEntrypointEntity::getTarget).containsExactly("mqtts://sensors.mqtt-entrypoint:1883");
+        }
+
+        private NativeApiEntity mqttApi(Set<String> tags) {
+            var apiEntity = new NativeApiEntity();
+            apiEntity.setDefinitionVersion(DefinitionVersion.V4);
+            apiEntity.setTags(tags);
+            apiEntity.setListeners(List.of(MqttListener.builder().host("sensors").build()));
+            return apiEntity;
+        }
     }
 
     @Test

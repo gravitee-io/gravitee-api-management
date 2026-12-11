@@ -15,12 +15,15 @@
  */
 package io.gravitee.rest.api.service.v4.impl;
 
+import static io.gravitee.apim.core.utils.CollectionUtils.stream;
+
 import io.gravitee.apim.core.access_point.model.AccessPoint;
 import io.gravitee.apim.core.access_point.query_service.AccessPointQueryService;
 import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.v4.listener.http.HttpListener;
 import io.gravitee.definition.model.v4.listener.tcp.TcpListener;
 import io.gravitee.definition.model.v4.nativeapi.kafka.KafkaListener;
+import io.gravitee.definition.model.v4.nativeapi.mqtt.MqttListener;
 import io.gravitee.rest.api.model.EntrypointEntity;
 import io.gravitee.rest.api.model.api.ApiEntity;
 import io.gravitee.rest.api.model.api.ApiEntrypointEntity;
@@ -52,6 +55,7 @@ public class ApiEntrypointServiceImpl implements ApiEntrypointService {
     private static final Pattern DUPLICATE_SLASH_REMOVER = Pattern.compile("(?<!(http:|https:))[//]+");
     // RFC 6454 section-7.1, serialized-origin regex from RFC 3986
     private static final String URI_PATH_SEPARATOR = "/";
+    private static final String MQTT_SCHEME = "mqtts://";
     public static final Set<DefinitionVersion> APIS_WITHOUT_ENTRYPOINT = EnumSet.of(
         DefinitionVersion.FEDERATED,
         DefinitionVersion.FEDERATED_AGENT
@@ -85,15 +89,16 @@ public class ApiEntrypointServiceImpl implements ApiEntrypointService {
             executionContext.getEnvironmentId(),
             ParameterReferenceType.ENVIRONMENT
         );
-        String defaultKafkaDomain = parameterService.find(
+        boolean mqttApi = isMqttApi(genericApiEntity);
+        String defaultNativeDomain = parameterService.find(
             executionContext,
-            Key.PORTAL_KAFKA_DOMAIN,
+            mqttApi ? Key.PORTAL_MQTT_DOMAIN : Key.PORTAL_KAFKA_DOMAIN,
             executionContext.getEnvironmentId(),
             ParameterReferenceType.ENVIRONMENT
         );
-        String defaultKafkaPort = parameterService.find(
+        String defaultNativePort = parameterService.find(
             executionContext,
-            Key.PORTAL_KAFKA_PORT,
+            mqttApi ? Key.PORTAL_MQTT_PORT : Key.PORTAL_KAFKA_PORT,
             executionContext.getEnvironmentId(),
             ParameterReferenceType.ENVIRONMENT
         );
@@ -133,10 +138,10 @@ public class ApiEntrypointServiceImpl implements ApiEntrypointService {
                         defaultTcpPort,
                         entrypointValue.lastIndexOf(":") > 0
                             ? entrypointValue.substring(0, entrypointValue.lastIndexOf(":"))
-                            : defaultKafkaDomain,
+                            : defaultNativeDomain,
                         entrypointValue.lastIndexOf(":") > 0
                             ? entrypointValue.substring(entrypointValue.lastIndexOf(":") + 1)
-                            : defaultKafkaPort,
+                            : defaultNativePort,
                         genericApiEntity.getTags(),
                         executionContext.getEnvironmentId()
                     )
@@ -158,8 +163,8 @@ public class ApiEntrypointServiceImpl implements ApiEntrypointService {
                     genericApiEntity,
                     defaultEntrypoint,
                     defaultTcpPort,
-                    defaultKafkaDomain,
-                    defaultKafkaPort,
+                    defaultNativeDomain,
+                    defaultNativePort,
                     null,
                     executionContext.getEnvironmentId()
                 )
@@ -197,8 +202,8 @@ public class ApiEntrypointServiceImpl implements ApiEntrypointService {
         final GenericApiEntity genericApiEntity,
         final String entrypointValue,
         final String tcpPort,
-        final String kafkaDomain,
-        final String kafkaPort,
+        final String nativeDomain,
+        final String nativePort,
         final Set<String> tagEntrypoints,
         final String environmentId
     ) {
@@ -223,17 +228,25 @@ public class ApiEntrypointServiceImpl implements ApiEntrypointService {
             return api
                 .getListeners()
                 .stream()
-                .filter(listener -> listener instanceof KafkaListener)
-                .flatMap(listener -> {
-                    var kafkaListener = (KafkaListener) listener;
-                    return getKafkaNativeApiEntrypointEntity(
-                        kafkaListener.getHost(),
-                        kafkaDomain,
-                        kafkaPort,
-                        tagEntrypoints,
-                        environmentId
-                    ).stream();
-                })
+                .flatMap(listener ->
+                    switch (listener) {
+                        case KafkaListener kafkaListener -> getKafkaNativeApiEntrypointEntity(
+                            kafkaListener.getHost(),
+                            nativeDomain,
+                            nativePort,
+                            tagEntrypoints,
+                            environmentId
+                        ).stream();
+                        case MqttListener mqttListener -> getMqttNativeApiEntrypointEntity(
+                            mqttListener.getHost(),
+                            nativeDomain,
+                            nativePort,
+                            tagEntrypoints,
+                            environmentId
+                        ).stream();
+                        default -> Stream.<ApiEntrypointEntity>empty();
+                    }
+                )
                 .toList();
         } else {
             io.gravitee.rest.api.model.v4.api.ApiEntity api = (io.gravitee.rest.api.model.v4.api.ApiEntity) genericApiEntity;
@@ -359,16 +372,57 @@ public class ApiEntrypointServiceImpl implements ApiEntrypointService {
         final String port,
         final Set<String> tags
     ) {
-        String kafkaDomain;
-        if (domain == null || domain.isBlank()) {
-            kafkaDomain = host;
-        } else if (domain.contains("{apiHost}")) {
-            kafkaDomain = domain.replace("{apiHost}", host);
-        } else {
-            kafkaDomain = host + "." + domain;
-        }
-        var target = kafkaDomain + ":" + port;
+        var target = nativeApiHostname(host, domain) + ":" + port;
         return new ApiEntrypointEntity(tags, target, host);
+    }
+
+    private List<ApiEntrypointEntity> getMqttNativeApiEntrypointEntity(
+        final String host,
+        final String domain,
+        final String port,
+        final Set<String> tags,
+        final String environmentId
+    ) {
+        List<AccessPoint> accessPoints = this.accessPointQueryService.getMqttGatewayAccessPoints(environmentId);
+        if (accessPoints.isEmpty() || (tags != null && !tags.isEmpty())) {
+            return List.of(createMqttNativeApiEntrypointEntity(host, domain, port, tags));
+        }
+        return accessPoints
+            .stream()
+            .map(accessPoint -> {
+                String accessPointHost = accessPoint.getHost();
+                int portSeparator = accessPointHost.indexOf(":");
+                return portSeparator >= 0
+                    ? createMqttNativeApiEntrypointEntity(
+                        host,
+                        accessPointHost.substring(0, portSeparator),
+                        accessPointHost.substring(portSeparator + 1),
+                        tags
+                    )
+                    : createMqttNativeApiEntrypointEntity(host, accessPointHost, port, tags);
+            })
+            .toList();
+    }
+
+    private ApiEntrypointEntity createMqttNativeApiEntrypointEntity(
+        final String host,
+        final String domain,
+        final String port,
+        final Set<String> tags
+    ) {
+        var target = MQTT_SCHEME + nativeApiHostname(host, domain) + ":" + port;
+        return new ApiEntrypointEntity(tags, target, host);
+    }
+
+    /** The hostname a client reaches a native API at: its host prefix in the domain, or where the domain's {@code {apiHost}} says. */
+    private static String nativeApiHostname(final String host, final String domain) {
+        if (domain == null || domain.isBlank()) {
+            return host;
+        }
+        if (domain.contains("{apiHost}")) {
+            return domain.replace("{apiHost}", host);
+        }
+        return host + "." + domain;
     }
 
     private String getScheme(String entrypointValue) {
@@ -420,6 +474,9 @@ public class ApiEntrypointServiceImpl implements ApiEntrypointService {
             ) {
                 return EntrypointEntity.Target.KAFKA;
             }
+            if (isMqttApi(nativeApiEntity)) {
+                return EntrypointEntity.Target.MQTT;
+            }
         }
         // V4 API
         if (genericApiEntity instanceof io.gravitee.rest.api.model.v4.api.ApiEntity apiEntity) {
@@ -452,6 +509,10 @@ public class ApiEntrypointServiceImpl implements ApiEntrypointService {
         return api instanceof ApiEntity v2Api && v2Api.getProxy() == null;
     }
 
+    private static boolean isMqttApi(GenericApiEntity api) {
+        return api instanceof NativeApiEntity nativeApi && stream(nativeApi.getListeners()).anyMatch(MqttListener.class::isInstance);
+    }
+
     private boolean hasSupportedListeners(GenericApiEntity api) {
         // V1/V2 are always supported (HTTP)
         if (api.getDefinitionVersion() != DefinitionVersion.V4) {
@@ -468,7 +529,7 @@ public class ApiEntrypointServiceImpl implements ApiEntrypointService {
             }
             return hasCompatibleListener;
         }
-        // V4 Native APIs (Kafka) don't need HTTP/TCP
+        // V4 Native APIs (Kafka, MQTT) don't need HTTP/TCP
         log.debug("API [{}] is a V4 Native API — skipping HTTP/TCP listener check", api.getId());
         return true;
     }

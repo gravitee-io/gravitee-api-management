@@ -6518,6 +6518,7 @@ components:
                 - TCP
                 - SUBSCRIPTION
                 - KAFKA
+                - MQTT
         ApiType:
             description: Type of V4 APIs.
             type: string
