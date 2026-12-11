@@ -53,12 +53,56 @@ class ValidateApplicationSettingsDomainServiceImplTest {
 
     private final ApplicationTypeService applicationTypeService = new ApplicationTypeServiceImpl();
 
+
     private ValidateApplicationSettingsDomainServiceImpl cut;
 
     @BeforeEach
     void setUp() {
         reset(applicationRepository, parameterService);
-        cut = new ValidateApplicationSettingsDomainServiceImpl(applicationRepository, applicationTypeService, parameterService);
+        cut = new ValidateApplicationSettingsDomainServiceImpl(
+            applicationRepository,
+            applicationTypeService,
+            parameterService
+        );
+    }
+
+    @Test
+    void should_refuse_both_app_and_oauth_settings_as_the_import_does() {
+        var settings = ApplicationSettings.builder()
+            .app(SimpleApplicationSettings.builder().type("WEB").build())
+            .oauth(
+                OAuthClientSettings.builder()
+                    .applicationType("BROWSER")
+                    .redirectUris(List.of("https://app.example.com"))
+                    .grantTypes(List.of("authorization_code"))
+                    .build()
+            )
+            .build();
+
+        var result = cut.validateAndSanitize(new ValidateApplicationSettingsDomainService.Input(anAuditInfo(), "app-id", settings));
+
+        assertThat(result.severe()).hasValueSatisfying(errors ->
+            assertThat(errors)
+                .extracting(Validator.Error::getMessage)
+                .containsExactly("Application is defined with a missing type or multiple types (app / oauth)")
+        );
+    }
+
+    @Test
+    void should_refuse_settings_of_no_kind_as_the_import_does() {
+        var result = cut.validateAndSanitize(
+            new ValidateApplicationSettingsDomainService.Input(anAuditInfo(), "app-id", ApplicationSettings.builder().build())
+        );
+
+        assertThat(result.severe()).hasValueSatisfying(errors ->
+            assertThat(errors)
+                .extracting(Validator.Error::getMessage)
+                .containsExactly("Application is defined with a missing type or multiple types (app / oauth)")
+        );
+    }
+
+    private static AuditInfo anAuditInfo() {
+        return AuditInfo.builder().organizationId("test").environmentId("test").build();
     }
 
     @Test
