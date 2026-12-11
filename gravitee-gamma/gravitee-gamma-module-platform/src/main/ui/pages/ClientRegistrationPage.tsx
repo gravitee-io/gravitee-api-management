@@ -102,6 +102,36 @@ function ToggleRow({
     );
 }
 
+function DefaultApplicationCreationCard({
+    checked,
+    locked,
+    disabled,
+    onToggle,
+}: Readonly<{
+    checked: boolean;
+    locked: boolean;
+    disabled: boolean;
+    onToggle: (checked: boolean) => void;
+}>) {
+    return (
+        <Card>
+            <CardContent className="pt-6">
+                <TooltipProvider delayDuration={200}>
+                    <ToggleRow
+                        id="default-application-enabled"
+                        label={DEFAULT_APPLICATION_LABEL}
+                        description={locked ? DEFAULT_APPLICATION_LOCKED_HELP : DEFAULT_APPLICATION_HELP}
+                        checked={checked}
+                        disabled={disabled}
+                        systemReadonly={locked}
+                        onToggle={onToggle}
+                    />
+                </TooltipProvider>
+            </CardContent>
+        </Card>
+    );
+}
+
 export function ClientRegistrationPage() {
     const navigate = useNavigate();
     const { canCreate, canUpdate, canDelete, canUpdateSettings } = useClientRegistrationPermissions();
@@ -243,7 +273,6 @@ export function ClientRegistrationPage() {
 
     const types = application.types;
     const toggleDisabled = (property: string) => !canUpdateSettings || savingSettings || isPortalSettingReadonly(settings, property);
-    const defaultApplicationLocked = isPortalSettingReadonly(settings, DEFAULT_APPLICATION_PROPERTY);
 
     const addButton = canCreate ? (
         <TooltipProvider delayDuration={200}>
@@ -265,21 +294,12 @@ export function ClientRegistrationPage() {
         <div className="space-y-6">
             {header}
 
-            <Card>
-                <CardContent className="pt-6">
-                    <TooltipProvider delayDuration={200}>
-                        <ToggleRow
-                            id="default-application-enabled"
-                            label={DEFAULT_APPLICATION_LABEL}
-                            description={defaultApplicationLocked ? DEFAULT_APPLICATION_LOCKED_HELP : DEFAULT_APPLICATION_HELP}
-                            checked={enabledFlag(application.defaultApplication)}
-                            disabled={toggleDisabled(DEFAULT_APPLICATION_PROPERTY)}
-                            systemReadonly={defaultApplicationLocked}
-                            onToggle={enabled => patchApplication(prev => ({ ...prev, defaultApplication: { enabled } }))}
-                        />
-                    </TooltipProvider>
-                </CardContent>
-            </Card>
+            <DefaultApplicationCreationCard
+                checked={enabledFlag(application.defaultApplication)}
+                locked={isPortalSettingReadonly(settings, DEFAULT_APPLICATION_PROPERTY)}
+                disabled={toggleDisabled(DEFAULT_APPLICATION_PROPERTY)}
+                onToggle={enabled => patchApplication(prev => ({ ...prev, defaultApplication: { enabled } }))}
+            />
 
             <Card>
                 <CardContent className="pt-6">

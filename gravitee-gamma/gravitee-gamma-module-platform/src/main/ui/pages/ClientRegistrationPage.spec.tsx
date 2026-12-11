@@ -309,7 +309,7 @@ describe('ClientRegistrationPage', () => {
         const toggle = screen.getByLabelText(SWITCH);
         const typeCardTitle = screen.getByText('Default application type');
         expect(toggle.compareDocumentPosition(typeCardTitle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-        expect(screen.getByText(HELP)).toBeInTheDocument();
+        expect(screen.getByText(HELP)).not.toBeNull();
     });
 
     it("shows the environment's saved value", () => {
@@ -338,14 +338,14 @@ describe('ClientRegistrationPage', () => {
         const toggle = screen.getByLabelText(SWITCH);
         expect(toggle).toBeDisabled();
         expect(toggle).not.toBeChecked();
-        expect(screen.getByText(LOCKED_HELP)).toBeInTheDocument();
+        expect(screen.getByText(LOCKED_HELP)).not.toBeNull();
         expect(screen.queryByText(HELP)).toBeNull();
     });
 
     it('keeps the switch editable when the environment turned it off itself', () => {
         renderWithSettings({ ...SETTINGS, application: { ...SETTINGS.application, defaultApplication: { enabled: false } } });
         expect(screen.getByLabelText(SWITCH)).toBeEnabled();
-        expect(screen.getByText(HELP)).toBeInTheDocument();
+        expect(screen.getByText(HELP)).not.toBeNull();
     });
 
     it('keeps the switch read-only without the settings permission', () => {
