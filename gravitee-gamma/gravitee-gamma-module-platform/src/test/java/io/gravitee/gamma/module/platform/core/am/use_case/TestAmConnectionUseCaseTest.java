@@ -185,4 +185,36 @@ class TestAmConnectionUseCaseTest {
         ).isInstanceOf(AmConnectionTokenRequiredException.class);
         verify(tester, never()).test(Mockito.any(), Mockito.any());
     }
+
+    @Test
+    void should_not_send_a_token_that_a_concurrent_save_stored_for_another_host() {
+        when(repository.findByOrgWithoutToken("ORG")).thenReturn(
+            Optional.of(new AmConnection("https://stored.example", null, null, null, null, null, null))
+        );
+        when(repository.hasTokenForOrg("ORG")).thenReturn(true);
+        when(repository.findByOrg("ORG")).thenReturn(
+            Optional.of(new AmConnection("https://other.example", "other-token", null, null, null, null, null))
+        );
+
+        assertThatThrownBy(() ->
+            useCase.execute(new TestAmConnectionUseCase.Input("ORG", "https://stored.example", null, null))
+        ).isInstanceOf(AmConnectionTokenRequiredException.class);
+        verify(tester, never()).test(Mockito.any(), Mockito.any());
+    }
+
+    @Test
+    void should_test_a_new_host_without_a_token_when_none_is_stored() {
+        when(repository.findByOrgWithoutToken("ORG")).thenReturn(
+            Optional.of(new AmConnection("https://stored.example", null, null, null, null, null, null))
+        );
+        when(repository.hasTokenForOrg("ORG")).thenReturn(false);
+        when(tester.test(Mockito.eq("ORG"), Mockito.any())).thenReturn(AmConnectionTestResult.failure(401, "no token"));
+
+        useCase.execute(new TestAmConnectionUseCase.Input("ORG", "https://other.example", null, null));
+
+        ArgumentCaptor<AmConnection> captor = ArgumentCaptor.forClass(AmConnection.class);
+        verify(tester).test(Mockito.eq("ORG"), captor.capture());
+        assertThat(captor.getValue().baseUrl()).isEqualTo("https://other.example");
+        assertThat(captor.getValue().serviceAccountAccessToken()).isNull();
+    }
 }

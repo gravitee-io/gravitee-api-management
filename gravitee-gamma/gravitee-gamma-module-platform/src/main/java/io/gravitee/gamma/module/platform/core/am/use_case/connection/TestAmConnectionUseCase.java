@@ -70,6 +70,11 @@ public class TestAmConnectionUseCase {
         if (!sameOrigin(stored.map(AmConnection::baseUrl).orElse(null), baseUrl)) {
             throw new AmConnectionTokenRequiredException();
         }
-        return amConnectionRepository.findByOrg(orgId).map(AmConnection::serviceAccountAccessToken).orElse(null);
+        // A save between the two reads can change the host and the token together, so check the origin again on the read that holds the token.
+        Optional<AmConnection> withToken = amConnectionRepository.findByOrg(orgId);
+        if (withToken.isPresent() && !sameOrigin(withToken.get().baseUrl(), baseUrl)) {
+            throw new AmConnectionTokenRequiredException();
+        }
+        return withToken.map(AmConnection::serviceAccountAccessToken).orElse(null);
     }
 }
