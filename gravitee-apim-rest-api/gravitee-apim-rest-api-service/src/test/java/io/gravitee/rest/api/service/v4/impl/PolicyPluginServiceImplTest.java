@@ -16,28 +16,35 @@
 package io.gravitee.rest.api.service.v4.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import inmemory.CustomPluginQueryServiceInMemory;
+import io.gravitee.apim.core.plugin.model.CustomPlugin;
 import io.gravitee.plugin.core.api.ConfigurablePluginManager;
 import io.gravitee.plugin.core.api.PluginDocumentation;
 import io.gravitee.plugin.core.api.PluginManifest;
 import io.gravitee.plugin.policy.PolicyPlugin;
 import io.gravitee.rest.api.model.platform.plugin.PlatformPluginEntity;
+import io.gravitee.rest.api.model.platform.plugin.SchemaDisplayFormat;
 import io.gravitee.rest.api.model.v4.policy.ApiProtocolType;
 import io.gravitee.rest.api.model.v4.policy.FlowPhase;
 import io.gravitee.rest.api.model.v4.policy.PolicyPluginEntity;
 import io.gravitee.rest.api.service.JsonSchemaService;
+import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.InvalidDataException;
 import io.gravitee.rest.api.service.exceptions.PluginNotFoundException;
+import io.gravitee.rest.api.service.impl.CurrentOrganizationCustomPlugins;
 import io.gravitee.rest.api.service.v4.PolicyPluginService;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.assertj.core.api.SoftAssertions;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -69,9 +76,11 @@ public class PolicyPluginServiceImplTest {
     @Mock
     private PluginManifest mockPluginManifest;
 
+    private final CustomPluginQueryServiceInMemory customPluginQueryService = new CustomPluginQueryServiceInMemory();
+
     @BeforeEach
     public void setup() {
-        cut = new PolicyPluginServiceImpl(jsonSchemaService, pluginManager);
+        cut = new PolicyPluginServiceImpl(jsonSchemaService, pluginManager, new CurrentOrganizationCustomPlugins(customPluginQueryService));
         when(mockPlugin.manifest()).thenReturn(mockPluginManifest);
         when(mockPlugin.id()).thenReturn(PLUGIN_ID);
         when(pluginManager.get(PLUGIN_ID, true)).thenReturn(mockPlugin);
@@ -355,6 +364,121 @@ public class PolicyPluginServiceImplTest {
             when(mockPluginManifest.properties()).thenReturn(Map.of("supports_message_condition", "false"));
 
             assertFalse(cut.findAll().iterator().next().isSupportsMessageCondition());
+        }
+    }
+
+    @Nested
+    class CustomPolicies {
+
+        @AfterEach
+        void tearDown() {
+            GraviteeContext.cleanContext();
+        }
+
+        @Test
+        void should_list_the_custom_policies_of_the_current_organization_with_their_flow_phases() {
+            customPluginQueryService.initWith(
+                List.of(
+                    aCustomPolicy("DEFAULT", "custom-policy").properties(Map.of("http_proxy", "REQUEST,RESPONSE")).build(),
+                    aCustomPolicy("OTHER_ORG", "other-policy").build()
+                )
+            );
+
+            var policies = cut.findAll();
+
+            assertThat(policies)
+                .singleElement()
+                .satisfies(policy -> {
+                    assertThat(policy.getId()).isEqualTo("custom-policy");
+                    assertThat(policy.getName()).isEqualTo("Custom custom-policy");
+                    assertThat(policy.getIcon()).isEqualTo("data:image/png;base64,AAAA");
+                    assertThat(policy.isDeployed()).isTrue();
+                    assertThat(policy.getFlowPhaseCompatibility(ApiProtocolType.HTTP_PROXY)).containsExactlyInAnyOrder(
+                        FlowPhase.REQUEST,
+                        FlowPhase.RESPONSE
+                    );
+                });
+        }
+
+        @Test
+        void should_hide_a_custom_policy_an_installed_policy_shadows() {
+            when(mockPluginManifest.properties()).thenReturn(Map.of());
+            when(pluginManager.findAll(true)).thenReturn(List.of(mockPlugin));
+            customPluginQueryService.initWith(List.of(aCustomPolicy("DEFAULT", PLUGIN_ID).build()));
+
+            assertThat(cut.findAll()).singleElement().extracting(PolicyPluginEntity::getName).isNotEqualTo("Custom " + PLUGIN_ID);
+        }
+
+        @Test
+        void should_find_a_custom_policy_by_id() {
+            customPluginQueryService.initWith(List.of(aCustomPolicy("DEFAULT", "custom-policy").build()));
+
+            assertThat(cut.findById("custom-policy").getVersion()).isEqualTo("1.0.0");
+        }
+
+        @Test
+        void should_not_find_the_custom_policy_of_another_organization() {
+            customPluginQueryService.initWith(List.of(aCustomPolicy("OTHER_ORG", "custom-policy").build()));
+
+            assertThatThrownBy(() -> cut.findById("custom-policy")).isInstanceOf(PluginNotFoundException.class);
+        }
+
+        @Test
+        void should_validate_a_configuration_against_the_custom_schema() {
+            customPluginQueryService.initWith(List.of(aCustomPolicy("DEFAULT", "custom-policy").build()));
+            when(jsonSchemaService.validate("{\"custom\":true}", CONFIGURATION)).thenReturn("sanitized");
+
+            assertThat(cut.validatePolicyConfiguration("custom-policy", CONFIGURATION)).isEqualTo("sanitized");
+        }
+
+        @Test
+        void should_return_the_custom_schema_a_protocol_property_names() {
+            customPluginQueryService.initWith(
+                List.of(
+                    aCustomPolicy("DEFAULT", "custom-policy")
+                        .properties(Map.of("llm_proxy.schema", "llm/schema-form.json"))
+                        .schemas(Map.of("schema-form.json", "{\"custom\":true}", "llm/schema-form.json", "{\"llm\":true}"))
+                        .build()
+                )
+            );
+
+            assertThat(cut.getSchema("custom-policy", ApiProtocolType.LLM_PROXY, SchemaDisplayFormat.GV_SCHEMA_FORM)).isEqualTo(
+                "{\"llm\":true}"
+            );
+            assertThat(cut.getSchema("custom-policy", ApiProtocolType.HTTP_PROXY, null)).isEqualTo("{\"custom\":true}");
+        }
+
+        @Test
+        void should_return_the_custom_documentation_of_a_protocol() {
+            customPluginQueryService.initWith(
+                List.of(
+                    aCustomPolicy("DEFAULT", "custom-policy")
+                        .properties(Map.of("llm_proxy.documentation", "llm.adoc"))
+                        .documentation(Map.of("README.md", "# Default", "llm.adoc", "= LLM"))
+                        .build()
+                )
+            );
+
+            assertThat(cut.getDocumentation("custom-policy", ApiProtocolType.LLM_PROXY)).isEqualTo(
+                new PluginDocumentation("= LLM", PluginDocumentation.Language.ASCIIDOC)
+            );
+            assertThat(cut.getDocumentation("custom-policy", null)).isEqualTo(
+                new PluginDocumentation("# Default", PluginDocumentation.Language.MARKDOWN)
+            );
+        }
+
+        private static CustomPlugin.CustomPluginBuilder aCustomPolicy(String organizationId, String pluginId) {
+            return CustomPlugin.builder()
+                .id("id-" + pluginId)
+                .organizationId(organizationId)
+                .type(CustomPlugin.Type.POLICY)
+                .pluginId(pluginId)
+                .name("Custom " + pluginId)
+                .version("1.0.0")
+                .properties(Map.of())
+                .schemas(Map.of("schema-form.json", "{\"custom\":true}"))
+                .documentation(Map.of())
+                .icon("data:image/png;base64,AAAA");
         }
     }
 }
