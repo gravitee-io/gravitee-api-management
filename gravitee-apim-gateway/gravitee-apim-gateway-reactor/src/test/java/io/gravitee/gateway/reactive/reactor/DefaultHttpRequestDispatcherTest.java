@@ -75,8 +75,10 @@ import io.vertx.rxjava3.core.MultiMap;
 import io.vertx.rxjava3.core.http.HttpConnection;
 import io.vertx.rxjava3.core.http.HttpServerRequest;
 import io.vertx.rxjava3.core.http.HttpServerResponse;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -466,6 +468,30 @@ class DefaultHttpRequestDispatcherTest {
             cut.dispatch(rxRequest, SERVER_ID).test().dispose();
 
             verify(cancelUpstream).run();
+        }
+
+        @Test
+        void shouldTellV3HandlersWhetherTheResponseHeadHasBeenSent() {
+            when(response.ended()).thenReturn(true);
+            // Not sent yet when the request is handed over, sent by the time a failure asks
+            when(rxResponse.headWritten()).thenReturn(false, true);
+            final List<Boolean> answers = new ArrayList<>();
+
+            doAnswer(i -> {
+                final BooleanSupplier headSent = (BooleanSupplier) i
+                    .getArgument(0, ExecutionContext.class)
+                    .getAttribute(V3InvokerAttributes.ATTR_INTERNAL_V3_RESPONSE_HEAD_SENT);
+                answers.add(headSent.getAsBoolean());
+                answers.add(headSent.getAsBoolean());
+                simulateEndHandlerCall(i);
+                return null;
+            })
+                .when(apiReactor)
+                .handle(any(ExecutionContext.class), any(Handler.class));
+
+            cut.dispatch(rxRequest, SERVER_ID).test().assertResult();
+
+            assertThat(answers).containsExactly(false, true);
         }
 
         @Test
