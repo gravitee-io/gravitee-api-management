@@ -49,6 +49,8 @@ public class ValidateApplicationCRDDomainService implements Validator<ValidateAp
 
     private final ValidateApplicationImagesDomainService imagesValidator;
 
+    private final ValidateApplicationMetadataDomainService metadataValidator;
+
     private final ApplicationCrudService applicationCrudService;
 
     private final CRDMembersDomainService membersDomainService;
@@ -90,6 +92,17 @@ public class ValidateApplicationCRDDomainService implements Validator<ValidateAp
 
         imagesValidator
             .validateAndSanitize(new ValidateApplicationImagesDomainService.Input(input.spec().getPicture(), input.spec().getBackground()))
+            .errors()
+            .ifPresent(errors::addAll);
+
+        metadataValidator
+            .validateAndSanitize(
+                new ValidateApplicationMetadataDomainService.Input(
+                    input.auditInfo(),
+                    sanitizedBuilder.build().getId(),
+                    input.spec().getMetadata()
+                )
+            )
             .errors()
             .ifPresent(errors::addAll);
 

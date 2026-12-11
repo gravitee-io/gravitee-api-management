@@ -61,6 +61,7 @@ class ValidateApplicationSettingsDomainServiceImplTest {
 
     private final ParameterService parameterService = mock(ParameterService.class);
 
+
     private final ApplicationTypeService applicationTypeService = new ApplicationTypeServiceImpl();
 
     private final ClientCertificateCrudServiceInMemory clientCertificateCrudService = new ClientCertificateCrudServiceInMemory();
@@ -131,6 +132,51 @@ class ValidateApplicationSettingsDomainServiceImplTest {
         var result = cut.validateAndSanitize(input);
 
         assertThat(result.value()).isNotEmpty().hasValue(input.sanitized(expectedSettings));
+    }
+
+    @Test
+    void should_refuse_both_app_and_oauth_settings_as_the_import_does() {
+        var settings = ApplicationSettings.builder()
+            .app(SimpleApplicationSettings.builder().type("WEB").build())
+            .oauth(
+                OAuthClientSettings.builder()
+                    .applicationType("BROWSER")
+                    .redirectUris(List.of("https://app.example.com"))
+                    .grantTypes(List.of("authorization_code"))
+                    .build()
+            )
+            .build();
+
+        var result = cut.validateAndSanitize(
+            new ValidateApplicationSettingsDomainService.Input(
+                AuditInfo.builder().organizationId("test").environmentId("test").build(),
+                "app-id",
+                settings
+            )
+        );
+
+        assertThat(result.severe()).hasValueSatisfying(errors ->
+            assertThat(errors)
+                .extracting(Validator.Error::getMessage)
+                .containsExactly("Application is defined with a missing type or multiple types (app / oauth)")
+        );
+    }
+
+    @Test
+    void should_refuse_settings_of_no_kind_as_the_import_does() {
+        var result = cut.validateAndSanitize(
+            new ValidateApplicationSettingsDomainService.Input(
+                AuditInfo.builder().organizationId("test").environmentId("test").build(),
+                "app-id",
+                ApplicationSettings.builder().build()
+            )
+        );
+
+        assertThat(result.severe()).hasValueSatisfying(errors ->
+            assertThat(errors)
+                .extracting(Validator.Error::getMessage)
+                .containsExactly("Application is defined with a missing type or multiple types (app / oauth)")
+        );
     }
 
     @Nested
