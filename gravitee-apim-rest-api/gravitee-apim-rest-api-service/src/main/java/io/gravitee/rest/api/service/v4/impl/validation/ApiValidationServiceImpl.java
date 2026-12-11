@@ -19,11 +19,13 @@ import static io.gravitee.rest.api.model.api.ApiLifecycleState.ARCHIVED;
 import static io.gravitee.rest.api.model.api.ApiLifecycleState.CREATED;
 import static org.apache.commons.lang3.StringUtils.isBlank;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.apim.core.api_product.query_service.ApiProductQueryService;
 import io.gravitee.apim.core.cluster.domain_service.ClusterBindingPermissionDomainService;
 import io.gravitee.apim.core.cluster.domain_service.ClusterBoundApisQueryService;
 import io.gravitee.apim.core.cluster.domain_service.ValidateKafkaClusterBindingDomainService;
+import io.gravitee.apim.core.deployment.service_provider.ApiDeploymentContributions;
 import io.gravitee.apim.core.flow.domain_service.ApiResourceNames;
 import io.gravitee.apim.core.flow.domain_service.FlowValidationDomainService;
 import io.gravitee.apim.core.secret.domain_service.SecretReferencePermissionDomainService;
@@ -31,9 +33,11 @@ import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.definition.model.v4.endpointgroup.EndpointGroup;
 import io.gravitee.definition.model.v4.flow.Flow;
+import io.gravitee.definition.model.v4.plan.Plan;
 import io.gravitee.definition.model.v4.plan.PlanStatus;
 import io.gravitee.definition.model.v4.resource.Resource;
 import io.gravitee.definition.model.v4.service.Service;
+import io.gravitee.repository.management.model.Api;
 import io.gravitee.rest.api.model.PrimaryOwnerEntity;
 import io.gravitee.rest.api.model.WorkflowState;
 import io.gravitee.rest.api.model.api.ApiLifecycleState;
@@ -49,6 +53,7 @@ import io.gravitee.rest.api.service.exceptions.DefinitionVersionException;
 import io.gravitee.rest.api.service.exceptions.DynamicPropertiesInvalidException;
 import io.gravitee.rest.api.service.exceptions.InvalidDataException;
 import io.gravitee.rest.api.service.exceptions.LifecycleStateChangeNotAllowedException;
+import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.impl.AbstractService;
 import io.gravitee.rest.api.service.v4.ApiServicePluginService;
 import io.gravitee.rest.api.service.v4.PlanSearchService;
@@ -65,6 +70,7 @@ import io.gravitee.rest.api.service.v4.validation.ResourcesValidationService;
 import io.gravitee.rest.api.service.v4.validation.TagsValidationService;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 import lombok.CustomLog;
@@ -95,6 +101,7 @@ public class ApiValidationServiceImpl extends AbstractService implements ApiVali
     private final ClusterBindingPermissionDomainService clusterBindingPermissionDomainService;
     private final SecretReferencePermissionDomainService secretReferencePermissionDomainService;
     private final ObjectMapper objectMapper;
+    private final ApiDeploymentContributions deploymentContributions;
 
     public ApiValidationServiceImpl(
         final TagsValidationService tagsValidationService,
@@ -112,7 +119,8 @@ public class ApiValidationServiceImpl extends AbstractService implements ApiVali
         @Lazy ValidateKafkaClusterBindingDomainService validateKafkaClusterBindingDomainService,
         @Lazy ClusterBindingPermissionDomainService clusterBindingPermissionDomainService,
         @Lazy SecretReferencePermissionDomainService secretReferencePermissionDomainService,
-        ObjectMapper objectMapper
+        ObjectMapper objectMapper,
+        ApiDeploymentContributions deploymentContributions
     ) {
         this.tagsValidationService = tagsValidationService;
         this.groupValidationService = groupValidationService;
@@ -130,6 +138,7 @@ public class ApiValidationServiceImpl extends AbstractService implements ApiVali
         this.clusterBindingPermissionDomainService = clusterBindingPermissionDomainService;
         this.secretReferencePermissionDomainService = secretReferencePermissionDomainService;
         this.objectMapper = objectMapper;
+        this.deploymentContributions = deploymentContributions;
     }
 
     @Override
@@ -345,13 +354,24 @@ public class ApiValidationServiceImpl extends AbstractService implements ApiVali
     }
 
     @Override
-    public boolean canDeploy(ExecutionContext executionContext, String apiId) {
-        boolean hasPublishedOrDeprecatedPlan = planSearchService
-            .findByApi(executionContext, apiId, false)
-            .stream()
-            .anyMatch(
-                planEntity ->
-                    PlanStatus.PUBLISHED.equals(planEntity.getPlanStatus()) || PlanStatus.DEPRECATED.equals(planEntity.getPlanStatus())
+    public boolean canDeploy(ExecutionContext executionContext, Api api) {
+        String apiId = api.getId();
+        // Contributed plans stand for the stored ones, as in the deployment; the plans of the API's products still count.
+        boolean hasPublishedOrDeprecatedPlan = contributedPlans(executionContext, api)
+            .map(plans ->
+                plans
+                    .stream()
+                    .anyMatch(plan -> PlanStatus.PUBLISHED.equals(plan.getStatus()) || PlanStatus.DEPRECATED.equals(plan.getStatus()))
+            )
+            .orElseGet(() ->
+                planSearchService
+                    .findByApi(executionContext, apiId, false)
+                    .stream()
+                    .anyMatch(
+                        planEntity ->
+                            PlanStatus.PUBLISHED.equals(planEntity.getPlanStatus()) ||
+                            PlanStatus.DEPRECATED.equals(planEntity.getPlanStatus())
+                    )
             );
         if (hasPublishedOrDeprecatedPlan) {
             return true;
@@ -362,6 +382,19 @@ public class ApiValidationServiceImpl extends AbstractService implements ApiVali
             .stream()
             .filter(product -> Objects.equals(product.getEnvironmentId(), environmentId))
             .anyMatch(product -> hasPublishedOrDeprecatedPlanForApiProduct(executionContext, product.getId()));
+    }
+
+    /** The plans a module contributes to the deployment, asked of the v4 HTTP APIs only, as the deployment event does. */
+    private Optional<List<Plan>> contributedPlans(ExecutionContext executionContext, Api api) {
+        if (api.getDefinitionVersion() != DefinitionVersion.V4 || api.getType() == ApiType.NATIVE || api.getType() == ApiType.EDGE) {
+            return Optional.empty();
+        }
+        try {
+            var definition = objectMapper.readValue(api.getDefinition(), io.gravitee.definition.model.v4.Api.class);
+            return deploymentContributions.plans(executionContext.getOrganizationId(), api.getEnvironmentId(), definition);
+        } catch (JsonProcessingException e) {
+            throw new TechnicalManagementException(String.format("Failed to read the definition of API [%s]", api.getId()), e);
+        }
     }
 
     private boolean hasPublishedOrDeprecatedPlanForApiProduct(ExecutionContext executionContext, String apiProductId) {
