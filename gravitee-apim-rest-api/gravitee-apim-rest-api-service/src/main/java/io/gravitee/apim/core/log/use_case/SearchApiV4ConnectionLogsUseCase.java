@@ -19,7 +19,7 @@ import io.gravitee.apim.core.UseCase;
 import io.gravitee.apim.core.application.crud_service.ApplicationCrudService;
 import io.gravitee.apim.core.log.crud_service.ConnectionLogsCrudService;
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
-import io.gravitee.apim.core.plan.model.PlanSummary;
+import io.gravitee.apim.core.plan.model.RecordedPlan;
 import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.gravitee.rest.api.model.analytics.SearchLogsFilters;
@@ -107,7 +107,7 @@ public class SearchApiV4ConnectionLogsUseCase {
     private GenericPlanEntity getPlanInfo(String planId) {
         final BasePlanEntity unknownPlan = BasePlanEntity.builder().id(planId).name(UNKNOWN).build();
         try {
-            return planId != null ? PlanSummary.of(planCrudService.getById(planId)) : unknownPlan;
+            return planId != null ? RecordedPlan.of(planCrudService.getById(planId)) : unknownPlan;
         } catch (PlanNotFoundException | TechnicalManagementException e) {
             return unknownPlan;
         }
