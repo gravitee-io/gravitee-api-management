@@ -28,6 +28,8 @@ import static org.mockito.Mockito.verify;
 import fixtures.repository.IntegrationFixture;
 import inmemory.ApiMetadataQueryServiceInMemory;
 import inmemory.AuditCrudServiceInMemory;
+import inmemory.ClientCertificateCrudServiceInMemory;
+import inmemory.ClientCertificateRequestCrudServiceInMemory;
 import inmemory.GroupQueryServiceInMemory;
 import inmemory.MembershipCrudServiceInMemory;
 import inmemory.MembershipQueryServiceInMemory;
@@ -182,7 +184,9 @@ public class TriggerNotificationDomainServiceFacadeImplTest {
                     userCrudService
                 ),
                 new ApiMetadataDecoderDomainService(apiMetadataQueryService, new FreemarkerTemplateProcessor()),
-                userCrudService
+                userCrudService,
+                new ClientCertificateCrudServiceInMemory(),
+                new ClientCertificateRequestCrudServiceInMemory()
             )
         );
 

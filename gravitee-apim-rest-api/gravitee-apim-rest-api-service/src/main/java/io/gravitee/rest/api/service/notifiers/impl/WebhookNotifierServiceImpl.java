@@ -18,12 +18,14 @@ package io.gravitee.rest.api.service.notifiers.impl;
 import static io.gravitee.rest.api.service.notification.NotificationParamsBuilder.PARAM_API;
 import static io.gravitee.rest.api.service.notification.NotificationParamsBuilder.PARAM_API_PRODUCT;
 import static io.gravitee.rest.api.service.notification.NotificationParamsBuilder.PARAM_APPLICATION;
+import static io.gravitee.rest.api.service.notification.NotificationParamsBuilder.PARAM_CLIENT_CERTIFICATE;
 import static io.gravitee.rest.api.service.notification.NotificationParamsBuilder.PARAM_OWNER;
 import static io.gravitee.rest.api.service.notification.NotificationParamsBuilder.PARAM_PLAN;
 import static io.gravitee.rest.api.service.notification.NotificationParamsBuilder.PARAM_SUBSCRIPTION;
 
 import io.gravitee.apim.core.notification.model.ApiNotificationTemplateData;
 import io.gravitee.apim.core.notification.model.ApplicationNotificationTemplateData;
+import io.gravitee.apim.core.notification.model.ClientCertificateNotificationData;
 import io.gravitee.apim.core.notification.model.PlanNotificationTemplateData;
 import io.gravitee.apim.core.notification.model.PrimaryOwnerNotificationTemplateData;
 import io.gravitee.apim.core.notification.model.SubscriptionNotificationTemplateData;
@@ -42,6 +44,9 @@ import io.gravitee.rest.api.service.notifiers.WebNotifierService;
 import io.gravitee.rest.api.service.notifiers.WebhookNotifierPolicy;
 import io.gravitee.rest.api.service.notifiers.WebhookNotifierService;
 import io.vertx.core.json.JsonObject;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
 import lombok.CustomLog;
@@ -136,6 +141,8 @@ public class WebhookNotifierServiceImpl implements WebhookNotifierService {
             SubscriptionNotificationTemplateData.class
         );
 
+        addJsonObject(params, PARAM_CLIENT_CERTIFICATE, content, "clientCertificate", ClientCertificateNotificationData.class);
+
         return content.encode();
     }
 
@@ -220,6 +227,20 @@ public class WebhookNotifierServiceImpl implements WebhookNotifierService {
             jsonObject.put("id", apiProduct.getId());
             jsonObject.put("name", apiProduct.getName());
             jsonObject.put("version", apiProduct.getVersion());
+        } else if (dataType == ClientCertificateNotificationData.class) {
+            ClientCertificateNotificationData certificate = (ClientCertificateNotificationData) object;
+            jsonObject.put("id", certificate.getId());
+            jsonObject.put("name", certificate.getName());
+            if (certificate.getPem() != null) {
+                jsonObject.put("pem", certificate.getPem());
+            }
+            if (certificate.getExpiresAt() != null) {
+                jsonObject.put("expiresAt", formatDate(certificate.getExpiresAt()));
+            }
         }
+    }
+
+    private static String formatDate(Date date) {
+        return DateTimeFormatter.ISO_LOCAL_DATE.format(date.toInstant().atZone(ZoneOffset.UTC));
     }
 }

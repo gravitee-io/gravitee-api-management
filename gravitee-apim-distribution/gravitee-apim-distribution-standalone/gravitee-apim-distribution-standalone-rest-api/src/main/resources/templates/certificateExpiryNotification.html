@@ -1,0 +1,10 @@
+<html>
+	<body>
+		<header style="text-align: center;">
+			<#include "header.html" />
+		</header>
+		<div style="margin-top: 50px; color: #424e5a;">
+			<p>The certificate <b>${((clientCertificate.name)!'')?html}</b> on application <b>${((application.name)!'')?html}</b> expires on ${(clientCertificate.expiresAt?string('yyyy-MM-dd'))!''}.</p>
+		</div>
+	</body>
+</html>

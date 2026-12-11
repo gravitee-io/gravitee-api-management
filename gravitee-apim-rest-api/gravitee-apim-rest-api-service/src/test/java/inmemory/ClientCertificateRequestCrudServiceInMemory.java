@@ -39,6 +39,14 @@ public class ClientCertificateRequestCrudServiceInMemory
     }
 
     @Override
+    public Optional<ClientCertificateRequest> findById(String id) {
+        return storage
+            .stream()
+            .filter(request -> id.equals(request.getId()))
+            .findFirst();
+    }
+
+    @Override
     public Optional<ClientCertificateRequest> findByApplicationId(String applicationId) {
         return storage
             .stream()

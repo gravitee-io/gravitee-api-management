@@ -86,6 +86,7 @@ import io.gravitee.apim.core.application_certificate.domain_service.ClientCertif
 import io.gravitee.apim.core.application_certificate.domain_service.MtlsSubscriptionSyncDomainService;
 import io.gravitee.apim.core.application_certificate.use_case.CreateClientCertificateUseCase;
 import io.gravitee.apim.core.application_certificate.use_case.DeleteClientCertificateUseCase;
+import io.gravitee.apim.core.application_certificate.use_case.GetClientCertificateRequestUseCase;
 import io.gravitee.apim.core.application_certificate.use_case.GetClientCertificateUseCase;
 import io.gravitee.apim.core.application_certificate.use_case.GetClientCertificatesUseCase;
 import io.gravitee.apim.core.application_certificate.use_case.UpdateClientCertificateUseCase;
@@ -513,6 +514,11 @@ public class ResourceContextConfiguration {
     @Bean
     public GetClientCertificateUseCase getClientCertificateUseCase() {
         return mock(GetClientCertificateUseCase.class);
+    }
+
+    @Bean
+    public GetClientCertificateRequestUseCase getClientCertificateRequestUseCase() {
+        return mock(GetClientCertificateRequestUseCase.class);
     }
 
     @Bean

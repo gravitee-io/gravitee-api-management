@@ -21,6 +21,9 @@ import static io.gravitee.rest.api.service.notification.ApiHook.SUBSCRIPTION_REJ
 
 import io.gravitee.apim.core.api.domain_service.ApiMetadataDecoderDomainService;
 import io.gravitee.apim.core.api.domain_service.ApiMetadataDecoderDomainService.ApiMetadataDecodeContext;
+import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateCrudService;
+import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateRequestCrudService;
+import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.documentation.model.PrimaryOwnerApiTemplateData;
 import io.gravitee.apim.core.membership.domain_service.ApiPrimaryOwnerDomainService;
 import io.gravitee.apim.core.membership.domain_service.ApiProductPrimaryOwnerDomainService;
@@ -29,6 +32,7 @@ import io.gravitee.apim.core.membership.exception.ApiPrimaryOwnerNotFoundExcepti
 import io.gravitee.apim.core.membership.exception.ApiProductPrimaryOwnerNotFoundException;
 import io.gravitee.apim.core.notification.model.ApiNotificationTemplateData;
 import io.gravitee.apim.core.notification.model.ApplicationNotificationTemplateData;
+import io.gravitee.apim.core.notification.model.ClientCertificateNotificationData;
 import io.gravitee.apim.core.notification.model.IntegrationNotificationTemplateData;
 import io.gravitee.apim.core.notification.model.PlanNotificationTemplateData;
 import io.gravitee.apim.core.notification.model.PrimaryOwnerNotificationTemplateData;
@@ -48,8 +52,11 @@ import io.gravitee.repository.management.api.SubscriptionRepository;
 import io.gravitee.repository.management.model.ApiProduct;
 import io.gravitee.rest.api.model.PrimaryOwnerEntity;
 import io.gravitee.rest.api.model.UserEntity;
+import io.gravitee.rest.api.service.exceptions.ClientCertificateNotFoundException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.notification.ApiProductTemplateModel;
+import io.gravitee.rest.api.service.notification.ApplicationHook;
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -73,6 +80,8 @@ public class TemplateDataFetcher {
     private final ApplicationPrimaryOwnerDomainService applicationPrimaryOwnerDomainService;
     private final ApiMetadataDecoderDomainService apiMetadataDecoderDomainService;
     private final UserCrudService userCrudService;
+    private final ClientCertificateCrudService clientCertificateCrudService;
+    private final ClientCertificateRequestCrudService clientCertificateRequestCrudService;
 
     public TemplateDataFetcher(
         @Lazy ApiRepository apiRepository,
@@ -85,7 +94,9 @@ public class TemplateDataFetcher {
         ApiProductPrimaryOwnerDomainService apiProductPrimaryOwnerDomainService,
         ApplicationPrimaryOwnerDomainService applicationPrimaryOwnerDomainService,
         ApiMetadataDecoderDomainService apiMetadataDecoderDomainService,
-        UserCrudService userCrudService
+        UserCrudService userCrudService,
+        ClientCertificateCrudService clientCertificateCrudService,
+        ClientCertificateRequestCrudService clientCertificateRequestCrudService
     ) {
         this.apiRepository = apiRepository;
         this.apiProductsRepository = apiProductsRepository;
@@ -98,6 +109,8 @@ public class TemplateDataFetcher {
         this.applicationPrimaryOwnerDomainService = applicationPrimaryOwnerDomainService;
         this.apiMetadataDecoderDomainService = apiMetadataDecoderDomainService;
         this.userCrudService = userCrudService;
+        this.clientCertificateCrudService = clientCertificateCrudService;
+        this.clientCertificateRequestCrudService = clientCertificateRequestCrudService;
     }
 
     public Map<String, Object> fetchData(String organizationId, HookContext hookContext) {
@@ -140,6 +153,12 @@ public class TemplateDataFetcher {
                 Map.entry("owner", (Object) templateData)
             );
             case USER_ID -> buildUserNotificationTemplateData(entry.getValue());
+            case CLIENT_CERTIFICATE_REQUEST_ID -> buildCsrNotificationData(entry.getValue()).map(templateData ->
+                Map.entry("clientCertificate", (Object) templateData)
+            );
+            case CLIENT_CERTIFICATE_ID -> buildCertificateNotificationData(hookName, entry.getValue()).map(templateData ->
+                Map.entry("clientCertificate", (Object) templateData)
+            );
         };
     }
 
@@ -175,6 +194,41 @@ public class TemplateDataFetcher {
             .name(apiProduct.getName())
             .version(apiProduct.getVersion() != null ? apiProduct.getVersion() : "")
             .build();
+    }
+
+    private Optional<ClientCertificateNotificationData> buildCsrNotificationData(String requestId) {
+        return clientCertificateRequestCrudService
+            .findById(requestId)
+            .filter(request -> request.getCsr() != null)
+            .map(request -> ClientCertificateNotificationData.builder().id(request.getId()).pem(request.getCsr().pem()).build());
+    }
+
+    private Optional<ClientCertificateNotificationData> buildCertificateNotificationData(String hookName, String certificateId) {
+        try {
+            ClientCertificate certificate = clientCertificateCrudService.findById(certificateId);
+            var data = ClientCertificateNotificationData.builder()
+                .id(certificate.id())
+                .name(certificate.name())
+                .expiresAt(expiryDate(certificate));
+            if (!ApplicationHook.CERTIFICATE_EXPIRY.name().equals(hookName)) {
+                data.pem(certificate.certificate());
+            }
+            return Optional.of(data.build());
+        } catch (ClientCertificateNotFoundException notFound) {
+            return Optional.empty();
+        }
+    }
+
+    private static Date expiryDate(ClientCertificate certificate) {
+        Date expiration = certificate.certificateExpiration();
+        Date endsAt = certificate.endsAt();
+        if (expiration == null) {
+            return endsAt;
+        }
+        if (endsAt == null || !endsAt.before(expiration)) {
+            return expiration;
+        }
+        return endsAt;
     }
 
     private Optional<Map.Entry<String, Object>> buildUserNotificationTemplateData(String userId) {

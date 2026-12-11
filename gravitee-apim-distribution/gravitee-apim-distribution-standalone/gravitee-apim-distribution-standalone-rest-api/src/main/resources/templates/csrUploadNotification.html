@@ -1,0 +1,20 @@
+<html>
+	<body style="text-align: center;">
+		<header>
+			<#include "header.html" />
+		</header>
+		<div style="margin-top: 50px; color: #424e5a;">
+			<h3>Hi,</h3>
+			<p>
+				A certificate signing request (CSR) has been uploaded for application <b><code>${((application.name)!'')?html}</code></b>
+				<#if user??> by ${((user.displayName)!'')?html}</#if>.
+			</p>
+			<#if application.id??>
+				<p>Application id: <b><code>${application.id?html}</code></b></p>
+			</#if>
+			<#if clientCertificate?? && clientCertificate.pem??>
+				<pre>${clientCertificate.pem?html}</pre>
+			</#if>
+		</div>
+	</body>
+</html>
