@@ -54,7 +54,7 @@ public abstract class AbstractResource {
      * full plans, such as a CRD applied by another actor.
      */
     protected void checkCanReadFullPlan(ExecutionContext executionContext, String apiId) {
-        for (RolePermission permission : List.of(RolePermission.API_PLAN, RolePermission.API_GATEWAY_DEFINITION)) {
+        for (RolePermission permission : List.of(RolePermission.API_GATEWAY_DEFINITION, RolePermission.API_PLAN)) {
             if (!hasPermission(executionContext, permission, apiId, RolePermissionAction.READ)) {
                 throw new MissingPermissionException(permission, RolePermissionAction.READ, apiId);
             }
