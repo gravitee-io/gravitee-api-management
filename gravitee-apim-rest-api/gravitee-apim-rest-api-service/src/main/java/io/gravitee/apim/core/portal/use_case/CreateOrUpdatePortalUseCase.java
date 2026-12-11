@@ -23,7 +23,7 @@ import io.gravitee.apim.core.portal.domain_service.PortalAddressDomainService;
 import io.gravitee.apim.core.portal.domain_service.PortalAutomationScopeDomainService;
 import io.gravitee.apim.core.portal.domain_service.PortalContentOwnershipDomainService;
 import io.gravitee.apim.core.portal.domain_service.PortalNavigationSyncDomainService;
-import io.gravitee.apim.core.portal.domain_service.ValidatePortalDomainService;
+import io.gravitee.apim.core.portal.domain_service.ValidatePortalWriteDomainService;
 import io.gravitee.apim.core.portal.model.Portal;
 import io.gravitee.apim.core.portal.model.PortalId;
 import io.gravitee.apim.core.portal.model.PortalNavigationStructure;
@@ -32,13 +32,10 @@ import io.gravitee.apim.core.portal_page.model.AutomationMetadata;
 import io.gravitee.apim.core.portal_page.query_service.PortalPageContentQueryService;
 import io.gravitee.apim.core.theme.crud_service.ThemeCrudService;
 import io.gravitee.apim.core.theme.domain_service.CurrentThemeDomainService;
-import io.gravitee.apim.core.theme.exception.ThemeNotFoundException;
 import io.gravitee.apim.core.theme.model.Theme;
 import io.gravitee.apim.core.theme.model.ThemeAutomationMetadata;
 import io.gravitee.apim.core.validation.Validator;
-import io.gravitee.rest.api.service.common.HRIDToUUID;
 import java.util.List;
-import java.util.Objects;
 import java.util.stream.Collectors;
 import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
@@ -48,7 +45,7 @@ import lombok.RequiredArgsConstructor;
 @CustomLog
 public class CreateOrUpdatePortalUseCase {
 
-    private final ValidatePortalDomainService validator;
+    private final ValidatePortalWriteDomainService writeValidator;
     private final PortalCrudService portalCrudService;
     private final PortalNavigationSyncDomainService portalNavigationSyncDomainService;
     private final PortalPageContentQueryService portalPageContentQueryService;
@@ -69,8 +66,8 @@ public class CreateOrUpdatePortalUseCase {
     }
 
     public Output execute(Input input) {
-        var validation = validator.validateAndSanitize(
-            new ValidatePortalDomainService.Input(input.auditInfo(), input.portalId(), input.structure())
+        var validation = writeValidator.validate(
+            new ValidatePortalWriteDomainService.Input(input.auditInfo(), input.portalId(), input.structure(), input.activeThemeHrid())
         );
 
         validation
@@ -81,16 +78,11 @@ public class CreateOrUpdatePortalUseCase {
 
         var warnings = validation.warning().orElseGet(List::of);
 
-        var sanitized = validation.value().orElseThrow(() -> new ValidationDomainException("Unable to sanitize portal"));
-        var existing = portalCrudService.findByIdAndEnvironmentId(sanitized.portalId(), input.auditInfo().environmentId());
-        var previouslyPersisted = existing.map(Portal::getNavigationStructure).orElseGet(PortalNavigationStructure::empty);
-        portalNavigationSyncDomainService.validateForConflicts(
-            input.auditInfo(),
-            sanitized.portalId(),
-            previouslyPersisted,
-            sanitized.structure()
-        );
-        var resolvedActiveThemeId = resolveActiveThemeId(input, existing.map(Portal::getActiveThemeId).orElse(null));
+        var validated = validation.value().orElseThrow(() -> new ValidationDomainException("Unable to sanitize portal"));
+        var sanitized = validated.sanitized();
+        var existing = validated.existing();
+        var previouslyPersisted = validated.previouslyPersisted();
+        var resolvedActiveThemeId = applyActiveTheme(input, validated);
         var portalToSave = existing.orElseGet(() -> newPortal(input));
         var saved = existing.isPresent()
             ? update(portalToSave, input.name(), sanitized.structure(), resolvedActiveThemeId)
@@ -173,24 +165,14 @@ public class CreateOrUpdatePortalUseCase {
         }
     }
 
-    private String resolveActiveThemeId(Input input, String currentActiveThemeId) {
-        var targetThemeId = input.activeThemeHrid() == null
-            ? null
-            : HRIDToUUID.portalTheme().context(input.auditInfo()).hrid(input.activeThemeHrid()).id();
-        if (Objects.equals(targetThemeId, currentActiveThemeId)) {
-            return targetThemeId;
-        }
-        var environmentId = input.auditInfo().environmentId();
-        if (targetThemeId == null) {
+    private String applyActiveTheme(Input input, ValidatePortalWriteDomainService.Validated validated) {
+        if (validated.themeToActivate().isPresent()) {
+            currentThemeDomainService.activate(validated.themeToActivate().get());
+        } else if (validated.activeThemeId() == null && validated.currentActiveThemeId() != null) {
             themeCrudService
-                .findByIdAndEnvironmentId(currentActiveThemeId, environmentId)
+                .findByIdAndEnvironmentId(validated.currentActiveThemeId(), input.auditInfo().environmentId())
                 .ifPresent(currentThemeDomainService::deactivateAndFallback);
-            return null;
         }
-        var target = themeCrudService
-            .findByIdAndEnvironmentId(targetThemeId, environmentId)
-            .orElseThrow(() -> new ThemeNotFoundException(input.activeThemeHrid()));
-        currentThemeDomainService.activate(target);
-        return targetThemeId;
+        return validated.activeThemeId();
     }
 }
