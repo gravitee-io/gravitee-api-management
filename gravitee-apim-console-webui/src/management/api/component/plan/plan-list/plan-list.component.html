@@ -145,7 +145,7 @@
               <mat-icon svgIcon="gio:edit-pencil"></mat-icon>
             </button>
           }
-          @if (effectiveContext().isV2Api && element.status !== 'CLOSED') {
+          @if (effectiveContext().isV2Api && effectiveContext().canDesignPlans && element.status !== 'CLOSED') {
             <button
               mat-icon-button
               aria-label="Design the plan"

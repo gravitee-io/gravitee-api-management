@@ -28,7 +28,7 @@ import { GioPermissionService } from '../../../shared/components/gio-permission/
 import { ApimFeature, UTMTags } from '../../../shared/components/gio-license/gio-license-data';
 import { ApiV2Service } from '../../../services-ngx/api-v2.service';
 import { onlyApiV2Filter } from '../../../util/apiFilter.operator';
-import { ApiV2, PlanV2 } from '../../../entities/management-api-v2';
+import { ApiPlansResponse, ApiV2, PlanV2 } from '../../../entities/management-api-v2';
 import { ApiPlanV2Service } from '../../../services-ngx/api-plan-v2.service';
 import { PLAN_GATEWAY_DETAILS_READ_PERMISSIONS } from '../plan-gateway-details-read';
 
@@ -80,15 +80,7 @@ export class GioPolicyStudioLayoutComponent implements OnInit, OnDestroy {
 
     combineLatest([
       this.apiService.get(this.activatedRoute.snapshot.params.apiId).pipe(onlyApiV2Filter(this.snackBarService)),
-      this.apiPlanService.list(
-        this.activatedRoute.snapshot.params.apiId,
-        undefined,
-        ['PUBLISHED', 'DEPRECATED'],
-        undefined,
-        undefined,
-        1,
-        9999,
-      ),
+      this.listPlans$(),
     ])
       .pipe(
         tap(([api, plansResponse]) => {
@@ -111,30 +103,26 @@ export class GioPolicyStudioLayoutComponent implements OnInit, OnDestroy {
     }
     this.isSubmitting = true;
 
-    const updatePlans$ = this.apiPlanService
-      .list(this.activatedRoute.snapshot.params.apiId, undefined, ['PUBLISHED', 'DEPRECATED'], undefined, undefined, 1, 9999)
-      .pipe(
-        switchMap(plansResponse => {
-          const plans = plansResponse.data as PlanV2[];
+    const updatePlans$ = this.listPlans$().pipe(
+      switchMap(plansResponse => {
+        const plans = plansResponse.data as PlanV2[];
 
-          const planToUpdate = plans
-            .map(plan => {
-              const planDefinition = this.apiDefinition.plans.find(p => p.id === plan.id);
-              if (planDefinition) {
-                const planToUpdate = toApiPlanV2(planDefinition, plan);
+        const planToUpdate = plans
+          .map(plan => {
+            const planDefinition = this.apiDefinition.plans.find(p => p.id === plan.id);
+            if (planDefinition) {
+              const planToUpdate = toApiPlanV2(planDefinition, plan);
 
-                return isEqual(plan, planToUpdate) ? null : planToUpdate;
-              }
-              return null;
-            })
-            .filter(p => p !== null);
+              return isEqual(plan, planToUpdate) ? null : planToUpdate;
+            }
+            return null;
+          })
+          .filter(p => p !== null);
 
-          return forkJoin(
-            ...planToUpdate.map(plan => this.apiPlanService.update(this.activatedRoute.snapshot.params.apiId, plan.id, plan)),
-          );
-        }),
-        defaultIfEmpty(null),
-      );
+        return forkJoin(...planToUpdate.map(plan => this.apiPlanService.update(this.activatedRoute.snapshot.params.apiId, plan.id, plan)));
+      }),
+      defaultIfEmpty(null),
+    );
 
     const updateApi$ = this.apiService.get(this.apiDefinition.id).pipe(
       onlyApiV2Filter(this.snackBarService),
@@ -162,9 +150,27 @@ export class GioPolicyStudioLayoutComponent implements OnInit, OnDestroy {
     this.ngOnInit();
   }
 
+  /**
+   * A caller who cannot read the plan gateway details would get the plan summaries, without their flows, or no plan at all without
+   * api-plan-r: the studio then edits the API flows only and does not request the plans.
+   */
+  private listPlans$(): Observable<ApiPlansResponse> {
+    if (!this.permissionService.hasAllMatching(PLAN_GATEWAY_DETAILS_READ_PERMISSIONS)) {
+      return of({ data: [] });
+    }
+    return this.apiPlanService.list(
+      this.activatedRoute.snapshot.params.apiId,
+      undefined,
+      ['PUBLISHED', 'DEPRECATED'],
+      undefined,
+      undefined,
+      1,
+      9999,
+    );
+  }
+
   private toApiDefinition(api: ApiV2, _plans: PlanV2[]): ApiDefinition {
-    // A caller who cannot read the plan gateway details gets the plan summaries, without their flows: it edits the API flows only
-    const plans = _plans && this.permissionService.hasAllMatching(PLAN_GATEWAY_DETAILS_READ_PERMISSIONS) ? _plans : [];
+    const plans = _plans ?? [];
 
     const apiDefinition = toApiDefinition(api);
     const plansDefinition = toApiPlansDefinition(plans);
