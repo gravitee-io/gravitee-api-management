@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.service.impl;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.argThat;
@@ -27,6 +28,7 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.gravitee.apim.core.deployment.service_provider.ApiDeploymentContributions;
 import io.gravitee.apim.core.flow.crud_service.FlowCrudService;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.plan.query_service.PlanQueryService;
@@ -37,6 +39,7 @@ import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.definition.model.v4.edge.EdgeApi;
 import io.gravitee.definition.model.v4.nativeapi.NativeFlow;
 import io.gravitee.definition.model.v4.nativeapi.NativePlan;
+import io.gravitee.definition.model.v4.plan.PlanMode;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.EventLatestRepository;
 import io.gravitee.repository.management.api.EventRepository;
@@ -60,6 +63,7 @@ import io.gravitee.rest.api.service.configuration.flow.FlowService;
 import io.gravitee.rest.api.service.converter.PlanConverter;
 import io.gravitee.rest.api.service.exceptions.EventNotFoundException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
+import io.gravitee.rest.api.service.v4.mapper.PlanMapper;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -148,6 +152,15 @@ public class EventServiceTest {
 
     @Mock
     private FlowCrudService flowCrudService;
+
+    @Mock
+    private ApiDeploymentContributions deploymentContributions;
+
+    @Mock
+    private io.gravitee.rest.api.service.v4.PlanService planServiceV4;
+
+    @Mock
+    private io.gravitee.rest.api.service.v4.FlowService flowServiceV4;
 
     @Test
     public void shouldCreateEventWithPublishApiEventType() throws TechnicalException {
@@ -830,5 +843,91 @@ public class EventServiceTest {
 
     private NativeFlow buildNativeFlow(String name) {
         return NativeFlow.builder().name(name).build();
+    }
+
+    @Test
+    void should_publish_an_http_api_with_the_plans_a_module_supplies_instead_of_its_stored_plans() throws Exception {
+        var realObjectMapper = new ObjectMapper();
+        ReflectionTestUtils.setField(eventService, "objectMapper", realObjectMapper);
+        when(eventRepository.create(any())).thenAnswer(i -> i.getArguments()[0]);
+        var supplied = io.gravitee.definition.model.v4.plan.Plan.builder()
+            .id("module-plan")
+            .status(io.gravitee.definition.model.v4.plan.PlanStatus.PUBLISHED)
+            .build();
+        when(
+            deploymentContributions.plans(eq(ORGANIZATION_ID), eq(ENVIRONMENT_ID), argThat(definition -> API_ID.equals(definition.getId())))
+        ).thenReturn(Optional.of(List.of(supplied)));
+
+        eventService.createApiEvent(
+            GraviteeContext.getExecutionContext(),
+            Set.of(ENVIRONMENT_ID),
+            ORGANIZATION_ID,
+            io.gravitee.rest.api.model.EventType.PUBLISH_API,
+            httpApiV4(),
+            Map.of()
+        );
+
+        assertThat(publishedDefinition(realObjectMapper).getPlans())
+            .extracting(io.gravitee.definition.model.v4.plan.Plan::getId)
+            .containsExactly("module-plan");
+        verifyNoInteractions(planServiceV4);
+    }
+
+    @Test
+    void should_publish_an_http_api_no_module_manages_with_its_stored_plans_but_the_closed_ones() throws Exception {
+        var realObjectMapper = new ObjectMapper();
+        ReflectionTestUtils.setField(eventService, "objectMapper", realObjectMapper);
+        ReflectionTestUtils.setField(eventService, "planMapper", new PlanMapper());
+        when(eventRepository.create(any())).thenAnswer(i -> i.getArguments()[0]);
+        when(
+            deploymentContributions.plans(eq(ORGANIZATION_ID), eq(ENVIRONMENT_ID), argThat(definition -> API_ID.equals(definition.getId())))
+        ).thenReturn(Optional.empty());
+        when(planServiceV4.findByApi(any(), eq(API_ID))).thenReturn(
+            Set.of(
+                storedPlan("published-plan", io.gravitee.definition.model.v4.plan.PlanStatus.PUBLISHED),
+                storedPlan("closed-plan", io.gravitee.definition.model.v4.plan.PlanStatus.CLOSED)
+            )
+        );
+
+        eventService.createApiEvent(
+            GraviteeContext.getExecutionContext(),
+            Set.of(ENVIRONMENT_ID),
+            ORGANIZATION_ID,
+            io.gravitee.rest.api.model.EventType.PUBLISH_API,
+            httpApiV4(),
+            Map.of()
+        );
+
+        assertThat(publishedDefinition(realObjectMapper).getPlans())
+            .extracting(io.gravitee.definition.model.v4.plan.Plan::getId)
+            .containsExactly("published-plan");
+    }
+
+    private static Api httpApiV4() {
+        Api api = new Api();
+        api.setId(API_ID);
+        api.setEnvironmentId(ENVIRONMENT_ID);
+        api.setDefinitionVersion(DefinitionVersion.V4);
+        api.setType(ApiType.PROXY);
+        api.setDefinition("{ \"id\": \"" + API_ID + "\", \"type\": \"proxy\" }");
+        return api;
+    }
+
+    private static io.gravitee.rest.api.model.v4.plan.PlanEntity storedPlan(
+        String id,
+        io.gravitee.definition.model.v4.plan.PlanStatus status
+    ) {
+        var plan = new io.gravitee.rest.api.model.v4.plan.PlanEntity();
+        plan.setId(id);
+        plan.setStatus(status);
+        plan.setMode(PlanMode.STANDARD);
+        return plan;
+    }
+
+    private io.gravitee.definition.model.v4.Api publishedDefinition(ObjectMapper mapper) throws Exception {
+        ArgumentCaptor<Event> created = ArgumentCaptor.forClass(Event.class);
+        verify(eventRepository).create(created.capture());
+        var payload = mapper.readValue(created.getValue().getPayload(), Api.class);
+        return mapper.readValue(payload.getDefinition(), io.gravitee.definition.model.v4.Api.class);
     }
 }

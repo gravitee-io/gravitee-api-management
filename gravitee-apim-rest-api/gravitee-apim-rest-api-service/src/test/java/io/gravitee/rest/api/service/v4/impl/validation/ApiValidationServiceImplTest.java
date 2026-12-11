@@ -26,12 +26,16 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -44,6 +48,7 @@ import io.gravitee.apim.core.cluster.domain_service.ClusterBindingPermissionDoma
 import io.gravitee.apim.core.cluster.domain_service.ClusterBoundApisQueryService.ClusterUse;
 import io.gravitee.apim.core.cluster.domain_service.ValidateKafkaClusterBindingDomainService;
 import io.gravitee.apim.core.cluster.exception.ClusterBindingNotAllowedException;
+import io.gravitee.apim.core.deployment.service_provider.ApiDeploymentContributions;
 import io.gravitee.apim.core.exception.NotAllowedDomainException;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.flow.domain_service.FlowValidationDomainService;
@@ -63,9 +68,11 @@ import io.gravitee.definition.model.v4.flow.selector.Selector;
 import io.gravitee.definition.model.v4.flow.step.Step;
 import io.gravitee.definition.model.v4.listener.Listener;
 import io.gravitee.definition.model.v4.listener.http.HttpListener;
+import io.gravitee.definition.model.v4.plan.Plan;
 import io.gravitee.definition.model.v4.plan.PlanStatus;
 import io.gravitee.definition.model.v4.service.Service;
 import io.gravitee.repository.exceptions.TechnicalException;
+import io.gravitee.repository.management.model.Api;
 import io.gravitee.rest.api.idp.api.authentication.UserDetails;
 import io.gravitee.rest.api.model.PrimaryOwnerEntity;
 import io.gravitee.rest.api.model.api.ApiLifecycleState;
@@ -96,10 +103,14 @@ import io.gravitee.rest.api.service.v4.validation.PlanValidationService;
 import io.gravitee.rest.api.service.v4.validation.ResourcesValidationService;
 import io.gravitee.rest.api.service.v4.validation.TagsValidationService;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -163,6 +174,11 @@ public class ApiValidationServiceImplTest {
     @Mock
     private SecretReferencePermissionDomainService secretReferencePermissionDomainService;
 
+    private static final String ENVIRONMENT = GraviteeContext.getDefaultEnvironment();
+
+    @Mock
+    private ApiDeploymentContributions deploymentContributions;
+
     @BeforeEach
     public void setUp() throws Exception {
         apiValidationService = new ApiValidationServiceImpl(
@@ -181,7 +197,8 @@ public class ApiValidationServiceImplTest {
             validateKafkaClusterBindingDomainService,
             clusterBindingPermissionDomainService,
             secretReferencePermissionDomainService,
-            new ObjectMapper()
+            new ObjectMapper(),
+            deploymentContributions
         );
     }
 
@@ -498,7 +515,7 @@ public class ApiValidationServiceImplTest {
         when(planSearchService.findByApi(executionContext, apiId, false)).thenReturn(
             Set.of(PlanEntity.builder().status(PlanStatus.PUBLISHED).build())
         );
-        assertTrue(apiValidationService.canDeploy(executionContext, apiId));
+        assertTrue(apiValidationService.canDeploy(executionContext, httpApi(apiId)));
     }
 
     @Test
@@ -509,7 +526,7 @@ public class ApiValidationServiceImplTest {
         when(planSearchService.findByApi(executionContext, apiId, false)).thenReturn(
             Set.of(PlanEntity.builder().status(PlanStatus.DEPRECATED).build())
         );
-        assertTrue(apiValidationService.canDeploy(executionContext, apiId));
+        assertTrue(apiValidationService.canDeploy(executionContext, httpApi(apiId)));
     }
 
     @Test
@@ -519,7 +536,7 @@ public class ApiValidationServiceImplTest {
 
         when(planSearchService.findByApi(executionContext, apiId, false)).thenReturn(Set.of());
         when(apiProductQueryService.findByApiId(apiId)).thenReturn(Set.of());
-        assertFalse(apiValidationService.canDeploy(executionContext, apiId));
+        assertFalse(apiValidationService.canDeploy(executionContext, httpApi(apiId)));
     }
 
     @Test
@@ -536,7 +553,7 @@ public class ApiValidationServiceImplTest {
         when(planSearchService.findByApiProduct(executionContext, productId)).thenReturn(
             Set.of(PlanEntity.builder().status(PlanStatus.PUBLISHED).build())
         );
-        assertTrue(apiValidationService.canDeploy(executionContext, apiId));
+        assertTrue(apiValidationService.canDeploy(executionContext, httpApi(apiId)));
     }
 
     @Test
@@ -550,7 +567,7 @@ public class ApiValidationServiceImplTest {
             Set.of(ApiProduct.builder().id("product-1").environmentId(environmentId).build())
         );
         when(planSearchService.findByApiProduct(executionContext, "product-1")).thenReturn(Set.of());
-        assertFalse(apiValidationService.canDeploy(executionContext, apiId));
+        assertFalse(apiValidationService.canDeploy(executionContext, httpApi(apiId)));
     }
 
     @Test
@@ -562,7 +579,140 @@ public class ApiValidationServiceImplTest {
             Set.of(PlanEntity.builder().status(PlanStatus.STAGING).build(), PlanEntity.builder().status(PlanStatus.CLOSED).build())
         );
         when(apiProductQueryService.findByApiId(apiId)).thenReturn(Set.of());
-        assertFalse(apiValidationService.canDeploy(executionContext, apiId));
+        assertFalse(apiValidationService.canDeploy(executionContext, httpApi(apiId)));
+    }
+
+    @Test
+    void should_deploy_an_api_whose_supplied_plans_hold_a_published_one_without_reading_its_stored_plans() {
+        final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+        final String apiId = "api-id";
+        when(
+            deploymentContributions.plans(
+                eq(executionContext.getOrganizationId()),
+                eq(ENVIRONMENT),
+                argThat(definition -> apiId.equals(definition.getId()))
+            )
+        ).thenReturn(Optional.of(List.of(suppliedPlan(PlanStatus.PUBLISHED))));
+
+        assertTrue(apiValidationService.canDeploy(executionContext, httpApi(apiId)));
+        verifyNoInteractions(planSearchService, apiProductQueryService);
+    }
+
+    @Test
+    void should_deploy_an_api_whose_supplied_plans_hold_a_deprecated_one() {
+        final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+        final String apiId = "api-id";
+        when(
+            deploymentContributions.plans(
+                eq(executionContext.getOrganizationId()),
+                eq(ENVIRONMENT),
+                argThat(definition -> apiId.equals(definition.getId()))
+            )
+        ).thenReturn(Optional.of(List.of(suppliedPlan(PlanStatus.DEPRECATED))));
+
+        assertTrue(apiValidationService.canDeploy(executionContext, httpApi(apiId)));
+    }
+
+    @Test
+    void should_not_deploy_an_api_outside_any_product_whose_supplied_plans_hold_no_active_one_whatever_it_stores() {
+        // Given
+        final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+        final String apiId = "api-id";
+        when(
+            deploymentContributions.plans(
+                eq(executionContext.getOrganizationId()),
+                eq(ENVIRONMENT),
+                argThat(definition -> apiId.equals(definition.getId()))
+            )
+        ).thenReturn(Optional.of(List.of(suppliedPlan(PlanStatus.STAGING))));
+        when(apiProductQueryService.findByApiId(apiId)).thenReturn(Set.of());
+
+        // When
+        var deployable = apiValidationService.canDeploy(executionContext, httpApi(apiId));
+
+        // Then
+        assertFalse(deployable);
+        verify(planSearchService, never()).findByApi(any(), any(String.class), anyBoolean());
+    }
+
+    @Test
+    void should_deploy_an_api_whose_supplied_plans_hold_no_active_one_when_one_of_its_products_has_a_published_plan() {
+        // Given
+        final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+        final String apiId = "api-id";
+        final String productId = "product-1";
+        when(
+            deploymentContributions.plans(
+                eq(executionContext.getOrganizationId()),
+                eq(ENVIRONMENT),
+                argThat(definition -> apiId.equals(definition.getId()))
+            )
+        ).thenReturn(Optional.of(List.of(suppliedPlan(PlanStatus.STAGING))));
+        when(apiProductQueryService.findByApiId(apiId)).thenReturn(
+            Set.of(ApiProduct.builder().id(productId).environmentId(executionContext.getEnvironmentId()).build())
+        );
+        when(planSearchService.findByApiProduct(executionContext, productId)).thenReturn(
+            Set.of(PlanEntity.builder().status(PlanStatus.PUBLISHED).build())
+        );
+
+        // When
+        var deployable = apiValidationService.canDeploy(executionContext, httpApi(apiId));
+
+        // Then
+        assertTrue(deployable);
+        verify(planSearchService, never()).findByApi(any(), any(String.class), anyBoolean());
+    }
+
+    @ParameterizedTest
+    @MethodSource("apisNotDeployedAsHttpV4")
+    void should_judge_from_the_stored_plans_alone_an_api_whose_deployment_takes_no_contribution(Api api) {
+        // Given
+        final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+        when(planSearchService.findByApi(executionContext, api.getId(), false)).thenReturn(
+            Set.of(PlanEntity.builder().status(PlanStatus.PUBLISHED).build())
+        );
+
+        // When
+        var deployable = apiValidationService.canDeploy(executionContext, api);
+
+        // Then
+        assertTrue(deployable);
+        verifyNoInteractions(deploymentContributions);
+    }
+
+    private static Stream<Api> apisNotDeployedAsHttpV4() {
+        return Stream.of(
+            Api.builder().id("api-id").environmentId(ENVIRONMENT).definitionVersion(DefinitionVersion.V2).definition("{}").build(),
+            Api.builder()
+                .id("api-id")
+                .environmentId(ENVIRONMENT)
+                .definitionVersion(DefinitionVersion.V4)
+                .type(ApiType.NATIVE)
+                .definition("{}")
+                .build(),
+            Api.builder()
+                .id("api-id")
+                .environmentId(ENVIRONMENT)
+                .definitionVersion(DefinitionVersion.V4)
+                .type(ApiType.EDGE)
+                .definition("{}")
+                .build()
+        );
+    }
+
+    /** A stored v4 HTTP API, whose deployment the contributions are asked about. */
+    private static Api httpApi(String apiId) {
+        return Api.builder()
+            .id(apiId)
+            .environmentId(ENVIRONMENT)
+            .definitionVersion(DefinitionVersion.V4)
+            .type(ApiType.PROXY)
+            .definition("{ \"id\": \"" + apiId + "\", \"type\": \"proxy\" }")
+            .build();
+    }
+
+    private static Plan suppliedPlan(PlanStatus status) {
+        return Plan.builder().id("supplied-plan").status(status).build();
     }
 
     @Test
@@ -903,7 +1053,8 @@ public class ApiValidationServiceImplTest {
                 new CredentialCrudServiceInMemory(),
                 new ObjectMapper()
             ),
-            new ObjectMapper()
+            new ObjectMapper(),
+            deploymentContributions
         );
     }
 
@@ -996,7 +1147,8 @@ public class ApiValidationServiceImplTest {
             validateKafkaClusterBindingDomainService,
             clusterBindingPermissionDomainService,
             secretReferencePermissionDomainService,
-            new ObjectMapper()
+            new ObjectMapper(),
+            deploymentContributions
         );
 
         var primaryOwnerEntity = new PrimaryOwnerEntity();
@@ -1040,7 +1192,8 @@ public class ApiValidationServiceImplTest {
             validateKafkaClusterBindingDomainService,
             clusterBindingPermissionDomainService,
             secretReferencePermissionDomainService,
-            new ObjectMapper()
+            new ObjectMapper(),
+            deploymentContributions
         );
 
         HttpSelector httpSelector = new HttpSelector();

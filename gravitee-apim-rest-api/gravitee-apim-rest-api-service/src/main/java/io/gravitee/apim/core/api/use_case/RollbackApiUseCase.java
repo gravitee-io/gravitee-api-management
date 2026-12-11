@@ -36,6 +36,7 @@ import io.gravitee.apim.core.audit.model.ApiAuditLogEntity;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.audit.model.event.ApiAuditEvent;
 import io.gravitee.apim.core.cluster.domain_service.ClusterBindingPermissionDomainService;
+import io.gravitee.apim.core.deployment.service_provider.ApiDeploymentContributions;
 import io.gravitee.apim.core.deployment.service_provider.ApiDeploymentGate;
 import io.gravitee.apim.core.event.query_service.EventQueryService;
 import io.gravitee.apim.core.exception.ValidationDomainException;
@@ -62,6 +63,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -100,6 +102,28 @@ public class RollbackApiUseCase {
     private final DeployApiInternalFlowDomainService deployApiInternalFlow;
     private final ApiDeploymentGate apiDeploymentValidator;
     private final SecretReferencePermissionDomainService secretReferencePermissionDomainService;
+    private final ApiDeploymentContributions deploymentContributions;
+
+    /**
+     * The plans a module contributes for both the current definition and the restored one, which must agree: the
+     * rollback republishes the restored internal flow over the running plans, and every later deployment asks about
+     * the restored definition. A revision the module would not give the same plans would leave the gateways running
+     * plans its definition no longer accounts for, and the next deployment switching to other ones.
+     */
+    private Optional<List<Plan>> contributedPlansKept(
+        AuditInfo auditInfo,
+        io.gravitee.definition.model.v4.Api current,
+        io.gravitee.definition.model.v4.Api restored
+    ) {
+        var currentPlans = deploymentContributions.plans(auditInfo.organizationId(), auditInfo.environmentId(), current);
+        var restoredPlans = deploymentContributions.plans(auditInfo.organizationId(), auditInfo.environmentId(), restored);
+        if (!currentPlans.equals(restoredPlans)) {
+            throw new ValidationDomainException(
+                "The API %s cannot be rolled back to this deployment: the plans a module gives it would change".formatted(current.getId())
+            );
+        }
+        return currentPlans;
+    }
 
     private void refuseWhenManagedByAutomation(String apiId) {
         var managedByAutomation = apiCrudService
@@ -138,6 +162,9 @@ public class RollbackApiUseCase {
             case io.gravitee.definition.model.v4.Api apiDefinition -> {
                 var toRollback = apiCrudService.get(apiDefinition.getId());
                 requireRightsForAddedSecretReferences(input, toRollback.getApiDefinitionHttpV4(), apiDefinition);
+                // Plans a module contributes are not stored: the copy the deployment holds is nothing to restore, and
+                // the stored plans are not what the gateways run. Decided before anything is written.
+                boolean restoresPlans = contributedPlansKept(input.auditInfo, toRollback.getApiDefinitionHttpV4(), apiDefinition).isEmpty();
 
                 // Rollback API from API definition without plans
                 var rollbackedApi = toRollback.rollbackTo(apiDefinition);
@@ -156,8 +183,9 @@ public class RollbackApiUseCase {
                 var apiUpdatedV4 = updateApiDomainService.updateV4(rollbackedApi, input.auditInfo);
                 restoreInternalFlow(input.auditInfo, apiUpdatedV4, apiDefinition.getInternalFlow());
 
-                // Rollback plans from API definition plans
-                rollbackPlansV4(apiDefinition.getPlans(), apiUpdatedV4, input.auditInfo);
+                if (restoresPlans) {
+                    rollbackPlansV4(apiDefinition.getPlans(), apiUpdatedV4, input.auditInfo);
+                }
 
                 yield apiUpdatedV4;
             }
