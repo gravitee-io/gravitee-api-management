@@ -230,4 +230,14 @@ public class PortalSettingsResourceTest extends AbstractResourceTest {
             response.readEntity(JsonNode.class).get("message").asText()
         );
     }
+
+    @Test
+    public void should_return_400_when_the_previous_key_expiry_is_invalid() {
+        final Response response = envTarget()
+            .request()
+            .post(Entity.json("{\"plan\": {\"security\": {\"apiKeyRenewal\": {\"previousKeyExpiry\": \"P31D\"}}}}"));
+
+        assertEquals(BAD_REQUEST_400, response.getStatus(), response.readEntity(String.class));
+        verify(configService, never()).save(any(ExecutionContext.class), any(PortalSettingsEntity.class));
+    }
 }

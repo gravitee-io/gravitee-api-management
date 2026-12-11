@@ -34,6 +34,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.inject.Inject;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.container.ResourceContext;
@@ -80,7 +81,9 @@ public class PortalResource {
     @ApiResponse(responseCode = "500", description = "Internal server error")
     @Permissions({ @Permission(value = RolePermission.ENVIRONMENT_SETTINGS, acls = { CREATE, UPDATE, DELETE }) })
     @Deprecated
-    public Response savePortalConfig(@Parameter(name = "config", required = true) @NotNull PortalSettingsEntity portalSettingsEntity) {
+    public Response savePortalConfig(
+        @Parameter(name = "config", required = true) @Valid @NotNull PortalSettingsEntity portalSettingsEntity
+    ) {
         configService.save(GraviteeContext.getExecutionContext(), portalSettingsEntity);
         return Response.ok().entity(portalSettingsEntity).build();
     }
