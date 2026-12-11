@@ -328,4 +328,33 @@ public class ResponseTemplateBasedFailureProcessorTest {
         verify(response, times(1)).reason("Bad Request");
         assertNull(context.request().metrics().getErrorKey());
     }
+
+    @Test
+    public void shouldPreferTheTemplateOfTheFailureKeyOverTheDefaultOne() {
+        ResponseTemplate keyTemplate = new ResponseTemplate();
+        keyTemplate.setStatusCode(HttpStatusCode.BAD_REQUEST_400);
+
+        ResponseTemplate defaultTemplate = new ResponseTemplate();
+        defaultTemplate.setStatusCode(HttpStatusCode.BAD_GATEWAY_502);
+
+        Map<String, Map<String, ResponseTemplate>> templates = new HashMap<>();
+        templates.put("POLICY_ERROR_KEY", Map.of(ResponseTemplateBasedFailureProcessor.WILDCARD_CONTENT_TYPE, keyTemplate));
+        templates.put(
+            ResponseTemplateBasedFailureProcessor.DEFAULT_RESPONSE_TEMPLATE,
+            Map.of(ResponseTemplateBasedFailureProcessor.WILDCARD_CONTENT_TYPE, defaultTemplate)
+        );
+
+        processor = new ResponseTemplateBasedFailureProcessor(templates);
+        processor.handler(next);
+
+        DummyProcessorFailure failure = new DummyProcessorFailure();
+        failure.key("POLICY_ERROR_KEY");
+        failure.statusCode(HttpStatusCode.INTERNAL_SERVER_ERROR_500);
+
+        when(context.getAttribute(ExecutionContext.ATTR_PREFIX + "failure")).thenReturn(failure);
+
+        processor.handle(context);
+
+        verify(response, times(1)).status(HttpStatusCode.BAD_REQUEST_400);
+    }
 }
