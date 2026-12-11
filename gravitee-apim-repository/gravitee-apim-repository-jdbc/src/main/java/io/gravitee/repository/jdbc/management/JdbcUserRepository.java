@@ -220,6 +220,28 @@ public class JdbcUserRepository extends JdbcAbstractCrudRepository<User, String>
                     query.append(" and organization_id = ? ");
                 }
 
+                final String sourceField = escapeReservedWord("source");
+                if (criteria.getExcludedSources() != null && criteria.getExcludedSources().length > 0) {
+                    query
+                        .append(" and (")
+                        .append(sourceField)
+                        .append(" is null or ")
+                        .append(sourceField)
+                        .append(" not in (")
+                        .append(getOrm().buildInClause(Arrays.asList(criteria.getExcludedSources())))
+                        .append(")) ");
+                }
+
+                if (criteria.getExcludedServiceAccountSource() != null) {
+                    // Bound rather than written as a literal: not every supported database has boolean literals.
+                    query
+                        .append(" and (is_service_account is null or is_service_account = ? or ")
+                        .append(sourceField)
+                        .append(" is null or ")
+                        .append(sourceField)
+                        .append(" <> ?) ");
+                }
+
                 query.append(" order by id ");
 
                 result = jdbcTemplate.query(
@@ -232,6 +254,13 @@ public class JdbcUserRepository extends JdbcAbstractCrudRepository<User, String>
                         }
                         if (criteria.getOrganizationId() != null) {
                             idx = getOrm().setArguments(ps, Arrays.asList(criteria.getOrganizationId()), idx);
+                        }
+                        if (criteria.getExcludedSources() != null && criteria.getExcludedSources().length > 0) {
+                            idx = getOrm().setArguments(ps, Arrays.asList(criteria.getExcludedSources()), idx);
+                        }
+                        if (criteria.getExcludedServiceAccountSource() != null) {
+                            ps.setBoolean(idx++, false);
+                            ps.setString(idx, criteria.getExcludedServiceAccountSource());
                         }
                     },
                     getOrm().getRowMapper()
