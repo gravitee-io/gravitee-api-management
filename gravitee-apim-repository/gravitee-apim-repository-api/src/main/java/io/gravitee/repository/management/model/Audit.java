@@ -134,6 +134,7 @@ public class Audit {
         MCP_SERVER,
         SECRET,
         CREDENTIAL,
+        CUSTOM_PLUGIN,
     }
 
     private String id;

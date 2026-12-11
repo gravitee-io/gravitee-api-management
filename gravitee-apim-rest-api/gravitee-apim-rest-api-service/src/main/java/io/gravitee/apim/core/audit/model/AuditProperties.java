@@ -61,4 +61,5 @@ public enum AuditProperties {
     ENCRYPTED,
     SECRET,
     CREDENTIAL,
+    CUSTOM_PLUGIN,
 }
