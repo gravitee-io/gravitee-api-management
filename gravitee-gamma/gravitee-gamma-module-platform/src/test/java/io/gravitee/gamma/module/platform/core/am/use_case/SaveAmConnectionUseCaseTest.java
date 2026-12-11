@@ -25,7 +25,6 @@ import inmemory.UserCrudServiceInMemory;
 import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditEntity;
-import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
 import io.gravitee.apim.plugin.gamma.api.identity.AmConnection;
@@ -43,11 +42,10 @@ import org.mockito.Mockito;
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class SaveAmConnectionUseCaseTest {
 
-    private static final AuditInfo AUDIT_INFO = AuditInfo.builder()
-        .organizationId("ORG")
-        .environmentId("DEFAULT")
-        .actor(AuditActor.builder().userId("user-id").build())
-        .build();
+    private static final AuditActor ACTOR = AuditActor.builder().userId("user-id").build();
+
+    private static final String TOKEN_CHANGED = "\"path\":\"/tokenChanged\",\"value\":true";
+    private static final String TOKEN_UNCHANGED = "\"path\":\"/tokenChanged\",\"value\":false";
 
     private AmConnectionRepository repository;
     private AuditCrudServiceInMemory auditCrudService;
@@ -79,7 +77,7 @@ class SaveAmConnectionUseCaseTest {
                 "domain-1",
                 "my-domain",
                 "https://gw.example",
-                AUDIT_INFO
+                ACTOR
             )
         );
 
@@ -109,7 +107,7 @@ class SaveAmConnectionUseCaseTest {
                 "domain-1",
                 "my-domain",
                 "https://gw.example",
-                AUDIT_INFO
+                ACTOR
             )
         );
 
@@ -131,7 +129,7 @@ class SaveAmConnectionUseCaseTest {
         when(repository.hasTokenForOrg("ORG")).thenReturn(false);
 
         var output = useCase.execute(
-            new SaveAmConnectionUseCase.Input("ORG", "https://am.example", "", "am-org-1", null, null, null, null, AUDIT_INFO)
+            new SaveAmConnectionUseCase.Input("ORG", "https://am.example", "", "am-org-1", null, null, null, null, ACTOR)
         );
 
         assertThat(output.baseUrl()).isEqualTo("https://am.example");
@@ -144,7 +142,7 @@ class SaveAmConnectionUseCaseTest {
         when(repository.hasTokenForOrg("ORG")).thenReturn(true);
 
         useCase.execute(
-            new SaveAmConnectionUseCase.Input("ORG", "https://am.example", "secret-token", "  am-org  ", null, null, null, null, AUDIT_INFO)
+            new SaveAmConnectionUseCase.Input("ORG", "https://am.example", "secret-token", "  am-org  ", null, null, null, null, ACTOR)
         );
 
         var saved = ArgumentCaptor.forClass(AmConnection.class);
@@ -156,7 +154,7 @@ class SaveAmConnectionUseCaseTest {
     void should_reject_blank_am_organization() {
         assertThatThrownBy(() ->
             useCase.execute(
-                new SaveAmConnectionUseCase.Input("ORG", "https://am.example", "secret-token", "   ", null, null, null, null, AUDIT_INFO)
+                new SaveAmConnectionUseCase.Input("ORG", "https://am.example", "secret-token", "   ", null, null, null, null, ACTOR)
             )
         )
             .isInstanceOf(ValidationDomainException.class)
@@ -169,7 +167,7 @@ class SaveAmConnectionUseCaseTest {
     void should_reject_null_am_organization() {
         assertThatThrownBy(() ->
             useCase.execute(
-                new SaveAmConnectionUseCase.Input("ORG", "https://am.example", "secret-token", null, null, null, null, null, AUDIT_INFO)
+                new SaveAmConnectionUseCase.Input("ORG", "https://am.example", "secret-token", null, null, null, null, null, ACTOR)
             )
         ).isInstanceOf(ValidationDomainException.class);
 
@@ -185,7 +183,7 @@ class SaveAmConnectionUseCaseTest {
         when(repository.hasTokenForOrg("ORG")).thenReturn(true);
 
         useCase.execute(
-            new SaveAmConnectionUseCase.Input("ORG", "https://am.example", "secret-token", "am-org-1", null, null, null, null, AUDIT_INFO)
+            new SaveAmConnectionUseCase.Input("ORG", "https://am.example", "secret-token", "am-org-1", null, null, null, null, ACTOR)
         );
 
         assertThat(auditCrudService.storage())
@@ -208,7 +206,7 @@ class SaveAmConnectionUseCaseTest {
         when(repository.hasTokenForOrg("ORG")).thenReturn(true);
 
         useCase.execute(
-            new SaveAmConnectionUseCase.Input("ORG", "https://am.example", "new-token", "am-org-1", null, null, null, null, AUDIT_INFO)
+            new SaveAmConnectionUseCase.Input("ORG", "https://am.example", "new-token", "am-org-1", null, null, null, null, ACTOR)
         );
 
         Mockito.verify(repository).save(Mockito.eq("ORG"), Mockito.any());
@@ -221,24 +219,50 @@ class SaveAmConnectionUseCaseTest {
         when(repository.hasTokenForOrg("ORG")).thenReturn(true);
 
         useCase.execute(
-            new SaveAmConnectionUseCase.Input("ORG", "https://am.example", "new-token", "am-org-1", null, null, null, null, AUDIT_INFO)
+            new SaveAmConnectionUseCase.Input("ORG", "https://am.example", "new-token", "am-org-1", null, null, null, null, ACTOR)
         );
 
         assertThat(auditCrudService.storage())
             .singleElement()
-            .satisfies(audit -> assertThat(audit.getPatch()).contains("tokenChanged").doesNotContain("new-token"));
+            .satisfies(audit -> assertThat(audit.getPatch()).contains(TOKEN_CHANGED).doesNotContain("new-token"));
     }
 
     @Test
-    void should_not_record_a_token_change_when_a_blank_token_meets_no_saved_token() {
+    void should_record_an_unchanged_token_when_a_blank_token_meets_no_saved_token() {
         var connection = new AmConnection("https://am.example", null, "am-org-1", null, null, null, null);
         when(repository.findByOrgWithoutToken("ORG")).thenReturn(Optional.of(connection));
         when(repository.hasTokenForOrg("ORG")).thenReturn(false);
 
-        useCase.execute(new SaveAmConnectionUseCase.Input("ORG", "https://am.example", "", "am-org-1", null, null, null, null, AUDIT_INFO));
+        useCase.execute(new SaveAmConnectionUseCase.Input("ORG", "https://am.example", "", "am-org-1", null, null, null, null, ACTOR));
 
         assertThat(auditCrudService.storage())
             .singleElement()
-            .satisfies(audit -> assertThat(audit.getPatch()).doesNotContain("tokenChanged"));
+            .satisfies(audit -> assertThat(audit.getPatch()).contains(TOKEN_UNCHANGED));
+    }
+
+    @Test
+    void should_record_an_unchanged_token_when_the_saved_token_is_kept() {
+        var connection = new AmConnection("https://am.example", null, "am-org-1", null, null, null, null);
+        when(repository.findByOrgWithoutToken("ORG")).thenReturn(Optional.of(connection));
+        when(repository.hasTokenForOrg("ORG")).thenReturn(true);
+
+        useCase.execute(new SaveAmConnectionUseCase.Input("ORG", "https://am.example", null, "am-org-1", null, null, null, null, ACTOR));
+
+        assertThat(auditCrudService.storage())
+            .singleElement()
+            .satisfies(audit -> assertThat(audit.getPatch()).contains(TOKEN_UNCHANGED));
+    }
+
+    @Test
+    void should_record_a_changed_token_when_a_blank_token_clears_the_saved_one() {
+        var connection = new AmConnection("https://am.example", null, "am-org-1", null, null, null, null);
+        when(repository.findByOrgWithoutToken("ORG")).thenReturn(Optional.of(connection));
+        when(repository.hasTokenForOrg("ORG")).thenReturn(true, false);
+
+        useCase.execute(new SaveAmConnectionUseCase.Input("ORG", "https://am.example", "", "am-org-1", null, null, null, null, ACTOR));
+
+        assertThat(auditCrudService.storage())
+            .singleElement()
+            .satisfies(audit -> assertThat(audit.getPatch()).contains(TOKEN_CHANGED));
     }
 }

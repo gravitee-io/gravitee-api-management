@@ -17,7 +17,7 @@ package io.gravitee.gamma.module.platform.core.am.use_case.connection;
 
 import io.gravitee.apim.core.UseCase;
 import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
-import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.OrganizationAuditLogEntity;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.plugin.gamma.api.identity.AmConnection;
@@ -46,7 +46,7 @@ public class SaveAmConnectionUseCase {
         String defaultDomainId,
         String defaultDomainHrid,
         String gatewayUrl,
-        AuditInfo auditInfo
+        AuditActor actor
     ) {}
 
     public record Output(
@@ -87,11 +87,12 @@ public class SaveAmConnectionUseCase {
         auditDomainService.createOrganizationAuditLog(
             OrganizationAuditLogEntity.builder()
                 .organizationId(input.orgId())
-                .actor(input.auditInfo().actor())
+                .actor(input.actor())
                 .event(AmConnectionAuditEvent.AM_CONNECTION_UPDATED)
                 .properties(Map.of())
                 .createdAt(TimeProvider.now())
-                .oldValue(new AmConnectionAuditValue(before, false))
+                // No flag on the old side, so the diff always records the new tokenChanged value.
+                .oldValue(new AmConnectionAuditValue(before, null))
                 .newValue(new AmConnectionAuditValue(view, tokenChanged))
                 .build()
         );

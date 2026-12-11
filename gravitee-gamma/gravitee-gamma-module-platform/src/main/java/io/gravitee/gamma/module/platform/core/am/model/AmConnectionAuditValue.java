@@ -17,4 +17,4 @@ package io.gravitee.gamma.module.platform.core.am.model;
 
 import io.gravitee.gamma.module.platform.core.am.domain_service.AmConnectionViewDomainService;
 
-public record AmConnectionAuditValue(AmConnectionViewDomainService.View connection, boolean tokenChanged) {}
+public record AmConnectionAuditValue(AmConnectionViewDomainService.View connection, Boolean tokenChanged) {}
