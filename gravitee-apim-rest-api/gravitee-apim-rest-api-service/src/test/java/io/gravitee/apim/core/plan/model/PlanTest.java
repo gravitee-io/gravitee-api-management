@@ -44,4 +44,34 @@ class PlanTest {
 
         assertThat(result.getValidation()).isEqualTo(Plan.PlanValidationType.MANUAL);
     }
+
+    @Test
+    void update_should_follow_the_provider_references_of_a_federated_plan() {
+        var existing = aFederatedPlan("provider-plan-v1", null);
+        var incoming = aFederatedPlan("provider-plan-v2", "provider-product");
+
+        var result = existing.update(incoming);
+
+        assertThat(result.getFederatedPlanDefinition().getProviderId()).isEqualTo("provider-plan-v2");
+        assertThat(result.getFederatedPlanDefinition().getStableId()).isEqualTo("provider-product");
+    }
+
+    @Test
+    void update_should_keep_the_provider_references_of_a_federated_plan_when_updated_plan_has_none() {
+        var existing = aFederatedPlan("provider-plan-v1", "provider-product");
+        var incoming = aFederatedPlan(null, null);
+
+        var result = existing.update(incoming);
+
+        assertThat(result.getFederatedPlanDefinition().getProviderId()).isEqualTo("provider-plan-v1");
+        assertThat(result.getFederatedPlanDefinition().getStableId()).isEqualTo("provider-product");
+    }
+
+    private static Plan aFederatedPlan(String providerId, String stableId) {
+        var plan = PlanFixtures.aFederatedPlan();
+        return plan
+            .toBuilder()
+            .federatedPlanDefinition(plan.getFederatedPlanDefinition().toBuilder().providerId(providerId).stableId(stableId).build())
+            .build();
+    }
 }

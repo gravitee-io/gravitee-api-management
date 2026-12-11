@@ -22,6 +22,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import fixtures.core.model.ApiFixtures;
@@ -213,6 +214,20 @@ class CloseSubscriptionDomainServiceTest {
         service.closeSubscription(subscription, AUDIT_INFO);
 
         verify(integrationAgent).unsubscribe(eq("integration-id"), any(FederatedApi.class), eq(subscription));
+    }
+
+    @Test
+    void should_close_federated_subscription_without_unsubscribing_from_the_provider() {
+        var subscription = acceptedApiSubscription().referenceId(API_ID).apiId(API_ID).build();
+        when(subscriptionCrudService.get(SUBSCRIPTION_ID)).thenReturn(subscription);
+        givenCloseSucceeds(subscription);
+
+        var result = service.closeWithoutUnsubscribingFromProvider(SUBSCRIPTION_ID, AUDIT_INFO);
+
+        assertThat(result.getStatus()).isEqualTo(Status.CLOSED);
+        verify(auditDomainService).createApiAuditLog(any());
+        verify(revokeApiKeyDomainService).revokeAllSubscriptionsApiKeys(any(SubscriptionEntity.class), eq(AUDIT_INFO));
+        verifyNoInteractions(integrationAgent, apiCrudService);
     }
 
     @Test
