@@ -69,7 +69,8 @@ public enum ObservabilityEntrypoints {
     /** The plugin id differs from the artifact name: {@code plugin.properties} of gravitee-entrypoint-mcp-tool-server says {@code mcp}. */
     MCP("mcp", "gravitee-entrypoint-mcp-tool-server", Scope.HTTP, AddedKind.MCP),
     MCP_STUDIO("mcp-studio", "gravitee-entrypoint-mcp-studio", Scope.HTTP, AddedKind.NONE),
-    AGENT_TO_AGENT("agent-to-agent", "gravitee-entrypoint-agent-to-agent", Scope.HTTP, AddedKind.A2A),
+    /** No longer bundled since 4.15; kept so the requests it reported before stay scoped. */
+    AGENT_TO_AGENT("agent-to-agent", null, Scope.HTTP, AddedKind.A2A),
 
     NATIVE_KAFKA("native-kafka", "gravitee-entrypoint-native-kafka", Scope.LOGS_ONLY, AddedKind.NONE),
 

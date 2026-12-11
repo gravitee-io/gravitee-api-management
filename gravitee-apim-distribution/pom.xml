@@ -211,7 +211,6 @@
     <gravitee-entrypoint-sse.version>6.0.2</gravitee-entrypoint-sse.version>
     <gravitee-entrypoint-webhook.version>8.0.8</gravitee-entrypoint-webhook.version>
     <gravitee-entrypoint-websocket.version>4.0.0</gravitee-entrypoint-websocket.version>
-    <gravitee-entrypoint-agent-to-agent.version>2.0.2</gravitee-entrypoint-agent-to-agent.version>
     <gravitee-entrypoint-mcp-tool-server.version>2.0.7</gravitee-entrypoint-mcp-tool-server.version>
     <gravitee-endpoint-jms.version>2.0.4</gravitee-endpoint-jms.version>
     <gravitee-endpoint-kafka.version>7.0.0</gravitee-endpoint-kafka.version>
@@ -219,7 +218,6 @@
     <gravitee-endpoint-rabbitmq.version>4.0.4</gravitee-endpoint-rabbitmq.version>
     <gravitee-endpoint-solace.version>4.1.3</gravitee-endpoint-solace.version>
     <gravitee-endpoint-azure-service-bus.version>2.0.3</gravitee-endpoint-azure-service-bus.version>
-    <gravitee-endpoint-agent-to-agent.version>2.0.0</gravitee-endpoint-agent-to-agent.version>
     <gravitee-policy-graphql-rate-limit.version>2.0.0</gravitee-policy-graphql-rate-limit.version>
     <gravitee-resource-schema-registry-confluent.version>6.0.1</gravitee-resource-schema-registry-confluent.version>
     <gravitee-resource-schema-registry-embedded.version>1.0.3</gravitee-resource-schema-registry-embedded.version>
