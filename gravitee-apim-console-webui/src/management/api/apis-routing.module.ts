@@ -18,6 +18,7 @@ import { RouterModule, Routes } from '@angular/router';
 import { NgModule } from '@angular/core';
 
 import { ApiNavigationComponent } from './api-navigation/api-navigation.component';
+import { ApiManagedInEsmComponent } from './managed-in-esm/api-managed-in-esm.component';
 import { ApiGeneralInfoComponent } from './general-info/api-general-info.component';
 import { ApiPlanEditComponent } from './plans/edit/api-plan-edit.component';
 import { ApiPlanListComponent } from './plans/list/api-plan-list.component';
@@ -174,13 +175,19 @@ const apisRoutes: Routes = [
     data: { permissions: { anyOf: ['environment-api-c'] } },
   },
 
+  {
+    path: 'managed-in-esm/:apiId',
+    component: ApiManagedInEsmComponent,
+    canActivate: [ApisGuard.clearApiContext],
+  },
+
   /**
    * Existing API
    */
   {
     path: ':apiId',
     component: ApiNavigationComponent,
-    canActivate: [ApisGuard.loadPermissions],
+    canActivate: [ApisGuard.denyMqttApi, ApisGuard.loadPermissions],
     canActivateChild: [PermissionGuard.checkRouteDataPermissions, HasLicenseGuard],
     canDeactivate: [ApisGuard.clearPermissions],
     children: [
