@@ -24,11 +24,15 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import inmemory.SharedPolicyGroupCrudServiceInMemory;
 import io.gravitee.apim.core.api.domain_service.ValidateApiCRDDomainService;
 import io.gravitee.apim.core.api.model.Api;
+import io.gravitee.apim.core.api.model.crd.ApiCRDSpec;
 import io.gravitee.apim.core.api.model.crd.ApiCRDStatus;
 import io.gravitee.apim.core.api.query_service.ApiQueryService;
+import io.gravitee.apim.core.api.use_case.ExportApiCRDUseCase;
 import io.gravitee.apim.core.api.use_case.ImportApiCRDUseCase;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.cluster.exception.ClusterBindingNotAllowedException;
@@ -52,7 +56,10 @@ import jakarta.ws.rs.core.Response;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeSet;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.annotation.Nonnull;
 import org.assertj.core.api.SoftAssertions;
@@ -66,8 +73,13 @@ import org.mockito.ArgumentCaptor;
 
 class ApisResourceTest extends AbstractResourceTest {
 
+    private static final ObjectMapper JSON = new ObjectMapper();
+
     @Inject
     private ImportApiCRDUseCase importApiCRDUseCase;
+
+    @Inject
+    private ExportApiCRDUseCase exportApiCRDUseCase;
 
     @Inject
     private ValidateApiCRDDomainService validateApiCRDDomainService;
@@ -75,12 +87,15 @@ class ApisResourceTest extends AbstractResourceTest {
     @Inject
     private ApiQueryService apiQueryService;
 
+    private ApiCRDSpec storedSpec;
+
     @Inject
     private SharedPolicyGroupCrudServiceInMemory sharedPolicyGroupCrudService;
 
     @AfterEach
     void tearDown() {
         reset(importApiCRDUseCase);
+        reset(exportApiCRDUseCase);
         reset(validateApiCRDDomainService);
         reset(apiQueryService);
         reset(permissionService);
@@ -95,10 +110,8 @@ class ApisResourceTest extends AbstractResourceTest {
 
         @BeforeEach
         void setUp() {
-            when(importApiCRDUseCase.execute(any(ImportApiCRDUseCase.Input.class))).thenReturn(
-                new ImportApiCRDUseCase.Output(
-                    ApiCRDStatus.builder().id(EXISTING_API_ID).organizationId(ORGANIZATION).environmentId(ENVIRONMENT).build()
-                )
+            givenTheImportStores(
+                ApiCRDStatus.builder().id(EXISTING_API_ID).organizationId(ORGANIZATION).environmentId(ENVIRONMENT).build()
             );
             when(validateApiCRDDomainService.validateAndSanitize(any(ValidateApiCRDDomainService.Input.class))).thenAnswer(call ->
                 Validator.Result.ofValue(call.getArgument(0))
@@ -229,15 +242,8 @@ class ApisResourceTest extends AbstractResourceTest {
 
         @BeforeEach
         void setUp() {
-            when(importApiCRDUseCase.execute(any(ImportApiCRDUseCase.Input.class))).thenReturn(
-                new ImportApiCRDUseCase.Output(
-                    ApiCRDStatus.builder()
-                        .id("api-id")
-                        .crossId("api-cross-id")
-                        .organizationId(ORGANIZATION)
-                        .environmentId(ENVIRONMENT)
-                        .build()
-                )
+            givenTheImportStores(
+                ApiCRDStatus.builder().id("api-id").crossId("api-cross-id").organizationId(ORGANIZATION).environmentId(ENVIRONMENT).build()
             );
         }
 
@@ -255,16 +261,14 @@ class ApisResourceTest extends AbstractResourceTest {
 
         @Test
         void should_return_generated_plan_ids() {
-            when(importApiCRDUseCase.execute(any(ImportApiCRDUseCase.Input.class))).thenReturn(
-                new ImportApiCRDUseCase.Output(
-                    ApiCRDStatus.builder()
-                        .id("api-id")
-                        .crossId("api-cross-id")
-                        .organizationId(ORGANIZATION)
-                        .environmentId(ENVIRONMENT)
-                        .plans(Map.of("KEY_LESS", "plan-id"))
-                        .build()
-                )
+            givenTheImportStores(
+                ApiCRDStatus.builder()
+                    .id("api-id")
+                    .crossId("api-cross-id")
+                    .organizationId(ORGANIZATION)
+                    .environmentId(ENVIRONMENT)
+                    .plans(Map.of("KEY_LESS", "plan-id"))
+                    .build()
             );
 
             var state = expectEntity("api-with-hrid.json");
@@ -400,20 +404,19 @@ class ApisResourceTest extends AbstractResourceTest {
 
         @Test
         void should_return_state_from_guid() {
-            when(importApiCRDUseCase.execute(any(ImportApiCRDUseCase.Input.class))).thenAnswer(call ->
-                new ImportApiCRDUseCase.Output(
-                    ApiCRDStatus.builder()
-                        .id("api-hrid")
-                        .crossId("api-cross-id")
-                        .organizationId(ORGANIZATION)
-                        .environmentId(ENVIRONMENT)
-                        .build()
-                )
+            givenTheImportStores(
+                ApiCRDStatus.builder()
+                    .id("api-hrid")
+                    .crossId("api-cross-id")
+                    .organizationId(ORGANIZATION)
+                    .environmentId(ENVIRONMENT)
+                    .build()
             );
 
             var state = expectEntity("api-with-hrid.json", false, true);
             SoftAssertions.assertSoftly(soft -> {
-                soft.assertThat(state.getHrid()).isEqualTo("api-hrid");
+                // The hrid sent is the API's id: the import stores no hrid, and a GET answers none
+                soft.assertThat(state.getHrid()).isNull();
                 soft.assertThat(state.getCrossId()).isEqualTo("api-cross-id");
                 soft.assertThat(state.getId()).isEqualTo("api-hrid");
                 soft.assertThat(state.getOrganizationId()).isEqualTo(ORGANIZATION);
@@ -670,6 +673,57 @@ class ApisResourceTest extends AbstractResourceTest {
     }
 
     @Nested
+    class AnswerOfAWrite {
+
+        @BeforeEach
+        void setUp() {
+            givenTheImportStores(
+                ApiCRDStatus.builder().id("api-id").crossId("api-cross-id").organizationId(ORGANIZATION).environmentId(ENVIRONMENT).build(),
+                AnswerOfAWrite::storeAsApimDoes
+            );
+        }
+
+        @Test
+        void should_answer_the_api_as_apim_stored_it() throws Exception {
+            var spec = readJSON("api-with-hrid.json")
+                .replace("\"path\": \"/test-hrid\"", "\"path\": \"qa-x\"")
+                .replace("\"entrypoints\": [", "\"cors\": { \"enabled\": true, \"allowHeaders\": [\"Content-Type\"] }, \"entrypoints\": [")
+                .replace("\"validation\": \"AUTO\",", "\"validation\": \"AUTO\", \"comment_required\": false,");
+
+            JsonNode putAnswer;
+            try (
+                var response = rootTarget()
+                    .queryParam("dryRun", false)
+                    .request()
+                    .accept(MediaType.APPLICATION_JSON_TYPE)
+                    .put(Entity.json(spec))
+            ) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                putAnswer = JSON.readTree(response.readEntity(String.class));
+            }
+            JsonNode getAnswer;
+            try (var response = rootTarget().path("api-hrid").request().accept(MediaType.APPLICATION_JSON_TYPE).get()) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                getAnswer = JSON.readTree(response.readEntity(String.class));
+            }
+
+            assertThat(putAnswer.at("/listeners/0/paths/0/path").asText()).isEqualTo("/qa-x/");
+            assertThat(putAnswer).isEqualTo(getAnswer);
+        }
+
+        // What APIM's import rewrites in this spec: the listener path gets its slashes, CORS headers are lowercased
+        private static ApiCRDSpec storeAsApimDoes(ApiCRDSpec spec) {
+            var listener = (HttpListener) spec.getListeners().getFirst();
+            listener.getPaths().forEach(path -> path.setPath("/" + path.getPath() + "/"));
+            var cors = listener.getCors();
+            cors.setAccessControlAllowHeaders(
+                cors.getAccessControlAllowHeaders().stream().map(String::toLowerCase).collect(Collectors.toCollection(TreeSet::new))
+            );
+            return spec;
+        }
+    }
+
+    @Nested
     class DryRun {
 
         boolean dryRun = true;
@@ -801,11 +855,7 @@ class ApisResourceTest extends AbstractResourceTest {
 
         @BeforeEach
         void setUp() {
-            when(importApiCRDUseCase.execute(any(ImportApiCRDUseCase.Input.class))).thenReturn(
-                new ImportApiCRDUseCase.Output(
-                    ApiCRDStatus.builder().id("api-id").organizationId(ORGANIZATION).environmentId(ENVIRONMENT).build()
-                )
-            );
+            givenTheImportStores(ApiCRDStatus.builder().id("api-id").organizationId(ORGANIZATION).environmentId(ENVIRONMENT).build());
             when(validateApiCRDDomainService.validateAndSanitize(any(ValidateApiCRDDomainService.Input.class))).thenAnswer(call ->
                 Validator.Result.ofValue(call.getArgument(0))
             );
@@ -852,6 +902,29 @@ class ApisResourceTest extends AbstractResourceTest {
     @Override
     protected String contextPath() {
         return "/organizations/" + ORGANIZATION + "/environments/" + ENVIRONMENT + "/apis";
+    }
+
+    private void givenTheImportStores(ApiCRDStatus status) {
+        givenTheImportStores(status, UnaryOperator.identity());
+    }
+
+    /**
+     * The import answers this status and stores the spec it was given, rewritten by asApim; the export reads it back.
+     */
+    private void givenTheImportStores(ApiCRDStatus status, UnaryOperator<ApiCRDSpec> asApim) {
+        when(importApiCRDUseCase.execute(any(ImportApiCRDUseCase.Input.class))).thenAnswer(call -> {
+            ImportApiCRDUseCase.Input input = call.getArgument(0);
+            storedSpec = asApim.apply(input.spec());
+            storedSpec.setId(status.getId());
+            storedSpec.setCrossId(status.getCrossId());
+            if (status.getPlans() != null && storedSpec.getPlans() != null) {
+                storedSpec.getPlans().forEach((key, plan) -> plan.setId(status.getPlans().getOrDefault(key, plan.getId())));
+            }
+            return new ImportApiCRDUseCase.Output(status);
+        });
+        when(exportApiCRDUseCase.execute(any(ExportApiCRDUseCase.Input.class))).thenAnswer(call ->
+            new ExportApiCRDUseCase.Output(storedSpec)
+        );
     }
 
     private ApiV4State expectEntity(String spec) {

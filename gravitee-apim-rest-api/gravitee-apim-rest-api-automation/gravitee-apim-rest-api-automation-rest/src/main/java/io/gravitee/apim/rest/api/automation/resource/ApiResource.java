@@ -18,6 +18,7 @@ package io.gravitee.apim.rest.api.automation.resource;
 import static io.gravitee.apim.rest.api.automation.helpers.HRIDHelper.nameToHRID;
 
 import io.gravitee.apim.core.api.model.crd.ApiCRDSpec;
+import io.gravitee.apim.core.api.model.crd.ApiCRDStatus;
 import io.gravitee.apim.core.api.model.crd.IDExportStrategy;
 import io.gravitee.apim.core.api.use_case.ExportApiCRDUseCase;
 import io.gravitee.apim.core.group.query_service.GroupQueryService;
@@ -28,6 +29,7 @@ import io.gravitee.apim.rest.api.automation.helpers.HRIDHelper;
 import io.gravitee.apim.rest.api.automation.helpers.SharedPolicyGroupIdHelper;
 import io.gravitee.apim.rest.api.automation.mapper.ApiMapper;
 import io.gravitee.apim.rest.api.automation.model.ApiV4Spec;
+import io.gravitee.apim.rest.api.automation.model.ApiV4State;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.management.v2.rest.mapper.ApiCRDMapper;
 import io.gravitee.rest.api.model.permissions.RolePermission;
@@ -106,49 +108,54 @@ public class ApiResource extends AbstractResource {
         @HeaderParam(HRIDHelper.HEADER_X_GRAVITEE_SET_HRID) boolean setHRIDFromName,
         @Context ContainerRequestContext requestContext
     ) {
-        var executionContext = GraviteeContext.getExecutionContext();
-        var userDetails = getAuthenticatedUserDetails();
-
-        var apiId = ApiIdResolver.authorizedApiId(requestContext);
-        var input = new ExportApiCRDUseCase.Input(
-            apiId,
-            IDExportStrategy.ALL,
-            buildAuditInfo(executionContext, userDetails),
-            true,
-            hasPermission(executionContext, RolePermission.API_DEFINITION, apiId, RolePermissionAction.UPDATE)
-        );
-
         try {
-            ApiCRDSpec apiCRDSpec = exportApiCRDUseCase.execute(input).spec();
-            if (setHRIDFromName) {
-                if (apiCRDSpec.getHrid() == null || isUUID(apiCRDSpec.getHrid())) {
-                    apiCRDSpec.setHrid(nameToHRID(apiCRDSpec.getName()));
-                }
-                setPageParentAndGeneralConditionsHRIDs(apiCRDSpec);
-            }
-            ApiV4Spec apiV4Spec = ApiMapper.INSTANCE.apiCRDSpecToApiV4Spec(ApiCRDMapper.INSTANCE.map(apiCRDSpec));
-            SharedPolicyGroupIdHelper.replaceSharedPolicyGroupIdWithHrid(apiV4Spec, sharedPolicyGroupCrudService, executionContext);
-            if (setHRIDFromName) {
-                SharedPolicyGroupIdHelper.addHRID(apiV4Spec);
-                // now that hrid are populated from the CRD map that uses names as keys,
-                // we need to format them to be compliant with the previous transformation
-                formatHrids(apiV4Spec);
-            }
-            replaceGroupNamesWithHrids(executionContext.getEnvironmentId(), apiV4Spec);
-
-            return Response.ok(
-                ApiMapper.INSTANCE.apiV4SpecToApiV4State(
-                    apiV4Spec,
-                    apiCRDSpec.getId(),
-                    apiCRDSpec.getCrossId(),
-                    executionContext.getOrganizationId(),
-                    executionContext.getEnvironmentId()
-                )
-            ).build();
+            return Response.ok(exportState(ApiIdResolver.authorizedApiId(requestContext), setHRIDFromName, null)).build();
         } catch (ApiNotFoundException e) {
             log.warn("API not found for HRID: {}, operation: getApiByHRID", apiHrid, e);
             throw new HRIDNotFoundException(apiHrid);
         }
+    }
+
+    /**
+     * The API as APIM stores it: what a GET answers, and what a PUT answers after its import, with the import's errors.
+     */
+    ApiV4State exportState(String apiId, boolean setHRIDFromName, ApiCRDStatus.Errors errors) {
+        var executionContext = GraviteeContext.getExecutionContext();
+        var input = new ExportApiCRDUseCase.Input(
+            apiId,
+            IDExportStrategy.ALL,
+            buildAuditInfo(executionContext, getAuthenticatedUserDetails()),
+            true,
+            hasPermission(executionContext, RolePermission.API_DEFINITION, apiId, RolePermissionAction.UPDATE)
+        );
+
+        ApiCRDSpec apiCRDSpec = exportApiCRDUseCase.execute(input).spec();
+        if (setHRIDFromName) {
+            if (apiCRDSpec.getHrid() == null || isUUID(apiCRDSpec.getHrid())) {
+                apiCRDSpec.setHrid(nameToHRID(apiCRDSpec.getName()));
+            }
+            setPageParentAndGeneralConditionsHRIDs(apiCRDSpec);
+        }
+        ApiV4Spec apiV4Spec = ApiMapper.INSTANCE.apiCRDSpecToApiV4Spec(ApiCRDMapper.INSTANCE.map(apiCRDSpec));
+        SharedPolicyGroupIdHelper.replaceSharedPolicyGroupIdWithHrid(apiV4Spec, sharedPolicyGroupCrudService, executionContext);
+        if (setHRIDFromName) {
+            SharedPolicyGroupIdHelper.addHRID(apiV4Spec);
+            // now that hrid are populated from the CRD map that uses names as keys,
+            // we need to format them to be compliant with the previous transformation
+            formatHrids(apiV4Spec);
+        }
+        replaceGroupNamesWithHrids(executionContext.getEnvironmentId(), apiV4Spec);
+
+        return ApiMapper.INSTANCE.apiV4SpecAndStatusToApiV4State(
+            apiV4Spec,
+            ApiCRDStatus.builder()
+                .id(apiCRDSpec.getId())
+                .crossId(apiCRDSpec.getCrossId())
+                .organizationId(executionContext.getOrganizationId())
+                .environmentId(executionContext.getEnvironmentId())
+                .errors(errors)
+                .build()
+        );
     }
 
     private void formatHrids(ApiV4Spec apiV4Spec) {
