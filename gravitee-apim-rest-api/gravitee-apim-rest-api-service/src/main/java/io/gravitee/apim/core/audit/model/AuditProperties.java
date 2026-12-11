@@ -62,4 +62,5 @@ public enum AuditProperties {
     SECRET,
     CREDENTIAL,
     LIVE_SESSION,
+    CUSTOM_PLUGIN,
 }
