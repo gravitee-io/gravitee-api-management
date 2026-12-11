@@ -222,6 +222,53 @@ class LiveSessionRequestFilterTest {
         }
     }
 
+    @Nested
+    class Statuses {
+
+        @Test
+        void should_select_every_status_of_a_session_without_statuses() {
+            // Given
+            var filter = statusFilter(Set.of());
+
+            // When
+            var selected = filter.selectsStatus(503L);
+
+            // Then
+            assertThat(selected).isTrue();
+            assertThat(filter.hasStatuses()).isFalse();
+        }
+
+        @ParameterizedTest
+        @CsvSource({ "404, true", "500, true", "200, false", "501, false" })
+        void should_select_a_status_listed_in_the_statuses(final long status, final boolean expected) {
+            // Given
+            var filter = statusFilter(Set.of(404, 500));
+
+            // When
+            var selected = filter.selectsStatus(status);
+
+            // Then
+            assertThat(selected).isEqualTo(expected);
+            assertThat(filter.hasStatuses()).isTrue();
+        }
+
+        @Test
+        void should_not_select_a_missing_status_when_the_statuses_restrict() {
+            // Given
+            var filter = statusFilter(Set.of(500));
+
+            // When
+            var selected = filter.selectsStatus(null);
+
+            // Then
+            assertThat(selected).isFalse();
+        }
+
+        private static LiveSessionRequestFilter statusFilter(final Set<Integer> statuses) {
+            return LiveSessionRequestFilter.of(new TracingPayload("api-1", false, Set.of(), Set.of(), statuses));
+        }
+    }
+
     private static LiveSessionRequestFilter filter(final Set<String> methods, final Set<String> paths) {
         return LiveSessionRequestFilter.of(new TracingPayload("api-1", false, methods, paths, Set.of()));
     }

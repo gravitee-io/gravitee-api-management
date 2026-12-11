@@ -22,9 +22,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
- * The requests a live session captures, read from the start of the request: its method and its URL.
+ * The requests a live session captures: their method and URL, read from the start of the request, and their response
+ * status, only known once it ends.
  *
  * <p>A request is selected when its method is one of the methods <b>and</b> its URL contains one of the paths; an empty
  * list restricts nothing. The URL is the request URI as received, path and query string. The URL and the paths have only
@@ -32,16 +34,19 @@ import java.util.Set;
  * or copied encoded: no dot segment is resolved, no slash merged and {@code +} stays a plus. A malformed escape is kept
  * as received. Case is kept. {@code OTHER} selects every method the gateway does not name.</p>
  *
- * <p>The response statuses of the session are not read here: they are only known once the request ends.</p>
+ * <p>A response status is selected when it is one of the statuses; an empty list restricts nothing, and a missing status
+ * is selected only then.</p>
  */
 public final class LiveSessionRequestFilter {
 
     private final Set<HttpMethod> methods;
     private final List<String> paths;
+    private final Set<Long> statuses;
 
-    private LiveSessionRequestFilter(final Set<HttpMethod> methods, final List<String> paths) {
+    private LiveSessionRequestFilter(final Set<HttpMethod> methods, final List<String> paths, final Set<Long> statuses) {
         this.methods = methods;
         this.paths = paths;
+        this.statuses = statuses;
     }
 
     /**
@@ -58,11 +63,23 @@ public final class LiveSessionRequestFilter {
                     throw new IllegalArgumentException("Unknown method [" + method + "] in the filters of a live session", e);
                 }
             });
-        return new LiveSessionRequestFilter(methods, payload.paths().stream().map(LiveSessionRequestFilter::percentDecoded).toList());
+        return new LiveSessionRequestFilter(
+            methods,
+            payload.paths().stream().map(LiveSessionRequestFilter::percentDecoded).toList(),
+            payload.statuses().stream().map(Integer::longValue).collect(Collectors.toUnmodifiableSet())
+        );
     }
 
     public boolean selects(final HttpMethod method, final String uri) {
         return selectsMethod(method) && selectsUri(uri);
+    }
+
+    public boolean hasStatuses() {
+        return !statuses.isEmpty();
+    }
+
+    public boolean selectsStatus(final Long status) {
+        return statuses.isEmpty() || (status != null && statuses.contains(status));
     }
 
     private boolean selectsMethod(final HttpMethod method) {
