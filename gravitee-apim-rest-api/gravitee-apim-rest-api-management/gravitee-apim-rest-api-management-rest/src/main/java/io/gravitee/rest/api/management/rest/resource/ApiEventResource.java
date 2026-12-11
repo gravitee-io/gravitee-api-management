@@ -43,7 +43,7 @@ public class ApiEventResource extends AbstractResource {
 
     static final String PLANS_NOTE =
         " Without both API_PLAN[READ] and API_GATEWAY_DEFINITION[READ], the plans in the event payload leave out their security" +
-        " definition, flows, paths, selection rule and tags.";
+        " definition, flows, paths, selection rule, tags and excluded groups.";
 
     @Inject
     private EventService eventService;
