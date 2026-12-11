@@ -20,12 +20,17 @@ import static org.mockito.Mockito.mock;
 
 import fixtures.core.model.ApiCRDFixtures;
 import fixtures.core.model.PlanFixtures;
+import inmemory.KafkaPortRangeCrudServiceInMemory;
 import inmemory.PlanCrudServiceInMemory;
 import io.gravitee.apim.core.api.model.crd.ApiCRDSpec;
 import io.gravitee.apim.core.api.model.crd.PlanCRD;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.validation.Validator;
+import io.gravitee.definition.model.v4.plan.PlanMode;
+import io.gravitee.definition.model.v4.plan.PlanSecurity;
+import io.gravitee.definition.model.v4.plan.PlanStatus;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -116,5 +121,45 @@ class ValidatePlanDomainServiceTest {
 
     private static List<String> errorMessages(Validator.Result<ValidatePlanDomainService.Input> result) {
         return result.errors().orElseGet(List::of).stream().map(Validator.Error::getMessage).toList();
+    }
+
+    @Test
+    void should_refuse_two_native_plans_of_the_spec_on_the_same_ports_as_the_import_does() {
+        var withRealPortRanges = new ValidatePlanDomainService(
+            planValidator,
+            new VerifyPlanPortRangesDomainService(new KafkaPortRangeCrudServiceInMemory()),
+            planCrudService
+        );
+        ApiCRDSpec spec = ApiCRDFixtures.newBaseNativeSpec().type("NATIVE").build();
+        var plans = new LinkedHashMap<String, PlanCRD>();
+        plans.put("first", portRoutedPlan("first"));
+        plans.put("second", portRoutedPlan("second"));
+
+        var result = withRealPortRanges.validateAndSanitize(
+            new ValidatePlanDomainService.Input(AUDIT_INFO, spec, spec.getId(), plans, List.of())
+        );
+
+        assertThat(result.severe()).hasValueSatisfying(errors ->
+            assertThat(errors)
+                .extracting(Validator.Error::getMessage)
+                .containsExactly(
+                    "invalid plan [second]. Error: Port range [19093-19095] (bootstrap 19092) conflicts with plan 'first' on API '" +
+                        spec.getId() +
+                        "'"
+                )
+        );
+    }
+
+    private static PlanCRD portRoutedPlan(String id) {
+        return PlanCRD.builder()
+            .id(id)
+            .name(id)
+            .security(new PlanSecurity("key-less", "{}"))
+            .mode(PlanMode.STANDARD)
+            .status(PlanStatus.PUBLISHED)
+            .bootstrapPort(19092)
+            .brokerRangeStart(19093)
+            .brokerRangeEnd(19095)
+            .build();
     }
 }
