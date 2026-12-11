@@ -18,6 +18,8 @@ package io.gravitee.rest.api.management.rest.mapper;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus;
 import io.gravitee.common.data.domain.Page;
+import io.gravitee.rest.api.model.clientcertificate.ClientCertificateRequest;
+import io.gravitee.rest.api.model.clientcertificate.ClientCertificateRequestStatus;
 import io.gravitee.rest.api.model.clientcertificate.CreateClientCertificate;
 import io.gravitee.rest.api.model.clientcertificate.UpdateClientCertificate;
 import org.mapstruct.Mapper;
@@ -39,4 +41,20 @@ public interface ClientCertificateMapper {
     ClientCertificate toDomain(UpdateClientCertificate dto);
 
     Page<io.gravitee.rest.api.model.clientcertificate.ClientCertificate> map(Page<ClientCertificate> clientCertificatePage);
+
+    default ClientCertificateRequest toRequestDto(
+        io.gravitee.apim.core.application_certificate.model.ClientCertificateRequest request,
+        String subject
+    ) {
+        if (request == null) {
+            return null;
+        }
+        return new ClientCertificateRequest(
+            request.getId(),
+            request.getCsr() == null ? null : request.getCsr().pem(),
+            subject,
+            request.getStatus() == null ? null : ClientCertificateRequestStatus.valueOf(request.getStatus().name()),
+            request.getCreatedAt()
+        );
+    }
 }

@@ -1,0 +1,3 @@
+title: "[${application.name}] CSR Uploaded"
+message: |
+  A CSR has been uploaded for application "${application.name}".

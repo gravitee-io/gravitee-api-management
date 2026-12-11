@@ -28,16 +28,25 @@ public enum ApplicationHook implements Hook {
     SUBSCRIPTION_REJECTED("Subscription Rejected", "Triggered when a Subscription is rejected.", "SUBSCRIPTION"),
     SUBSCRIPTION_TRANSFERRED("Subscription Transferred", "Triggered when a Subscription is transferred.", "SUBSCRIPTION"),
     SUBSCRIPTION_FAILED("Subscription Failed", "Triggered when a Subscription fails.", "SUBSCRIPTION"),
-    NEW_SUPPORT_TICKET("New Support Ticket", "Triggered when a new support ticket is created", "SUPPORT");
+    NEW_SUPPORT_TICKET("New Support Ticket", "Triggered when a new support ticket is created", "SUPPORT"),
+    CSR_UPLOAD("CSR Upload", "Triggered when a CSR is uploaded for an application.", "CERTIFICATE", false),
+    CERTIFICATE_UPLOADED("Certificate Uploaded", "Triggered when a client certificate is added to the application.", "CERTIFICATE", false),
+    CERTIFICATE_EXPIRY("Certificate Expiry", "Triggered when a client certificate is about to expire.", "CERTIFICATE", false);
 
     private String label;
     private String description;
     private String category;
+    private final boolean includedInDefaultMailSubscription;
 
     ApplicationHook(String label, String description, String category) {
+        this(label, description, category, true);
+    }
+
+    ApplicationHook(String label, String description, String category, boolean includedInDefaultMailSubscription) {
         this.label = label;
         this.description = description;
         this.category = category;
+        this.includedInDefaultMailSubscription = includedInDefaultMailSubscription;
     }
 
     @Override
@@ -58,5 +67,9 @@ public enum ApplicationHook implements Hook {
     @Override
     public HookScope getScope() {
         return HookScope.APPLICATION;
+    }
+
+    public boolean isIncludedInDefaultMailSubscription() {
+        return includedInDefaultMailSubscription;
     }
 }

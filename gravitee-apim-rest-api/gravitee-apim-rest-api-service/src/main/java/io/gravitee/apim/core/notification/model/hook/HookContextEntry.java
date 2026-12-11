@@ -25,4 +25,6 @@ public enum HookContextEntry {
     OWNER,
     INTEGRATION_ID,
     USER_ID,
+    CLIENT_CERTIFICATE_ID,
+    CLIENT_CERTIFICATE_REQUEST_ID,
 }

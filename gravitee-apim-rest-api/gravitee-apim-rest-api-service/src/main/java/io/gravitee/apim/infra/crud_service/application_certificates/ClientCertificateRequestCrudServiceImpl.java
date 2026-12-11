@@ -51,6 +51,16 @@ public class ClientCertificateRequestCrudServiceImpl implements ClientCertificat
     }
 
     @Override
+    public Optional<ClientCertificateRequest> findById(String id) {
+        try {
+            log.debug("Find client certificate request: {}", id);
+            return clientCertificateRequestRepository.findById(id).map(ClientCertificateRequestAdapter.INSTANCE::toDomain);
+        } catch (TechnicalException e) {
+            throw new TechnicalDomainException("An error occurred while finding the client certificate request " + id, e);
+        }
+    }
+
+    @Override
     public Optional<ClientCertificateRequest> findByApplicationId(String applicationId) {
         try {
             log.debug("Find client certificate request of application: {}", applicationId);

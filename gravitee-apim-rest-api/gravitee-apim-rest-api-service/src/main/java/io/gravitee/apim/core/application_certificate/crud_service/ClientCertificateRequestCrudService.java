@@ -21,6 +21,8 @@ import java.util.Optional;
 public interface ClientCertificateRequestCrudService {
     ClientCertificateRequest create(ClientCertificateRequest request);
 
+    Optional<ClientCertificateRequest> findById(String id);
+
     /** An application has at most one request. */
     Optional<ClientCertificateRequest> findByApplicationId(String applicationId);
 

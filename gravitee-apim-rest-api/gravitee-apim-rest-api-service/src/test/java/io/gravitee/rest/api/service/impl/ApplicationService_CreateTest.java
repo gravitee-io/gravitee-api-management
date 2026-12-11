@@ -52,9 +52,11 @@ import io.gravitee.rest.api.model.application.SimpleApplicationSettings;
 import io.gravitee.rest.api.model.application.TlsSettings;
 import io.gravitee.rest.api.model.configuration.application.ApplicationGrantTypeEntity;
 import io.gravitee.rest.api.model.configuration.application.ApplicationTypeEntity;
+import io.gravitee.rest.api.model.notification.GenericNotificationConfigEntity;
 import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import io.gravitee.rest.api.service.AuditService;
+import io.gravitee.rest.api.service.GenericNotificationConfigService;
 import io.gravitee.rest.api.service.GroupService;
 import io.gravitee.rest.api.service.MembershipService;
 import io.gravitee.rest.api.service.ParameterService;
@@ -76,6 +78,7 @@ import io.gravitee.rest.api.service.exceptions.ClientIdAlreadyExistsException;
 import io.gravitee.rest.api.service.exceptions.InvalidAgentSettingsException;
 import io.gravitee.rest.api.service.exceptions.InvalidApplicationApiKeyModeException;
 import io.gravitee.rest.api.service.impl.configuration.application.registration.client.register.ClientRegistrationResponse;
+import io.gravitee.rest.api.service.notification.ApplicationHook;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
@@ -90,6 +93,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
@@ -158,6 +162,9 @@ public class ApplicationService_CreateTest {
     private ValidateApplicationImagesDomainService validateApplicationImagesDomainService =
         new ValidateApplicationImagesDomainServiceImpl();
 
+    @Mock
+    private GenericNotificationConfigService genericNotificationConfigService;
+
     private static final CertificateInfo VALID_CERT_INFO = new CertificateInfo(new Date(), "CN=unit-tests", "CN=unit-tests", "SHA256:abc");
 
     @BeforeEach
@@ -194,6 +201,41 @@ public class ApplicationService_CreateTest {
         assertNotNull(applicationEntity);
         assertEquals(APPLICATION_NAME, applicationEntity.getName());
         verify(applicationRepository).create(argThat(appToCreate -> appToCreate.getGroups().isEmpty()));
+    }
+
+    @Test
+    public void shouldLeaveCertificateHooksOffTheDefaultMailNotification() throws TechnicalException {
+        ApplicationSettings settings = new ApplicationSettings();
+        SimpleApplicationSettings clientSettings = new SimpleApplicationSettings();
+        clientSettings.setClientId(CLIENT_ID);
+        settings.setApp(clientSettings);
+        settings.setTls(TlsSettings.builder().clientCertificate(VALID_PEM).build());
+        when(newApplication.getSettings()).thenReturn(settings);
+        when(application.getId()).thenReturn("app-1");
+        when(application.getName()).thenReturn(APPLICATION_NAME);
+        when(application.getType()).thenReturn(ApplicationType.SIMPLE);
+        when(application.getApiKeyMode()).thenReturn(ApiKeyMode.UNSPECIFIED);
+        when(application.getStatus()).thenReturn(ApplicationStatus.ACTIVE);
+        when(applicationRepository.create(any())).thenReturn(application);
+        when(newApplication.getName()).thenReturn(APPLICATION_NAME);
+        when(newApplication.getDescription()).thenReturn("My description");
+        when(groupService.findByEvent(eq(GraviteeContext.getCurrentEnvironment()), any())).thenReturn(Collections.emptySet());
+        UserEntity user = new UserEntity();
+        user.setEmail("owner@example.com");
+        when(userService.findById(eq(GraviteeContext.getExecutionContext()), any())).thenReturn(user);
+        when(applicationConverter.toApplication(any(NewApplicationEntity.class))).thenCallRealMethod();
+
+        applicationService.create(GraviteeContext.getExecutionContext(), newApplication, USER_NAME);
+
+        ArgumentCaptor<GenericNotificationConfigEntity> notification = ArgumentCaptor.forClass(GenericNotificationConfigEntity.class);
+        verify(genericNotificationConfigService).create(notification.capture());
+        Assertions.assertThat(notification.getValue().getHooks())
+            .contains(ApplicationHook.SUBSCRIPTION_NEW.name())
+            .doesNotContain(
+                ApplicationHook.CSR_UPLOAD.name(),
+                ApplicationHook.CERTIFICATE_UPLOADED.name(),
+                ApplicationHook.CERTIFICATE_EXPIRY.name()
+            );
     }
 
     @Test

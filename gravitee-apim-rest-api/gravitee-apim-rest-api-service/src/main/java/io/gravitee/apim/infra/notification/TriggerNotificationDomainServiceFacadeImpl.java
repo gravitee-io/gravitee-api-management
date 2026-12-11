@@ -24,8 +24,11 @@ import io.gravitee.apim.core.notification.model.hook.portal.PortalHookContext;
 import io.gravitee.apim.infra.notification.internal.TemplateDataFetcher;
 import io.gravitee.rest.api.service.NotifierService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
+import io.gravitee.rest.api.service.notification.ApplicationHook;
+import io.gravitee.rest.api.service.notification.NotificationParamsBuilder;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -87,6 +90,16 @@ public class TriggerNotificationDomainServiceFacadeImpl implements TriggerNotifi
         List<Recipient> additionalRecipients
     ) {
         var notificationParameters = templateDataFetcher.fetchData(organizationId, context);
+        if (
+            context.getHook() instanceof ApplicationHook applicationHook && missingCertificateData(applicationHook, notificationParameters)
+        ) {
+            log.warn(
+                "Skipping application notification {} for {} because the certificate data is missing",
+                context.getHook().name(),
+                context.getApplicationId()
+            );
+            return;
+        }
         notifierService.trigger(
             new ExecutionContext(organizationId, environmentId),
             context.getHook(),
@@ -100,5 +113,14 @@ public class TriggerNotificationDomainServiceFacadeImpl implements TriggerNotifi
     public void triggerPortalNotification(String organizationId, String environmentId, PortalHookContext context) {
         var notificationParameters = templateDataFetcher.fetchData(organizationId, context);
         notifierService.trigger(new ExecutionContext(organizationId, environmentId), context.getHook(), notificationParameters);
+    }
+
+    private static boolean missingCertificateData(ApplicationHook hook, Map<String, Object> notificationParameters) {
+        return switch (hook) {
+            case CSR_UPLOAD, CERTIFICATE_UPLOADED, CERTIFICATE_EXPIRY -> !notificationParameters.containsKey(
+                NotificationParamsBuilder.PARAM_CLIENT_CERTIFICATE
+            );
+            default -> false;
+        };
     }
 }
