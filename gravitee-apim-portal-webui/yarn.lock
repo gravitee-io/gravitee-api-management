@@ -3928,7 +3928,7 @@ __metadata:
     redoc: "npm:2.5.4"
     resize-observer-polyfill: "npm:1.5.1"
     rxjs: "npm:7.8.2"
-    swagger-ui: "npm:5.36.0"
+    swagger-ui: "patch:swagger-ui@npm%3A5.36.0#~/.yarn/patches/swagger-ui-npm-5.36.0-b380c22668.patch"
     ts-node: "npm:10.9.2"
     tslib: "npm:2.8.1"
     typescript: "npm:5.9.3"
@@ -17738,6 +17738,50 @@ __metadata:
     xml-but-prettier: "npm:^1.0.1"
     zenscroll: "npm:^4.0.2"
   checksum: 10c0/ce77ec401981d139e8cb4b3967b30803d1f158934bebbf13f3db6a27da25ea5a7cf667331b79957df77ecc5c09fc8690cee68a751ba0e326cdc80cd22ede453d
+  languageName: node
+  linkType: hard
+
+"swagger-ui@patch:swagger-ui@npm%3A5.36.0#~/.yarn/patches/swagger-ui-npm-5.36.0-b380c22668.patch":
+  version: 5.36.0
+  resolution: "swagger-ui@patch:swagger-ui@npm%3A5.36.0#~/.yarn/patches/swagger-ui-npm-5.36.0-b380c22668.patch::version=5.36.0&hash=bfddca"
+  dependencies:
+    "@babel/runtime-corejs3": "npm:^7.27.1"
+    "@scarf/scarf": "npm:=1.4.0"
+    "@tanstack/react-virtual": "npm:=3.14.10"
+    base64-js: "npm:^1.5.1"
+    buffer: "npm:^6.0.3"
+    classnames: "npm:^2.5.1"
+    css.escape: "npm:1.5.1"
+    deep-extend: "npm:0.6.0"
+    dompurify: "npm:^3.4.17"
+    ieee754: "npm:^1.2.1"
+    immutable: "npm:^5.1.9"
+    js-file-download: "npm:^0.4.12"
+    js-yaml: "npm:=4.3.2"
+    lodash: "npm:^4.18.1"
+    prop-types: "npm:^15.8.1"
+    randexp: "npm:^0.5.3"
+    randombytes: "npm:^2.1.0"
+    react: "npm:>=16.8.0 <20"
+    react-copy-to-clipboard: "npm:5.1.1"
+    react-debounce-input: "npm:=3.3.0"
+    react-dom: "npm:>=16.8.0 <20"
+    react-immutable-proptypes: "npm:2.2.0"
+    react-immutable-pure-component: "npm:^2.2.0"
+    react-inspector: "npm:^6.0.1"
+    react-redux: "npm:^9.3.0"
+    react-syntax-highlighter: "npm:^16.0.0"
+    redux: "npm:^5.0.1"
+    remarkable: "npm:^2.0.1"
+    reselect: "npm:^5.1.1"
+    serialize-error: "npm:^8.1.0"
+    sha.js: "npm:^2.4.12"
+    swagger-client: "npm:^3.39.0"
+    url-parse: "npm:^1.5.10"
+    xml: "npm:=1.0.1"
+    xml-but-prettier: "npm:^1.0.1"
+    zenscroll: "npm:^4.0.2"
+  checksum: 10c0/144fc60bd0f7f9e8746f7dd5687afcc8c8d49f6583f2c195597c82ed07c9a2537ac62424f0e0f11f3a5b1f8e075e76c7d9629a9df72780e6a42f221ba81a257b
   languageName: node
   linkType: hard
 
