@@ -23,6 +23,7 @@ import io.gravitee.apim.core.group.model.crd.GroupCRDSpec;
 import io.gravitee.apim.core.group.query_service.GroupQueryService;
 import io.gravitee.apim.core.group.use_case.ImportGroupCRDUseCase;
 import io.gravitee.apim.core.group.use_case.ValidateGroupCRDUseCase;
+import io.gravitee.apim.rest.api.automation.exception.HRIDNotFoundException;
 import io.gravitee.apim.rest.api.automation.helpers.CrdIdHelper;
 import io.gravitee.apim.rest.api.automation.mapper.GroupMapper;
 import io.gravitee.apim.rest.api.automation.model.GroupSpec;
@@ -30,7 +31,6 @@ import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.rest.annotation.Permission;
 import io.gravitee.rest.api.rest.annotation.Permissions;
-import io.gravitee.rest.api.service.GroupService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import jakarta.inject.Inject;
@@ -59,9 +59,6 @@ public class GroupsResource extends AbstractResource {
 
     @Inject
     private ValidateGroupCRDUseCase validateGroupCRDUseCase;
-
-    @Inject
-    private GroupService groupService;
 
     @Inject
     private GroupQueryService groupQueryService;
@@ -106,12 +103,11 @@ public class GroupsResource extends AbstractResource {
 
         var status = importGroupCRDUseCase.execute(new ImportGroupCRDUseCase.Input(auditInfo, groupCRDSpec)).status();
 
-        var state = GroupMapper.INSTANCE.groupSpecAndStatusToGroupState(spec, status, executionContext);
-        // The group's defaults as stored, not the request's: an omitted object leaves them as they were, and an
-        // unknown role name leaves its scope without a default.
-        state.setDefaultMemberRoles(
-            GroupMapper.INSTANCE.groupEntityToDefaultMemberRoles(groupService.findById(executionContext, status.getId()))
-        );
+        // The import keeps what it does not apply (members under ignoreMembers, unknown members and default roles): answer
+        // the group as it stored it, built like the GET, so that clients need no GET. The import's errors are kept.
+        var state = getGroupResource()
+            .storedState(executionContext, status.getId(), GroupMapper.INSTANCE.toErrors(status.getErrors()))
+            .orElseThrow(() -> new HRIDNotFoundException(spec.getHrid()));
         return Response.ok(state).build();
     }
 
