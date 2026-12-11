@@ -155,6 +155,7 @@ import io.gravitee.apim.core.plan.domain_service.PlanValidatorDomainService;
 import io.gravitee.apim.core.plan.domain_service.ReorderPlanDomainService;
 import io.gravitee.apim.core.plan.domain_service.UpdatePlanDomainService;
 import io.gravitee.apim.core.plan.domain_service.ValidatePlanDomainService;
+import io.gravitee.apim.core.plan.exception.PortRangeConflictException;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.policy.domain_service.PolicyValidationDomainService;
 import io.gravitee.apim.core.portal.exception.PathConflictException;
@@ -2681,6 +2682,32 @@ class ImportApiCRDUseCaseTest {
                 spec.toBuilder().state("STARTED").plans(stagedPlans).build(),
                 ApiNotDeployableException.withoutPublishedPlanToStart(API_ID)
             );
+        }
+
+        @Test
+        void should_refuse_two_plans_of_the_spec_on_the_same_kafka_ports_as_the_import_does() {
+            var spec = aNativeApiCRD().build();
+            var plan = spec.getPlans().values().iterator().next();
+            var first = plan
+                .toBuilder()
+                .id("first-plan-id")
+                .name("first")
+                .bootstrapPort(19092)
+                .brokerRangeStart(19093)
+                .brokerRangeEnd(19095)
+                .build();
+            var plans = new LinkedHashMap<String, PlanCRD>();
+            plans.put("first", first);
+            plans.put("second", first.toBuilder().id("second-plan-id").name("second").build());
+            var conflict = new PortRangeConflictException("first-plan-id", API_ID, 19093, 19095, 19092).getMessage();
+
+            var refusal = "invalid plan [second]. Error: " + conflict;
+            assertThat(dryRunSevereErrors(spec.toBuilder().plans(plans).build())).containsExactly(refusal);
+            assertThat(
+                catchThrowable(() -> useCase.execute(new ImportApiCRDUseCase.Input(AUDIT_INFO, spec.toBuilder().plans(plans).build())))
+            )
+                .isInstanceOf(ValidationDomainException.class)
+                .hasMessageContaining(refusal);
         }
 
         private void assertRefusedAsByTheImport(ApiCRDSpec spec, Exception expected) {
