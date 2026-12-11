@@ -18,6 +18,7 @@ package io.gravitee.apim.core.api.domain_service;
 import io.gravitee.apim.core.DomainService;
 import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.api.model.crd.ApiCRDSpec;
+import io.gravitee.apim.core.api_product.query_service.ApiProductQueryService;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.category.domain_service.ValidateCategoryIdsDomainService;
 import io.gravitee.apim.core.documentation.domain_service.ValidatePagesDomainService;
@@ -32,6 +33,7 @@ import io.gravitee.apim.core.member.domain_service.ValidateCRDMembersDomainServi
 import io.gravitee.apim.core.member.model.MembershipReferenceType;
 import io.gravitee.apim.core.notification.domain_service.ValidatePortalNotificationDomainService;
 import io.gravitee.apim.core.plan.domain_service.ValidatePlanDomainService;
+import io.gravitee.apim.core.plan.query_service.PlanQueryService;
 import io.gravitee.apim.core.resource.domain_service.ValidateResourceDomainService;
 import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.definition.model.v4.flow.AbstractFlow;
@@ -39,9 +41,13 @@ import io.gravitee.definition.model.v4.flow.Flow;
 import io.gravitee.definition.model.v4.flow.selector.HttpSelector;
 import io.gravitee.definition.model.v4.listener.ListenerType;
 import io.gravitee.definition.model.v4.nativeapi.kafka.KafkaListener;
+import io.gravitee.definition.model.v4.plan.PlanStatus;
+import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity.ReferenceType;
+import io.gravitee.rest.api.service.exceptions.ApiNotDeployableException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 
@@ -78,6 +84,10 @@ public class ValidateApiCRDDomainService implements Validator<ValidateApiCRDDoma
     private final ApiCRDTargetDomainService apiCRDTargetDomainService;
 
     private final CRDMembersDomainService membersDomainService;
+
+    private final PlanQueryService planQueryService;
+
+    private final ApiProductQueryService apiProductQueryService;
 
     @Override
     public Validator.Result<ValidateApiCRDDomainService.Input> validateAndSanitize(ValidateApiCRDDomainService.Input input) {
@@ -165,7 +175,40 @@ public class ValidateApiCRDDomainService implements Validator<ValidateApiCRDDoma
             membersDomainService.checkApiMembersUpdate(input.auditInfo(), api.getId(), sanitizedSpec.getMembers())
         );
 
+        if (Api.LifecycleState.STARTED.name().equals(sanitizedSpec.getState())) {
+            existingApi
+                .filter(api -> api.getLifecycleState() != Api.LifecycleState.STARTED)
+                .filter(api -> !canStart(api.getId(), input.auditInfo().environmentId(), sanitizedSpec))
+                .ifPresent(api ->
+                    errors.add(Error.severe("%s", ApiNotDeployableException.withoutPublishedPlanToStart(api.getId()).getMessage()))
+                );
+        }
+
         return Validator.Result.ofBoth(new ValidateApiCRDDomainService.Input(input.auditInfo(), sanitizedSpec), errors);
+    }
+
+    // The import starts a stored API once the spec's plans are written, and the start refuses an API without a published plan
+    // of its own or of an API product: refuse it here, or a failure leaves the API saved but not started
+    private boolean canStart(String apiId, String environmentId, ApiCRDSpec spec) {
+        var specPublishesAPlan = Optional.ofNullable(spec.getPlans())
+            .orElse(Map.of())
+            .values()
+            .stream()
+            .anyMatch(plan -> isPublishedOrDeprecated(plan.getStatus()));
+        return specPublishesAPlan || anApiProductPublishesAPlan(apiId, environmentId);
+    }
+
+    private boolean anApiProductPublishesAPlan(String apiId, String environmentId) {
+        return apiProductQueryService
+            .findByApiId(apiId)
+            .stream()
+            .filter(product -> Objects.equals(product.getEnvironmentId(), environmentId))
+            .flatMap(product -> planQueryService.findAllByReferenceIdAndReferenceType(product.getId(), ReferenceType.API_PRODUCT).stream())
+            .anyMatch(plan -> isPublishedOrDeprecated(plan.getPlanStatus()));
+    }
+
+    private static boolean isPublishedOrDeprecated(PlanStatus status) {
+        return status == PlanStatus.PUBLISHED || status == PlanStatus.DEPRECATED;
     }
 
     private void validateAgainstExistingApi(Api existingApi, ApiCRDSpec spec) {
