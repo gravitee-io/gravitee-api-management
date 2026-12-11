@@ -1,0 +1,29 @@
+databaseChangeLog:
+  - changeSet:
+      id: 4.14.0_25_create_custom_plugins_table
+      author: GraviteeSource Team
+      changes:
+        - createTable:
+            tableName: ${gravitee_prefix}custom_plugins
+            columns:
+              - column: {name: id, type: nvarchar(64), constraints: { nullable: false, primaryKey: true, primaryKeyName: "pk_${gravitee_prefix}custom_plugins" } }
+              - column: { name: organization_id, type: nvarchar(64), constraints: { nullable: false } }
+              - column: { name: type, type: nvarchar(32), constraints: { nullable: false } }
+              # Lowercase only: the upload refuses any other plugin id, so case-insensitive collations compare it exactly.
+              - column: { name: plugin_id, type: nvarchar(128), constraints: { nullable: false } }
+              - column: { name: name, type: nvarchar(256), constraints: { nullable: false } }
+              - column: { name: version, type: nvarchar(64), constraints: { nullable: false } }
+              - column: { name: description, type: nvarchar(1024) }
+              - column: { name: category, type: nvarchar(64) }
+              - column: { name: feature, type: nvarchar(128) }
+              - column: { name: definition, type: nclob, constraints: { nullable: false } }
+              - column: { name: icon, type: nclob }
+              - column: { name: checksum, type: nvarchar(64), constraints: { nullable: false } }
+              - column: { name: created_by, type: nvarchar(64) }
+              - column: { name: created_at, type: timestamp(6), constraints: { nullable: false } }
+              - column: { name: updated_at, type: timestamp(6), constraints: { nullable: false } }
+        # One plugin per type and plugin id in an organization; also serves the organization listing.
+        - addUniqueConstraint:
+            constraintName: uk_${gravitee_prefix}custom_plugins_org_type_plugin_id
+            columnNames: organization_id, type, plugin_id
+            tableName: ${gravitee_prefix}custom_plugins
