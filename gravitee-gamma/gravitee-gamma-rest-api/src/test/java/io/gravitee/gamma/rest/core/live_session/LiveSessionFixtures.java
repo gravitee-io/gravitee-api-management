@@ -19,6 +19,7 @@ import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.gamma.rest.core.live_session.model.NewLiveSessionCommand;
+import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCall;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -121,5 +122,25 @@ public final class LiveSessionFixtures {
             .includeBodies(true)
             .deploymentId(DEPLOYMENT_ID)
             .filters(LiveSession.Filters.none());
+    }
+
+    /**
+     * The call numbered {@code number}, started {@code number} milliseconds after {@link #NOW}: the higher the number, the
+     * newer the call. Its ids are hexadecimal like the ones of the traces, so that they sort as their numbers do.
+     */
+    public static LiveSessionCall.LiveSessionCallBuilder aCall(int number) {
+        return LiveSessionCall.builder()
+            .id("%016x".formatted(number))
+            .traceId("%032x".formatted(number))
+            .method("GET")
+            .path("/pets/" + number + "?verbose=true")
+            .status(200)
+            .durationMs(number)
+            .startedAt(NOW.plusMillis(number));
+    }
+
+    /** As a client builds it from a row: its {@code startedAt}, an underscore, its {@code id}. */
+    public static String positionOf(LiveSessionCall call) {
+        return call.startedAt() + "_" + call.id();
     }
 }
