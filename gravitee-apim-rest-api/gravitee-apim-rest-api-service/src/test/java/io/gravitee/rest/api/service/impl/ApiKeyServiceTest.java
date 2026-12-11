@@ -78,11 +78,16 @@ import io.gravitee.rest.api.service.notification.NotificationParamsBuilder;
 import io.gravitee.rest.api.service.v4.ApiTemplateService;
 import io.gravitee.rest.api.service.v4.PlanSearchService;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -161,6 +166,13 @@ public class ApiKeyServiceTest {
     @BeforeEach
     void findAnyApplication() {
         when(applicationService.findById(any(), any())).thenReturn(new ApplicationEntity());
+    }
+
+    @BeforeEach
+    void resolvePreviousKeyExpiryToItsDefault() {
+        lenient()
+            .when(parameterService.find(any(), eq(Key.PLAN_SECURITY_APIKEY_RENEWAL_PREVIOUS_KEY_EXPIRY), any(ParameterReferenceType.class)))
+            .thenReturn(Key.PLAN_SECURITY_APIKEY_RENEWAL_PREVIOUS_KEY_EXPIRY.defaultValue());
     }
 
     @Test
@@ -2001,6 +2013,214 @@ public class ApiKeyServiceTest {
                 assertNull(auditedApiKey.getKey());
                 assertNull(auditedApiKey.getHash());
             }
+        }
+    }
+
+    @Nested
+    @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+    class ConfiguredPreviousKeyExpiry {
+
+        @Test
+        void should_expire_previous_keys_two_hours_after_the_renewal_when_the_setting_is_left_at_its_default() throws TechnicalException {
+            configurePreviousKeyExpiry("PT2H");
+            ApiKey previous = subscriptionKey();
+            SubscriptionEntity subscription = renewableSubscription(null);
+
+            Instant before = renewalWindowStart();
+            apiKeyService.renew(GraviteeContext.getExecutionContext(), subscription);
+            Instant after = Instant.now();
+
+            assertOverlapFromRenewal(previous.getExpireAt(), before, after, Duration.ofHours(2));
+        }
+
+        @Test
+        void should_expire_previous_keys_after_the_configured_duration_on_subscription_renewal() throws TechnicalException {
+            configurePreviousKeyExpiry("P14D");
+            ApiKey previous = subscriptionKey();
+            SubscriptionEntity subscription = renewableSubscription(null);
+
+            Instant before = renewalWindowStart();
+            apiKeyService.renew(GraviteeContext.getExecutionContext(), subscription);
+            Instant after = Instant.now();
+
+            assertOverlapFromRenewal(previous.getExpireAt(), before, after, Duration.ofDays(14));
+        }
+
+        @Test
+        void should_still_cap_a_previous_key_that_is_not_shared_at_the_subscription_end() throws TechnicalException {
+            configurePreviousKeyExpiry("P14D");
+            Date subscriptionEnd = Date.from(Instant.now().plus(1, ChronoUnit.DAYS));
+            ApiKey previous = subscriptionKey();
+            SubscriptionEntity subscription = renewableSubscription(subscriptionEnd);
+
+            apiKeyService.renew(GraviteeContext.getExecutionContext(), subscription);
+
+            assertEquals(subscriptionEnd, previous.getExpireAt());
+        }
+
+        @Test
+        void should_push_every_unexpired_previous_key_to_the_same_date_on_shared_application_renewal() throws TechnicalException {
+            configurePreviousKeyExpiry("P14D");
+            ApplicationEntity application = new ApplicationEntity();
+            application.setId("my-test-app");
+            application.setApiKeyMode(ApiKeyMode.SHARED);
+
+            ApiKey newApiKey = buildTestApiKey("apiKey-X");
+            ApiKey withoutExpiry = buildTestApiKey("apiKey-2");
+            ApiKey fromAnEarlierRenewal = buildTestApiKey("apiKey-3");
+            fromAnEarlierRenewal.setExpireAt(Date.from(Instant.now().plus(30, ChronoUnit.MINUTES)));
+            ApiKey alreadyExpired = buildTestApiKey("apiKey-4");
+            Date expiredAt = Date.from(Instant.now().minus(1, ChronoUnit.DAYS));
+            alreadyExpired.setExpireAt(expiredAt);
+
+            when(apiKeyRepository.findByApplication("my-test-app")).thenReturn(
+                List.of(withoutExpiry, newApiKey, fromAnEarlierRenewal, alreadyExpired)
+            );
+            when(apiKeyRepository.create(any())).thenReturn(newApiKey);
+            when(apiKeyRepository.update(any())).thenAnswer(returnsFirstArg());
+
+            Instant before = renewalWindowStart();
+            apiKeyService.renew(GraviteeContext.getExecutionContext(), application);
+            Instant after = Instant.now();
+
+            assertOverlapFromRenewal(withoutExpiry.getExpireAt(), before, after, Duration.ofDays(14));
+            assertEquals(withoutExpiry.getExpireAt(), fromAnEarlierRenewal.getExpireAt(), "the whole set moves to one date");
+            assertEquals(expiredAt, alreadyExpired.getExpireAt());
+            assertNull(newApiKey.getExpireAt());
+        }
+
+        @Test
+        void should_count_the_configured_duration_from_the_renewal_when_restoring_a_custom_value() throws TechnicalException {
+            configurePreviousKeyExpiry("P14D");
+            ApplicationEntity application = sharedApplication();
+            allowCustomApiKeys();
+            ApiKey current = buildTestApiKey("current-key");
+            current.setKey("current-key1");
+            current.setApplication(application.getId());
+            current.setSubscriptions(List.of("sub1"));
+            ApiKey restored = buildTestApiKey("previous-key");
+            restored.setKey("previous-key");
+            restored.setApplication(application.getId());
+            restored.setCreatedAt(Date.from(Instant.parse("2020-01-01T00:00:00Z")));
+            restored.setExpireAt(Date.from(Instant.now().plus(30, ChronoUnit.MINUTES)));
+            restored.setSubscriptions(List.of("sub1"));
+            when(apiKeyRepository.findByKeyAndEnvironmentId(eq("previous-key"), anyString())).thenReturn(List.of(restored));
+            when(apiKeyRepository.findByApplication(application.getId())).thenReturn(List.of(current, restored));
+            when(apiKeyRepository.update(any())).thenAnswer(returnsFirstArg());
+
+            // The stored expiry is a Date, so the bounds are compared at its millisecond precision.
+            Instant before = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+            apiKeyService.renew(GraviteeContext.getExecutionContext(), application, "previous-key");
+            Instant after = Instant.now();
+
+            // The restored row was created in 2020; counting from it would leave no overlap at all.
+            Instant expiry = current.getExpireAt().toInstant();
+            assertFalse(expiry.isBefore(before.plus(Duration.ofDays(14))));
+            assertFalse(expiry.isAfter(after.plus(Duration.ofDays(14))));
+        }
+
+        @Test
+        void should_count_the_configured_duration_from_the_renewal_when_reusing_an_old_key_row() throws TechnicalException {
+            configurePreviousKeyExpiry("P14D");
+            when(
+                parameterService.findAsBoolean(
+                    eq(GraviteeContext.getExecutionContext()),
+                    eq(Key.PLAN_SECURITY_APIKEY_CUSTOM_REUSE_ALLOWED),
+                    eq(ParameterReferenceType.ENVIRONMENT)
+                )
+            ).thenReturn(true);
+            ApiKey previous = subscriptionKey();
+            SubscriptionEntity subscription = renewableSubscription(null);
+            subscription.setReferenceId(API_ID);
+            subscription.setReferenceType("API");
+
+            // The row carrying this custom value was created long ago; reactivating it does not move createdAt.
+            ApiKey reusable = new ApiKey();
+            reusable.setId("reused-row");
+            reusable.setKey(CUSTOM_API_KEY);
+            reusable.setApplication(APPLICATION_ID);
+            reusable.setSubscriptions(new ArrayList<>(List.of("old-sub")));
+            reusable.setCreatedAt(Date.from(Instant.now().minus(60, ChronoUnit.DAYS)));
+            reusable.setRevoked(true);
+            when(apiKeyRepository.findByKeyAndReferenceIdAndReferenceType(CUSTOM_API_KEY, API_ID, "API")).thenReturn(Optional.of(reusable));
+
+            Instant before = renewalWindowStart();
+            apiKeyService.renew(GraviteeContext.getExecutionContext(), subscription, CUSTOM_API_KEY);
+            Instant after = Instant.now();
+
+            assertOverlapFromRenewal(previous.getExpireAt(), before, after, Duration.ofDays(14));
+        }
+
+        @Test
+        void should_not_touch_any_key_when_the_configured_expiry_cannot_be_parsed() throws TechnicalException {
+            configurePreviousKeyExpiry("banana");
+            ApplicationEntity application = new ApplicationEntity();
+            application.setId("my-test-app");
+            application.setApiKeyMode(ApiKeyMode.SHARED);
+
+            assertThrows(DateTimeParseException.class, () -> apiKeyService.renew(GraviteeContext.getExecutionContext(), application));
+
+            // The overlap is resolved before anything is written, so no half-renewed key is left behind.
+            verify(apiKeyRepository, never()).create(any());
+            verify(apiKeyRepository, never()).update(any());
+        }
+
+        private void configurePreviousKeyExpiry(String isoDuration) {
+            when(
+                parameterService.find(
+                    eq(GraviteeContext.getExecutionContext()),
+                    eq(Key.PLAN_SECURITY_APIKEY_RENEWAL_PREVIOUS_KEY_EXPIRY),
+                    eq(ParameterReferenceType.ENVIRONMENT)
+                )
+            ).thenReturn(isoDuration);
+        }
+
+        private ApiKey subscriptionKey() throws TechnicalException {
+            ApiKey previous = new ApiKey();
+            previous.setId("previous-key");
+            previous.setKey("123-456-789");
+            previous.setCreatedAt(new Date());
+            previous.setApplication(APPLICATION_ID);
+            previous.setSubscriptions(List.of(SUBSCRIPTION_ID));
+            when(apiKeyRepository.findBySubscription(SUBSCRIPTION_ID)).thenReturn(Set.of(previous));
+            return previous;
+        }
+
+        private SubscriptionEntity renewableSubscription(Date endingAt) throws TechnicalException {
+            SubscriptionEntity subscription = new SubscriptionEntity();
+            subscription.setId(SUBSCRIPTION_ID);
+            subscription.setPlan(PLAN_ID);
+            subscription.setApplication(APPLICATION_ID);
+            subscription.setApi(API_ID);
+            subscription.setStatus(SubscriptionStatus.ACCEPTED);
+            subscription.setEndingAt(endingAt);
+
+            ApiModel api = new ApiModel();
+            api.setId(API_ID);
+            PlanEntity plan = new PlanEntity();
+            plan.setSecurity(PlanSecurityType.API_KEY);
+
+            when(apiKeyGenerator.generate()).thenReturn(API_KEY);
+            when(subscriptionService.findById(SUBSCRIPTION_ID)).thenReturn(subscription);
+            when(subscriptionService.findByIdIn(any())).thenReturn(Set.of(subscription));
+            when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN_ID)).thenReturn(plan);
+            when(apiTemplateService.findByIdForTemplates(eq(GraviteeContext.getExecutionContext()), any())).thenReturn(api);
+            when(apiKeyRepository.create(any())).thenAnswer(returnsFirstArg());
+            when(apiKeyRepository.update(any())).thenAnswer(returnsFirstArg());
+            return subscription;
+        }
+
+        /** The overlap runs from the renewal, so the expiry is pinned to the window the call ran in. */
+        private void assertOverlapFromRenewal(Date expireAt, Instant before, Instant after, Duration overlap) {
+            assertNotNull(expireAt, "expected an expiry");
+            Instant actual = expireAt.toInstant();
+            assertFalse(actual.isBefore(before.plus(overlap)), "expiry " + actual + " is earlier than " + before.plus(overlap));
+            assertFalse(actual.isAfter(after.plus(overlap)), "expiry " + actual + " is later than " + after.plus(overlap));
+        }
+
+        /** The stored expiry is a Date, so the lower bound is compared at its millisecond precision. */
+        private Instant renewalWindowStart() {
+            return Instant.now().truncatedTo(ChronoUnit.MILLIS);
         }
     }
 

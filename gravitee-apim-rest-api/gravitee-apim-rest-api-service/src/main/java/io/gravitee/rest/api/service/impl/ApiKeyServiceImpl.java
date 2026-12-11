@@ -187,10 +187,11 @@ public class ApiKeyServiceImpl extends TransactionalService implements ApiKeySer
         try {
             log.debug("Renew API Key for subscription {}", subscription.getId());
 
+            final Duration overlap = previousKeyExpiry(executionContext);
             ApiKey newApiKey = createOrReuseForSubscription(executionContext, subscription, customApiKey);
 
             // Expire previously generated keys
-            expireApiKeys(executionContext, apiKeyRepository.findBySubscription(subscription.getId()), newApiKey);
+            expireApiKeys(executionContext, apiKeyRepository.findBySubscription(subscription.getId()), newApiKey, overlap);
 
             ApiKeyEntity newApiKeyEntity = convert(executionContext, newApiKey);
             // Audit
@@ -245,20 +246,18 @@ public class ApiKeyServiceImpl extends TransactionalService implements ApiKeySer
         }
     }
 
-    /**
-     * Random renewal, and a custom value this application has never used. The two-hour deadline comes from the new
-     * key's creation time, which is now.
-     */
+    /** Random renewal, and a custom value this application has never used. */
     private ApiKeyEntity renewGeneratedKey(ExecutionContext executionContext, ApplicationEntity application, String customApiKey) {
         try {
             log.debug("Renew API Key for application {}", application.getId());
 
+            final Duration overlap = previousKeyExpiry(executionContext);
             ApiKey newApiKey = generateForApplication(application.getId(), customApiKey, executionContext.getEnvironmentId());
             newApiKey = apiKeyRepository.create(newApiKey);
 
             // Expire previously generated keys
             Collection<ApiKey> allApiKeys = apiKeyRepository.findByApplication(application.getId());
-            expireApiKeys(executionContext, allApiKeys, newApiKey);
+            expireApiKeys(executionContext, allApiKeys, newApiKey, overlap);
 
             // add all subscriptions to the new key
             newApiKey = addSharedSubscriptions(allApiKeys, newApiKey);
@@ -288,6 +287,7 @@ public class ApiKeyServiceImpl extends TransactionalService implements ApiKeySer
     private ApiKeyEntity renewWithCustomValue(ExecutionContext executionContext, ApplicationEntity application, String value)
         throws TechnicalException {
         log.debug("Renew API Key for application {}", application.getId());
+        final Duration overlap = previousKeyExpiry(executionContext);
         Date now = new Date();
         List<ApiKey> keysWithValue = apiKeyRepository.findByKeyAndEnvironmentId(value, executionContext.getEnvironmentId());
         boolean ownedByAnotherApplication = keysWithValue.stream().anyMatch(apiKey -> !application.getId().equals(apiKey.getApplication()));
@@ -317,7 +317,7 @@ public class ApiKeyServiceImpl extends TransactionalService implements ApiKeySer
         ApiKey restored = apiKeyRepository.update(toRestore);
 
         List<ApiKey> allApiKeys = apiKeyRepository.findByApplication(application.getId());
-        expireApiKeysAt(executionContext, allApiKeys, restored, Date.from(now.toInstant().plus(Duration.ofHours(2))));
+        expireApiKeys(executionContext, allApiKeys, restored, overlap);
         restored = addSharedSubscriptions(allApiKeys, restored);
 
         ApiKeyEntity restoredEntity = convert(executionContext, restored);
@@ -342,7 +342,7 @@ public class ApiKeyServiceImpl extends TransactionalService implements ApiKeySer
     }
 
     /**
-     * A live row that is not the current key is the previous key, still inside its two-hour window. Otherwise the most
+     * A live row that is not the current key is the previous key, still inside its overlap window. Otherwise the most
      * recently updated revoked or expired row is restored, and no second row is inserted.
      */
     private ApiKey selectRowToRestore(List<ApiKey> candidates, Date now) {
@@ -373,10 +373,20 @@ public class ApiKeyServiceImpl extends TransactionalService implements ApiKeySer
         }
     }
 
-    private void expireApiKeys(ExecutionContext executionContext, Collection<ApiKey> apiKeys, ApiKey activeApiKey)
+    /** Counts from the renewal: a reused key row keeps its original createdAt, which is in the past. */
+    private void expireApiKeys(ExecutionContext executionContext, Collection<ApiKey> apiKeys, ApiKey activeApiKey, Duration overlap)
         throws TechnicalException {
-        Instant expirationInst = activeApiKey.getCreatedAt().toInstant().plus(Duration.ofHours(2));
-        expireApiKeysAt(executionContext, apiKeys, activeApiKey, Date.from(expirationInst));
+        expireApiKeysAt(executionContext, apiKeys, activeApiKey, Date.from(Instant.now().plus(overlap)));
+    }
+
+    private Duration previousKeyExpiry(ExecutionContext executionContext) {
+        return Duration.parse(
+            parameterService.find(
+                executionContext,
+                Key.PLAN_SECURITY_APIKEY_RENEWAL_PREVIOUS_KEY_EXPIRY,
+                ParameterReferenceType.ENVIRONMENT
+            )
+        );
     }
 
     private void expireApiKeysAt(ExecutionContext executionContext, Collection<ApiKey> apiKeys, ApiKey activeApiKey, Date expirationDate)
@@ -425,7 +435,7 @@ public class ApiKeyServiceImpl extends TransactionalService implements ApiKeySer
 
     /**
      * While a live key exists, a new subscription is attached to every key of the application, including the previous
-     * key during the two-hour overlap and keys that are already revoked.
+     * key during the overlap and keys that are already revoked.
      */
     private ApiKeyEntity attachSubscriptionToExistingKeys(
         ExecutionContext executionContext,
