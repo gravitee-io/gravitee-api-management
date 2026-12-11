@@ -19,6 +19,8 @@ import io.gravitee.apim.core.DomainService;
 import io.gravitee.apim.core.plan.crud_service.KafkaPortRangeCrudService;
 import io.gravitee.apim.core.plan.exception.PlanInvalidException;
 import io.gravitee.apim.core.plan.exception.PortRangeConflictException;
+import io.gravitee.apim.core.plan.model.KafkaPortRange;
+import java.util.List;
 import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
 
@@ -78,6 +80,28 @@ public class VerifyPlanPortRangesDomainService {
             var first = conflicts.get(0);
             throw new PortRangeConflictException(first.getPlanId(), first.getApiId(), rangeStart, rangeEnd, bootstrapPort);
         }
+    }
+
+    /**
+     * The same overlap rule as the conflict query, against allocations that are not stored yet, such as the plans an import
+     * writes before this one.
+     *
+     * @throws PortRangeConflictException  if the candidate allocation overlaps with one of {@code others}
+     */
+    public void verifyAgainst(List<KafkaPortRange> others, int bootstrapPort, int rangeStart, int rangeEnd) {
+        others
+            .stream()
+            .filter(
+                other ->
+                    (other.getRangeStart() <= rangeEnd && other.getRangeEnd() >= rangeStart) ||
+                    (bootstrapPort >= other.getRangeStart() && bootstrapPort <= other.getRangeEnd()) ||
+                    (other.getBootstrapPort() >= rangeStart && other.getBootstrapPort() <= rangeEnd) ||
+                    other.getBootstrapPort() == bootstrapPort
+            )
+            .findFirst()
+            .ifPresent(other -> {
+                throw new PortRangeConflictException(other.getPlanId(), other.getApiId(), rangeStart, rangeEnd, bootstrapPort);
+            });
     }
 
     private static void ensurePortInBounds(int port, String fieldName) {
