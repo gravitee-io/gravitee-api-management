@@ -674,7 +674,9 @@ public class ResourceContextConfiguration {
         PolicyValidationDomainService policyValidationDomainService,
         PageCrudService pageCrudService,
         CRDMembersDomainServiceInMemory crdMembersDomainService,
-        PlanCrudService planCrudService
+        PlanCrudService planCrudService,
+        io.gravitee.apim.core.plan.query_service.PlanQueryService planQueryService,
+        io.gravitee.apim.core.api_product.query_service.ApiProductQueryService apiProductQueryService
     ) {
         ValidateGroupsDomainService groupsValidator = new ValidateGroupsDomainService(groupQueryService);
         return new ValidateApiCRDUseCase(
@@ -698,7 +700,9 @@ public class ResourceContextConfiguration {
                 new ValidatePortalNotificationDomainService(groupsValidator),
                 new ValidateHealthCheckScheduleDomainService(new ObjectMapper()),
                 apiQueryService,
-                crdMembersDomainService
+                crdMembersDomainService,
+                planQueryService,
+                apiProductQueryService
             )
         );
     }
@@ -723,13 +727,18 @@ public class ResourceContextConfiguration {
         );
     }
 
+
     @Bean
     public ValidateApplicationSettingsDomainService validateApplicationSettingsDomainService(
         ApplicationRepository applicationRepository,
         ApplicationTypeService applicationTypeService,
         ParameterService parameterService
     ) {
-        return new ValidateApplicationSettingsDomainServiceImpl(applicationRepository, applicationTypeService, parameterService);
+        return new ValidateApplicationSettingsDomainServiceImpl(
+            applicationRepository,
+            applicationTypeService,
+            parameterService
+        );
     }
 
     @Bean

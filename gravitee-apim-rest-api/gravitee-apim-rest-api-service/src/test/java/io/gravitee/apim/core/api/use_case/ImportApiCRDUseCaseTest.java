@@ -50,6 +50,7 @@ import inmemory.ApiDefaultAlertsDomainServiceInMemory;
 import inmemory.ApiKeyCrudServiceInMemory;
 import inmemory.ApiKeyQueryServiceInMemory;
 import inmemory.ApiMetadataQueryServiceInMemory;
+import inmemory.ApiProductQueryServiceInMemory;
 import inmemory.ApiQueryServiceInMemory;
 import inmemory.ApplicationCrudServiceInMemory;
 import inmemory.AuditCrudServiceInMemory;
@@ -188,6 +189,7 @@ import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.settings.ApiPrimaryOwnerMode;
 import io.gravitee.rest.api.service.common.UuidString;
 import io.gravitee.rest.api.service.exceptions.AbstractManagementException;
+import io.gravitee.rest.api.service.exceptions.ApiNotDeployableException;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
 import io.vertx.rxjava3.core.Vertx;
 import java.time.Clock;
@@ -196,6 +198,7 @@ import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -418,7 +421,9 @@ class ImportApiCRDUseCaseTest {
             new ValidatePortalNotificationDomainService(new ValidateGroupsDomainService(groupQueryService)),
             new ValidateHealthCheckScheduleDomainService(new ObjectMapper()),
             apiQueryService,
-            crdMembersDomainService
+            crdMembersDomainService,
+            planQueryService,
+            new ApiProductQueryServiceInMemory()
         );
 
         planQueryService = new PlanQueryServiceInMemory(planCrudService);
@@ -2024,6 +2029,21 @@ class ImportApiCRDUseCaseTest {
             assertThat(dryRunErrors(aCRDWithPlanId(aJwtPlan("b-jwt-config"), otherApiPlan.getId()))).anyMatch(message ->
                 message.contains(otherApiPlan.getId())
             );
+        }
+
+        @Test
+        void should_refuse_to_start_a_stopped_api_without_a_published_plan_as_the_import_does() {
+            apiQueryService.initWith(List.of(Update.API_PROXY_V4.toBuilder().lifecycleState(Api.LifecycleState.STOPPED).build()));
+            var spec = aCRD().build();
+            var stagedPlans = new LinkedHashMap<String, PlanCRD>();
+            spec.getPlans().forEach((key, plan) -> stagedPlans.put(key, plan.toBuilder().status(PlanStatus.STAGING).build()));
+            var started = spec.toBuilder().state("STARTED").plans(stagedPlans).build();
+            var refusal = ApiNotDeployableException.withoutPublishedPlanToStart(API_ID).getMessage();
+
+            assertThat(dryRunErrors(started)).containsExactly(refusal);
+            assertThat(catchThrowable(() -> useCase.execute(new ImportApiCRDUseCase.Input(AUDIT_INFO, started))))
+                .isInstanceOf(ValidationDomainException.class)
+                .hasMessageContaining(refusal);
         }
 
         // A dry run refuses with severe errors, or with a 4xx exception the resource maps to an error response
