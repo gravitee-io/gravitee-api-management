@@ -31,6 +31,7 @@ import io.gravitee.rest.api.management.rest.provider.PayloadInputBodyReader;
 import io.gravitee.rest.api.management.rest.provider.TechnicalDomainExceptionMapper;
 import io.gravitee.rest.api.management.rest.provider.ThrowableMapper;
 import io.gravitee.rest.api.management.rest.provider.UnrecognizedPropertyExceptionMapper;
+import io.gravitee.rest.api.management.rest.provider.UserLimitReachedExceptionMapper;
 import io.gravitee.rest.api.management.rest.provider.ValidationDomainExceptionMapper;
 import io.gravitee.rest.api.management.rest.resource.auth.CockpitAuthenticationResource;
 import io.gravitee.rest.api.management.rest.resource.auth.ExternalAuthenticationResource;
@@ -79,6 +80,7 @@ public class GraviteeManagementApplication extends ResourceConfig {
         register(ValidationDomainExceptionMapper.class);
         register(ConflictDomainExceptionMapper.class);
         register(NotAllowedDomainExceptionMapper.class);
+        register(UserLimitReachedExceptionMapper.class);
         register(NotFoundDomainExceptionMapper.class);
         register(TechnicalDomainExceptionMapper.class);
         register(JsonMappingExceptionMapper.class);

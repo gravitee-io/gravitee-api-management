@@ -16,6 +16,7 @@
 export const organizationUserKeys = {
     all: ['organization-users'] as const,
     list: (query: string, page: number, size: number) => [...organizationUserKeys.all, 'list', query, page, size] as const,
+    quota: () => [...organizationUserKeys.all, 'quota'] as const,
     identityProviders: () => [...organizationUserKeys.all, 'identity-providers'] as const,
     detail: (userId: string) => [...organizationUserKeys.all, 'detail', userId] as const,
     groups: (userId: string, environmentId?: string) => [...organizationUserKeys.all, 'groups', userId, environmentId ?? ''] as const,

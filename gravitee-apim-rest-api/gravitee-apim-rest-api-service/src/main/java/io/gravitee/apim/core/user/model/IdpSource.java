@@ -18,6 +18,8 @@ package io.gravitee.apim.core.user.model;
 public record IdpSource(String value) {
     public static final IdpSource GRAVITEE = new IdpSource("gravitee");
     public static final IdpSource MEMORY = new IdpSource("memory");
+    /** The technical users Cloud creates for its target tokens. */
+    public static final IdpSource CLOUD_TOKEN = new IdpSource("cloud-token");
 
     private static final java.util.Map<String, IdpSource> CACHE = java.util.Map.of("gravitee", GRAVITEE, "memory", MEMORY);
 

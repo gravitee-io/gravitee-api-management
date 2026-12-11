@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.gravitee.repository.management.api.IdentityProviderRepository;
@@ -42,6 +43,8 @@ import java.util.Optional;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -125,6 +128,19 @@ public class IdentityProviderServiceImplTest {
         identityProviderService.update(GraviteeContext.getExecutionContext(), "idp-1", update);
 
         assertEquals(List.of(), captureUpdated().getPersistedClaimsWhitelist());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "Gravitee", "Memory", "Cloud Token" })
+    public void create_should_refuse_a_name_that_takes_a_built_in_source(String name) {
+        NewIdentityProviderEntity newIdp = new NewIdentityProviderEntity();
+        newIdp.setName(name);
+        newIdp.setType(io.gravitee.rest.api.model.configuration.identity.IdentityProviderType.OIDC);
+
+        assertThatThrownBy(() -> identityProviderService.create(GraviteeContext.getExecutionContext(), newIdp)).isInstanceOf(
+            IdentityProviderAlreadyExistsException.class
+        );
+        verifyNoInteractions(identityProviderRepository);
     }
 
     @Test

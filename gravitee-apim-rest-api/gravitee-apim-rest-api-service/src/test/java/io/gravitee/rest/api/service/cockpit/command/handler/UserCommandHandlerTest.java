@@ -23,6 +23,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
+import io.gravitee.apim.core.user.exception.UserLimitReachedException;
 import io.gravitee.cockpit.api.command.v1.CockpitCommandType;
 import io.gravitee.cockpit.api.command.v1.user.UserCommand;
 import io.gravitee.cockpit.api.command.v1.user.UserCommandPayload;
@@ -183,6 +184,25 @@ public class UserCommandHandlerTest {
 
         obs.await();
         obs.assertValue(reply -> reply.getCommandId().equals(command.getId()) && reply.getCommandStatus().equals(CommandStatus.ERROR));
+    }
+
+    @Test
+    public void should_reply_with_the_license_user_limit_when_it_is_reached() throws InterruptedException {
+        final String sourceId = "user#1";
+        UserCommandPayload userPayload = UserCommandPayload.builder().id(sourceId).organizationId("orga#1").build();
+        UserCommand command = new UserCommand(userPayload);
+
+        when(userService.findBySource(any(), eq("cockpit"), eq(sourceId), eq(false))).thenThrow(new UserNotFoundException(sourceId));
+        when(userService.create(any(), any(NewExternalUserEntity.class), eq(false))).thenThrow(new UserLimitReachedException(3));
+
+        TestObserver<UserReply> obs = cut.handle(command).test();
+
+        obs.await();
+        obs.assertValue(
+            reply ->
+                reply.getCommandStatus().equals(CommandStatus.ERROR) &&
+                reply.getErrorDetails().equals("The license allows 3 users in this organization")
+        );
     }
 
     @Test
