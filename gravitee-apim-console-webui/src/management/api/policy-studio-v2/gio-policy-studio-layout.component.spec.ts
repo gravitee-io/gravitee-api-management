@@ -122,13 +122,14 @@ describe('GioPolicyStudioLayoutComponent', () => {
   });
 
   describe('plans', () => {
-    const reload = () => {
+    const plansUrl = `${CONSTANTS_TESTING.env.v2BaseURL}/apis/${api.id}/plans?page=1&perPage=9999&statuses=PUBLISHED,DEPRECATED`;
+    const reload = (canReadPlanGatewayDetails = true) => {
       component.ngOnInit();
       httpTestingController.match(LICENSE_CONFIGURATION_TESTING.resourceURL);
       httpTestingController.expectOne(`${CONSTANTS_TESTING.env.v2BaseURL}/apis/${api.id}`).flush(api);
-      httpTestingController
-        .expectOne(`${CONSTANTS_TESTING.env.v2BaseURL}/apis/${api.id}/plans?page=1&perPage=9999&statuses=PUBLISHED,DEPRECATED`)
-        .flush({ data: plans });
+      if (canReadPlanGatewayDetails) {
+        httpTestingController.expectOne(plansUrl).flush({ data: plans });
+      }
     };
 
     it('should show the plan flows to a user who can read the plan gateway details', () => {
@@ -139,13 +140,25 @@ describe('GioPolicyStudioLayoutComponent', () => {
       expect(setApiDefinition).toHaveBeenLastCalledWith(expect.objectContaining({ plans: toApiPlansDefinition(plans) }));
     });
 
-    it('should show the API flows only to a user who cannot read the plan gateway details', () => {
+    it('should show the API flows only, without requesting the plans, to a user who cannot read the plan gateway details', () => {
       jest.spyOn(TestBed.inject(GioPermissionService), 'hasAllMatching').mockReturnValue(false);
       const setApiDefinition = jest.spyOn(TestBed.inject(PolicyStudioService), 'setApiDefinition');
 
-      reload();
+      reload(false);
 
+      httpTestingController.expectNone(plansUrl);
       expect(setApiDefinition).toHaveBeenLastCalledWith(expect.objectContaining({ plans: [] }));
+    });
+
+    it('should save the API flows only, without requesting the plans, for a user who cannot read the plan gateway details', () => {
+      jest.spyOn(TestBed.inject(GioPermissionService), 'hasAllMatching').mockReturnValue(false);
+      TestBed.inject(PolicyStudioService).saveApiDefinition({ ...toApiDefinition(fakeApiV2()), plans: [] });
+
+      component.onSubmit();
+
+      httpTestingController.expectOne(`${CONSTANTS_TESTING.env.v2BaseURL}/apis/${api.id}`).flush(api);
+      httpTestingController.expectNone(plansUrl);
+      httpTestingController.expectOne({ method: 'PUT', url: `${CONSTANTS_TESTING.env.v2BaseURL}/apis/${api.id}` });
     });
   });
 

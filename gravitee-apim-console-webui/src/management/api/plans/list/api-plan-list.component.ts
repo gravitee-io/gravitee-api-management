@@ -29,6 +29,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 
 import { SubscriptionService } from '../../../../services-ngx/subscription.service';
 import { GioPermissionService } from '../../../../shared/components/gio-permission/gio-permission.service';
+import { PLAN_GATEWAY_DETAILS_READ_PERMISSIONS } from '../../plan-gateway-details-read';
 import { SnackBarService } from '../../../../services-ngx/snack-bar.service';
 import { ConstantsService, PlanMenuItemVM } from '../../../../services-ngx/constants.service';
 import { ApiV2Service } from '../../../../services-ngx/api-v2.service';
@@ -50,6 +51,8 @@ export class ApiPlanListComponent implements OnInit, OnDestroy {
   public apiPlanStatus: { name: PlanStatus; number: number | null }[] = PLAN_STATUS.map(status => ({ name: status, number: null }));
   public status: PlanStatus;
   public isReadOnly = false;
+  /** The Policy Studio requires the definition read, and shows the plan flows only with the plan gateway read */
+  public canDesignPlans = false;
   public isV2Api: boolean;
   public planMenuItems: PlanMenuItemVM[];
 
@@ -75,6 +78,9 @@ export class ApiPlanListComponent implements OnInit, OnDestroy {
         tap(api => {
           this.api = api;
           this.isV2Api = api && api.definitionVersion === 'V2';
+          this.canDesignPlans =
+            this.permissionService.hasAnyMatching(['api-definition-r']) &&
+            this.permissionService.hasAllMatching(PLAN_GATEWAY_DETAILS_READ_PERMISSIONS);
           this.isReadOnly = !this.permissionService.hasAnyMatching(['api-plan-u']) || api.definitionContext?.origin === 'KUBERNETES';
 
           this.computePlanOptions();
