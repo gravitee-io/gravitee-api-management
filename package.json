@@ -122,7 +122,7 @@
         "redoc": "2.5.4",
         "rxjs": "7.8.2",
         "styled-components": "6.6.0",
-        "swagger-ui": "5.36.0",
+        "swagger-ui": "patch:swagger-ui@npm%3A5.36.0#~/.yarn/patches/swagger-ui-npm-5.36.0-b380c22668.patch",
         "tinycolor2": "1.6.0",
         "url": "0.11.4",
         "v-accordion": "1.6.0",
