@@ -118,4 +118,58 @@ describe('ApplicationCertificateService', () => {
     expect(req.request.body).toEqual({ certificate });
     req.flush(response);
   });
+
+  it('should POST a certificate signing request and return the stored request', done => {
+    const csr = '-----BEGIN CERTIFICATE REQUEST-----\nMIIBfake\n-----END CERTIFICATE REQUEST-----';
+    const stored = { id: 'csr-1', csr, status: 'PENDING', createdAt: '2026-12-08T10:00:00.000Z' };
+
+    service.submitCertificateRequest(appId, csr).subscribe(res => {
+      expect(res).toEqual(stored);
+      done();
+    });
+
+    const req = httpTestingController.expectOne(`${TESTING_BASE_URL}/applications/${appId}/certificate-request`);
+    expect(req.request.method).toEqual('POST');
+    expect(req.request.body).toEqual({ csr });
+    req.flush(stored);
+  });
+
+  describe('getCertificateRequest', () => {
+    const url = `${TESTING_BASE_URL}/applications/${appId}/certificate-request`;
+
+    it('should GET the certificate signing request of the application', done => {
+      const stored = { id: 'csr-1', csr: 'PEM', status: 'PENDING', subject: 'CN=payments' };
+
+      service.getCertificateRequest(appId).subscribe(res => {
+        expect(res).toEqual(stored);
+        done();
+      });
+
+      const req = httpTestingController.expectOne(url);
+      expect(req.request.method).toEqual('GET');
+      req.flush(stored);
+    });
+
+    it('should return null when the application has no request', done => {
+      service.getCertificateRequest(appId).subscribe(res => {
+        expect(res).toBeNull();
+        done();
+      });
+
+      httpTestingController
+        .expectOne(url)
+        .flush({ errors: [{ code: 'ClientCertificateRequest.notFound' }] }, { status: 404, statusText: 'Not Found' });
+    });
+
+    it('should fail on another error', done => {
+      service.getCertificateRequest(appId).subscribe({
+        error: err => {
+          expect(err.status).toBe(500);
+          done();
+        },
+      });
+
+      httpTestingController.expectOne(url).flush({}, { status: 500, statusText: 'Internal Server Error' });
+    });
+  });
 });

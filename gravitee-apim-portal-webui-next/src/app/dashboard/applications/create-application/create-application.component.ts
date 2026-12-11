@@ -39,6 +39,16 @@ import { ApplicationTypeTranslatePipe } from '../../../../pipe/application-type-
 import { ApplicationService } from '../../../../services/application.service';
 import { BreadcrumbService } from '../../../../services/breadcrumb.service';
 import { ConfigService } from '../../../../services/config.service';
+import {
+  CSR_FILE_ACCEPT,
+  CSR_MAX_LENGTH,
+  CsrError,
+  CsrFileContent,
+  DerCsrFile,
+  pemOnlyValidator,
+  readCsrFile,
+  toCsrError,
+} from '../../../../utils/certificate-signing-request';
 import { applicationListBreadcrumb } from '../application-breadcrumbs';
 
 type BaseControls = {
@@ -52,35 +62,8 @@ type BaseControls = {
   dynamic: FormRecord<FormControl<unknown>>;
 };
 
-/** A CSR read from a binary (DER) file: it is sent as base64. */
-interface DerCsrFile {
-  fileName: string;
-  base64: string;
-}
-
-const PEM_BEGIN = '-----BEGIN ';
-/** A UTF-8 byte order mark, as read one character per byte. */
-const UTF8_BOM = '\u00ef\u00bb\u00bf';
-
-/** The codes the Portal API gives a refused certificate signing request. */
-const CSR_ERROR_CODES: Record<string, CsrError> = {
-  'errors.clientCertificateRequest.invalid': 'invalid',
-  'errors.clientCertificateRequest.tooLong': 'tooLong',
-};
-
-type CsrError = 'invalid' | 'tooLong' | 'unreadable';
-
 /** The application was created, but its CSR could not be stored and the application could not be archived. */
 const CREATED_WITHOUT_CSR_CODE = 'errors.application.createdWithoutCertificateRequest';
-
-/** The Portal API refuses a longer request (`maxLength` of `settings.tls.csr`). */
-const CSR_MAX_LENGTH = 16_384;
-
-/** A pasted CSR must be PEM: binary requests can only be uploaded. */
-const pemOnlyValidator: ValidatorFn = (control: AbstractControl) => {
-  const value = ((control.value as string) ?? '').trim();
-  return value && !value.startsWith(PEM_BEGIN) ? { notPem: true } : null;
-};
 
 interface GrantTypeVM {
   type: string;
@@ -121,6 +104,7 @@ export class CreateApplicationComponent {
   readonly breadcrumbService = inject(BreadcrumbService);
   private readonly configService = inject(ConfigService);
 
+  readonly csrFileAccept = CSR_FILE_ACCEPT;
   readonly csrUploadEnabled = this.configService.configuration.portalNext?.csrUpload?.enabled === true;
 
   readonly typeIdControl = new FormControl<string | null>(null, { nonNullable: false });
@@ -233,7 +217,7 @@ export class CreateApplicationComponent {
             this.applicationCreatedWithoutCsrId.set(createdApplicationId);
             return;
           }
-          const csrError = applicationInput.settings.tls?.csr ? this.toCsrError(err) : null;
+          const csrError = applicationInput.settings.tls?.csr ? toCsrError(err) : null;
           if (csrError) {
             this.csrError.set(csrError);
             return;
@@ -244,10 +228,6 @@ export class CreateApplicationComponent {
       });
   }
 
-  /**
-   * PEM files go into the text field, where they can be checked; any other file is taken as a DER request and sent as
-   * base64, for the server to convert or refuse.
-   */
   async onCsrFileSelected(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
@@ -257,9 +237,9 @@ export class CreateApplicationComponent {
     this.csrError.set(null);
     this.isReadingCsrFile.set(true);
 
-    let bytes: Uint8Array;
+    let content: CsrFileContent;
     try {
-      bytes = await readFileBytes(file);
+      content = await readCsrFile(file);
     } catch {
       if (selection === this.csrFileSelection) {
         this.isReadingCsrFile.set(false);
@@ -271,14 +251,12 @@ export class CreateApplicationComponent {
     if (selection !== this.csrFileSelection) return;
     this.isReadingCsrFile.set(false);
 
-    const binary = toBinaryString(bytes);
-    const text = binary.startsWith(UTF8_BOM) ? binary.slice(UTF8_BOM.length) : binary;
-    if (text.trim().startsWith(PEM_BEGIN)) {
+    if (content.kind === 'pem') {
       this.derCsrFile.set(null);
-      this.form.controls.csr.setValue(text);
+      this.form.controls.csr.setValue(content.text);
     } else {
       this.form.controls.csr.setValue('');
-      this.derCsrFile.set({ fileName: file.name, base64: btoa(binary) });
+      this.derCsrFile.set(content.file);
     }
   }
 
@@ -466,26 +444,4 @@ export class CreateApplicationComponent {
     const errors = (err.error?.errors ?? []) as Array<{ code?: string; parameters?: Record<string, string> }>;
     return errors.find(e => e.code === CREATED_WITHOUT_CSR_CODE)?.parameters?.['applicationId'] ?? null;
   }
-
-  private toCsrError(err: unknown): CsrError | null {
-    if (!(err instanceof HttpErrorResponse) || err.status !== 400) return null;
-    const errors = (err.error?.errors ?? []) as Array<{ code?: string }>;
-    return errors.map(e => CSR_ERROR_CODES[e.code ?? '']).find(csrError => !!csrError) ?? null;
-  }
-}
-
-function readFileBytes(file: File): Promise<Uint8Array> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
-    reader.onerror = reject;
-    reader.readAsArrayBuffer(file);
-  });
-}
-
-/** One character per byte, as btoa expects. */
-function toBinaryString(bytes: Uint8Array): string {
-  let binary = '';
-  bytes.forEach(byte => (binary += String.fromCharCode(byte)));
-  return binary;
 }

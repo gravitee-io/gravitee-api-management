@@ -21,6 +21,7 @@ import io.gravitee.apim.core.exception.TechnicalDomainException;
 import io.gravitee.apim.infra.adapter.ClientCertificateRequestAdapter;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.ClientCertificateRequestRepository;
+import java.util.Optional;
 import lombok.CustomLog;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
@@ -44,6 +45,21 @@ public class ClientCertificateRequestCrudServiceImpl implements ClientCertificat
         } catch (TechnicalException e) {
             throw new TechnicalDomainException(
                 "An error occurred while creating the client certificate request of application " + request.getApplicationId(),
+                e
+            );
+        }
+    }
+
+    @Override
+    public Optional<ClientCertificateRequest> findByApplicationId(String applicationId) {
+        try {
+            log.debug("Find client certificate request of application: {}", applicationId);
+            return clientCertificateRequestRepository
+                .findByApplicationId(applicationId)
+                .map(ClientCertificateRequestAdapter.INSTANCE::toDomain);
+        } catch (TechnicalException e) {
+            throw new TechnicalDomainException(
+                "An error occurred while finding the client certificate request of application " + applicationId,
                 e
             );
         }

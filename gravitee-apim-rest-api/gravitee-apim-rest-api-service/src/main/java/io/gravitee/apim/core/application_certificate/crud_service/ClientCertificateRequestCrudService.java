@@ -16,9 +16,13 @@
 package io.gravitee.apim.core.application_certificate.crud_service;
 
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequest;
+import java.util.Optional;
 
 public interface ClientCertificateRequestCrudService {
     ClientCertificateRequest create(ClientCertificateRequest request);
+
+    /** An application has at most one request. */
+    Optional<ClientCertificateRequest> findByApplicationId(String applicationId);
 
     void deleteByApplicationId(String applicationId);
 }

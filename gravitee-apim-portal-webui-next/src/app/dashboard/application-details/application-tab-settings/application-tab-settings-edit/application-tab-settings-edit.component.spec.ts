@@ -49,6 +49,7 @@ describe('ApplicationTabSettingsEditComponent', () => {
     options: {
       application?: ReturnType<typeof fakeApplication>;
       save?: jest.Mock;
+      permissions?: ReturnType<typeof fakeUserApplicationPermissions>;
     } = {},
   ) {
     TestBed.resetTestingModule();
@@ -60,7 +61,10 @@ describe('ApplicationTabSettingsEditComponent', () => {
       imports: [ApplicationTabSettingsEditComponent, NoopAnimationsModule],
       providers: [
         { provide: ConfigService, useValue: { configuration } },
-        { provide: ApplicationCertificateService, useValue: { list: jest.fn().mockReturnValue(of({ data: [] })) } },
+        {
+          provide: ApplicationCertificateService,
+          useValue: { list: jest.fn().mockReturnValue(of({ data: [] })), getCertificateRequest: jest.fn().mockReturnValue(of(null)) },
+        },
         { provide: ApplicationService, useValue: { get: () => of(application), save } },
         { provide: Router, useValue: { url: '/', navigate: jest.fn().mockResolvedValue(true) } },
       ],
@@ -70,7 +74,7 @@ describe('ApplicationTabSettingsEditComponent', () => {
     component = fixture.componentInstance;
     fixture.componentRef.setInput('applicationId', APPLICATION_ID);
     fixture.componentRef.setInput('applicationTypeConfiguration', fakeSimpleApplicationType());
-    fixture.componentRef.setInput('userApplicationPermissions', fakeUserApplicationPermissions());
+    fixture.componentRef.setInput('userApplicationPermissions', options.permissions ?? fakeUserApplicationPermissions());
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -97,6 +101,34 @@ describe('ApplicationTabSettingsEditComponent', () => {
       await init({});
 
       expect((component as unknown as { mtlsEnabled: boolean }).mtlsEnabled).toBe(false);
+    });
+  });
+
+  describe('certificate signing request', () => {
+    const csrAndMtlsEnabled = { portalNext: { mtls: { enabled: true }, csrUpload: { enabled: true } } };
+    const canUpdate = fakeUserApplicationPermissions({ DEFINITION: ['R', 'U'] });
+
+    function getSubmitCsrButton(): HTMLElement | null {
+      return fixture.nativeElement.querySelector('[data-testid="submit-csr-button"]');
+    }
+
+    it('should offer a CSR on an application managed by the console', async () => {
+      await init(csrAndMtlsEnabled, {
+        application: fakeApplication({ ...simpleApplication, origin: 'MANAGEMENT' }),
+        permissions: canUpdate,
+      });
+
+      expect(getSubmitCsrButton()).toBeTruthy();
+    });
+
+    it('should not offer a CSR on an application managed by Kubernetes', async () => {
+      await init(csrAndMtlsEnabled, {
+        application: fakeApplication({ ...simpleApplication, origin: 'KUBERNETES' }),
+        permissions: canUpdate,
+      });
+
+      expect(getSubmitCsrButton()).toBeNull();
+      expect(fixture.nativeElement.querySelector('[data-testid="upload-certificate-button"]')).toBeTruthy();
     });
   });
 

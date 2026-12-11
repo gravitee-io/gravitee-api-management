@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, DestroyRef, inject, input, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -22,12 +23,18 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatTabsModule } from '@angular/material/tabs';
 import { differenceInCalendarDays } from 'date-fns';
 import { kebabCase } from 'lodash';
-import { EMPTY, map, Observable, of, switchMap, tap } from 'rxjs';
+import { EMPTY, map, Observable, of, Subscription, switchMap, tap } from 'rxjs';
 
 import { AddCertificateDialogComponent, AddCertificateDialogData } from './add-certificate-dialog/add-certificate-dialog.component';
+import { SubmitCsrDialogComponent, SubmitCsrDialogData } from './submit-csr-dialog/submit-csr-dialog.component';
+import { BannerComponent } from '../../../../../components/banner/banner.component';
 import { ConfirmDialogComponent, ConfirmDialogData } from '../../../../../components/confirm-dialog/confirm-dialog.component';
 import { PaginatedTableComponent, TableAction, TableColumn } from '../../../../../components/paginated-table/paginated-table.component';
-import { ClientCertificate, ClientCertificateDownload } from '../../../../../entities/application/client-certificate';
+import {
+  ClientCertificate,
+  ClientCertificateDownload,
+  ClientCertificateRequest,
+} from '../../../../../entities/application/client-certificate';
 import { UserApplicationPermissions } from '../../../../../entities/permission/permission';
 import { ApplicationCertificateService } from '../../../../../services/application-certificate.service';
 import { ConfigService } from '../../../../../services/config.service';
@@ -42,9 +49,14 @@ interface CertificateTableRow {
   daysRemaining: string;
 }
 
+interface PendingRequest {
+  name: string;
+  createdAt?: string;
+}
+
 @Component({
   selector: 'app-application-tab-settings-certificates',
-  imports: [MatTabsModule, MatButtonModule, MatIconModule, PaginatedTableComponent],
+  imports: [DatePipe, MatTabsModule, MatButtonModule, MatIconModule, PaginatedTableComponent, BannerComponent],
   templateUrl: './application-tab-settings-certificates.component.html',
   styleUrl: './application-tab-settings-certificates.component.scss',
 })
@@ -56,8 +68,23 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
 
   applicationId = input.required<string>();
   userApplicationPermissions = input.required<UserApplicationPermissions>();
+  /** GKO owns these applications, so the portal can't submit a CSR for them. */
+  isManagedByKubernetes = input(false);
+
+  isCsrSubmitted = signal(false);
+  certificateRequest = signal<ClientCertificateRequest | null>(null);
+  private certificateRequestLoad?: Subscription;
 
   canManage = computed(() => this.userApplicationPermissions().DEFINITION?.includes('U') ?? false);
+  isCsrUploadEnabled = computed(() => this.configService.configuration?.portalNext?.csrUpload?.enabled === true);
+  canSubmitCsr = computed(() => this.canManage() && !this.isManagedByKubernetes() && this.isCsrUploadEnabled());
+  /** Shown above the active certificates, outside their pagination: the request is not a certificate. */
+  pendingRequest = computed(() => {
+    const request = this.certificateRequest();
+    return request?.status === 'PENDING' ? this.toPendingRequest(request) : null;
+  });
+  hasActiveContent = computed(() => this.certificates().length > 0 || this.pendingRequest() !== null);
+  activeCount = computed(() => this.activeCertificates().length + (this.pendingRequest() ? 1 : 0));
 
   certificates = signal<ClientCertificate[]>([]);
   currentPage = signal(1);
@@ -102,6 +129,9 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadCertificates();
+    if (this.isCsrUploadEnabled()) {
+      this.loadCertificateRequest();
+    }
   }
 
   loadCertificates(): void {
@@ -152,6 +182,23 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(needsRefresh => {
         if (needsRefresh) this.loadCertificates();
+      });
+  }
+
+  openSubmitCsrDialog(): void {
+    this.isCsrSubmitted.set(false);
+    this.dialog
+      .open<SubmitCsrDialogComponent, SubmitCsrDialogData, boolean>(SubmitCsrDialogComponent, {
+        data: { applicationId: this.applicationId() },
+        width: '560px',
+      })
+      .afterClosed()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(isSubmitted => {
+        this.isCsrSubmitted.set(isSubmitted === true);
+        if (isSubmitted) {
+          this.loadCertificateRequest();
+        }
       });
   }
 
@@ -214,6 +261,28 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
       return $localize`:@@noCertificateToDownload:This application has no certificate to download.`;
     }
     return $localize`:@@downloadCertificateError:An error occurred while downloading the certificate. Please try again`;
+  }
+
+  private loadCertificateRequest(): void {
+    // A read that is still running would otherwise answer after this newer one, with an outdated request.
+    this.certificateRequestLoad?.unsubscribe();
+    this.certificateRequestLoad = this.certService
+      .getCertificateRequest(this.applicationId())
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: request => this.certificateRequest.set(request),
+        error: err => {
+          this.certificateRequest.set(null);
+          console.error('Failed to load the certificate signing request', err);
+        },
+      });
+  }
+
+  private toPendingRequest(request: ClientCertificateRequest): PendingRequest {
+    return {
+      name: request.subject || $localize`:@@certificateRequestRowName:Certificate signing request`,
+      createdAt: request.createdAt,
+    };
   }
 
   private formatEndsAtDisplay(endsAt: string | undefined): string {

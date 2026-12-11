@@ -37,6 +37,19 @@
           <span i18n="@@downloadCertificateButton">Download</span>
         </button>
       }
+      @if (canSubmitCsr()) {
+        <button
+          mat-stroked-button
+          type="button"
+          (click)="openSubmitCsrDialog()"
+          data-testid="submit-csr-button"
+          aria-label="Submit a certificate signing request"
+          i18n-aria-label="@@submitCsrAriaLabel"
+        >
+          <mat-icon aria-hidden="true">key</mat-icon>
+          <span i18n="@@submitCsrButton">Submit CSR</span>
+        </button>
+      }
       @if (canManage()) {
         <button
           mat-flat-button
@@ -54,11 +67,37 @@
     </div>
   </div>
 
+  <div role="status">
+    @if (isCsrSubmitted()) {
+      <app-banner data-testid="csr-submitted-message">
+        <div class="certificates__success">
+          <mat-icon aria-hidden="true">check_circle</mat-icon>
+          <div class="certificates__success__text">
+            <span class="next-gen-body" i18n="@@csrSubmittedTitle">Certificate signing request sent</span>
+            <span class="next-gen-small" i18n="@@csrSubmittedMessage">
+              Your current certificates stay active. The new certificate is added here once it is issued.
+            </span>
+          </div>
+          <button
+            mat-icon-button
+            type="button"
+            (click)="isCsrSubmitted.set(false)"
+            data-testid="csr-submitted-dismiss"
+            aria-label="Dismiss"
+            i18n-aria-label="@@csrSubmittedDismiss"
+          >
+            <mat-icon aria-hidden="true">close</mat-icon>
+          </button>
+        </div>
+      </app-banner>
+    }
+  </div>
+
   @if (error(); as errorText) {
     <p class="certificates__error next-gen-small" data-testid="certificate-error" role="alert">{{ errorText }}</p>
   }
 
-  @if (certificates().length === 0 && !error()) {
+  @if (!hasActiveContent() && !error()) {
     <div class="certificates__empty">
       <span class="material-icons icon-with-background" aria-hidden="true">workspace_premium</span>
       <span class="next-gen-h5" i18n="@@noCertificatesTitle">No mTLS certificates added</span>
@@ -66,24 +105,40 @@
         Add your first certificate to enable mTLS authentication for this application
       </span>
     </div>
-  } @else if (certificates().length > 0) {
+  } @else if (hasActiveContent()) {
     <mat-tab-group (selectedTabChange)="onTabChange()">
       <mat-tab>
         <ng-template mat-tab-label>
           <span i18n="@@activeCertificatesTab">Active certificates</span>
-          <span class="certificates__tab-count next-gen-caption">{{ activeCertificates().length }}</span>
+          <span class="certificates__tab-count next-gen-caption">{{ activeCount() }}</span>
         </ng-template>
-        <app-paginated-table
-          [columns]="tableColumns"
-          [rows]="activeRows()"
-          [totalElements]="totalElements()"
-          [currentPage]="currentPage()"
-          [pageSize]="pageSize"
-          [navigable]="false"
-          [actions]="canManage() ? activeActions : []"
-          (pageChange)="onPageChange($event)"
-          (actionClick)="onActiveAction($event)"
-        />
+        @if (pendingRequest(); as request) {
+          <div class="certificates__pending-request" data-testid="certificate-request">
+            <mat-icon aria-hidden="true">schedule</mat-icon>
+            <div class="certificates__pending-request__text">
+              <span class="next-gen-body" data-testid="certificate-request-name">{{ request.name }}</span>
+              <span class="next-gen-small certificates__pending-request__details">
+                <span data-testid="certificate-request-status" i18n="@@certificateRequestPendingStatus">Pending</span>
+                @if (request.createdAt) {
+                  <span i18n="@@certificateRequestSubmittedAt">Submitted {{ request.createdAt | date: 'yyyy-MM-dd' }}</span>
+                }
+              </span>
+            </div>
+          </div>
+        }
+        @if (totalElements() > 0) {
+          <app-paginated-table
+            [columns]="tableColumns"
+            [rows]="activeRows()"
+            [totalElements]="totalElements()"
+            [currentPage]="currentPage()"
+            [pageSize]="pageSize"
+            [navigable]="false"
+            [actions]="canManage() ? activeActions : []"
+            (pageChange)="onPageChange($event)"
+            (actionClick)="onActiveAction($event)"
+          />
+        }
       </mat-tab>
       <mat-tab>
         <ng-template mat-tab-label>

@@ -63,3 +63,15 @@ export interface ClientCertificatesResponse {
     paginateMetaData?: PaginateMetaData;
   };
 }
+
+export type ClientCertificateRequestStatus = 'PENDING' | 'ISSUED';
+
+export interface ClientCertificateRequest {
+  id: string;
+  /** PEM, as stored: a DER request is converted by the server. */
+  csr: string;
+  status: ClientCertificateRequestStatus;
+  /** RFC 2253, e.g. `CN=payments.example.test,O=Example,C=CH`; absent when the server cannot read it. */
+  subject?: string;
+  createdAt?: string;
+}

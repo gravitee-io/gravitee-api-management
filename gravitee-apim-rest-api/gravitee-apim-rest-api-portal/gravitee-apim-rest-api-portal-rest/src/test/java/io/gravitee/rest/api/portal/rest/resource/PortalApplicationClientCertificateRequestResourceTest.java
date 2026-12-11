@@ -175,6 +175,82 @@ class PortalApplicationClientCertificateRequestResourceTest extends AbstractReso
     }
 
     @Nested
+    class Read {
+
+        @BeforeEach
+        void allowRead() {
+            when(
+                permissionService.hasPermission(
+                    any(),
+                    eq(RolePermission.APPLICATION_DEFINITION),
+                    eq(APPLICATION_ID),
+                    eq(RolePermissionAction.READ)
+                )
+            ).thenReturn(true);
+        }
+
+        @Test
+        void should_answer_200_with_the_request_and_its_subject() {
+            var csr = anRsaCsr();
+            var stored = new ClientCertificateRequest(
+                "0b44df92-f7c2-4c26-968c-b5d9a97dffe4",
+                APPLICATION_ID,
+                "DEFAULT",
+                new CertificateSigningRequest(csr),
+                ClientCertificateRequestStatus.PENDING,
+                USER_NAME,
+                new Date(1765198660000L),
+                null
+            );
+            clientCertificateRequestCrudService.initWith(List.of(stored));
+
+            var response = target().request().get();
+
+            assertThat(response.getStatus()).isEqualTo(HttpStatusCode.OK_200);
+            var body = response.readEntity(PortalClientCertificateRequest.class);
+            assertThat(body.getId()).isEqualTo(stored.getId());
+            assertThat(body.getCsr()).isEqualTo(csr);
+            assertThat(body.getStatus()).isEqualTo(PortalClientCertificateRequestStatus.PENDING);
+            assertThat(body.getSubject()).isEqualTo("CN=payments.example.test,O=Example,C=CH");
+            assertThat(body.getCreatedAt()).isNotNull();
+        }
+
+        @Test
+        void should_answer_200_even_when_csr_upload_is_disabled() {
+            clientCertificateRequestCrudService.initWith(List.of(aPreviousRequest()));
+            enableCsrUpload(false);
+
+            var response = target().request().get();
+
+            assertThat(response.getStatus()).isEqualTo(HttpStatusCode.OK_200);
+        }
+
+        @Test
+        void should_answer_404_when_the_application_has_no_request() {
+            var response = target().request().get();
+
+            assertThat(response.getStatus()).isEqualTo(HttpStatusCode.NOT_FOUND_404);
+        }
+
+        @Test
+        void should_answer_403_without_the_application_definition_read_permission() {
+            clientCertificateRequestCrudService.initWith(List.of(aPreviousRequest()));
+            when(
+                permissionService.hasPermission(
+                    any(),
+                    eq(RolePermission.APPLICATION_DEFINITION),
+                    eq(APPLICATION_ID),
+                    eq(RolePermissionAction.READ)
+                )
+            ).thenReturn(false);
+
+            var response = target().request().get();
+
+            assertThat(response.getStatus()).isEqualTo(HttpStatusCode.FORBIDDEN_403);
+        }
+    }
+
+    @Nested
     class Refused {
 
         @ParameterizedTest(name = "{0}")

@@ -169,7 +169,7 @@
                     <label class="form__file-label">
                       <input
                         type="file"
-                        accept=".csr,.req,.pem"
+                        [accept]="csrFileAccept"
                         class="form__file-input"
                         (change)="onCsrFileSelected($event)"
                         aria-label="Upload certificate signing request file"

@@ -29,6 +29,8 @@ export interface Application {
   owner?: ApplicationOwner;
   groups?: ApplicationGroups[];
   settings: ApplicationSettings;
+  /** MANAGEMENT, KUBERNETES (managed by GKO), … */
+  origin?: string;
   _links?: ApplicationLinks;
 }
 

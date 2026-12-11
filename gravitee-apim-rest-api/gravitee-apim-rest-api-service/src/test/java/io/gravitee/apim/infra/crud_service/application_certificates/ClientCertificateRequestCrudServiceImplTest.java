@@ -28,6 +28,7 @@ import io.gravitee.apim.core.exception.TechnicalDomainException;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.ClientCertificateRequestRepository;
 import java.util.Date;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -106,5 +107,45 @@ class ClientCertificateRequestCrudServiceImplTest {
         cut.deleteByApplicationId(APPLICATION_ID);
 
         verify(repository).deleteByApplicationId(APPLICATION_ID);
+    }
+
+    @Nested
+    class FindByApplicationId {
+
+        @Test
+        void should_return_the_request_of_the_application() throws TechnicalException {
+            when(repository.findByApplicationId(APPLICATION_ID)).thenReturn(
+                Optional.of(
+                    io.gravitee.repository.management.model.ClientCertificateRequest.builder()
+                        .id(REQUEST.getId())
+                        .applicationId(APPLICATION_ID)
+                        .environmentId("DEFAULT")
+                        .csr(PEM)
+                        .status(io.gravitee.repository.management.model.ClientCertificateRequestStatus.PENDING)
+                        .createdBy(REQUEST.getCreatedBy())
+                        .createdAt(REQUEST.getCreatedAt())
+                        .build()
+                )
+            );
+
+            assertThat(cut.findByApplicationId(APPLICATION_ID)).contains(REQUEST);
+        }
+
+        @Test
+        void should_return_nothing_when_the_application_has_no_request() throws TechnicalException {
+            when(repository.findByApplicationId(APPLICATION_ID)).thenReturn(Optional.empty());
+
+            assertThat(cut.findByApplicationId(APPLICATION_ID)).isEmpty();
+        }
+
+        @Test
+        void should_wrap_a_storage_failure() throws TechnicalException {
+            when(repository.findByApplicationId(APPLICATION_ID)).thenThrow(new TechnicalException("connection lost"));
+
+            assertThatThrownBy(() -> cut.findByApplicationId(APPLICATION_ID))
+                .isInstanceOf(TechnicalDomainException.class)
+                .hasMessageContaining(APPLICATION_ID)
+                .hasCauseInstanceOf(TechnicalException.class);
+        }
     }
 }
