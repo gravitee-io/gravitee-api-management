@@ -118,6 +118,32 @@ public class AmConnectionServiceImplTest {
     }
 
     @Test
+    public void save_clears_the_token_when_a_blank_token_moves_to_a_new_origin() throws Exception {
+        when(amConnectionRepository.findByOrganizationId("org-1")).thenReturn(Optional.of(existingWithToken("https://am.example.com")));
+        when(amConnectionRepository.update(any())).thenAnswer(i -> i.getArgument(0));
+
+        service.save("org-1", entity("https://other.example.net", ""));
+
+        ArgumentCaptor<AmConnection> captor = ArgumentCaptor.forClass(AmConnection.class);
+        verify(amConnectionRepository).update(captor.capture());
+        assertThat(captor.getValue().getBaseUrl()).isEqualTo("https://other.example.net");
+        assertThat(captor.getValue().getServiceAccountAccessTokenEncrypted()).isNull();
+    }
+
+    @Test
+    public void save_accepts_a_new_origin_without_a_token_when_none_is_stored() throws Exception {
+        AmConnection existing = existingWithToken("https://am.example.com");
+        existing.setServiceAccountAccessTokenEncrypted(null);
+        when(amConnectionRepository.findByOrganizationId("org-1")).thenReturn(Optional.of(existing));
+        when(amConnectionRepository.update(any())).thenAnswer(i -> i.getArgument(0));
+
+        AmConnectionEntity result = service.save("org-1", entity("https://other.example.net", null));
+
+        assertThat(result.getBaseUrl()).isEqualTo("https://other.example.net");
+        assertThat(result.getServiceAccountAccessToken()).isNull();
+    }
+
+    @Test
     public void save_keeps_the_token_when_only_the_path_or_default_port_changes() throws Exception {
         AmConnection existing = existingWithToken("https://am.example.com");
         when(amConnectionRepository.findByOrganizationId("org-1")).thenReturn(Optional.of(existing));
