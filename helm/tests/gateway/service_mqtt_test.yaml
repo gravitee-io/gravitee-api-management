@@ -1,0 +1,50 @@
+suite: Test API Gateway Service with the MQTT server
+templates:
+  - "gateway/gateway-service.yaml"
+  - "gateway/gateway-configmap.yaml"
+tests:
+  - it: Exposes the MQTT port when the MQTT server is enabled
+    template: gateway/gateway-service.yaml
+    set:
+      gateway:
+        mqtt:
+          enabled: true
+    asserts:
+      - contains:
+          path: spec.ports
+          content:
+            name: gateway-mqtt
+            port: 8883
+            protocol: TCP
+            targetPort: 8883
+  - it: Does not expose the MQTT port when its service is disabled
+    template: gateway/gateway-service.yaml
+    set:
+      gateway:
+        mqtt:
+          enabled: true
+        services:
+          mqtt:
+            enabled: false
+    asserts:
+      - notContains:
+          path: spec.ports
+          content:
+            name: gateway-mqtt
+            port: 8883
+            protocol: TCP
+            targetPort: 8883
+  - it: Does not expose the MQTT port when the MQTT server is disabled
+    template: gateway/gateway-service.yaml
+    set:
+      gateway:
+        mqtt:
+          enabled: false
+    asserts:
+      - notContains:
+          path: spec.ports
+          content:
+            name: gateway-mqtt
+            port: 8883
+            protocol: TCP
+            targetPort: 8883
