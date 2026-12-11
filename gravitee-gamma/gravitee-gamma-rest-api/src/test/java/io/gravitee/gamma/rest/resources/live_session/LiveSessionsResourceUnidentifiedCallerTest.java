@@ -28,6 +28,7 @@ import jakarta.annotation.Priority;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ContainerRequestFilter;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 import org.glassfish.jersey.server.ResourceConfig;
@@ -139,6 +140,42 @@ class LiveSessionsResourceUnidentifiedCallerTest extends AbstractLiveSessionReso
 
         // When
         var response = target.request().get();
+
+        // Then
+        assertThat(response.getStatus()).isEqualTo(UNAUTHORIZED_401);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("unidentifiedCallers")
+    void should_answer_401_to_a_caller_who_is_not_a_user_and_searches(String caseName, Authentication unidentified) {
+        // Given
+        fixture.givenADeployedApi();
+        caller = unidentified;
+
+        // When
+        var response = rootTarget("_search").request().post(json(Map.of("apiId", API_ID)));
+
+        // Then
+        assertThat(response.getStatus()).isEqualTo(UNAUTHORIZED_401);
+    }
+
+    static Stream<Arguments> invalidSearches() {
+        return Stream.of(
+            Arguments.of("no body", json("")),
+            Arguments.of("an empty object", json("{}")),
+            Arguments.of("an unknown API", json(Map.of("apiId", "unknown"))),
+            Arguments.of("an unknown status", json(Map.of("apiId", API_ID, "statuses", List.of("ENDED"))))
+        );
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidSearches")
+    void should_answer_401_before_looking_at_the_search(String caseName, Entity<?> body) {
+        // Given
+        fixture.givenADeployedApi();
+
+        // When
+        var response = rootTarget("_search").request().post(body);
 
         // Then
         assertThat(response.getStatus()).isEqualTo(UNAUTHORIZED_401);

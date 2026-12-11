@@ -1,0 +1,91 @@
+{
+    "id": "my-step-identity-api-v4",
+    "name": "my-step-identity-api-v4",
+    "gravitee": "4.0.0",
+    "type": "proxy",
+    "listeners": [
+        {
+            "type": "http",
+            "paths": [
+                {
+                    "path": "/step-identity"
+                }
+            ],
+            "entrypoints": [
+                {
+                    "type": "http-proxy"
+                }
+            ]
+        }
+    ],
+    "endpointGroups": [
+        {
+            "name": "default-group",
+            "type": "http-proxy",
+            "endpoints": [
+                {
+                    "name": "default",
+                    "type": "http-proxy",
+                    "weight": 1,
+                    "inheritConfiguration": false,
+                    "configuration": {
+                        "target": "http://localhost:8080/endpoint"
+                    }
+                }
+            ]
+        }
+    ],
+    "plans": [
+        {
+            "id": "keyless-plan",
+            "name": "Keyless",
+            "security": {
+                "type": "key-less"
+            },
+            "mode": "STANDARD",
+            "status": "PUBLISHED",
+            "flows": []
+        }
+    ],
+    "flows": [
+        {
+            "name": "flow-1",
+            "enabled": true,
+            "selectors": [
+                {
+                    "type": "http",
+                    "path": "/",
+                    "pathOperator": "START_WITH"
+                }
+            ],
+            "request": [
+                {
+                    "name": "Run the security checks",
+                    "description": "Checks the caller",
+                    "enabled": true,
+                    "policy": "shared-policy-group-policy",
+                    "configuration": {
+                        "sharedPolicyGroupId": "spg-step-identity"
+                    }
+                },
+                {
+                    "name": "Wait a little",
+                    "description": "Slows the call down",
+                    "enabled": true,
+                    "policy": "latency",
+                    "configuration": {
+                        "delay": 1
+                    }
+                }
+            ],
+            "response": []
+        }
+    ],
+    "analytics": {
+        "enabled": true,
+        "tracing": {
+            "enabled": true,
+            "verbose": false
+        }
+    }
+}

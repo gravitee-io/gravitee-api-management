@@ -15,17 +15,24 @@
  */
 package io.gravitee.repository.mongodb.management;
 
+import static org.springframework.util.StringUtils.hasLength;
+
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.LiveSessionRepository;
+import io.gravitee.repository.management.api.search.LiveSessionCriteria;
 import io.gravitee.repository.management.api.search.Pageable;
 import io.gravitee.repository.management.model.LiveSession;
 import io.gravitee.repository.mongodb.management.internal.livesession.LiveSessionMongoRepository;
 import io.gravitee.repository.mongodb.management.internal.model.LiveSessionMongo;
 import io.gravitee.repository.mongodb.management.mapper.GraviteeMapper;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
@@ -46,6 +53,8 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 public class MongoLiveSessionRepository implements LiveSessionRepository {
+
+    private static final String STOPPED_AT = "stoppedAt";
 
     private final LiveSessionMongoRepository internalRepository;
     private final GraviteeMapper mapper;
@@ -165,6 +174,56 @@ public class MongoLiveSessionRepository implements LiveSessionRepository {
     }
 
     @Override
+    public Page<LiveSession> search(LiveSessionCriteria criteria, Pageable pageable) throws TechnicalException {
+        log.debug("MongoLiveSessionRepository.search({}, {})", criteria, pageable);
+        var query = Query.query(Criteria.where("apiId").is(criteria.getApiId()).and("environmentId").is(criteria.getEnvironmentId()));
+        if (criteria.getStatuses() != null && !criteria.getStatuses().isEmpty()) {
+            var now = Objects.requireNonNull(criteria.getNow(), "The instant to decide the statuses at is required");
+            query.addCriteria(new Criteria().orOperator(anyStatus(criteria.getStatuses(), now)));
+        }
+        if (hasLength(criteria.getCreatedBy())) {
+            query.addCriteria(Criteria.where("createdBy").is(criteria.getCreatedBy()));
+        }
+        if (hasLength(criteria.getStoppedBy())) {
+            query.addCriteria(Criteria.where("stoppedBy").is(criteria.getStoppedBy()));
+        }
+        if (hasLength(criteria.getQuery())) {
+            // Quoted: the JDBC side matches with an escaped LIKE, so the query is literal text on both.
+            query.addCriteria(Criteria.where("name").regex(Pattern.quote(criteria.getQuery()), "i"));
+        }
+        try {
+            var total = mongoTemplate.count(query, LiveSessionMongo.class);
+            var sessions = mongoTemplate
+                .find(
+                    query.with(
+                        PageRequest.of(pageable.pageNumber(), pageable.pageSize(), Sort.by(Sort.Direction.DESC, "createdAt", "_id"))
+                    ),
+                    LiveSessionMongo.class
+                )
+                .stream()
+                .map(mapper::map)
+                .toList();
+            return new Page<>(sessions, pageable.pageNumber(), sessions.size(), total);
+        } catch (Exception e) {
+            throw new TechnicalException("Failed to search the live sessions of API " + criteria.getApiId(), e);
+        }
+    }
+
+    private static List<Criteria> anyStatus(Set<LiveSessionCriteria.Status> statuses, Date now) {
+        var anyStatus = new ArrayList<Criteria>();
+        if (statuses.contains(LiveSessionCriteria.Status.RUNNING)) {
+            anyStatus.add(Criteria.where(STOPPED_AT).is(null).and("endsAt").gt(now));
+        }
+        if (statuses.contains(LiveSessionCriteria.Status.STOPPED)) {
+            anyStatus.add(Criteria.where(STOPPED_AT).ne(null));
+        }
+        if (statuses.contains(LiveSessionCriteria.Status.EXPIRED)) {
+            anyStatus.add(Criteria.where(STOPPED_AT).is(null).and("endsAt").lte(now));
+        }
+        return anyStatus;
+    }
+
+    @Override
     public boolean stop(String id, Date stoppedAt, String stoppedBy) throws TechnicalException {
         log.debug("MongoLiveSessionRepository.stop({})", id);
         long matched;
@@ -172,8 +231,8 @@ public class MongoLiveSessionRepository implements LiveSessionRepository {
         try {
             matched = mongoTemplate
                 .updateFirst(
-                    Query.query(Criteria.where("_id").is(id).and("stoppedAt").is(null)),
-                    Update.update("stoppedAt", stoppedAt).set("stoppedBy", stoppedBy),
+                    Query.query(Criteria.where("_id").is(id).and(STOPPED_AT).is(null)),
+                    Update.update(STOPPED_AT, stoppedAt).set("stoppedBy", stoppedBy),
                     LiveSessionMongo.class
                 )
                 .getMatchedCount();

@@ -70,7 +70,7 @@ public class LiveSessionResource {
         var environmentId = LiveSessionsResource.identifiedCaller().environmentId();
         var session = getLiveSessionUseCase.execute(new GetLiveSessionUseCase.Input(environmentId, sessionId)).session();
         checkPermission(session.session(), RolePermissionAction.READ);
-        return LiveSessionDto.from(session);
+        return LiveSessionDto.from(session, LiveSession.now());
     }
 
     /** A session already stopped or expired is left as it is, with the same answer. */
@@ -94,7 +94,7 @@ public class LiveSessionResource {
         checkPermission(auditInfo.environmentId(), sessionId, RolePermissionAction.UPDATE);
         var command = request == null ? new UpdateLiveSessionCommand(null) : request.toCommand();
         var updated = updateLiveSessionUseCase.execute(new UpdateLiveSessionUseCase.Input(auditInfo, sessionId, command)).session();
-        return Response.ok(LiveSessionDto.from(updated)).build();
+        return Response.ok(LiveSessionDto.from(updated, LiveSession.now())).build();
     }
 
     /** A running session is refused: it has to be stopped first. */

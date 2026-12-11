@@ -23,6 +23,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import io.gravitee.common.http.HttpMethod;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
+import io.gravitee.gamma.rest.core.live_session.model.LiveSessionStatus;
 import io.gravitee.gamma.rest.resources.dto.PaginatedResponseDto;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -47,6 +48,7 @@ class LiveSessionsOpenApiSpecTest {
     private static final JsonNode SPEC = readSpec();
     private static final String LIST = "/paths/~1organizations~1{orgId}~1environments~1{envId}~1live-sessions/get";
     private static final String ONE_SESSION = "/paths/~1organizations~1{orgId}~1environments~1{envId}~1live-sessions~1{sessionId}";
+    private static final String SEARCH = "/paths/~1organizations~1{orgId}~1environments~1{envId}~1live-sessions~1_search/post";
     private static final String STOP = "/paths/~1organizations~1{orgId}~1environments~1{envId}~1live-sessions~1{sessionId}~1_stop";
 
     static Stream<Arguments> documentedRecords() {
@@ -57,7 +59,8 @@ class LiveSessionsOpenApiSpecTest {
             Arguments.of("Pagination", PaginatedResponseDto.Pagination.class),
             Arguments.of("LiveSessionUser", LiveSessionDto.User.class),
             Arguments.of("LiveSessionConflict", LiveSessionConflictDto.class),
-            Arguments.of("LiveSessionFilters", StartLiveSessionRequestDto.Filters.class)
+            Arguments.of("LiveSessionFilters", StartLiveSessionRequestDto.Filters.class),
+            Arguments.of("SearchLiveSessions", SearchLiveSessionsRequestDto.class)
         );
     }
 
@@ -72,6 +75,31 @@ class LiveSessionsOpenApiSpecTest {
 
         // Then
         assertThat(documented).containsExactlyElementsOf(properties);
+    }
+
+    @Test
+    void should_document_the_values_of_the_status_of_a_session() {
+        // When
+        var values = texts(SPEC.at("/components/schemas/LiveSession/properties/status/enum"));
+
+        // Then
+        assertThat(values).containsExactlyElementsOf(Arrays.stream(LiveSessionStatus.values()).map(LiveSessionStatus::name).toList());
+    }
+
+    @Test
+    void should_document_the_status_of_a_session_as_always_present_and_computed_by_the_server() {
+        // When
+        var session = SPEC.at("/components/schemas/LiveSession");
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(texts(session.path("required"))).as("always present").contains("status");
+            softly.assertThat(session.at("/properties/status/readOnly").asBoolean()).as("read-only").isTrue();
+            softly
+                .assertThat(session.at("/properties/status/description").asText().replaceAll("\\s+", " "))
+                .as("computed")
+                .contains("Computed by the server", "never stored");
+        });
     }
 
     @Test
@@ -296,6 +324,109 @@ class LiveSessionsOpenApiSpecTest {
             softly.assertThat(schema.path("minimum").asInt()).as("minimum").isEqualTo(minimum);
             softly.assertThat(schema.has("maximum") ? schema.path("maximum").asInt() : null).as("maximum").isEqualTo(maximum);
             softly.assertThat(schema.path("default").asInt()).as("default").isEqualTo(defaultValue);
+        });
+    }
+
+    @Test
+    void should_document_every_answer_of_the_search() {
+        // When
+        var responses = SPEC.at(SEARCH + "/responses");
+
+        // Then
+        assertThat(names(responses)).containsExactly("200", "400", "401", "403", "404");
+    }
+
+    @Test
+    void should_document_the_search_as_pages_of_sessions_found_from_a_body() {
+        // When
+        var operation = SPEC.at(SEARCH);
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(operation.path("operationId").asText()).isEqualTo("searchLiveSessions");
+            softly.assertThat(operation.at("/requestBody/required").asBoolean()).as("body required").isTrue();
+            softly
+                .assertThat(operation.at("/requestBody/content/application~1json/schema/$ref").asText())
+                .as("request body")
+                .isEqualTo("#/components/schemas/SearchLiveSessions");
+            softly
+                .assertThat(operation.at("/responses/200/content/application~1json/schema/$ref").asText())
+                .as("answer body")
+                .isEqualTo("#/components/schemas/LiveSessionsResponse");
+            softly.assertThat(operation.at("/responses/401/$ref").asText()).isEqualTo("#/components/responses/Unauthorized");
+        });
+    }
+
+    @Test
+    void should_document_the_page_of_the_search_in_the_query_string() {
+        // When
+        var parameters = SPEC.at(SEARCH + "/parameters")
+            .valueStream()
+            .map(parameter -> SPEC.at(parameter.path("$ref").asText().substring(1)))
+            .toList();
+
+        // Then
+        assertSoftly(softly -> {
+            softly
+                .assertThat(parameters)
+                .extracting(parameter -> parameter.path("name").asText())
+                .containsExactly("page", "perPage");
+            softly
+                .assertThat(parameters)
+                .extracting(parameter -> parameter.path("in").asText())
+                .containsOnly("query");
+        });
+    }
+
+    @Test
+    void should_document_what_the_search_requires_and_refuses() {
+        // When
+        var search = SPEC.at("/components/schemas/SearchLiveSessions");
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(texts(search.path("required"))).as("required properties").containsExactly("apiId");
+            softly.assertThat(search.path("additionalProperties").asBoolean(true)).as("unknown keys").isFalse();
+        });
+    }
+
+    @Test
+    void should_document_the_statuses_a_search_accepts() {
+        // When
+        var values = texts(SPEC.at("/components/schemas/SearchLiveSessions/properties/statuses/items/enum"));
+
+        // Then
+        assertThat(values).containsExactlyElementsOf(Arrays.stream(LiveSessionStatus.values()).map(LiveSessionStatus::name).toList());
+    }
+
+    @Test
+    void should_document_the_text_of_a_search_as_literal() {
+        // When
+        var q = SPEC.at("/components/schemas/SearchLiveSessions/properties/q/description").asText();
+
+        // Then
+        assertThat(q.replaceAll("\\s+", " ")).contains("Literal text, not a pattern");
+    }
+
+    @Test
+    void should_document_the_longest_text_of_a_search() {
+        // When
+        var maxLength = SPEC.at("/components/schemas/SearchLiveSessions/properties/q/maxLength").asInt();
+
+        // Then
+        assertThat(maxLength).isEqualTo(LiveSession.MAX_NAME_LENGTH);
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "400, statuses", "403, read the sessions", "404, No API" })
+    void should_describe_the_refusals_of_the_search_in_the_operation(String status, String subject) {
+        // When
+        var response = SPEC.at(SEARCH + "/responses/" + status);
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(response.path("description").asText()).contains(subject);
+            softly.assertThat(response.at("/content/application~1json/schema/$ref").asText()).isEqualTo("#/components/schemas/Error");
         });
     }
 

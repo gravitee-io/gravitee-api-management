@@ -17,6 +17,7 @@ import {
   ConfigureTestingGraviteeMarkdownEditor,
   GMD_FORM_STATE_STORE,
   GmdFormEditorHarness,
+  GraviteeMarkdownViewerHarness,
   provideGmdFormStore,
 } from '@gravitee/gravitee-markdown';
 
@@ -30,6 +31,8 @@ import { MatButtonHarness } from '@angular/material/button/testing';
 import { MatSlideToggleHarness } from '@angular/material/slide-toggle/testing';
 import { MatDialogHarness } from '@angular/material/dialog/testing';
 import { MatCheckboxHarness } from '@angular/material/checkbox/testing';
+import { MatSelectHarness } from '@angular/material/select/testing';
+import { MatTooltipHarness } from '@angular/material/tooltip/testing';
 
 import { SubscriptionFormComponent } from './subscription-form.component';
 
@@ -829,6 +832,262 @@ describe('SubscriptionFormComponent', () => {
 
       expect(await (await checkbox('api-payments')).isDisabled()).toBe(true);
       expect(await (await checkbox('api-weather')).isDisabled()).toBe(false);
+    });
+  });
+
+  describe('preview for an API', () => {
+    const facilityField = `<gmd-checkbox-group fieldKey="facility" options="{#api.metadata['facilities']}:ZAB"></gmd-checkbox-group>`;
+    const apis = [
+      { id: 'api-1', name: 'Weather' },
+      { id: 'api-2', name: 'Payments' },
+    ];
+
+    function expectResolvedOptions(form: SubscriptionForm, apiId: string, resolvedOptions: Record<string, string[]>): void {
+      fixture.detectChanges();
+      const req = httpTestingController.expectOne({ method: 'GET', url: `${baseUrl}/${form.id}?apiId=${apiId}` });
+      req.flush({ ...form, resolvedOptions });
+      fixture.detectChanges();
+    }
+
+    async function renderedPreview(): Promise<string> {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      return (await harnessLoader.getHarness(GraviteeMarkdownViewerHarness)).getRenderedHtml();
+    }
+
+    function previewApiSelect(): Promise<MatSelectHarness | null> {
+      return harnessLoader.getHarnessOrNull(MatSelectHarness.with({ selector: '[data-testid="subscription-form-preview-api-select"]' }));
+    }
+
+    /** Clicks the option itself: the harness would wait for the request the choice sends, which the test answers. */
+    async function pickPreviewApi(name: string): Promise<void> {
+      await (await previewApiSelect())!.open();
+      const option = Array.from(document.querySelectorAll<HTMLElement>('mat-option')).find(element => element.textContent?.trim() === name);
+      option!.click();
+      fixture.detectChanges();
+    }
+
+    it('should preview the options resolved for the first API the form is dedicated to', async () => {
+      await init(true);
+      const form = fakeSubscriptionForm({ id: 'form-a', gmdContent: facilityField, apiIds: ['api-1', 'api-2'] });
+      expectList([form]);
+      expectGet(form);
+      expectApiSearches(apis);
+
+      expectResolvedOptions(form, 'api-1', { facility: ['ZAB', 'ZBW', 'ZDC'] });
+
+      const preview = await renderedPreview();
+      expect(preview).toContain('ZBW');
+      expect(preview).toContain('ZDC');
+      expect(await (await previewApiSelect())!.getValueText()).toEqual('Weather');
+    });
+
+    it('should preview the options resolved for the API picked', async () => {
+      await init(true);
+      const form = fakeSubscriptionForm({ id: 'form-a', gmdContent: facilityField, apiIds: ['api-1', 'api-2'] });
+      expectList([form]);
+      expectGet(form);
+      expectApiSearches(apis);
+      expectResolvedOptions(form, 'api-1', { facility: ['ZAB', 'ZBW'] });
+
+      await pickPreviewApi('Payments');
+      expectResolvedOptions(form, 'api-2', { facility: ['ZAB', 'KJFK'] });
+
+      const preview = await renderedPreview();
+      expect(preview).toContain('KJFK');
+      expect(preview).not.toContain('ZBW');
+    });
+
+    it('should preview the fallback values when no API is picked', async () => {
+      await init(true);
+      const form = fakeSubscriptionForm({ id: 'form-a', gmdContent: facilityField, apiIds: ['api-1'] });
+      expectList([form]);
+      expectGet(form);
+      expectApiSearches(apis);
+      expectResolvedOptions(form, 'api-1', { facility: ['ZAB', 'ZBW'] });
+
+      await pickPreviewApi('None (fallback values)');
+
+      const preview = await renderedPreview();
+      expect(preview).toContain('ZAB');
+      expect(preview).not.toContain('ZBW');
+      expect(await (await previewApiSelect())!.getValueText()).toEqual('None (fallback values)');
+    });
+
+    it('should preview the fallback values without asking for an API when the form is dedicated to none', async () => {
+      await init(true);
+      const form = fakeSubscriptionForm({ id: 'form-a', gmdContent: facilityField, apiIds: [] });
+      expectList([form]);
+      expectGet(form);
+      expectApiSearches(apis);
+
+      const preview = await renderedPreview();
+      expect(preview).toContain('ZAB');
+      const select = (await previewApiSelect())!;
+      expect(await select.isDisabled()).toBe(true);
+      expect(await select.getValueText()).toEqual('None (fallback values)');
+    });
+
+    it('should explain that only the APIs saved with the form can be picked', async () => {
+      await init(true);
+      const form = fakeSubscriptionForm({ id: 'form-a', gmdContent: facilityField, apiIds: [] });
+      expectList([form]);
+      expectGet(form);
+      expectApiSearches(apis);
+
+      const tooltip = await harnessLoader.getHarness(
+        MatTooltipHarness.with({ selector: '[data-testid="subscription-form-preview-api-field"]' }),
+      );
+      await tooltip.show();
+      expect(await tooltip.getTooltipText()).toEqual(
+        'EL options are resolved with the metadata of this API. Only the APIs saved with the form are listed: assign an API, then save the form.',
+      );
+    });
+
+    it('should not offer to preview for an API when the saved form has no EL options', async () => {
+      await init(true);
+      const form = fakeSubscriptionForm({ id: 'form-a', apiIds: ['api-1'] });
+      expectList([form]);
+      expectGet(form);
+      expectApiSearches(apis);
+
+      expect(await previewApiSelect()).toBeNull();
+    });
+
+    it('should not offer the APIs the user cannot see', async () => {
+      await init(true);
+      const form = fakeSubscriptionForm({ id: 'form-a', gmdContent: facilityField, apiIds: ['api-1', 'api-2'] });
+      expectList([form]);
+      expectGet(form);
+      // The search only returns Payments: Weather is outside the user's scope.
+      expectApiSearches([{ id: 'api-2', name: 'Payments' }]);
+
+      expectResolvedOptions(form, 'api-2', { facility: ['ZAB', 'KJFK'] });
+
+      const select = (await previewApiSelect())!;
+      await select.open();
+      const options = await select.getOptions();
+      expect(await Promise.all(options.map(option => option.getText()))).toEqual(['None (fallback values)', 'Payments']);
+    });
+
+    it('should preview the first API again when a save unassigns the API picked', async () => {
+      await init(true);
+      const form = fakeSubscriptionForm({ id: 'form-a', gmdContent: facilityField, apiIds: ['api-1', 'api-2'] });
+      expectList([form]);
+      expectGet(form);
+      expectApiSearches(apis);
+      expectResolvedOptions(form, 'api-1', { facility: ['ZAB'] });
+      await pickPreviewApi('Payments');
+      expectResolvedOptions(form, 'api-2', { facility: ['ZAB', 'KJFK'] });
+
+      fixture.componentInstance.selectedApis.set([{ id: 'api-1', name: 'Weather' }]);
+      fixture.componentInstance.save();
+      httpTestingController.expectOne({ method: 'PUT', url: `${baseUrl}/form-a` }).flush({ ...form, apiIds: ['api-1'] });
+      expectList([{ ...form, apiIds: ['api-1'] }]);
+
+      expectResolvedOptions(form, 'api-1', { facility: ['ZAB', 'ZBW'] });
+    });
+
+    it('should resolve the options again once the form is saved', async () => {
+      await init(true);
+      const form = fakeSubscriptionForm({ id: 'form-a', gmdContent: facilityField, apiIds: ['api-1'] });
+      expectList([form]);
+      expectGet(form);
+      expectApiSearches(apis);
+      expectResolvedOptions(form, 'api-1', { facility: ['ZAB'] });
+
+      const savedContent = facilityField.replace('facilities', 'sites');
+      fixture.componentInstance.contentControl.setValue(savedContent);
+      fixture.componentInstance.save();
+      httpTestingController.expectOne({ method: 'PUT', url: `${baseUrl}/form-a` }).flush({ ...form, gmdContent: savedContent });
+      expectList([{ ...form, gmdContent: savedContent }]);
+
+      expectResolvedOptions(form, 'api-1', { facility: ['ZAB', 'SITE'] });
+    });
+
+    it('should preview the first API of the next form selected, whatever was picked on the previous one', async () => {
+      await init(true);
+      const formA = fakeSubscriptionForm({ id: 'form-a', name: 'Form A', gmdContent: facilityField, apiIds: ['api-1'] });
+      const formB = fakeSubscriptionForm({ id: 'form-b', name: 'Form B', gmdContent: facilityField, apiIds: ['api-2', 'api-1'] });
+      expectList([formA, formB]);
+      expectGet(formA);
+      expectApiSearches(apis);
+      expectResolvedOptions(formA, 'api-1', { facility: ['ZAB'] });
+      await pickPreviewApi('None (fallback values)');
+
+      fixture.debugElement.query(By.css('[data-testid=subscription-form-row-form-b]')).nativeElement.click();
+      fixture.detectChanges();
+      expectGet(formB);
+      expectApiSearches(apis);
+
+      expectResolvedOptions(formB, 'api-2', { facility: ['ZAB', 'KJFK'] });
+    });
+
+    it('should show the error and keep the fallback values when the options cannot be resolved', async () => {
+      await init(true);
+      const form = fakeSubscriptionForm({ id: 'form-a', gmdContent: facilityField, apiIds: ['api-1'] });
+      expectList([form]);
+      expectGet(form);
+      expectApiSearches(apis);
+
+      fixture.detectChanges();
+      httpTestingController
+        .expectOne({ method: 'GET', url: `${baseUrl}/form-a?apiId=api-1` })
+        .flush({ message: "API 'api-1' is not assigned to the subscription form 'form-a'." }, { status: 400, statusText: 'Bad Request' });
+      fixture.detectChanges();
+
+      expect(snackBarService.error).toHaveBeenCalledWith("API 'api-1' is not assigned to the subscription form 'form-a'.");
+      expect(await renderedPreview()).toContain('ZAB');
+    });
+
+    it('should explain that the metadata of the API cannot be read when the user lacks the right', async () => {
+      await init(true);
+      const form = fakeSubscriptionForm({ id: 'form-a', gmdContent: facilityField, apiIds: ['api-1'] });
+      expectList([form]);
+      expectGet(form);
+      expectApiSearches(apis);
+
+      fixture.detectChanges();
+      httpTestingController
+        .expectOne({ method: 'GET', url: `${baseUrl}/form-a?apiId=api-1` })
+        .flush({ message: 'You do not have sufficient rights to access this resource' }, { status: 403, statusText: 'Forbidden' });
+      fixture.detectChanges();
+
+      expect(snackBarService.error).toHaveBeenCalledWith(
+        'You cannot read the metadata of this API: the preview shows the fallback values of its EL options.',
+      );
+      expect(await renderedPreview()).toContain('ZAB');
+    });
+
+    it('should not offer to preview for an API when the EL of the saved form is not in the options of a field', async () => {
+      await init(true);
+      const form = fakeSubscriptionForm({
+        id: 'form-a',
+        gmdContent: `Plans: {#api.metadata['plans']}\n\n<gmd-select fieldKey="plan" options="Basic,Pro"></gmd-select>`,
+        apiIds: ['api-1'],
+      });
+      expectList([form]);
+      expectGet(form);
+      expectApiSearches(apis);
+
+      expect(await previewApiSelect()).toBeNull();
+    });
+
+    it('should only offer the APIs the saved form is dedicated to', async () => {
+      await init(true);
+      const form = fakeSubscriptionForm({ id: 'form-a', gmdContent: facilityField, apiIds: ['api-1'] });
+      expectList([form]);
+      expectGet(form);
+      expectApiSearches(apis);
+      expectResolvedOptions(form, 'api-1', { facility: ['ZAB', 'ZBW'] });
+
+      fixture.componentInstance.selectedApis.update(selected => [...selected, { id: 'api-2', name: 'Payments' }]);
+      fixture.detectChanges();
+
+      const select = (await previewApiSelect())!;
+      await select.open();
+      const options = await select.getOptions();
+      expect(await Promise.all(options.map(option => option.getText()))).toEqual(['None (fallback values)', 'Weather']);
     });
   });
 });

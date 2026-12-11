@@ -26,6 +26,7 @@ import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.DEPLO
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.NOW;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.TEN_MINUTES;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.USER_ID;
+import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aClockMovingAtEachReadFrom;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.paths;
 import static jakarta.ws.rs.client.Entity.json;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -37,6 +38,7 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.JsonNode;
 import fixtures.core.model.ApiFixtures;
 import io.gravitee.apim.core.api.model.Api;
+import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
@@ -86,10 +88,12 @@ class LiveSessionsResourceTest extends AbstractLiveSessionResourceTest {
             assertThat(response.readEntity(JsonNode.class)).hasToString(
                 ("{'id':'%s','apiId':'%s','name':'Slow checkout','createdBy':{'id':'%s','displayName':'Jane Doe'}," +
                     "'createdAt':'2026-11-30T10:15:30.123Z','duration':600000,'includeBodies':true,'deploymentId':'%s'," +
-                    "'filters':{'methods':[],'paths':[],'statuses':[]}}").formatted(stored.id(), API_ID, USER_NAME, DEPLOYMENT_ID).replace(
-                    '\'',
-                    '"'
-                )
+                    "'filters':{'methods':[],'paths':[],'statuses':[]},'status':'RUNNING'}").formatted(
+                    stored.id(),
+                    API_ID,
+                    USER_NAME,
+                    DEPLOYMENT_ID
+                ).replace('\'', '"')
             );
         }
 
@@ -683,7 +687,7 @@ class LiveSessionsResourceTest extends AbstractLiveSessionResourceTest {
                 ("{'message':'A live session is already running on API \\u0027api-id\\u0027.','http_status':409,'session':" +
                     "{'id':'session-id','apiId':'api-id','name':'Slow checkout','createdBy':{'id':'user-id','displayName':'Jane Doe'}," +
                     "'createdAt':'2026-11-30T10:15:30.123Z','duration':600000,'includeBodies':true,'deploymentId':'deployment-id'," +
-                    "'filters':{'methods':[],'paths':[],'statuses':[]}}}").replace('\'', '"').replace("\\u0027", "'")
+                    "'filters':{'methods':[],'paths':[],'statuses':[]},'status':'RUNNING'}}").replace('\'', '"').replace("\\u0027", "'")
             );
         }
 
@@ -742,6 +746,22 @@ class LiveSessionsResourceTest extends AbstractLiveSessionResourceTest {
 
             // Then
             assertThat(response.getStatus()).isEqualTo(CONFLICT_409);
+        }
+
+        /** The clock passes the end of the running session between the decision of the conflict and its answer. */
+        @Test
+        void should_answer_the_running_session_with_the_status_it_had_when_the_conflict_was_decided() {
+            // Given
+            fixture.givenADeployedApi();
+            fixture.givenAStartedSession();
+            TimeProvider.overrideClock(aClockMovingAtEachReadFrom(NOW.plusMillis(TEN_MINUTES - 1)));
+
+            // When
+            var response = start(aRequest());
+
+            // Then
+            assertThat(response.getStatus()).isEqualTo(CONFLICT_409);
+            assertThat(response.readEntity(JsonNode.class).at("/session/status").asText()).isEqualTo("RUNNING");
         }
 
         @Test

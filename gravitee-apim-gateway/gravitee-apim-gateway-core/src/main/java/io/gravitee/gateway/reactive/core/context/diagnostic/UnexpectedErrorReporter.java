@@ -15,6 +15,8 @@
  */
 package io.gravitee.gateway.reactive.core.context.diagnostic;
 
+import io.gravitee.apim.common.log.LoggableTimeout;
+import io.gravitee.apim.common.log.LoggableUri;
 import io.gravitee.gateway.reactive.api.ExecutionWarn;
 import io.gravitee.gateway.reactive.api.context.http.HttpPlainExecutionContext;
 import io.gravitee.reporter.api.v4.metric.Diagnostic;
@@ -87,10 +89,10 @@ public final class UnexpectedErrorReporter {
                 replacedStatus,
                 attributedKey,
                 failure != null,
-                metrics != null ? metrics.getEndpoint() : null,
+                metrics != null ? LoggableUri.of(metrics.getEndpoint()) : null,
                 elapsedMillis(metrics),
                 mostSpecificCause(throwable),
-                throwable
+                LoggableTimeout.sanitize(throwable)
             );
 
         if (metrics != null) {
@@ -117,7 +119,7 @@ public final class UnexpectedErrorReporter {
                                 ", replacing status " +
                                 replacedStatus
                         )
-                        .cause(throwable)
+                        .cause(LoggableTimeout.sanitize(throwable))
                 );
             }
         }
@@ -147,7 +149,9 @@ public final class UnexpectedErrorReporter {
      */
     private static String mostSpecificCause(final Throwable throwable) {
         final Throwable cause = NestedExceptionUtils.getMostSpecificCause(throwable);
-        return cause.getMessage() != null && !cause.getMessage().isBlank() ? cause.getMessage() : cause.getClass().getSimpleName();
+        return cause.getMessage() != null && !cause.getMessage().isBlank()
+            ? LoggableUri.sanitizeUrisIn(cause.getMessage())
+            : cause.getClass().getSimpleName();
     }
 
     /**

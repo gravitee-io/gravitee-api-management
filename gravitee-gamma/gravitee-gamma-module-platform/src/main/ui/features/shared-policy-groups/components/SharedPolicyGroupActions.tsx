@@ -41,7 +41,6 @@ import { toUpdateSharedPolicyGroupPayload } from '../utils/sharedPolicyGroupPayl
 import {
     ENVIRONMENT_SHARED_POLICY_GROUP_DELETE_PERMISSION,
     ENVIRONMENT_SHARED_POLICY_GROUP_UPDATE_PERMISSION,
-    isKubernetesOrigin,
 } from '../utils/sharedPolicyGroupPermissions';
 
 interface SharedPolicyGroupActionsProps {
@@ -59,8 +58,6 @@ export function SharedPolicyGroupActions({ sharedPolicyGroup, listHref }: Shared
     const deleteMutation = useDeleteSharedPolicyGroup();
     const [editOpen, setEditOpen] = useState(false);
     const [deleteOpen, setDeleteOpen] = useState(false);
-    const kubernetesOrigin = isKubernetesOrigin(sharedPolicyGroup);
-    const canMutate = !kubernetesOrigin;
     const historyHref = `${listHref}/${sharedPolicyGroupHistoryHref(sharedPolicyGroup.id)}`;
 
     async function handleEdit(values: SharedPolicyGroupEditFormValues) {
@@ -118,19 +115,19 @@ export function SharedPolicyGroupActions({ sharedPolicyGroup, listHref }: Shared
                     </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                    {canUpdate && canMutate ? (
+                    {canUpdate ? (
                         <DropdownMenuItem onSelect={() => setEditOpen(true)}>
                             <PencilIcon className="mr-2 size-4" aria-hidden />
                             Edit
                         </DropdownMenuItem>
                     ) : null}
-                    {canUpdate && canMutate && sharedPolicyGroup.lifecycleState !== 'DEPLOYED' ? (
+                    {canUpdate && sharedPolicyGroup.lifecycleState !== 'DEPLOYED' ? (
                         <DropdownMenuItem disabled={deployMutation.isPending} onSelect={() => void handleDeploy()}>
                             <RocketIcon className="mr-2 size-4" aria-hidden />
                             {deployMutation.isPending ? 'Deploying…' : 'Deploy'}
                         </DropdownMenuItem>
                     ) : null}
-                    {canUpdate && canMutate && sharedPolicyGroup.lifecycleState !== 'UNDEPLOYED' ? (
+                    {canUpdate && sharedPolicyGroup.lifecycleState !== 'UNDEPLOYED' ? (
                         <DropdownMenuItem disabled={undeployMutation.isPending} onSelect={() => void handleUndeploy()}>
                             <RocketIcon className="mr-2 size-4" aria-hidden />
                             {undeployMutation.isPending ? 'Undeploying…' : 'Undeploy'}
@@ -140,7 +137,7 @@ export function SharedPolicyGroupActions({ sharedPolicyGroup, listHref }: Shared
                         <ClockIcon className="mr-2 size-4" aria-hidden />
                         Version History
                     </DropdownMenuItem>
-                    {canUpdate && canDelete && canMutate ? (
+                    {canUpdate && canDelete ? (
                         <>
                             <DropdownMenuSeparator />
                             <DropdownMenuItem variant="destructive" onSelect={() => setDeleteOpen(true)}>

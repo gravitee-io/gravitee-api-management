@@ -18,18 +18,21 @@ package io.gravitee.apim.core.subscription_form.use_case;
 import io.gravitee.apim.core.UseCase;
 import io.gravitee.apim.core.subscription_form.domain_service.SubscriptionFormElResolverDomainService;
 import io.gravitee.apim.core.subscription_form.domain_service.SubscriptionFormSchemaGenerator;
+import io.gravitee.apim.core.subscription_form.exception.SubscriptionFormApiNotAssignedException;
 import io.gravitee.apim.core.subscription_form.exception.SubscriptionFormNotFoundException;
 import io.gravitee.apim.core.subscription_form.model.SubscriptionForm;
 import io.gravitee.apim.core.subscription_form.model.SubscriptionFormId;
 import io.gravitee.apim.core.subscription_form.query_service.SubscriptionFormQueryService;
+import jakarta.annotation.Nullable;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 
 /**
  * Loads one form of the catalog for the Console form builder, whether it is enabled or not.
- * EL expressions in option-bearing fields are resolved without API metadata and fall back to the
- * configured options when resolution fails.
+ * EL expressions in option-bearing fields are resolved against the metadata of the given API, which must be one
+ * of the form's, or without API metadata when none is given; they fall back to the configured options when
+ * resolution fails.
  *
  * @author Gravitee.io Team
  */
@@ -51,10 +54,17 @@ public class GetSubscriptionFormUseCase {
                 )
             );
         var schema = schemaGenerator.generate(subscriptionForm.getGmdContent());
-        return new Output(subscriptionForm, elResolver.resolveSchemaOptions(schema));
+        if (input.apiId() == null) {
+            return new Output(subscriptionForm, elResolver.resolveSchemaOptions(schema));
+        }
+        // Only the APIs the form is dedicated to: any other would expose its metadata through the form.
+        if (!subscriptionForm.getApiIds().contains(input.apiId())) {
+            throw new SubscriptionFormApiNotAssignedException(input.apiId(), input.subscriptionFormId().toString());
+        }
+        return new Output(subscriptionForm, elResolver.resolveSchemaOptions(schema, input.environmentId(), input.apiId()));
     }
 
-    public record Input(String environmentId, SubscriptionFormId subscriptionFormId) {}
+    public record Input(String environmentId, SubscriptionFormId subscriptionFormId, @Nullable String apiId) {}
 
     public record Output(SubscriptionForm subscriptionForm, Map<String, List<String>> resolvedOptions) {}
 }

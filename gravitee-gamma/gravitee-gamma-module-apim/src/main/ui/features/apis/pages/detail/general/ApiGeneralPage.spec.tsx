@@ -785,14 +785,14 @@ describe('ApiGeneralPage', () => {
         expect(screen.getByRole('button', { name: /promote/i })).toBeDisabled();
     });
 
-    it('disables Promote for a Kubernetes-managed API', () => {
+    it('enables Promote for a Kubernetes-managed API', () => {
         mockUseApiDetailContext.mockReturnValue({
             api: { ...STUB_API, definitionContext: { origin: 'KUBERNETES' } },
             isLoading: false,
             permissionsReady: true,
         });
         renderPage();
-        expect(screen.getByRole('button', { name: /promote/i })).toBeDisabled();
+        expect(screen.getByRole('button', { name: /promote/i })).not.toBeDisabled();
     });
 
     it('promotes the API to the selected target and shows a success toast', async () => {
@@ -1310,39 +1310,32 @@ describe('ApiGeneralPage', () => {
         expect((screen.getByRole('textbox', { name: /description/i }) as HTMLTextAreaElement).disabled).toBe(true);
     });
 
-    it('shows Kubernetes banner and makes form read-only when API is managed by Kubernetes operator', () => {
-        mockUseApiDetailContext.mockReturnValue({
-            api: { ...STUB_API, definitionContext: { origin: 'KUBERNETES' } },
-            isLoading: false,
-            permissionsReady: true,
-        });
-        renderPage();
-        expect(screen.getByText(/managed by the kubernetes operator/i)).toBeInTheDocument();
-        expect((screen.getByRole('textbox', { name: /name/i }) as HTMLInputElement).disabled).toBe(true);
-    });
+    describe('for a Kubernetes-managed API', () => {
+        function renderKubernetesApi(syncFrom: string) {
+            mockUseApiDetailContext.mockReturnValue({
+                api: { ...STUB_API, definitionContext: { origin: 'KUBERNETES', syncFrom } },
+                isLoading: false,
+                permissionsReady: true,
+            });
+            renderPage();
+        }
 
-    it('does not show Save button when form is edited but API is Kubernetes-managed', () => {
-        mockUseApiDetailContext.mockReturnValue({
-            api: { ...STUB_API, definitionContext: { origin: 'KUBERNETES' } },
-            isLoading: false,
-            permissionsReady: true,
+        it.each(['MANAGEMENT', 'KUBERNETES'])('shows no Kubernetes notice when it syncs from %s', syncFrom => {
+            renderKubernetesApi(syncFrom);
+            expect(screen.queryByText(/kubernetes/i)).toBeNull();
         });
-        renderPage();
-        fireEvent.change(screen.getByRole('textbox', { name: /name/i }), { target: { value: 'Changed' } });
-        // Input is disabled so value won't actually change, but even if it did, save must not appear
-        expect(screen.queryByRole('button', { name: /save changes/i })).toBeNull();
-    });
 
-    it('disables Import and Duplicate when API is managed by Kubernetes operator', () => {
-        mockUseApiDetailContext.mockReturnValue({
-            api: { ...STUB_API, definitionContext: { origin: 'KUBERNETES' } },
-            isLoading: false,
-            permissionsReady: true,
+        it('lets the user edit and save the form', () => {
+            renderKubernetesApi('MANAGEMENT');
+            fireEvent.change(screen.getByRole('textbox', { name: /name/i }), { target: { value: 'Changed' } });
+            expect(screen.getByRole('button', { name: /save changes/i })).toBeInTheDocument();
         });
-        renderPage();
 
-        expect(screen.getByRole('button', { name: /import/i })).toBeDisabled();
-        expect(screen.getByRole('button', { name: /duplicate/i })).toBeDisabled();
+        it('enables Import and Duplicate', () => {
+            renderKubernetesApi('MANAGEMENT');
+            expect(screen.getByRole('button', { name: /import/i })).not.toBeDisabled();
+            expect(screen.getByRole('button', { name: /duplicate/i })).not.toBeDisabled();
+        });
     });
 
     // ── Federated fields, control inventory, and images ──────────────────────

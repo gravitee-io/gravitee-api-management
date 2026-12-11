@@ -23,6 +23,7 @@ import static io.gravitee.rest.api.service.common.JWTHelper.DefaultValues.DEFAUL
 import static io.gravitee.rest.api.service.common.JWTHelper.DefaultValues.DEFAULT_JWT_ISSUER;
 import static java.util.Optional.empty;
 import static java.util.Optional.of;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.AdditionalAnswers.returnsFirstArg;
 import static org.mockito.Mockito.*;
@@ -46,7 +47,6 @@ import io.gravitee.rest.api.model.InvitationReferenceType;
 import io.gravitee.rest.api.model.MembershipMemberType;
 import io.gravitee.rest.api.model.MembershipReferenceType;
 import io.gravitee.rest.api.model.MetadataFormat;
-import io.gravitee.rest.api.model.application.ApplicationListItem;
 import io.gravitee.rest.api.model.audit.AuditEntity;
 import io.gravitee.rest.api.model.configuration.identity.GroupMappingEntity;
 import io.gravitee.rest.api.model.configuration.identity.RoleMappingEntity;
@@ -958,48 +958,51 @@ public class UserServiceTest {
     }
 
     @Test
-    public void shouldCreateDefaultApplicationWhenNotExistingInEnvironment() throws TechnicalException {
-        setField(userService, "defaultApplicationForFirstConnection", true);
-        when(user.getLastConnectionAt()).thenReturn(null);
-        when(userRepository.findById(USER_NAME)).thenReturn(of(user));
-        EnvironmentEntity environment1 = new EnvironmentEntity();
-        environment1.setId("envId1");
-        EnvironmentEntity environment2 = new EnvironmentEntity();
-        environment2.setId("envId2");
-        EnvironmentEntity environment3 = new EnvironmentEntity();
-        environment3.setId("envId3");
-        when(environmentService.findByUser(eq(ORGANIZATION), any())).thenReturn(Arrays.asList(environment1, environment2, environment3));
-
-        ApplicationListItem defaultApp = new ApplicationListItem();
-        defaultApp.setName("Default application");
-        defaultApp.setDescription("My default application");
-        defaultApp.setType(ApplicationType.SIMPLE.name());
+    void should_create_default_application_in_every_environment_on_first_login() throws TechnicalException {
+        setField(userService, "defaultApplicationCreationPolicy", new DefaultApplicationCreationPolicy(true));
+        givenFirstLoginInEnvironments("envId1", "envId2", "envId3");
 
         userService.connect(EXECUTION_CONTEXT, USER_NAME);
 
-        verify(applicationService, times(1)).create(argThat(context -> context.getEnvironmentId().equals("envId2")), any(), eq(USER_NAME));
-        verify(applicationService, times(1)).create(argThat(context -> context.getEnvironmentId().equals("envId3")), any(), eq(USER_NAME));
+        ArgumentCaptor<ExecutionContext> contexts = ArgumentCaptor.forClass(ExecutionContext.class);
+        verify(applicationService, times(3)).create(contexts.capture(), any(), eq(USER_NAME));
+        assertThat(contexts.getAllValues()).extracting(ExecutionContext::getEnvironmentId).containsExactly("envId1", "envId2", "envId3");
     }
 
     @Test
-    public void shouldNotCreateDefaultApplicationBecauseDisabled() throws TechnicalException {
-        setField(userService, "defaultApplicationForFirstConnection", false);
+    void should_create_no_default_application_and_look_up_no_environment_when_the_installation_disables_it() throws TechnicalException {
+        setField(userService, "defaultApplicationCreationPolicy", new DefaultApplicationCreationPolicy(false));
         when(user.getLastConnectionAt()).thenReturn(null);
         when(userRepository.findById(USER_NAME)).thenReturn(of(user));
 
         userService.connect(EXECUTION_CONTEXT, USER_NAME);
 
-        verify(applicationService, never()).create(eq(EXECUTION_CONTEXT), any(), eq(USER_NAME));
+        verify(environmentService, never()).findByUser(any(), any());
+        verify(applicationService, never()).create(any(), any(), any());
     }
 
     @Test
-    public void shouldNotCreateDefaultApplicationBecauseAlreadyConnected() throws TechnicalException {
+    void should_leave_applications_untouched_for_a_returning_user() throws TechnicalException {
+        setField(userService, "defaultApplicationCreationPolicy", new DefaultApplicationCreationPolicy(true));
         when(user.getLastConnectionAt()).thenReturn(new Date());
         when(userRepository.findById(USER_NAME)).thenReturn(of(user));
 
         userService.connect(EXECUTION_CONTEXT, USER_NAME);
 
-        verify(applicationService, never()).create(eq(EXECUTION_CONTEXT), any(), eq(USER_NAME));
+        verifyNoInteractions(applicationService);
+    }
+
+    private void givenFirstLoginInEnvironments(String... environmentIds) throws TechnicalException {
+        when(user.getLastConnectionAt()).thenReturn(null);
+        when(userRepository.findById(USER_NAME)).thenReturn(of(user));
+        List<EnvironmentEntity> environments = Arrays.stream(environmentIds)
+            .map(environmentId -> {
+                EnvironmentEntity environmentEntity = new EnvironmentEntity();
+                environmentEntity.setId(environmentId);
+                return environmentEntity;
+            })
+            .toList();
+        when(environmentService.findByUser(eq(ORGANIZATION), any())).thenReturn(environments);
     }
 
     @Test

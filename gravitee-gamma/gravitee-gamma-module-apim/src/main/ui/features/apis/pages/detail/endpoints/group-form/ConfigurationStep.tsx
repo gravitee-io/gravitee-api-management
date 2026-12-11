@@ -29,7 +29,7 @@ interface ConfigurationStepProps {
     onEndpointConfigurationValidityChange?: (valid: boolean) => void;
     /** Endpoint plugin id — loads plugin JSON Schemas (e.g. http-proxy, tcp-proxy). */
     endpointType: string;
-    /** Disables all configuration controls (e.g. Kubernetes-managed / no update permission). */
+    /** Disables all configuration controls (e.g. no update permission). */
     disabled?: boolean;
 }
 

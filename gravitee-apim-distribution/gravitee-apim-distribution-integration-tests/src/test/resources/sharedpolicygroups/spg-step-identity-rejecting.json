@@ -1,0 +1,16 @@
+{
+    "id": "spg-step-identity-rejecting",
+    "name": "Rejecting checks",
+    "environmentId": "DEFAULT",
+    "version": "1",
+    "phase": "REQUEST",
+    "policies": [
+        {
+            "name": "Reject the call",
+            "description": "",
+            "enabled": true,
+            "policy": "read-body-then-interrupt",
+            "configuration": {}
+        }
+    ]
+}

@@ -46,10 +46,10 @@ export function pendingDeploymentEvent(definition: unknown): ApiEvent {
  */
 export function hideCompareRollback(
     event: ApiEvent,
-    options: { liveEventId: string | null; needsRedeploy: boolean; isNative: boolean; isKubernetes: boolean },
+    options: { liveEventId: string | null; needsRedeploy: boolean; isNative: boolean; deploysFromConfigMap: boolean },
 ): boolean {
     if (event.id === PENDING_DEPLOYMENT_EVENT_ID) return true;
-    if (options.isNative || options.isKubernetes) return true;
+    if (options.isNative || options.deploysFromConfigMap) return true;
     return !options.needsRedeploy && options.liveEventId !== null && event.id === options.liveEventId;
 }
 
@@ -124,15 +124,15 @@ type RollbackContext = {
     liveEventId: string | undefined;
     isNative: boolean;
     needsRedeploy: boolean;
-    isKubernetes: boolean;
+    deploysFromConfigMap: boolean;
 };
 
 /**
  * The live version is already deployed, so rolling back to it only makes sense to discard pending
- * changes. Native APIs and APIs managed by an automation tool cannot be rolled back.
+ * changes. Native APIs and APIs whose gateways load them from a Kubernetes ConfigMap cannot be rolled back.
  */
-export function canRollbackTo(event: ApiEvent, { liveEventId, isNative, needsRedeploy, isKubernetes }: RollbackContext): boolean {
-    if (isNative || isKubernetes) return false;
+export function canRollbackTo(event: ApiEvent, { liveEventId, isNative, needsRedeploy, deploysFromConfigMap }: RollbackContext): boolean {
+    if (isNative || deploysFromConfigMap) return false;
     const isLiveVersion = event.id === liveEventId;
     return !isLiveVersion || needsRedeploy;
 }

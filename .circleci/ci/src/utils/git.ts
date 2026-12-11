@@ -26,10 +26,10 @@ export const diffRef = (commonCommitHash: string, baseBranch: string): string =>
   isBlank(commonCommitHash) ? baseBranch : commonCommitHash;
 
 /**
- * Returns the files / directories changed between 2 commits
+ * Returns the files changed between 2 commits
  * @param from sha of the commit where to start
  * @param to sha of the commit where to stop. Choose HEAD if undefined
- * @return {string[]} Files and directories changed. It will only contain 1st level items (element on the root of the repository)
+ * @return {string[]} Changed file paths, relative to the repository root, each listed once
  */
 export const changedFiles = async (from: string, to = 'HEAD'): Promise<string[]> => {
   const stdout = await run('git', diffArgs(from, to));
@@ -39,15 +39,38 @@ export const changedFiles = async (from: string, to = 'HEAD'): Promise<string[]>
 export const toChangedPaths = (stdout: string): string[] =>
   stdout
     .split('\n')
-    .map(keepFirstPathItem)
     .filter(removeDuplicate)
     .filter((f) => f.length > 0);
 
 // Three dots: diff from the merge base, so what the base branch gained since this branch started
 // is not reported as a change of this branch.
 const diffArgs = (from: string, to: string) => ['--no-pager', 'diff', '--name-only', `${from}...${to}`];
-const keepFirstPathItem = (path: string) => path.split('/')[0];
 const removeDuplicate = (path: string, index: number, arr: string[]) => arr.indexOf(path) === index;
+
+/**
+ * The version properties a branch changes in the root pom, where the database drivers are pinned.
+ * @param from sha of the commit where to start
+ * @param to sha of the commit where to stop. Choose HEAD if undefined
+ * @return {string[]} Property names, such as `postgresql.version`, each listed once
+ */
+export const changedVersionProperties = async (from: string, to = 'HEAD'): Promise<string[]> =>
+  toChangedVersionProperties(await run('git', ['--no-pager', 'diff', '-U0', `${from}...${to}`, '--', ':(top)pom.xml']));
+
+const VERSION_PROPERTY_LINE = /^([+-])\s*<([A-Za-z0-9_.-]+\.version)>([^<]*)</;
+
+// A property whose line only moved is removed and added with the same value: it did not change.
+export const toChangedVersionProperties = (stdout: string): string[] => {
+  const values = { '-': new Map<string, string>(), '+': new Map<string, string>() };
+  stdout.split('\n').forEach((line) => {
+    const match = VERSION_PROPERTY_LINE.exec(line);
+    if (match) {
+      values[match[1] as '-' | '+'].set(match[2], match[3]);
+    }
+  });
+  return [...new Set([...values['-'].keys(), ...values['+'].keys()])].filter(
+    (property) => values['-'].get(property) !== values['+'].get(property),
+  );
+};
 
 /**
  * Every tag the remote carries.

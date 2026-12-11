@@ -13,13 +13,17 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+package io.gravitee.gamma.module.platform.core.custom_plugin.port.service_provider;
 
-import { Alert, AlertDescription } from '@gravitee/graphene-core';
+import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.plugin.model.CustomPlugin;
+import io.gravitee.gamma.module.platform.core.custom_plugin.model.CustomPluginAuditEvent;
 
-export function KubernetesManagedReadOnlyAlert({ resource }: Readonly<{ resource: string }>) {
-    return (
-        <Alert>
-            <AlertDescription>This API is managed by the Kubernetes operator. {resource} are read-only.</AlertDescription>
-        </Alert>
-    );
+/** The audit trail of the organization a custom plugin belongs to. */
+public interface CustomPluginAuditLog {
+    /**
+     * @param before null when the plugin is created
+     * @param after null when the plugin is deleted
+     */
+    void record(AuditInfo auditInfo, CustomPluginAuditEvent event, CustomPlugin before, CustomPlugin after);
 }

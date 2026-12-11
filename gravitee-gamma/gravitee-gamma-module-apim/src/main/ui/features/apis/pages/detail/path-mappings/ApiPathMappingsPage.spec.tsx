@@ -150,10 +150,10 @@ it('hides add when the user lacks api-definition-u', () => {
     expect(screen.queryByTestId('add-path-mapping')).toBeNull();
 });
 
-it('shows kubernetes read-only alert and hides add', () => {
+it('offers add on a Kubernetes-managed API', () => {
     renderPage(['/orders'], 'KUBERNETES');
-    expect(screen.getByText(/managed by the Kubernetes operator/i)).toBeInTheDocument();
-    expect(screen.queryByTestId('add-path-mapping')).toBeNull();
+    expect(screen.queryByText(/managed by the Kubernetes operator/i)).toBeNull();
+    expect(screen.getByTestId('add-path-mapping')).toBeInTheDocument();
 });
 
 it('adds a path mapping through the dialog', async () => {

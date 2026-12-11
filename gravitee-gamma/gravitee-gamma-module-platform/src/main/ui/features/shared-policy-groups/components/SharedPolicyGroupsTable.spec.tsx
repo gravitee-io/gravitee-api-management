@@ -186,12 +186,12 @@ describe('SharedPolicyGroupsTable', () => {
             expect(screen.queryByRole('menuitem', { name: 'Undeploy' })).not.toBeNull();
         });
 
-        it('shows only Version History — never Edit or the deploy toggle — for a Kubernetes-origin row, even with update permission', async () => {
+        it('offers Edit and the deploy toggle for a Kubernetes-origin row with update permission', async () => {
             renderTable({ canEdit: true, sharedPolicyGroups: [{ ...SPG, originContext: { origin: 'KUBERNETES' } }] });
             await openRowMenu();
             expect(await screen.findByRole('menuitem', { name: 'Version History' })).not.toBeNull();
-            expect(screen.queryByRole('menuitem', { name: 'Edit' })).toBeNull();
-            expect(screen.queryByRole('menuitem', { name: 'Undeploy' })).toBeNull();
+            expect(screen.queryByRole('menuitem', { name: 'Edit' })).not.toBeNull();
+            expect(screen.queryByRole('menuitem', { name: 'Undeploy' })).not.toBeNull();
         });
 
         it('hides Delete without delete permission', async () => {
@@ -215,11 +215,11 @@ describe('SharedPolicyGroupsTable', () => {
             expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeNull();
         });
 
-        it('hides Delete for a read-only (Kubernetes-origin) row, even with delete permission', async () => {
-            renderTable({ canDelete: true, sharedPolicyGroups: [{ ...SPG, originContext: { origin: 'KUBERNETES' } }] });
+        it('shows Delete for a Kubernetes-origin row with update and delete permissions', async () => {
+            renderTable({ canEdit: true, canDelete: true, sharedPolicyGroups: [{ ...SPG, originContext: { origin: 'KUBERNETES' } }] });
             await openRowMenu();
             expect(await screen.findByRole('menuitem', { name: 'Version History' })).not.toBeNull();
-            expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull();
+            expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeNull();
         });
 
         it('shows Delete with delete permission and calls onDelete', async () => {

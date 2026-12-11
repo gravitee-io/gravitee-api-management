@@ -37,7 +37,7 @@ import {
     hasApplicationGeneralValidationErrors,
     isApplicationDetailsSectionDirty,
     isApplicationGeneralFormDirty,
-    isApplicationGeneralReadOnly,
+    isApplicationArchived,
     isApplicationOAuthSectionDirty,
     validateApplicationDetailsSection,
     validateApplicationGeneralForm,
@@ -55,10 +55,10 @@ export function ApplicationGeneralContent({ application }: Readonly<{ applicatio
 
     const isSimple = application.type === 'SIMPLE';
     const needsTypeConfig = !isSimple;
-    const isArchivedOrKubernetes = isApplicationGeneralReadOnly(application);
-    const isFormDisabled = !permissionsReady || isArchivedOrKubernetes || !canUpdate;
-    const showSubscribeToApis = permissionsReady && !isArchivedOrKubernetes && canUpdate;
-    const canManageCertificates = permissionsReady && !isArchivedOrKubernetes && canUpdate;
+    const isArchived = isApplicationArchived(application);
+    const isFormDisabled = !permissionsReady || isArchived || !canUpdate;
+    const showSubscribeToApis = permissionsReady && !isArchived && canUpdate;
+    const canManageCertificates = permissionsReady && !isArchived && canUpdate;
 
     const {
         data: typeConfig,
@@ -242,7 +242,7 @@ export function ApplicationGeneralContent({ application }: Readonly<{ applicatio
 
             <ApplicationLifecycleSection
                 application={application}
-                canDelete={permissionsReady && canDelete && !isArchivedOrKubernetes}
+                canDelete={permissionsReady && canDelete && !isArchived}
                 isMutating={isMutating}
                 deleteMutation={deleteMutation}
             />

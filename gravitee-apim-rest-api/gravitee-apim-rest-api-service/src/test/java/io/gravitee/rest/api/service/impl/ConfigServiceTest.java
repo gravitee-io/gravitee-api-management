@@ -32,6 +32,7 @@ import static io.gravitee.rest.api.model.parameters.Key.EMAIL_PROPERTIES_STARTTL
 import static io.gravitee.rest.api.model.parameters.Key.EMAIL_PROTOCOL;
 import static io.gravitee.rest.api.model.parameters.Key.EMAIL_SUBJECT;
 import static io.gravitee.rest.api.model.parameters.Key.EMAIL_USERNAME;
+import static io.gravitee.rest.api.model.parameters.Key.LIVE_SESSIONS_MAX_DURATION;
 import static io.gravitee.rest.api.model.parameters.Key.LOGGING_AUDIT_ENABLED;
 import static io.gravitee.rest.api.model.parameters.Key.LOGGING_AUDIT_TRAIL_ENABLED;
 import static io.gravitee.rest.api.model.parameters.Key.LOGGING_DEFAULT_MAX_DURATION;
@@ -64,12 +65,17 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import inmemory.AccessPointQueryServiceInMemory;
 import io.gravitee.apim.core.access_point.model.AccessPoint;
 import io.gravitee.apim.core.access_point.query_service.AccessPointQueryService;
@@ -100,25 +106,30 @@ import io.gravitee.rest.api.service.validator.SenderSettingsValidator;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import java.net.URI;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.stream.Stream;
 import lombok.SneakyThrows;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.env.ConfigurableEnvironment;
 
 /**
@@ -852,8 +863,12 @@ class ConfigServiceTest {
         assertThat(consoleSettings.getCors().getExposedHeaders().size()).as("cors exposed headers").isEqualTo(1);
         List<String> readonlyMetadata = consoleSettings.getMetadata().get(PortalSettingsEntity.METADATA_READONLY);
         assertThat(readonlyMetadata)
-            .hasSize(2)
-            .contains(CONSOLE_AUTHENTICATION_LOCALLOGIN_ENABLED.key(), CONSOLE_SCHEDULER_NOTIFICATIONS.key());
+            .hasSize(3)
+            .contains(
+                CONSOLE_AUTHENTICATION_LOCALLOGIN_ENABLED.key(),
+                CONSOLE_SCHEDULER_NOTIFICATIONS.key(),
+                LIVE_SESSIONS_MAX_DURATION.key()
+            );
     }
 
     @Test
@@ -1246,6 +1261,129 @@ class ConfigServiceTest {
         configService.save(GraviteeContext.getExecutionContext(), settings);
 
         verify(mockParameterService, never()).save(any(ExecutionContext.class), eq(EMAIL_FROM), anyString(), any(), any());
+    }
+
+    @Test
+    void should_give_the_default_longest_live_session_when_the_installation_sets_none() {
+        // Given
+        stubLiveSessionsMaxDuration(LIVE_SESSIONS_MAX_DURATION.defaultValue());
+
+        // When
+        ConsoleConfigEntity consoleConfig = configService.getConsoleConfig(GraviteeContext.getExecutionContext());
+
+        // Then
+        assertThat(consoleConfig.getLiveSessions().getMaxDuration()).isEqualTo(3_600_000L);
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "1800000", "28800000", "1", "' 1800000 '" })
+    void should_give_the_longest_live_session_set_by_the_installation_without_any_log(String value) {
+        // Given
+        stubLiveSessionsMaxDuration(value);
+        List<Long> maxDurations = new ArrayList<>();
+
+        // When
+        List<ILoggingEvent> logs = logsOf(() -> {
+            maxDurations.add(configService.getConsoleConfig(GraviteeContext.getExecutionContext()).getLiveSessions().getMaxDuration());
+            maxDurations.add(configService.getConsoleSettings(GraviteeContext.getExecutionContext()).getLiveSessions().getMaxDuration());
+        });
+
+        // Then
+        assertThat(maxDurations).containsExactly(Long.parseLong(value.trim()), Long.parseLong(value.trim()));
+        assertThat(logs).isEmpty();
+    }
+
+    static Stream<Arguments> liveSessionsMaxDurationsThatCannotBeUsed() {
+        return Stream.of(
+            Arguments.of("no value", null),
+            Arguments.of("an empty value", ""),
+            Arguments.of("a blank value", "   "),
+            Arguments.of("a text", "toto"),
+            Arguments.of("an ISO 8601 duration", "PT1H"),
+            Arguments.of("a scientific notation", "3.6e+06"),
+            Arguments.of("zero", "0"),
+            Arguments.of("a negative number", "-1"),
+            Arguments.of("more than the largest long", "9223372036854775808")
+        );
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("liveSessionsMaxDurationsThatCannotBeUsed")
+    void should_give_the_default_longest_live_session_and_warn_only_once_about_a_value_it_cannot_use(String caseName, String value) {
+        // Given
+        stubLiveSessionsMaxDuration(value);
+        List<Long> maxDurations = new ArrayList<>();
+
+        // When
+        List<ILoggingEvent> logs = logsOf(() -> {
+            maxDurations.add(configService.getConsoleSettings(GraviteeContext.getExecutionContext()).getLiveSessions().getMaxDuration());
+            maxDurations.add(configService.getConsoleSettings(GraviteeContext.getExecutionContext()).getLiveSessions().getMaxDuration());
+        });
+
+        // Then
+        assertThat(maxDurations).containsExactly(3_600_000L, 3_600_000L);
+        assertThat(logs)
+            .filteredOn(log -> log.getLevel() == Level.WARN)
+            .singleElement()
+            .satisfies(log ->
+                assertThat(log.getFormattedMessage()).contains(LIVE_SESSIONS_MAX_DURATION.key(), "[" + value + "]", "3600000")
+            );
+    }
+
+    @Test
+    void should_always_mark_the_longest_live_session_readonly() {
+        // Given
+        stubLiveSessionsMaxDuration(LIVE_SESSIONS_MAX_DURATION.defaultValue());
+
+        // When
+        ConsoleSettingsEntity consoleSettings = configService.getConsoleSettings(GraviteeContext.getExecutionContext());
+
+        // Then
+        assertThat(consoleSettings.getMetadata().get(PortalSettingsEntity.METADATA_READONLY)).containsExactly(
+            LIVE_SESSIONS_MAX_DURATION.key()
+        );
+    }
+
+    @Test
+    void should_never_save_the_longest_live_session() {
+        // Given
+        ConsoleSettingsEntity settings = new ConsoleSettingsEntity();
+        settings.getLiveSessions().setMaxDuration(42L);
+        settings.getAlert().setEnabled(true);
+
+        // When
+        configService.save(GraviteeContext.getExecutionContext(), settings);
+
+        // Then
+        verify(mockParameterService).save(
+            GraviteeContext.getExecutionContext(),
+            ALERT_ENABLED,
+            "true",
+            "DEFAULT",
+            ParameterReferenceType.ORGANIZATION
+        );
+        assertThat(mockingDetails(mockParameterService).getInvocations())
+            .filteredOn(invocation -> invocation.getMethod().getName().equals("save"))
+            .noneMatch(invocation -> Arrays.asList(invocation.getArguments()).contains(LIVE_SESSIONS_MAX_DURATION));
+    }
+
+    private static List<ILoggingEvent> logsOf(Runnable action) {
+        Logger logger = (Logger) LoggerFactory.getLogger(ConfigServiceImpl.class);
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        logger.addAppender(logs);
+        try {
+            action.run();
+        } finally {
+            logger.detachAppender(logs);
+        }
+        return logs.list;
+    }
+
+    private void stubLiveSessionsMaxDuration(String value) {
+        when(
+            mockParameterService.find(GraviteeContext.getExecutionContext(), LIVE_SESSIONS_MAX_DURATION, ParameterReferenceType.SYSTEM)
+        ).thenReturn(value);
     }
 
     private void stubStoredSenderSettings(Map<String, List<String>> storedValues) {

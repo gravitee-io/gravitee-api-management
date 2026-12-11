@@ -26,6 +26,7 @@ import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import inmemory.SharedPolicyGroupCrudServiceInMemory;
 import io.gravitee.apim.core.api.domain_service.ValidateApiCRDDomainService;
 import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.api.model.crd.ApiCRDSpec;
@@ -35,6 +36,7 @@ import io.gravitee.apim.core.api.use_case.ExportApiCRDUseCase;
 import io.gravitee.apim.core.api.use_case.ImportApiCRDUseCase;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.cluster.exception.ClusterBindingNotAllowedException;
+import io.gravitee.apim.core.shared_policy_group.model.SharedPolicyGroup;
 import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.apim.rest.api.automation.helpers.SharedPolicyGroupIdHelper;
 import io.gravitee.apim.rest.api.automation.model.ApiV4State;
@@ -87,6 +89,9 @@ class ApisResourceTest extends AbstractResourceTest {
 
     private ApiCRDSpec storedSpec;
 
+    @Inject
+    private SharedPolicyGroupCrudServiceInMemory sharedPolicyGroupCrudService;
+
     @AfterEach
     void tearDown() {
         reset(importApiCRDUseCase);
@@ -95,6 +100,7 @@ class ApisResourceTest extends AbstractResourceTest {
         reset(apiQueryService);
         reset(permissionService);
         apiCrudService.reset();
+        sharedPolicyGroupCrudService.reset();
     }
 
     @Nested
@@ -618,6 +624,43 @@ class ApisResourceTest extends AbstractResourceTest {
                             .allMatch(assertion())
                 )
             );
+        }
+
+        @Test
+        void should_return_the_stored_hrid_of_a_shared_policy_group_step_sent_with_a_blank_hrid() {
+            var crossId = HRIDToUUID.sharedPolicyGroup().context(new ExecutionContext(ORGANIZATION, ENVIRONMENT)).hrid("ns-spg").crossId();
+            sharedPolicyGroupCrudService.initWith(
+                List.of(
+                    SharedPolicyGroup.builder()
+                        .id("spg-id")
+                        .crossId(crossId)
+                        .hrid("ns-spg")
+                        .environmentId(ENVIRONMENT)
+                        .organizationId(ORGANIZATION)
+                        .build()
+                )
+            );
+            // GKO 4.12 sends the group's crossId next to a blank hrid
+            var spec = readJSON("api-with-hrid.json").replace(
+                "\"flows\": [],",
+                """
+                "flows": [{
+                    "enabled": true,
+                    "request": [{
+                        "name": "Shared policy group",
+                        "enabled": true,
+                        "policy": "shared-policy-group-policy",
+                        "configuration": { "hrid": "", "sharedPolicyGroupId": "%s" }
+                    }]
+                }],
+                """.formatted(crossId)
+            );
+
+            try (var response = rootTarget().request().accept(MediaType.APPLICATION_JSON_TYPE).put(Entity.json(spec))) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                var state = response.readEntity(ApiV4State.class);
+                assertThat(state.getFlows().getFirst().getRequest().getFirst().getConfiguration()).isEqualTo(Map.of("hrid", "ns-spg"));
+            }
         }
 
         @Nonnull

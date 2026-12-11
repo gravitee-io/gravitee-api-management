@@ -23,53 +23,75 @@ import { config } from '../../config';
  * because narrowing or widening a predicate is a deliberate change to CI coverage that
  * deserves to be reviewed on its own.
  */
+/**
+ * The module directory each changed file belongs to: its first path segment, once.
+ *
+ * Most predicates answer "which module did this touch", so they match on this rather than on the
+ * whole path. Matching a substring such as `package.json` or `.gitignore` against full paths would
+ * let any nested one wake the whole product. The few rules that need to tell subtrees of a module
+ * apart read the full path instead, and say so.
+ */
+export function changedModules(changedFiles: string[]): string[] {
+  return [...new Set(changedFiles.map((file) => file.split('/')[0]))];
+}
+
 export function shouldBuildAll(changedFiles: string[]): boolean {
-  const baseDepsIdentifiers = ['.circleci', '.gitignore', '.prettierrc', 'gravitee-apim-distribution/gravitee-apim-distribution-e2e'];
+  const baseDepsIdentifiers = ['.circleci', '.gitignore', '.prettierrc'];
   // The root pom is matched exactly. These identifiers are substrings, so listing 'pom.xml' here
   // meant that touching any pom in the repository — a plugin version bump included — rebuilt and
   // retested the whole product. Module poms are covered by the per-module predicates below.
-  return changedFiles.some((file) => file === 'pom.xml' || baseDepsIdentifiers.some((identifier) => file.includes(identifier)));
+  return changedModules(changedFiles).some(
+    (file) => file === 'pom.xml' || baseDepsIdentifiers.some((identifier) => file.includes(identifier)),
+  );
 }
 
 export function shouldBuildAllFront(changedFiles: string[]): boolean {
   const frontDepsIdentifiers = ['package.json', 'nx.json', 'yarn.lock'];
-  return shouldBuildAll(changedFiles) || changedFiles.some((file) => frontDepsIdentifiers.some((identifier) => file.includes(identifier)));
+  return (
+    shouldBuildAll(changedFiles) ||
+    changedModules(changedFiles).some((file) => frontDepsIdentifiers.some((identifier) => file.includes(identifier)))
+  );
 }
 
 export function shouldBuildHelm(changedFiles: string[]): boolean {
   const helmDepsIdentifiers = ['helm'];
-  return shouldBuildAll(changedFiles) || changedFiles.some((file) => helmDepsIdentifiers.some((identifier) => file.includes(identifier)));
+  return (
+    shouldBuildAll(changedFiles) ||
+    changedModules(changedFiles).some((file) => helmDepsIdentifiers.some((identifier) => file.includes(identifier)))
+  );
 }
 
 export function shouldBuildWebuiLibs(changedFiles: string[]): boolean {
-  return shouldBuildAllFront(changedFiles) || changedFiles.some((file) => file.includes('gravitee-apim-webui-libs'));
+  return shouldBuildAllFront(changedFiles) || changedModules(changedFiles).some((file) => file.includes('gravitee-apim-webui-libs'));
 }
 
 export function shouldBuildConsole(changedFiles: string[]): boolean {
   return (
     shouldBuildAllFront(changedFiles) ||
-    changedFiles.some((file) => file.includes(config.components.console.workdir)) ||
-    changedFiles.some((file) => file.includes('gravitee-apim-webui-libs'))
+    changedModules(changedFiles).some((file) => file.includes(config.components.console.workdir)) ||
+    changedModules(changedFiles).some((file) => file.includes('gravitee-apim-webui-libs'))
   );
 }
 
 export function shouldBuildPortalNext(changedFiles: string[]): boolean {
   return (
     shouldBuildAllFront(changedFiles) ||
-    changedFiles.some((file) => file.includes(config.components.portal.next.project)) ||
-    changedFiles.some((file) => file.includes('gravitee-apim-webui-libs'))
+    changedModules(changedFiles).some((file) => file.includes(config.components.portal.next.project)) ||
+    changedModules(changedFiles).some((file) => file.includes('gravitee-apim-webui-libs'))
   );
 }
 
 export function shouldBuildPortal(changedFiles: string[]): boolean {
   return (
     shouldBuildAllFront(changedFiles) ||
-    changedFiles.some((file) => file.includes(config.components.portal.workdir) && !file.includes(config.components.portal.next.project))
+    changedModules(changedFiles).some(
+      (file) => file.includes(config.components.portal.workdir) && !file.includes(config.components.portal.next.project),
+    )
   );
 }
 
 export function shouldBuildGammaUI(changedFiles: string[]): boolean {
-  return shouldBuildAllFront(changedFiles) || changedFiles.some((file) => file.includes(config.components.gamma.rootDir));
+  return shouldBuildAllFront(changedFiles) || changedModules(changedFiles).some((file) => file.includes(config.components.gamma.rootDir));
 }
 
 export function shouldBuildBackend(changedFiles: string[]): boolean {
@@ -89,7 +111,8 @@ export function shouldBuildBackend(changedFiles: string[]): boolean {
     'gravitee-gamma',
   ];
   return (
-    shouldBuildAll(changedFiles) || changedFiles.some((file) => mavenProjectsIdentifiers.some((identifier) => file.includes(identifier)))
+    shouldBuildAll(changedFiles) ||
+    changedModules(changedFiles).some((file) => mavenProjectsIdentifiers.some((identifier) => file.includes(identifier)))
   );
 }
 
@@ -106,12 +129,13 @@ export function shouldTestAllBackend(changedFiles: string[]): boolean {
   ];
   // No need to test the root pom here: shouldBuildAll, called just above, already does.
   return (
-    shouldBuildAll(changedFiles) || changedFiles.some((file) => mavenProjectsIdentifiers.some((identifier) => file.includes(identifier)))
+    shouldBuildAll(changedFiles) ||
+    changedModules(changedFiles).some((file) => mavenProjectsIdentifiers.some((identifier) => file.includes(identifier)))
   );
 }
 
 export function shouldTestDefinition(changedFiles: string[]): boolean {
-  return shouldTestAllBackend(changedFiles) || changedFiles.some((file) => file.includes('gravitee-apim-definition'));
+  return shouldTestAllBackend(changedFiles) || changedModules(changedFiles).some((file) => file.includes('gravitee-apim-definition'));
 }
 
 export function shouldTestIntegrationTests(changedFiles: string[]): boolean {
@@ -123,40 +147,45 @@ export function shouldTestIntegrationTests(changedFiles: string[]): boolean {
   // exercise an assembly the engine pull request is not changing; the scheduled build runs them
   // every night against the branch, and anyone who wants them on their own branch triggers the
   // integration_tests pipeline.
-  return changedFiles.some((file) => file.includes('gravitee-apim-distribution'));
+  return changedModules(changedFiles).some((file) => file.includes('gravitee-apim-distribution'));
 }
 
 export function shouldTestGateway(changedFiles: string[]): boolean {
   const mavenProjectsIdentifiers = ['gravitee-apim-definition', 'gravitee-apim-repository', 'gravitee-apim-gateway'];
   return (
     shouldTestAllBackend(changedFiles) ||
-    changedFiles.some((file) => mavenProjectsIdentifiers.some((identifier) => file.includes(identifier)))
+    changedModules(changedFiles).some((file) => mavenProjectsIdentifiers.some((identifier) => file.includes(identifier)))
   );
 }
 
 export function shouldTestGatewayIntegration(changedFiles: string[]): boolean {
   // The suites run the engine against the plugins of this repository, so a change to either is in scope.
-  return shouldTestGateway(changedFiles) || changedFiles.some((file) => file.includes('gravitee-apim-plugin'));
+  return shouldTestGateway(changedFiles) || changedModules(changedFiles).some((file) => file.includes('gravitee-apim-plugin'));
 }
 
 export function shouldTestReporter(changedFiles: string[]): boolean {
   const mavenProjectsIdentifiers = ['gravitee-apim-reporter'];
   return (
     shouldTestAllBackend(changedFiles) ||
-    changedFiles.some((file) => mavenProjectsIdentifiers.some((identifier) => file.includes(identifier)))
+    changedModules(changedFiles).some((file) => mavenProjectsIdentifiers.some((identifier) => file.includes(identifier)))
   );
 }
 
 export function shouldTestRepository(changedFiles: string[]): boolean {
   const mavenProjectsIdentifiers = ['gravitee-apim-definition', 'gravitee-apim-repository'];
+  // These are subtrees of gravitee-apim-reporter, so they are matched on the full path.
   // gravitee-apim-repository-elasticsearch takes these two at test scope: it seeds its fixtures
   // through the reporter's index templates. A reporter-only change can therefore turn this suite
   // red while waking only `Test reporters` — which is how the v4-metrics templates were changed
   // without anything verifying the queries that read them.
-  const testScopeDependencies = ['gravitee-apim-reporter-common', 'gravitee-apim-reporter-elasticsearch'];
+  const testScopeDependencies = [
+    'gravitee-apim-reporter/gravitee-apim-reporter-common/',
+    'gravitee-apim-reporter/gravitee-apim-reporter-elasticsearch/',
+  ];
   return (
     shouldTestAllBackend(changedFiles) ||
-    changedFiles.some((file) => [...mavenProjectsIdentifiers, ...testScopeDependencies].some((identifier) => file.includes(identifier)))
+    changedModules(changedFiles).some((file) => mavenProjectsIdentifiers.some((identifier) => file.includes(identifier))) ||
+    changedFiles.some((file) => testScopeDependencies.some((identifier) => file.startsWith(identifier)))
   );
 }
 
@@ -176,14 +205,15 @@ export function shouldTestRepository(changedFiles: string[]): boolean {
 const GATEWAY_SUBTREE_WITHOUT_PLUGIN_TESTS = 'gravitee-apim-gateway/gravitee-apim-gateway-services/';
 
 function affectsPluginTests(file: string): boolean {
-  return file.includes('gravitee-apim-gateway') && !file.startsWith(GATEWAY_SUBTREE_WITHOUT_PLUGIN_TESTS);
+  return file.split('/')[0].includes('gravitee-apim-gateway') && !file.startsWith(GATEWAY_SUBTREE_WITHOUT_PLUGIN_TESTS);
 }
 
 export function shouldTestPlugin(changedFiles: string[]): boolean {
   const mavenProjectsIdentifiers = ['gravitee-apim-definition', 'gravitee-apim-plugin'];
   return (
     shouldTestAllBackend(changedFiles) ||
-    changedFiles.some((file) => mavenProjectsIdentifiers.some((identifier) => file.includes(identifier))) ||
+    changedModules(changedFiles).some((file) => mavenProjectsIdentifiers.some((identifier) => file.includes(identifier))) ||
+    // Full paths: the exclusion is a subtree of gravitee-apim-gateway.
     changedFiles.some(affectsPluginTests)
   );
 }
@@ -192,14 +222,14 @@ export function shouldTestPlugin(changedFiles: string[]): boolean {
 // these too. The narrowing works the other way round: a change confined to gravitee-gamma no longer
 // drags in the rest-api suites, and — until this predicate existed — ran no test at all.
 export function shouldTestGamma(changedFiles: string[]): boolean {
-  return shouldTestRestApi(changedFiles) || changedFiles.some((file) => file.includes('gravitee-gamma'));
+  return shouldTestRestApi(changedFiles) || changedModules(changedFiles).some((file) => file.includes('gravitee-gamma'));
 }
 
 export function shouldTestRestApi(changedFiles: string[]): boolean {
   const mavenProjectsIdentifiers = ['gravitee-apim-definition', 'gravitee-apim-repository', 'gravitee-apim-rest-api'];
   return (
     shouldTestAllBackend(changedFiles) ||
-    changedFiles.some((file) => mavenProjectsIdentifiers.some((identifier) => file.includes(identifier)))
+    changedModules(changedFiles).some((file) => mavenProjectsIdentifiers.some((identifier) => file.includes(identifier)))
   );
 }
 
@@ -212,11 +242,9 @@ export function shouldTestRestApi(changedFiles: string[]): boolean {
  * nothing. An empty list means the changed files are unknown — a master or support-branch build —
  * and those keep assembling the branch's own core.
  *
- * It is deliberately no narrower than the whole reactor, because it cannot be: `keepFirstPathItem`
- * reduces every path to its first segment before it reaches here, so a change to the integration
- * tests and a change to the pom arrive as the same string. A test-only change is therefore in scope,
- * and on a support branch it runs against the pinned core rather than the branch's — which is what
- * the distribution will ship, so it is the more honest of the two answers anyway.
+ * It is deliberately no narrower than the whole distribution: a test-only change is in scope, and on
+ * a support branch it runs against the pinned core rather than the branch's — which is what the
+ * distribution will ship, so it is the more honest of the two answers anyway.
  */
 export function assemblesPinnedCore(changedFiles: string[]): boolean {
   const distribution = 'gravitee-apim-distribution';
@@ -224,4 +252,62 @@ export function assemblesPinnedCore(changedFiles: string[]): boolean {
   // core the change is not about, so a sibling directory whose name merely starts the same way must
   // not match.
   return changedFiles.length > 0 && changedFiles.every((file) => file === distribution || file.startsWith(`${distribution}/`));
+}
+
+const REPOSITORY_MODULES = 'gravitee-apim-repository/gravitee-apim-repository-';
+
+// The shared contract and test suite every engine runs, and the repository parent pom.
+const SHARED_REPOSITORY_PATHS = [`${REPOSITORY_MODULES}api/`, `${REPOSITORY_MODULES}test/`, 'gravitee-apim-repository/pom.xml'];
+
+const REPOSITORY_MATRIX_DEFINITION_PATHS = [
+  '.circleci/ci/src/workflows/groups/repository-matrices.ts',
+  '.circleci/ci/src/jobs/test-container/',
+];
+
+function touchesAnyOf(changedFiles: string[], paths: string[]): boolean {
+  return changedFiles.some((file) => paths.some((path) => file.startsWith(path)));
+}
+
+function touchesRepositoryMatrix(changedFiles: string[], enginePaths: string[]): boolean {
+  return touchesAnyOf(changedFiles, [...SHARED_REPOSITORY_PATHS, ...REPOSITORY_MATRIX_DEFINITION_PATHS, ...enginePaths]);
+}
+
+// The root pom pins the drivers, so a bump there changes what the engine's tests run against.
+function bumpsAnyOf(changedVersionProperties: string[], driverProperties: string[]): boolean {
+  return changedVersionProperties.some((property) => driverProperties.includes(property));
+}
+
+export function shouldTestJdbcMatrix(changedFiles: string[], changedVersionProperties: string[] = []): boolean {
+  return (
+    touchesRepositoryMatrix(changedFiles, [`${REPOSITORY_MODULES}jdbc/`]) ||
+    bumpsAnyOf(changedVersionProperties, ['postgresql.version', 'mariadb-java-client.version', 'mssql-jdbc.version'])
+  );
+}
+
+// The strict primary key cell only exercises the changelog migrations.
+export function shouldTestJdbcStrictPrimaryKey(changedFiles: string[]): boolean {
+  return touchesAnyOf(changedFiles, [...REPOSITORY_MATRIX_DEFINITION_PATHS, `${REPOSITORY_MODULES}jdbc/src/main/resources/liquibase/`]);
+}
+
+export function shouldTestMongoMatrix(changedFiles: string[], changedVersionProperties: string[] = []): boolean {
+  return (
+    touchesRepositoryMatrix(changedFiles, [`${REPOSITORY_MODULES}mongodb/`]) ||
+    bumpsAnyOf(changedVersionProperties, ['mongo.version', 'spring-data-mongodb.version'])
+  );
+}
+
+export function shouldTestSearchMatrix(changedFiles: string[], changedVersionProperties: string[] = []): boolean {
+  // The reporter modules seed the analytics fixtures through their index templates.
+  return (
+    touchesRepositoryMatrix(changedFiles, [
+      `${REPOSITORY_MODULES}elasticsearch/`,
+      'gravitee-apim-reporter/gravitee-apim-reporter-common/',
+      'gravitee-apim-reporter/gravitee-apim-reporter-elasticsearch/',
+    ]) || bumpsAnyOf(changedVersionProperties, ['gravitee-common-elasticsearch.version'])
+  );
+}
+
+export function shouldTestRedisMatrix(changedFiles: string[], changedVersionProperties: string[] = []): boolean {
+  // The Redis client is vertx-redis-client, versioned with Vert.x.
+  return touchesRepositoryMatrix(changedFiles, [`${REPOSITORY_MODULES}redis/`]) || bumpsAnyOf(changedVersionProperties, ['vertx.version']);
 }

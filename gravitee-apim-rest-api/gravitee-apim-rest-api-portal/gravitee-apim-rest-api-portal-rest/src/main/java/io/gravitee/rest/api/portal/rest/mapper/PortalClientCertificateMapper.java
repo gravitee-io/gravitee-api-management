@@ -42,6 +42,7 @@ public interface PortalClientCertificateMapper {
 
     List<PortalClientCertificate> toDto(List<ClientCertificate> domain);
 
+    @Mapping(target = "subject", ignore = true)
     PortalClientCertificateRequest toDto(ClientCertificateRequest domain);
 
     default String toPem(CertificateSigningRequest csr) {

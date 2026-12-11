@@ -17,14 +17,13 @@ package io.gravitee.rest.api.service.builder;
 
 import static io.gravitee.common.http.HttpHeaders.PROXY_AUTHORIZATION;
 
-import io.gravitee.common.util.EnvironmentUtils;
+import io.gravitee.rest.api.service.builder.HttpProxySettings.ProxyEndpoint;
 import jakarta.ws.rs.client.ClientBuilder;
+import java.io.IOException;
 import java.net.*;
 import java.util.Base64;
-import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 import org.glassfish.jersey.client.ClientConfig;
 import org.glassfish.jersey.client.HttpUrlConnectorProvider;
 import org.springframework.core.env.ConfigurableEnvironment;
@@ -49,10 +48,6 @@ import org.springframework.core.env.Environment;
  */
 public class JerseyClientBuilder {
 
-    private static final String HTTP_SCHEME = "http";
-    private static final String HTTPS_SCHEME = "https";
-    private static final Pattern WILCARD_PATTERN = Pattern.compile("\\*\\.");
-
     /**
      * Prepare a {@link ClientBuilder} with proxy and timeout defined according to {@link Environment} configuration.
      *
@@ -71,109 +66,49 @@ public class JerseyClientBuilder {
     }
 
     private static void initHttpProxy(ClientBuilder builder, Environment environment) {
-        final Proxy httpProxy = buildProxy(environment, HTTP_SCHEME);
-        final String httpProxyAuth = buildProxyAuth(environment, HTTP_SCHEME);
-        final Proxy httpsProxy = buildProxy(environment, HTTPS_SCHEME);
-        final String httpsProxyAuth = buildProxyAuth(environment, HTTPS_SCHEME);
-
-        final List<String> proxyExcludeHosts = EnvironmentUtils.getPropertiesStartingWith(
-            (ConfigurableEnvironment) environment,
-            "httpClient.proxy.exclude-hosts"
-        )
-            .values()
-            .stream()
-            .map(String::valueOf)
-            .collect(Collectors.toList());
+        final HttpProxySettings proxySettings = HttpProxySettings.from((ConfigurableEnvironment) environment);
 
         final ClientConfig clientConfig = new ClientConfig().connectorProvider(
             new HttpUrlConnectorProvider().connectionFactory(url -> {
-                final String host = url.getHost();
-                final boolean excluded = proxyExcludeHosts
-                    .stream()
-                    .anyMatch(excludedHost -> {
-                        if (excludedHost.startsWith("*.")) {
-                            return host.endsWith(WILCARD_PATTERN.matcher(excludedHost).replaceFirst(""));
-                        } else {
-                            return host.equals(excludedHost);
-                        }
-                    });
-
-                if (excluded || (httpProxy == null && httpsProxy == null)) {
+                final Optional<ProxyEndpoint> proxy = proxySettings.proxyFor(url.getProtocol(), url.getHost());
+                if (proxy.isEmpty()) {
                     return (HttpURLConnection) url.openConnection(Proxy.NO_PROXY);
                 }
-
-                final HttpURLConnection uc;
-
-                if (url.getProtocol().equals(HTTPS_SCHEME) && httpsProxy != null) {
-                    uc = (HttpURLConnection) url.openConnection(httpsProxy);
-                    if (useSockProxy(environment, HTTPS_SCHEME)) {
-                        buildSockProxyAuth(environment, HTTPS_SCHEME);
-                    } else if (httpsProxyAuth != null) {
-                        uc.setRequestProperty(PROXY_AUTHORIZATION, "Basic " + httpsProxyAuth);
-                    }
-                } else if (url.getProtocol().equals(HTTP_SCHEME) && httpProxy != null) {
-                    uc = (HttpURLConnection) url.openConnection(httpProxy);
-                    if (useSockProxy(environment, HTTP_SCHEME)) {
-                        buildSockProxyAuth(environment, HTTP_SCHEME);
-                    } else if (httpProxyAuth != null) {
-                        uc.setRequestProperty(PROXY_AUTHORIZATION, "Basic " + httpProxyAuth);
-                    }
-                } else {
-                    uc = (HttpURLConnection) url.openConnection(Proxy.NO_PROXY);
-                }
-
-                return uc;
+                return openThroughProxy(url, proxy.get(), proxySettings.isSocks());
             })
         );
 
         builder.withConfig(clientConfig);
     }
 
-    private static boolean useSockProxy(Environment environment, String type) {
-        return environment.getProperty("httpClient.proxy.type", String.class, "HTTP").startsWith("SOCK");
-    }
+    private static HttpURLConnection openThroughProxy(URL url, ProxyEndpoint proxy, boolean socks) throws IOException {
+        final Proxy.Type type = socks ? Proxy.Type.SOCKS : Proxy.Type.HTTP;
+        final HttpURLConnection uc = (HttpURLConnection) url.openConnection(
+            new Proxy(type, new InetSocketAddress(proxy.host(), proxy.port()))
+        );
 
-    private static Proxy buildProxy(Environment environment, String type) {
-        final String proxyHost = environment.getProperty("httpClient.proxy." + type + ".host", String.class);
-        final Integer proxyPort = environment.getProperty("httpClient.proxy." + type + ".port", Integer.class, 3124);
-
-        if (proxyHost != null) {
-            Proxy.Type pType = Proxy.Type.HTTP;
-
-            if (useSockProxy(environment, type)) {
-                pType = Proxy.Type.SOCKS;
+        if (proxy.username() != null) {
+            if (socks) {
+                setSocksProxyAuthenticator(proxy);
+            } else {
+                final String credentials = proxy.username() + ':' + proxy.password();
+                uc.setRequestProperty(PROXY_AUTHORIZATION, "Basic " + new String(Base64.getEncoder().encode(credentials.getBytes())));
             }
-            return new Proxy(pType, new InetSocketAddress(proxyHost, proxyPort));
         }
-
-        return null;
+        return uc;
     }
 
-    private static String buildProxyAuth(Environment environment, String type) {
-        final String proxyHttpUsername = environment.getProperty("httpClient.proxy." + type + ".username", String.class);
-        final String proxyHttpPassword = environment.getProperty("httpClient.proxy." + type + ".password", String.class);
-
-        return proxyHttpUsername != null
-            ? new String(Base64.getEncoder().encode((proxyHttpUsername + ':' + proxyHttpPassword).getBytes()))
-            : null;
-    }
-
-    private static void buildSockProxyAuth(Environment environment, String type) {
-        final String proxyHttpUsername = environment.getProperty("httpClient.proxy." + type + ".username", String.class);
-        final String proxyHttpPassword = environment.getProperty("httpClient.proxy." + type + ".password", String.class);
-
-        if (proxyHttpUsername != null) {
-            Authenticator.setDefault(
-                new Authenticator() {
-                    @Override
-                    protected PasswordAuthentication getPasswordAuthentication() {
-                        return new PasswordAuthentication(
-                            proxyHttpUsername,
-                            proxyHttpPassword != null ? proxyHttpPassword.toCharArray() : new char[0]
-                        );
-                    }
+    private static void setSocksProxyAuthenticator(ProxyEndpoint proxy) {
+        Authenticator.setDefault(
+            new Authenticator() {
+                @Override
+                protected PasswordAuthentication getPasswordAuthentication() {
+                    return new PasswordAuthentication(
+                        proxy.username(),
+                        proxy.password() != null ? proxy.password().toCharArray() : new char[0]
+                    );
                 }
-            );
-        }
+            }
+        );
     }
 }

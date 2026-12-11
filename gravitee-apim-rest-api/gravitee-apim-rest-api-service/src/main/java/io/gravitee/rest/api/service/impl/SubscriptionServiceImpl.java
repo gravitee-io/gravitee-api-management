@@ -62,7 +62,6 @@ import io.gravitee.repository.management.api.search.builder.PageableBuilder;
 import io.gravitee.repository.management.model.ApiKey;
 import io.gravitee.repository.management.model.ApiProduct;
 import io.gravitee.repository.management.model.ApplicationStatus;
-import io.gravitee.repository.management.model.ApplicationType;
 import io.gravitee.repository.management.model.Audit;
 import io.gravitee.repository.management.model.NotificationReferenceType;
 import io.gravitee.repository.management.model.Subscription;
@@ -699,19 +698,9 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
             // Extract the client_id according to the application type
             String clientId = null;
             if (planSecurityType == PlanSecurityType.OAUTH2 || planSecurityType == PlanSecurityType.JWT) {
-                if (ApplicationType.AGENT.name().equals(applicationEntity.getType())) {
-                    clientId = (applicationEntity.getSettings() != null && applicationEntity.getSettings().getAgent() != null)
-                        ? applicationEntity.getSettings().getAgent().getClientId()
-                        : null;
-                } else if (ApplicationType.SIMPLE.name().equals(applicationEntity.getType())) {
-                    clientId = (applicationEntity.getSettings() != null && applicationEntity.getSettings().getApp() != null)
-                        ? applicationEntity.getSettings().getApp().getClientId()
-                        : null;
-                } else {
-                    clientId = (applicationEntity.getSettings() != null && applicationEntity.getSettings().getOauth() != null)
-                        ? applicationEntity.getSettings().getOauth().getClientId()
-                        : null;
-                }
+                clientId = applicationEntity.getSettings() == null
+                    ? null
+                    : applicationEntity.getSettings().clientIdFor(applicationEntity.getType());
 
                 // Check that the application contains a client_id
                 if (clientId == null || clientId.trim().isEmpty()) {

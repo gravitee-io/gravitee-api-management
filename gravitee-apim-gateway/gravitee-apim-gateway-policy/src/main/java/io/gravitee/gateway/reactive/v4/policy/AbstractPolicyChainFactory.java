@@ -17,6 +17,7 @@ package io.gravitee.gateway.reactive.v4.policy;
 
 import io.gravitee.definition.model.v4.flow.AbstractFlow;
 import io.gravitee.definition.model.v4.flow.step.Step;
+import io.gravitee.gateway.policy.PolicyInitializationException;
 import io.gravitee.gateway.policy.PolicyMetadata;
 import io.gravitee.gateway.reactive.api.ExecutionPhase;
 import io.gravitee.gateway.reactive.api.policy.base.BasePolicy;
@@ -65,6 +66,21 @@ public abstract class AbstractPolicyChainFactory<T extends BasePolicy, F extends
 
     protected abstract PC buildPolicyChain(String flowChainId, F flow, ExecutionPhase phase, List<T> policies, Map<T, String> descriptions);
 
+    /**
+     * Same as {@link #buildPolicyChain(String, AbstractFlow, ExecutionPhase, List, Map)}, with the names of the steps.
+     * Overriding it is optional, so that the factories which ignore the names keep compiling.
+     */
+    protected PC buildPolicyChain(
+        String flowChainId,
+        F flow,
+        ExecutionPhase phase,
+        List<T> policies,
+        Map<T, String> names,
+        Map<T, String> descriptions
+    ) {
+        return buildPolicyChain(flowChainId, flow, phase, policies, descriptions);
+    }
+
     protected abstract PolicyMetadata buildPolicyMetadata(Step step);
 
     /**
@@ -91,16 +107,35 @@ public abstract class AbstractPolicyChainFactory<T extends BasePolicy, F extends
 
     private PC createChain(final String flowChainId, F flow, ExecutionPhase phase) {
         final List<T> policies = new ArrayList<>();
+        final Map<T, String> names = new IdentityHashMap<>();
         final Map<T, String> descriptions = new IdentityHashMap<>();
         for (Step step : getSteps(flow, phase)) {
             if (!step.isEnabled()) continue;
-            T policy = policyManager.create(phase, buildPolicyMetadata(step));
+            T policy;
+            try {
+                policy = policyManager.create(phase, buildPolicyMetadata(step));
+            } catch (PolicyInitializationException e) {
+                policy = onPolicyInitializationFailure(flowChainId, step, phase, e);
+                if (policy == null) {
+                    throw e;
+                }
+            }
             if (policy == null) continue;
             policies.add(policy);
+            String name = step.getName();
+            if (name != null && !name.isBlank()) names.put(policy, name);
             String desc = step.getDescription();
             if (desc != null && !desc.isBlank()) descriptions.put(policy, desc);
         }
-        return buildPolicyChain(flowChainId, flow, phase, policies, descriptions);
+        return buildPolicyChain(flowChainId, flow, phase, policies, names, descriptions);
+    }
+
+    /**
+     * Provides the policy standing in the chain for a step whose policy cannot be initialized.
+     * Rethrows by default, failing the whole chain creation. Returning {@code null} also fails it: the step is never skipped.
+     */
+    protected T onPolicyInitializationFailure(String flowChainId, Step step, ExecutionPhase phase, PolicyInitializationException e) {
+        throw e;
     }
 
     private String getFlowKey(F flow, ExecutionPhase phase) {

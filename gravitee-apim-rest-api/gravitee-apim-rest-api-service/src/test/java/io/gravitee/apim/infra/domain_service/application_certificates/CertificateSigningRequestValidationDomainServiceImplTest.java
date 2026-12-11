@@ -139,4 +139,30 @@ class CertificateSigningRequestValidationDomainServiceImplTest {
             return lines[0] + "\n" + lines[1] + "\n" + lines[lines.length - 1] + "\n";
         }
     }
+
+    @Nested
+    class Subject {
+
+        @Test
+        void should_read_the_subject_of_a_request() {
+            assertThat(cut.subject(new CertificateSigningRequest(anRsaCsr()))).isEqualTo("CN=payments.example.test,O=Example,C=CH");
+        }
+
+        @Test
+        void should_read_the_subject_of_an_ec_request() {
+            assertThat(cut.subject(new CertificateSigningRequest(anEcCsr()))).isEqualTo("CN=payments.example.test,O=Example,C=CH");
+        }
+
+        @Test
+        void should_return_null_when_the_content_is_not_a_request() {
+            assertThat(cut.subject(new CertificateSigningRequest(aCertificate()))).isNull();
+        }
+
+        @Test
+        void should_return_null_for_a_request_stored_under_another_pem_type() {
+            var requestLabelledAsCertificate = anRsaCsr().replace("CERTIFICATE REQUEST-----", "CERTIFICATE-----");
+
+            assertThat(cut.subject(new CertificateSigningRequest(requestLabelledAsCertificate))).isNull();
+        }
+    }
 }

@@ -159,6 +159,13 @@ describe('SubscriptionActionsBar transfer', () => {
         expect(within(dialog).queryByRole('radio', { name: 'plan-a' })).not.toBeInTheDocument();
     });
 
+    it('offers Transfer and Pause on a subscription managed by Kubernetes', () => {
+        renderBar({ ...ACCEPTED_SUB, origin: 'KUBERNETES' });
+        expect(screen.queryByText(/managed by kubernetes/i)).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /^Transfer$/ })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /^Pause$/ })).toBeInTheDocument();
+    });
+
     it('offers Transfer on PAUSED', () => {
         renderBar({ ...ACCEPTED_SUB, status: 'PAUSED' });
         expect(screen.getByRole('button', { name: /^Transfer$/ })).toBeInTheDocument();

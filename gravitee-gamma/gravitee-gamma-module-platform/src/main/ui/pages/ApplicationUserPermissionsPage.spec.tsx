@@ -51,9 +51,9 @@ const mockAddApplicationMember = jest.mocked(addApplicationMember);
 
 type UserEvent = ReturnType<typeof userEvent.setup>;
 
-function givenApplicationWithNoDirectMembers() {
+function givenApplicationWithNoDirectMembers(origin?: string) {
     jest.mocked(useApplicationDetailContext).mockReturnValue({
-        application: { id: APPLICATION_ID, name: 'Billing', status: 'ACTIVE', type: 'SIMPLE', created_at: 0, updated_at: 0 },
+        application: { id: APPLICATION_ID, name: 'Billing', status: 'ACTIVE', type: 'SIMPLE', created_at: 0, updated_at: 0, origin },
         isLoading: false,
         permissionsReady: true,
         refetchPermissions: jest.fn(),
@@ -127,6 +127,32 @@ describe('ApplicationUserPermissionsPage', () => {
 
     afterEach(() => {
         jest.clearAllMocks();
+    });
+
+    it('lets a user with full permissions manage the members of an application published by the Kubernetes Operator', () => {
+        givenApplicationWithNoDirectMembers('KUBERNETES');
+        renderPage();
+
+        expect(screen.getByRole('button', { name: 'Add members' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Transfer ownership' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Manage groups' })).toBeEnabled();
+        expect(screen.getByRole('switch', { name: 'Toggle membership notifications' })).toBeEnabled();
+    });
+
+    it('lets a user with full permissions edit and remove a member of an application published by the Kubernetes Operator', async () => {
+        givenApplicationWithNoDirectMembers('KUBERNETES');
+        jest.mocked(useApplicationMembers).mockReturnValue({
+            data: [{ id: BOB.id, displayName: BOB.displayName, roles: [{ name: 'USER', scope: 'APPLICATION' }] }],
+            isLoading: false,
+            isError: false,
+        } as unknown as ReturnType<typeof useApplicationMembers>);
+        const user = userEvent.setup();
+        renderPage();
+
+        await user.click(screen.getByRole('button', { name: 'Member actions' }));
+
+        expect(await screen.findByRole('menuitem', { name: 'Edit role' })).not.toBeNull();
+        expect(screen.getByRole('menuitem', { name: 'Remove member' })).not.toBeNull();
     });
 
     describe('adding members', () => {

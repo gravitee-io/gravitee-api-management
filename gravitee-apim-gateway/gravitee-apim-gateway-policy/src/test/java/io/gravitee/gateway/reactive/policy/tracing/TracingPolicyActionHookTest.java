@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -61,6 +62,7 @@ class TracingPolicyActionHookTest {
         hook = new TracingPolicyActionHook(PolicyActionType.ENDPOINT_REQUEST);
         lenient().when(ctx.getTracer()).thenReturn(tracer);
         lenient().when(ctx.getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED)).thenReturn(null);
+        lenient().when(ctx.getInternalAttribute(startsWith("tracing.shared-policy-group."))).thenReturn(null);
     }
 
     @Test
@@ -73,6 +75,7 @@ class TracingPolicyActionHookTest {
         when(tracer.startSpanFrom(any(InternalRequest.class))).thenReturn(span);
         when(ctx.getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_VERBOSE_ENABLED)).thenReturn(true);
         lenient().when(ctx.getInternalAttribute(TracingPolicyHook.ATTR_CURRENT_POLICY_DESCRIPTION)).thenReturn("another policy");
+        lenient().when(ctx.getInternalAttribute(TracingPolicyHook.ATTR_CURRENT_POLICY_NAME)).thenReturn("Another step");
 
         hook.pre("guardrail", ctx, ExecutionPhase.REQUEST).test().assertResult();
 
@@ -82,7 +85,8 @@ class TracingPolicyActionHookTest {
         assertThat(request.getValue().attributes())
             .containsEntry(TracingPolicyHook.SPAN_POLICY_ATTR, "guardrail")
             .containsEntry(TracingPolicyActionHook.SPAN_POLICY_ACTION_ATTR, "endpoint-request")
-            .doesNotContainKey(TracingPolicyHook.SPAN_POLICY_DESCRIPTION_ATTR);
+            .doesNotContainKey(TracingPolicyHook.SPAN_POLICY_DESCRIPTION_ATTR)
+            .doesNotContainKey(TracingPolicyHook.SPAN_POLICY_NAME_ATTR);
         verify(ctx).putInternalAttribute(SPAN_KEY, span);
     }
 

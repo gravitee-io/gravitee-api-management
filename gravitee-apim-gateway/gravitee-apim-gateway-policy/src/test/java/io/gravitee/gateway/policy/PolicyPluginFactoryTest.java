@@ -15,8 +15,12 @@
  */
 package io.gravitee.gateway.policy;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
+import io.gravitee.gateway.policy.dummy.DummyFailingConstructorPolicy;
+import io.gravitee.gateway.policy.dummy.DummyFailingStaticInitPolicy;
+import io.gravitee.gateway.policy.dummy.DummyNoUsableConstructorPolicy;
 import io.gravitee.gateway.policy.dummy.DummyPolicy;
 import io.gravitee.gateway.policy.dummy.DummyPolicyConfiguration;
 import io.gravitee.gateway.policy.dummy.DummyPolicyWithConfig;
@@ -80,5 +84,29 @@ public class PolicyPluginFactoryTest {
         Object policy = policyFactory.create(DummyReactivePolicy.class, null);
 
         Assertions.assertNotNull(policy);
+    }
+
+    @Test
+    void should_fail_when_policy_constructor_throws() {
+        assertThatThrownBy(() -> policyFactory.create(DummyFailingConstructorPolicy.class, mock(DummyPolicyConfiguration.class)))
+            .isInstanceOf(PolicyInitializationException.class)
+            .hasRootCauseMessage("Mock constructor failure");
+    }
+
+    @Test
+    void should_fail_when_policy_has_no_usable_constructor() {
+        assertThatThrownBy(() -> policyFactory.create(DummyNoUsableConstructorPolicy.class, null)).isInstanceOf(
+            PolicyInitializationException.class
+        );
+    }
+
+    @Test
+    void should_fail_every_time_when_policy_static_initialization_fails() {
+        assertThatThrownBy(() -> policyFactory.create(DummyFailingStaticInitPolicy.class, null))
+            .isInstanceOf(PolicyInitializationException.class)
+            .hasCauseInstanceOf(ExceptionInInitializerError.class);
+        assertThatThrownBy(() -> policyFactory.create(DummyFailingStaticInitPolicy.class, null))
+            .isInstanceOf(PolicyInitializationException.class)
+            .hasCauseInstanceOf(NoClassDefFoundError.class);
     }
 }

@@ -312,7 +312,7 @@ class OAIToUpdateApiUseCaseTest {
     }
 
     @Test
-    void should_keep_stored_path_mappings_when_kubernetes_api_imports_with_path_mapping() {
+    void should_replace_path_mappings_when_kubernetes_api_imports_with_path_mapping() {
         var stored = withMappings(
             ApiFixtures.aProxyApiV4()
                 .toBuilder()
@@ -341,7 +341,7 @@ class OAIToUpdateApiUseCaseTest {
         var inputCaptor = ArgumentCaptor.forClass(UpdateApiDefinitionFromImportUseCase.Input.class);
         org.mockito.Mockito.verify(updateApiDefinitionUseCase).execute(inputCaptor.capture());
         var listener = (HttpListener) inputCaptor.getValue().importDefinition().getApiExport().getListeners().getFirst();
-        assertThat(listener.getPathMappings()).containsExactly("/stored");
+        assertThat(listener.getPathMappings()).containsExactly("/from-spec");
     }
 
     private static io.gravitee.apim.core.api.model.Api withMappings(io.gravitee.apim.core.api.model.Api api, Set<String> mappings) {

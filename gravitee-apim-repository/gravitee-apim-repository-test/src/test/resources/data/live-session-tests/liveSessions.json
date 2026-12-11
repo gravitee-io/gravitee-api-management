@@ -7,6 +7,7 @@
     "createdBy": "user-1",
     "createdAt": 1600000000000,
     "duration": 900000,
+    "endsAt": 1600000900000,
     "includeBodies": true,
     "deploymentId": "deployment-1",
     "filters": {
@@ -25,6 +26,7 @@
     "createdBy": "user-1",
     "createdAt": 1650000000000,
     "duration": 3600000,
+    "endsAt": 1650003600000,
     "includeBodies": false,
     "deploymentId": "deployment-2"
   },
@@ -36,6 +38,7 @@
     "createdBy": "user-2",
     "createdAt": 1620000000000,
     "duration": 1800000,
+    "endsAt": 1620001800000,
     "includeBodies": false,
     "deploymentId": "deployment-1"
   },
@@ -47,6 +50,7 @@
     "createdBy": "user-1",
     "createdAt": 1680000000000,
     "duration": 900000,
+    "endsAt": 1680000900000,
     "includeBodies": false,
     "deploymentId": "deployment-1"
   },
@@ -58,6 +62,7 @@
     "createdBy": "user-3",
     "createdAt": 1610000000000,
     "duration": 900000,
+    "endsAt": 1610000900000,
     "includeBodies": false,
     "deploymentId": "deployment-1"
   }

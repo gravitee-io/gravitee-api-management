@@ -70,6 +70,7 @@ import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.gravitee.rest.api.model.analytics.Range;
 import io.gravitee.rest.api.model.analytics.SearchLogsFilters;
 import io.gravitee.rest.api.model.common.PageableImpl;
+import io.gravitee.rest.api.model.v4.log.SearchLogsResponse;
 import io.gravitee.rest.api.model.v4.log.connection.BaseConnectionLog;
 import io.gravitee.rest.api.model.v4.log.connection.ConnectionDiagnosticModel;
 import io.gravitee.rest.api.model.v4.log.connection.ConnectionLogDetail;
@@ -198,7 +199,11 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
             .toList();
         var enriched = enrichWithNames(executionContext, entries);
 
-        return exportPage ? LogsPage.uncounted(enriched) : new LogsPage(enriched, result.total());
+        if (exportPage) {
+            // An export page is not counted, so the result window never flags it: the flag is only the body-match cut.
+            return LogsPage.uncounted(enriched, result.totalIsLowerBound());
+        }
+        return page(enriched, result);
     }
 
     @Override
@@ -583,7 +588,11 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
             .stream()
             .map(decision -> mapDecisionToLogEntry(decision, query.apisById()))
             .toList();
-        return new LogsPage(entries, result.total());
+        return page(entries, result);
+    }
+
+    private static LogsPage page(List<LogEntry> entries, SearchLogsResponse<?> result) {
+        return result.totalIsLowerBound() ? LogsPage.lowerBound(entries, result.total()) : new LogsPage(entries, result.total());
     }
 
     @Override
@@ -619,7 +628,7 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
             .stream()
             .map(decision -> mapGuardrailDecisionToLogEntry(decision, query.apisById()))
             .toList();
-        return new LogsPage(entries, result.total());
+        return page(entries, result);
     }
 
     private LogEntry mapGuardrailDecisionToLogEntry(GuardrailDecisionLog decision, Map<String, ApiReference> apisById) {

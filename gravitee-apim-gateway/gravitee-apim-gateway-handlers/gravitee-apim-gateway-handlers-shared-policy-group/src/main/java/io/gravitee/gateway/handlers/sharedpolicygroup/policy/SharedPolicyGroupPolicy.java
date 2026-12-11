@@ -15,14 +15,17 @@
  */
 package io.gravitee.gateway.handlers.sharedpolicygroup.policy;
 
+import io.gravitee.gateway.handlers.sharedpolicygroup.ReactableSharedPolicyGroup;
 import io.gravitee.gateway.handlers.sharedpolicygroup.reactor.SharedPolicyGroupReactor;
 import io.gravitee.gateway.handlers.sharedpolicygroup.registry.SharedPolicyGroupRegistry;
 import io.gravitee.gateway.reactive.api.context.ContextAttributes;
+import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
 import io.gravitee.gateway.reactive.api.context.base.BaseExecutionContext;
 import io.gravitee.gateway.reactive.api.context.http.HttpBaseExecutionContext;
 import io.gravitee.gateway.reactive.api.context.http.HttpPlainExecutionContext;
 import io.gravitee.gateway.reactive.api.policy.http.HttpPolicy;
-import io.gravitee.gateway.reactive.policy.HttpPolicyChain;
+import io.gravitee.gateway.reactive.policy.tracing.SpanIdentityPolicy;
+import io.gravitee.gateway.reactive.policy.tracing.TracingPolicyHook;
 import io.reactivex.rxjava3.core.Completable;
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -33,7 +36,7 @@ import lombok.CustomLog;
  * @author GraviteeSource Team
  */
 @CustomLog
-public class SharedPolicyGroupPolicy implements HttpPolicy {
+public class SharedPolicyGroupPolicy implements HttpPolicy, SpanIdentityPolicy {
 
     public static final String POLICY_ID = "shared-policy-group-policy";
 
@@ -65,16 +68,43 @@ public class SharedPolicyGroupPolicy implements HttpPolicy {
 
     @Override
     public Completable onRequest(HttpPlainExecutionContext ctx) {
-        return getPolicyChain(ctx)
-            .map(policyChain -> policyChain.execute(ctx))
-            .orElseGet(warnNotFoundAndComplete(ctx));
+        return executeSharedPolicyGroup(ctx);
     }
 
     @Override
     public Completable onResponse(HttpPlainExecutionContext ctx) {
-        return getPolicyChain(ctx)
-            .map(policyChain -> policyChain.execute(ctx))
-            .orElseGet(warnNotFoundAndComplete(ctx));
+        return executeSharedPolicyGroup(ctx);
+    }
+
+    private Completable executeSharedPolicyGroup(HttpPlainExecutionContext ctx) {
+        final Optional<SharedPolicyGroupReactor> reactor = getReactor(ctx);
+        exposeSpanIdentity(ctx, reactor);
+        return reactor.map(r -> r.policyChain().execute(ctx)).orElseGet(warnNotFoundAndComplete(ctx));
+    }
+
+    @Override
+    public void exposeSpanIdentity(BaseExecutionContext ctx) {
+        exposeSpanIdentity(ctx, getReactor(ctx));
+    }
+
+    private void exposeSpanIdentity(BaseExecutionContext ctx, Optional<SharedPolicyGroupReactor> reactor) {
+        if (Boolean.FALSE.equals(ctx.getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED))) {
+            return;
+        }
+        ctx.putInternalAttribute(TracingPolicyHook.ATTR_SHARED_POLICY_GROUP_ID_PREFIX + id, policyConfiguration.getSharedPolicyGroupId());
+        reactor
+            .map(SharedPolicyGroupReactor::reactableSharedPolicyGroup)
+            .map(ReactableSharedPolicyGroup::getDefinition)
+            .ifPresent(definition -> {
+                putIfPresent(ctx, TracingPolicyHook.ATTR_SHARED_POLICY_GROUP_NAME_PREFIX + id, definition.getName());
+                putIfPresent(ctx, TracingPolicyHook.ATTR_SHARED_POLICY_GROUP_VERSION_PREFIX + id, definition.getVersion());
+            });
+    }
+
+    private static void putIfPresent(BaseExecutionContext ctx, String key, String value) {
+        if (value != null) {
+            ctx.putInternalAttribute(key, value);
+        }
     }
 
     /**
@@ -107,13 +137,13 @@ public class SharedPolicyGroupPolicy implements HttpPolicy {
         };
     }
 
-    private Optional<HttpPolicyChain> getPolicyChain(BaseExecutionContext ctx) {
+    private Optional<SharedPolicyGroupReactor> getReactor(BaseExecutionContext ctx) {
         final SharedPolicyGroupRegistry sharedPolicyGroupRegistry = ctx.getComponent(SharedPolicyGroupRegistry.class);
         return Optional.ofNullable(
             sharedPolicyGroupRegistry.get(
                 policyConfiguration.getSharedPolicyGroupId(),
                 ctx.getAttribute(ContextAttributes.ATTR_ENVIRONMENT)
             )
-        ).map(SharedPolicyGroupReactor::policyChain);
+        );
     }
 }

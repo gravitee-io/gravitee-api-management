@@ -251,10 +251,10 @@ describe('ApiResponseTemplateFormPage', () => {
         expect(screen.getByDisplayValue('application/json')).toBeInTheDocument();
     });
 
-    it('shows a Kubernetes read-only banner and hides Create', async () => {
+    it('offers Create on a Kubernetes-managed API', async () => {
         renderForm('/apis/api-1/response-templates/new', { definitionContext: { origin: 'KUBERNETES' } });
-        expect(await screen.findByText(/managed by the kubernetes operator/i)).toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: /^create$/i })).not.toBeInTheDocument();
+        expect(await screen.findByRole('button', { name: /^create$/i })).toBeInTheDocument();
+        expect(screen.queryByText(/managed by the kubernetes operator/i)).not.toBeInTheDocument();
     });
 
     it('shows an unavailable message for TCP Proxy APIs', () => {

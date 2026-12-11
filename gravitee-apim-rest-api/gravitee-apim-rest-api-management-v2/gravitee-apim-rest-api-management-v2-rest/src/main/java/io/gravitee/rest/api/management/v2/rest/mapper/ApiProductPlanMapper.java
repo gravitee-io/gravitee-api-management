@@ -51,6 +51,12 @@ public interface ApiProductPlanMapper {
         return entities.stream().map(this::map).collect(Collectors.toList());
     }
 
+    default void removeSecurityConfiguration(ApiProductPlan plan) {
+        if (plan.getSecurity() != null) {
+            plan.getSecurity().setConfiguration(null);
+        }
+    }
+
     default ApiProductPlan mapGenericPlan(GenericPlanEntity entity) {
         return switch (entity) {
             case PlanEntity planEntity -> map(planEntity);

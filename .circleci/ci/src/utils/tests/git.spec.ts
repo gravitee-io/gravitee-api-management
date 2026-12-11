@@ -15,7 +15,7 @@
  */
 import { EventEmitter } from 'node:events';
 import { spawn } from 'node:child_process';
-import { changedFiles, diffRef, refsUnder, toChangedPaths } from '../git';
+import { changedFiles, changedVersionProperties, diffRef, refsUnder, toChangedPaths, toChangedVersionProperties } from '../git';
 
 jest.mock('node:child_process', () => ({ spawn: jest.fn() }));
 
@@ -41,7 +41,7 @@ describe('changedFiles', () => {
     // A pipe hands over 64 KB at a time, so a wide diff arrives in several chunks.
     const files = await runWithChunks(['gravitee-apim-console-webui/src/a.ts\ngravitee-apim-gate', 'way/src/b.java\nhelm/values.yaml\n']);
 
-    expect(files).toEqual(['gravitee-apim-console-webui', 'gravitee-apim-gateway', 'helm']);
+    expect(files).toEqual(['gravitee-apim-console-webui/src/a.ts', 'gravitee-apim-gateway/src/b.java', 'helm/values.yaml']);
   });
 
   it('should diff from the merge base', async () => {
@@ -68,12 +68,12 @@ describe('changedFiles', () => {
 });
 
 describe('toChangedPaths', () => {
-  it('should keep the first path item, once', () => {
-    expect(toChangedPaths('a/b/c.ts\na/d.ts\nb/e.ts\n')).toEqual(['a', 'b']);
+  it('should keep the full path of each file, once', () => {
+    expect(toChangedPaths('a/b/c.ts\na/d.ts\na/d.ts\nb/e.ts\n')).toEqual(['a/b/c.ts', 'a/d.ts', 'b/e.ts']);
   });
 
   it('should drop empty lines', () => {
-    expect(toChangedPaths('\n\na/b.ts\n\n')).toEqual(['a']);
+    expect(toChangedPaths('\n\na/b.ts\n\n')).toEqual(['a/b.ts']);
   });
 });
 
@@ -115,5 +115,53 @@ describe('refsUnder', () => {
 
   it('should answer nothing on an empty output', () => {
     expect(refsUnder('', 'refs/tags/')).toStrictEqual([]);
+  });
+});
+
+describe('toChangedVersionProperties', () => {
+  it('names the version properties a diff of the root pom adds or removes', () => {
+    const stdout = [
+      'diff --git a/pom.xml b/pom.xml',
+      '--- a/pom.xml',
+      '+++ b/pom.xml',
+      '@@ -152 +152 @@',
+      '-    <mariadb-java-client.version>3.5.10</mariadb-java-client.version>',
+      '+    <mariadb-java-client.version>3.5.11</mariadb-java-client.version>',
+      '@@ -155 +155 @@',
+      '-    <mongo.version>5.11.1</mongo.version>',
+      '+    <mongo.version>5.12.0</mongo.version>',
+      '@@ -300,0 +301 @@',
+      '+        <artifactId>postgresql</artifactId>',
+      '',
+    ].join('\n');
+
+    expect(toChangedVersionProperties(stdout)).toEqual(['mariadb-java-client.version', 'mongo.version']);
+  });
+
+  it('ignores a property whose line moved without changing its value', () => {
+    const stdout = [
+      '@@ -150 +0,0 @@',
+      '-    <lucene.version>10.5.1</lucene.version>',
+      '@@ -160,0 +159 @@',
+      '+    <lucene.version>10.5.1</lucene.version>',
+      '@@ -170,0 +171 @@',
+      '+    <tika.version>3.2.0</tika.version>',
+      '',
+    ].join('\n');
+
+    expect(toChangedVersionProperties(stdout)).toEqual(['tika.version']);
+  });
+});
+
+describe('changedVersionProperties', () => {
+  it('should diff the root pom from the merge base, without context lines', async () => {
+    const child = new FakeChild();
+    (spawn as jest.Mock).mockReturnValue(child);
+
+    const promise = changedVersionProperties('a-sha', 'a-ref');
+    child.emit('close', 0);
+    await promise;
+
+    expect(spawn).toHaveBeenCalledWith('git', ['--no-pager', 'diff', '-U0', 'a-sha...a-ref', '--', ':(top)pom.xml']);
   });
 });

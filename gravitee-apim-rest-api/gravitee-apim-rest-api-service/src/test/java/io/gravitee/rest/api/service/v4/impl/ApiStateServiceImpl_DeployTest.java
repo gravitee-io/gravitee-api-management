@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.gravitee.apim.core.api.service_provider.ApiLifecycleNotifier;
 import io.gravitee.apim.core.deployment.service_provider.ApiDeploymentGate;
 import io.gravitee.common.event.EventManager;
 import io.gravitee.definition.jackson.datatype.GraviteeMapper;
@@ -220,7 +221,8 @@ public class ApiStateServiceImpl_DeployTest {
             synchronizationService,
             eventManager,
             searchEngineService,
-            deploymentValidator
+            deploymentValidator,
+            mock(ApiLifecycleNotifier.class)
         );
         reset(searchEngineService, deploymentValidator);
         UserEntity admin = new UserEntity();
@@ -534,6 +536,7 @@ public class ApiStateServiceImpl_DeployTest {
             null,
             null,
             eventLatestRepository,
+            null,
             null,
             null,
             null,

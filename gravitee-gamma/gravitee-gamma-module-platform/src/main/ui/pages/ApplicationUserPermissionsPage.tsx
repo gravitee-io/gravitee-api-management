@@ -80,8 +80,6 @@ export function ApplicationUserPermissionsPage() {
     const canUpdateDefinitionPermission = useHasPermission({ anyOf: ['application-definition-u'] });
     const canUpdateDefinition = permissionsReady && canUpdateDefinitionPermission;
 
-    const isReadOnly = application?.origin === 'KUBERNETES';
-
     const [editState, setEditState] = useState<EditState>(null);
     const [memberToRemove, setMemberToRemove] = useState<ApplicationUiMember | null>(null);
     const [addMembersOpen, setAddMembersOpen] = useState(false);
@@ -203,14 +201,14 @@ export function ApplicationUserPermissionsPage() {
 
     const handleStartEdit = useCallback(
         (member: ApplicationUiMember) => {
-            if (!canUpdate || isReadOnly) return;
+            if (!canUpdate) return;
             setEditState({ memberId: member.id, role: getApplicationRole(member) });
         },
-        [canUpdate, isReadOnly],
+        [canUpdate],
     );
     const handleRoleChange = useCallback((role: string) => setEditState(prev => (prev ? { ...prev, role } : null)), []);
     const handleSaveRole = useCallback(() => {
-        if (!editState || !canUpdate || isReadOnly) return;
+        if (!editState || !canUpdate) return;
         const member = members.find(m => m.id === editState.memberId);
         if (!member || editState.role === getApplicationRole(member)) return;
         updateMutation.mutate(
@@ -220,14 +218,14 @@ export function ApplicationUserPermissionsPage() {
                 onError: error => notify.error(error),
             },
         );
-    }, [canUpdate, editState, isReadOnly, members, updateMutation]);
+    }, [canUpdate, editState, members, updateMutation]);
     const handleCancelEdit = useCallback(() => setEditState(null), []);
     const handleRemoveRequest = useCallback(
         (member: ApplicationUiMember) => {
-            if (!canDelete || isReadOnly) return;
+            if (!canDelete) return;
             setMemberToRemove(member);
         },
-        [canDelete, isReadOnly],
+        [canDelete],
     );
     const handleRemoveConfirm = useCallback(() => {
         if (!memberToRemove) return;
@@ -258,8 +256,8 @@ export function ApplicationUserPermissionsPage() {
         [notificationMutation],
     );
 
-    const memberActionsDisabled = isReadOnly || !canUpdate;
-    const definitionActionsDisabled = isReadOnly || !canUpdateDefinition;
+    const memberActionsDisabled = !canUpdate;
+    const definitionActionsDisabled = !canUpdateDefinition;
 
     return (
         <div className="space-y-6 p-6">
@@ -300,7 +298,7 @@ export function ApplicationUserPermissionsPage() {
                             <UsersIcon className="size-4" aria-hidden="true" />
                             Manage groups
                         </Button>
-                        <Button type="button" size="sm" onClick={() => setAddMembersOpen(true)} disabled={isReadOnly || !canCreate}>
+                        <Button type="button" size="sm" onClick={() => setAddMembersOpen(true)} disabled={!canCreate}>
                             <PlusIcon className="size-4" aria-hidden="true" />
                             Add members
                         </Button>
@@ -354,7 +352,7 @@ export function ApplicationUserPermissionsPage() {
                             isSaving={updateMutation.isPending}
                             isRemoving={deleteMutation.isPending}
                             getRoleName={getApplicationRole}
-                            canManageMembers={!isReadOnly && (canUpdate || canDelete)}
+                            canManageMembers={canUpdate || canDelete}
                             canEditRole={canUpdate}
                             canRemoveMember={canDelete}
                         />

@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { permissionService } from '@gravitee/gamma-modules-sdk';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
@@ -55,5 +56,37 @@ describe('ApiResourcesPage status badge', () => {
         const disabled = screen.getByText('Disabled').closest('[class]');
         expect(enabled?.className).toContain('success');
         expect(disabled?.className ?? '').not.toContain('success');
+    });
+});
+
+describe('ApiResourcesPage for a Kubernetes-managed API', () => {
+    beforeEach(() => {
+        permissionService.load('api', ['api-definition-u']);
+        (useResourcePlugins as jest.Mock).mockReturnValue({ data: [{ id: 'oauth2-am-resource', name: 'AM Resource' }] });
+        (useUpdateApiResources as jest.Mock).mockReturnValue({ isPending: false, mutate: jest.fn() });
+    });
+
+    afterEach(() => permissionService.clear('api'));
+
+    it('offers to add and manage resources', () => {
+        mockUseApiDetail.mockReturnValue({
+            data: {
+                definitionContext: { origin: 'KUBERNETES', syncFrom: 'MANAGEMENT' },
+                resources: [{ name: 'am', type: 'oauth2-am-resource', enabled: true, configuration: {} }],
+            },
+            isLoading: false,
+            isError: false,
+        });
+
+        render(
+            <MemoryRouter initialEntries={['/apis/api-1/resources']}>
+                <Routes>
+                    <Route path="/apis/:apiId/resources" element={<ApiResourcesPage />} />
+                </Routes>
+            </MemoryRouter>,
+        );
+
+        expect(screen.getByRole('button', { name: /add resource/i })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Actions for am' })).toBeInTheDocument();
     });
 });

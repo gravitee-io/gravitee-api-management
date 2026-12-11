@@ -124,7 +124,6 @@ export function ApiGeneralPage() {
     const canCreateDefinition = useHasPermission({ anyOf: ['api-definition-c'] });
     const canDeleteDefinition = useHasPermission({ anyOf: ['api-definition-d'] });
 
-    const isKubernetesManaged = api?.definitionContext?.origin === 'KUBERNETES';
     const isFederated = isFederatedApi(api);
     const sourceIntegration = getSourceIntegration(api);
 
@@ -137,9 +136,7 @@ export function ApiGeneralPage() {
     const sourceIntegrationDisplayName =
         sourceIntegrationDetail?.name || sourceIntegration?.integrationName || sourceIntegration?.integrationId || '';
 
-    // Form is read-only until permissions are resolved, if user lacks update rights,
-    // or if the API is managed by the Kubernetes operator.
-    const isReadOnly = !permissionsReady || !canEditDefinition || isKubernetesManaged;
+    const isReadOnly = !permissionsReady || !canEditDefinition;
 
     // Delete is blocked while the API is running or published (matches legacy canDelete logic).
     const cannotDelete = api?.state === 'STARTED' || api?.lifecycleState === 'PUBLISHED';
@@ -451,14 +448,6 @@ export function ApiGeneralPage() {
                 )}
             </div>
 
-            {isKubernetesManaged && (
-                <Card className="border-primary/20 bg-primary/5 p-4">
-                    <p className="text-sm text-primary">
-                        This API is managed by the Kubernetes operator. Configuration changes must be made in your Kubernetes manifests.
-                    </p>
-                </Card>
-            )}
-
             {/* ── Main Card ───────────────────────────────────────────────── */}
             <Card>
                 <CardContent className="pt-6">
@@ -677,24 +666,12 @@ export function ApiGeneralPage() {
                                     </Button>
                                 )}
                                 {canCreateDefinition && (
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        size="sm"
-                                        onClick={() => setImportOpen(true)}
-                                        disabled={isKubernetesManaged}
-                                    >
+                                    <Button type="button" variant="outline" size="sm" onClick={() => setImportOpen(true)}>
                                         <FileUpIcon className="size-3.5" /> Import
                                     </Button>
                                 )}
                                 {canCreateDefinition && api?.type !== 'NATIVE' && (
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        size="sm"
-                                        onClick={() => setDuplicateOpen(true)}
-                                        disabled={isKubernetesManaged}
-                                    >
+                                    <Button type="button" variant="outline" size="sm" onClick={() => setDuplicateOpen(true)}>
                                         <CopyIcon className="size-3.5" /> Duplicate
                                     </Button>
                                 )}
@@ -707,7 +684,7 @@ export function ApiGeneralPage() {
                                             promoteMutation.reset();
                                             setPromoteOpen(true);
                                         }}
-                                        disabled={isKubernetesManaged || api?.lifecycleState === 'DEPRECATED' || !reviewClearsLifecycle}
+                                        disabled={api?.lifecycleState === 'DEPRECATED' || !reviewClearsLifecycle}
                                     >
                                         <ExternalLinkIcon className="size-3.5" /> Promote
                                     </Button>

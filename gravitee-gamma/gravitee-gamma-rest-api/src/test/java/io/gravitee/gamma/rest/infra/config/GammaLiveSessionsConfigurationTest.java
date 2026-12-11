@@ -122,6 +122,7 @@ class GammaLiveSessionsConfigurationTest {
                     .createdBy(USER_ID)
                     .createdAt(Date.from(started.createdAt()))
                     .duration(TEN_MINUTES)
+                    .endsAt(Date.from(started.createdAt().plusMillis(TEN_MINUTES)))
                     .includeBodies(true)
                     .deploymentId(DEPLOYMENT_ID)
                     .filters(LiveSession.Filters.builder().methods(Set.of()).paths(Set.of()).statuses(Set.of()).build())
@@ -369,6 +370,25 @@ class GammaLiveSessionsConfigurationTest {
 
             // Then
             assertThat(spi.findAll()).isEmpty();
+            assertThat(latestEvents.storage()).singleElement().extracting(Event::getType).isEqualTo(EventType.UNPUBLISH_GENERIC_EVENT);
+        }
+    }
+
+    /** How the stop of an API reaches the live sessions: the same way as its deletion, the sessions staying stored. */
+    @Test
+    void should_end_the_running_session_of_an_api_the_rest_api_stops() throws Exception {
+        try (var context = parentContext()) {
+            // Given
+            context.register(CompositeApiLifecycleListener.class, GammaLiveSessionsConfiguration.class);
+            context.refresh();
+            context.getBeanFactory().registerSingleton("liveSessionRepository", spi);
+            context.getBean(StartLiveSessionUseCase.class).execute(new StartLiveSessionUseCase.Input(anAuditInfo(), aCommand()));
+
+            // When
+            context.getBean(ApiLifecycleNotifier.class).onApiStopped(API_ID, anAuditInfo());
+
+            // Then
+            assertThat(spi.findAll()).singleElement().extracting(LiveSession::getStoppedBy).isEqualTo(USER_ID);
             assertThat(latestEvents.storage()).singleElement().extracting(Event::getType).isEqualTo(EventType.UNPUBLISH_GENERIC_EVENT);
         }
     }

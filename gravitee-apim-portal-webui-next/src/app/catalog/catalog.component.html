@@ -187,6 +187,11 @@
           <p i18n="@@noFilteredCatalogItemsDescription">
             Your search didn't return any catalog items. Please try again with different keywords.
           </p>
+        } @else if (!isAuthenticated()) {
+          <h2 class="next-gen-h5" i18n="@@signInToBrowseCatalog">Sign in to browse the API catalog</h2>
+          <p i18n="@@signInToBrowseCatalogDescription">
+            APIs in this portal are available after you sign in. Sign in to view the catalog and request access.
+          </p>
         } @else {
           <h2 class="next-gen-h5" i18n="@@noCatalogItemsAvailable">No catalog items available yet</h2>
           <p i18n="@@noCatalogItemsDescription">The catalog is currently being updated. More items will be available soon.</p>

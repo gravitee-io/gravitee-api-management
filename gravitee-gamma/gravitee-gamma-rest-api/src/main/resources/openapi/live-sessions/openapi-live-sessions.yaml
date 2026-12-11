@@ -116,6 +116,66 @@ paths:
                             schema:
                                 $ref: "#/components/schemas/LiveSessionConflict"
 
+    /organizations/{orgId}/environments/{envId}/live-sessions/_search:
+        parameters:
+            - $ref: "#/components/parameters/orgIdParam"
+            - $ref: "#/components/parameters/envIdParam"
+        post:
+            tags:
+                - Live sessions
+            summary: Search the live sessions of an API
+            description: |
+                Newest first, like the list, keeping only the sessions that match the filters of the body. The page travels
+                in the query string and the filters in the body. A filter left out keeps every session, and the filters set
+                combine with AND. A page after the last one is empty.
+
+                The statuses are read at one instant, the one the `status` of each session is answered at.
+
+                Requires the `API_LIVE_SESSION` permission with the READ action on the API of the body.
+            operationId: searchLiveSessions
+            parameters:
+                - $ref: "#/components/parameters/pageParam"
+                - $ref: "#/components/parameters/perPageParam"
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/SearchLiveSessions"
+            responses:
+                "200":
+                    description: One page of the sessions of the API the filters keep.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/LiveSessionsResponse"
+                "400":
+                    description: |
+                        - The body is missing, or its `apiId` is missing or blank.
+                        - A key of the body is unknown. The message names it.
+                        - A value of `statuses` is not exactly `RUNNING`, `STOPPED` or `EXPIRED`.
+                        - `q` is longer than 256 characters.
+                        - `page` or `perPage` is not a number, or is out of bounds.
+                        - The page is out of range: `(page - 1) * perPage` must not exceed 2147483647.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                "401":
+                    $ref: "#/components/responses/Unauthorized"
+                "403":
+                    description: The caller lacks the permission to read the sessions of this API.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                "404":
+                    description: No API with the `apiId` of the body in this environment.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+
     /organizations/{orgId}/environments/{envId}/live-sessions/{sessionId}:
         parameters:
             - $ref: "#/components/parameters/orgIdParam"
@@ -417,6 +477,41 @@ components:
                     maxLength: 256
                     example: Bug du header
 
+        SearchLiveSessions:
+            type: object
+            additionalProperties: false
+            required:
+                - apiId
+            properties:
+                apiId:
+                    type: string
+                    description: Id of the API whose sessions are searched.
+                statuses:
+                    type: array
+                    description: |
+                        A session is kept when it has any of these statuses at the instant of the search. Absent or empty,
+                        the statuses keep every session.
+                    items:
+                        type: string
+                        enum:
+                            - RUNNING
+                            - STOPPED
+                            - EXPIRED
+                    example: [STOPPED, EXPIRED]
+                q:
+                    type: string
+                    description: |
+                        Case-insensitive substring of the name. Literal text, not a pattern, matched as typed. Absent or blank,
+                        it keeps every session. Longer than 256 characters, the longest a name can be, it is refused.
+                    maxLength: 256
+                    example: checkout
+                createdBy:
+                    type: string
+                    description: Id of the user who started the session, matched exactly. Absent or blank, it keeps every session.
+                stoppedBy:
+                    type: string
+                    description: Id of the user who stopped the session, matched exactly. Absent or blank, it keeps every session.
+
         LiveSession:
             type: object
             required:
@@ -429,6 +524,7 @@ components:
                 - includeBodies
                 - deploymentId
                 - filters
+                - status
             properties:
                 id:
                     type: string
@@ -460,6 +556,21 @@ components:
                     description: Absent until a manual stop.
                 stoppedBy:
                     $ref: "#/components/schemas/LiveSessionUser"
+                status:
+                    type: string
+                    readOnly: true
+                    enum:
+                        - RUNNING
+                        - STOPPED
+                        - EXPIRED
+                    description: |
+                        Computed by the server at the instant it answers, and never stored: a session expires without any
+                        write, so the same session can be `RUNNING` in one answer and `EXPIRED` in the next.
+
+                        - `RUNNING`: not stopped, and within its duration.
+                        - `STOPPED`: stopped by a user.
+                        - `EXPIRED`: not stopped, and past its duration, from the instant `createdAt` plus `duration`
+                          included.
 
         LiveSessionFilters:
             type: object
@@ -506,7 +617,11 @@ components:
                     example: [/checkout, /orders]
                 statuses:
                     type: array
-                    description: The response statuses of the calls to capture.
+                    description: |
+                        A call is kept when its response status is one of them. The status is only known once the call
+                        ends, so every call selected by the methods and paths is captured, then discarded when its status
+                        is not listed: it still costs a full capture, bodies included, and while the session runs it does
+                        not appear in the traces of the API either. A call its client aborts reports the status 499.
                     items:
                         type: integer
                         format: int32

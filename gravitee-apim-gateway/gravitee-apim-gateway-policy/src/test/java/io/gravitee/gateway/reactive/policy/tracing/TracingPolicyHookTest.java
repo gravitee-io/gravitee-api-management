@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 import io.gravitee.gateway.api.http.HttpHeaders;
+import io.gravitee.gateway.reactive.api.ExecutionFailure;
 import io.gravitee.gateway.reactive.api.ExecutionPhase;
 import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
 import io.gravitee.gateway.reactive.api.context.http.HttpExecutionContext;
@@ -29,8 +30,11 @@ import io.gravitee.node.api.opentelemetry.Span;
 import io.gravitee.node.api.opentelemetry.internal.InternalRequest;
 import java.util.*;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -59,6 +63,8 @@ class TracingPolicyHookTest {
         hook = new TracingPolicyHook();
         lenient().when(ctx.getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED)).thenReturn(null);
         lenient().when(ctx.getInternalAttribute(TracingPolicyHook.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE)).thenReturn(null);
+        lenient().when(ctx.getInternalAttribute(TracingPolicyHook.ATTR_CURRENT_POLICY_NAME)).thenReturn(null);
+        lenient().when(ctx.getInternalAttribute(startsWith("tracing.shared-policy-group."))).thenReturn(null);
     }
 
     @Test
@@ -248,6 +254,178 @@ class TracingPolicyHookTest {
             argThat(req -> req instanceof InternalRequest ir && !ir.attributes().containsKey("gravitee.policy.description"))
         );
         verify(ctx, never()).getInternalAttribute(TracingPolicyHook.ATTR_CURRENT_POLICY_DESCRIPTION);
+    }
+
+    @ParameterizedTest(name = "verbose={0}")
+    @ValueSource(booleans = { true, false })
+    void should_add_the_step_name_to_the_span_whatever_the_verbose_mode(boolean verbose) {
+        // Given
+        when(ctx.getTracer()).thenReturn(tracer);
+        when(tracer.startSpanFrom(any(InternalRequest.class))).thenReturn(span);
+        when(ctx.getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_VERBOSE_ENABLED)).thenReturn(verbose);
+        when(ctx.getInternalAttribute(TracingPolicyHook.ATTR_CURRENT_POLICY_NAME)).thenReturn("Add headers");
+
+        // When
+        hook.pre("test-policy", ctx, ExecutionPhase.REQUEST).test().assertResult();
+
+        // Then
+        verify(tracer).startSpanFrom(
+            argThat(req -> req instanceof InternalRequest ir && "Add headers".equals(ir.attributes().get("gravitee.policy.name")))
+        );
+    }
+
+    @Test
+    void should_add_the_identity_of_the_shared_policy_group_to_its_span_and_forget_it() {
+        // Given
+        String policyId = "shared-policy-group-policy";
+        when(ctx.getTracer()).thenReturn(tracer);
+        when(ctx.getInternalAttribute("tracing-span-" + policyId)).thenReturn(span);
+        lenient().when(ctx.getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_VERBOSE_ENABLED)).thenReturn(false);
+        when(ctx.getInternalAttribute(TracingPolicyHook.ATTR_SHARED_POLICY_GROUP_ID_PREFIX + policyId)).thenReturn("spg-cross-id");
+        when(ctx.getInternalAttribute(TracingPolicyHook.ATTR_SHARED_POLICY_GROUP_NAME_PREFIX + policyId)).thenReturn("Security checks");
+        when(ctx.getInternalAttribute(TracingPolicyHook.ATTR_SHARED_POLICY_GROUP_VERSION_PREFIX + policyId)).thenReturn("3");
+        lenient().when(ctx.getInternalAttribute(startsWith("gravitee.policy.trigger."))).thenReturn(null);
+
+        // When
+        hook.post(policyId, ctx, ExecutionPhase.REQUEST).test().assertResult();
+
+        // Then
+        verify(span).withAttribute("gravitee.shared_policy_group.id", "spg-cross-id");
+        verify(span).withAttribute("gravitee.shared_policy_group.name", "Security checks");
+        verify(span).withAttribute("gravitee.shared_policy_group.version", "3");
+        verify(ctx).removeInternalAttribute(TracingPolicyHook.ATTR_SHARED_POLICY_GROUP_ID_PREFIX + policyId);
+        verify(ctx).removeInternalAttribute(TracingPolicyHook.ATTR_SHARED_POLICY_GROUP_NAME_PREFIX + policyId);
+        verify(ctx).removeInternalAttribute(TracingPolicyHook.ATTR_SHARED_POLICY_GROUP_VERSION_PREFIX + policyId);
+        verify(tracer).end(span);
+    }
+
+    @Nested
+    class When_the_shared_policy_group_does_not_complete {
+
+        private static final String POLICY_ID = "shared-policy-group-policy";
+
+        @BeforeEach
+        void setUp() {
+            lenient().when(ctx.getTracer()).thenReturn(tracer);
+            lenient().when(ctx.getInternalAttribute("tracing-span-" + POLICY_ID)).thenReturn(span);
+            lenient().when(span.withAttribute(anyString(), any())).thenReturn(span);
+            when(ctx.getInternalAttribute(TracingPolicyHook.ATTR_SHARED_POLICY_GROUP_ID_PREFIX + POLICY_ID)).thenReturn("spg-cross-id");
+            when(ctx.getInternalAttribute(TracingPolicyHook.ATTR_SHARED_POLICY_GROUP_NAME_PREFIX + POLICY_ID)).thenReturn(
+                "Security checks"
+            );
+            when(ctx.getInternalAttribute(TracingPolicyHook.ATTR_SHARED_POLICY_GROUP_VERSION_PREFIX + POLICY_ID)).thenReturn("3");
+        }
+
+        @Test
+        void should_add_the_identity_of_the_group_when_it_interrupts_with_a_failure() {
+            // When
+            hook.interruptWith(POLICY_ID, ctx, ExecutionPhase.REQUEST, new ExecutionFailure(401)).test().assertResult();
+
+            // Then
+            assertSharedPolicyGroupIdentityAddedAndForgotten();
+            verify(tracer).endOnError(eq(span), nullable(String.class));
+        }
+
+        @Test
+        void should_add_the_identity_of_the_group_when_it_interrupts() {
+            // When
+            hook.interrupt(POLICY_ID, ctx, ExecutionPhase.REQUEST).test().assertResult();
+
+            // Then
+            assertSharedPolicyGroupIdentityAddedAndForgotten();
+            verify(tracer).end(span);
+        }
+
+        @Test
+        void should_add_the_identity_of_the_group_when_it_fails() {
+            // Given
+            RuntimeException failure = new RuntimeException("boom");
+
+            // When
+            hook.error(POLICY_ID, ctx, ExecutionPhase.REQUEST, failure).test().assertResult();
+
+            // Then
+            assertSharedPolicyGroupIdentityAddedAndForgotten();
+            verify(tracer).endOnError(span, failure);
+        }
+
+        @Test
+        void should_add_the_identity_of_the_group_when_it_is_cancelled() {
+            // When
+            hook.cancel(POLICY_ID, ctx, ExecutionPhase.REQUEST);
+
+            // Then
+            assertSharedPolicyGroupIdentityAddedAndForgotten();
+            verify(tracer).end(span);
+        }
+
+        private void assertSharedPolicyGroupIdentityAddedAndForgotten() {
+            verify(span).withAttribute("gravitee.shared_policy_group.id", "spg-cross-id");
+            verify(span).withAttribute("gravitee.shared_policy_group.name", "Security checks");
+            verify(span).withAttribute("gravitee.shared_policy_group.version", "3");
+            verify(ctx).removeInternalAttribute(TracingPolicyHook.ATTR_SHARED_POLICY_GROUP_ID_PREFIX + POLICY_ID);
+            verify(ctx).removeInternalAttribute(TracingPolicyHook.ATTR_SHARED_POLICY_GROUP_NAME_PREFIX + POLICY_ID);
+            verify(ctx).removeInternalAttribute(TracingPolicyHook.ATTR_SHARED_POLICY_GROUP_VERSION_PREFIX + POLICY_ID);
+        }
+    }
+
+    @Test
+    void should_add_only_the_id_of_a_shared_policy_group_without_name_nor_version() {
+        // Given
+        String policyId = "shared-policy-group-policy";
+        when(ctx.getTracer()).thenReturn(tracer);
+        when(ctx.getInternalAttribute("tracing-span-" + policyId)).thenReturn(span);
+        lenient().when(ctx.getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_VERBOSE_ENABLED)).thenReturn(false);
+        when(ctx.getInternalAttribute(TracingPolicyHook.ATTR_SHARED_POLICY_GROUP_ID_PREFIX + policyId)).thenReturn("spg-cross-id");
+        when(ctx.getInternalAttribute(TracingPolicyHook.ATTR_SHARED_POLICY_GROUP_NAME_PREFIX + policyId)).thenReturn(" ");
+        lenient().when(ctx.getInternalAttribute(startsWith("gravitee.policy.trigger."))).thenReturn(null);
+
+        // When
+        hook.post(policyId, ctx, ExecutionPhase.REQUEST).test().assertResult();
+
+        // Then
+        verify(span).withAttribute("gravitee.shared_policy_group.id", "spg-cross-id");
+        verify(span, never()).withAttribute(eq("gravitee.shared_policy_group.name"), anyString());
+        verify(span, never()).withAttribute(eq("gravitee.shared_policy_group.version"), anyString());
+    }
+
+    @Test
+    void should_not_add_a_shared_policy_group_identity_to_the_span_of_another_policy() {
+        // Given
+        when(ctx.getTracer()).thenReturn(tracer);
+        when(ctx.getInternalAttribute("tracing-span-test-policy")).thenReturn(span);
+        lenient().when(ctx.getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_VERBOSE_ENABLED)).thenReturn(false);
+        lenient()
+            .when(ctx.getInternalAttribute(TracingPolicyHook.ATTR_SHARED_POLICY_GROUP_ID_PREFIX + "shared-policy-group-policy"))
+            .thenReturn("spg-cross-id");
+        lenient()
+            .when(ctx.getInternalAttribute(TracingPolicyHook.ATTR_SHARED_POLICY_GROUP_NAME_PREFIX + "shared-policy-group-policy"))
+            .thenReturn("Security checks");
+
+        // When
+        hook.post("test-policy", ctx, ExecutionPhase.REQUEST).test().assertResult();
+
+        // Then
+        verify(span, never()).withAttribute(eq("gravitee.shared_policy_group.id"), anyString());
+        verify(span, never()).withAttribute(eq("gravitee.shared_policy_group.name"), anyString());
+        verify(span, never()).withAttribute(eq("gravitee.shared_policy_group.version"), anyString());
+    }
+
+    @Test
+    void should_not_add_a_step_name_to_the_span_when_the_step_has_none() {
+        // Given
+        when(ctx.getTracer()).thenReturn(tracer);
+        when(tracer.startSpanFrom(any(InternalRequest.class))).thenReturn(span);
+        when(ctx.getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_VERBOSE_ENABLED)).thenReturn(false);
+        when(ctx.getInternalAttribute(TracingPolicyHook.ATTR_CURRENT_POLICY_NAME)).thenReturn(" ");
+
+        // When
+        hook.pre("test-policy", ctx, ExecutionPhase.REQUEST).test().assertResult();
+
+        // Then
+        verify(tracer).startSpanFrom(
+            argThat(req -> req instanceof InternalRequest ir && !ir.attributes().containsKey("gravitee.policy.name"))
+        );
     }
 
     @Test

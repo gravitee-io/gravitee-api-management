@@ -14,8 +14,10 @@
  * limitations under the License.
  */
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 import { EnvironmentNotificationsTable } from './EnvironmentNotificationsTable';
+import { mapApplicationNotificationsToRows } from '../../applications/components/notifications/notificationHelpers';
 import type { ApplicationNotificationRow } from '../../applications/types/applicationNotification';
 
 function buildRow(overrides: Partial<ApplicationNotificationRow> = {}): ApplicationNotificationRow {
@@ -35,7 +37,6 @@ function buildRow(overrides: Partial<ApplicationNotificationRow> = {}): Applicat
             hooks: ['USER_REGISTERED', 'USER_CREATED'],
         },
         notifier: { id: 'default-email', type: 'EMAIL' },
-        isReadonly: false,
         ...overrides,
     };
 }
@@ -131,18 +132,16 @@ describe('EnvironmentNotificationsTable', () => {
         expect(screen.queryByLabelText('Actions for Email alerts')).toBeNull();
     });
 
-    it('omits the Actions column when every row is Kubernetes-origin readonly', () => {
-        render(
-            <EnvironmentNotificationsTable
-                {...baseProps}
-                rows={[buildRow({ isReadonly: true })]}
-                canUpdate={() => true}
-                canDelete={true}
-            />,
-        );
+    it('offers Edit and Delete on a notification created by the Kubernetes Operator', async () => {
+        const user = userEvent.setup();
+        const { notification, notifier } = buildRow();
+        const rows = mapApplicationNotificationsToRows([{ ...notification, origin: 'KUBERNETES' }], notifier ? [notifier] : []);
 
-        expect(screen.queryByRole('columnheader', { name: 'Actions' })).toBeNull();
-        expect(screen.queryByLabelText('Actions for Email alerts')).toBeNull();
+        render(<EnvironmentNotificationsTable {...baseProps} rows={rows} canUpdate={() => true} canDelete={true} />);
+        await user.click(screen.getByLabelText('Actions for Email alerts'));
+
+        expect(await screen.findByRole('menuitem', { name: 'Edit' })).not.toBeNull();
+        expect(screen.getByRole('menuitem', { name: 'Delete' })).not.toBeNull();
     });
 
     it('shows an empty state when there are no configured notifications', () => {

@@ -67,7 +67,6 @@ const EMAIL_ROW = {
     },
     notifier: { id: 'email-notifier', type: 'EMAIL', name: 'Default email' },
     channel: 'EMAIL' as const,
-    isReadonly: false,
     canDelete: true,
 };
 
@@ -83,7 +82,6 @@ const PORTAL_ROW = {
     },
     notifier: undefined,
     channel: 'CONSOLE' as const,
-    isReadonly: false,
     canDelete: false,
 };
 

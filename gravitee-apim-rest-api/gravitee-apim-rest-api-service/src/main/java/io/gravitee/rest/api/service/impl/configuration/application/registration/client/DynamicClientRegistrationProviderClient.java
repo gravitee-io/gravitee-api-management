@@ -25,6 +25,7 @@ import io.gravitee.common.http.MediaType;
 import io.gravitee.node.logging.NodeLoggerFactory;
 import io.gravitee.rest.api.model.configuration.application.registration.KeyStoreEntity;
 import io.gravitee.rest.api.model.configuration.application.registration.TrustStoreEntity;
+import io.gravitee.rest.api.service.impl.configuration.application.registration.client.common.HttpClientSettings;
 import io.gravitee.rest.api.service.impl.configuration.application.registration.client.common.SecureHttpClientUtils;
 import io.gravitee.rest.api.service.impl.configuration.application.registration.client.register.ClientRegistrationRequest;
 import io.gravitee.rest.api.service.impl.configuration.application.registration.client.register.ClientRegistrationResponse;
@@ -59,6 +60,12 @@ public abstract class DynamicClientRegistrationProviderClient {
 
     protected String registrationEndpoint;
 
+    protected final HttpClientSettings httpClientSettings;
+
+    protected DynamicClientRegistrationProviderClient(HttpClientSettings httpClientSettings) {
+        this.httpClientSettings = httpClientSettings;
+    }
+
     protected ClientRegistrationResponse register(
         String initialAccessToken,
         ClientRegistrationRequest request,
@@ -78,7 +85,7 @@ public abstract class DynamicClientRegistrationProviderClient {
                 new StringEntity(mapper.writeValueAsString(body), ContentType.create(MediaType.APPLICATION_JSON, Charset.defaultCharset()))
             );
 
-            httpClient = SecureHttpClientUtils.createHttpClient(trustStore, keyStore);
+            httpClient = SecureHttpClientUtils.createHttpClient(trustStore, keyStore, httpClientSettings);
 
             return httpClient.execute(registerRequest, response -> {
                 int status = response.getStatusLine().getStatusCode();

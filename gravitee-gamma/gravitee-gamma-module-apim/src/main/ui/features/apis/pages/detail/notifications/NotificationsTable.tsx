@@ -110,10 +110,7 @@ export function NotificationsTable({
     onDelete,
 }: Readonly<NotificationsTableProps>) {
     const hasActionsColumn = canUpdate || canDelete;
-    const rowHasActions = useCallback(
-        (row: NotificationRow) => (canUpdate && !row.isReadonly) || (canDelete && row.canDelete),
-        [canUpdate, canDelete],
-    );
+    const rowHasActions = useCallback((row: NotificationRow) => canUpdate || (canDelete && row.canDelete), [canUpdate, canDelete]);
     return (
         <Card>
             <CardHeader className="pb-0">
@@ -182,7 +179,7 @@ export function NotificationsTable({
                                                         </Button>
                                                     </DropdownMenuTrigger>
                                                     <DropdownMenuContent align="end">
-                                                        {canUpdate && !row.isReadonly && (
+                                                        {canUpdate && (
                                                             <DropdownMenuItem onSelect={() => onEdit(row.key)}>
                                                                 <PencilIcon className="size-4" />
                                                                 Edit events
@@ -190,7 +187,7 @@ export function NotificationsTable({
                                                         )}
                                                         {canDelete && row.canDelete && (
                                                             <>
-                                                                {canUpdate && !row.isReadonly && <DropdownMenuSeparator />}
+                                                                {canUpdate && <DropdownMenuSeparator />}
                                                                 <DropdownMenuItem
                                                                     onSelect={() => onDelete(row)}
                                                                     className="text-destructive focus:text-destructive"

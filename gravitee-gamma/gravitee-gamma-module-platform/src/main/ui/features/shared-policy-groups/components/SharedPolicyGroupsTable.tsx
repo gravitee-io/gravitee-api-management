@@ -136,13 +136,9 @@ function buildColumns({
             enableHiding: false,
             cell: ({ row }: ColCell<SharedPolicyGroup>) => {
                 const sharedPolicyGroup = row.original;
-                const kubernetesOrigin = isKubernetesOrigin(sharedPolicyGroup);
-                const showEdit = canEdit && !kubernetesOrigin;
-                const showDeployToggle = canEdit && !kubernetesOrigin;
-                const showDelete = canEdit && canDelete && !kubernetesOrigin;
                 return (
                     <div className="flex items-center justify-end gap-1">
-                        {kubernetesOrigin && (
+                        {isKubernetesOrigin(sharedPolicyGroup) && (
                             <TooltipProvider delayDuration={200}>
                                 <Tooltip>
                                     <TooltipTrigger asChild>
@@ -161,19 +157,19 @@ function buildColumns({
                                 </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
-                                {showEdit && (
+                                {canEdit && (
                                     <DropdownMenuItem onSelect={() => onEdit(sharedPolicyGroup)}>
                                         <PencilIcon className="size-4 mr-2" aria-hidden />
                                         Edit
                                     </DropdownMenuItem>
                                 )}
-                                {showDeployToggle && sharedPolicyGroup.lifecycleState !== 'DEPLOYED' && (
+                                {canEdit && sharedPolicyGroup.lifecycleState !== 'DEPLOYED' && (
                                     <DropdownMenuItem onSelect={() => onDeploy(sharedPolicyGroup)}>
                                         <RocketIcon className="size-4 mr-2" aria-hidden />
                                         Deploy
                                     </DropdownMenuItem>
                                 )}
-                                {showDeployToggle && sharedPolicyGroup.lifecycleState !== 'UNDEPLOYED' && (
+                                {canEdit && sharedPolicyGroup.lifecycleState !== 'UNDEPLOYED' && (
                                     <DropdownMenuItem onSelect={() => onUndeploy(sharedPolicyGroup)}>
                                         <RocketIcon className="size-4 mr-2" aria-hidden />
                                         Undeploy
@@ -183,7 +179,7 @@ function buildColumns({
                                     <ClockIcon className="size-4 mr-2" aria-hidden />
                                     Version History
                                 </DropdownMenuItem>
-                                {showDelete && (
+                                {canEdit && canDelete && (
                                     <>
                                         <DropdownMenuSeparator />
                                         <DropdownMenuItem variant="destructive" onSelect={() => onDelete(sharedPolicyGroup)}>

@@ -53,6 +53,7 @@ import io.gravitee.apim.core.api.exception.InvalidPathsException;
 import io.gravitee.apim.core.api.exception.MaskedApiPropertyValueException;
 import io.gravitee.apim.core.api.model.Path;
 import io.gravitee.apim.core.api.service_provider.ApiLifecycleNotifier;
+import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.event.model.DeploymentNumber;
 import io.gravitee.apim.core.flow.domain_service.XmlValidationPolicyChecker;
@@ -1803,6 +1804,14 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
         try {
             log.debug("Stop API {}", apiId);
             ApiEntity apiEntity = updateLifecycle(executionContext, apiId, LifecycleState.STOPPED, userId);
+            apiLifecycleNotifier.onApiStopped(
+                apiId,
+                AuditInfo.builder()
+                    .organizationId(executionContext.getOrganizationId())
+                    .environmentId(executionContext.getEnvironmentId())
+                    .actor(AuditActor.builder().userId(userId).build())
+                    .build()
+            );
             GenericApiEntity apiWithMetadata = apiMetadataService.fetchMetadataForApi(executionContext, apiEntity);
             notifierService.trigger(
                 executionContext,
@@ -1822,8 +1831,8 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
             // 1_ First, check the API state
             ApiEntity api = findById(executionContext, apiId);
 
-            // The state of the api is managed by kubernetes. There is no synchronization allowed from management.
-            if (api.getDefinitionContext().isOriginKubernetes()) {
+            // Gateways load an API synced from Kubernetes from its ConfigMap, so no management deployment can bring it in sync.
+            if (api.getDefinitionContext().isOriginKubernetes() && api.getDefinitionContext().isSyncFromKubernetes()) {
                 return true;
             }
 

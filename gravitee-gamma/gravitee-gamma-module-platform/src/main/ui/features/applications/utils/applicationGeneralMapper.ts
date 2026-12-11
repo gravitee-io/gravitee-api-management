@@ -237,6 +237,6 @@ export function buildUpdatePayload(
     };
 }
 
-export function isApplicationGeneralReadOnly(application: ApplicationListItem): boolean {
-    return application.status === 'ARCHIVED' || application.origin === 'KUBERNETES';
+export function isApplicationArchived(application: ApplicationListItem): boolean {
+    return application.status === 'ARCHIVED';
 }

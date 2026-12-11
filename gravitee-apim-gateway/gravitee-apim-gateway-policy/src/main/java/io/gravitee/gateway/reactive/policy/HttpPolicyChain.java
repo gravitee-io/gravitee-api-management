@@ -49,6 +49,7 @@ public class HttpPolicyChain extends AbstractPolicyChain<HttpPolicy> implements 
 
     private List<PolicyHook> policyHooks;
     private List<PolicyMessageHook> policyMessageHooks;
+    private Map<HttpPolicy, String> policyNames;
     private Map<HttpPolicy, String> policyDescriptions;
 
     /**
@@ -60,6 +61,14 @@ public class HttpPolicyChain extends AbstractPolicyChain<HttpPolicy> implements 
      */
     public HttpPolicyChain(@Nonnull String id, @Nonnull List<HttpPolicy> policies, @Nonnull ExecutionPhase phase) {
         super(id, policies, phase);
+    }
+
+    public void setPolicyNames(final Map<HttpPolicy, String> names) {
+        this.policyNames = names;
+    }
+
+    public Map<HttpPolicy, String> getPolicyNames() {
+        return policyNames;
     }
 
     public void setPolicyDescriptions(final Map<HttpPolicy, String> descriptions) {
@@ -121,6 +130,7 @@ public class HttpPolicyChain extends AbstractPolicyChain<HttpPolicy> implements 
             baseCtx.withLogger(log).debug("Executing policy {} on phase {} in policy chain {}", policy.id(), phase, id);
 
             HttpExecutionContext ctx = (HttpExecutionContext) baseCtx;
+            ctx.putInternalAttribute(TracingPolicyHook.ATTR_CURRENT_POLICY_NAME, policyNames != null ? policyNames.get(policy) : null);
             ctx.putInternalAttribute(
                 TracingPolicyHook.ATTR_CURRENT_POLICY_DESCRIPTION,
                 policyDescriptions != null ? policyDescriptions.get(policy) : null

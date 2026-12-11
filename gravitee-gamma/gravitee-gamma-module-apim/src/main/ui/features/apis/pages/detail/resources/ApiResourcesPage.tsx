@@ -15,8 +15,6 @@
  */
 import { useHasPermission } from '@gravitee/gamma-modules-sdk';
 import {
-    Alert,
-    AlertDescription,
     Badge,
     Button,
     Card,
@@ -172,14 +170,12 @@ export function ApiResourcesPage() {
     const { apiId } = useParams<{ apiId: string }>();
     const navigate = useNavigate();
 
-    const canEditPermission = useHasPermission({ anyOf: ['api-definition-u'] });
+    const canModify = useHasPermission({ anyOf: ['api-definition-u'] });
     const { data: api, isLoading, isError } = useApiDetail(apiId);
     const { data: plugins = [] } = useResourcePlugins();
     const mutation = useUpdateApiResources(apiId);
 
     const resources = useMemo<ApiResource[]>(() => api?.resources ?? [], [api?.resources]);
-    const isKubernetes = api?.definitionContext?.origin === 'KUBERNETES';
-    const canModify = canEditPermission && !isKubernetes;
 
     const [search, setSearch] = useState('');
     const [page, setPage] = useState(1);
@@ -292,12 +288,6 @@ export function ApiResourcesPage() {
                     </Button>
                 ) : null}
             </div>
-
-            {isKubernetes ? (
-                <Alert>
-                    <AlertDescription>This API is managed by the Kubernetes operator. Resources are read-only.</AlertDescription>
-                </Alert>
-            ) : null}
 
             {resources.length === 0 ? (
                 <ResourcesEmptyLanding />

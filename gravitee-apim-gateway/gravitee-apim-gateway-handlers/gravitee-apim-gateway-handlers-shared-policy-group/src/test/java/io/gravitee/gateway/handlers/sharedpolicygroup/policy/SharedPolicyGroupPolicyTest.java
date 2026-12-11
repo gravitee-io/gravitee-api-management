@@ -18,6 +18,7 @@ package io.gravitee.gateway.handlers.sharedpolicygroup.policy;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -27,12 +28,15 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import io.gravitee.common.component.Lifecycle;
+import io.gravitee.definition.model.v4.sharedpolicygroup.SharedPolicyGroup;
 import io.gravitee.gateway.handlers.sharedpolicygroup.ReactableSharedPolicyGroup;
 import io.gravitee.gateway.handlers.sharedpolicygroup.reactor.SharedPolicyGroupReactor;
 import io.gravitee.gateway.handlers.sharedpolicygroup.registry.SharedPolicyGroupRegistry;
 import io.gravitee.gateway.reactive.api.context.ContextAttributes;
 import io.gravitee.gateway.reactive.api.context.ExecutionContext;
+import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
 import io.gravitee.gateway.reactive.policy.HttpPolicyChain;
+import io.gravitee.gateway.reactive.policy.tracing.TracingPolicyHook;
 import io.reactivex.rxjava3.core.Completable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -127,12 +131,95 @@ class SharedPolicyGroupPolicyTest {
             .containsExactly("No Shared Policy Group found for id sharedPolicyGroupId on environment environmentId");
     }
 
+    @Test
+    void should_expose_the_identity_of_the_shared_policy_group_to_the_tracing_hook() {
+        // Given
+        final ReactableSharedPolicyGroup reactable = new ReactableSharedPolicyGroup(
+            SharedPolicyGroup.builder()
+                .id(SHARED_POLICY_GROUP_ID)
+                .name("Security checks")
+                .version("3")
+                .environmentId(ENVIRONMENT_ID)
+                .build()
+        );
+        when(sharedPolicyGroupRegistry.get(eq(SHARED_POLICY_GROUP_ID), any())).thenReturn(
+            new FakeSharedPolicyGroupReactor(policyChain, reactable)
+        );
+
+        // When
+        cut.onRequest(executionContext).test().assertComplete();
+
+        // Then
+        verify(executionContext).putInternalAttribute(TracingPolicyHook.ATTR_SHARED_POLICY_GROUP_ID_PREFIX + "id", SHARED_POLICY_GROUP_ID);
+        verify(executionContext).putInternalAttribute(TracingPolicyHook.ATTR_SHARED_POLICY_GROUP_NAME_PREFIX + "id", "Security checks");
+        verify(executionContext).putInternalAttribute(TracingPolicyHook.ATTR_SHARED_POLICY_GROUP_VERSION_PREFIX + "id", "3");
+    }
+
+    @Test
+    void should_expose_the_identity_of_a_shared_policy_group_skipped_by_its_condition() {
+        // Given
+        final ReactableSharedPolicyGroup reactable = new ReactableSharedPolicyGroup(
+            SharedPolicyGroup.builder()
+                .id(SHARED_POLICY_GROUP_ID)
+                .name("Security checks")
+                .version("3")
+                .environmentId(ENVIRONMENT_ID)
+                .build()
+        );
+        when(sharedPolicyGroupRegistry.get(eq(SHARED_POLICY_GROUP_ID), any())).thenReturn(
+            new FakeSharedPolicyGroupReactor(policyChain, reactable)
+        );
+
+        // When
+        cut.exposeSpanIdentity(executionContext);
+
+        // Then
+        verify(executionContext).putInternalAttribute(TracingPolicyHook.ATTR_SHARED_POLICY_GROUP_ID_PREFIX + "id", SHARED_POLICY_GROUP_ID);
+        verify(executionContext).putInternalAttribute(TracingPolicyHook.ATTR_SHARED_POLICY_GROUP_NAME_PREFIX + "id", "Security checks");
+        verify(executionContext).putInternalAttribute(TracingPolicyHook.ATTR_SHARED_POLICY_GROUP_VERSION_PREFIX + "id", "3");
+        verify(policyChain, never()).execute(executionContext);
+    }
+
+    @Test
+    void should_expose_only_the_id_of_a_shared_policy_group_that_is_not_deployed() {
+        // Given
+        when(sharedPolicyGroupRegistry.get(eq(SHARED_POLICY_GROUP_ID), any())).thenReturn(null);
+
+        // When
+        cut.onResponse(executionContext).test().assertComplete();
+
+        // Then
+        verify(executionContext).putInternalAttribute(TracingPolicyHook.ATTR_SHARED_POLICY_GROUP_ID_PREFIX + "id", SHARED_POLICY_GROUP_ID);
+        verify(executionContext, never()).putInternalAttribute(eq(TracingPolicyHook.ATTR_SHARED_POLICY_GROUP_NAME_PREFIX + "id"), any());
+        verify(executionContext, never()).putInternalAttribute(eq(TracingPolicyHook.ATTR_SHARED_POLICY_GROUP_VERSION_PREFIX + "id"), any());
+    }
+
+    @Test
+    void should_not_expose_the_shared_policy_group_when_the_request_is_not_traced() {
+        // Given
+        when(executionContext.getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED)).thenReturn(false);
+        when(sharedPolicyGroupRegistry.get(eq(SHARED_POLICY_GROUP_ID), any())).thenReturn(new FakeSharedPolicyGroupReactor(policyChain));
+
+        // When
+        cut.onRequest(executionContext).test().assertComplete();
+
+        // Then
+        verify(policyChain).execute(executionContext);
+        verify(executionContext, never()).putInternalAttribute(startsWith("tracing.shared-policy-group."), any());
+    }
+
     static class FakeSharedPolicyGroupReactor implements SharedPolicyGroupReactor {
 
         private final HttpPolicyChain chain;
+        private final ReactableSharedPolicyGroup reactable;
 
         public FakeSharedPolicyGroupReactor(HttpPolicyChain policyChain) {
-            chain = policyChain;
+            this(policyChain, null);
+        }
+
+        public FakeSharedPolicyGroupReactor(HttpPolicyChain policyChain, ReactableSharedPolicyGroup reactable) {
+            this.chain = policyChain;
+            this.reactable = reactable;
         }
 
         @Override
@@ -142,7 +229,7 @@ class SharedPolicyGroupPolicyTest {
 
         @Override
         public ReactableSharedPolicyGroup reactableSharedPolicyGroup() {
-            return null;
+            return reactable;
         }
 
         @Override

@@ -38,11 +38,14 @@ import io.gravitee.repository.log.v4.model.analytics.FilterValuesQuery;
 import io.gravitee.repository.log.v4.model.analytics.FilterValuesResult;
 import io.gravitee.repository.log.v4.model.connection.ConnectionLogDetail;
 import io.gravitee.repository.log.v4.model.connection.ConnectionLogDetailQuery;
+import io.gravitee.repository.log.v4.model.connection.ConnectionLogRequestIds;
 import io.gravitee.repository.log.v4.model.connection.Metrics;
 import io.gravitee.repository.log.v4.model.connection.MetricsQuery;
 import io.gravitee.rest.api.model.analytics.SearchLogsFilters;
 import io.gravitee.rest.api.model.analytics.SearchLogsFilters.AdditionalMetricCondition;
 import io.gravitee.rest.api.model.common.PageableImpl;
+import io.gravitee.rest.api.model.v4.log.SearchLogsResponse;
+import io.gravitee.rest.api.model.v4.log.connection.BaseConnectionLog;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import java.util.List;
 import java.util.Map;
@@ -302,73 +305,152 @@ class ConnectionLogsCrudServiceImplTest {
         }
 
         @Test
-        void should_refuse_a_body_text_search_cut_at_a_last_row() {
-            assertThatThrownBy(() ->
-                logCrudService.searchApiConnectionLogs(
-                    GraviteeContext.getExecutionContext(),
-                    Set.of("api-1"),
-                    SearchLogsFilters.builder().from(0L).to(1L).bodyText("needle").build(),
-                    new PageableImpl(1, 1000),
-                    SearchWindow.export(10_000),
-                    List.of(DefinitionVersion.V4)
-                )
-            ).isInstanceOf(IllegalArgumentException.class);
-            verifyNoInteractions(logRepository, metricsRepository);
+        void should_cut_a_body_text_search_at_the_last_row_like_any_search() throws AnalyticsException {
+            when(logRepository.searchConnectionLogRequestIds(any(QueryContext.class), any(), eq(List.of(DefinitionVersion.V4)))).thenReturn(
+                new ConnectionLogRequestIds(List.of("r-2", "r-1"), true)
+            );
+            when(metricsRepository.searchMetrics(any(QueryContext.class), any(), eq(List.of(DefinitionVersion.V4)))).thenReturn(
+                new LogResponse<>(0, List.of(Metrics.builder().requestId("r-1").build()))
+            );
+
+            logCrudService.searchApiConnectionLogs(
+                GraviteeContext.getExecutionContext(),
+                Set.of("api-1"),
+                SearchLogsFilters.builder().from(0L).to(1L).bodyText("needle").build(),
+                new PageableImpl(3, 1000),
+                SearchWindow.export(2500),
+                List.of(DefinitionVersion.V4)
+            );
+
+            var query = searchedQuery();
+            assertThat(query.getPage()).isEqualTo(3);
+            assertThat(query.getSize()).isEqualTo(1000);
+            assertThat(query.getMaxRows()).isEqualTo(2500);
+            assertThat(query.isCountTotal()).isFalse();
+            assertThat(query.getFilter().getRequestIds()).containsExactlyInAnyOrder("r-1", "r-2");
+        }
+
+        @Test
+        void should_search_the_metrics_alone_as_asked_when_no_body_text_is_given() throws AnalyticsException {
+            when(metricsRepository.searchMetrics(any(QueryContext.class), any(), eq(List.of(DefinitionVersion.V4)))).thenReturn(
+                new LogResponse<>(42, List.of(Metrics.builder().requestId("r-1").build()))
+            );
+
+            var result = logCrudService.searchApiConnectionLogs(
+                GraviteeContext.getExecutionContext(),
+                Set.of("api-1"),
+                SearchLogsFilters.builder().from(0L).to(1L).statuses(Set.of(500)).build(),
+                new PageableImpl(3, 20),
+                SearchWindow.UNBOUNDED,
+                List.of(DefinitionVersion.V4)
+            );
+
+            assertThat(searchedQuery())
+                .usingRecursiveComparison()
+                .isEqualTo(
+                    MetricsQuery.builder()
+                        .page(3)
+                        .size(20)
+                        .countTotal(true)
+                        .filter(MetricsQuery.Filter.builder().from(0L).to(1L).apiIds(Set.of("api-1")).statuses(Set.of(500)).build())
+                        .build()
+                );
+            assertThat(result.total()).isEqualTo(42);
+            assertThat(result.totalIsLowerBound()).isFalse();
+            verifyNoInteractions(logRepository, analyticsRepository);
         }
     }
 
     @Nested
     class SearchApiConnectionLogsWithBodyText {
 
-        @Test
-        void should_return_empty_when_no_body_text_matches() throws AnalyticsException {
-            when(logRepository.searchConnectionLogDetails(any(QueryContext.class), any())).thenReturn(new LogResponse<>(0, List.of()));
+        private void bodyMatches(ConnectionLogRequestIds requestIds) throws AnalyticsException {
+            when(logRepository.searchConnectionLogRequestIds(any(QueryContext.class), any(), eq(List.of(DefinitionVersion.V4)))).thenReturn(
+                requestIds
+            );
+        }
 
-            var result = logCrudService.searchApiConnectionLogs(
+        private ConnectionLogDetailQuery.Filter bodySearchFilter() throws AnalyticsException {
+            var captor = ArgumentCaptor.forClass(ConnectionLogDetailQuery.Filter.class);
+            verify(logRepository).searchConnectionLogRequestIds(
+                any(QueryContext.class),
+                captor.capture(),
+                eq(List.of(DefinitionVersion.V4))
+            );
+            return captor.getValue();
+        }
+
+        private MetricsQuery metricsQuery() throws AnalyticsException {
+            var captor = ArgumentCaptor.forClass(MetricsQuery.class);
+            verify(metricsRepository).searchMetrics(any(QueryContext.class), captor.capture(), eq(List.of(DefinitionVersion.V4)));
+            return captor.getValue();
+        }
+
+        private void metricsFound(LogResponse<Metrics> response) throws AnalyticsException {
+            when(metricsRepository.searchMetrics(any(QueryContext.class), any(), eq(List.of(DefinitionVersion.V4)))).thenReturn(response);
+        }
+
+        private SearchLogsResponse<BaseConnectionLog> search(SearchLogsFilters filters, PageableImpl pageable) {
+            return logCrudService.searchApiConnectionLogs(
                 GraviteeContext.getExecutionContext(),
                 Set.of("api-1"),
-                SearchLogsFilters.builder().from(0L).to(1L).bodyText("needle").build(),
-                new PageableImpl(1, 10),
+                filters,
+                pageable,
                 List.of(DefinitionVersion.V4)
             );
+        }
+
+        @Test
+        void should_return_empty_when_no_body_text_matches() throws AnalyticsException {
+            bodyMatches(ConnectionLogRequestIds.NONE);
+
+            var result = search(SearchLogsFilters.builder().from(0L).to(1L).bodyText("needle").build(), new PageableImpl(1, 10));
 
             assertThat(result.total()).isZero();
-            verify(logRepository).searchConnectionLogDetails(any(QueryContext.class), any());
+            assertThat(result.logs()).isEmpty();
             verify(metricsRepository, never()).searchMetrics(any(), any(), any());
         }
 
         @Test
-        void should_perform_two_phase_search_when_body_text_matches() throws AnalyticsException {
-            when(logRepository.searchConnectionLogDetails(any(QueryContext.class), any())).thenReturn(
-                new LogResponse<>(
-                    2,
-                    List.of(ConnectionLogDetail.builder().requestId("r-1").build(), ConnectionLogDetail.builder().requestId("r-2").build())
-                )
-            );
+        void should_search_the_metrics_of_the_body_matches_with_the_callers_page() throws AnalyticsException {
+            bodyMatches(new ConnectionLogRequestIds(List.of("r-2", "r-1"), true));
+            metricsFound(new LogResponse<>(12, List.of(Metrics.builder().requestId("r-1").build())));
 
-            when(metricsRepository.searchMetrics(any(QueryContext.class), any(), eq(List.of(DefinitionVersion.V4)))).thenReturn(
-                new LogResponse<>(2, List.of(Metrics.builder().requestId("r-1").build(), Metrics.builder().requestId("r-2").build()))
-            );
+            var result = search(SearchLogsFilters.builder().from(0L).to(1L).bodyText("needle").build(), new PageableImpl(3, 5));
 
-            var result = logCrudService.searchApiConnectionLogs(
-                GraviteeContext.getExecutionContext(),
-                Set.of("api-1"),
-                SearchLogsFilters.builder().from(0L).to(1L).bodyText("needle").build(),
-                new PageableImpl(1, 10),
-                List.of(DefinitionVersion.V4)
-            );
+            var bodySearch = bodySearchFilter();
+            assertThat(bodySearch.getBodyText()).isEqualTo("needle");
+            assertThat(bodySearch.getApiIds()).containsExactly("api-1");
+            var query = metricsQuery();
+            assertThat(query.getFilter().getRequestIds()).containsExactlyInAnyOrder("r-1", "r-2");
+            assertThat(query.getPage()).isEqualTo(3);
+            assertThat(query.getSize()).isEqualTo(5);
+            assertThat(query.isCountTotal()).isTrue();
+            assertThat(result.total()).isEqualTo(12);
+            assertThat(result.logs()).hasSize(1);
+            assertThat(result.totalIsLowerBound()).isFalse();
+        }
+
+        @Test
+        void should_count_a_lower_bound_when_older_body_matches_are_out_of_reach() throws AnalyticsException {
+            bodyMatches(new ConnectionLogRequestIds(List.of("r-2", "r-1"), false));
+            metricsFound(new LogResponse<>(2, List.of(Metrics.builder().requestId("r-2").build())));
+
+            var result = search(SearchLogsFilters.builder().from(0L).to(1L).bodyText("needle").build(), new PageableImpl(1, 1));
 
             assertThat(result.total()).isEqualTo(2);
-            assertThat(result.logs()).hasSize(2);
+            assertThat(result.totalIsLowerBound()).isTrue();
+        }
 
-            var detailCaptor = ArgumentCaptor.forClass(ConnectionLogDetailQuery.class);
-            verify(logRepository).searchConnectionLogDetails(any(QueryContext.class), detailCaptor.capture());
-            assertThat(detailCaptor.getValue().getFilter().getBodyText()).isEqualTo("needle");
-            assertThat(detailCaptor.getValue().getFilter().getApiIds()).containsExactly("api-1");
+        @Test
+        void should_keep_the_lower_bound_of_a_count_cut_at_the_result_window() throws AnalyticsException {
+            bodyMatches(new ConnectionLogRequestIds(List.of("r-1"), true));
+            metricsFound(LogResponse.lowerBound(10_000, List.of(Metrics.builder().requestId("r-1").build())));
 
-            var metricsCaptor = ArgumentCaptor.forClass(MetricsQuery.class);
-            verify(metricsRepository).searchMetrics(any(QueryContext.class), metricsCaptor.capture(), eq(List.of(DefinitionVersion.V4)));
-            assertThat(metricsCaptor.getValue().getFilter().getRequestIds()).containsExactlyInAnyOrder("r-1", "r-2");
+            var result = search(SearchLogsFilters.builder().from(0L).to(1L).bodyText("needle").build(), new PageableImpl(1, 10));
+
+            assertThat(result.total()).isEqualTo(10_000);
+            assertThat(result.totalIsLowerBound()).isTrue();
         }
 
         /**
@@ -380,7 +462,7 @@ class ConnectionLogsCrudServiceImplTest {
             when(analyticsRepository.searchFilterValues(any(QueryContext.class), any())).thenReturn(
                 new FilterValuesResult(List.of("orders"), null, 1)
             );
-            when(logRepository.searchConnectionLogDetails(any(QueryContext.class), any())).thenReturn(new LogResponse<>(0, List.of()));
+            bodyMatches(ConnectionLogRequestIds.NONE);
 
             logCrudService.searchApiConnectionLogs(
                 GraviteeContext.getExecutionContext(),
@@ -399,61 +481,124 @@ class ConnectionLogsCrudServiceImplTest {
             verify(analyticsRepository).searchFilterValues(any(QueryContext.class), valuesCaptor.capture());
             assertThat(valuesCaptor.getValue().apiIds()).containsExactlyInAnyOrder("orders", "petstore");
             assertThat(valuesCaptor.getValue().trafficScope()).isEqualTo(new TrafficScope(Set.of(), Set.of("mcp")));
-
-            var detailCaptor = ArgumentCaptor.forClass(ConnectionLogDetailQuery.class);
-            verify(logRepository).searchConnectionLogDetails(any(QueryContext.class), detailCaptor.capture());
-            assertThat(detailCaptor.getValue().getFilter().getApiIds()).containsExactlyInAnyOrder("studio", "orders");
+            assertThat(bodySearchFilter().getApiIds()).containsExactlyInAnyOrder("studio", "orders");
         }
 
         @Test
-        void should_skip_two_phase_when_body_text_is_blank() throws AnalyticsException {
-            when(metricsRepository.searchMetrics(any(QueryContext.class), any(), eq(List.of(DefinitionVersion.V4)))).thenReturn(
-                new LogResponse<>(0, List.of())
+        void should_find_nothing_without_reading_the_bodies_when_the_traffic_scope_keeps_no_api() throws AnalyticsException {
+            when(analyticsRepository.searchFilterValues(any(QueryContext.class), any())).thenReturn(
+                new FilterValuesResult(List.of(), null, 0)
             );
 
-            logCrudService.searchApiConnectionLogs(
+            var result = logCrudService.searchApiConnectionLogs(
                 GraviteeContext.getExecutionContext(),
-                Set.of("api-1"),
-                SearchLogsFilters.builder().from(0L).to(1L).bodyText("").build(),
+                Set.of("orders", "petstore"),
+                SearchLogsFilters.builder()
+                    .from(0L)
+                    .to(1L)
+                    .bodyText("needle")
+                    .trafficScope(new SearchLogsFilters.TrafficScope(Set.of("studio"), Set.of("mcp")))
+                    .build(),
                 new PageableImpl(1, 10),
                 List.of(DefinitionVersion.V4)
             );
 
-            verify(logRepository, never()).searchConnectionLogDetails(any(), any());
-            verify(metricsRepository).searchMetrics(any(QueryContext.class), any(), eq(List.of(DefinitionVersion.V4)));
+            assertThat(result.total()).isZero();
+            assertThat(result.logs()).isEmpty();
+            assertThat(result.totalIsLowerBound()).isFalse();
+            verify(logRepository, never()).searchConnectionLogRequestIds(any(), any(), any());
+            verify(metricsRepository, never()).searchMetrics(any(QueryContext.class), any(), any());
         }
 
         @Test
-        void should_skip_two_phase_when_body_text_is_null() throws AnalyticsException {
-            when(metricsRepository.searchMetrics(any(QueryContext.class), any(), eq(List.of(DefinitionVersion.V4)))).thenReturn(
-                new LogResponse<>(0, List.of())
-            );
-
-            logCrudService.searchApiConnectionLogs(
+        void should_find_nothing_without_reading_the_bodies_when_no_api_is_searched() throws AnalyticsException {
+            var result = logCrudService.searchApiConnectionLogs(
                 GraviteeContext.getExecutionContext(),
-                Set.of("api-1"),
-                SearchLogsFilters.builder().from(0L).to(1L).bodyText(null).build(),
+                Set.of(),
+                SearchLogsFilters.builder().from(0L).to(1L).bodyText("needle").build(),
                 new PageableImpl(1, 10),
                 List.of(DefinitionVersion.V4)
             );
 
-            verify(logRepository, never()).searchConnectionLogDetails(any(), any());
+            assertThat(result.total()).isZero();
+            assertThat(result.logs()).isEmpty();
+            assertThat(result.totalIsLowerBound()).isFalse();
+            verify(logRepository, never()).searchConnectionLogRequestIds(any(), any(), any());
+            verify(metricsRepository, never()).searchMetrics(any(QueryContext.class), any(), any());
+        }
+
+        @Test
+        void should_search_every_apis_bodies_when_the_search_names_no_api_set() throws AnalyticsException {
+            bodyMatches(ConnectionLogRequestIds.NONE);
+
+            var result = logCrudService.searchApiConnectionLogs(
+                GraviteeContext.getExecutionContext(),
+                SearchLogsFilters.builder().from(0L).to(1L).bodyText("needle").build(),
+                new PageableImpl(1, 10),
+                List.of(DefinitionVersion.V4)
+            );
+
+            assertThat(result.total()).isZero();
+            assertThat(bodySearchFilter().getApiIds()).isNull();
+        }
+
+        @Test
+        void should_skip_the_body_search_when_body_text_is_blank() throws AnalyticsException {
+            metricsFound(new LogResponse<>(0, List.of()));
+
+            search(SearchLogsFilters.builder().from(0L).to(1L).bodyText("").build(), new PageableImpl(1, 10));
+
+            verify(logRepository, never()).searchConnectionLogRequestIds(any(), any(), any());
             verify(metricsRepository).searchMetrics(any(QueryContext.class), any(), eq(List.of(DefinitionVersion.V4)));
+        }
+
+        @Test
+        void should_skip_the_body_search_when_body_text_is_null() throws AnalyticsException {
+            metricsFound(new LogResponse<>(0, List.of()));
+
+            search(SearchLogsFilters.builder().from(0L).to(1L).bodyText(null).build(), new PageableImpl(1, 10));
+
+            verify(logRepository, never()).searchConnectionLogRequestIds(any(), any(), any());
+            verify(metricsRepository).searchMetrics(any(QueryContext.class), any(), eq(List.of(DefinitionVersion.V4)));
+        }
+
+        @Test
+        void should_narrow_the_body_search_to_the_applications_and_plans_asked() throws AnalyticsException {
+            bodyMatches(new ConnectionLogRequestIds(List.of("r-1"), true));
+            metricsFound(new LogResponse<>(1, List.of(Metrics.builder().requestId("r-1").build())));
+
+            var result = search(
+                SearchLogsFilters.builder()
+                    .from(0L)
+                    .to(1L)
+                    .bodyText("needle")
+                    .applicationIds(Set.of("app-1"))
+                    .planIds(Set.of("plan-1"))
+                    .statuses(Set.of(500))
+                    .build(),
+                new PageableImpl(1, 10)
+            );
+
+            assertThat(bodySearchFilter()).isEqualTo(
+                ConnectionLogDetailQuery.Filter.builder()
+                    .from(0L)
+                    .to(1L)
+                    .apiIds(Set.of("api-1"))
+                    .applicationIds(Set.of("app-1"))
+                    .planIds(Set.of("plan-1"))
+                    .bodyText("needle")
+                    .build()
+            );
+            assertThat(result.total()).isEqualTo(1);
+            assertThat(result.totalIsLowerBound()).isFalse();
         }
 
         @Test
         void should_not_pass_metric_fields_to_v4_log_filter_when_combined_with_statuses() throws AnalyticsException {
-            when(logRepository.searchConnectionLogDetails(any(QueryContext.class), any())).thenReturn(
-                new LogResponse<>(1, List.of(ConnectionLogDetail.builder().requestId("r-1").build()))
-            );
+            bodyMatches(new ConnectionLogRequestIds(List.of("r-1"), true));
+            metricsFound(new LogResponse<>(1, List.of(Metrics.builder().requestId("r-1").build())));
 
-            when(metricsRepository.searchMetrics(any(QueryContext.class), any(), eq(List.of(DefinitionVersion.V4)))).thenReturn(
-                new LogResponse<>(1, List.of(Metrics.builder().requestId("r-1").build()))
-            );
-
-            logCrudService.searchApiConnectionLogs(
-                GraviteeContext.getExecutionContext(),
-                Set.of("api-1"),
+            search(
                 SearchLogsFilters.builder()
                     .from(0L)
                     .to(1L)
@@ -462,88 +607,21 @@ class ConnectionLogsCrudServiceImplTest {
                     .methods(Set.of(HttpMethod.GET))
                     .uri("/test")
                     .build(),
-                new PageableImpl(1, 10),
-                List.of(DefinitionVersion.V4)
+                new PageableImpl(1, 10)
             );
 
-            var detailCaptor = ArgumentCaptor.forClass(ConnectionLogDetailQuery.class);
-            verify(logRepository).searchConnectionLogDetails(any(QueryContext.class), detailCaptor.capture());
-
-            var logFilter = detailCaptor.getValue().getFilter();
+            var logFilter = bodySearchFilter();
             assertThat(logFilter.getBodyText()).isEqualTo("needle");
             assertThat(logFilter.getApiIds()).containsExactly("api-1");
             assertThat(logFilter.getStatuses()).isNull();
             assertThat(logFilter.getMethods()).isNull();
             assertThat(logFilter.getUri()).isNull();
 
-            var metricsCaptor = ArgumentCaptor.forClass(MetricsQuery.class);
-            verify(metricsRepository).searchMetrics(any(QueryContext.class), metricsCaptor.capture(), eq(List.of(DefinitionVersion.V4)));
-
-            var metricsFilter = metricsCaptor.getValue().getFilter();
+            var metricsFilter = metricsQuery().getFilter();
             assertThat(metricsFilter.getStatuses()).containsExactly(200);
             assertThat(metricsFilter.getMethods()).containsExactly(HttpMethod.GET);
             assertThat(metricsFilter.getUri()).isEqualTo("/test");
             assertThat(metricsFilter.getRequestIds()).containsExactly("r-1");
-        }
-
-        @Test
-        void should_reset_pagination_to_page_1_for_metrics_phase() throws AnalyticsException {
-            when(logRepository.searchConnectionLogDetails(any(QueryContext.class), any())).thenReturn(
-                new LogResponse<>(1, List.of(ConnectionLogDetail.builder().requestId("r-1").build()))
-            );
-
-            when(metricsRepository.searchMetrics(any(QueryContext.class), any(), eq(List.of(DefinitionVersion.V4)))).thenReturn(
-                new LogResponse<>(1, List.of(Metrics.builder().requestId("r-1").build()))
-            );
-
-            logCrudService.searchApiConnectionLogs(
-                GraviteeContext.getExecutionContext(),
-                Set.of("api-1"),
-                SearchLogsFilters.builder().from(0L).to(1L).bodyText("needle").build(),
-                new PageableImpl(3, 10),
-                List.of(DefinitionVersion.V4)
-            );
-
-            var metricsCaptor = ArgumentCaptor.forClass(MetricsQuery.class);
-            verify(metricsRepository).searchMetrics(any(QueryContext.class), metricsCaptor.capture(), eq(List.of(DefinitionVersion.V4)));
-            assertThat(metricsCaptor.getValue().getPage()).isEqualTo(1);
-            assertThat(metricsCaptor.getValue().getSize()).isEqualTo(10);
-        }
-
-        @Test
-        void should_use_body_search_total_when_metrics_returns_full_page() throws AnalyticsException {
-            when(logRepository.searchConnectionLogDetails(any(QueryContext.class), any())).thenReturn(
-                new LogResponse<>(
-                    25,
-                    List.of(
-                        ConnectionLogDetail.builder().requestId("r-1").build(),
-                        ConnectionLogDetail.builder().requestId("r-2").build(),
-                        ConnectionLogDetail.builder().requestId("r-3").build()
-                    )
-                )
-            );
-
-            when(metricsRepository.searchMetrics(any(QueryContext.class), any(), eq(List.of(DefinitionVersion.V4)))).thenReturn(
-                new LogResponse<>(
-                    3,
-                    List.of(
-                        Metrics.builder().requestId("r-1").build(),
-                        Metrics.builder().requestId("r-2").build(),
-                        Metrics.builder().requestId("r-3").build()
-                    )
-                )
-            );
-
-            var result = logCrudService.searchApiConnectionLogs(
-                GraviteeContext.getExecutionContext(),
-                Set.of("api-1"),
-                SearchLogsFilters.builder().from(0L).to(1L).bodyText("needle").build(),
-                new PageableImpl(1, 3),
-                List.of(DefinitionVersion.V4)
-            );
-
-            assertThat(result.total()).isEqualTo(25);
-            assertThat(result.logs()).hasSize(3);
         }
     }
 
@@ -636,123 +714,74 @@ class ConnectionLogsCrudServiceImplTest {
             );
         }
 
-        @Test
-        void should_search_only_search_log_details_if_no_body_text_found() throws AnalyticsException {
-            when(logRepository.searchConnectionLogDetails(any(QueryContext.class), any())).thenReturn(new LogResponse<>(0, List.of()));
+        private static final List<DefinitionVersion> V2_AND_V4 = List.of(DefinitionVersion.V2, DefinitionVersion.V4);
 
-            logCrudService.searchApplicationConnectionLogs(
+        private static SearchLogsFilters bodyTextFilters() {
+            return SearchLogsFilters.builder()
+                .to(1L)
+                .from(0L)
+                .apiIds(Set.of("api-1"))
+                .applicationIds(Set.of("app-1"))
+                .entrypointIds(Set.of("entrypoint-id"))
+                .planIds(Set.of("plan-1"))
+                .methods(Set.of(HttpMethod.GET))
+                .statuses(Set.of(3))
+                .bodyText("curl")
+                .build();
+        }
+
+        @Test
+        void should_search_only_the_bodies_of_the_application_and_plans_when_no_body_text_matches() throws AnalyticsException {
+            when(logRepository.searchConnectionLogRequestIds(any(QueryContext.class), any(), eq(V2_AND_V4))).thenReturn(
+                ConnectionLogRequestIds.NONE
+            );
+
+            var result = logCrudService.searchApplicationConnectionLogs(
                 GraviteeContext.getExecutionContext(),
                 "application-id",
-                SearchLogsFilters.builder()
-                    .to(1L)
-                    .from(0L)
-                    .apiIds(Set.of("api-1"))
-                    .applicationIds(Set.of("app-1"))
-                    .entrypointIds(Set.of("entrypoint-id"))
-                    .planIds(Set.of("plan-1"))
-                    .methods(Set.of(HttpMethod.GET))
-                    .statuses(Set.of(3))
-                    .bodyText("curl")
-                    .build(),
+                bodyTextFilters(),
                 new PageableImpl(1, 3)
             );
 
-            var captorConnectionLogDetailQueryContext = ArgumentCaptor.forClass(QueryContext.class);
-            var captorConnectionLogDetailQuery = ArgumentCaptor.forClass(ConnectionLogDetailQuery.class);
-            verify(logRepository).searchConnectionLogDetails(
-                captorConnectionLogDetailQueryContext.capture(),
-                captorConnectionLogDetailQuery.capture()
-            );
-
+            var queryContextCaptor = ArgumentCaptor.forClass(QueryContext.class);
+            var filterCaptor = ArgumentCaptor.forClass(ConnectionLogDetailQuery.Filter.class);
+            verify(logRepository).searchConnectionLogRequestIds(queryContextCaptor.capture(), filterCaptor.capture(), eq(V2_AND_V4));
             verify(metricsRepository, never()).searchMetrics(any(), any(), any());
 
-            final QueryContext captorConnectionLogDetailQueryContextValue = captorConnectionLogDetailQueryContext.getValue();
-            assertThat(captorConnectionLogDetailQueryContextValue.getOrgId()).isEqualTo("DEFAULT");
-            assertThat(captorConnectionLogDetailQueryContextValue.getEnvId()).isEqualTo("DEFAULT");
-
-            assertThat(captorConnectionLogDetailQuery.getValue()).isEqualTo(
-                ConnectionLogDetailQuery.builder()
-                    .size(3)
-                    .projectionFields(List.of("_id", "request-id"))
-                    .filter(ConnectionLogDetailQuery.Filter.builder().to(1L).from(0L).apiIds(Set.of("api-1")).bodyText("curl").build())
-                    .build()
-            );
-        }
-
-        @Test
-        void should_search_connection_logs_with_body_text_filter() throws AnalyticsException {
-            when(logRepository.searchConnectionLogDetails(any(QueryContext.class), any())).thenReturn(
-                new LogResponse<>(
-                    3,
-                    List.of(
-                        ConnectionLogDetail.builder().requestId("r-1").build(),
-                        ConnectionLogDetail.builder().requestId("r-2").build(),
-                        ConnectionLogDetail.builder().requestId("r-3").build()
-                    )
-                )
-            );
-
-            when(
-                metricsRepository.searchMetrics(any(QueryContext.class), any(), eq(List.of(DefinitionVersion.V2, DefinitionVersion.V4)))
-            ).thenReturn(
-                new LogResponse<>(
-                    3,
-                    List.of(
-                        Metrics.builder().requestId("r-1").build(),
-                        Metrics.builder().requestId("r-2").build(),
-                        Metrics.builder().requestId("r-3").build()
-                    )
-                )
-            );
-
-            logCrudService.searchApplicationConnectionLogs(
-                GraviteeContext.getExecutionContext(),
-                "application-id",
-                SearchLogsFilters.builder()
+            assertThat(queryContextCaptor.getValue().getOrgId()).isEqualTo("DEFAULT");
+            assertThat(queryContextCaptor.getValue().getEnvId()).isEqualTo("DEFAULT");
+            assertThat(filterCaptor.getValue()).isEqualTo(
+                ConnectionLogDetailQuery.Filter.builder()
                     .to(1L)
                     .from(0L)
                     .apiIds(Set.of("api-1"))
-                    .applicationIds(Set.of("app-1"))
-                    .entrypointIds(Set.of("entrypoint-id"))
+                    .applicationIds(Set.of("application-id"))
                     .planIds(Set.of("plan-1"))
-                    .methods(Set.of(HttpMethod.GET))
-                    .statuses(Set.of(3))
                     .bodyText("curl")
-                    .build(),
-                new PageableImpl(1, 20)
-            );
-
-            var captorConnectionLogDetailQueryContext = ArgumentCaptor.forClass(QueryContext.class);
-            var captorConnectionLogDetailQuery = ArgumentCaptor.forClass(ConnectionLogDetailQuery.class);
-            verify(logRepository).searchConnectionLogDetails(
-                captorConnectionLogDetailQueryContext.capture(),
-                captorConnectionLogDetailQuery.capture()
-            );
-
-            var captorMetricsQueryContext = ArgumentCaptor.forClass(QueryContext.class);
-            var captorMetricsQuery = ArgumentCaptor.forClass(MetricsQuery.class);
-            verify(metricsRepository).searchMetrics(
-                captorMetricsQueryContext.capture(),
-                captorMetricsQuery.capture(),
-                eq(List.of(DefinitionVersion.V2, DefinitionVersion.V4))
-            );
-
-            final QueryContext captorConnectionLogDetailQueryContextValue = captorConnectionLogDetailQueryContext.getValue();
-            assertThat(captorConnectionLogDetailQueryContextValue.getOrgId()).isEqualTo("DEFAULT");
-            assertThat(captorConnectionLogDetailQueryContextValue.getEnvId()).isEqualTo("DEFAULT");
-
-            assertThat(captorConnectionLogDetailQuery.getValue()).isEqualTo(
-                ConnectionLogDetailQuery.builder()
-                    .projectionFields(List.of("_id", "request-id"))
-                    .filter(ConnectionLogDetailQuery.Filter.builder().to(1L).from(0L).apiIds(Set.of("api-1")).bodyText("curl").build())
                     .build()
             );
+            assertThat(result.total()).isZero();
+        }
 
-            final QueryContext queryContext = captorMetricsQueryContext.getValue();
-            assertThat(queryContext.getOrgId()).isEqualTo("DEFAULT");
-            assertThat(queryContext.getEnvId()).isEqualTo("DEFAULT");
+        @Test
+        void should_search_the_metrics_of_the_body_matches_with_the_callers_page() throws AnalyticsException {
+            when(logRepository.searchConnectionLogRequestIds(any(QueryContext.class), any(), eq(V2_AND_V4))).thenReturn(
+                new ConnectionLogRequestIds(List.of("r-3", "r-2", "r-1"), true)
+            );
+            when(metricsRepository.searchMetrics(any(QueryContext.class), any(), eq(V2_AND_V4))).thenReturn(
+                new LogResponse<>(3, List.of(Metrics.builder().requestId("r-3").build()))
+            );
 
-            assertThat(captorMetricsQuery.getValue()).isEqualTo(
+            var result = logCrudService.searchApplicationConnectionLogs(
+                GraviteeContext.getExecutionContext(),
+                "application-id",
+                bodyTextFilters(),
+                new PageableImpl(3, 1)
+            );
+
+            var metricsQueryCaptor = ArgumentCaptor.forClass(MetricsQuery.class);
+            verify(metricsRepository).searchMetrics(any(QueryContext.class), metricsQueryCaptor.capture(), eq(V2_AND_V4));
+            assertThat(metricsQueryCaptor.getValue()).isEqualTo(
                 MetricsQuery.builder()
                     .filter(
                         MetricsQuery.Filter.builder()
@@ -767,102 +796,32 @@ class ConnectionLogsCrudServiceImplTest {
                             .requestIds(Set.of("r-1", "r-2", "r-3"))
                             .build()
                     )
+                    .page(3)
+                    .size(1)
                     .build()
             );
+            assertThat(result.total()).isEqualTo(3);
+            assertThat(result.totalIsLowerBound()).isFalse();
         }
 
         @Test
-        void should_search_connection_logs_with_body_text_filter_and_on_full_page_return_log_details_total() throws AnalyticsException {
-            when(logRepository.searchConnectionLogDetails(any(QueryContext.class), any())).thenReturn(
-                new LogResponse<>(
-                    5,
-                    List.of(
-                        ConnectionLogDetail.builder().requestId("r-1").build(),
-                        ConnectionLogDetail.builder().requestId("r-2").build(),
-                        ConnectionLogDetail.builder().requestId("r-3").build()
-                    )
-                )
+        void should_count_a_lower_bound_when_older_body_matches_are_out_of_reach() throws AnalyticsException {
+            when(logRepository.searchConnectionLogRequestIds(any(QueryContext.class), any(), eq(V2_AND_V4))).thenReturn(
+                new ConnectionLogRequestIds(List.of("r-3", "r-2", "r-1"), false)
+            );
+            when(metricsRepository.searchMetrics(any(QueryContext.class), any(), eq(V2_AND_V4))).thenReturn(
+                new LogResponse<>(3, List.of(Metrics.builder().requestId("r-3").build()))
             );
 
-            when(
-                metricsRepository.searchMetrics(any(QueryContext.class), any(), eq(List.of(DefinitionVersion.V2, DefinitionVersion.V4)))
-            ).thenReturn(
-                new LogResponse<>(
-                    3,
-                    List.of(
-                        Metrics.builder().requestId("r-1").build(),
-                        Metrics.builder().requestId("r-2").build(),
-                        Metrics.builder().requestId("r-3").build()
-                    )
-                )
-            );
-
-            logCrudService.searchApplicationConnectionLogs(
+            var result = logCrudService.searchApplicationConnectionLogs(
                 GraviteeContext.getExecutionContext(),
                 "application-id",
-                SearchLogsFilters.builder()
-                    .to(1L)
-                    .from(0L)
-                    .apiIds(Set.of("api-1"))
-                    .applicationIds(Set.of("app-1"))
-                    .entrypointIds(Set.of("entrypoint-id"))
-                    .planIds(Set.of("plan-1"))
-                    .methods(Set.of(HttpMethod.GET))
-                    .statuses(Set.of(3))
-                    .bodyText("curl")
-                    .build(),
-                new PageableImpl(1, 3)
+                bodyTextFilters(),
+                new PageableImpl(1, 1)
             );
 
-            var captorConnectionLogDetailQueryContext = ArgumentCaptor.forClass(QueryContext.class);
-            var captorConnectionLogDetailQuery = ArgumentCaptor.forClass(ConnectionLogDetailQuery.class);
-            verify(logRepository).searchConnectionLogDetails(
-                captorConnectionLogDetailQueryContext.capture(),
-                captorConnectionLogDetailQuery.capture()
-            );
-
-            var captorMetricsQueryContext = ArgumentCaptor.forClass(QueryContext.class);
-            var captorMetricsQuery = ArgumentCaptor.forClass(MetricsQuery.class);
-            verify(metricsRepository).searchMetrics(
-                captorMetricsQueryContext.capture(),
-                captorMetricsQuery.capture(),
-                eq(List.of(DefinitionVersion.V2, DefinitionVersion.V4))
-            );
-
-            final QueryContext captorConnectionLogDetailQueryContextValue = captorConnectionLogDetailQueryContext.getValue();
-            assertThat(captorConnectionLogDetailQueryContextValue.getOrgId()).isEqualTo("DEFAULT");
-            assertThat(captorConnectionLogDetailQueryContextValue.getEnvId()).isEqualTo("DEFAULT");
-
-            assertThat(captorConnectionLogDetailQuery.getValue()).isEqualTo(
-                ConnectionLogDetailQuery.builder()
-                    .size(3)
-                    .projectionFields(List.of("_id", "request-id"))
-                    .filter(ConnectionLogDetailQuery.Filter.builder().to(1L).from(0L).apiIds(Set.of("api-1")).bodyText("curl").build())
-                    .build()
-            );
-
-            final QueryContext queryContext = captorMetricsQueryContext.getValue();
-            assertThat(queryContext.getOrgId()).isEqualTo("DEFAULT");
-            assertThat(queryContext.getEnvId()).isEqualTo("DEFAULT");
-
-            assertThat(captorMetricsQuery.getValue()).isEqualTo(
-                MetricsQuery.builder()
-                    .filter(
-                        MetricsQuery.Filter.builder()
-                            .to(1L)
-                            .from(0L)
-                            .apiIds(Set.of("api-1"))
-                            .applicationIds(Set.of("application-id"))
-                            .entrypointIds(Set.of("entrypoint-id"))
-                            .planIds(Set.of("plan-1"))
-                            .methods(Set.of(HttpMethod.GET))
-                            .statuses(Set.of(3))
-                            .requestIds(Set.of("r-1", "r-2", "r-3"))
-                            .build()
-                    )
-                    .size(3)
-                    .build()
-            );
+            assertThat(result.total()).isEqualTo(3);
+            assertThat(result.totalIsLowerBound()).isTrue();
         }
     }
 
@@ -970,8 +929,8 @@ class ConnectionLogsCrudServiceImplTest {
 
         @Test
         void should_apply_them_to_the_requests_a_body_search_found() throws AnalyticsException {
-            when(logRepository.searchConnectionLogDetails(any(QueryContext.class), any())).thenReturn(
-                new LogResponse<>(1, List.of(ConnectionLogDetail.builder().requestId("r-1").build()))
+            when(logRepository.searchConnectionLogRequestIds(any(QueryContext.class), any(), eq(List.of(DefinitionVersion.V4)))).thenReturn(
+                new ConnectionLogRequestIds(List.of("r-1"), true)
             );
             when(metricsRepository.searchMetrics(any(QueryContext.class), any(), eq(List.of(DefinitionVersion.V4)))).thenReturn(
                 new LogResponse<>(1, List.of(Metrics.builder().requestId("r-1").build()))

@@ -69,6 +69,21 @@ class SearchGuardrailDecisionLogsResponseAdapterTest {
         assertThat(result.data()).hasSize(1);
     }
 
+    @Test
+    void flags_a_total_capped_at_the_result_window_as_a_lower_bound() {
+        var result = SearchGuardrailDecisionLogsResponseAdapter.adapt(responseOf(25_000L), MAX_RESULT_WINDOW);
+
+        assertThat(result.totalIsLowerBound()).isTrue();
+    }
+
+    @Test
+    void keeps_an_exact_total_up_to_the_result_window() {
+        assertThat(SearchGuardrailDecisionLogsResponseAdapter.adapt(responseOf(3L), MAX_RESULT_WINDOW).totalIsLowerBound()).isFalse();
+        assertThat(
+            SearchGuardrailDecisionLogsResponseAdapter.adapt(responseOf((long) MAX_RESULT_WINDOW), MAX_RESULT_WINDOW).totalIsLowerBound()
+        ).isFalse();
+    }
+
     @SneakyThrows
     private SearchResponse responseOf(Long total) {
         var hit = new SearchHit();

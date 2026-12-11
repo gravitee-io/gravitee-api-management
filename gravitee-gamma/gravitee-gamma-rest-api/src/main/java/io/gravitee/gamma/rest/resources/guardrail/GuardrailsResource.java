@@ -15,10 +15,10 @@
  */
 package io.gravitee.gamma.rest.resources.guardrail;
 
+import io.gravitee.apim.plugin.gamma.api.audit.CurrentAuditInfo;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.gamma.rest.core.guardrail.use_case.CreateGuardrailUseCase;
 import io.gravitee.gamma.rest.core.guardrail.use_case.SearchGuardrailUseCase;
-import io.gravitee.gamma.rest.resources.CurrentAuditInfo;
 import io.gravitee.gamma.rest.resources.dto.PaginatedResponseDto;
 import io.gravitee.gamma.rest.resources.guardrail.dto.CreateGuardrailRequestDto;
 import io.gravitee.gamma.rest.resources.guardrail.dto.GuardrailDto;

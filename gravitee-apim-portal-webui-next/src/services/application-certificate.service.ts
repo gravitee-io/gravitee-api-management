@@ -13,14 +13,15 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable } from '@angular/core';
-import { Observable } from 'rxjs';
+import { catchError, Observable, of, throwError } from 'rxjs';
 
 import { ConfigService } from './config.service';
 import {
   ClientCertificate,
   ClientCertificateDownload,
+  ClientCertificateRequest,
   ClientCertificatesResponse,
   CreateClientCertificateInput,
   UpdateClientCertificateInput,
@@ -59,6 +60,20 @@ export class ApplicationCertificateService {
 
   getLatest(applicationId: string): Observable<ClientCertificateDownload> {
     return this.http.get<ClientCertificateDownload>(`${this.configService.baseURL}/applications/${applicationId}/certificates/_latest`);
+  }
+
+  /** Null when the application has no request (404). */
+  getCertificateRequest(applicationId: string): Observable<ClientCertificateRequest | null> {
+    return this.http
+      .get<ClientCertificateRequest>(`${this.configService.baseURL}/applications/${applicationId}/certificate-request`)
+      .pipe(catchError((err: unknown) => (err instanceof HttpErrorResponse && err.status === 404 ? of(null) : throwError(() => err))));
+  }
+
+  /** Replaces the request the application may already have. `csr` is PEM text or the base64 of its DER bytes. */
+  submitCertificateRequest(applicationId: string, csr: string): Observable<ClientCertificateRequest> {
+    return this.http.post<ClientCertificateRequest>(`${this.configService.baseURL}/applications/${applicationId}/certificate-request`, {
+      csr,
+    });
   }
 
   delete(applicationId: string, certId: string): Observable<void> {

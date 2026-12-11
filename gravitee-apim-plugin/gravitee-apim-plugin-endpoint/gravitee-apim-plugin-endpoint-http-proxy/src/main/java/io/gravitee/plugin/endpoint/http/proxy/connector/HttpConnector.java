@@ -29,6 +29,8 @@ import static io.gravitee.gateway.reactive.api.context.ContextAttributes.ATTR_RE
 import static io.gravitee.plugin.endpoint.http.proxy.client.UriHelper.URI_QUERY_DELIMITER_CHAR;
 import static io.gravitee.plugin.endpoint.http.proxy.client.UriHelper.URI_QUERY_DELIMITER_CHAR_SEQUENCE;
 
+import io.gravitee.apim.common.log.LoggableTimeout;
+import io.gravitee.apim.common.log.LoggableUri;
 import io.gravitee.common.http.HttpHeader;
 import io.gravitee.common.http.HttpHeadersValues;
 import io.gravitee.common.util.LinkedMultiValueMap;
@@ -66,7 +68,6 @@ import io.vertx.core.http.HttpHeaders;
 import io.vertx.core.http.HttpMethod;
 import io.vertx.core.http.HttpVersion;
 import io.vertx.core.http.RequestOptions;
-import io.vertx.core.http.impl.headers.HeadersMultiMap;
 import io.vertx.core.internal.buffer.BufferInternal;
 import io.vertx.core.net.impl.ConnectionBase;
 import io.vertx.rxjava3.core.http.HttpClientRequest;
@@ -292,7 +293,10 @@ public class HttpConnector implements ProxyConnector {
                 ctx.removeInternalAttribute(ATTR_INTERNAL_UPSTREAM_CONNECTION_ACQUIRED);
                 ctx
                     .withLogger(log)
-                    .warn("Pooled connection to [{}] was closed or reset by the peer, retrying once on a fresh connection", absoluteUri);
+                    .warn(
+                        "Pooled connection to [{}] was closed or reset by the peer, retrying once on a fresh connection",
+                        LoggableUri.of(absoluteUri)
+                    );
                 return true;
             })
         );
@@ -351,7 +355,9 @@ public class HttpConnector implements ProxyConnector {
         final HttpClientRequest upstreamRequest = pendingUpstreamRequest.getAndSet(null);
         if (upstreamRequest != null) {
             try {
-                ctx.withLogger(log).debug("Downstream request has been disposed, releasing upstream request to [{}]", absoluteUri);
+                ctx
+                    .withLogger(log)
+                    .debug("Downstream request has been disposed, releasing upstream request to [{}]", LoggableUri.of(absoluteUri));
                 if (isHttp2(upstreamRequest)) {
                     // Releases only this stream; the connection stays shared with the other streams.
                     upstreamRequest.reset();
@@ -362,7 +368,7 @@ public class HttpConnector implements ProxyConnector {
                     upstreamRequest.getDelegate().connection().close();
                 }
             } catch (Exception e) {
-                ctx.withLogger(log).debug("Can't properly reset endpoint request to backend [{}]", absoluteUri, e);
+                ctx.withLogger(log).debug("Can't properly reset endpoint request to backend [{}]", LoggableUri.of(absoluteUri), e);
             }
         }
     }
@@ -411,7 +417,7 @@ public class HttpConnector implements ProxyConnector {
                     .withLogger(log)
                     .warn(
                         "Can't evict the connection to backend [{}] on its event loop, closing it from the current thread",
-                        absoluteUri,
+                        LoggableUri.of(absoluteUri),
                         e
                     );
                 if (connection != null) {
@@ -426,7 +432,9 @@ public class HttpConnector implements ProxyConnector {
         try {
             connection.close();
         } catch (Exception e) {
-            ctx.withLogger(log).debug("Can't properly close the connection to backend [{}] after a failed request", absoluteUri, e);
+            ctx
+                .withLogger(log)
+                .debug("Can't properly close the connection to backend [{}] after a failed request", LoggableUri.of(absoluteUri), e);
         }
     }
 
@@ -537,7 +545,7 @@ public class HttpConnector implements ProxyConnector {
             .onErrorResumeNext(throwable -> {
                 if (cancelled.get()) {
                     // The stream was reset by us because the downstream request has been cancelled (see doOnCancel).
-                    ctx.withLogger(log).debug("Stream reset to the backend [{}]", absoluteUri);
+                    ctx.withLogger(log).debug("Stream reset to the backend [{}]", LoggableUri.of(absoluteUri));
                 } else {
                     // The response status/headers may already be committed to the client, so we cannot change them; record
                     // the backend failure on the metrics so the truncated response is observable, then abort the client
@@ -561,12 +569,14 @@ public class HttpConnector implements ProxyConnector {
             .doOnCancel(() -> {
                 cancelled.set(true);
                 try {
-                    ctx.withLogger(log).debug("Downstream request has been cancelled, cancelling upstream request to [{}]", absoluteUri);
+                    ctx
+                        .withLogger(log)
+                        .debug("Downstream request has been cancelled, cancelling upstream request to [{}]", LoggableUri.of(absoluteUri));
 
                     // Reset forces the upstream connection to be closed and avoid consuming the response while downstream is already gone.
                     endpointResponse.request().reset();
                 } catch (Exception e) {
-                    ctx.withLogger(log).debug("Can't properly reset endpoint request to backend [{}]", absoluteUri, e);
+                    ctx.withLogger(log).debug("Can't properly reset endpoint request to backend [{}]", LoggableUri.of(absoluteUri), e);
                 }
             })
             // Last: covers completion, error and cancellation alike, so a truncated response is measured up to the
@@ -632,7 +642,7 @@ public class HttpConnector implements ProxyConnector {
                 .withLogger(log)
                 .debug(
                     "Upstream closed the connection abruptly after a complete response body [target={}, bytesReceived={}, announcedContentLength={}]",
-                    absoluteUri,
+                    LoggableUri.of(absoluteUri),
                     bytesReceived,
                     announcedBodyLength
                 );
@@ -641,7 +651,10 @@ public class HttpConnector implements ProxyConnector {
 
         final var metrics = ctx.metrics();
         final long elapsedMs = elapsedMillis(ctx);
-        final String detail = describeStreamFailure(throwable, elapsedMs, silenceMs, bytesReceived, announcedBodyLength);
+        // Defence in depth: Vert.x cancels the request timeout once the response head arrives, so no request timeout,
+        // whose message embeds the request target, reaches this path today. It is masked anyway, should one ever do.
+        final Throwable loggableFailure = LoggableTimeout.sanitize(throwable);
+        final String detail = describeStreamFailure(loggableFailure, elapsedMs, silenceMs, bytesReceived, announcedBodyLength);
 
         // An earlier error (e.g. a client abort) already recorded — preserve it: it describes why the exchange ended,
         // and the upstream failure observed here is only its consequence.
@@ -675,7 +688,7 @@ public class HttpConnector implements ProxyConnector {
                 "Upstream ended the response body early [target={}, elapsed={}ms, upstreamSilence={}ms, " +
                     "bytesReceived={}, announcedContentLength={}, bytesSent={}, " +
                     "status={}, readTimeout={}ms, idleTimeout={}ms, effectiveIdleTimeout={}ms, errorKey={}]: {}",
-                absoluteUri,
+                LoggableUri.of(absoluteUri),
                 elapsedMs,
                 silenceMs,
                 bytesReceived,
@@ -687,7 +700,7 @@ public class HttpConnector implements ProxyConnector {
                 effectiveIdleTimeoutMillis(),
                 errorKey,
                 detail,
-                throwable
+                loggableFailure
             );
     }
 
@@ -798,7 +811,9 @@ public class HttpConnector implements ProxyConnector {
      */
     private void abortDownstreamResponse(final HttpExecutionContext ctx, final HttpResponse response, final String absoluteUri) {
         if (response instanceof VertxHttpServerResponse vertxHttpServerResponse) {
-            ctx.withLogger(log).debug("Aborting the client response after the upstream response body from [{}] broke", absoluteUri);
+            ctx
+                .withLogger(log)
+                .debug("Aborting the client response after the upstream response body from [{}] broke", LoggableUri.of(absoluteUri));
             vertxHttpServerResponse.getNativeResponse().reset(Http2Error.INTERNAL_ERROR.code());
         }
     }
@@ -859,7 +874,7 @@ public class HttpConnector implements ProxyConnector {
             // Avoid copying headers by reusing the original ones.
             requestOptions.setHeaders(((VertxHttpHeaders) requestHeaders).getDelegate());
         } else {
-            final MultiMap headers = HeadersMultiMap.httpHeaders();
+            final MultiMap headers = HttpHeaders.headers();
             requestHeaders.names().forEach(name -> headers.add(name, requestHeaders.getAll(name)));
             requestOptions.setHeaders(headers);
         }

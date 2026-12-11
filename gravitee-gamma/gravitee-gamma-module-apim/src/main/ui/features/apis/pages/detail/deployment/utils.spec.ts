@@ -33,7 +33,7 @@ describe('hideCompareRollback', () => {
     const older = event('old', '2026-01-01T00:00:00Z');
 
     it('hides rollback for the live version only when the API is in sync', () => {
-        const inSync = { liveEventId: 'live', needsRedeploy: false, isNative: false, isKubernetes: false };
+        const inSync = { liveEventId: 'live', needsRedeploy: false, isNative: false, deploysFromConfigMap: false };
         expect(hideCompareRollback(live, inSync)).toBe(true);
         expect(hideCompareRollback(older, inSync)).toBe(false);
         const outOfSync = { ...inSync, needsRedeploy: true };
@@ -41,10 +41,14 @@ describe('hideCompareRollback', () => {
     });
 
     it('hides rollback on a native API', () => {
-        expect(hideCompareRollback(older, { liveEventId: 'live', needsRedeploy: true, isNative: true, isKubernetes: false })).toBe(true);
+        expect(hideCompareRollback(older, { liveEventId: 'live', needsRedeploy: true, isNative: true, deploysFromConfigMap: false })).toBe(
+            true,
+        );
     });
 
-    it('hides rollback on an API managed by an automation tool', () => {
-        expect(hideCompareRollback(older, { liveEventId: 'live', needsRedeploy: true, isNative: false, isKubernetes: true })).toBe(true);
+    it('hides rollback on an API deployed from a Kubernetes ConfigMap', () => {
+        expect(hideCompareRollback(older, { liveEventId: 'live', needsRedeploy: true, isNative: false, deploysFromConfigMap: true })).toBe(
+            true,
+        );
     });
 });

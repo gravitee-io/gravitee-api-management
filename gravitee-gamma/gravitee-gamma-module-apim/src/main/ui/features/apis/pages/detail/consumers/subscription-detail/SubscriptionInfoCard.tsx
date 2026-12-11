@@ -17,6 +17,7 @@ import { Badge, Card, CardContent, CardHeader, CardTitle, Skeleton } from '@grav
 
 import type { Subscription } from '../../../../types/subscription';
 import { formatDateTime } from '../../../../utils/formatDate';
+import { CopyButton } from '../../entrypoints/CopyButton';
 import { SubscriptionStatusBadge } from '../SubscriptionStatusBadge';
 
 const EMPTY_VALUE = '—';
@@ -32,6 +33,18 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 
 function DateCell({ value }: { value?: string }) {
     return <span className={value ? undefined : 'text-muted-foreground'}>{formatDateTime(value)}</span>;
+}
+
+function CopyableValue({ text, copyValue }: { text?: string; copyValue?: string }) {
+    if (!text) {
+        return <span className="text-muted-foreground">{EMPTY_VALUE}</span>;
+    }
+    return (
+        <span className="inline-flex items-center gap-1">
+            <span>{text}</span>
+            {copyValue ? <CopyButton value={copyValue} /> : null}
+        </span>
+    );
 }
 
 interface SubscriptionInfoCardProps {
@@ -56,6 +69,9 @@ export function SubscriptionInfoCard({ subscription: sub, isLoading }: Readonly<
     }
 
     const isSharedKey = sub.application.apiKeyMode === 'SHARED' && sub.plan.security?.type === 'API_KEY';
+    const ownerName = sub.application.primaryOwner?.displayName;
+    const ownerEmail = sub.application.primaryOwner?.email;
+    const ownerText = [ownerName, ownerEmail].filter(Boolean).join(' ');
 
     return (
         <Card>
@@ -101,11 +117,16 @@ export function SubscriptionInfoCard({ subscription: sub, isLoading }: Readonly<
                     <div>
                         <p>
                             {sub.application.name}
-                            {sub.application.primaryOwner?.displayName ? ` (${sub.application.primaryOwner.displayName})` : ''}
                             {sub.application.type ? ` - Type: ${sub.application.type}` : ''}
                         </p>
                         {sub.application.description && <p className="text-xs text-muted-foreground">{sub.application.description}</p>}
                     </div>
+                </Row>
+                <Row label="Application owner">
+                    <CopyableValue text={ownerText} copyValue={ownerEmail} />
+                </Row>
+                <Row label="Client ID">
+                    <CopyableValue text={sub.application.clientId} copyValue={sub.application.clientId} />
                 </Row>
                 <Row label="Publisher message">{sub.publisherMessage || EMPTY_VALUE}</Row>
                 <Row label="Subscriber message">{sub.consumerMessage || EMPTY_VALUE}</Row>

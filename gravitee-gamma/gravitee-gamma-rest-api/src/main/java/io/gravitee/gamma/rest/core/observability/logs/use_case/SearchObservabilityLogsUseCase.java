@@ -124,7 +124,7 @@ public class SearchObservabilityLogsUseCase {
 
         var recordType = extractRecordType(conditions);
         if (pageRequest.export()) {
-            requireExportable(recordType, conditions);
+            requireExportable(recordType);
         }
         var effectiveConditions = removeScopeConditions(conditions);
         EntrypointScope entrypointScope = null;
@@ -181,16 +181,10 @@ public class SearchObservabilityLogsUseCase {
         return new Output(result, page, perPage, exportLimits, endUserDisplayed);
     }
 
-    /**
-     * An export reads request logs, newest first. A body text match pages the body index instead: its pages come back
-     * short before the last one and in that index's order, so it is refused rather than exported out of order.
-     */
-    private static void requireExportable(RecordType recordType, List<FilterCondition> conditions) {
+    /** An export reads request logs only. */
+    private static void requireExportable(RecordType recordType) {
         if (recordType != RecordType.REQUEST) {
             throw InvalidLogsExportException.requestLogsOnly(recordType.name());
-        }
-        if (conditions.stream().anyMatch(condition -> StaticFilters.PAYLOAD.filterName().equals(condition.name()))) {
-            throw InvalidLogsExportException.payloadNotSupported();
         }
     }
 

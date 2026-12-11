@@ -17,7 +17,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 
 import { EditNotificationSheet } from './EditNotificationSheet';
-import { buildNewNotificationRow } from './notificationHelpers';
+import { buildNewNotificationRow, mapApplicationNotificationsToRows } from './notificationHelpers';
 import type { ApplicationNotificationRow, ApplicationNotifier } from '../../types/applicationNotification';
 import { querySheetHeading } from '../test/sheetSpecHelpers';
 
@@ -42,7 +42,6 @@ const row: ApplicationNotificationRow = {
         hooks: ['API_STARTED'],
     },
     notifier: { type: 'EMAIL', name: 'Email' },
-    isReadonly: false,
 };
 
 function renderSheet(overrides: Partial<Parameters<typeof EditNotificationSheet>[0]> = {}) {
@@ -103,7 +102,6 @@ describe('EditNotificationSheet', () => {
                     config_type: 'PORTAL',
                     hooks: [],
                 },
-                isReadonly: false,
             },
         });
         expect(screen.getByRole('heading', { name: 'Edit Console Notification' })).not.toBeNull();
@@ -128,6 +126,17 @@ describe('EditNotificationSheet', () => {
         fireEvent.change(screen.getByLabelText('Email list'), { target: { value: 'new@example.com' } });
         fireEvent.click(screen.getByRole('button', { name: 'Save' }));
         expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ config: 'new@example.com' }));
+    });
+
+    it('submits edits to a notification created by the Kubernetes Operator', () => {
+        const [kubernetesRow] = mapApplicationNotificationsToRows(
+            [{ ...row.notification, notifier: 'email-notifier', origin: 'KUBERNETES' }],
+            notifiers,
+        );
+        const { onSave } = renderSheet({ row: kubernetesRow });
+        fireEvent.change(screen.getByLabelText('Email list'), { target: { value: 'new@example.com' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+        expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ config: 'new@example.com', origin: 'KUBERNETES' }));
     });
 
     it('restores server config after cancel and reopen', () => {

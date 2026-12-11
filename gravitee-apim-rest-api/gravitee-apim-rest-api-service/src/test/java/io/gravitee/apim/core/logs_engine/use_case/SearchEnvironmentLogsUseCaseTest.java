@@ -24,6 +24,7 @@ import static org.mockito.Mockito.*;
 import fixtures.core.model.ApiFixtures;
 import fixtures.core.model.AuditInfoFixtures;
 import fixtures.repository.ConnectionLogFixtures;
+import inmemory.ConnectionLogsCrudServiceInMemory;
 import io.gravitee.apim.core.analytics.model.ApiDataKind;
 import io.gravitee.apim.core.analytics_engine.model.FilterSpec;
 import io.gravitee.apim.core.api.model.Api;
@@ -37,6 +38,7 @@ import io.gravitee.apim.core.gateway.query_service.InstanceQueryService;
 import io.gravitee.apim.core.log.crud_service.ConnectionLogsCrudService;
 import io.gravitee.apim.core.logs_engine.domain_service.LogNamesPostProcessor;
 import io.gravitee.apim.core.logs_engine.exception.UnsupportedFilterOperatorException;
+import io.gravitee.apim.core.logs_engine.model.ApiLog;
 import io.gravitee.apim.core.logs_engine.model.ApiLogDiagnostic;
 import io.gravitee.apim.core.logs_engine.model.ArrayFilter;
 import io.gravitee.apim.core.logs_engine.model.Filter;
@@ -59,15 +61,19 @@ import io.gravitee.rest.api.model.analytics.SearchLogsFilters;
 import io.gravitee.rest.api.model.common.Pageable;
 import io.gravitee.rest.api.model.v4.log.connection.BaseConnectionLog;
 import io.gravitee.rest.api.model.v4.log.connection.ConnectionDiagnosticModel;
+import io.gravitee.rest.api.model.v4.log.connection.ConnectionLogDetail;
 import io.gravitee.rest.api.service.common.ExecutionContext;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -2128,5 +2134,148 @@ class SearchEnvironmentLogsUseCaseTest {
         when(logNamesPostProcessor.mapLogNames(any(), any())).thenAnswer(invocation -> invocation.getArgument(1));
         when(apiProductQueryService.findByEnvironmentIdAndIdIn(any(), any())).thenReturn(Set.of());
         return useCase.execute(new Input(AUDIT_INFO, request));
+    }
+
+    @Nested
+    class PayloadSearchOnStoredLogs {
+
+        private final ConnectionLogsCrudServiceInMemory storedLogs = new ConnectionLogsCrudServiceInMemory();
+
+        @Test
+        void should_serve_full_later_pages_and_count_every_log_matching_the_body_and_the_status() {
+            var fixtures = new ConnectionLogFixtures(API1.getId(), "app", "plan");
+            List<BaseConnectionLog> logs = IntStream.range(0, 12)
+                .<BaseConnectionLog>mapToObj(i ->
+                    fixtures.aConnectionLog("request-" + i).toBuilder().status(i % 2 == 0 ? 500 : 200).build()
+                )
+                .toList();
+            storedLogs.initWithConnectionLogs(logs);
+            storedLogs.initWithConnectionLogDetails(
+                logs
+                    .stream()
+                    .<ConnectionLogDetail>map(log ->
+                        ConnectionLogDetail.builder()
+                            .requestId(log.getRequestId())
+                            .apiId(log.getApiId())
+                            .timestamp(log.getTimestamp())
+                            .entrypointRequest(
+                                ConnectionLogDetail.Request.builder().body(logs.indexOf(log) < 10 ? "an error body" : "a fine body").build()
+                            )
+                            .entrypointResponse(ConnectionLogDetail.Response.builder().status(log.getStatus()).build())
+                            .build()
+                    )
+                    .toList()
+            );
+            var request = new SearchLogsRequest(
+                null,
+                List.of(
+                    new Filter(new StringFilter(FilterName.PAYLOAD, Operator.CONTAINS, "error")),
+                    new Filter(new ArrayFilter(FilterName.HTTP_STATUS, Operator.IN, List.of("500")))
+                ),
+                2,
+                2
+            );
+
+            var output = useCaseOn(storedLogs).execute(new Input(AUDIT_INFO, request));
+
+            assertThat(output.response().data()).extracting(ApiLog::requestId).containsExactly("request-4", "request-6");
+            assertThat(output.response().pagination().totalCount()).isEqualTo(5L);
+            assertThat(output.response().pagination().pageCount()).isEqualTo(3);
+        }
+
+        @Test
+        void should_reach_an_applications_body_matches_behind_newer_matches_of_another() {
+            givenAQuietApplicationBehindABusyOne();
+
+            var output = useCaseOn(storedLogs).execute(
+                new Input(AUDIT_INFO, payloadSearchWith(new ArrayFilter(FilterName.APPLICATION, Operator.IN, List.of("quiet"))))
+            );
+
+            assertThat(output.response().data()).extracting(ApiLog::requestId).containsExactly("quiet-2", "quiet-1", "quiet-0");
+            assertThat(output.response().pagination().totalCount()).isEqualTo(3L);
+        }
+
+        @Test
+        void should_reach_a_plans_body_matches_behind_newer_matches_of_another() {
+            givenAQuietApplicationBehindABusyOne();
+
+            var output = useCaseOn(storedLogs).execute(
+                new Input(AUDIT_INFO, payloadSearchWith(new ArrayFilter(FilterName.PLAN, Operator.IN, List.of("quiet-plan"))))
+            );
+
+            assertThat(output.response().data()).extracting(ApiLog::requestId).containsExactly("quiet-2", "quiet-1", "quiet-0");
+            assertThat(output.response().pagination().totalCount()).isEqualTo(3L);
+        }
+
+        /** 3 body matches of a quiet application and plan, then 10 newer ones of a busy one; the store reads 5. */
+        private void givenAQuietApplicationBehindABusyOne() {
+            var start = Instant.parse("2020-02-01T20:00:00Z");
+            var fixtures = new ConnectionLogFixtures(API1.getId(), "quiet", "quiet-plan");
+            var logs = new ArrayList<BaseConnectionLog>();
+            IntStream.range(0, 3).forEach(i ->
+                logs.add(fixtures.aConnectionLog("quiet-" + i).toBuilder().timestamp(start.plusSeconds(i).toString()).build())
+            );
+            IntStream.range(0, 10).forEach(i ->
+                logs.add(
+                    fixtures
+                        .aConnectionLog("busy-" + i)
+                        .toBuilder()
+                        .applicationId("busy")
+                        .planId("busy-plan")
+                        .timestamp(start.plusSeconds(10 + i).toString())
+                        .build()
+                )
+            );
+            storedLogs.initWithConnectionLogs(logs);
+            storedLogs.initWithConnectionLogDetails(
+                logs
+                    .stream()
+                    .<ConnectionLogDetail>map(log ->
+                        ConnectionLogDetail.builder()
+                            .requestId(log.getRequestId())
+                            .apiId(log.getApiId())
+                            .timestamp(log.getTimestamp())
+                            .entrypointRequest(ConnectionLogDetail.Request.builder().body("an error body").build())
+                            .build()
+                    )
+                    .toList()
+            );
+            storedLogs.withBodyMatchLimit(5);
+        }
+
+        private static SearchLogsRequest payloadSearchWith(ArrayFilter filter) {
+            return new SearchLogsRequest(
+                null,
+                List.of(new Filter(new StringFilter(FilterName.PAYLOAD, Operator.CONTAINS, "error")), new Filter(filter)),
+                1,
+                10
+            );
+        }
+
+        private SearchEnvironmentLogsUseCase useCaseOn(ConnectionLogsCrudService logs) {
+            when(userContextLoader.loadApis(any(), eq(ApiDataKind.PER_REQUEST))).thenReturn(
+                new UserContext(
+                    AUDIT_INFO,
+                    Optional.empty(),
+                    Optional.empty(),
+                    Optional.empty(),
+                    Optional.empty(),
+                    Optional.of(List.of(API1))
+                )
+            );
+            when(planCrudService.findByIds(any())).thenReturn(List.of());
+            when(applicationCrudService.findByIds(any(), any())).thenReturn(List.of());
+            when(logNamesPostProcessor.mapLogNames(any(), any())).thenAnswer(invocation -> invocation.getArgument(1));
+            when(apiProductQueryService.findByEnvironmentIdAndIdIn(any(), any())).thenReturn(Set.of());
+            return new SearchEnvironmentLogsUseCase(
+                logs,
+                userContextLoader,
+                logNamesPostProcessor,
+                planCrudService,
+                applicationCrudService,
+                instanceQueryService,
+                apiProductQueryService
+            );
+        }
     }
 }

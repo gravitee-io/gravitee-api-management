@@ -100,17 +100,15 @@ describe('notificationHelpers', () => {
                     name: 'Sub events',
                     subscribedEvents: 1,
                     notifierName: 'Email',
-                    isReadonly: false,
                 }),
             ]);
         });
 
-        it('marks non-management origin as readonly', () => {
+        it('names the Console notifier for a PORTAL notification', () => {
             const rows = mapApplicationNotificationsToRows(
                 [{ id: 'n1', name: 'Portal', config_type: 'PORTAL', origin: 'PORTAL' } as ApplicationNotificationSettings],
                 [],
             );
-            expect(rows[0].isReadonly).toBe(true);
             expect(rows[0].notifierName).toBe('Console');
         });
     });
@@ -140,7 +138,6 @@ describe('notificationHelpers', () => {
                         config_type: 'PORTAL',
                         hooks: [],
                     },
-                    isReadonly: false,
                 }),
             ).toBe('Edit Console Notification');
         });
@@ -160,7 +157,6 @@ describe('notificationHelpers', () => {
                         config_type: 'GENERIC',
                         hooks: [],
                     },
-                    isReadonly: false,
                 }),
             ).toBe('Edit Subscription alerts');
         });

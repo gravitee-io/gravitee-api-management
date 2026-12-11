@@ -16,6 +16,9 @@
 package io.gravitee.repository.elasticsearch.v4.log.adapter.connection;
 
 import io.gravitee.common.http.HttpMethod;
+import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Keys;
+import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Query;
+import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Tokens;
 import io.gravitee.repository.elasticsearch.v4.shared.ConnectionEndFirst;
 import io.gravitee.repository.log.v4.model.connection.ConnectionLogDetailQuery;
 import io.vertx.core.json.JsonArray;
@@ -29,6 +32,10 @@ import org.apache.lucene.queryparser.flexible.standard.QueryParserUtil;
 import org.springframework.util.CollectionUtils;
 
 public class SearchConnectionLogDetailQueryAdapter {
+
+    private static final String APPLICATION_ID = "application-id";
+    private static final String PLAN_ID = "plan-id";
+    private static final String KEYWORD_SUB_FIELD = ".keyword";
 
     private SearchConnectionLogDetailQueryAdapter() {}
 
@@ -52,7 +59,7 @@ public class SearchConnectionLogDetailQueryAdapter {
         return new JsonObject(jsonContent).encode();
     }
 
-    private static JsonObject buildElasticQuery(ConnectionLogDetailQuery.Filter filter) {
+    static JsonObject buildElasticQuery(ConnectionLogDetailQuery.Filter filter) {
         if (filter == null) {
             return null;
         }
@@ -62,6 +69,10 @@ public class SearchConnectionLogDetailQueryAdapter {
         addApisFilter(filter, mustFilterList);
 
         addRequestIdsFilter(filter, mustFilterList);
+
+        addApplicationOrPlanFilter(APPLICATION_ID, filter.getApplicationIds(), mustFilterList);
+
+        addApplicationOrPlanFilter(PLAN_ID, filter.getPlanIds(), mustFilterList);
 
         addFromAndToFilters(filter, mustFilterList);
 
@@ -144,6 +155,29 @@ public class SearchConnectionLogDetailQueryAdapter {
                 )
             );
         }
+    }
+
+    /**
+     * A v4 log holds its application and plan since 4.13, in fields the mapping does not declare: mapped dynamically,
+     * they are text with a keyword sub-field, and a later mapping may declare them keywords. Both are matched. A log
+     * without the field (a v2 log, a v4 log written before 4.13) is kept: the metrics search filters it.
+     *
+     * <p>This only narrows the body matches the search reads. Those kept logs can still fill the most request ids the
+     * search takes ahead of the application's or plan's own; the lower-bound flag on the count still reports that.
+     */
+    private static void addApplicationOrPlanFilter(String field, Collection<String> values, ArrayList<JsonObject> mustFilterList) {
+        if (CollectionUtils.isEmpty(values)) {
+            return;
+        }
+        mustFilterList.add(
+            buildShould(
+                List.of(
+                    JsonObject.of(Tokens.TERMS, JsonObject.of(field + KEYWORD_SUB_FIELD, values.toArray())),
+                    JsonObject.of(Tokens.TERMS, JsonObject.of(field, values.toArray())),
+                    JsonObject.of(Keys.BOOL, JsonObject.of(Query.MUST_NOT, JsonObject.of(Query.EXISTS, JsonObject.of(Tokens.FIELD, field))))
+                )
+            )
+        );
     }
 
     private static JsonObject buildV2AndV4Terms(String v2Field, String v4Field, Collection<?> value) {

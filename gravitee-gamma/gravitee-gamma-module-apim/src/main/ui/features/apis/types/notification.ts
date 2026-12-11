@@ -36,7 +36,7 @@ export interface NotificationSettings {
     useSystemProxy?: boolean;
     /** 'PORTAL' = default in-app console notification; 'GENERIC' = user-created. */
     config_type: 'PORTAL' | 'GENERIC';
-    /** 'MANAGEMENT' (editable) | 'KUBERNETES' (read-only). */
+    /** 'MANAGEMENT' or 'KUBERNETES'. */
     origin?: string;
 }
 

@@ -169,8 +169,7 @@ export function ApiEndpointsPage() {
     const { api, isLoading } = useApiDetailContext();
 
     const canEdit = useHasPermission({ anyOf: ['api-definition-u'] });
-    const isKubernetesManaged = api?.definitionContext?.origin === 'KUBERNETES';
-    const isReadOnly = !canEdit || isKubernetesManaged;
+    const isReadOnly = !canEdit;
 
     // Group form state
     const [groupFormMode, setGroupFormMode] = useState<GroupFormMode>('hidden');
@@ -448,15 +447,6 @@ export function ApiEndpointsPage() {
                         </Button>
                     )}
                 </div>
-
-                {/* ── Kubernetes read-only banner ── */}
-                {isKubernetesManaged && (
-                    <Alert>
-                        <AlertDescription>
-                            This API is managed by the Kubernetes operator. Endpoint configuration is read-only.
-                        </AlertDescription>
-                    </Alert>
-                )}
 
                 {/* ── Group form view ── */}
                 {showGroupForm && (

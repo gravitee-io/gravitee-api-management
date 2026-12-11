@@ -21,6 +21,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -32,13 +33,22 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import io.gravitee.definition.model.flow.Flow;
 import io.gravitee.definition.model.v4.flow.step.Step;
+import io.gravitee.gateway.core.component.ComponentProvider;
+import io.gravitee.gateway.policy.PolicyInitializationException;
 import io.gravitee.gateway.policy.PolicyMetadata;
 import io.gravitee.gateway.reactive.api.ExecutionPhase;
 import io.gravitee.gateway.reactive.api.policy.Policy;
+import io.gravitee.gateway.reactive.api.policy.http.HttpPolicy;
+import io.gravitee.gateway.reactive.core.context.DefaultExecutionContext;
+import io.gravitee.gateway.reactive.core.context.MutableRequest;
+import io.gravitee.gateway.reactive.core.context.MutableResponse;
+import io.gravitee.gateway.reactive.core.context.interruption.InterruptionFailureException;
 import io.gravitee.gateway.reactive.policy.HttpPolicyChain;
 import io.gravitee.gateway.reactive.policy.PolicyManager;
 import io.gravitee.gateway.reactive.policy.tracing.TracingPolicyHook;
+import io.gravitee.node.api.Node;
 import io.gravitee.node.api.configuration.Configuration;
+import io.gravitee.reporter.api.v4.metric.Metrics;
 import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -217,6 +227,37 @@ class DefaultSharedPolicyGroupPolicyChainFactoryTest {
         assertThat(result.getPolicyDescriptions()).isNotNull().hasSize(1).containsEntry(policyWithDesc, "description-1");
     }
 
+    @Test
+    void should_set_the_names_of_the_steps_that_have_one() {
+        // Given
+        final Policy namedPolicy = fakePolicy("policy-1");
+        final Policy unnamedPolicy = fakePolicy("policy-2");
+        final List<Step> steps = List.of(
+            Step.builder().policy("policy-1").name("Add headers").enabled(true).build(),
+            Step.builder().policy("policy-2").enabled(true).build()
+        );
+        when(policyManager.create(any(), any())).thenReturn(namedPolicy).thenReturn(unnamedPolicy);
+
+        // When
+        final HttpPolicyChain result = cut.create(SHARED_GROUP_POLICY_ID, ENV_ID, steps, ExecutionPhase.REQUEST);
+
+        // Then
+        assertThat(result.getPolicyNames()).isNotNull().hasSize(1).containsEntry(namedPolicy, "Add headers");
+    }
+
+    @Test
+    void should_not_set_names_when_steps_have_no_name() {
+        // Given
+        final List<Step> steps = List.of(Step.builder().policy("policy-1").enabled(true).build());
+        when(policyManager.create(any(), any())).thenAnswer(answer -> fakePolicy(answer.<PolicyMetadata>getArgument(1).getName()));
+
+        // When
+        final HttpPolicyChain result = cut.create(SHARED_GROUP_POLICY_ID, ENV_ID, steps, ExecutionPhase.REQUEST);
+
+        // Then
+        assertThat(result.getPolicyNames()).isNull();
+    }
+
     public static Stream<Arguments> provideTestData() {
         return Stream.of(
             Arguments.of(List.of(Step.builder().policy("policy").enabled(true).build()), ExecutionPhase.REQUEST),
@@ -239,5 +280,39 @@ class DefaultSharedPolicyGroupPolicyChainFactoryTest {
                 return id;
             }
         };
+    }
+
+    @Test
+    void should_reject_requests_reaching_a_step_whose_policy_cannot_be_initialized() {
+        final HttpPolicy nextPolicy = mock(HttpPolicy.class);
+        final List<Step> steps = List.of(
+            Step.builder().name("broken-step").policy("broken").enabled(true).build(),
+            Step.builder().name("next-step").policy("next").enabled(true).build()
+        );
+        when(
+            policyManager.create(eq(ExecutionPhase.REQUEST), argThat(metadata -> metadata != null && "broken".equals(metadata.getName())))
+        ).thenThrow(new PolicyInitializationException("broken", new IllegalStateException("Mock context failure")));
+        when(
+            policyManager.create(eq(ExecutionPhase.REQUEST), argThat(metadata -> metadata != null && "next".equals(metadata.getName())))
+        ).thenReturn(nextPolicy);
+
+        final HttpPolicyChain policyChain = cut.create(SHARED_GROUP_POLICY_ID, ENV_ID, steps, ExecutionPhase.REQUEST);
+
+        final ComponentProvider componentProvider = mock(ComponentProvider.class);
+        lenient().when(componentProvider.getComponent(Node.class)).thenReturn(mock(Node.class));
+        final DefaultExecutionContext ctx = new DefaultExecutionContext(
+            mock(MutableRequest.class),
+            mock(MutableResponse.class)
+        ).componentProvider(componentProvider);
+        ctx.metrics(mock(Metrics.class));
+        policyChain
+            .execute(ctx)
+            .test()
+            .assertError(
+                error ->
+                    error instanceof InterruptionFailureException interruption &&
+                    "POLICY_INITIALIZATION_FAILED".equals(interruption.getExecutionFailure().key())
+            );
+        verify(nextPolicy, never()).onRequest(any());
     }
 }

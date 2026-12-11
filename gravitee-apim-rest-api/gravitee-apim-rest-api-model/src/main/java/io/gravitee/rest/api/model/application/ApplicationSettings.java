@@ -54,4 +54,14 @@ public class ApplicationSettings {
             oauth.setClientSecret(null);
         }
     }
+
+    public String clientIdFor(String type) {
+        if ("AGENT".equals(type)) {
+            return agent == null ? null : agent.getClientId();
+        }
+        if ("SIMPLE".equals(type)) {
+            return app == null ? null : app.getClientId();
+        }
+        return oauth == null ? null : oauth.getClientId();
+    }
 }

@@ -110,7 +110,6 @@ const PORTAL_ROW: ApplicationNotificationRow = {
         hooks: ['USER_REGISTERED'],
     },
     notifier: undefined,
-    isReadonly: false,
 };
 
 const GENERIC_ROW: ApplicationNotificationRow = {
@@ -129,7 +128,6 @@ const GENERIC_ROW: ApplicationNotificationRow = {
         hooks: ['USER_REGISTERED'],
     },
     notifier: NOTIFIERS[0],
-    isReadonly: false,
 };
 
 function makeNotificationsResult(overrides: Partial<ReturnType<typeof useEnvironmentNotifications>> = {}) {

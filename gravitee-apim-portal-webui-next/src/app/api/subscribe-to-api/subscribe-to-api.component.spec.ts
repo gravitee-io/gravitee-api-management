@@ -1250,6 +1250,62 @@ describe('SubscribeToApiComponent', () => {
     }
   }
 
+  describe('Subscription error message', () => {
+    const ALREADY_SUBSCRIBED = 'There is already a PENDING or ACCEPTED subscription for this plan.';
+    const INTERNAL_DETAIL = 'java.lang.NullPointerException: inner detail';
+    let consoleError: jest.SpyInstance;
+
+    beforeEach(async () => {
+      consoleError = jest.spyOn(console, 'error').mockImplementation();
+      await init(true);
+      await selectPlan(API_KEY_PLAN_ID);
+      await selectApplication();
+      fixture.detectChanges();
+    });
+
+    afterEach(() => consoleError.mockRestore());
+
+    it('should add the backend message to the error for a business failure', async () => {
+      await (await getSubscribeButton())?.click();
+
+      failSubscription(400, 'errors.plan.subscribed', ALREADY_SUBSCRIBED);
+
+      expect(errorText()).toContain(ALREADY_SUBSCRIBED);
+    });
+
+    it('should keep the generic error when the backend reports an unexpected failure', async () => {
+      await (await getSubscribeButton())?.click();
+
+      failSubscription(500, 'errors.unexpected', INTERNAL_DETAIL);
+
+      expect(errorText()).toContain('There was a problem with your subscription');
+      expect(errorText()).not.toContain('Error:');
+      expect(errorText()).not.toContain(INTERNAL_DETAIL);
+    });
+
+    it('should drop the previous reason when a new attempt starts', async () => {
+      await (await getSubscribeButton())?.click();
+      failSubscription(400, 'errors.plan.subscribed', ALREADY_SUBSCRIBED);
+      expect(errorText()).toContain(ALREADY_SUBSCRIBED);
+
+      await (await getSubscribeButton())?.click();
+
+      expect(fixture.debugElement.query(By.css('[data-testid="subscription-error"]'))).toBeNull();
+      expectPostCreateSubscription({ plan: API_KEY_PLAN_ID, application: 'app-id' });
+    });
+
+    function failSubscription(status: number, code: string, message: string): void {
+      httpTestingController
+        .expectOne(`${TESTING_PORTAL_BASE_URL}/subscriptions`)
+        .flush({ errors: [{ code, message }] }, { status, statusText: 'Error' });
+      fixture.detectChanges();
+    }
+
+    function errorText(): string {
+      return fixture.debugElement.query(By.css('[data-testid="subscription-error"]')).nativeElement.textContent;
+    }
+  });
+
   function expectPostCreateSubscription(expectedCreateSubscription: CreateSubscription, response: Subscription = fakeSubscription()) {
     const req = httpTestingController.expectOne(`${TESTING_PORTAL_BASE_URL}/subscriptions`);
 

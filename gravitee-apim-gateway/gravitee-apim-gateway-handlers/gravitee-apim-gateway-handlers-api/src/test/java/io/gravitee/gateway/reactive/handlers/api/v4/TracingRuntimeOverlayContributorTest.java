@@ -25,6 +25,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.gravitee.common.http.HttpMethod;
 import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.definition.model.v4.analytics.Analytics;
 import io.gravitee.definition.model.v4.analytics.tracing.MaskingType;
@@ -36,6 +37,7 @@ import io.gravitee.definition.model.v4.listener.http.HttpListener;
 import io.gravitee.gateway.api.runtimeoverlay.RuntimeOverlay;
 import io.gravitee.gateway.handlers.api.runtimeoverlay.RuntimeOverlayContribution;
 import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
+import io.gravitee.gateway.reactive.api.context.http.HttpBaseRequest;
 import io.gravitee.gateway.reactive.policy.tracing.LiveSessionBodyCaptureSettings;
 import io.gravitee.gateway.reactive.policy.tracing.TracingPolicyHook;
 import io.gravitee.node.api.Node;
@@ -51,6 +53,7 @@ import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.sdk.common.CompletableResultCode;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
+import io.opentelemetry.sdk.trace.SpanProcessor;
 import io.opentelemetry.sdk.trace.data.EventData;
 import io.opentelemetry.sdk.trace.data.SpanData;
 import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor;
@@ -59,9 +62,11 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -84,6 +89,8 @@ class TracingRuntimeOverlayContributorTest {
     private static final AttributeKey<String> REQUEST_BODY = AttributeKey.stringKey("http.request.body");
     private static final AttributeKey<String> RESPONSE_BODY = AttributeKey.stringKey("http.response.body");
     private static final AttributeKey<Boolean> BODY_TRUNCATED = AttributeKey.booleanKey("http.body.truncated");
+    private static final AttributeKey<Long> RESPONSE_STATUS = AttributeKey.longKey("http.response.status_code");
+    private static final AttributeKey<Long> OLD_RESPONSE_STATUS = AttributeKey.longKey("http.status_code");
 
     private final OpenTelemetryFactory openTelemetryFactory = mock(OpenTelemetryFactory.class);
     private final OpenTelemetryConfiguration openTelemetryConfiguration = mock(OpenTelemetryConfiguration.class);
@@ -93,7 +100,9 @@ class TracingRuntimeOverlayContributorTest {
     @BeforeEach
     void setUp() {
         when(openTelemetryConfiguration.isTracesEnabled()).thenReturn(true);
-        when(openTelemetryFactory.createTracer(any(), any(), any(), any(), any(), anyMap(), any(RedactionConfig.class))).thenReturn(tracer);
+        when(openTelemetryFactory.createTracer(any(), any(), any(), any(), any(), anyMap(), any(RedactionConfig.class), any())).thenReturn(
+            tracer
+        );
         cut = new TracingRuntimeOverlayContributor(
             mock(Node.class),
             openTelemetryFactory,
@@ -402,7 +411,7 @@ class TracingRuntimeOverlayContributorTest {
 
         // Then
         assertThat(contribution).isEmpty();
-        verify(openTelemetryFactory, never()).createTracer(any(), any(), any(), any(), any(), anyMap(), any(RedactionConfig.class));
+        verify(openTelemetryFactory, never()).createTracer(any(), any(), any(), any(), any(), anyMap(), any(RedactionConfig.class), any());
     }
 
     @Test
@@ -416,19 +425,199 @@ class TracingRuntimeOverlayContributorTest {
 
         // Then
         assertThat(contribution).isEmpty();
-        verify(openTelemetryFactory, never()).createTracer(any(), any(), any(), any(), any(), anyMap(), any(RedactionConfig.class));
+        verify(openTelemetryFactory, never()).createTracer(any(), any(), any(), any(), any(), anyMap(), any(RedactionConfig.class), any());
+    }
+
+    @Nested
+    class RequestFilter {
+
+        @ParameterizedTest
+        @CsvSource({ "GET, /orders/42, true", "POST, /orders/42, false", "GET, /customers, false" })
+        void should_contribute_to_the_requests_matching_the_filters_of_the_session(
+            final HttpMethod method,
+            final String uri,
+            final boolean expected
+        ) {
+            // Given
+            var session = new RuntimeOverlay<>("session-1", new TracingPayload("api-1", false, Set.of("GET"), Set.of("/orders"), Set.of()));
+
+            // When
+            var contribution = cut.contribute(session, api(true)).orElseThrow();
+
+            // Then
+            assertThat(contribution.appliesTo(request(method, uri))).isEqualTo(expected);
+        }
+
+        @Test
+        void should_contribute_to_every_request_of_a_session_without_filters() {
+            // When
+            var contribution = cut.contribute(SESSION, api(true)).orElseThrow();
+
+            // Then
+            assertThat(contribution.appliesTo(request(HttpMethod.DELETE, "/anything"))).isTrue();
+        }
+
+        @Test
+        void should_create_no_tracer_for_a_session_filtered_on_a_method_the_contract_does_not_name() {
+            // Given
+            var session = new RuntimeOverlay<>("session-1", new TracingPayload("api-1", false, Set.of("PROPFIND"), Set.of(), Set.of()));
+
+            // When
+            var thrown = catchThrowable(() -> cut.contribute(session, api(true)));
+
+            // Then
+            assertThat(thrown).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("PROPFIND");
+            verify(openTelemetryFactory, never()).createTracer(
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                anyMap(),
+                any(RedactionConfig.class),
+                any()
+            );
+        }
+
+        private HttpBaseRequest request(final HttpMethod method, final String uri) {
+            var request = mock(HttpBaseRequest.class);
+            when(request.method()).thenReturn(method);
+            when(request.uri()).thenReturn(uri);
+            return request;
+        }
+    }
+
+    @Nested
+    class StatusFilter {
+
+        private static final RuntimeOverlay<TracingPayload> SESSION_ON_500 = new RuntimeOverlay<>(
+            "session-1",
+            new TracingPayload("api-1", false, Set.of(), Set.of(), Set.of(500))
+        );
+
+        @Test
+        void should_export_only_the_requests_whose_response_status_is_one_of_the_statuses() {
+            // Given
+            cut.contribute(SESSION_ON_500, api(true));
+
+            // When
+            var exported = exportRootsThrough(exportProcessorDecorator(), RESPONSE_STATUS, Map.of("kept", 500L, "dropped", 200L));
+
+            // Then
+            assertThat(exported).containsExactly("kept");
+        }
+
+        @Test
+        void should_read_the_status_under_its_old_semantic_convention_key() {
+            // Given
+            cut.contribute(SESSION_ON_500, api(true));
+
+            // When
+            var exported = exportRootsThrough(exportProcessorDecorator(), OLD_RESPONSE_STATUS, Map.of("kept", 500L, "dropped", 200L));
+
+            // Then
+            assertThat(exported).containsExactly("kept");
+        }
+
+        @Test
+        void should_not_export_a_request_without_response_status_when_the_statuses_restrict() {
+            // Given
+            cut.contribute(SESSION_ON_500, api(true));
+
+            // When
+            var exported = exportRootsThrough(exportProcessorDecorator(), RESPONSE_STATUS, Map.of("no-status", -1L));
+
+            // Then
+            assertThat(exported).isEmpty();
+        }
+
+        @Test
+        void should_keep_the_export_processor_of_a_session_without_statuses() {
+            // Given
+            cut.contribute(SESSION, api(true));
+            var exportProcessor = SimpleSpanProcessor.create(new RecordingExporter(new ArrayList<>()));
+
+            // When
+            var registered = exportProcessorDecorator().apply(exportProcessor);
+
+            // Then
+            assertThat(registered).isSameAs(exportProcessor);
+        }
+
+        @Test
+        void should_not_export_a_request_starting_while_the_memory_pressure_guard_is_active() {
+            // Given
+            var contributor = new TracingRuntimeOverlayContributor(
+                mock(Node.class),
+                openTelemetryFactory,
+                List.of(),
+                openTelemetryConfiguration,
+                "X-My-Key",
+                null,
+                null,
+                () -> true
+            );
+            contributor.contribute(SESSION_ON_500, api(true));
+
+            // When
+            var exported = exportRootsThrough(exportProcessorDecorator(), RESPONSE_STATUS, Map.of("kept", 500L));
+
+            // Then
+            assertThat(exported).isEmpty();
+        }
+
+        @SuppressWarnings("unchecked")
+        private UnaryOperator<SpanProcessor> exportProcessorDecorator() {
+            ArgumentCaptor<UnaryOperator<SpanProcessor>> captor = ArgumentCaptor.forClass(UnaryOperator.class);
+            verify(openTelemetryFactory).createTracer(
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                anyMap(),
+                any(RedactionConfig.class),
+                captor.capture()
+            );
+            return captor.getValue();
+        }
+
+        /**
+         * Ends one root span per entry, carrying the status when it is not negative, and returns the names of the exported spans.
+         */
+        private static List<String> exportRootsThrough(
+            final UnaryOperator<SpanProcessor> decorator,
+            final AttributeKey<Long> statusKey,
+            final Map<String, Long> statusesByRoot
+        ) {
+            var exported = new ArrayList<SpanData>();
+            try (
+                var provider = SdkTracerProvider.builder()
+                    .addSpanProcessor(decorator.apply(SimpleSpanProcessor.create(new RecordingExporter(exported))))
+                    .build()
+            ) {
+                statusesByRoot.forEach((name, status) -> {
+                    var root = provider.get("test").spanBuilder(name).setNoParent().startSpan();
+                    if (status >= 0) {
+                        root.setAttribute(statusKey, status);
+                    }
+                    root.end();
+                });
+            }
+            return exported.stream().map(SpanData::getName).toList();
+        }
     }
 
     @SuppressWarnings("unchecked")
     private Map<String, String> resourceAttributes() {
         ArgumentCaptor<Map<String, String>> captor = ArgumentCaptor.forClass(Map.class);
-        verify(openTelemetryFactory).createTracer(any(), any(), any(), any(), any(), captor.capture(), any(RedactionConfig.class));
+        verify(openTelemetryFactory).createTracer(any(), any(), any(), any(), any(), captor.capture(), any(RedactionConfig.class), any());
         return captor.getValue();
     }
 
     private RedactionConfig redactionConfig() {
         var captor = ArgumentCaptor.forClass(RedactionConfig.class);
-        verify(openTelemetryFactory).createTracer(any(), any(), any(), any(), any(), anyMap(), captor.capture());
+        verify(openTelemetryFactory).createTracer(any(), any(), any(), any(), any(), anyMap(), captor.capture(), any());
         return captor.getValue();
     }
 
@@ -450,23 +639,7 @@ class TracingRuntimeOverlayContributorTest {
 
     private static SpanData export(RedactionConfig config, Consumer<Span> recorder) {
         var exported = new ArrayList<SpanData>();
-        var collector = new SpanExporter() {
-            @Override
-            public CompletableResultCode export(Collection<SpanData> spans) {
-                exported.addAll(spans);
-                return CompletableResultCode.ofSuccess();
-            }
-
-            @Override
-            public CompletableResultCode flush() {
-                return CompletableResultCode.ofSuccess();
-            }
-
-            @Override
-            public CompletableResultCode shutdown() {
-                return CompletableResultCode.ofSuccess();
-            }
-        };
+        var collector = new RecordingExporter(exported);
         try (
             var provider = SdkTracerProvider.builder()
                 .addSpanProcessor(SimpleSpanProcessor.create(new RedactSpanExporter(collector, config)))
@@ -477,6 +650,24 @@ class TracingRuntimeOverlayContributorTest {
             span.end();
         }
         return exported.getFirst();
+    }
+
+    private record RecordingExporter(List<SpanData> exported) implements SpanExporter {
+        @Override
+        public CompletableResultCode export(final Collection<SpanData> spans) {
+            exported.addAll(spans);
+            return CompletableResultCode.ofSuccess();
+        }
+
+        @Override
+        public CompletableResultCode flush() {
+            return CompletableResultCode.ofSuccess();
+        }
+
+        @Override
+        public CompletableResultCode shutdown() {
+            return CompletableResultCode.ofSuccess();
+        }
     }
 
     private static TracingRedactionRule fullRule(String pattern, String valuePattern) {

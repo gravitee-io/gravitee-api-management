@@ -129,11 +129,12 @@ public interface PlanRepository extends CrudRepository<Plan, String> {
         throws TechnicalException;
 
     /**
-     * Finds plans whose crossId is in the given collection.
+     * Finds the plans of an environment whose crossId is in the given collection.
      *
+     * @param environmentId the environment of the plans.
      * @param crossIds the crossIds to look up. Cannot be null; may be empty (returns empty set).
      * @return a set of matching plans; never null.
      * @throws TechnicalException if an error occurs during retrieval.
      */
-    Set<Plan> findByCrossIds(Collection<String> crossIds) throws TechnicalException;
+    Set<Plan> findByCrossIds(String environmentId, Collection<String> crossIds) throws TechnicalException;
 }

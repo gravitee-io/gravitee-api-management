@@ -104,6 +104,24 @@ describe('DeploymentConfigurationPage (sharding tags persist by key, not id)', (
         expect(screen.getByRole('checkbox', { name: /public/i })).toBeEnabled();
     });
 
+    it('lets the user change the sharding tags of a Kubernetes-managed API', async () => {
+        server.use(
+            http.get(API_PATH, () =>
+                HttpResponse.json({
+                    id: 'api-1',
+                    name: 'My API',
+                    tags: ['public'],
+                    definitionContext: { origin: 'KUBERNETES', syncFrom: 'MANAGEMENT' },
+                }),
+            ),
+        );
+        renderPage();
+
+        const privateCheckbox = await screen.findByRole('checkbox', { name: /private/i });
+        await waitFor(() => expect(privateCheckbox).toBeEnabled());
+        expect(screen.queryByText(/kubernetes operator/i)).not.toBeInTheDocument();
+    });
+
     it('keeps a restricted tag already set on the API when saving', async () => {
         server.use(http.get(`${ORG_BASE}/user/tags`, () => HttpResponse.json(['private'])));
         const putTracker = trackHandler('put', API_PATH, { id: 'api-1' });

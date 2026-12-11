@@ -50,10 +50,12 @@ import io.gravitee.rest.api.management.v2.rest.model.CreateApiProductPlan;
 import io.gravitee.rest.api.management.v2.rest.model.Error;
 import io.gravitee.rest.api.management.v2.rest.model.FlowV4;
 import io.gravitee.rest.api.management.v2.rest.model.PlanSecurityType;
+import io.gravitee.rest.api.management.v2.rest.model.ProductPlanValidation;
 import io.gravitee.rest.api.management.v2.rest.resource.AbstractResourceTest;
 import io.gravitee.rest.api.model.EnvironmentEntity;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
+import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.InvalidDataException;
 import jakarta.inject.Inject;
@@ -293,6 +295,75 @@ class ApiProductPlansResourceTest extends AbstractResourceTest {
                 () -> assertThat(result.getPagination()).isNotNull(),
                 () -> assertThat(result.getLinks()).isNotNull()
             );
+        }
+
+        @Test
+        void should_return_security_configuration_when_user_can_update_plans() {
+            when(getPlansUseCase.execute(any())).thenReturn(GetPlansUseCase.Output.multiple(List.of(aJwtPlan())));
+
+            final Response response = rootTarget().request().get();
+
+            assertThat(response.getStatus()).isEqualTo(OK_200);
+            var plan = response.readEntity(ApiProductPlansResponse.class).getData().getFirst();
+            assertThat(plan.getSecurity().getType()).isEqualTo(PlanSecurityType.JWT);
+            assertThat(plan.getSecurity().getConfiguration()).isEqualTo(Map.of("signature", "HMAC_HS256", "resolverParameter", "a-key"));
+        }
+
+        @Test
+        void should_return_plans_without_security_configuration_when_user_cannot_update_plans() {
+            when(getPlansUseCase.execute(any())).thenReturn(GetPlansUseCase.Output.multiple(List.of(aJwtPlan())));
+            denyPlanUpdate();
+
+            final Response response = rootTarget().request().get();
+
+            assertThat(response.getStatus()).isEqualTo(OK_200);
+            var plan = response.readEntity(ApiProductPlansResponse.class).getData().getFirst();
+            assertAll(
+                () -> assertThat(plan.getSecurity().getType()).isEqualTo(PlanSecurityType.JWT),
+                () -> assertThat(plan.getSecurity().getConfiguration()).isNull(),
+                () -> assertThat(plan.getName()).isEqualTo("My plan"),
+                () -> assertThat(plan.getStatus()).isEqualTo(io.gravitee.rest.api.management.v2.rest.model.PlanStatus.PUBLISHED),
+                () -> assertThat(plan.getMode()).isEqualTo(io.gravitee.rest.api.management.v2.rest.model.PlanMode.STANDARD),
+                () -> assertThat(plan.getValidation()).isEqualTo(ProductPlanValidation.AUTO),
+                () -> assertThat(plan.getFlows()).extracting(FlowV4::getName).containsExactly("first")
+            );
+        }
+
+        private void denyPlanUpdate() {
+            when(
+                permissionService.hasPermission(
+                    GraviteeContext.getExecutionContext(),
+                    RolePermission.API_PRODUCT_PLAN,
+                    API_PRODUCT_ID,
+                    RolePermissionAction.UPDATE
+                )
+            ).thenReturn(false);
+        }
+
+        private static Plan aJwtPlan() {
+            return Plan.builder()
+                .id("plan-1")
+                .name("My plan")
+                .validation(Plan.PlanValidationType.AUTO)
+                .referenceType(GenericPlanEntity.ReferenceType.API_PRODUCT)
+                .referenceId(API_PRODUCT_ID)
+                .definitionVersion(DefinitionVersion.V4)
+                .planDefinitionHttpV4(
+                    io.gravitee.definition.model.v4.plan.Plan.builder()
+                        .id("plan-1")
+                        .name("My plan")
+                        .security(
+                            PlanSecurity.builder()
+                                .type("jwt")
+                                .configuration("{\"signature\":\"HMAC_HS256\",\"resolverParameter\":\"a-key\"}")
+                                .build()
+                        )
+                        .mode(PlanMode.STANDARD)
+                        .status(PlanStatus.PUBLISHED)
+                        .flows(List.of(Flow.builder().name("first").build()))
+                        .build()
+                )
+                .build();
         }
 
         @Test

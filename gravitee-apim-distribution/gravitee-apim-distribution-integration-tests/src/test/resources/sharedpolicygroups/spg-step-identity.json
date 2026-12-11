@@ -1,0 +1,24 @@
+{
+    "id": "spg-step-identity",
+    "name": "Security checks",
+    "environmentId": "DEFAULT",
+    "version": "3",
+    "phase": "REQUEST",
+    "policies": [
+        {
+            "name": "Add the group header",
+            "description": "",
+            "enabled": true,
+            "policy": "transform-headers",
+            "configuration": {
+                "scope": "REQUEST",
+                "addHeaders": [
+                    {
+                        "name": "X-Shared-Policy-Group",
+                        "value": "applied"
+                    }
+                ]
+            }
+        }
+    ]
+}

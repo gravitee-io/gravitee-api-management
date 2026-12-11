@@ -39,7 +39,7 @@ describe('canRollbackTo', () => {
     const live = event('live');
     const old = event('old');
 
-    const managed = { liveEventId: live.id, isNative: false, needsRedeploy: false, isKubernetes: false };
+    const managed = { liveEventId: live.id, isNative: false, needsRedeploy: false, deploysFromConfigMap: false };
 
     it('allows rolling back to an older version', () => {
         expect(canRollbackTo(old, managed)).toBe(true);
@@ -57,7 +57,7 @@ describe('canRollbackTo', () => {
         expect(canRollbackTo(old, { ...managed, isNative: true, needsRedeploy: true })).toBe(false);
     });
 
-    it('never offers a rollback for an API managed by an automation tool', () => {
-        expect(canRollbackTo(old, { ...managed, isKubernetes: true, needsRedeploy: true })).toBe(false);
+    it('never offers a rollback for an API deployed from a Kubernetes ConfigMap', () => {
+        expect(canRollbackTo(old, { ...managed, deploysFromConfigMap: true, needsRedeploy: true })).toBe(false);
     });
 });

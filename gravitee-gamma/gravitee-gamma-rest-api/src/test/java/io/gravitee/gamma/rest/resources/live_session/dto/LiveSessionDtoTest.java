@@ -16,6 +16,7 @@
 package io.gravitee.gamma.rest.resources.live_session.dto;
 
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.NOW;
+import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.TEN_MINUTES;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.USER_ID;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aLiveSession;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -28,10 +29,16 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSessionWithUsers;
+import java.time.Instant;
 import java.util.Set;
+import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class LiveSessionDtoTest {
@@ -46,7 +53,11 @@ class LiveSessionDtoTest {
         .build();
 
     private JsonNode json(LiveSessionWithUsers session) {
-        return mapper.valueToTree(LiveSessionDto.from(session));
+        return json(session, NOW);
+    }
+
+    private JsonNode json(LiveSessionWithUsers session, Instant now) {
+        return mapper.valueToTree(LiveSessionDto.from(session, now));
     }
 
     @Test
@@ -116,5 +127,34 @@ class LiveSessionDtoTest {
 
         // Then
         assertThat(json.get("createdBy")).hasToString("{\"id\":\"user-id\"}");
+    }
+
+    static Stream<Arguments> statuses() {
+        return Stream.of(
+            Arguments.of("RUNNING", NOW.plusMillis(TEN_MINUTES - 1), (UnaryOperator<LiveSession.LiveSessionBuilder>) session -> session),
+            Arguments.of("EXPIRED", NOW.plusMillis(TEN_MINUTES), (UnaryOperator<LiveSession.LiveSessionBuilder>) session -> session),
+            Arguments.of(
+                "STOPPED",
+                NOW.plusMillis(TEN_MINUTES - 1),
+                (UnaryOperator<LiveSession.LiveSessionBuilder>) session -> session.stoppedAt(NOW.plusMillis(1)).stoppedBy("stopper-id")
+            )
+        );
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("statuses")
+    void should_write_the_status_of_the_session_at_the_instant_given(
+        String expected,
+        Instant now,
+        UnaryOperator<LiveSession.LiveSessionBuilder> customizer
+    ) {
+        // Given
+        var session = customizer.apply(aLiveSession()).build();
+
+        // When
+        var json = json(new LiveSessionWithUsers(session, CREATOR, null), now);
+
+        // Then
+        assertThat(json.get("status").asText()).isEqualTo(expected);
     }
 }

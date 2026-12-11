@@ -73,7 +73,9 @@ class GuardrailDecisionLogsCrudServiceImpl implements GuardrailDecisionLogsCrudS
             );
             return new SearchLogsResponse<>(
                 response.total(),
-                response.data().stream().map(GuardrailDecisionLogsCrudServiceImpl::toDomain).toList()
+                response.data().stream().map(GuardrailDecisionLogsCrudServiceImpl::toDomain).toList(),
+                null,
+                response.totalIsLowerBound()
             );
         } catch (IllegalArgumentException e) {
             // The store refusing the caller's own paging (a page past its result window), not a search that went wrong:

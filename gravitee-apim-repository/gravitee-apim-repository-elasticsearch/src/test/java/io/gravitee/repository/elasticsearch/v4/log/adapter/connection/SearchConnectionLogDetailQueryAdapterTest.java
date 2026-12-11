@@ -80,6 +80,54 @@ class SearchConnectionLogDetailQueryAdapterTest {
     private static Stream<Arguments> getFilters() {
         return Stream.of(
             Arguments.of(
+                ConnectionLogDetailQuery.Filter.builder().applicationIds(Set.of("app-1")).build(),
+                """
+                {
+                   "from": 0,
+                   "size": 20,
+                   "query": {
+                       "bool": {
+                           "must": [
+                               {
+                                   "bool": {
+                                       "should": [
+                                           { "terms": { "application-id.keyword": [ "app-1" ] } },
+                                           { "terms": { "application-id": [ "app-1" ] } },
+                                           { "bool": { "must_not": { "exists": { "field": "application-id" } } } }
+                                       ]
+                                   }
+                               }
+                           ]
+                       }
+                   },"sort":[{"@timestamp":{"order":"desc"}},{"request-ended":{"order":"desc","unmapped_type":"boolean"}}]
+                }
+                """
+            ),
+            Arguments.of(
+                ConnectionLogDetailQuery.Filter.builder().planIds(Set.of("plan-1")).build(),
+                """
+                {
+                   "from": 0,
+                   "size": 20,
+                   "query": {
+                       "bool": {
+                           "must": [
+                               {
+                                   "bool": {
+                                       "should": [
+                                           { "terms": { "plan-id.keyword": [ "plan-1" ] } },
+                                           { "terms": { "plan-id": [ "plan-1" ] } },
+                                           { "bool": { "must_not": { "exists": { "field": "plan-id" } } } }
+                                       ]
+                                   }
+                               }
+                           ]
+                       }
+                   },"sort":[{"@timestamp":{"order":"desc"}},{"request-ended":{"order":"desc","unmapped_type":"boolean"}}]
+                }
+                """
+            ),
+            Arguments.of(
                 ConnectionLogDetailQuery.Filter.builder().apiIds(Set.of("f1608475-dd77-4603-a084-75dd775603e9")).build(),
                 """
                 {

@@ -21,6 +21,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.argThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -30,10 +31,13 @@ import static org.mockito.Mockito.when;
 import io.gravitee.definition.model.ExecutionMode;
 import io.gravitee.definition.model.flow.Flow;
 import io.gravitee.definition.model.flow.Step;
+import io.gravitee.gateway.policy.PolicyInitializationException;
 import io.gravitee.gateway.policy.PolicyMetadata;
 import io.gravitee.gateway.reactive.api.ExecutionPhase;
 import io.gravitee.gateway.reactive.api.policy.Policy;
 import io.gravitee.gateway.reactive.api.policy.http.HttpPolicy;
+import io.gravitee.gateway.reactive.core.context.DefaultExecutionContext;
+import io.gravitee.gateway.reactive.core.context.interruption.InterruptionFailureException;
 import io.gravitee.node.container.spring.SpringEnvironmentConfiguration;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -292,5 +296,75 @@ class HttpPolicyChainFactoryTest {
         final HttpPolicyChain policyChain = cut.create("flowchain-test", flow, ExecutionPhase.REQUEST);
 
         assertThat(policyChain.getPolicyDescriptions()).isNull();
+    }
+
+    @Test
+    void should_set_the_names_of_the_steps_that_have_one() {
+        // Given
+        final HttpPolicy namedPolicy = mock(HttpPolicy.class);
+        final HttpPolicy unnamedPolicy = mock(HttpPolicy.class);
+        final Flow flow = new Flow();
+        flow.setPre(List.of(step("policy-step1", "Add the organization header"), step("policy-step2", null)));
+        when(policyManager.create(eq(ExecutionPhase.REQUEST), any(PolicyMetadata.class))).thenReturn(namedPolicy).thenReturn(unnamedPolicy);
+
+        // When
+        final HttpPolicyChain policyChain = cut.create("flowchain-test", flow, ExecutionPhase.REQUEST);
+
+        // Then
+        assertThat(policyChain.getPolicyNames()).hasSize(1).containsEntry(namedPolicy, "Add the organization header");
+    }
+
+    @Test
+    void should_not_set_names_when_steps_have_no_name() {
+        // Given
+        final Flow flow = new Flow();
+        flow.setPre(List.of(step("policy-step1", " ")));
+        when(policyManager.create(eq(ExecutionPhase.REQUEST), any(PolicyMetadata.class))).thenReturn(mock(HttpPolicy.class));
+
+        // When
+        final HttpPolicyChain policyChain = cut.create("flowchain-test", flow, ExecutionPhase.REQUEST);
+
+        // Then
+        assertThat(policyChain.getPolicyNames()).isNull();
+    }
+
+    private static Step step(String policy, String name) {
+        final Step step = new Step();
+        step.setPolicy(policy);
+        step.setName(name);
+        step.setEnabled(true);
+        return step;
+    }
+
+    @Test
+    void should_reject_requests_reaching_a_step_whose_policy_cannot_be_initialized() {
+        final HttpPolicy nextPolicy = mock(HttpPolicy.class);
+        final Flow flow = mock(Flow.class);
+        final Step brokenStep = mock(Step.class);
+        final Step nextStep = mock(Step.class);
+        when(brokenStep.isEnabled()).thenReturn(true);
+        when(brokenStep.getPolicy()).thenReturn("broken");
+        when(nextStep.isEnabled()).thenReturn(true);
+        when(nextStep.getPolicy()).thenReturn("next");
+        when(flow.getPre()).thenReturn(List.of(brokenStep, nextStep));
+        when(
+            policyManager.create(eq(ExecutionPhase.REQUEST), argThat(metadata -> metadata != null && "broken".equals(metadata.getName())))
+        ).thenThrow(new PolicyInitializationException("broken", new IllegalStateException("Mock context failure")));
+        when(
+            policyManager.create(eq(ExecutionPhase.REQUEST), argThat(metadata -> metadata != null && "next".equals(metadata.getName())))
+        ).thenReturn(nextPolicy);
+
+        final HttpPolicyChain policyChain = cut.create("flowchain-test", flow, ExecutionPhase.REQUEST);
+
+        final DefaultExecutionContext ctx = TestExecutionContexts.httpExecutionContext();
+        policyChain
+            .execute(ctx)
+            .test()
+            .assertError(
+                error ->
+                    error instanceof InterruptionFailureException interruption &&
+                    "POLICY_INITIALIZATION_FAILED".equals(interruption.getExecutionFailure().key())
+            );
+        verify(nextPolicy, never()).onRequest(any());
     }
 }

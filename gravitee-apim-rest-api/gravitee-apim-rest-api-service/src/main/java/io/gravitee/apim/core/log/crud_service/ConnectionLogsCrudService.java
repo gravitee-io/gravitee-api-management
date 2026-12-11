@@ -62,8 +62,7 @@ public interface ConnectionLogsCrudService {
      * The same search, within a {@link SearchWindow}: a page cut at its last row, counted or not. The rows are those
      * the unbounded search serves for the same filters and page.
      *
-     * @throws IllegalArgumentException when the page starts at or past the window's last row, or when a bounded window
-     *     is combined with a body text filter (its pages are read from the body index, not cut there)
+     * @throws IllegalArgumentException when the page starts at or past the window's last row
      */
     SearchLogsResponse<BaseConnectionLog> searchApiConnectionLogs(
         ExecutionContext executionContext,

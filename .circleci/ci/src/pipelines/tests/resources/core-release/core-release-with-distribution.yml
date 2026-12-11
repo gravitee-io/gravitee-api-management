@@ -168,6 +168,19 @@ jobs:
           command: mvn clean deploy --activate-profiles gio-release --batch-mode -T 4 -DskipTests -Dskip.validation=true -Dgravitee.archrules.skip=true --settings .gravitee.settings.xml --update-snapshots -DaltDeploymentRepository=azure-artifacts-gravitee::https://pkgs.dev.azure.com/graviteeio/packages/_packaging/gravitee/maven/v1
       - cmd-save-maven-job-cache:
           jobName: job-publish-release
+  job-promote-release:
+    docker:
+      - image: cimg/openjdk:25.0.3-node
+    resource_class: medium
+    steps:
+      - checkout
+      - run:
+          name: Checkout tag core_4.13.0
+          command: git checkout core_4.13.0
+      - cmd-restore-maven-job-cache:
+          jobName: job-publish-release
+      - attach_workspace:
+          at: .
       - cmd-azure-artifacts-token
       - keeper/env-export:
           secret-url: keeper://TIlcGPFq4rN5GvgnZb9hng/field/password
@@ -321,6 +334,19 @@ workflows:
           name: Publish release
           requires:
             - Setup
+          filters:
+            branches:
+              ignore:
+                - /.*/
+            tags:
+              only:
+                - /^core_(\d+\.\d+\.\d+(-[a-z]+\.\d+)?)$/
+      - job-promote-release:
+          context:
+            - cicd-orchestrator
+          name: Promote the release to the public view
+          requires:
+            - Publish release
           filters:
             branches:
               ignore:

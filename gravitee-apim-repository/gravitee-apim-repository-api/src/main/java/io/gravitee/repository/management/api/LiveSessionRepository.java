@@ -17,6 +17,7 @@ package io.gravitee.repository.management.api;
 
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.repository.exceptions.TechnicalException;
+import io.gravitee.repository.management.api.search.LiveSessionCriteria;
 import io.gravitee.repository.management.api.search.Pageable;
 import io.gravitee.repository.management.model.LiveSession;
 import java.util.Date;
@@ -34,6 +35,12 @@ public interface LiveSessionRepository extends CrudRepository<LiveSession, Strin
      * instant keep their order from one page to the next.
      */
     Page<LiveSession> findByApiId(String apiId, Pageable pageable) throws TechnicalException;
+
+    /**
+     * The sessions that match the criteria, in the order of {@link #findByApiId}: newest {@code createdAt} first, then
+     * highest {@code id} first. The first page is page 0.
+     */
+    Page<LiveSession> search(LiveSessionCriteria criteria, Pageable pageable) throws TechnicalException;
 
     /**
      * Sets {@code stoppedAt} and {@code stoppedBy} of the session and nothing else, unless a stop is already stored: a

@@ -41,7 +41,10 @@ import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.v4.plan.PlanMode;
 import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import io.gravitee.definition.model.v4.plan.PlanStatus;
+import io.gravitee.rest.api.management.v2.rest.model.ApiProductPlan;
 import io.gravitee.rest.api.management.v2.rest.model.Error;
+import io.gravitee.rest.api.management.v2.rest.model.PlanSecurityType;
+import io.gravitee.rest.api.management.v2.rest.model.ProductPlanValidation;
 import io.gravitee.rest.api.management.v2.rest.model.UpdateGenericApiProductPlan;
 import io.gravitee.rest.api.management.v2.rest.resource.AbstractResourceTest;
 import io.gravitee.rest.api.model.EnvironmentEntity;
@@ -55,6 +58,7 @@ import jakarta.inject.Inject;
 import jakarta.ws.rs.core.Response;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.AfterEach;
@@ -105,6 +109,42 @@ class ApiProductPlanResourceTest extends AbstractResourceTest {
         reset(getPlansUseCase, updatePlanUseCase, planOperationsUseCase);
     }
 
+    private void denyPlanUpdate() {
+        when(
+            permissionService.hasPermission(
+                GraviteeContext.getExecutionContext(),
+                RolePermission.API_PRODUCT_PLAN,
+                API_PRODUCT_ID,
+                RolePermissionAction.UPDATE
+            )
+        ).thenReturn(false);
+    }
+
+    private static Plan aJwtPlan() {
+        return Plan.builder()
+            .id(PLAN_ID)
+            .name("My plan")
+            .validation(Plan.PlanValidationType.AUTO)
+            .referenceType(GenericPlanEntity.ReferenceType.API_PRODUCT)
+            .referenceId(API_PRODUCT_ID)
+            .definitionVersion(DefinitionVersion.V4)
+            .planDefinitionHttpV4(
+                io.gravitee.definition.model.v4.plan.Plan.builder()
+                    .id(PLAN_ID)
+                    .name("My plan")
+                    .security(
+                        PlanSecurity.builder()
+                            .type("jwt")
+                            .configuration("{\"signature\":\"HMAC_HS256\",\"resolverParameter\":\"a-key\"}")
+                            .build()
+                    )
+                    .mode(PlanMode.STANDARD)
+                    .status(PlanStatus.PUBLISHED)
+                    .build()
+            )
+            .build();
+    }
+
     @Nested
     class GetApiProductPlanTest {
 
@@ -136,6 +176,38 @@ class ApiProductPlanResourceTest extends AbstractResourceTest {
             var result = response.readEntity(io.gravitee.rest.api.management.v2.rest.model.BasePlan.class);
 
             assertAll(() -> assertThat(result.getId()).isEqualTo(PLAN_ID), () -> assertThat(result.getName()).isEqualTo(plan.getName()));
+        }
+
+        @Test
+        void should_return_security_configuration_when_user_can_update_plans() {
+            when(getPlansUseCase.execute(any())).thenReturn(GetPlansUseCase.Output.single(Optional.of(aJwtPlan())));
+
+            final Response response = rootTarget().request().get();
+
+            assertThat(response.getStatus()).isEqualTo(OK_200);
+            var result = response.readEntity(ApiProductPlan.class);
+            assertThat(result.getSecurity().getType()).isEqualTo(PlanSecurityType.JWT);
+            assertThat(result.getSecurity().getConfiguration()).isEqualTo(Map.of("signature", "HMAC_HS256", "resolverParameter", "a-key"));
+        }
+
+        @Test
+        void should_return_plan_without_security_configuration_when_user_cannot_update_plans() {
+            when(getPlansUseCase.execute(any())).thenReturn(GetPlansUseCase.Output.single(Optional.of(aJwtPlan())));
+            denyPlanUpdate();
+
+            final Response response = rootTarget().request().get();
+
+            assertThat(response.getStatus()).isEqualTo(OK_200);
+            var result = response.readEntity(ApiProductPlan.class);
+            assertAll(
+                () -> assertThat(result.getSecurity().getType()).isEqualTo(PlanSecurityType.JWT),
+                () -> assertThat(result.getSecurity().getConfiguration()).isNull(),
+                () -> assertThat(result.getId()).isEqualTo(PLAN_ID),
+                () -> assertThat(result.getName()).isEqualTo("My plan"),
+                () -> assertThat(result.getStatus()).isEqualTo(io.gravitee.rest.api.management.v2.rest.model.PlanStatus.PUBLISHED),
+                () -> assertThat(result.getMode()).isEqualTo(io.gravitee.rest.api.management.v2.rest.model.PlanMode.STANDARD),
+                () -> assertThat(result.getValidation()).isEqualTo(ProductPlanValidation.AUTO)
+            );
         }
 
         @Test

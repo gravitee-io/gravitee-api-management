@@ -23,6 +23,7 @@ import io.gravitee.gateway.reactive.api.ExecutionPhase;
 import io.gravitee.gateway.reactive.api.hook.HttpHook;
 import io.gravitee.gateway.reactive.api.policy.http.HttpPolicy;
 import io.gravitee.gateway.reactive.policy.HttpPolicyChain;
+import io.gravitee.gateway.reactive.policy.InitializationFailedPolicy;
 import io.gravitee.gateway.reactive.policy.PolicyManager;
 import io.gravitee.gateway.reactive.policy.tracing.TracingPolicyHook;
 import io.gravitee.node.api.cache.Cache;
@@ -75,15 +76,24 @@ public class DefaultSharedPolicyGroupPolicyChainFactory implements SharedPolicyG
 
     private HttpPolicyChain buildPolicyChain(final String id, final List<Step> steps, final ExecutionPhase phase) {
         final List<HttpPolicy> policies = new ArrayList<>(steps.size());
+        final Map<HttpPolicy, String> names = new IdentityHashMap<>();
         final Map<HttpPolicy, String> descriptions = new IdentityHashMap<>();
         for (Step step : steps) {
             if (!step.isEnabled()) continue;
             if (step.getPolicy().equals(SharedPolicyGroupPolicy.POLICY_ID)) {
                 log.warn("Nested Shared Policy Group is not supported. The Shared Policy Group {} will be ignored", step.getName());
             } else {
-                HttpPolicy policy = (HttpPolicy) policyManager.create(phase, buildPolicyMetadata(step));
+                HttpPolicy policy = InitializationFailedPolicy.createOrReject(
+                    () -> policyManager.create(phase, buildPolicyMetadata(step)),
+                    id,
+                    step.getName(),
+                    step.getPolicy(),
+                    phase
+                );
                 if (policy != null) {
                     policies.add(policy);
+                    String name = step.getName();
+                    if (name != null && !name.isBlank()) names.put(policy, name);
                     String desc = step.getDescription();
                     if (desc != null && !desc.isBlank()) descriptions.put(policy, desc);
                 }
@@ -91,6 +101,9 @@ public class DefaultSharedPolicyGroupPolicyChainFactory implements SharedPolicyG
         }
         HttpPolicyChain policyChain = new HttpPolicyChain(id, policies, phase);
         policyChain.addHooks(policyHooks);
+        if (!names.isEmpty()) {
+            policyChain.setPolicyNames(names);
+        }
         if (!descriptions.isEmpty()) {
             policyChain.setPolicyDescriptions(descriptions);
         }

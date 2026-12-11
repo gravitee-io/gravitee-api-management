@@ -18,22 +18,27 @@ package io.gravitee.repository.elasticsearch.v4.log;
 import static org.assertj.core.api.Assertions.*;
 
 import io.gravitee.common.http.HttpMethod;
+import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.repository.common.query.QueryContext;
 import io.gravitee.repository.elasticsearch.AbstractElasticsearchRepositoryTest;
 import io.gravitee.repository.elasticsearch.TimeProvider;
+import io.gravitee.repository.elasticsearch.configuration.RepositoryConfiguration;
 import io.gravitee.repository.log.v4.model.connection.ConnectionLogDetail;
 import io.gravitee.repository.log.v4.model.connection.ConnectionLogDetailQuery;
+import io.gravitee.repository.log.v4.model.connection.ConnectionLogRequestIds;
 import io.gravitee.repository.log.v4.model.message.AggregatedMessageLog;
 import io.gravitee.repository.log.v4.model.message.MessageLogQuery;
 import jakarta.annotation.PostConstruct;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.util.ReflectionTestUtils;
 
 public class LogElasticsearchRepositoryTest extends AbstractElasticsearchRepositoryTest {
 
@@ -44,6 +49,9 @@ public class LogElasticsearchRepositoryTest extends AbstractElasticsearchReposit
 
     @Autowired
     private TimeProvider timeProvider;
+
+    @Autowired
+    private RepositoryConfiguration configuration;
 
     private String today;
     private String yesterday;
@@ -295,6 +303,104 @@ public class LogElasticsearchRepositoryTest extends AbstractElasticsearchReposit
     }
 
     @Nested
+    class SearchConnectionLogRequestIds {
+
+        private static final String APPLICATION_WITH_OLDER_MATCHES = "6ffeb3b3-af27-4037-beb3-b3af27c037b4";
+        private static final String PLAN_WITH_OLDER_MATCHES = "733b78f1-1a16-4c16-bb78-f11a16ac1693";
+        private static final String MATCH_WITHOUT_APPLICATION = "0b266000-0000-4000-8000-0000000000c1";
+        private static final String OLDER_MATCH = "0b266000-0000-4000-8000-0000000000a1";
+        private static final String OLDEST_MATCH = "0b266000-0000-4000-8000-0000000000a2";
+
+        private final ConnectionLogDetailQuery.Filter apiKeyBodies = ConnectionLogDetailQuery.Filter.builder().bodyText("API Key").build();
+
+        @Test
+        void should_return_the_request_ids_of_the_details_search_in_its_order() {
+            var details = logV4Repository.searchConnectionLogDetails(
+                queryContext,
+                ConnectionLogDetailQuery.builder().filter(apiKeyBodies).size(100).build()
+            );
+
+            var result = logV4Repository.searchConnectionLogRequestIds(
+                queryContext,
+                apiKeyBodies,
+                List.of(DefinitionVersion.V2, DefinitionVersion.V4)
+            );
+
+            assertThat(details.data()).extracting(ConnectionLogDetail::getApiId).contains("f1608475-dd77-4603-a084-75dd775603e9");
+            assertThat(result.requestIds())
+                .isNotEmpty()
+                .containsExactlyElementsOf(details.data().stream().map(ConnectionLogDetail::getRequestId).distinct().toList())
+                // v2, keyed by its document id
+                .contains("29381bce-df59-47b2-b81b-cedf59c7b23b");
+            assertThat(result.complete()).isTrue();
+        }
+
+        @Test
+        void should_read_only_the_logs_of_the_definition_versions_given() {
+            var result = logV4Repository.searchConnectionLogRequestIds(queryContext, apiKeyBodies, List.of(DefinitionVersion.V4));
+
+            assertThat(result.requestIds()).isNotEmpty().doesNotContain("29381bce-df59-47b2-b81b-cedf59c7b23b");
+        }
+
+        @Test
+        void should_read_no_more_ids_than_one_terms_query_may_hold_and_say_others_were_left_out() {
+            var newest = logV4Repository
+                .searchConnectionLogDetails(queryContext, ConnectionLogDetailQuery.builder().filter(apiKeyBodies).size(3).build())
+                .data();
+
+            var result = withMaxTermsCount(3, () ->
+                logV4Repository.searchConnectionLogRequestIds(
+                    queryContext,
+                    apiKeyBodies,
+                    List.of(DefinitionVersion.V2, DefinitionVersion.V4)
+                )
+            );
+
+            assertThat(result.requestIds()).containsExactlyElementsOf(newest.stream().map(ConnectionLogDetail::getRequestId).toList());
+            assertThat(result.complete()).isFalse();
+        }
+
+        @Test
+        void should_reach_the_older_matches_of_an_application_behind_the_newer_matches_of_others() {
+            var result = searchNewestMatchesOf3(bodyMatchesOnApplicationsAndPlans().applicationIds(Set.of(APPLICATION_WITH_OLDER_MATCHES)));
+
+            assertThat(result.requestIds()).containsExactly(MATCH_WITHOUT_APPLICATION, OLDER_MATCH, OLDEST_MATCH);
+            assertThat(result.complete()).isTrue();
+        }
+
+        @Test
+        void should_reach_the_older_matches_of_a_plan_behind_the_newer_matches_of_others() {
+            var result = searchNewestMatchesOf3(bodyMatchesOnApplicationsAndPlans().planIds(Set.of(PLAN_WITH_OLDER_MATCHES)));
+
+            assertThat(result.requestIds()).containsExactly(MATCH_WITHOUT_APPLICATION, OLDER_MATCH, OLDEST_MATCH);
+            assertThat(result.complete()).isTrue();
+        }
+
+        /** Newest first: three matches of another application and plan, one written before 4.13 (neither field), two of the application and plan. */
+        private ConnectionLogDetailQuery.Filter.FilterBuilder bodyMatchesOnApplicationsAndPlans() {
+            return ConnectionLogDetailQuery.Filter.builder().apiIds(Set.of("a9b8c7d6-0000-4000-8000-00000000266a")).bodyText("needle266");
+        }
+
+        private ConnectionLogRequestIds searchNewestMatchesOf3(ConnectionLogDetailQuery.Filter.FilterBuilder filter) {
+            return withMaxTermsCount(3, () ->
+                logV4Repository.searchConnectionLogRequestIds(queryContext, filter.build(), List.of(DefinitionVersion.V4))
+            );
+        }
+
+        @Test
+        void should_return_none_when_no_log_matches() {
+            var result = logV4Repository.searchConnectionLogRequestIds(
+                queryContext,
+                ConnectionLogDetailQuery.Filter.builder().apiIds(Set.of("notExisting")).build(),
+                List.of(DefinitionVersion.V2, DefinitionVersion.V4)
+            );
+
+            assertThat(result.requestIds()).isEmpty();
+            assertThat(result.complete()).isTrue();
+        }
+    }
+
+    @Nested
     class SearchAggregateMessageLog {
 
         @Test
@@ -524,6 +630,16 @@ public class LogElasticsearchRepositoryTest extends AbstractElasticsearchReposit
                     .extracting(AggregatedMessageLog::getRequestId, AggregatedMessageLog::getCorrelationId)
                     .containsExactly(tuple("d789ffdc-d092-4675-97a9-213cf569350d", "8d6d8bd5-bc42-4aea-ad8b-d5bc421aea48"));
             });
+        }
+    }
+
+    private <T> T withMaxTermsCount(int maxTermsCount, Supplier<T> search) {
+        int previous = configuration.getMaxTermsCount();
+        ReflectionTestUtils.setField(configuration, "maxTermsCount", maxTermsCount);
+        try {
+            return search.get();
+        } finally {
+            ReflectionTestUtils.setField(configuration, "maxTermsCount", previous);
         }
     }
 }

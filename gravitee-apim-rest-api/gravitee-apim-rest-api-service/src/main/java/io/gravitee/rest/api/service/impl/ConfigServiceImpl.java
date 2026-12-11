@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.service.impl;
 
+import static io.gravitee.rest.api.model.parameters.Key.LIVE_SESSIONS_MAX_DURATION;
 import static io.gravitee.rest.api.service.impl.ParameterServiceImpl.KV_SEPARATOR;
 import static io.gravitee.rest.api.service.impl.ParameterServiceImpl.SEPARATOR;
 import static java.util.Collections.emptyList;
@@ -41,6 +42,7 @@ import io.gravitee.rest.api.model.settings.ConsoleReCaptcha;
 import io.gravitee.rest.api.model.settings.ConsoleSettingsEntity;
 import io.gravitee.rest.api.model.settings.Email;
 import io.gravitee.rest.api.model.settings.Enabled;
+import io.gravitee.rest.api.model.settings.LiveSessions;
 import io.gravitee.rest.api.model.settings.Newsletter;
 import io.gravitee.rest.api.model.settings.PortalAuthentication;
 import io.gravitee.rest.api.model.settings.PortalConfigEntity;
@@ -58,6 +60,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.CustomLog;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -105,6 +108,9 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
     private PortalAddressDomainService portalAddressDomainService;
 
     private static final String SENSITIVE_VALUE = "********";
+
+    // Every portal page load reads the console settings: an unusable value is reported once per start, not per read.
+    private final AtomicBoolean unusableLiveSessionsMaxDurationReported = new AtomicBoolean();
 
     @Override
     public boolean portalLoginForced(ExecutionContext executionContext) {
@@ -179,12 +185,36 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
             executionContext.getOrganizationId(),
             ParameterReferenceType.ORGANIZATION
         );
+        loadLiveSessions(executionContext, consoleConfigEntity);
         enhanceFromConfigFile(consoleConfigEntity);
 
         enhanceUrlFromService(executionContext, consoleConfigEntity);
         hideForTrialInstance(consoleConfigEntity);
 
         return consoleConfigEntity;
+    }
+
+    /**
+     * Outside the generic loading: the save must never write it, and a value that cannot be used must not fail the read.
+     */
+    private void loadLiveSessions(ExecutionContext executionContext, ConsoleSettingsEntity consoleSettings) {
+        consoleSettings.getLiveSessions().setMaxDuration(liveSessionsMaxDuration(executionContext));
+        consoleSettings.getMetadata().add(ConsoleSettingsEntity.METADATA_READONLY, LIVE_SESSIONS_MAX_DURATION.key());
+    }
+
+    private long liveSessionsMaxDuration(ExecutionContext executionContext) {
+        var value = parameterService.find(executionContext, LIVE_SESSIONS_MAX_DURATION, ParameterReferenceType.SYSTEM);
+        return LiveSessions.usableMaxDuration(value).orElseGet(() -> {
+            if (unusableLiveSessionsMaxDurationReported.compareAndSet(false, true)) {
+                log.warn(
+                    "Ignoring the value [{}] of [{}], which is not a positive number of milliseconds. Using the default, {}.",
+                    value,
+                    LIVE_SESSIONS_MAX_DURATION.key(),
+                    LIVE_SESSIONS_MAX_DURATION.defaultValue()
+                );
+            }
+            return LiveSessions.DEFAULT_MAX_DURATION;
+        });
     }
 
     /**

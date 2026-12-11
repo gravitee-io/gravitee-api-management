@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import io.gravitee.repository.exceptions.TechnicalException;
+import io.gravitee.repository.management.api.search.LiveSessionCriteria;
 import io.gravitee.repository.management.api.search.Pageable;
 import io.gravitee.repository.management.api.search.builder.PageableBuilder;
 import io.gravitee.repository.management.model.LiveSession;
@@ -40,9 +41,17 @@ class LiveSessionRepositoryTest extends AbstractManagementRepositoryTest {
 
     private static final long LONGER_THAN_AN_INT = Integer.MAX_VALUE + 1L;
     private static final String LISTED_API = "api-listed";
+    private static final String ENVIRONMENT = "DEFAULT";
     private static final long CREATED_AT = 1700000000123L;
     private static final Date STOPPED_AT = new Date(1700000100456L);
     private static final String STOPPED_BY = "user-2";
+    private static final String USER = "user-searched";
+    private static final String RUNNING_ID = "session-running";
+    /** The stored end of a searched session created at {@code CREATED_AT}: expired then, while a newer one still runs. */
+    private static final Date NOW = new Date(CREATED_AT + LONGER_THAN_AN_INT);
+    /** The stored end of {@code session-newest} in the fixtures. */
+    private static final long END_OF_THE_NEWEST = 1650003600000L;
+    private static final String CHECKOUT = "Checkout";
     private static final String NAME_WITH_AN_EMOJI = "Bug \uD83D\uDC1E header";
 
     private static final LiveSession.Filters THREE_FILTERS = LiveSession.Filters.builder()
@@ -151,6 +160,7 @@ class LiveSessionRepositoryTest extends AbstractManagementRepositoryTest {
                 .createdBy("user-1")
                 .createdAt(new Date(1600000000000L))
                 .duration(900000L)
+                .endsAt(new Date(1600000900000L))
                 .includeBodies(true)
                 .deploymentId("deployment-1")
                 .filters(THREE_FILTERS)
@@ -311,6 +321,339 @@ class LiveSessionRepositoryTest extends AbstractManagementRepositoryTest {
         // Then
         assertThat(page.getContent()).isEmpty();
         assertThat(page.getTotalElements()).isZero();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({ "RUNNING, session-running", "STOPPED, session-stopped", "EXPIRED, session-expired" })
+    void should_search_the_sessions_of_one_status(LiveSessionCriteria.Status status, String expectedSessionId) throws Exception {
+        // Given
+        createOneSessionOfEachStatus();
+
+        // When
+        var page = liveSessionRepository.search(searched().statuses(Set.of(status)).now(NOW).build(), page(0, 10));
+
+        // Then
+        assertThat(page.getContent()).extracting(LiveSession::getId).containsExactly(expectedSessionId);
+        assertThat(page.getTotalElements()).isOne();
+    }
+
+    @Test
+    void should_search_every_session_but_the_running_ones_when_searching_the_stopped_and_expired_ones() throws Exception {
+        // Given
+        createOneSessionOfEachStatus();
+
+        // When
+        var page = liveSessionRepository.search(
+            searched().statuses(Set.of(LiveSessionCriteria.Status.STOPPED, LiveSessionCriteria.Status.EXPIRED)).now(NOW).build(),
+            page(0, 10)
+        );
+
+        // Then
+        assertThat(page.getContent()).extracting(LiveSession::getId).containsExactly("session-stopped", "session-expired");
+    }
+
+    @Test
+    void should_search_no_running_session_once_every_session_has_ended() throws Exception {
+        // Given
+        createSearchedSession("session-stopped", CREATED_AT + 1, LiveSessionRepositoryTest::stopped);
+        createSearchedSession("session-expired", CREATED_AT, UnaryOperator.identity());
+
+        // When
+        var page = liveSessionRepository.search(
+            searched().statuses(Set.of(LiveSessionCriteria.Status.RUNNING)).now(NOW).build(),
+            page(0, 10)
+        );
+
+        // Then
+        assertThat(page.getContent()).isEmpty();
+        assertThat(page.getTotalElements()).isZero();
+    }
+
+    /** Strict on the stored end: at that very instant, a session has expired. */
+    @ParameterizedTest(name = "{1} at {0} ms from the end")
+    @CsvSource({ "-1, RUNNING, EXPIRED", "0, EXPIRED, RUNNING" })
+    void should_keep_a_session_by_the_status_it_has_at_the_instant_of_the_search(
+        long fromTheEnd,
+        LiveSessionCriteria.Status status,
+        LiveSessionCriteria.Status otherStatus
+    ) throws Exception {
+        // Given
+        createSearchedSession("session-searched", CREATED_AT, UnaryOperator.identity());
+        var now = new Date(NOW.getTime() + fromTheEnd);
+
+        // When
+        var kept = liveSessionRepository.search(searched().statuses(Set.of(status)).now(now).build(), page(0, 10));
+        var left = liveSessionRepository.search(searched().statuses(Set.of(otherStatus)).now(now).build(), page(0, 10));
+
+        // Then
+        assertThat(kept.getContent()).extracting(LiveSession::getId).containsExactly("session-searched");
+        assertThat(left.getContent()).isEmpty();
+    }
+
+    @Test
+    void should_search_two_sessions_within_their_duration_as_running_and_neither_as_expired() throws Exception {
+        // Given
+        createSearchedSession("session-running-first", CREATED_AT + 1, UnaryOperator.identity());
+        createSearchedSession("session-running-second", CREATED_AT + 2, UnaryOperator.identity());
+
+        // When
+        var running = liveSessionRepository.search(
+            searched().statuses(Set.of(LiveSessionCriteria.Status.RUNNING)).now(NOW).build(),
+            page(0, 10)
+        );
+        var expired = liveSessionRepository.search(
+            searched().statuses(Set.of(LiveSessionCriteria.Status.EXPIRED)).now(NOW).build(),
+            page(0, 10)
+        );
+
+        // Then
+        assertThat(running.getContent()).extracting(LiveSession::getId).containsExactly("session-running-second", "session-running-first");
+        assertThat(expired.getContent()).isEmpty();
+    }
+
+    @Test
+    void should_keep_the_end_of_a_session_when_renaming_it() throws Exception {
+        // When
+        liveSessionRepository.updateName("session-newest", "Renamed");
+
+        // Then
+        assertThat(liveSessionRepository.findById("session-newest"))
+            .get()
+            .extracting(session -> session.getEndsAt().getTime())
+            .isEqualTo(END_OF_THE_NEWEST);
+    }
+
+    @Test
+    void should_keep_the_end_of_a_session_when_stopping_it() throws Exception {
+        // When
+        liveSessionRepository.stop("session-newest", STOPPED_AT, STOPPED_BY);
+
+        // Then
+        assertThat(liveSessionRepository.findById("session-newest"))
+            .get()
+            .extracting(session -> session.getEndsAt().getTime())
+            .isEqualTo(END_OF_THE_NEWEST);
+    }
+
+    @Test
+    void should_refuse_a_status_without_the_instant_to_decide_it_at() {
+        // When
+        var failure = catchThrowable(() ->
+            liveSessionRepository.search(searched().statuses(Set.of(LiveSessionCriteria.Status.RUNNING)).build(), page(0, 10))
+        );
+
+        // Then
+        assertThat(failure).isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    void should_count_the_ended_sessions_without_the_running_one() throws Exception {
+        // Given
+        for (int i = 0; i < 10; i++) {
+            createSearchedSession(
+                "session-ended-" + i,
+                CREATED_AT - i,
+                i % 2 == 0 ? LiveSessionRepositoryTest::stopped : UnaryOperator.identity()
+            );
+        }
+        createSearchedSession(RUNNING_ID, CREATED_AT + 1, UnaryOperator.identity());
+
+        // When
+        var page = liveSessionRepository.search(
+            searched().statuses(Set.of(LiveSessionCriteria.Status.STOPPED, LiveSessionCriteria.Status.EXPIRED)).now(NOW).build(),
+            page(0, 10)
+        );
+
+        // Then
+        assertThat(page.getContent()).hasSize(10).extracting(LiveSession::getId).doesNotContain(RUNNING_ID);
+        assertThat(page.getPageElements()).isEqualTo(10);
+        assertThat(page.getTotalElements()).isEqualTo(10);
+    }
+
+    @Test
+    void should_search_the_sessions_created_by_exactly_one_user() throws Exception {
+        // Given
+        createSearchedSession("session-by-user", CREATED_AT, session -> session.toBuilder().createdBy(USER).build());
+        createSearchedSession("session-by-another-user", CREATED_AT, session -> session.toBuilder().createdBy(USER + "0").build());
+
+        // When
+        var page = liveSessionRepository.search(searched().createdBy(USER).build(), page(0, 10));
+
+        // Then
+        assertThat(page.getContent()).extracting(LiveSession::getId).containsExactly("session-by-user");
+    }
+
+    @Test
+    void should_search_the_sessions_stopped_by_exactly_one_user() throws Exception {
+        // Given
+        createSearchedSession("session-by-user", CREATED_AT, session -> stopped(session).toBuilder().stoppedBy(USER).build());
+        createSearchedSession("session-by-another-user", CREATED_AT, session -> stopped(session).toBuilder().stoppedBy(USER + "0").build());
+        createSearchedSession("session-not-stopped", CREATED_AT, UnaryOperator.identity());
+
+        // When
+        var page = liveSessionRepository.search(searched().stoppedBy(USER).build(), page(0, 10));
+
+        // Then
+        assertThat(page.getContent()).extracting(LiveSession::getId).containsExactly("session-by-user");
+    }
+
+    @Test
+    void should_search_the_sessions_whose_name_contains_the_query_ignoring_case() throws Exception {
+        // Given
+        createSearchedSession("session-start", CREATED_AT + 2, session -> session.toBuilder().name("Checkout errors").build());
+        createSearchedSession("session-end", CREATED_AT + 1, session -> session.toBuilder().name("Slow CHECKOUT").build());
+        createSearchedSession("session-other-name", CREATED_AT, session -> session.toBuilder().name("Missing header").build());
+
+        // When
+        var page = liveSessionRepository.search(searched().query("cHeCkOuT").build(), page(0, 10));
+
+        // Then
+        assertThat(page.getContent()).extracting(LiveSession::getId).containsExactly("session-start", "session-end");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("specialCharacters")
+    void should_search_the_query_as_literal_text(String query, String literalName, String patternName) throws Exception {
+        // Given
+        createSearchedSession("session-literal", CREATED_AT + 1, session -> session.toBuilder().name(literalName).build());
+        createSearchedSession("session-pattern", CREATED_AT, session -> session.toBuilder().name(patternName).build());
+
+        // When
+        var page = liveSessionRepository.search(searched().query(query).build(), page(0, 10));
+
+        // Then
+        assertThat(page.getContent()).extracting(LiveSession::getId).containsExactly("session-literal");
+    }
+
+    /** Each name of the second column matches the query only if the query is read as a SQL LIKE pattern or a regex. */
+    private static Stream<Arguments> specialCharacters() {
+        return Stream.of(
+            Arguments.of("100%", "Rate 100% errors", "Rate 100 errors"),
+            Arguments.of("a_b", "a_b header", "axb header"),
+            Arguments.of("alert!", "Alert! now", "Alert now"),
+            Arguments.of("[x]", "[x] tag", "plain x tag"),
+            Arguments.of("v1.2", "v1.2 rollout", "v1x2 rollout"),
+            Arguments.of("(beta)", "Login (beta)", "Login beta"),
+            Arguments.of("a\\Eb", "Path a\\Eb", "Path ab"),
+            Arguments.of("a\\Qb", "Path a\\Qb", "Path ab"),
+            Arguments.of("a\\b", "Data a\\b", "Data ab"),
+            Arguments.of("v1$", "Price v1$ plan", "Price v1")
+        );
+    }
+
+    @Test
+    void should_search_the_sessions_whose_name_creator_and_stopper_all_match() throws Exception {
+        // Given
+        createSearchedSession("session-matching", CREATED_AT, session ->
+            stopped(session).toBuilder().name(CHECKOUT).createdBy(USER).build()
+        );
+        createSearchedSession("session-other-name", CREATED_AT, session ->
+            stopped(session).toBuilder().name("Other").createdBy(USER).build()
+        );
+        createSearchedSession("session-other-creator", CREATED_AT, session -> stopped(session).toBuilder().name(CHECKOUT).build());
+        createSearchedSession("session-other-stopper", CREATED_AT, session ->
+            stopped(session).toBuilder().name(CHECKOUT).createdBy(USER).stoppedBy(USER).build()
+        );
+
+        // When
+        var page = liveSessionRepository.search(searched().query("checkout").createdBy(USER).stoppedBy(STOPPED_BY).build(), page(0, 10));
+
+        // Then
+        assertThat(page.getContent()).extracting(LiveSession::getId).containsExactly("session-matching");
+    }
+
+    @Test
+    void should_search_the_sessions_whose_status_and_creator_both_match() throws Exception {
+        // Given
+        createSearchedSession("session-matching", CREATED_AT, session -> session.toBuilder().createdBy(USER).build());
+        createSearchedSession("session-other-status", CREATED_AT, session -> stopped(session).toBuilder().createdBy(USER).build());
+        createSearchedSession("session-other-creator", CREATED_AT, UnaryOperator.identity());
+
+        // When
+        var page = liveSessionRepository.search(
+            searched().statuses(Set.of(LiveSessionCriteria.Status.EXPIRED)).now(NOW).createdBy(USER).build(),
+            page(0, 10)
+        );
+
+        // Then
+        assertThat(page.getContent()).extracting(LiveSession::getId).containsExactly("session-matching");
+    }
+
+    @Test
+    void should_search_the_sessions_of_the_same_instant_by_descending_id_without_repeating_nor_skipping_any() throws Exception {
+        // Given
+        createListedSession("session-b", CREATED_AT);
+        createListedSession("session-e", CREATED_AT);
+        createListedSession("session-a", CREATED_AT);
+        createListedSession("session-d", CREATED_AT);
+        createListedSession("session-c", CREATED_AT);
+
+        // When
+        var ids = new ArrayList<String>();
+        for (int pageNumber = 0; pageNumber < 3; pageNumber++) {
+            liveSessionRepository
+                .search(searched().statuses(Set.of(LiveSessionCriteria.Status.EXPIRED)).now(NOW).build(), page(pageNumber, 2))
+                .getContent()
+                .forEach(session -> ids.add(session.getId()));
+        }
+
+        // Then
+        assertThat(ids).containsExactly("session-e", "session-d", "session-c", "session-b", "session-a");
+    }
+
+    @ParameterizedTest(name = "page {0}")
+    @CsvSource({ "0", "1", "2" })
+    void should_search_without_filter_what_the_list_returns(int pageNumber) throws Exception {
+        // Given
+        createListedSession("session-b", CREATED_AT);
+        createListedSession("session-a", CREATED_AT + 1);
+        createSearchedSession("session-c", CREATED_AT, LiveSessionRepositoryTest::stopped);
+        createSessionNewerThanTheFixture("another-api");
+
+        // When
+        var page = liveSessionRepository.search(searched().statuses(Set.of()).build(), page(pageNumber, 2));
+
+        // Then
+        var listed = liveSessionRepository.findByApiId(LISTED_API, page(pageNumber, 2));
+        assertThat(page.getContent()).isEqualTo(listed.getContent());
+        assertThat(page.getPageNumber()).isEqualTo(listed.getPageNumber());
+        assertThat(page.getPageElements()).isEqualTo(listed.getPageElements());
+        assertThat(page.getTotalElements()).isEqualTo(listed.getTotalElements());
+    }
+
+    @Test
+    void should_leave_the_sessions_of_another_api_out_of_the_search() throws Exception {
+        // Given
+        createSearchedSession("session-searched", CREATED_AT, session -> session.toBuilder().name(CHECKOUT).createdBy(USER).build());
+        liveSessionRepository.create(
+            aSession().toBuilder().id("session-of-another-api").apiId("another-api").name(CHECKOUT).createdBy(USER).build()
+        );
+
+        // When
+        var page = liveSessionRepository.search(
+            searched().statuses(Set.of(LiveSessionCriteria.Status.EXPIRED)).now(NOW).query("checkout").createdBy(USER).build(),
+            page(0, 10)
+        );
+
+        // Then
+        assertThat(page.getContent()).extracting(LiveSession::getId).containsExactly("session-searched");
+        assertThat(page.getTotalElements()).isOne();
+    }
+
+    @Test
+    void should_leave_the_sessions_of_the_same_api_in_another_environment_out_of_the_search() throws Exception {
+        // Given
+        createSearchedSession("session-searched", CREATED_AT, UnaryOperator.identity());
+        createSearchedSession("session-of-another-environment", CREATED_AT + 1, session ->
+            session.toBuilder().environmentId("another-environment").build()
+        );
+
+        // When
+        var page = liveSessionRepository.search(searched().build(), page(0, 10));
+
+        // Then
+        assertThat(page.getContent()).extracting(LiveSession::getId).containsExactly("session-searched");
+        assertThat(page.getTotalElements()).isOne();
     }
 
     @Test
@@ -592,15 +935,35 @@ class LiveSessionRepositoryTest extends AbstractManagementRepositoryTest {
     }
 
     private void createSessionNewerThanTheFixture(String apiId) throws TechnicalException {
-        liveSessionRepository.create(aSession().toBuilder().apiId(apiId).createdAt(new Date(1900000000000L)).build());
+        liveSessionRepository.create(startedAt(1900000000000L).apiId(apiId).build());
     }
 
     private void createListedSession(String id, long createdAt) throws TechnicalException {
-        liveSessionRepository.create(aSession().toBuilder().id(id).apiId(LISTED_API).createdAt(new Date(createdAt)).build());
+        liveSessionRepository.create(startedAt(createdAt).id(id).apiId(LISTED_API).build());
+    }
+
+    private void createSearchedSession(String id, long createdAt, UnaryOperator<LiveSession> change) throws TechnicalException {
+        liveSessionRepository.create(change.apply(startedAt(createdAt).id(id).apiId(LISTED_API).build()));
+    }
+
+    /** Newest first: one still running at {@code NOW}, one stopped, and one whose duration ends at {@code NOW}. */
+    private void createOneSessionOfEachStatus() throws TechnicalException {
+        createSearchedSession(RUNNING_ID, CREATED_AT + 2, UnaryOperator.identity());
+        createSearchedSession("session-stopped", CREATED_AT + 1, LiveSessionRepositoryTest::stopped);
+        createSearchedSession("session-expired", CREATED_AT, UnaryOperator.identity());
+    }
+
+    private static LiveSessionCriteria.LiveSessionCriteriaBuilder searched() {
+        return LiveSessionCriteria.builder().apiId(LISTED_API).environmentId(ENVIRONMENT);
     }
 
     private static Pageable page(int pageNumber, int pageSize) {
         return new PageableBuilder().pageNumber(pageNumber).pageSize(pageSize).build();
+    }
+
+    /** A session of {@link #aSession()} that started at {@code createdAt}, its end moved with its start. */
+    private static LiveSession.LiveSessionBuilder startedAt(long createdAt) {
+        return aSession().toBuilder().createdAt(new Date(createdAt)).endsAt(new Date(createdAt + LONGER_THAN_AN_INT));
     }
 
     private static LiveSession stopped(LiveSession session) {
@@ -610,12 +973,13 @@ class LiveSessionRepositoryTest extends AbstractManagementRepositoryTest {
     private static LiveSession aSession() {
         return LiveSession.builder()
             .id("session-new")
-            .environmentId("DEFAULT")
+            .environmentId(ENVIRONMENT)
             .apiId("api-1")
             .name("n".repeat(256))
             .createdBy("user-1")
             .createdAt(new Date(1700000000123L))
             .duration(LONGER_THAN_AN_INT)
+            .endsAt(new Date(1700000000123L + LONGER_THAN_AN_INT))
             .includeBodies(true)
             .deploymentId("deployment-3")
             .build();

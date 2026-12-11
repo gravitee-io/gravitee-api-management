@@ -29,4 +29,10 @@ public interface CertificateSigningRequestValidationDomainService {
      * @throws InvalidCertificateSigningRequestException when the content is anything else
      */
     void validate(CertificateSigningRequest csr);
+
+    /**
+     * The subject of a request that passed {@link #validate(CertificateSigningRequest)}, in RFC 2253 form (e.g.
+     * {@code CN=payments.example.test,O=Example,C=CH}), or {@code null} if it cannot be read.
+     */
+    String subject(CertificateSigningRequest csr);
 }

@@ -15,6 +15,7 @@
  */
 package io.gravitee.gamma.module.platform.rest.resource.am;
 
+import io.gravitee.apim.plugin.gamma.api.audit.CurrentAuditInfo;
 import io.gravitee.gamma.module.platform.core.am.use_case.connection.GetAmConnectionUseCase;
 import io.gravitee.gamma.module.platform.core.am.use_case.connection.SaveAmConnectionUseCase;
 import io.gravitee.gamma.module.platform.core.am.use_case.connection.TestAmConnectionUseCase;
@@ -67,14 +68,7 @@ public class AmConnectionResource {
     }
 
     @PUT
-    @Permissions(
-        {
-            @Permission(
-                value = RolePermission.ENVIRONMENT_AM_CONFIGURATION,
-                acls = { RolePermissionAction.CREATE, RolePermissionAction.UPDATE }
-            ),
-        }
-    )
+    @Permissions({ @Permission(value = RolePermission.ORGANIZATION_SETTINGS, acls = { RolePermissionAction.UPDATE }) })
     public AmConnectionResponse save(@PathParam("orgId") String orgId, @Valid @NotNull AmConnectionRequest req) {
         var output = saveAmConnectionUseCase.execute(
             new SaveAmConnectionUseCase.Input(
@@ -85,7 +79,8 @@ public class AmConnectionResource {
                 req.environmentId(),
                 req.defaultDomainId(),
                 req.defaultDomainHrid(),
-                req.gatewayUrl()
+                req.gatewayUrl(),
+                CurrentAuditInfo.of().actor()
             )
         );
         return new AmConnectionResponse(
@@ -101,15 +96,8 @@ public class AmConnectionResource {
 
     @POST
     @Path("/_test")
-    @Permissions(
-        {
-            @Permission(
-                value = RolePermission.ENVIRONMENT_AM_CONFIGURATION,
-                acls = { RolePermissionAction.CREATE, RolePermissionAction.UPDATE }
-            ),
-        }
-    )
-    public AmConnectionTestResultResponse test(@PathParam("orgId") String orgId, AmConnectionRequest req) {
+    @Permissions({ @Permission(value = RolePermission.ORGANIZATION_SETTINGS, acls = { RolePermissionAction.UPDATE }) })
+    public AmConnectionTestResultResponse test(@PathParam("orgId") String orgId, @Valid AmConnectionRequest req) {
         String inboundBaseUrl = req == null ? null : req.baseUrl();
         String inboundToken = req == null ? null : req.serviceAccountAccessToken();
         String inboundAmOrganizationId = req == null ? null : req.amOrganizationId();

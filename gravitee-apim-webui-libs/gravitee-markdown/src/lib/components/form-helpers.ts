@@ -53,6 +53,17 @@ export function parseElFallback(options: string): string[] {
     .filter(s => s.length > 0);
 }
 
+/**
+ * The options an EL-backed field shows: those resolved for it when there are any, its fallback values otherwise.
+ *
+ * @example
+ * elOptions("{#api.metadata['key']}:A,B", ['X', 'Y']) → ["X", "Y"]
+ * elOptions("{#api.metadata['key']}:A,B", undefined) → ["A", "B"]
+ */
+export function elOptions(options: string, resolvedOptions: string[] | undefined): string[] {
+  return resolvedOptions && resolvedOptions.length > 0 ? resolvedOptions : parseElFallback(options);
+}
+
 const DEFAULT_MIN_LENGTH = 0;
 
 export const GMD_INPUT_HARD_MAX_LENGTH = 256;

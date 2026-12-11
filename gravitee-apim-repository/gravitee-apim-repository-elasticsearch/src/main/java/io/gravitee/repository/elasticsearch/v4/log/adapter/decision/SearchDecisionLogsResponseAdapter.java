@@ -39,21 +39,24 @@ public final class SearchDecisionLogsResponseAdapter {
 
     /**
      * @param maxResultWindow the deepest row Elasticsearch serves: the total is capped to it, so a paginator never offers a
-     *     page it would refuse.
+     *     page it would refuse. The search counts up to it ({@code track_total_hits}), and the client drops
+     *     {@code hits.total.relation}: a count that reaches it is a lower bound.
      */
     public static LogResponse<DecisionLog> adapt(SearchResponse response, int maxResultWindow) {
         var hits = response.getSearchHits();
         if (hits == null || hits.getHits() == null) {
             return new LogResponse<>(0, List.of());
         }
-        var total = hits.getTotal() == null ? 0 : Math.min(hits.getTotal().getValue(), maxResultWindow);
+        var counted = hits.getTotal() == null ? 0 : hits.getTotal().getValue();
         return new LogResponse<>(
-            total,
+            Math.min(counted, maxResultWindow),
             hits
                 .getHits()
                 .stream()
                 .map(hit -> DecisionLogSourceMapper.from(hit.getSource()))
-                .toList()
+                .toList(),
+            null,
+            counted >= maxResultWindow
         );
     }
 }

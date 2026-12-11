@@ -35,6 +35,11 @@ public class ApimAmConnectionRepository implements AmConnectionRepository {
     }
 
     @Override
+    public Optional<AmConnection> findByOrgWithoutToken(String orgId) {
+        return amConnectionService.findByOrganizationIdWithoutToken(orgId).map(this::toModel);
+    }
+
+    @Override
     public boolean hasTokenForOrg(String orgId) {
         return amConnectionService.hasToken(orgId);
     }

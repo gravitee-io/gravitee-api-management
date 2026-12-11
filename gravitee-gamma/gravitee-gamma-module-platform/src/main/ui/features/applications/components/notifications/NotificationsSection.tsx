@@ -99,7 +99,6 @@ export function NotificationsSection({
                                 size="icon"
                                 className="size-8"
                                 aria-label={`Edit ${row.original.name} notification`}
-                                disabled={row.original.isReadonly}
                                 onClick={() => onEdit(row.original)}
                             >
                                 <PencilIcon className="size-4" aria-hidden />
@@ -112,7 +111,6 @@ export function NotificationsSection({
                                 size="icon"
                                 className="size-8 text-destructive hover:text-destructive"
                                 aria-label={`Delete ${row.original.name} notification`}
-                                disabled={row.original.isReadonly}
                                 onClick={() => onDelete(row.original)}
                             >
                                 <Trash2Icon className="size-4" aria-hidden />

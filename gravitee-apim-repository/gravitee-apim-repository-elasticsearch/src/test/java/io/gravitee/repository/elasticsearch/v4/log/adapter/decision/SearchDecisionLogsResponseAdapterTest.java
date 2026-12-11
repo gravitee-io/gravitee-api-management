@@ -53,6 +53,20 @@ class SearchDecisionLogsResponseAdapterTest {
     }
 
     @Test
+    void flags_a_count_that_reached_the_window_as_a_lower_bound() {
+        var response = SearchDecisionLogsResponseAdapter.adapt(responseOf("{ \"event-id\": \"evt-1\" }", WINDOW), WINDOW);
+
+        assertThat(response.totalIsLowerBound()).isTrue();
+    }
+
+    @Test
+    void keeps_a_count_below_the_window_exact() {
+        var response = SearchDecisionLogsResponseAdapter.adapt(responseOf("{ \"event-id\": \"evt-1\" }", WINDOW - 1), WINDOW);
+
+        assertThat(response.totalIsLowerBound()).isFalse();
+    }
+
+    @Test
     void finds_no_decision_when_the_lookup_came_back_without_hits() {
         var withoutHitList = new SearchResponse();
         withoutHitList.setSearchHits(new SearchHits());

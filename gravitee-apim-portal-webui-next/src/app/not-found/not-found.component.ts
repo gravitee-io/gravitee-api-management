@@ -13,10 +13,12 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Component } from '@angular/core';
+import { Component, inject } from '@angular/core';
 import { MatButton } from '@angular/material/button';
 import { MatCard, MatCardActions, MatCardContent, MatCardHeader, MatCardTitle } from '@angular/material/card';
 import { RouterModule } from '@angular/router';
+
+import { CurrentUserService } from '../../services/current-user.service';
 
 @Component({
   selector: 'app-not-found',
@@ -24,4 +26,6 @@ import { RouterModule } from '@angular/router';
   templateUrl: './not-found.component.html',
   styleUrl: './not-found.component.scss',
 })
-export class NotFoundComponent {}
+export class NotFoundComponent {
+  protected readonly isAuthenticated = inject(CurrentUserService).isUserAuthenticated;
+}

@@ -50,7 +50,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 class LiveSessionsResourceListTest extends AbstractLiveSessionResourceTest {
 
-    private static final String MISSING_API = "'apiId' is required to list the live sessions of an API.";
+    private static final String MISSING_API = "'apiId' is required to read the live sessions of an API.";
 
     private Response list(UnaryOperator<WebTarget> query) {
         return query.apply(rootTarget()).request().get();
@@ -97,7 +97,8 @@ class LiveSessionsResourceListTest extends AbstractLiveSessionResourceTest {
             assertThat(response.readEntity(JsonNode.class)).hasToString(
                 ("{'data':[{'id':'stopped','apiId':'api-id','name':'Slow checkout','createdBy':{'id':'user-id','displayName':'Jane Doe'}," +
                     "'createdAt':'2026-11-30T10:15:30.123Z','duration':600000,'includeBodies':true,'deploymentId':'deployment-id'," +
-                    "'filters':{'methods':[],'paths':[],'statuses':[]},'stoppedAt':'2026-11-30T10:15:30.124Z','stoppedBy':{'id':'unknown-user'}}]," +
+                    "'filters':{'methods':[],'paths':[],'statuses':[]},'stoppedAt':'2026-11-30T10:15:30.124Z','stoppedBy':{'id':'unknown-user'}," +
+                    "'status':'STOPPED'}]," +
                     "'pagination':{'totalCount':1,'page':1,'perPage':10,'pageCount':1,'pageItemsCount':1}}").replace('\'', '"')
             );
         }
@@ -119,6 +120,23 @@ class LiveSessionsResourceListTest extends AbstractLiveSessionResourceTest {
             assertThat(ids(body)).containsExactly("running", "stopped", "expired");
             assertThat(body.get("data").findValuesAsText("stoppedAt")).containsExactly("2026-11-30T10:05:30.123Z");
             assertThat(body.at("/data/1").has("stoppedAt")).isTrue();
+        }
+
+        @Test
+        void should_answer_the_status_of_each_session_at_the_instant_of_the_list() {
+            // Given
+            fixture.givenADeployedApi();
+            fixture.givenASession(session -> session.id("expired").createdAt(NOW.minusMillis(3 * TEN_MINUTES)));
+            fixture.givenASession(session -> session.id("running").createdAt(NOW));
+            fixture.givenASession(session ->
+                session.id("stopped").createdAt(NOW.minusMillis(2 * TEN_MINUTES)).stoppedAt(NOW.minusMillis(TEN_MINUTES)).stoppedBy(USER_ID)
+            );
+
+            // When
+            var body = listSessions().readEntity(JsonNode.class);
+
+            // Then
+            assertThat(body.get("data").findValuesAsText("status")).containsExactly("RUNNING", "STOPPED", "EXPIRED");
         }
 
         @Test

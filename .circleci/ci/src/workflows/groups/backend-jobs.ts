@@ -19,6 +19,7 @@ import { analysisJobFor, BACKEND_SUITES, suiteJobFor } from './analysed-projects
 import { CircleCIEnvironment } from '../../pipelines';
 import { config } from '../../config';
 import { shouldBuildBackend } from './changed-files';
+import { expandedJobNames, REPOSITORY_MATRICES, repositoryTestJobFor } from './repository-matrices';
 
 /**
  * Setup, validation, the engine build and the per-module test suites.
@@ -92,6 +93,25 @@ export function backendJobs(
 
     requires.push(suite.suiteName);
   });
+
+  // Only a pull request narrows the matrices to what it changed; an unfiltered build leaves them
+  // to the scheduled repositories_tests pipeline rather than run every subset at once.
+  if (filterJobs) {
+    REPOSITORY_MATRICES.forEach(({ engine, name, pullRequest }) => {
+      if (!pullRequest?.when(environment.changedFiles, environment.changedVersionProperties ?? [])) {
+        return;
+      }
+      jobs.push(
+        new workflow.WorkflowJob(repositoryTestJobFor(engine, dynamicConfig, environment), {
+          name,
+          context: config.jobContext,
+          requires: ['Build backend'],
+          matrix: pullRequest.matrix,
+        }),
+      );
+      requires.push(...expandedJobNames(name, pullRequest.matrix));
+    });
+  }
 
   return { jobs, requires };
 }

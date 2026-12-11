@@ -1,0 +1,122 @@
+<!--
+
+    Copyright (C) 2024 The Gravitee team (http://gravitee.io)
+
+    Licensed under the Apache License, Version 2.0 (the "License");
+    you may not use this file except in compliance with the License.
+    You may obtain a copy of the License at
+
+            http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    See the License for the specific language governing permissions and
+    limitations under the License.
+
+-->
+<h2 mat-dialog-title i18n="@@submitCsrDialogTitle">Submit a certificate signing request</h2>
+
+<mat-dialog-content class="submit-csr-dialog__content">
+  <p class="next-gen-small submit-csr-dialog__hint" i18n="@@submitCsrDialogHint">
+    Your new certificate is issued from this request and added to the application. Current certificates stay active. A new request replaces
+    the one sent before.
+  </p>
+
+  <div class="submit-csr-dialog__section">
+    <span class="next-gen-h4" i18n="@@submitCsrDialogUploadFileLabel">Upload file</span>
+    <label class="submit-csr-dialog__file-label">
+      <input
+        type="file"
+        [accept]="csrFileAccept"
+        class="submit-csr-dialog__file-input"
+        (change)="onCsrFileSelected($event)"
+        aria-label="Upload certificate signing request file"
+        i18n-aria-label="@@submitCsrDialogFileInputAriaLabel"
+        data-testid="csr-file-input"
+      />
+      <mat-icon aria-hidden="true">upload_file</mat-icon>
+      <span i18n="@@submitCsrDialogChooseFile">Choose file (.csr, .req, .pem)</span>
+    </label>
+  </div>
+
+  @if (derCsrFile(); as derFile) {
+    <div class="submit-csr-dialog__der-file" data-testid="csr-der-file">
+      <mat-icon aria-hidden="true">description</mat-icon>
+      <span class="next-gen-body">{{ derFile.fileName }}</span>
+      <span class="next-gen-small" i18n="@@submitCsrDialogBinaryFile">(binary request)</span>
+      <button
+        mat-icon-button
+        type="button"
+        (click)="removeDerCsrFile()"
+        data-testid="csr-remove-file"
+        aria-label="Remove certificate signing request file"
+        i18n-aria-label="@@submitCsrDialogRemoveFile"
+      >
+        <mat-icon aria-hidden="true">close</mat-icon>
+      </button>
+    </div>
+  } @else {
+    <div class="submit-csr-dialog__section">
+      <span class="next-gen-h4" i18n="@@submitCsrDialogPasteLabel">Or paste a request</span>
+      <mat-form-field appearance="outline" class="submit-csr-dialog__field">
+        <mat-label i18n="@@submitCsrDialogPemLabel">Certificate signing request (PEM)</mat-label>
+        <textarea
+          matInput
+          [formControl]="csrControl"
+          rows="6"
+          placeholder="-----BEGIN CERTIFICATE REQUEST-----"
+          data-testid="csr-textarea"
+        ></textarea>
+        <mat-error i18n="@@submitCsrDialogPemOnly">A pasted request must be PEM, starting with -----BEGIN</mat-error>
+      </mat-form-field>
+    </div>
+  }
+
+  @switch (csrError()) {
+    @case ('invalid') {
+      <p class="submit-csr-dialog__error next-gen-small" role="alert" data-testid="csr-error" i18n="@@submitCsrDialogInvalid">
+        This is not a valid certificate request. Nothing was sent.
+      </p>
+    }
+    @case ('tooLong') {
+      <p class="submit-csr-dialog__error next-gen-small" role="alert" data-testid="csr-error" i18n="@@submitCsrDialogTooLong">
+        This certificate request is too long (16,384 characters at most). Nothing was sent.
+      </p>
+    }
+    @case ('unreadable') {
+      <p class="submit-csr-dialog__error next-gen-small" role="alert" data-testid="csr-error" i18n="@@submitCsrDialogUnreadable">
+        This file could not be read. Choose it again, or choose another file.
+      </p>
+    }
+  }
+  @if (hasSubmitError()) {
+    <p class="submit-csr-dialog__error next-gen-small" role="alert" data-testid="csr-submit-error" i18n="@@submitCsrDialogSubmitError">
+      The request could not be sent. Please try again.
+    </p>
+  }
+</mat-dialog-content>
+
+<mat-dialog-actions align="end">
+  <button
+    mat-stroked-button
+    [mat-dialog-close]="undefined"
+    [disabled]="isSubmitting()"
+    type="button"
+    data-testid="csr-cancel-button"
+    i18n="@@submitCsrDialogCancel"
+  >
+    Cancel
+  </button>
+  <button
+    mat-flat-button
+    color="primary"
+    type="button"
+    [disabled]="!canSubmit()"
+    (click)="submit()"
+    data-testid="csr-submit-button"
+    i18n="@@submitCsrDialogSubmit"
+  >
+    Submit request
+  </button>
+</mat-dialog-actions>

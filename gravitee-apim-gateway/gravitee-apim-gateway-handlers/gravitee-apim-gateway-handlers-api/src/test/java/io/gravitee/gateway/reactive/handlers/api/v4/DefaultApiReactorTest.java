@@ -82,6 +82,7 @@ import io.gravitee.gateway.reactive.api.apiservice.ApiServiceFactory;
 import io.gravitee.gateway.reactive.api.connector.entrypoint.BaseEntrypointConnector;
 import io.gravitee.gateway.reactive.api.context.ContextAttributes;
 import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
+import io.gravitee.gateway.reactive.api.context.http.HttpBaseRequest;
 import io.gravitee.gateway.reactive.api.context.http.HttpExecutionContext;
 import io.gravitee.gateway.reactive.api.invoker.HttpInvoker;
 import io.gravitee.gateway.reactive.api.policy.base.BasePolicy;
@@ -147,6 +148,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.BeforeAll;
@@ -1752,6 +1754,76 @@ class DefaultApiReactorTest {
             assertThat(requestContext.<String>getInternalAttribute("session")).isEqualTo("first");
             assertThat(requestContext.<String>getInternalAttribute("bodies")).isNull();
             assertThat(requestContext.<String>getInternalAttribute("other.kind")).isEqualTo("applied");
+        }
+
+        @Test
+        void should_use_the_tracing_context_and_the_attributes_of_a_session_whose_filter_selects_the_request() {
+            // Given
+            when(request.uri()).thenReturn("/orders/42");
+            cut.setRuntimeOverlayContributions(apiId ->
+                List.of(new RuntimeOverlayContribution(sessionTracingContext, Map.of("session", "orders"), ordersOnly()))
+            );
+
+            // When
+            var requestTracingContext = cut.tracingContext(requestContext);
+            cut.prepareExecutionContext(requestContext);
+
+            // Then
+            assertThat(requestTracingContext).isSameAs(sessionTracingContext);
+            assertThat(requestContext.<String>getInternalAttribute("session")).isEqualTo("orders");
+        }
+
+        @Test
+        void should_keep_the_deployed_tracing_context_and_no_session_attribute_for_a_request_the_session_leaves_out() {
+            // Given
+            when(request.uri()).thenReturn("/customers");
+            cut.setRuntimeOverlayContributions(apiId ->
+                List.of(
+                    new RuntimeOverlayContribution(
+                        sessionTracingContext,
+                        Map.of(InternalContextAttributes.ATTR_INTERNAL_TRACING_VERBOSE_ENABLED, true, "session", "orders"),
+                        ordersOnly()
+                    )
+                )
+            );
+
+            // When
+            var requestTracingContext = cut.tracingContext(requestContext);
+            cut.prepareExecutionContext(requestContext);
+
+            // Then
+            assertThat(requestTracingContext).isSameAs(tracingContext);
+            assertThat(requestContext.<String>getInternalAttribute("session")).isNull();
+            assertThat(
+                requestContext.<Boolean>getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_VERBOSE_ENABLED)
+            ).isFalse();
+        }
+
+        @Test
+        void should_trace_a_request_with_the_session_that_selects_it_when_an_earlier_one_leaves_it_out() {
+            // Given
+            when(request.uri()).thenReturn("/customers");
+            var customersTracingContext = new TracingContext(new NoOpTracer(), true, true);
+            cut.setRuntimeOverlayContributions(apiId ->
+                List.of(
+                    new RuntimeOverlayContribution(sessionTracingContext, Map.of("session", "orders"), ordersOnly()),
+                    new RuntimeOverlayContribution(customersTracingContext, Map.of("session", "customers"), r ->
+                        r.uri().contains("/customers")
+                    )
+                )
+            );
+
+            // When
+            var requestTracingContext = cut.tracingContext(requestContext);
+            cut.prepareExecutionContext(requestContext);
+
+            // Then
+            assertThat(requestTracingContext).isSameAs(customersTracingContext);
+            assertThat(requestContext.<String>getInternalAttribute("session")).isEqualTo("customers");
+        }
+
+        private Predicate<HttpBaseRequest> ordersOnly() {
+            return r -> r.uri().contains("/orders");
         }
 
         @Test

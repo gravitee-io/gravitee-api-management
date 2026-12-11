@@ -91,8 +91,8 @@ class JdbcLiveSessionRepositoryTest extends AbstractManagementRepositoryTest {
         new JdbcTemplate(dataSource).update(
             "insert into " +
                 graviteeProperties.getProperty("management.jdbc.prefix", "") +
-                "live_sessions (id, environment_id, api_id, name, created_by, created_at, duration, include_bodies, deployment_id, filters)" +
-                " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "live_sessions (id, environment_id, api_id, name, created_by, created_at, duration, ends_at, include_bodies, deployment_id, filters)" +
+                " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             id,
             "DEFAULT",
             "api-1",
@@ -100,6 +100,7 @@ class JdbcLiveSessionRepositoryTest extends AbstractManagementRepositoryTest {
             "user-1",
             new Timestamp(1700000000123L),
             900000L,
+            new Timestamp(1700000000123L + 900000L),
             false,
             "deployment-1",
             filters

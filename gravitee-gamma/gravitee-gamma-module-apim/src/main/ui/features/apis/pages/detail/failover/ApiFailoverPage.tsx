@@ -68,10 +68,8 @@ export function ApiFailoverPage() {
     const { api, isLoading, permissionsReady } = useApiDetailContext();
 
     // Requires both api-definition-u AND api-gateway_definition-u (mirrors legacy entrypoints guard).
-    // Kubernetes-managed APIs are always read-only regardless of user permissions.
     const canEdit = useHasPermission({ allOf: ['api-definition-u', 'api-gateway_definition-u'] });
-    const isKubernetesManaged = api?.definitionContext?.origin === 'KUBERNETES';
-    const isReadOnly = !permissionsReady || !canEdit || isKubernetesManaged;
+    const isReadOnly = !permissionsReady || !canEdit;
 
     // ─── Form state ───────────────────────────────────────────────────────────
     const [enabled, setEnabled] = useState(DEFAULTS.enabled);
@@ -175,15 +173,6 @@ export function ApiFailoverPage() {
                         </Button>
                     )}
                 </div>
-
-                {/* ─── Kubernetes read-only banner ─────────────────────────────── */}
-                {isKubernetesManaged && (
-                    <Alert>
-                        <AlertDescription>
-                            This API is managed by the Kubernetes operator. Failover settings are read-only.
-                        </AlertDescription>
-                    </Alert>
-                )}
 
                 {/* ─── Enable failover ─────────────────────────────────────────── */}
                 <Card>

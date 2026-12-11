@@ -16,8 +16,13 @@
 package io.gravitee.repository.elasticsearch.v4.log;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import io.gravitee.common.http.HttpMethod;
 import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.repository.common.query.QueryContext;
@@ -38,9 +43,14 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.assertj.core.api.SoftAssertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -378,6 +388,7 @@ public class MetricsElasticsearchRepositoryTest extends AbstractElasticsearchRep
             );
             assertThat(result).isNotNull();
             assertThat(result.total()).isEqualTo(2);
+            assertThat(result.totalIsLowerBound()).isFalse();
             assertThat(result.data())
                 .extracting(Metrics::getRequestId, Metrics::getStatus)
                 .containsExactly(tuple("aed3a207-d5c0-4073-93a2-07d5c0007336", 200), tuple("3aa93e93-eaa3-4fcd-a93e-93eaa3bfcd41", 500));
@@ -396,6 +407,90 @@ public class MetricsElasticsearchRepositoryTest extends AbstractElasticsearchRep
 
             assertThat(result.total()).isEqualTo(3);
             assertThat(result.data()).hasSize(2);
+            assertThat(result.totalIsLowerBound()).isTrue();
+        }
+
+        @Test
+        void should_count_every_connection_when_the_pages_reach_exactly_all_of_them() {
+            var query = MetricsQuery.builder()
+                .filter(Filter.builder().apiIds(Set.of("f1608475-dd77-4603-a084-75dd775603e9")).build())
+                .size(2)
+                .build();
+            var connections = metricsV4Repository.searchMetrics(queryContext, query, List.of(DefinitionVersion.V4)).total();
+
+            var result = searchWithMaxResultWindow((int) connections, query, List.of(DefinitionVersion.V4));
+
+            assertThat(connections).isGreaterThan(2);
+            assertThat(result.total()).isEqualTo(connections);
+            assertThat(result.totalIsLowerBound()).isFalse();
+        }
+    }
+
+    @Nested
+    class SearchMetricsByRequestIds {
+
+        private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
+
+        @BeforeEach
+        void captureLogs() {
+            logs.start();
+            repositoryLogger().addAppender(logs);
+        }
+
+        @AfterEach
+        void releaseLogs() {
+            repositoryLogger().detachAppender(logs);
+        }
+
+        @Test
+        void should_name_the_max_terms_count_setting_when_elasticsearch_refuses_the_request_ids() {
+            var requestIds = IntStream.rangeClosed(0, 65_536)
+                .mapToObj(i -> "request-" + i)
+                .collect(Collectors.toSet());
+            var query = MetricsQuery.builder().filter(Filter.builder().requestIds(requestIds).build()).build();
+
+            assertThatThrownBy(() -> metricsV4Repository.searchMetrics(queryContext, query, List.of(DefinitionVersion.V4))).isInstanceOf(
+                RuntimeException.class
+            );
+            assertThat(warnings())
+                .singleElement()
+                .satisfies(warning -> assertThat(warning).contains("65537 request ids", RepositoryConfiguration.MAX_TERMS_COUNT_KEY));
+        }
+
+        @Test
+        void should_not_blame_the_setting_for_a_failed_search_of_too_few_ids_to_reach_a_terms_limit() {
+            var query = MetricsQuery.builder()
+                .filter(Filter.builder().requestIds(Set.of("request-1")).build())
+                .page(1_000)
+                .size(100)
+                .build();
+
+            assertThatThrownBy(() -> metricsV4Repository.searchMetrics(queryContext, query, List.of(DefinitionVersion.V4))).isInstanceOf(
+                RuntimeException.class
+            );
+            assertThat(warnings()).isEmpty();
+        }
+
+        @Test
+        void should_not_blame_the_setting_for_a_search_it_refuses_before_sending_it() {
+            var query = MetricsQuery.builder().filter(Filter.builder().requestIds(Set.of("request-1")).build()).countTotal(false).build();
+
+            assertThatThrownBy(() ->
+                metricsV4Repository.searchMetrics(queryContext, query, List.of(DefinitionVersion.V4, DefinitionVersion.V2))
+            ).isInstanceOf(IllegalArgumentException.class);
+            assertThat(warnings()).isEmpty();
+        }
+
+        private List<String> warnings() {
+            return logs.list
+                .stream()
+                .filter(event -> event.getLevel() == Level.WARN)
+                .map(ILoggingEvent::getFormattedMessage)
+                .toList();
+        }
+
+        private static Logger repositoryLogger() {
+            return (Logger) LoggerFactory.getLogger(MetricsElasticsearchRepository.class);
         }
     }
 
@@ -713,6 +808,7 @@ public class MetricsElasticsearchRepositoryTest extends AbstractElasticsearchRep
 
             assertThat(result.total()).isEqualTo(3);
             assertThat(result.data()).hasSize(2);
+            assertThat(result.totalIsLowerBound()).isTrue();
         }
 
         @Test

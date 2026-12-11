@@ -18,12 +18,14 @@ package io.gravitee.gamma.rest.resources.live_session.dto;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSessionWithUsers;
 import jakarta.ws.rs.core.Response;
+import java.time.Instant;
 
 /**
  * Body of the {@code 409} answered when the API already runs a session: the standard error shape, plus that session.
  */
 public record LiveSessionConflictDto(String message, @JsonProperty("http_status") int httpStatus, LiveSessionDto session) {
-    public static LiveSessionConflictDto from(String message, LiveSessionWithUsers running) {
-        return new LiveSessionConflictDto(message, Response.Status.CONFLICT.getStatusCode(), LiveSessionDto.from(running));
+    /** @param decidedAt the instant the session was found running at, which its status is answered at */
+    public static LiveSessionConflictDto from(String message, LiveSessionWithUsers running, Instant decidedAt) {
+        return new LiveSessionConflictDto(message, Response.Status.CONFLICT.getStatusCode(), LiveSessionDto.from(running, decidedAt));
     }
 }

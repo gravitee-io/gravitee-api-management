@@ -19,6 +19,8 @@ import static java.util.Comparator.comparingInt;
 
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.plan.model.Plan;
+import io.gravitee.apim.core.plan.model.PlanUpdates;
 import io.gravitee.apim.core.plan.use_case.CreatePlanUseCase;
 import io.gravitee.apim.core.plan.use_case.PatchPlanUseCase;
 import io.gravitee.apim.core.plan.use_case.UpdateFederatedPlanUseCase;
@@ -26,7 +28,10 @@ import io.gravitee.apim.core.plan.use_case.UpdatePlanUseCase;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.query_service.SubscriptionQueryService;
 import io.gravitee.common.http.MediaType;
+import io.gravitee.definition.model.v4.ApiType;
+import io.gravitee.definition.model.v4.flow.AbstractFlow;
 import io.gravitee.definition.model.v4.plan.PlanMode;
+import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import io.gravitee.node.logging.NodeLoggerFactory;
 import io.gravitee.repository.management.model.Group;
 import io.gravitee.rest.api.management.v2.rest.mapper.FlowMapper;
@@ -48,6 +53,7 @@ import io.gravitee.rest.api.management.v2.rest.resource.AbstractResource;
 import io.gravitee.rest.api.management.v2.rest.resource.param.PaginationParam;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
+import io.gravitee.rest.api.model.v4.nativeapi.NativePlanEntity;
 import io.gravitee.rest.api.model.v4.plan.BasePlanEntity;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import io.gravitee.rest.api.model.v4.plan.PlanEntity;
@@ -84,6 +90,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.slf4j.Logger;
@@ -256,7 +263,7 @@ public class ApiPlansResource extends AbstractResource {
             return Response.status(Response.Status.NOT_FOUND).entity(planNotFoundError(planId)).build();
         }
 
-        Response.ResponseBuilder builder = Response.ok(planMapper.mapGenericPlan(planEntity));
+        Response.ResponseBuilder builder = Response.ok(planMapper.mapGenericPlan(filterSensitiveData(planEntity)));
         Date updatedAt = resolvePlanUpdatedAt(planEntity);
         return applyCacheHeaders(builder, updatedAt).build();
     }
@@ -287,17 +294,21 @@ public class ApiPlansResource extends AbstractResource {
 
         return switch (updatePlan.getDefinitionVersion()) {
             case V4 -> {
-                if (planEntity instanceof BasePlanEntity) {
+                if (planEntity instanceof BasePlanEntity storedPlan) {
                     var updatePlanV4 = (UpdatePlanV4) updatePlan;
                     var userDetails = getAuthenticatedUserDetails();
                     validateExcludedGroups(updatePlanV4.getExcludedGroups(), executionContext.getEnvironmentId());
                     var updatePlanEntity = planMapper.mapToPlanUpdates(updatePlanV4);
                     updatePlanEntity.setId(planId);
+                    boolean readsFullPlan = canReadFullApiPlan(apiId);
+                    if (!readsFullPlan) {
+                        keepFieldsLeftOutOfSummary(updatePlanEntity, storedPlan);
+                    }
 
                     var output = updatePlanUseCase.execute(
                         new UpdatePlanUseCase.Input(
                             updatePlanEntity,
-                            api -> flowMapper.map(updatePlanV4.getFlows(), api),
+                            api -> readsFullPlan ? flowMapper.map(updatePlanV4.getFlows(), api) : storedFlows(storedPlan),
                             apiId,
                             AuditInfo.builder()
                                 .organizationId(executionContext.getOrganizationId())
@@ -313,7 +324,7 @@ public class ApiPlansResource extends AbstractResource {
                         )
                     );
 
-                    yield Response.ok(planMapper.map(output.updated())).build();
+                    yield Response.ok(responseBody(output.updated(), planMapper::map)).build();
                 } else {
                     yield Response.status(Response.Status.BAD_REQUEST).entity(planInvalid(planId)).build();
                 }
@@ -327,11 +338,14 @@ public class ApiPlansResource extends AbstractResource {
                 yield Response.ok(planMapper.mapFederated(result.updated())).build();
             }
             case V2 -> {
-                if (planEntity instanceof io.gravitee.rest.api.model.PlanEntity) {
+                if (planEntity instanceof io.gravitee.rest.api.model.PlanEntity storedPlan) {
                     final io.gravitee.rest.api.model.UpdatePlanEntity updatePlanEntity = planMapper.map((UpdatePlanV2) updatePlan);
                     updatePlanEntity.setId(planId);
+                    if (!canReadFullApiPlan(apiId)) {
+                        keepFieldsLeftOutOfSummary(updatePlanEntity, storedPlan);
+                    }
                     io.gravitee.rest.api.model.PlanEntity responseEntity = planServiceV2.update(executionContext, updatePlanEntity);
-                    yield Response.ok(planMapper.map(responseEntity)).build();
+                    yield Response.ok(responseBody(responseEntity, planMapper::map)).build();
                 } else {
                     yield Response.status(Response.Status.BAD_REQUEST).entity(planInvalid(planId)).build();
                 }
@@ -381,9 +395,11 @@ public class ApiPlansResource extends AbstractResource {
             )
             .plan();
 
-        var planV4 = planMapper.map(plan);
         var updatedAt = plan.getUpdatedAt();
-        return applyCacheHeaders(Response.ok(planV4), updatedAt == null ? null : Date.from(updatedAt.toInstant())).build();
+        return applyCacheHeaders(
+            Response.ok(responseBody(plan, planMapper::map)),
+            updatedAt == null ? null : Date.from(updatedAt.toInstant())
+        ).build();
     }
 
     private PatchPlanUseCase.PatchType resolvePatchType(HttpHeaders headers) {
@@ -429,7 +445,7 @@ public class ApiPlansResource extends AbstractResource {
             return Response.status(Response.Status.NOT_FOUND).entity(planNotFoundError(planId)).build();
         }
 
-        return Response.ok(planMapper.mapGenericPlan(planServiceV4.close(executionContext, planId))).build();
+        return Response.ok(planMapper.mapGenericPlan(filterSensitiveData(planServiceV4.close(executionContext, planId)))).build();
     }
 
     @POST
@@ -445,10 +461,10 @@ public class ApiPlansResource extends AbstractResource {
         }
 
         if (planEntity.getDefinitionVersion() == io.gravitee.definition.model.DefinitionVersion.V4) {
-            return Response.ok(planMapper.mapToPlanV4(planServiceV4.publish(executionContext, planId))).build();
+            return Response.ok(responseBody(planServiceV4.publish(executionContext, planId), planMapper::mapToPlanV4)).build();
         }
 
-        return Response.ok(planMapper.map(planServiceV2.publish(executionContext, planId))).build();
+        return Response.ok(responseBody(planServiceV2.publish(executionContext, planId), planMapper::map)).build();
     }
 
     @POST
@@ -464,50 +480,107 @@ public class ApiPlansResource extends AbstractResource {
         }
 
         if (planEntity.getDefinitionVersion() == io.gravitee.definition.model.DefinitionVersion.V4) {
-            return Response.ok(planMapper.mapToPlanV4(planServiceV4.deprecate(executionContext, planId))).build();
+            return Response.ok(responseBody(planServiceV4.deprecate(executionContext, planId), planMapper::mapToPlanV4)).build();
         }
 
-        return Response.ok(planMapper.map(planServiceV2.deprecate(executionContext, planId))).build();
+        return Response.ok(responseBody(planServiceV2.deprecate(executionContext, planId), planMapper::map)).build();
     }
 
     private GenericPlanEntity filterSensitiveData(GenericPlanEntity entity) {
-        if (
-            hasPermission(
-                GraviteeContext.getExecutionContext(),
-                RolePermission.API_GATEWAY_DEFINITION,
-                entity.getReferenceId(),
-                RolePermissionAction.READ
-            ) &&
-            hasPermission(
-                GraviteeContext.getExecutionContext(),
-                RolePermission.API_PLAN,
-                entity.getReferenceId(),
-                RolePermissionAction.READ
-            )
-        ) {
-            // Return complete information if user has permission.
-            return entity;
+        return canReadFullApiPlan(apiId) ? entity : planSummary(entity);
+    }
+
+    private <T extends GenericPlanEntity> Object responseBody(T plan, Function<T, ?> fullPlanMapping) {
+        return canReadFullApiPlan(apiId) ? fullPlanMapping.apply(plan) : planMapper.mapGenericPlan(planSummary(plan));
+    }
+
+    private static GenericPlanEntity planSummary(GenericPlanEntity entity) {
+        if (entity instanceof io.gravitee.rest.api.model.PlanEntity v2Plan) {
+            return v2PlanSummary(v2Plan);
         }
+        return v4PlanSummary(entity);
+    }
 
-        PlanEntity filtered = new PlanEntity();
+    private static io.gravitee.rest.api.model.PlanEntity v2PlanSummary(io.gravitee.rest.api.model.PlanEntity entity) {
+        return io.gravitee.rest.api.model.PlanEntity.builder()
+            .id(entity.getId())
+            .definitionVersion(entity.getDefinitionVersion())
+            .characteristics(entity.getCharacteristics())
+            .name(entity.getName())
+            .description(entity.getDescription())
+            .order(entity.getOrder())
+            .security(entity.getSecurity())
+            .type(entity.getType())
+            .validation(entity.getValidation())
+            .commentRequired(entity.isCommentRequired())
+            .commentMessage(entity.getCommentMessage())
+            .generalConditions(entity.getGeneralConditions())
+            .status(entity.getStatus())
+            .api(entity.getApi())
+            .referenceId(entity.getReferenceId())
+            .referenceType(entity.getReferenceType())
+            .build();
+    }
 
-        filtered.setId(entity.getId());
-        filtered.setCharacteristics(entity.getCharacteristics());
-        filtered.setName(entity.getName());
-        filtered.setDescription(entity.getDescription());
-        filtered.setOrder(entity.getOrder());
-        filtered.setMode(entity.getPlanMode());
-        filtered.setSecurity(entity.getPlanSecurity());
-        filtered.setType(filtered.getType());
-        filtered.setValidation(filtered.getValidation());
-        filtered.setCommentRequired(entity.isCommentRequired());
-        filtered.setCommentMessage(entity.getCommentMessage());
-        filtered.setGeneralConditions(entity.getGeneralConditions());
-        filtered.setStatus(entity.getPlanStatus());
-        filtered.setReferenceId(entity.getReferenceId());
-        filtered.setReferenceType(entity.getReferenceType());
+    private static BasePlanEntity v4PlanSummary(GenericPlanEntity entity) {
+        BasePlanEntity summary = isNativePlan(entity) ? new NativePlanEntity() : new PlanEntity();
 
-        return filtered;
+        summary.setId(entity.getId());
+        summary.setDefinitionVersion(entity.getDefinitionVersion());
+        summary.setCharacteristics(entity.getCharacteristics());
+        summary.setName(entity.getName());
+        summary.setDescription(entity.getDescription());
+        summary.setOrder(entity.getOrder());
+        summary.setMode(entity.getPlanMode());
+        summary.setSecurity(securityTypeOnly(entity.getPlanSecurity()));
+        summary.setType(entity.getPlanType());
+        summary.setValidation(entity.getPlanValidation());
+        summary.setCommentRequired(entity.isCommentRequired());
+        summary.setCommentMessage(entity.getCommentMessage());
+        summary.setGeneralConditions(entity.getGeneralConditions());
+        summary.setStatus(entity.getPlanStatus());
+        summary.setReferenceId(entity.getReferenceId());
+        summary.setReferenceType(entity.getReferenceType());
+
+        return summary;
+    }
+
+    private static boolean isNativePlan(GenericPlanEntity entity) {
+        return entity instanceof NativePlanEntity || (entity instanceof Plan plan && plan.getApiType() == ApiType.NATIVE);
+    }
+
+    private static PlanSecurity securityTypeOnly(PlanSecurity security) {
+        return security == null ? null : PlanSecurity.builder().type(security.getType()).build();
+    }
+
+    private static void keepFieldsLeftOutOfSummary(PlanUpdates planUpdates, BasePlanEntity storedPlan) {
+        planUpdates.setSecurityConfiguration(storedPlan.getSecurity() == null ? null : storedPlan.getSecurity().getConfiguration());
+        planUpdates.setSelectionRule(storedPlan.getSelectionRule());
+        planUpdates.setTags(storedPlan.getTags());
+        planUpdates.setExcludedGroups(storedPlan.getExcludedGroups());
+        if (storedPlan instanceof NativePlanEntity nativePlan) {
+            planUpdates.setBootstrapPort(nativePlan.getBootstrapPort());
+            planUpdates.setBrokerRangeStart(nativePlan.getBrokerRangeStart());
+            planUpdates.setBrokerRangeEnd(nativePlan.getBrokerRangeEnd());
+        }
+    }
+
+    private static void keepFieldsLeftOutOfSummary(
+        io.gravitee.rest.api.model.UpdatePlanEntity updatePlanEntity,
+        io.gravitee.rest.api.model.PlanEntity storedPlan
+    ) {
+        updatePlanEntity.setSecurityDefinition(storedPlan.getSecurityDefinition());
+        updatePlanEntity.setFlows(storedPlan.getFlows());
+        updatePlanEntity.setTags(storedPlan.getTags());
+        updatePlanEntity.setSelectionRule(storedPlan.getSelectionRule());
+        updatePlanEntity.setExcludedGroups(storedPlan.getExcludedGroups());
+    }
+
+    private static List<? extends AbstractFlow> storedFlows(BasePlanEntity storedPlan) {
+        if (storedPlan instanceof NativePlanEntity nativePlan) {
+            return nativePlan.getFlows();
+        }
+        return ((PlanEntity) storedPlan).getFlows();
     }
 
     private Error planNotFoundError(String plan) {

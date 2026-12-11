@@ -47,6 +47,46 @@
       margin: 0;
       color: theme.$paragraph-color;
     }
+
+    &__actions {
+      display: flex;
+      gap: 8px;
+    }
+  }
+
+  &__pending-request {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 16px 0;
+    padding: 12px 16px;
+    border: theme.$border-width solid theme.$border-color;
+    border-radius: 8px;
+
+    &__text {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    &__details {
+      display: flex;
+      gap: 12px;
+      color: theme.$paragraph-color;
+    }
+  }
+
+  &__success {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+
+    &__text {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      gap: 4px;
+    }
   }
 
   &__error {

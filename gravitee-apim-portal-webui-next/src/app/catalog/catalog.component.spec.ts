@@ -16,6 +16,7 @@
 import { HarnessLoader } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { HttpTestingController } from '@angular/common/http/testing';
+import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 import { of } from 'rxjs';
@@ -31,6 +32,7 @@ import { PortalCategory } from '../../entities/categories/portal-category';
 import { fakePortalCategory } from '../../entities/categories/portal-category.fixture';
 import { PortalNavigationItemsSearchResponse } from '../../entities/portal-navigation/portal-navigation-apis-search';
 import { fakePortalNavigationApi, fakePortalNavigationApiProduct } from '../../entities/portal-navigation/portal-navigation-item.fixture';
+import { CurrentUserService } from '../../services/current-user.service';
 import { AppTestingModule, TESTING_BASE_URL, TESTING_PORTAL_BASE_URL } from '../../testing/app-testing.module';
 
 describe('CatalogComponent', () => {
@@ -93,9 +95,15 @@ describe('CatalogComponent', () => {
     ...overrides,
   });
 
-  const initBase = async () => {
+  const currentUserProvider = (isAuthenticated: boolean) => ({
+    provide: CurrentUserService,
+    useValue: { isUserAuthenticated: signal(isAuthenticated) },
+  });
+
+  const initBase = async (isAuthenticated = true) => {
     await TestBed.configureTestingModule({
       imports: [CatalogComponent, AppTestingModule],
+      providers: [currentUserProvider(isAuthenticated)],
     }).compileComponents();
 
     fixture = TestBed.createComponent(CatalogComponent);
@@ -106,15 +114,16 @@ describe('CatalogComponent', () => {
     catalogHarness = await TestbedHarnessEnvironment.harnessForFixture(fixture, CatalogHarness);
   };
 
-  const init = async (response: PortalNavigationItemsSearchResponse = createCatalogResponse()) => {
-    await initBase();
+  const init = async (response: PortalNavigationItemsSearchResponse = createCatalogResponse(), isAuthenticated = true) => {
+    await initBase(isAuthenticated);
     expectCatalogRequest().flush(response);
     fixture.detectChanges();
   };
 
-  const initWithQueryParams = async (queryParams: Record<string, string>) => {
+  const initWithQueryParams = async (queryParams: Record<string, string>, isAuthenticated = true) => {
     await TestBed.configureTestingModule({
       imports: [CatalogComponent, AppTestingModule],
+      providers: [currentUserProvider(isAuthenticated)],
     })
       .overrideProvider(ActivatedRoute, {
         useValue: { snapshot: { queryParams }, queryParams: of(queryParams) },
@@ -264,6 +273,28 @@ describe('CatalogComponent', () => {
     expect(await catalogHarness.getEmptyStateText()).toContain('No catalog items available yet');
   });
 
+  it('should invite a signed-out visitor to sign in when no catalog items are returned', async () => {
+    await init(createCatalogResponse({ data: [], apis: [], apiProducts: [] }), false);
+
+    const emptyState = await catalogHarness.getEmptyStateText();
+    expect(emptyState).toContain('Sign in to browse the API catalog');
+    expect(emptyState).toContain('APIs in this portal are available after you sign in');
+    expect(emptyState).not.toContain('No catalog items available yet');
+  });
+
+  it('should keep the search empty state for a signed-out visitor whose search returns nothing', async () => {
+    await initWithQueryParams({ query: 'nothing' }, false);
+
+    flushCategories();
+    fixture.detectChanges();
+    expectCatalogRequest().flush(createCatalogResponse({ data: [], apis: [], apiProducts: [] }));
+    fixture.detectChanges();
+
+    const emptyState = await catalogHarness.getEmptyStateText();
+    expect(emptyState).toContain('No catalog items found');
+    expect(emptyState).not.toContain('Sign in to browse the API catalog');
+  });
+
   it('should show a generic error state when the catalog request fails', async () => {
     await initBase();
     expect(await catalogHarness.isLoading()).toBe(true);
@@ -279,6 +310,19 @@ describe('CatalogComponent', () => {
       fakePortalCategory({ id: 'cat-1', title: 'Category One' }),
       fakePortalCategory({ id: 'cat-2', title: 'Category Two' }),
     ];
+
+    it('should invite a signed-out visitor to sign in when a category returns nothing', async () => {
+      await initWithQueryParams({ category: 'cat-1' }, false);
+
+      flushCategories(categories);
+      fixture.detectChanges();
+      expectCatalogRequest(1, 20, 'cat-1').flush(createCatalogResponse({ data: [], apis: [], apiProducts: [] }));
+      fixture.detectChanges();
+
+      const emptyState = await catalogHarness.getEmptyStateText();
+      expect(emptyState).toContain('Sign in to browse the API catalog');
+      expect(emptyState).not.toContain('No catalog items available yet');
+    });
 
     it('should send categoryId to the catalog search and hydrate the selector from the URL', async () => {
       await initWithQueryParams({ category: 'cat-1' });

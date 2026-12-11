@@ -310,6 +310,11 @@ public class Plan implements GenericPlanEntity {
     }
 
     public Plan update(Plan updated) {
+        var updatedReferenceId = updated.referenceId == null ? referenceId : updated.referenceId;
+        var updatedReferenceType = updated.referenceType == null ? referenceType : updated.referenceType;
+        if (!isOwnedBy(updatedReferenceId, updatedReferenceType)) {
+            throw new ValidationDomainException("Plan " + id + " cannot be moved to another API or API Product");
+        }
         return toBuilder()
             .name(updated.name)
             .description(updated.description)
@@ -332,9 +337,23 @@ public class Plan implements GenericPlanEntity {
             .characteristics(updated.characteristics)
             .crossId(updated.crossId == null ? crossId : updated.crossId)
             .validation(updated.validation == null ? validation : updated.validation)
-            .referenceId(updated.referenceId)
-            .referenceType(updated.referenceType)
+            .referenceId(updatedReferenceId)
+            .referenceType(updatedReferenceType)
             .build();
+    }
+
+    /**
+     * A plan written before 4.11 has no reference and carries its API in the deprecated {@code apiId} only:
+     * it may be given that API as reference, which is how an import heals it.
+     */
+    private boolean isOwnedBy(String ownerId, ReferenceType ownerType) {
+        if (referenceId == null) {
+            if (ownerId == null) {
+                return ownerType == null || ownerType == ReferenceType.API;
+            }
+            return ownerId.equals(apiId) && ownerType == ReferenceType.API;
+        }
+        return referenceId.equals(ownerId) && referenceType == ownerType;
     }
 
     /**

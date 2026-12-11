@@ -1363,6 +1363,8 @@ paths:
                 List plans for a given API, always filtered by a `status` and the possibility to filter by `security`.<br>
                 The results are paginated.
 
+                Users without the API_GATEWAY_DEFINITION[READ] permission get a summary of each plan, as when they read one plan.
+
                 User must have API_PLAN[READ] permissions to access endpoint.
             operationId: listApiPlans
             responses:
@@ -1406,6 +1408,8 @@ paths:
             description: |-
                 Get the API's plan by its identifier.
 
+                Users without the API_GATEWAY_DEFINITION[READ] permission get a summary of the plan: its security type without the security configuration, and no flows, selection rule, tags or excluded groups.
+
                 User must have the API_PLAN[READ] permission.
             operationId: getApiPlan
             responses:
@@ -1438,6 +1442,8 @@ paths:
             summary: Update one API's plan
             description: |-
                 Update the API's plan.
+
+                For users without the API_GATEWAY_DEFINITION[READ] permission, the fields left out of the plan summary keep their stored values whatever the request holds, and the response is the plan summary.
 
                 User must have the API_PLAN[UPDATE] permission.
             operationId: updateApiPlan
@@ -1482,6 +1488,8 @@ paths:
                 response echoes the new ETag so callers can chain further updates.
 
                 Use dryRun=true to preview the result without persisting.
+
+                Users without the API_GATEWAY_DEFINITION[READ] permission get the plan summary in the response, as when they read the plan.
 
                 User must have the API_PLAN[UPDATE] permission.
             operationId: patchApiPlan
@@ -1592,6 +1600,8 @@ paths:
             description: |-
                 Close the API's plan.
 
+                Users without the API_GATEWAY_DEFINITION[READ] permission get the plan summary in the response, as when they read the plan.
+
                 User must have the API_PLAN[UPDATE] permission.
             operationId: closeApiPlan
             responses:
@@ -1615,6 +1625,8 @@ paths:
             description: |-
                 Deprecate the API's plan.
 
+                Users without the API_GATEWAY_DEFINITION[READ] permission get the plan summary in the response, as when they read the plan.
+
                 User must have the API_PLAN[UPDATE] permission.
             operationId: deprecateApiPlan
             responses:
@@ -1637,6 +1649,8 @@ paths:
             summary: Publish an API's plan
             description: |-
                 Publish the API's plan.
+
+                Users without the API_GATEWAY_DEFINITION[READ] permission get the plan summary in the response, as when they read the plan.
 
                 User must have the API_PLAN[UPDATE] permission.
             operationId: publishApiPlan
@@ -7243,6 +7257,10 @@ components:
                     type: string
                     description: Application's type.
                     example: iOS
+                clientId:
+                    type: string
+                    description: Application's client id. Returned only when a subscription expands the application, and only when the application has one. The client secret is never returned.
+                    example: my-app
                 primaryOwner:
                     $ref: "#/components/schemas/PrimaryOwner"
                 apiKeyMode:

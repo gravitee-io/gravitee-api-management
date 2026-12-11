@@ -158,6 +158,15 @@ public abstract class AbstractResource {
         return hasPermission(executionContext, RolePermission.API_DEFINITION, apiId, RolePermissionAction.UPDATE);
     }
 
+    protected boolean canUpdateApiProductPlans(String apiProductId) {
+        return hasPermission(
+            GraviteeContext.getExecutionContext(),
+            RolePermission.API_PRODUCT_PLAN,
+            apiProductId,
+            RolePermissionAction.UPDATE
+        );
+    }
+
     /**
      * @param existingId the id of the object the import targets, or {@code null} when it does not exist yet
      * @see CreateOrUpdateAuthorization#require
@@ -240,6 +249,16 @@ public abstract class AbstractResource {
 
     protected boolean canManageApi(final GenericApiEntity api) {
         return isAdmin() || isDirectMember(api.getId()) || isMemberThroughGroup(api.getGroups());
+    }
+
+    /**
+     * Whether the caller sees an API plan in full; other plan readers get a summary without its security configuration.
+     */
+    protected boolean canReadFullApiPlan(String apiId) {
+        return (
+            hasPermission(GraviteeContext.getExecutionContext(), RolePermission.API_GATEWAY_DEFINITION, apiId, RolePermissionAction.READ) &&
+            hasPermission(GraviteeContext.getExecutionContext(), RolePermission.API_PLAN, apiId, RolePermissionAction.READ)
+        );
     }
 
     /**

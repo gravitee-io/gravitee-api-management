@@ -2335,6 +2335,37 @@ paths:
     /applications/{applicationId}/certificate-request:
         parameters:
             - $ref: "#/components/parameters/applicationIdParam"
+        get:
+            tags:
+                - Application Client Certificates
+            summary: Get the certificate signing request of an application
+            description: |
+                Returns the certificate signing request (CSR) stored on the application: PENDING until the signing service posts
+                its certificate, then ISSUED. An application has at most one request. Answers 404 with the code
+                `ClientCertificateRequest.notFound` when the application has none.
+
+                User must have the APPLICATION_DEFINITION[READ] permission.
+            operationId: getApplicationCertificateRequest
+            x-gravitee-portal: next
+            responses:
+                200:
+                    description: The certificate signing request of the application
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/PortalClientCertificateRequest"
+                401:
+                    $ref: "#/components/responses/UnauthorizedError"
+                403:
+                    $ref: "#/components/responses/PermissionError"
+                404:
+                    description: Application not found, or the application has no certificate signing request
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                500:
+                    $ref: "#/components/responses/InternalServerError"
         post:
             tags:
                 - Application Client Certificates
@@ -9827,6 +9858,9 @@ components:
                 csr:
                     type: string
                     description: PEM-encoded PKCS#10 certificate signing request, as submitted (a DER request is converted to PEM)
+                subject:
+                    type: string
+                    description: Subject of the request in RFC 2253 form, e.g. `CN=payments.example.test,O=Example,C=CH`. Absent when it cannot be read.
                 status:
                     $ref: "#/components/schemas/PortalClientCertificateRequestStatus"
                 createdAt:

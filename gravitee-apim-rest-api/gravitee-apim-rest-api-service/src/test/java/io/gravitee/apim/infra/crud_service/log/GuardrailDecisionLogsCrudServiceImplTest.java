@@ -122,6 +122,20 @@ class GuardrailDecisionLogsCrudServiceImplTest {
     }
 
     @Test
+    void keeps_a_total_the_store_counted_as_a_lower_bound() throws Exception {
+        when(metricsRepository.searchGuardrailDecisionLogs(any(), any())).thenReturn(LogResponse.lowerBound(10_000L, List.of()));
+
+        var response = service.searchDecisionLogs(
+            CONTEXT,
+            GuardrailDecisionLogFilters.builder().apiIds(Set.of("api-1")).build(),
+            new PageableImpl(1, 20)
+        );
+
+        assertThat(response.total()).isEqualTo(10_000L);
+        assertThat(response.totalIsLowerBound()).isTrue();
+    }
+
+    @Test
     void turns_a_failed_search_into_a_technical_error() throws Exception {
         when(metricsRepository.searchGuardrailDecisionLogs(any(), any())).thenThrow(new AnalyticsException("down"));
 
