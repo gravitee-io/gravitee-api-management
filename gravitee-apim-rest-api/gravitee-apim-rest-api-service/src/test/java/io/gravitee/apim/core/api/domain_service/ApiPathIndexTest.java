@@ -372,7 +372,10 @@ class ApiPathIndexTest {
             var conflicts = ApiPathIndex.scanHostCoverage(paths, API_ID, List.of(Path.builder().host("gw.example.com").path("/").build()));
 
             assertThat(conflicts).containsExactly(
-                new ApiPathIndex.Conflict("victim", Validator.Error.severe("Path [/echo/] already exists"))
+                new ApiPathIndex.Conflict(
+                    "victim",
+                    Validator.Error.severe("Path [gw.example.com/] would take requests to path [/echo/] of another API")
+                )
             );
         }
 
@@ -382,7 +385,14 @@ class ApiPathIndexTest {
 
             var conflicts = ApiPathIndex.scanHostCoverage(paths, API_ID, List.of(Path.builder().path("/echo/").build()));
 
-            assertThat(conflicts).containsExactly(new ApiPathIndex.Conflict("owner", Validator.Error.severe("Path [/] already exists")));
+            assertThat(conflicts).containsExactly(
+                new ApiPathIndex.Conflict(
+                    "owner",
+                    Validator.Error.severe(
+                        "Path [/echo/] would be shadowed on host [gw.example.com] by path [gw.example.com/] of another API"
+                    )
+                )
+            );
         }
 
         @Test

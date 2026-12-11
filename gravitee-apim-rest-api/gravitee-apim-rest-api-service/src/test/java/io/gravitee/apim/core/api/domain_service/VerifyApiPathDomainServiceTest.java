@@ -21,6 +21,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import fixtures.definition.ApiDefinitionFixtures;
@@ -700,6 +701,50 @@ class VerifyApiPathDomainServiceTest {
             );
         }
 
+        @Test
+        void host_coverage_conflict_of_a_cross_pod_create_detected_via_supplementary_query() {
+            givenExistingRestrictedDomains(ENVIRONMENT_ID, null);
+            var foreign = buildApiHttpV4WithPaths(ENVIRONMENT_ID, "foreign-api", List.of(Pair.of(null, "/echo")));
+            stubSeederResponse(ENVIRONMENT_ID, List.of());
+            stubSupplementaryResponse(ENVIRONMENT_ID, List.of(foreign));
+
+            var errors = service
+                .validateAndSanitize(
+                    new VerifyApiPathDomainService.Input(
+                        ENVIRONMENT_ID,
+                        API_ID,
+                        List.of(Path.builder().host("gw.example.com").path("/").build())
+                    )
+                )
+                .severe();
+
+            assertThat(errors).hasValue(
+                List.of(Validator.Error.severe("Path [gw.example.com/] would take requests to path [/echo/] of another API"))
+            );
+        }
+
+        @Test
+        void stale_host_coverage_conflict_dropped_via_recheck() {
+            givenExistingRestrictedDomains(ENVIRONMENT_ID, null);
+            var staleX = buildApiHttpV4WithPaths(ENVIRONMENT_ID, "X", List.of(Pair.of(null, "/echo")));
+            var currentX = buildApiHttpV4WithPaths(ENVIRONMENT_ID, "X", List.of(Pair.of("other.example.com", "/echo")));
+            stubSeederResponse(ENVIRONMENT_ID, List.of(staleX));
+            stubSupplementaryResponse(ENVIRONMENT_ID, List.of());
+            stubRecheckResponse(ENVIRONMENT_ID, List.of(currentX));
+
+            var errors = service
+                .validateAndSanitize(
+                    new VerifyApiPathDomainService.Input(
+                        ENVIRONMENT_ID,
+                        API_ID,
+                        List.of(Path.builder().host("gw.example.com").path("/").build())
+                    )
+                )
+                .severe();
+
+            assertThat(errors).isNotPresent();
+        }
+
         private void stubSeederResponse(String environmentId, List<Api> apis) {
             lenient()
                 .when(
@@ -770,7 +815,9 @@ class VerifyApiPathDomainServiceTest {
 
             var errors = service.validateAndSanitize(input(Path.builder().host(GATEWAY_HOST).path("/").build())).severe();
 
-            assertThat(errors).hasValue(List.of(Validator.Error.severe("Path [/echo/] already exists")));
+            assertThat(errors).hasValue(
+                List.of(Validator.Error.severe("Path [gw.example.com/] would take requests to path [/echo/] of another API"))
+            );
         }
 
         @Test
@@ -783,7 +830,13 @@ class VerifyApiPathDomainServiceTest {
 
             var errors = service.validateAndSanitize(input(Path.builder().path("/echo").build())).severe();
 
-            assertThat(errors).hasValue(List.of(Validator.Error.severe("Path [/] already exists")));
+            assertThat(errors).hasValue(
+                List.of(
+                    Validator.Error.severe(
+                        "Path [/echo/] would be shadowed on host [gw.example.com] by path [gw.example.com/] of another API"
+                    )
+                )
+            );
         }
 
         @Test
@@ -814,7 +867,9 @@ class VerifyApiPathDomainServiceTest {
 
             var errors = service.validateAndSanitize(input(Path.builder().host(GATEWAY_HOST).path("/").build())).severe();
 
-            assertThat(errors).hasValue(List.of(Validator.Error.severe("Path [/payments/] already exists")));
+            assertThat(errors).hasValue(
+                List.of(Validator.Error.severe("Path [gw.example.com/] would take requests to path [/payments/] of another API"))
+            );
         }
 
         @Test
@@ -866,7 +921,9 @@ class VerifyApiPathDomainServiceTest {
                 )
                 .severe();
 
-            assertThat(errors).hasValue(List.of(Validator.Error.severe("Path [/echo/] already exists")));
+            assertThat(errors).hasValue(
+                List.of(Validator.Error.severe("Path [gw.example.com/] would take requests to path [/echo/] of another API"))
+            );
         }
 
         @Test
@@ -887,8 +944,28 @@ class VerifyApiPathDomainServiceTest {
                 )
                 .severe();
 
-            assertThat(errors).hasValue(List.of(Validator.Error.severe("Path [/echo/] already exists")));
+            assertThat(errors).hasValue(
+                List.of(Validator.Error.severe("Path [gw.example.com/] would take requests to path [/echo/] of another API"))
+            );
             verify(permissionDomainService, never()).hasPermission(any(), any(), any(), any(), any());
+        }
+
+        @Test
+        void should_report_one_coverage_error_and_stop_permission_lookups_at_the_first_denied_api() {
+            givenExistingRestrictedDomains(ENVIRONMENT_ID, null);
+            givenExistingApis(
+                ENVIRONMENT_ID,
+                Stream.of(
+                    buildApiHttpV4WithPaths(ENVIRONMENT_ID, "first", List.of(Pair.of(null, "/echo"))),
+                    buildApiHttpV4WithPaths(ENVIRONMENT_ID, "second", List.of(Pair.of(null, "/orders"))),
+                    buildApiHttpV4WithPaths(ENVIRONMENT_ID, "third", List.of(Pair.of(null, "/payments")))
+                )
+            );
+
+            var errors = service.validateAndSanitize(input(Path.builder().host(GATEWAY_HOST).path("/").build())).severe();
+
+            assertThat(errors).hasValueSatisfying(list -> assertThat(list).hasSize(1));
+            verify(permissionDomainService, times(1)).hasPermission(any(), any(), any(), any(), any());
         }
 
         @Test
@@ -901,7 +978,9 @@ class VerifyApiPathDomainServiceTest {
 
             var errors = service.validateAndSanitize(input(Path.builder().host(GATEWAY_HOST).path("/").build())).severe();
 
-            assertThat(errors).hasValue(List.of(Validator.Error.severe("Path [/echo/] already exists")));
+            assertThat(errors).hasValue(
+                List.of(Validator.Error.severe("Path [gw.example.com/] would take requests to path [/echo/] of another API"))
+            );
         }
 
         @Test
@@ -914,7 +993,13 @@ class VerifyApiPathDomainServiceTest {
 
             var errors = service.validateAndSanitize(input(Path.builder().path("/echo").build())).severe();
 
-            assertThat(errors).hasValue(List.of(Validator.Error.severe("Path [/] already exists")));
+            assertThat(errors).hasValue(
+                List.of(
+                    Validator.Error.severe(
+                        "Path [/echo/] would be shadowed on host [gw.example.com] by path [gw.example.com/] of another API"
+                    )
+                )
+            );
         }
 
         @Test
