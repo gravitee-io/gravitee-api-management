@@ -22,4 +22,7 @@ export const ORGANIZATION_POLICIES_ACCESS_PERMISSIONS = [
     'organization-policies-u',
 ] as const;
 
+export const ORGANIZATION_POLICIES_READ_PERMISSION = 'organization-policies-r' as const;
+export const ORGANIZATION_POLICIES_CREATE_PERMISSION = 'organization-policies-c' as const;
+export const ORGANIZATION_POLICIES_DELETE_PERMISSION = 'organization-policies-d' as const;
 export const ORGANIZATION_POLICIES_UPDATE_PERMISSION = 'organization-policies-u' as const;
