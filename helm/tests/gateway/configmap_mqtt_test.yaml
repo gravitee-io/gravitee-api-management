@@ -1,0 +1,125 @@
+suite: Test API Gateway configmap with the MQTT server
+templates:
+  - "gateway/gateway-configmap.yaml"
+tests:
+  - it: Does not render the MQTT server by default
+    template: gateway/gateway-configmap.yaml
+    asserts:
+      - notMatchRegex:
+          path: data["gravitee.yml"]
+          pattern: "(?m)^mqtt:"
+  - it: Renders a disabled MQTT server
+    template: gateway/gateway-configmap.yaml
+    set:
+      gateway:
+        mqtt:
+          enabled: false
+    asserts:
+      - matchRegex:
+          path: data["gravitee.yml"]
+          pattern: |
+            mqtt:
+              enabled: false
+  - it: Renders the MQTT server values
+    template: gateway/gateway-configmap.yaml
+    set:
+      gateway:
+        mqtt:
+          enabled: true
+          routingHostMode:
+            domains:
+              - mqtt.mycompany.org
+              - mqtt.mycompany.com
+          port: 8883
+          host: 0.0.0.0
+          idleTimeout: 42
+          tcpKeepAlive: true
+          instances: 2
+          maxConnections: 5000
+          maxConnectionsPerGiB: 100
+          credentialRevalidationInterval: 10000
+    asserts:
+      - matchRegex:
+          path: data["gravitee.yml"]
+          pattern: |
+            mqtt:
+              enabled: true
+              routingHostMode:
+                domains:
+                  - "mqtt.mycompany.org"
+                  - "mqtt.mycompany.com"
+              port: 8883
+              host: 0.0.0.0
+              idleTimeout: 42
+              tcpKeepAlive: true
+              instances: 2
+              maxConnections: 5000
+              maxConnectionsPerGiB: 100
+              credentialRevalidationInterval: 10000
+  - it: Keeps large numbers out of the scientific notation
+    template: gateway/gateway-configmap.yaml
+    set:
+      gateway:
+        mqtt:
+          enabled: true
+          maxConnections: 1000000
+          credentialRevalidationInterval: 3600000
+    asserts:
+      - matchRegex:
+          path: data["gravitee.yml"]
+          pattern: "maxConnections: 1000000\n  credentialRevalidationInterval: 3600000"
+  - it: Renders the readiness thresholds only when the readiness check is enabled
+    template: gateway/gateway-configmap.yaml
+    set:
+      gateway:
+        mqtt:
+          enabled: true
+          readiness:
+            enabled: false
+            notReadyPercent: 90
+            readyPercent: 80
+    asserts:
+      - matchRegex:
+          path: data["gravitee.yml"]
+          pattern: |
+            mqtt:
+              enabled: true
+              readiness:
+                enabled: false
+      - notMatchRegex:
+          path: data["gravitee.yml"]
+          pattern: "notReadyPercent: 90"
+  - it: Renders the MQTT server TLS configuration
+    template: gateway/gateway-configmap.yaml
+    set:
+      gateway:
+        mqtt:
+          enabled: true
+          ssl:
+            sni: true
+            clientAuth: request
+            keystore:
+              type: pem
+              secret: secret://kubernetes/mqtt-tls
+              watch: true
+            truststore:
+              type: pem
+              path: /opt/truststore.pem
+            openssl: true
+    asserts:
+      - matchRegex:
+          path: data["gravitee.yml"]
+          pattern: |
+            mqtt:
+              enabled: true
+              ssl:
+                sni: true
+                clientAuth: request
+                keystore:
+                  type: pem
+                  watch: true
+                  secret: secret://kubernetes/mqtt-tls
+                truststore:
+                  type: pem
+                  path: /opt/truststore.pem
+                openssl: true

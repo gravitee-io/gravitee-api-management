@@ -217,7 +217,7 @@ spec:
             successThreshold: 1
             failureThreshold: 3
             httpGet:
-              path: /_node/health?probes=http-server{{ if hasKey .Values.gateway "kafka"}}{{ if .Values.gateway.kafka.enabled }},kafka-server{{ end }}{{ end }}
+              path: /_node/health?probes=http-server{{ if hasKey .Values.gateway "kafka"}}{{ if .Values.gateway.kafka.enabled }},kafka-server{{ end }}{{ end }}{{ if hasKey .Values.gateway "mqtt"}}{{ if .Values.gateway.mqtt.enabled }},mqtt-server{{ end }}{{ end }}
               scheme: HTTP
               port: 18082
               {{- if eq .Values.gateway.services.core.http.authentication.type "basic" }}
@@ -235,6 +235,14 @@ spec:
           {{- $readinessProbes = print $readinessProbes ",kafka-server" }}
           {{- if and .Values.gateway.kafka.readiness .Values.gateway.kafka.readiness.enabled }}
           {{- $readinessProbes = print $readinessProbes ",kafka-readiness" }}
+          {{- end }}
+          {{- end }}
+          {{- end }}
+          {{- if hasKey .Values.gateway "mqtt" }}
+          {{- if .Values.gateway.mqtt.enabled }}
+          {{- $readinessProbes = print $readinessProbes ",mqtt-server" }}
+          {{- if and .Values.gateway.mqtt.readiness .Values.gateway.mqtt.readiness.enabled }}
+          {{- $readinessProbes = print $readinessProbes ",mqtt-readiness" }}
           {{- end }}
           {{- end }}
           {{- end }}
@@ -263,7 +271,7 @@ spec:
             successThreshold: 1
             failureThreshold: 29
             httpGet:
-              path: /_node/health?probes=http-server,sync-process{{ if hasKey .Values.gateway "kafka"}}{{ if .Values.gateway.kafka.enabled }},kafka-server{{ end }}{{ end }}
+              path: /_node/health?probes=http-server,sync-process{{ if hasKey .Values.gateway "kafka"}}{{ if .Values.gateway.kafka.enabled }},kafka-server{{ end }}{{ end }}{{ if hasKey .Values.gateway "mqtt"}}{{ if .Values.gateway.mqtt.enabled }},mqtt-server{{ end }}{{ end }}
               scheme: HTTP
               port: 18082
               {{- if eq .Values.gateway.services.core.http.authentication.type "basic" }}

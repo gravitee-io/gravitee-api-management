@@ -435,6 +435,121 @@ data:
         {{- end}}
       {{- end}}
     {{- end }}
+    {{- if hasKey .Values.gateway "mqtt" }}
+    {{- $mqtt := .Values.gateway.mqtt }}
+    mqtt:
+      enabled: {{ $mqtt.enabled }}
+      {{- $mqttRouting := $mqtt.routingHostMode | default dict }}
+      {{- if hasKey $mqttRouting "domains" }}
+      routingHostMode:
+        domains:
+          {{- range $mqttRouting.domains }}
+          - {{ . | quote }}
+          {{- end }}
+      {{- end }}
+      {{- if hasKey $mqtt "port" }}
+      port: {{ $mqtt.port }}
+      {{- end }}
+      {{- if hasKey $mqtt "host" }}
+      host: {{ $mqtt.host }}
+      {{- end }}
+      {{- if hasKey $mqtt "idleTimeout" }}
+      idleTimeout: {{ $mqtt.idleTimeout }}
+      {{- end }}
+      {{- if hasKey $mqtt "tcpKeepAlive" }}
+      tcpKeepAlive: {{ $mqtt.tcpKeepAlive }}
+      {{- end }}
+      {{- if hasKey $mqtt "instances" }}
+      instances: {{ $mqtt.instances }}
+      {{- end }}
+      {{- /* toJson keeps large numbers out of the scientific notation */}}
+      {{- if hasKey $mqtt "maxConnections" }}
+      maxConnections: {{ toJson $mqtt.maxConnections }}
+      {{- end }}
+      {{- if hasKey $mqtt "maxConnectionsPerGiB" }}
+      maxConnectionsPerGiB: {{ toJson $mqtt.maxConnectionsPerGiB }}
+      {{- end }}
+      {{- if hasKey $mqtt "credentialRevalidationInterval" }}
+      credentialRevalidationInterval: {{ toJson $mqtt.credentialRevalidationInterval }}
+      {{- end }}
+      {{- $mqttReadiness := $mqtt.readiness | default dict }}
+      {{- if hasKey $mqttReadiness "enabled" }}
+      readiness:
+        enabled: {{ $mqttReadiness.enabled }}
+        {{- if $mqttReadiness.enabled }}
+        {{- if hasKey $mqttReadiness "notReadyPercent" }}
+        notReadyPercent: {{ $mqttReadiness.notReadyPercent }}
+        {{- end }}
+        {{- if hasKey $mqttReadiness "readyPercent" }}
+        readyPercent: {{ $mqttReadiness.readyPercent }}
+        {{- end }}
+        {{- end }}
+      {{- end }}
+      {{- if $mqtt.ssl }}
+      ssl:
+        {{- if hasKey $mqtt.ssl "sni" }}
+        sni: {{ $mqtt.ssl.sni }}
+        {{- end }}
+        {{- if hasKey $mqtt.ssl "clientAuth" }}
+        clientAuth: {{ $mqtt.ssl.clientAuth }}
+        {{- end }}
+        {{- if hasKey $mqtt.ssl "sendClientCertificateAuthorities" }}
+        sendClientCertificateAuthorities: {{ $mqtt.ssl.sendClientCertificateAuthorities }}
+        {{- end }}
+        {{- if hasKey $mqtt.ssl "tlsProtocols" }}
+        tlsProtocols: {{ $mqtt.ssl.tlsProtocols }}
+        {{- end }}
+        {{- if hasKey $mqtt.ssl "tlsCiphers" }}
+        tlsCiphers: {{ $mqtt.ssl.tlsCiphers }}
+        {{- end }}
+        {{- if $mqtt.ssl.keystore }}
+        keystore:
+          {{- if $mqtt.ssl.keystore.type }}
+          type: {{ $mqtt.ssl.keystore.type }}
+          {{- end }}
+          {{- if $mqtt.ssl.keystore.path }}
+          path: {{ $mqtt.ssl.keystore.path }}
+          {{- end }}
+          {{- if $mqtt.ssl.keystore.certificates }}
+          certificates:
+            {{- range $mqtt.ssl.keystore.certificates }}
+            - cert: {{ .cert }}
+              key: {{ .key }}
+            {{- end }}
+          {{- end }}
+          {{- if $mqtt.ssl.keystore.password }}
+          password: {{ $mqtt.ssl.keystore.password | quote }}
+          {{- end }}
+          {{- if hasKey $mqtt.ssl.keystore "watch" }}
+          watch: {{ $mqtt.ssl.keystore.watch }}
+          {{- end }}
+          {{- if hasKey $mqtt.ssl.keystore "defaultAlias" }}
+          defaultAlias: {{ $mqtt.ssl.keystore.defaultAlias }}
+          {{- end }}
+          {{- if hasKey $mqtt.ssl.keystore "secret" }}
+          secret: {{ $mqtt.ssl.keystore.secret }}
+          {{- end }}
+        {{- end }}
+        {{- if $mqtt.ssl.truststore }}
+        truststore:
+          {{- if $mqtt.ssl.truststore.type }}
+          type: {{ $mqtt.ssl.truststore.type }}
+          {{- end }}
+          {{- if $mqtt.ssl.truststore.path }}
+          path: {{ $mqtt.ssl.truststore.path }}
+          {{- end }}
+          {{- if $mqtt.ssl.truststore.password }}
+          password: {{ $mqtt.ssl.truststore.password | quote }}
+          {{- end }}
+          {{- if hasKey $mqtt.ssl.truststore "watch" }}
+          watch: {{ $mqtt.ssl.truststore.watch }}
+          {{- end }}
+        {{- end }}
+        {{- if hasKey $mqtt.ssl "openssl" }}
+        openssl: {{ $mqtt.ssl.openssl }}
+        {{- end }}
+      {{- end }}
+    {{- end }}
     {{- if hasKey .Values.gateway "edge" }}
     {{- if .Values.gateway.edge.enabled }}
     edge:
