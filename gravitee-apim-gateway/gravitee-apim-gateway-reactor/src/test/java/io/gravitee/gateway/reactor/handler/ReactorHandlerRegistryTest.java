@@ -914,6 +914,45 @@ public class ReactorHandlerRegistryTest {
             assertThat(warnings()).isEmpty();
         }
 
+        @Test
+        void should_list_every_covered_api_in_one_warning() {
+            deploy(api("echo"), createReactorHandler("/echo"));
+            deploy(api("orders"), createReactorHandler("/orders"));
+            deploy(api("payments"), createReactorHandler("/payments"));
+
+            deploy(api("cover"), createReactorHandler("gw.example.com", "/"));
+
+            assertThat(warnings())
+                .singleElement()
+                .satisfies(message -> assertThat(message).contains("cover", "echo", "orders", "payments"));
+        }
+
+        @Test
+        void should_not_repeat_the_warning_when_an_api_of_the_pair_is_redeployed() {
+            var victim = api("victim");
+            var cover = api("cover");
+            deploy(victim, createReactorHandler("/echo"));
+            deploy(cover, createReactorHandler("gw.example.com", "/"));
+
+            var redeployed = createReactorHandler("gw.example.com", "/");
+            when(reactorHandlerFactoryManager.create(cover)).thenReturn(List.of(redeployed));
+            reactorHandlerRegistry.update(cover);
+            var redeployedVictim = createReactorHandler("/echo");
+            when(reactorHandlerFactoryManager.create(victim)).thenReturn(List.of(redeployedVictim));
+            reactorHandlerRegistry.update(victim);
+
+            assertThat(warnings()).hasSize(1);
+        }
+
+        @Test
+        void should_not_warn_for_host_scoped_acceptors_on_different_hosts_sharing_a_prefix() {
+            deploy(api("host-a"), createReactorHandler("a.example.com", "/"));
+
+            deploy(api("host-b"), createReactorHandler("b.example.com", "/echo"));
+
+            assertThat(warnings()).isEmpty();
+        }
+
         private void deploy(Reactable reactable, ReactorHandler handler) {
             when(reactorHandlerFactoryManager.create(reactable)).thenReturn(List.of(handler));
             reactorHandlerRegistry.create(reactable);
