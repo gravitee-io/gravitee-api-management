@@ -23,9 +23,11 @@ import io.gravitee.node.api.opentelemetry.Tracer;
 import io.gravitee.node.api.opentelemetry.redaction.RedactionConfig;
 import io.gravitee.node.opentelemetry.OpenTelemetryFactory;
 import io.gravitee.node.opentelemetry.configuration.OpenTelemetryConfiguration;
+import io.opentelemetry.sdk.trace.SpanProcessor;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 import lombok.RequiredArgsConstructor;
 
 /**
@@ -62,6 +64,21 @@ final class ApiTracerCreator {
         final RedactionConfig redactionConfig,
         final Map<String, String> additionalResourceAttributes
     ) {
+        return create(api, apiType, module, redactionConfig, additionalResourceAttributes, UnaryOperator.identity());
+    }
+
+    /**
+     * @param exportProcessorDecorator wraps the processor exporting the spans of the tracer, and returns the processor to
+     * register in its place
+     */
+    Tracer create(
+        final Api api,
+        final String apiType,
+        final String module,
+        final RedactionConfig redactionConfig,
+        final Map<String, String> additionalResourceAttributes,
+        final UnaryOperator<SpanProcessor> exportProcessorDecorator
+    ) {
         var resourceAttributes = new LinkedHashMap<>(
             TracerResourceAttributes.of(module, api.getId(), api.getName(), apiType, api.getOrganizationId(), api.getEnvironmentId())
         );
@@ -73,7 +90,8 @@ final class ApiTracerCreator {
             Version.RUNTIME_VERSION.MAJOR_VERSION,
             instrumenterTracerFactories,
             resourceAttributes,
-            redactionConfig
+            redactionConfig,
+            exportProcessorDecorator
         );
     }
 }
