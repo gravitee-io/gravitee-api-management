@@ -15,6 +15,7 @@
  */
 package io.gravitee.gamma.module.platform.infra.config;
 
+import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
 import io.gravitee.apim.plugin.gamma.api.identity.AmConnectionRepository;
 import io.gravitee.apim.plugin.gamma.api.identity.ApimAmConnectionRepository;
 import io.gravitee.gamma.module.platform.core.am.domain_service.AmConnectionViewDomainService;
@@ -82,9 +83,10 @@ public class AccessManagementConfiguration {
     @Bean
     public SaveAmConnectionUseCase saveAmConnectionUseCase(
         @Qualifier("platformAmConnectionRepository") AmConnectionRepository amConnectionRepository,
-        AmConnectionViewDomainService amConnectionViewDomainService
+        AmConnectionViewDomainService amConnectionViewDomainService,
+        AuditDomainService auditDomainService
     ) {
-        return new SaveAmConnectionUseCase(amConnectionRepository, amConnectionViewDomainService);
+        return new SaveAmConnectionUseCase(amConnectionRepository, amConnectionViewDomainService, auditDomainService);
     }
 
     @Bean

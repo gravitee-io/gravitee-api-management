@@ -30,6 +30,7 @@ import {
     ComboboxItem,
     ComboboxList,
     Field,
+    FieldError,
     FieldLabel,
     Input,
     PasswordInput,
@@ -71,6 +72,14 @@ interface FormState {
     amOrganizationId: string;
 }
 
+function originOf(url: string): string | null {
+    try {
+        return new URL(url).origin;
+    } catch {
+        return null;
+    }
+}
+
 const EMPTY_FORM: FormState = {
     baseUrl: '',
     accessToken: '',
@@ -88,6 +97,7 @@ export function AmConfigPanel({ onSaved, onCancel }: Props) {
     const [loadingScope, setLoadingScope] = useState(false);
     const [error, setError] = useState<string | null>(null);
     // AM forbids fetching a domain by id, so we persist the hrid and use it as the label on reload.
+    const [savedBaseUrl, setSavedBaseUrl] = useState('');
     const [savedDomain, setSavedDomain] = useState<{ id: string; hrid: string | null } | null>(null);
     const [pickedDomain, setPickedDomain] = useState<{ id: string; hrid: string | null } | null>(null);
     // hrid for the selected domain, each source matched to cfg.domainId so it can't go stale.
@@ -165,6 +175,7 @@ export function AmConfigPanel({ onSaved, onCancel }: Props) {
             try {
                 const view: AmConnectionView = await getAmConnection(orgCfg);
                 if (cancelled) return;
+                setSavedBaseUrl(view.baseUrl);
                 setForm({
                     baseUrl: view.baseUrl,
                     accessToken: '',
@@ -298,7 +309,7 @@ export function AmConfigPanel({ onSaved, onCancel }: Props) {
     }, [entrypointCfg, connectionVerified]);
 
     const buildRequest = (): AmConnectionRequest => ({
-        baseUrl: form.baseUrl,
+        baseUrl: form.baseUrl.trim(),
         serviceAccountAccessToken: form.accessToken || undefined,
         amOrganizationId: form.amOrganizationId.trim() || null,
         environmentId: cfg.environmentId || null,
@@ -327,6 +338,7 @@ export function AmConfigPanel({ onSaved, onCancel }: Props) {
                 // not whatever is still saved server-side.
                 try {
                     const updated = await saveAmConnection(cfg, buildRequest());
+                    setSavedBaseUrl(updated.baseUrl);
                     setForm(prev => ({ ...prev, accessToken: '', hadAccessToken: updated.hasAccessToken }));
                 } catch (saveErr) {
                     console.warn('Failed to persist tested AM connection', saveErr);
@@ -347,8 +359,13 @@ export function AmConfigPanel({ onSaved, onCancel }: Props) {
 
     const handleCancelTest = () => testAbortRef.current?.abort();
 
+    const typedOrigin = originOf(form.baseUrl.trim());
+    const tokenRequired = form.hadAccessToken && !form.accessToken.trim() && typedOrigin !== null && typedOrigin !== originOf(savedBaseUrl);
     const canSaveConnection =
-        Boolean(form.baseUrl) && Boolean(form.amOrganizationId.trim()) && Boolean(form.accessToken || form.hadAccessToken);
+        Boolean(form.baseUrl) &&
+        Boolean(form.amOrganizationId.trim()) &&
+        Boolean(form.accessToken || form.hadAccessToken) &&
+        !tokenRequired;
     const canSaveSelection = Boolean(cfg.organizationId && cfg.environmentId && cfg.domainId);
 
     const submit = async (e: React.FormEvent) => {
@@ -358,6 +375,7 @@ export function AmConfigPanel({ onSaved, onCancel }: Props) {
         setError(null);
         try {
             const updated = await saveAmConnection(cfg, buildRequest());
+            setSavedBaseUrl(updated.baseUrl);
             setForm(prev => ({
                 ...prev,
                 accessToken: '',
@@ -416,9 +434,13 @@ export function AmConfigPanel({ onSaved, onCancel }: Props) {
                         label="Service-account access token"
                         value={form.accessToken}
                         onChange={v => setField('accessToken', v)}
-                        placeholder={form.hadAccessToken ? '●●●●●●●● (saved — leave blank to keep)' : 'Bearer token issued by AM'}
+                        placeholder={
+                            form.hadAccessToken && !tokenRequired ? '●●●●●●●● (saved — leave blank to keep)' : 'Bearer token issued by AM'
+                        }
                         type="password"
                         testId={AM_CONFIG_PANEL_TEST_IDS.accessTokenInput}
+                        error={tokenRequired ? 'Enter the service-account token again to use a new Access Management host.' : undefined}
+                        errorTestId={AM_CONFIG_PANEL_TEST_IDS.tokenRequiredHint}
                     />
 
                     <div className="flex items-center gap-2">
@@ -426,7 +448,7 @@ export function AmConfigPanel({ onSaved, onCancel }: Props) {
                             type="button"
                             variant="outline"
                             onClick={handleTest}
-                            disabled={testing || !form.baseUrl}
+                            disabled={testing || !form.baseUrl || tokenRequired}
                             data-testid={AM_CONFIG_PANEL_TEST_IDS.verifyButton}
                         >
                             {testing ? 'Verifying…' : 'Verify & Load'}
@@ -572,6 +594,8 @@ function TextField({
     type = 'text',
     disabled = false,
     testId,
+    error,
+    errorTestId,
 }: {
     label: string;
     value: string;
@@ -580,8 +604,11 @@ function TextField({
     type?: string;
     disabled?: boolean;
     testId?: string;
+    error?: string;
+    errorTestId?: string;
 }) {
     const id = useId();
+    const errorId = error ? `${id}-error` : undefined;
     return (
         <Field>
             <FieldLabel htmlFor={id}>{label}</FieldLabel>
@@ -592,6 +619,8 @@ function TextField({
                     onChange={e => onChange(e.target.value)}
                     placeholder={placeholder}
                     disabled={disabled}
+                    aria-describedby={errorId}
+                    aria-invalid={error ? true : undefined}
                     data-testid={testId}
                 />
             ) : (
@@ -602,8 +631,15 @@ function TextField({
                     placeholder={placeholder}
                     type={type}
                     disabled={disabled}
+                    aria-describedby={errorId}
+                    aria-invalid={error ? true : undefined}
                     data-testid={testId}
                 />
+            )}
+            {error && (
+                <FieldError id={errorId} data-testid={errorTestId}>
+                    {error}
+                </FieldError>
             )}
         </Field>
     );

@@ -15,7 +15,10 @@
  */
 package io.gravitee.gamma.module.platform.core.am.use_case.connection;
 
+import static io.gravitee.apim.core.utils.UrlOrigins.sameOrigin;
+
 import io.gravitee.apim.core.UseCase;
+import io.gravitee.apim.core.am_connection.exception.AmConnectionTokenRequiredException;
 import io.gravitee.apim.plugin.gamma.api.identity.AmConnection;
 import io.gravitee.apim.plugin.gamma.api.identity.AmConnectionRepository;
 import io.gravitee.gamma.module.platform.core.am.model.AmModels.AmConnectionTestResult;
@@ -23,8 +26,6 @@ import io.gravitee.gamma.module.platform.core.am.port.service_provider.AmConnect
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 
-// Merges partial inbound fields with the stored connection so the UI can test a new baseUrl
-// while reusing the saved token.
 @UseCase
 @RequiredArgsConstructor
 public class TestAmConnectionUseCase {
@@ -37,13 +38,15 @@ public class TestAmConnectionUseCase {
     public record Output(AmConnectionTestResult result) {}
 
     public Output execute(Input input) {
-        Optional<AmConnection> stored = amConnectionRepository.findByOrg(input.orgId());
+        Optional<AmConnection> stored = amConnectionRepository.findByOrgWithoutToken(input.orgId());
         String baseUrl = (input.inboundBaseUrl() != null && !input.inboundBaseUrl().isBlank())
             ? input.inboundBaseUrl().replaceAll("/+$", "")
             : stored.map(AmConnection::baseUrl).orElse("");
-        String accessToken = input.inboundAccessToken() != null
-            ? (input.inboundAccessToken().isEmpty() ? null : input.inboundAccessToken())
-            : stored.map(AmConnection::serviceAccountAccessToken).orElse(null);
+        String accessToken = input.inboundAccessToken() == null
+            ? storedTokenFor(input.orgId(), stored, baseUrl)
+            : input.inboundAccessToken().isEmpty()
+                ? null
+                : input.inboundAccessToken();
 
         String amOrganizationId = (input.inboundAmOrganizationId() != null && !input.inboundAmOrganizationId().isBlank())
             ? input.inboundAmOrganizationId().trim()
@@ -58,5 +61,15 @@ public class TestAmConnectionUseCase {
                 new AmConnection(baseUrl, accessToken, amOrganizationId, environmentId, defaultDomainId, defaultDomainHrid, gatewayUrl)
             )
         );
+    }
+
+    private String storedTokenFor(String orgId, Optional<AmConnection> stored, String baseUrl) {
+        if (!amConnectionRepository.hasTokenForOrg(orgId)) {
+            return null;
+        }
+        if (!sameOrigin(stored.map(AmConnection::baseUrl).orElse(null), baseUrl)) {
+            throw new AmConnectionTokenRequiredException();
+        }
+        return amConnectionRepository.findByOrg(orgId).map(AmConnection::serviceAccountAccessToken).orElse(null);
     }
 }

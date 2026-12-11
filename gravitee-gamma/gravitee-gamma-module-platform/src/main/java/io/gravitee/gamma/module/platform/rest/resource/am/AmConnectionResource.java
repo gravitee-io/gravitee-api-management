@@ -15,6 +15,8 @@
  */
 package io.gravitee.gamma.module.platform.rest.resource.am;
 
+import io.gravitee.apim.core.audit.model.AuditActor;
+import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.gamma.module.platform.core.am.use_case.connection.GetAmConnectionUseCase;
 import io.gravitee.gamma.module.platform.core.am.use_case.connection.SaveAmConnectionUseCase;
 import io.gravitee.gamma.module.platform.core.am.use_case.connection.TestAmConnectionUseCase;
@@ -22,10 +24,12 @@ import io.gravitee.gamma.module.platform.rest.resource.dto.am.AmDtos.AmConnectio
 import io.gravitee.gamma.module.platform.rest.resource.dto.am.AmDtos.AmConnectionResponse;
 import io.gravitee.gamma.module.platform.rest.resource.dto.am.AmDtos.AmConnectionTestResultResponse;
 import io.gravitee.gamma.module.platform.rest.resource.mapper.am.AmDtoMapper;
+import io.gravitee.rest.api.idp.api.authentication.UserDetails;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.rest.annotation.Permission;
 import io.gravitee.rest.api.rest.annotation.Permissions;
+import io.gravitee.rest.api.service.common.GraviteeContext;
 import jakarta.inject.Inject;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -37,6 +41,7 @@ import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
@@ -85,7 +90,8 @@ public class AmConnectionResource {
                 req.environmentId(),
                 req.defaultDomainId(),
                 req.defaultDomainHrid(),
-                req.gatewayUrl()
+                req.gatewayUrl(),
+                currentAuditInfo()
             )
         );
         return new AmConnectionResponse(
@@ -118,5 +124,14 @@ public class AmConnectionResource {
                 .execute(new TestAmConnectionUseCase.Input(orgId, inboundBaseUrl, inboundToken, inboundAmOrganizationId))
                 .result()
         );
+    }
+
+    private static AuditInfo currentAuditInfo() {
+        var ctx = GraviteeContext.getExecutionContext();
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        var actor = authentication != null && authentication.getPrincipal() instanceof UserDetails user
+            ? AuditActor.builder().userId(user.getUsername()).userSource(user.getSource()).userSourceId(user.getSourceId()).build()
+            : AuditActor.builder().build();
+        return AuditInfo.builder().organizationId(ctx.getOrganizationId()).environmentId(ctx.getEnvironmentId()).actor(actor).build();
     }
 }

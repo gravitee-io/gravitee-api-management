@@ -16,10 +16,17 @@
 package io.gravitee.gamma.module.platform.core.am.use_case.connection;
 
 import io.gravitee.apim.core.UseCase;
+import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
+import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.audit.model.OrganizationAuditLogEntity;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.plugin.gamma.api.identity.AmConnection;
 import io.gravitee.apim.plugin.gamma.api.identity.AmConnectionRepository;
+import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.gamma.module.platform.core.am.domain_service.AmConnectionViewDomainService;
+import io.gravitee.gamma.module.platform.core.am.model.AmConnectionAuditEvent;
+import io.gravitee.gamma.module.platform.core.am.model.AmConnectionAuditValue;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 
 @UseCase
@@ -28,6 +35,7 @@ public class SaveAmConnectionUseCase {
 
     private final AmConnectionRepository amConnectionRepository;
     private final AmConnectionViewDomainService amConnectionViewDomainService;
+    private final AuditDomainService auditDomainService;
 
     public record Input(
         String orgId,
@@ -37,7 +45,8 @@ public class SaveAmConnectionUseCase {
         String environmentId,
         String defaultDomainId,
         String defaultDomainHrid,
-        String gatewayUrl
+        String gatewayUrl,
+        AuditInfo auditInfo
     ) {}
 
     public record Output(
@@ -59,6 +68,7 @@ public class SaveAmConnectionUseCase {
         }
         // Store the trimmed org so the persisted value matches what TestAmConnectionUseCase verifies.
         var amOrganizationId = input.amOrganizationId().trim();
+        var before = amConnectionViewDomainService.forOrg(input.orgId());
         amConnectionRepository.save(
             input.orgId(),
             new AmConnection(
@@ -72,6 +82,19 @@ public class SaveAmConnectionUseCase {
             )
         );
         var view = amConnectionViewDomainService.forOrg(input.orgId());
+        var token = input.serviceAccountAccessToken();
+        boolean tokenChanged = token != null && (!token.isBlank() || before.hasAccessToken());
+        auditDomainService.createOrganizationAuditLog(
+            OrganizationAuditLogEntity.builder()
+                .organizationId(input.orgId())
+                .actor(input.auditInfo().actor())
+                .event(AmConnectionAuditEvent.AM_CONNECTION_UPDATED)
+                .properties(Map.of())
+                .createdAt(TimeProvider.now())
+                .oldValue(new AmConnectionAuditValue(before, false))
+                .newValue(new AmConnectionAuditValue(view, tokenChanged))
+                .build()
+        );
         return new Output(
             view.baseUrl(),
             view.hasAccessToken(),

@@ -25,12 +25,16 @@ import java.util.Optional;
 public interface AmConnectionRepository {
     Optional<AmConnection> findByOrg(String orgId);
 
+    /** The connection without its token, so a token that can no longer be decrypted does not block the read. */
+    Optional<AmConnection> findByOrgWithoutToken(String orgId);
+
     boolean hasTokenForOrg(String orgId);
 
     /**
      * Save semantics for {@link AmConnection#serviceAccountAccessToken()}:
      * {@code null} preserves the existing ciphertext, blank clears the saved token,
-     * non-blank encrypts and replaces.
+     * non-blank encrypts and replaces. The returned connection carries the
+     * non-blank token from the request, or null; it never holds the stored token.
      */
     AmConnection save(String orgId, AmConnection connection);
 
