@@ -17,6 +17,7 @@ package io.gravitee.rest.api.service.v4.validation;
 
 import io.gravitee.definition.model.v4.resource.Resource;
 import io.gravitee.definition.model.v4.service.Service;
+import io.gravitee.repository.management.model.Api;
 import io.gravitee.rest.api.model.PrimaryOwnerEntity;
 import io.gravitee.rest.api.model.v4.api.ApiEntity;
 import io.gravitee.rest.api.model.v4.api.NewApiEntity;
@@ -48,7 +49,11 @@ public interface ApiValidationService {
         final PrimaryOwnerEntity primaryOwnerEntity
     );
 
-    boolean canDeploy(ExecutionContext executionContext, String apiId);
+    /**
+     * @param api the API about to be deployed or started, as stored: what the check needs is read from it, not from the
+     *     store again.
+     */
+    boolean canDeploy(ExecutionContext executionContext, Api api);
 
     void validateDynamicProperties(Service dynamicProperties);
 
