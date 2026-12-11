@@ -16,25 +16,51 @@
 package io.gravitee.apim.core.portal.use_case;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import fixtures.core.model.PortalFixtures;
+import inmemory.ApiCrudServiceInMemory;
+import inmemory.ApiProductQueryServiceInMemory;
 import inmemory.InstallationAccessQueryServiceInMemory;
+import inmemory.PortalAddressDomainServiceInMemory;
 import inmemory.PortalCrudServiceInMemory;
+import inmemory.PortalListingCrudServiceInMemory;
+import inmemory.PortalNavigationItemSourceDomainServiceInMemory;
+import inmemory.PortalNavigationItemsCrudServiceInMemory;
+import inmemory.PortalNavigationItemsQueryServiceInMemory;
+import inmemory.PortalPageContentCrudServiceInMemory;
+import inmemory.PortalPageContentQueryServiceInMemory;
+import inmemory.ThemeCrudServiceInMemory;
+import inmemory.ThemeQueryServiceInMemory;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.portal.domain_service.PortalAutomationScopeDomainService;
+import io.gravitee.apim.core.portal.domain_service.PortalContentOwnershipDomainService;
+import io.gravitee.apim.core.portal.domain_service.PortalNavigationSyncDomainService;
 import io.gravitee.apim.core.portal.domain_service.PortalUrlDomainService;
 import io.gravitee.apim.core.portal.domain_service.ValidatePortalDomainService;
+import io.gravitee.apim.core.portal.domain_service.ValidatePortalWriteDomainService;
+import io.gravitee.apim.core.portal.domain_service.navigation.plan.NavigationSyncPlanExecutor;
 import io.gravitee.apim.core.portal.model.NavigationPath;
 import io.gravitee.apim.core.portal.model.Portal;
 import io.gravitee.apim.core.portal.model.PortalArea;
 import io.gravitee.apim.core.portal.model.PortalId;
 import io.gravitee.apim.core.portal.model.PortalNavigationStructure;
+import io.gravitee.apim.core.portal.model.PortalVisibility;
+import io.gravitee.apim.core.portal.query_service.AutomationManagedNavigationItemsQueryService;
+import io.gravitee.apim.core.portal_page.domain_service.PortalDocumentationSyncDomainService;
+import io.gravitee.apim.core.portal_page.domain_service.PortalNavigationItemValidatorService;
+import io.gravitee.apim.core.portal_page.domain_service.reconciliation.HomepageReconciler;
+import io.gravitee.apim.core.portal_page.model.NavigationItemReference;
+import io.gravitee.apim.core.portal_page.model.PortalNavigationFolder;
+import io.gravitee.apim.core.portal_page.model.PortalNavigationItemId;
+import io.gravitee.apim.core.theme.domain_service.CurrentThemeDomainService;
 import io.gravitee.rest.api.service.common.HRIDToUUID;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -52,9 +78,49 @@ class ValidatePortalUseCaseTest {
 
     private final InstallationAccessQueryServiceInMemory installationAccessQueryService = new InstallationAccessQueryServiceInMemory();
     private final PortalCrudServiceInMemory portalCrudService = new PortalCrudServiceInMemory();
-    private final ValidatePortalDomainService validator = new ValidatePortalDomainService(
-        new PortalAutomationScopeDomainService(portalCrudService, () -> false),
-        new PortalUrlDomainService(installationAccessQueryService)
+    private final PortalNavigationItemsCrudServiceInMemory navCrudService = new PortalNavigationItemsCrudServiceInMemory();
+    private final PortalNavigationItemsQueryServiceInMemory navQueryService = new PortalNavigationItemsQueryServiceInMemory(
+        navCrudService.storage()
+    );
+    private final PortalPageContentCrudServiceInMemory pageContentCrudService = new PortalPageContentCrudServiceInMemory();
+    private final PortalPageContentQueryServiceInMemory pageContentQueryService = new PortalPageContentQueryServiceInMemory();
+    private final ThemeCrudServiceInMemory themeCrudService = new ThemeCrudServiceInMemory();
+    private final PortalAutomationScopeDomainService scopeEnforcer = new PortalAutomationScopeDomainService(portalCrudService, () -> false);
+    private final PortalNavigationItemValidatorService navigationValidator = new PortalNavigationItemValidatorService(
+        navQueryService,
+        pageContentQueryService,
+        new ApiProductQueryServiceInMemory(),
+        new PortalNavigationItemSourceDomainServiceInMemory(),
+        new ApiCrudServiceInMemory()
+    );
+    private final PortalNavigationSyncDomainService navigationSync = new PortalNavigationSyncDomainService(
+        navQueryService,
+        new AutomationManagedNavigationItemsQueryService(new PortalListingCrudServiceInMemory(), navQueryService),
+        new NavigationSyncPlanExecutor(navCrudService, navQueryService, pageContentCrudService),
+        navigationValidator
+    );
+    private final ValidatePortalWriteDomainService writeValidator = new ValidatePortalWriteDomainService(
+        new ValidatePortalDomainService(scopeEnforcer, new PortalUrlDomainService(installationAccessQueryService)),
+        portalCrudService,
+        navigationSync,
+        themeCrudService
+    );
+    private final CreateOrUpdatePortalUseCase write = new CreateOrUpdatePortalUseCase(
+        writeValidator,
+        portalCrudService,
+        navigationSync,
+        pageContentQueryService,
+        new PortalDocumentationSyncDomainService(
+            navCrudService,
+            navQueryService,
+            new HomepageReconciler(navQueryService, navCrudService, pageContentCrudService),
+            navigationValidator
+        ),
+        scopeEnforcer,
+        themeCrudService,
+        new CurrentThemeDomainService(new ThemeQueryServiceInMemory(themeCrudService), themeCrudService),
+        new PortalAddressDomainServiceInMemory(portalCrudService, installationAccessQueryService),
+        new PortalContentOwnershipDomainService(portalCrudService, navCrudService)
     );
     private ValidatePortalUseCase useCase;
 
@@ -62,7 +128,96 @@ class ValidatePortalUseCaseTest {
     void setUp() {
         installationAccessQueryService.reset();
         installationAccessQueryService.withPortalUrl(AUDIT_INFO.environmentId(), "https://portal.acme.io");
-        useCase = new ValidatePortalUseCase(validator);
+        portalCrudService.reset();
+        navCrudService.reset();
+        themeCrudService.reset();
+        useCase = new ValidatePortalUseCase(writeValidator);
+    }
+
+    @Nested
+    class WhatTheWriteRefuses {
+
+        @BeforeEach
+        void givenAStoredPortal() {
+            portalCrudService.initWith(List.of(aStoredPortal(PORTAL_ID, false)));
+        }
+
+        @Test
+        void should_report_a_public_folder_under_a_private_one() {
+            assertReportsTheWriteRefusal(
+                withTopNavbar(
+                    new NavigationPath("/p", null, null, PortalVisibility.PRIVATE),
+                    new NavigationPath("/p/q", null, null, PortalVisibility.PUBLIC)
+                ),
+                "must be PUBLIC to create a public child item"
+            );
+        }
+
+        @Test
+        void should_report_a_blank_folder_title() {
+            assertReportsTheWriteRefusal(withTopNavbar(new NavigationPath("/t", " ")), "The title field is required and cannot be blank.");
+        }
+
+        @Test
+        void should_report_a_path_taken_by_console_content() {
+            var consoleFolder = PortalNavigationFolder.builder()
+                .reference(new NavigationItemReference.PortalReference(PORTAL_ID))
+                .id(PortalNavigationItemId.random())
+                .organizationId(AUDIT_INFO.organizationId())
+                .environmentId(AUDIT_INFO.environmentId())
+                .title("manual")
+                .segment("manual")
+                .area(PortalArea.TOP_NAVBAR)
+                .order(0)
+                .published(true)
+                .visibility(PortalVisibility.PUBLIC)
+                .build();
+            consoleFolder.markAsRoot();
+            navCrudService.initWith(List.of(consoleFolder));
+
+            assertReportsTheWriteRefusal(withTopNavbar(new NavigationPath("/manual", null)), "manual");
+        }
+
+        @Test
+        void should_report_an_unknown_active_theme() {
+            var input = new CreateOrUpdatePortalUseCase.Input(
+                AUDIT_INFO,
+                PORTAL_ID,
+                PORTAL_NAME,
+                PortalNavigationStructure.empty(),
+                "ghost"
+            );
+
+            assertReportsTheWriteRefusal(input, "ghost");
+        }
+
+        private void assertReportsTheWriteRefusal(CreateOrUpdatePortalUseCase.Input input, String expectedInMessage) {
+            var storedPortals = List.copyOf(portalCrudService.storage());
+            var storedNavigation = List.copyOf(navCrudService.storage());
+
+            var output = useCase.execute(input);
+
+            assertThat(portalCrudService.storage()).containsExactlyElementsOf(storedPortals);
+            assertThat(navCrudService.storage()).containsExactlyElementsOf(storedNavigation);
+            var refusal = catchThrowable(() -> write.execute(input));
+            assertThat(refusal).hasMessageContaining(expectedInMessage);
+            assertThat(output.errors())
+                .singleElement()
+                .satisfies(error -> {
+                    assertThat(error.isSevere()).isTrue();
+                    assertThat(error.getMessage()).isEqualTo(refusal.getMessage());
+                });
+        }
+
+        private static CreateOrUpdatePortalUseCase.Input withTopNavbar(NavigationPath... paths) {
+            return new CreateOrUpdatePortalUseCase.Input(
+                AUDIT_INFO,
+                PORTAL_ID,
+                PORTAL_NAME,
+                PortalNavigationStructure.ofTopNavbar(List.of(paths)),
+                null
+            );
+        }
     }
 
     @Test

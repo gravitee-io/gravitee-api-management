@@ -37,6 +37,8 @@ import io.gravitee.apim.core.portal.model.PortalId;
 import io.gravitee.apim.core.portal.model.PortalNavigationStructure;
 import io.gravitee.apim.core.portal.use_case.CreateOrUpdatePortalUseCase;
 import io.gravitee.apim.core.portal.use_case.ValidatePortalUseCase;
+import io.gravitee.apim.core.theme.exception.ThemeNotFoundException;
+import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.apim.rest.api.automation.model.PortalNavigationPath;
 import io.gravitee.apim.rest.api.automation.model.PortalState;
 import io.gravitee.apim.rest.api.automation.resource.base.AbstractResourceTest;
@@ -249,6 +251,43 @@ class PortalsResourceTest extends AbstractResourceTest {
                 assertThat(inputCaptor.getValue().structure().forArea(PortalArea.TOP_NAVBAR))
                     .extracting(NavigationPath::path)
                     .containsExactly("/projects/alpha", "/projects/alpha/docs");
+            }
+        }
+
+        @Test
+        void should_answer_404_when_the_active_theme_does_not_exist() {
+            when(createOrUpdatePortalUseCase.execute(any())).thenThrow(new ThemeNotFoundException("ghost-theme"));
+
+            try (var response = rootTarget().request().accept(MediaType.APPLICATION_JSON_TYPE).put(Entity.json(readJSON("portal.json")))) {
+                assertThat(response.getStatus()).isEqualTo(404);
+                assertThat(response.readEntity(String.class)).contains("Theme [ ghost-theme ] not found");
+            }
+        }
+
+        @Test
+        void should_report_on_a_dry_run_the_severe_errors_the_write_would_answer() {
+            when(validatePortalUseCase.execute(any())).thenAnswer(inv -> {
+                var input = (CreateOrUpdatePortalUseCase.Input) inv.getArgument(0);
+                return new ValidatePortalUseCase.Output(
+                    input.portalId(),
+                    input.name(),
+                    input.structure(),
+                    null,
+                    List.of(Validator.Error.severe("Theme [ ghost-theme ] not found"))
+                );
+            });
+
+            try (
+                var response = rootTarget()
+                    .queryParam("dryRun", true)
+                    .request()
+                    .accept(MediaType.APPLICATION_JSON_TYPE)
+                    .put(Entity.json(readJSON("portal.json")))
+            ) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                assertThat(response.readEntity(PortalState.class).getErrors().getSevere()).containsExactly(
+                    "Theme [ ghost-theme ] not found"
+                );
             }
         }
 
