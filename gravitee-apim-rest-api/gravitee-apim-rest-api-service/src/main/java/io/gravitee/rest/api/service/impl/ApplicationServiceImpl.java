@@ -1081,32 +1081,35 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
             null != updateApplicationEntity.getSettings().getApp() &&
             StringUtils.isEmpty(updateApplicationEntity.getSettings().getApp().getClientId())
         ) {
-            Set<String> planIds = subscriptionService
-                .findByApplicationAndPlan(executionContext, applicationId, null)
-                .stream()
-                .filter(subscriptionEntity ->
-                    Set.of(SubscriptionStatus.ACCEPTED, SubscriptionStatus.PAUSED, SubscriptionStatus.PENDING).contains(
-                        subscriptionEntity.getStatus()
-                    )
+            refuseClientIdRemovalWithSubscriptions(executionContext, applicationId);
+        }
+    }
+
+    @Override
+    public void refuseClientIdRemovalWithSubscriptions(ExecutionContext executionContext, String applicationId) {
+        Set<String> planIds = subscriptionService
+            .findByApplicationAndPlan(executionContext, applicationId, null)
+            .stream()
+            .filter(subscriptionEntity ->
+                Set.of(SubscriptionStatus.ACCEPTED, SubscriptionStatus.PAUSED, SubscriptionStatus.PENDING).contains(
+                    subscriptionEntity.getStatus()
                 )
-                .map(SubscriptionEntity::getPlan)
-                .collect(Collectors.toSet());
+            )
+            .map(SubscriptionEntity::getPlan)
+            .collect(Collectors.toSet());
 
-            if (!planIds.isEmpty()) {
-                Set<GenericPlanEntity> plans = this.planSearchService.findByIdIn(executionContext, planIds)
-                    .stream()
-                    .filter(planEntity -> PlanMode.STANDARD.equals(planEntity.getPlanMode()))
-                    .filter(planEntity -> {
-                        PlanSecurityType security = PlanSecurityType.valueOfLabel(planEntity.getPlanSecurity().getType());
-                        return security == PlanSecurityType.JWT || security == PlanSecurityType.OAUTH2;
-                    })
-                    .collect(toSet());
+        if (!planIds.isEmpty()) {
+            Set<GenericPlanEntity> plans = this.planSearchService.findByIdIn(executionContext, planIds)
+                .stream()
+                .filter(planEntity -> PlanMode.STANDARD.equals(planEntity.getPlanMode()))
+                .filter(planEntity -> {
+                    PlanSecurityType security = PlanSecurityType.valueOfLabel(planEntity.getPlanSecurity().getType());
+                    return security == PlanSecurityType.JWT || security == PlanSecurityType.OAUTH2;
+                })
+                .collect(toSet());
 
-                if (!plans.isEmpty()) {
-                    throw new ApplicationClientIdException(
-                        "Can't update application because client_id is missing and it has subscriptions"
-                    );
-                }
+            if (!plans.isEmpty()) {
+                throw new ApplicationClientIdException("Can't update application because client_id is missing and it has subscriptions");
             }
         }
     }
