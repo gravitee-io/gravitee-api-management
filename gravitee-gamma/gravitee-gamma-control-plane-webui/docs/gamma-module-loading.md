@@ -14,7 +14,8 @@ Key design decisions:
 
 Before any module can be loaded, the host app resolves its runtime configuration:
 
-1. **Fetch `/constants.json`** -- returns `{ gammaBaseURL }`, the Gamma API root (e.g. `http://localhost:8083/gamma`).
+1. **Fetch `/constants.json`** -- returns `{ gammaBaseURL }`, the Gamma API root (e.g. `http://localhost:8083/gamma`), and optionally `productLinksEnabled`.
+    - `productLinksEnabled` (`true` or `false`, default `true`): with `false`, the app switcher no longer lists the products the organization does not have under "More from Gravitee", nor links to their pages on gravitee.io, for installations that should not link out (air-gapped ones, for example). Any other value stops the console from starting. The Docker image sets it from the `GAMMA_PRODUCT_LINKS_ENABLED` environment variable, `true` by default.
 2. **Fetch `{gammaBaseURL}/ui/bootstrap`** -- returns `{ gammaBaseURL, managementBaseURL, organizationId }` with the resolved Gamma URL, management URL and the current organization.
 3. **Initialize authentication** -- the auth store is initialized so the user session is ready before rendering.
 
