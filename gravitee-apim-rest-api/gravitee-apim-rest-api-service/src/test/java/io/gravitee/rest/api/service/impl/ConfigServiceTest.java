@@ -43,6 +43,7 @@ import static io.gravitee.rest.api.model.parameters.Key.LOGGING_MESSAGE_SAMPLING
 import static io.gravitee.rest.api.model.parameters.Key.LOGGING_MESSAGE_SAMPLING_TEMPORAL_LIMIT;
 import static io.gravitee.rest.api.model.parameters.Key.LOGGING_USER_DISPLAYED;
 import static io.gravitee.rest.api.model.parameters.Key.OPEN_API_DOC_TYPE_SWAGGER_ENABLED;
+import static io.gravitee.rest.api.model.parameters.Key.PLAN_SECURITY_APIKEY_RENEWAL_PREVIOUS_KEY_EXPIRY;
 import static io.gravitee.rest.api.model.parameters.Key.PORTAL_ANALYTICS_ENABLED;
 import static io.gravitee.rest.api.model.parameters.Key.PORTAL_AUTHENTICATION_FORCELOGIN_ENABLED;
 import static io.gravitee.rest.api.model.parameters.Key.PORTAL_NEXT_APPLICATIONS_MEMBERSHIP_ENABLED;
@@ -109,6 +110,9 @@ import java.util.function.Function;
 import lombok.SneakyThrows;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -1246,6 +1250,102 @@ class ConfigServiceTest {
         configService.save(GraviteeContext.getExecutionContext(), settings);
 
         verify(mockParameterService, never()).save(any(ExecutionContext.class), eq(EMAIL_FROM), anyString(), any(), any());
+    }
+
+    @Nested
+    @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+    class PreviousApiKeyExpiry {
+
+        @Test
+        void should_default_the_parameter_to_two_hours() {
+            assertThat(PLAN_SECURITY_APIKEY_RENEWAL_PREVIOUS_KEY_EXPIRY.defaultValue()).isEqualTo("PT2H");
+        }
+
+        @Test
+        void should_read_two_hours_when_never_stored() {
+            stubStoredParameters(new HashMap<>());
+
+            PortalSettingsEntity portalSettings = configService.getPortalSettings(GraviteeContext.getExecutionContext());
+
+            assertThat(previousKeyExpiry(portalSettings)).isEqualTo("PT2H");
+        }
+
+        @Test
+        void should_read_the_stored_value_unchanged() {
+            stubStoredParameters(Map.of(PLAN_SECURITY_APIKEY_RENEWAL_PREVIOUS_KEY_EXPIRY.key(), List.of("P14D")));
+
+            PortalSettingsEntity portalSettings = configService.getPortalSettings(GraviteeContext.getExecutionContext());
+
+            assertThat(previousKeyExpiry(portalSettings)).isEqualTo("P14D");
+        }
+
+        @Test
+        void should_save_the_value() {
+            PortalSettingsEntity portalSettingsEntity = new PortalSettingsEntity();
+            portalSettingsEntity.getPlan().getSecurity().getApiKeyRenewal().setPreviousKeyExpiry("P14D");
+
+            configService.save(GraviteeContext.getExecutionContext(), portalSettingsEntity);
+
+            verify(mockParameterService).save(
+                GraviteeContext.getExecutionContext(),
+                PLAN_SECURITY_APIKEY_RENEWAL_PREVIOUS_KEY_EXPIRY,
+                "P14D",
+                "DEFAULT",
+                ParameterReferenceType.ENVIRONMENT
+            );
+        }
+
+        @Test
+        void should_save_the_value_alongside_the_other_plan_security_settings() {
+            PortalSettingsEntity portalSettingsEntity = new PortalSettingsEntity();
+            portalSettingsEntity.getPlan().getSecurity().setApikey(new Enabled(true));
+            portalSettingsEntity.getPlan().getSecurity().getApiKeyRenewal().setPreviousKeyExpiry("P14D");
+
+            configService.save(GraviteeContext.getExecutionContext(), portalSettingsEntity);
+
+            verify(mockParameterService).save(
+                GraviteeContext.getExecutionContext(),
+                Key.PLAN_SECURITY_APIKEY_ENABLED,
+                "true",
+                "DEFAULT",
+                ParameterReferenceType.ENVIRONMENT
+            );
+            verify(mockParameterService).save(
+                GraviteeContext.getExecutionContext(),
+                PLAN_SECURITY_APIKEY_RENEWAL_PREVIOUS_KEY_EXPIRY,
+                "P14D",
+                "DEFAULT",
+                ParameterReferenceType.ENVIRONMENT
+            );
+        }
+
+        @Test
+        void should_mark_the_value_readonly_when_set_by_the_installation_configuration() {
+            stubStoredParameters(new HashMap<>());
+            lenient().when(mockParameterService.isSystemConfigured(PLAN_SECURITY_APIKEY_RENEWAL_PREVIOUS_KEY_EXPIRY)).thenReturn(true);
+
+            PortalSettingsEntity portalSettings = configService.getPortalSettings(GraviteeContext.getExecutionContext());
+
+            assertThat(portalSettings.getMetadata().get(PortalSettingsEntity.METADATA_READONLY)).contains(
+                PLAN_SECURITY_APIKEY_RENEWAL_PREVIOUS_KEY_EXPIRY.key()
+            );
+        }
+
+        private String previousKeyExpiry(PortalSettingsEntity settings) {
+            return settings.getPlan().getSecurity().getApiKeyRenewal().getPreviousKeyExpiry();
+        }
+
+        private void stubStoredParameters(Map<String, List<String>> storedValues) {
+            when(
+                mockParameterService.findAll(
+                    eq(GraviteeContext.getExecutionContext()),
+                    any(List.class),
+                    any(Function.class),
+                    eq("DEFAULT"),
+                    eq(ParameterReferenceType.ENVIRONMENT)
+                )
+            ).thenReturn(storedValues);
+        }
     }
 
     private void stubStoredSenderSettings(Map<String, List<String>> storedValues) {
