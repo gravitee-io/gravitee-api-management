@@ -37,6 +37,7 @@ import io.gravitee.apim.core.portal_page.domain_service.PortalNavigationEnclosin
 import io.gravitee.apim.core.portal_page.domain_service.PortalNavigationItemValidatorService;
 import io.gravitee.apim.core.portal_page.domain_service.PortalPageContentValidatorService;
 import io.gravitee.apim.core.portal_page.domain_service.ValidateApiDocumentationDomainService;
+import io.gravitee.apim.core.portal_page.domain_service.ValidateApiDocumentationWriteDomainService;
 import io.gravitee.apim.core.portal_page.model.AutomationMetadata;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentType;
@@ -84,10 +85,13 @@ class CreateOrUpdateApiDocumentationUseCaseTest {
             mock(EnvironmentTemplateModelProvider.class)
         );
         useCase = new CreateOrUpdateApiDocumentationUseCase(
-            validator,
+            new ValidateApiDocumentationWriteDomainService(
+                validator,
+                queryService,
+                new PortalPageContentValidatorService(List.of(gmdContentValidator)),
+                new ApiDocumentationSyncDomainService(navCrudService, navQueryService, mock(PortalNavigationItemValidatorService.class))
+            ),
             crudService,
-            queryService,
-            new PortalPageContentValidatorService(List.of(gmdContentValidator)),
             new ApiDocumentationSyncDomainService(navCrudService, navQueryService, mock(PortalNavigationItemValidatorService.class))
         );
     }
