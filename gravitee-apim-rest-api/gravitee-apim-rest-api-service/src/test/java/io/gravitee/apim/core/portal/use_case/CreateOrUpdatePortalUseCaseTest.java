@@ -34,6 +34,7 @@ import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.portal.domain_service.PortalAutomationScopeDomainService;
 import io.gravitee.apim.core.portal.domain_service.PortalNavigationSyncDomainService;
 import io.gravitee.apim.core.portal.domain_service.ValidatePortalDomainService;
+import io.gravitee.apim.core.portal.domain_service.ValidatePortalWriteDomainService;
 import io.gravitee.apim.core.portal.domain_service.navigation.plan.NavigationSyncPlanExecutor;
 import io.gravitee.apim.core.portal.model.NavigationPath;
 import io.gravitee.apim.core.portal.model.Portal;
@@ -81,7 +82,17 @@ class CreateOrUpdatePortalUseCaseTest {
     @BeforeEach
     void setUp() {
         useCase = new CreateOrUpdatePortalUseCase(
-            validator,
+            new ValidatePortalWriteDomainService(
+                validator,
+                portalCrudService,
+                new PortalNavigationSyncDomainService(
+                    navQueryService,
+                    new AutomationManagedNavigationItemsQueryService(portalListingCrudService, navQueryService),
+                    new NavigationSyncPlanExecutor(navCrudService, navQueryService, pageContentCrudService),
+                    mock(PortalNavigationItemValidatorService.class)
+                ),
+                themeCrudService
+            ),
             portalCrudService,
             new PortalNavigationSyncDomainService(
                 navQueryService,

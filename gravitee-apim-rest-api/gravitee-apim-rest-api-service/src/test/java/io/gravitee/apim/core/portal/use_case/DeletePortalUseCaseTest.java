@@ -36,6 +36,7 @@ import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.portal.domain_service.PortalAutomationScopeDomainService;
 import io.gravitee.apim.core.portal.domain_service.PortalNavigationSyncDomainService;
 import io.gravitee.apim.core.portal.domain_service.ValidatePortalDomainService;
+import io.gravitee.apim.core.portal.domain_service.ValidatePortalWriteDomainService;
 import io.gravitee.apim.core.portal.domain_service.navigation.plan.NavigationSyncPlanExecutor;
 import io.gravitee.apim.core.portal.exception.PortalNotFoundException;
 import io.gravitee.apim.core.portal.model.NavigationPath;
@@ -104,7 +105,12 @@ class DeletePortalUseCaseTest {
         var themeQueryService = new ThemeQueryServiceInMemory(themeCrudService);
         var currentThemeDomainService = new CurrentThemeDomainService(themeQueryService, themeCrudService);
         setupUseCase = new CreateOrUpdatePortalUseCase(
-            new ValidatePortalDomainService(scopeEnforcer),
+            new ValidatePortalWriteDomainService(
+                new ValidatePortalDomainService(scopeEnforcer),
+                portalCrudService,
+                navSync,
+                themeCrudService
+            ),
             portalCrudService,
             navSync,
             pageContentQueryService,
