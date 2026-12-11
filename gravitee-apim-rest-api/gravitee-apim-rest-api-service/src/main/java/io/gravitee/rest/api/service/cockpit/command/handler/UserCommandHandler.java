@@ -18,6 +18,7 @@ package io.gravitee.rest.api.service.cockpit.command.handler;
 import static io.gravitee.rest.api.model.configuration.identity.SocialIdentityProviderEntity.UserProfile.PICTURE;
 import static io.gravitee.rest.api.model.configuration.identity.SocialIdentityProviderEntity.UserProfile.SUB;
 
+import io.gravitee.apim.core.user.exception.UserLimitReachedException;
 import io.gravitee.cockpit.api.command.v1.CockpitCommandType;
 import io.gravitee.cockpit.api.command.v1.user.UserCommand;
 import io.gravitee.cockpit.api.command.v1.user.UserCommandPayload;
@@ -99,6 +100,15 @@ public class UserCommandHandler implements CommandHandler<UserCommand, UserReply
                 UserEntity cockpitUserEntity = userService.create(executionContext, newUser, false);
                 log.info("User [{}] created with APIM id [{}].", userPayload.username(), cockpitUserEntity.getId());
                 return Single.just(new UserReply(command.getId()));
+            } catch (UserLimitReachedException e) {
+                // Cockpit shows the reason to whoever tried to join the organization.
+                log.info(
+                    "User [{}] not created for organization [{}]: {}",
+                    userPayload.username(),
+                    userPayload.organizationId(),
+                    e.getMessage()
+                );
+                return Single.just(new UserReply(command.getId(), e.getMessage()));
             } catch (Exception e) {
                 String errorDetails = "Error occurred when creating user [%s] for organization [%s].".formatted(
                     userPayload.username(),
