@@ -25,6 +25,7 @@ export {
     findProductsToOffer,
     getModuleLabel,
     orderByCatalog,
+    replaceUtmSource,
     type ModuleId,
 } from './modules.catalog';
 export { ModulesLoadFailed } from './components/ModulesLoadFailed';
