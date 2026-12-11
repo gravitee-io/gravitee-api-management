@@ -410,7 +410,9 @@ public class ApiResource extends AbstractResource {
     @Path("_debug")
     @Operation(
         summary = "Debug an API on gateway instances",
-        description = "User must have the UPDATE permission on API_DEFINITION to use this service"
+        description = "User must have the UPDATE permission on API_DEFINITION to use this service." +
+            " For a caller without both API_PLAN[READ] and API_GATEWAY_DEFINITION[READ], the debug runs with the stored plans and the" +
+            " plans of the returned event leave out their security definition, flows, paths, selection rule, tags and excluded groups."
     )
     @ApiResponse(
         responseCode = "200",
@@ -422,11 +424,15 @@ public class ApiResource extends AbstractResource {
     @GraviteeLicenseFeature("apim-debug-mode")
     public Response debugAPI(@Parameter(name = "request") @Valid final DebugApiEntity debugApiEntity) {
         debugApiEntity.setId(api);
-        return Response.ok(
-            debugApiUseCase
-                .execute(new DebugApiUseCase.Input(api, DebugApiMapper.INSTANCE.fromEntity(debugApiEntity), getAuditInfo()))
-                .debugApiEvent()
-        ).build();
+        boolean readsFullPlans = canReadFullPlan(GraviteeContext.getExecutionContext(), api);
+        var debugEvent = debugApiUseCase
+            .execute(new DebugApiUseCase.Input(api, DebugApiMapper.INSTANCE.fromEntity(debugApiEntity), getAuditInfo(), !readsFullPlans))
+            .debugApiEvent();
+        if (!readsFullPlans) {
+            // The debug runs with the stored plans, which the caller cannot read
+            debugEvent.setPayload(PlanGatewayDetailsPayloadMask.maskEvent(debugEvent.getPayload()));
+        }
+        return Response.ok(debugEvent).build();
     }
 
     @GET

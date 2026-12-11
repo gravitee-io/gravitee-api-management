@@ -81,6 +81,10 @@ public class DebugApiUseCase {
         log.debug("Debugging API {}", input.apiId);
 
         if (input.debugApiV2 != null) {
+            if (input.withStoredPlans) {
+                // The caller reads the plans as summaries: debug with the stored plans, as the V4 debug always does
+                input.debugApiV2.setPlans(storedV2Plans(input.debugApiV2.getId()));
+            }
             return new DebugApiUseCase.Output(handleEmbeddedDebugApiDefinition(input.debugApiV2, input.auditInfo));
         }
 
@@ -185,17 +189,21 @@ public class DebugApiUseCase {
                 yield new DebugApiV4(v4Api.plans(plans).flow(flowCrudService.getApiV4Flows(apiId)), debugApiRequest);
             }
             case io.gravitee.definition.model.Api v2Api -> {
-                var plans = planQueryService
-                    .findAllByApiId(apiId)
-                    .stream()
-                    .map(io.gravitee.apim.core.plan.model.Plan::getPlanDefinitionV2)
-                    .map(plan -> plan.flows(flowCrudService.getPlanV2Flows(plan.getId())))
-                    .toList();
+                var plans = storedV2Plans(apiId);
                 validatePlans(apiId, plans, null);
                 yield new DebugApiV2(v2Api.plans(plans).flows(flowCrudService.getApiV2Flows(apiId)), debugApiRequest);
             }
             default -> throw new DebugApiInvalidDefinitionVersionException(apiId);
         };
+    }
+
+    private List<io.gravitee.definition.model.Plan> storedV2Plans(String apiId) {
+        return planQueryService
+            .findAllByApiId(apiId)
+            .stream()
+            .map(io.gravitee.apim.core.plan.model.Plan::getPlanDefinitionV2)
+            .map(plan -> plan.flows(flowCrudService.getPlanV2Flows(plan.getId())))
+            .toList();
     }
 
     private Event createDebugApiEvent(AuditInfo auditInfo, DebugApiProxy debugApi, Instance selectedInstance) {
@@ -327,11 +335,17 @@ public class DebugApiUseCase {
      * @param debugApiV2      In case of debugging an API V2, the REST endpoint is called with the entire API definition because the debug UI is included in the Policy Studio.
      * @param debugApiRequest In case of debugging an API V4, the REST endpoint is called without API Definition because the debug UI has been moved outside the Policy Studio.
      * @param auditInfo
+     * @param withStoredPlans debug an API V2 with its stored plans rather than the plans of the request: the caller cannot read the
+     *                        plan gateway details, so the plans it sends are summaries
      */
-    public record Input(String apiId, DebugApiV2 debugApiV2, HttpRequest debugApiRequest, AuditInfo auditInfo) {
+    public record Input(String apiId, DebugApiV2 debugApiV2, HttpRequest debugApiRequest, AuditInfo auditInfo, boolean withStoredPlans) {
         public Input {
             requireNonNull(apiId);
             requireNonNull(auditInfo);
+        }
+
+        public Input(String apiId, DebugApiV2 debugApiV2, HttpRequest debugApiRequest, AuditInfo auditInfo) {
+            this(apiId, debugApiV2, debugApiRequest, auditInfo, false);
         }
 
         public Input(String apiId, HttpRequest debugApiRequest, AuditInfo auditInfo) {
@@ -340,7 +354,11 @@ public class DebugApiUseCase {
         }
 
         public Input(String apiId, DebugApiV2 debugApiV2, AuditInfo auditInfo) {
-            this(apiId, debugApiV2, null, auditInfo);
+            this(apiId, debugApiV2, auditInfo, false);
+        }
+
+        public Input(String apiId, DebugApiV2 debugApiV2, AuditInfo auditInfo, boolean withStoredPlans) {
+            this(apiId, debugApiV2, null, auditInfo, withStoredPlans);
             requireNonNull(debugApiV2);
         }
     }
