@@ -16,11 +16,11 @@
 package io.gravitee.gamma.rest.resources.live_session;
 
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.plugin.gamma.api.audit.CurrentAuditInfo;
 import io.gravitee.gamma.rest.core.live_session.exception.MissingLiveSessionApiException;
 import io.gravitee.gamma.rest.core.live_session.exception.MissingLiveSessionFieldException;
 import io.gravitee.gamma.rest.core.live_session.use_case.ListLiveSessionsUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.StartLiveSessionUseCase;
-import io.gravitee.gamma.rest.resources.CurrentAuditInfo;
 import io.gravitee.gamma.rest.resources.dto.PaginatedResponseDto;
 import io.gravitee.gamma.rest.resources.live_session.dto.LiveSessionDto;
 import io.gravitee.gamma.rest.resources.live_session.dto.StartLiveSessionRequestDto;

@@ -15,7 +15,7 @@
  */
 package io.gravitee.gamma.module.platform.rest.resource.am;
 
-import io.gravitee.apim.core.audit.model.AuditActor;
+import io.gravitee.apim.plugin.gamma.api.audit.CurrentAuditInfo;
 import io.gravitee.gamma.module.platform.core.am.use_case.connection.GetAmConnectionUseCase;
 import io.gravitee.gamma.module.platform.core.am.use_case.connection.SaveAmConnectionUseCase;
 import io.gravitee.gamma.module.platform.core.am.use_case.connection.TestAmConnectionUseCase;
@@ -23,7 +23,6 @@ import io.gravitee.gamma.module.platform.rest.resource.dto.am.AmDtos.AmConnectio
 import io.gravitee.gamma.module.platform.rest.resource.dto.am.AmDtos.AmConnectionResponse;
 import io.gravitee.gamma.module.platform.rest.resource.dto.am.AmDtos.AmConnectionTestResultResponse;
 import io.gravitee.gamma.module.platform.rest.resource.mapper.am.AmDtoMapper;
-import io.gravitee.rest.api.idp.api.authentication.UserDetails;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.rest.annotation.Permission;
@@ -39,7 +38,6 @@ import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
-import org.springframework.security.core.context.SecurityContextHolder;
 
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
@@ -82,7 +80,7 @@ public class AmConnectionResource {
                 req.defaultDomainId(),
                 req.defaultDomainHrid(),
                 req.gatewayUrl(),
-                currentActor()
+                CurrentAuditInfo.of().actor()
             )
         );
         return new AmConnectionResponse(
@@ -108,12 +106,5 @@ public class AmConnectionResource {
                 .execute(new TestAmConnectionUseCase.Input(orgId, inboundBaseUrl, inboundToken, inboundAmOrganizationId))
                 .result()
         );
-    }
-
-    private static AuditActor currentActor() {
-        var authentication = SecurityContextHolder.getContext().getAuthentication();
-        return authentication != null && authentication.getPrincipal() instanceof UserDetails user
-            ? AuditActor.builder().userId(user.getUsername()).userSource(user.getSource()).userSourceId(user.getSourceId()).build()
-            : AuditActor.builder().build();
     }
 }
