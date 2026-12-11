@@ -55,6 +55,7 @@ import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
 import io.gravitee.apim.core.invitation.exception.InvitationCanceledException;
 import io.gravitee.apim.core.user.domain_service.AssignUserDefaultRolesDomainService;
+import io.gravitee.apim.core.user.domain_service.UserLimitDomainService;
 import io.gravitee.common.data.domain.MetadataPage;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.el.TemplateEngine;
@@ -245,6 +246,9 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
 
     @Autowired
     private AssignUserDefaultRolesDomainService assignUserDefaultRolesDomainService;
+
+    @Autowired
+    private UserLimitDomainService userLimitDomainService;
 
     @Lazy
     @Autowired
@@ -670,6 +674,9 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
                 if (UserStatus.REJECTED == user.getStatus() || UserStatus.ARCHIVED == user.getStatus()) {
                     throw new UserStateConflictException("Registration of user " + username + " cannot be finalized anymore");
                 }
+                if (isServiceAccount(user)) {
+                    throw new ServiceAccountNotManageableException(username);
+                }
             }
 
             for (PendingInvitation pendingInvitation : pendingInvitations) {
@@ -910,6 +917,11 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
                     newExternalUserEntity.getSourceId(),
                     organizationId
                 );
+            }
+
+            var serviceAccount = newExternalUserEntity instanceof NewPreRegisterUserEntity preRegistered && preRegistered.isService();
+            if (UserLimitDomainService.countsAsPerson(newExternalUserEntity.getSource(), serviceAccount)) {
+                userLimitDomainService.ensureCanCreate(organizationId);
             }
 
             User user = userConverter.toUser(newExternalUserEntity);
@@ -1744,6 +1756,13 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
             }
 
             User user = optionalUser.get();
+            if (
+                !UserLimitDomainService.countsAsPerson(user.getSource(), Boolean.TRUE.equals(user.getIsServiceAccount())) &&
+                UserLimitDomainService.countsAsPerson(user.getSource(), serviceAccount) &&
+                (UserStatus.ACTIVE.equals(user.getStatus()) || UserStatus.PENDING.equals(user.getStatus()))
+            ) {
+                userLimitDomainService.ensureCanCreate(executionContext.getOrganizationId());
+            }
             user.setIsServiceAccount(serviceAccount);
             user.setUpdatedAt(new Date());
             userRepository.update(user);

@@ -27,6 +27,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.stereotype.Repository;
 
@@ -58,6 +59,19 @@ public class UserMongoRepositoryImpl implements UserMongoRepositoryCustom {
 
             if (criteria.getOrganizationId() != null) {
                 query.addCriteria(where("organizationId").is(criteria.getOrganizationId()));
+            }
+
+            if (criteria.getExcludedSources() != null && criteria.getExcludedSources().length > 0) {
+                query.addCriteria(where("source").nin((Object[]) criteria.getExcludedSources()));
+            }
+
+            if (criteria.getExcludedServiceAccountSource() != null) {
+                query.addCriteria(
+                    new Criteria().orOperator(
+                        where("isServiceAccount").ne(true),
+                        where("source").ne(criteria.getExcludedServiceAccountSource())
+                    )
+                );
             }
         }
 
