@@ -58,10 +58,11 @@ import io.gravitee.definition.model.v4.endpointgroup.EndpointGroup;
 import io.gravitee.definition.model.v4.flow.AbstractFlow;
 import io.gravitee.definition.model.v4.flow.Flow;
 import io.gravitee.definition.model.v4.flow.selector.HttpSelector;
-import io.gravitee.definition.model.v4.listener.ListenerType;
 import io.gravitee.definition.model.v4.nativeapi.NativeApi;
 import io.gravitee.definition.model.v4.nativeapi.NativeFlow;
+import io.gravitee.definition.model.v4.nativeapi.NativeListener;
 import io.gravitee.definition.model.v4.nativeapi.kafka.KafkaListener;
+import io.gravitee.definition.model.v4.nativeapi.mqtt.MqttListener;
 import io.gravitee.definition.model.v4.plan.PlanStatus;
 import io.gravitee.rest.api.service.exceptions.AbstractManagementException;
 import io.gravitee.rest.api.service.exceptions.ApiNotDeployableException;
@@ -509,22 +510,26 @@ public class ValidateApiCRDDomainService implements Validator<ValidateApiCRDDoma
         ApiCRDSpec.ApiCRDSpecBuilder sanitizedBuilder,
         ArrayList<Error> errors
     ) {
-        var listeners = new ArrayList<KafkaListener>();
+        var listeners = new ArrayList<NativeListener>();
 
         input.spec
             .getListeners()
             .forEach(listener -> {
                 try {
-                    KafkaListener kafkaListener = (KafkaListener) listener;
+                    String host = switch (listener) {
+                        case KafkaListener kafkaListener -> kafkaListener.getHost();
+                        case MqttListener mqttListener -> mqttListener.getHost();
+                        default -> throw new IllegalArgumentException("Unsupported native listener type: " + listener.getType());
+                    };
                     if (
                         apiHostValidator.checkApiHosts(
                             input.auditInfo.environmentId(),
                             input.spec.getId(),
-                            List.of(kafkaListener.getHost()),
-                            ListenerType.KAFKA
+                            List.of(host),
+                            listener.getType()
                         )
                     ) {
-                        listeners.add((KafkaListener) listener);
+                        listeners.add((NativeListener) listener);
                     }
                 } catch (Exception e) {
                     errors.add(Error.severe(e.getMessage()));

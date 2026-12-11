@@ -23,9 +23,11 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -43,6 +45,7 @@ import inmemory.PlanQueryServiceInMemory;
 import io.gravitee.apim.core.api.domain_service.property.PropertyDomainService;
 import io.gravitee.apim.core.api.exception.ApiPropertyEncryptedToPlainException;
 import io.gravitee.apim.core.api.exception.ApiPropertyNotCiphertextException;
+import io.gravitee.apim.core.api.exception.InvalidHostException;
 import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.api.model.crd.ApiCRDSpec;
 import io.gravitee.apim.core.api.model.property.EncryptableProperty;
@@ -79,6 +82,8 @@ import io.gravitee.definition.model.v4.endpointgroup.EndpointGroup;
 import io.gravitee.definition.model.v4.endpointgroup.service.EndpointGroupServices;
 import io.gravitee.definition.model.v4.flow.Flow;
 import io.gravitee.definition.model.v4.flow.selector.HttpSelector;
+import io.gravitee.definition.model.v4.listener.ListenerType;
+import io.gravitee.definition.model.v4.nativeapi.mqtt.MqttListener;
 import io.gravitee.definition.model.v4.property.Property;
 import io.gravitee.definition.model.v4.service.Service;
 import io.gravitee.rest.api.model.EventType;
@@ -303,6 +308,45 @@ class ValidateApiCRDDomainServiceTest {
             .isThrownBy(() -> cut.validateAndSanitize(new ValidateApiCRDDomainService.Input(AUDIT_INFO, spec)))
             .withMessageContaining(foreignApi.getId())
             .withMessageContaining("another environment");
+    }
+
+    @Test
+    void should_check_the_host_of_an_mqtt_listener_and_keep_it() {
+        givenEveryValidatorAccepts();
+        var mqttListener = MqttListener.builder().host("sensors").build();
+        var spec = ApiCRDFixtures.newBaseNativeSpec()
+            .type("NATIVE")
+            .lifecycleState("CREATED")
+            .visibility("PRIVATE")
+            .definitionContext(DefinitionContext.builder().origin("KUBERNETES").syncFrom("KUBERNETES").build())
+            .properties(List.of())
+            .listeners(List.of(mqttListener))
+            .consoleNotificationConfiguration(consoleNotificationConfiguration)
+            .build();
+        when(apiHostValidator.checkApiHosts(any(), any(), eq(List.of("sensors")), eq(ListenerType.MQTT))).thenReturn(true);
+
+        var result = cut.validateAndSanitize(new ValidateApiCRDDomainService.Input(AUDIT_INFO, spec));
+
+        assertThat(result.value()).hasValueSatisfying(sanitized ->
+            assertThat(sanitized.spec().getListeners())
+                .extracting(listener -> (Object) listener)
+                .containsExactly(mqttListener)
+        );
+        verify(apiHostValidator).checkApiHosts(any(), any(), eq(List.of("sensors")), eq(ListenerType.MQTT));
+    }
+
+    @Test
+    void should_report_an_invalid_mqtt_listener_host() {
+        givenEveryValidatorAccepts();
+        var spec = ApiCRDFixtures.newBaseNativeSpec()
+            .listeners(List.of(MqttListener.builder().host("").build()))
+            .consoleNotificationConfiguration(consoleNotificationConfiguration)
+            .build();
+        when(apiHostValidator.checkApiHosts(any(), any(), any(), eq(ListenerType.MQTT))).thenThrow(
+            new InvalidHostException("The hosts should not be null or blank.")
+        );
+
+        assertThat(severeErrorsOf(AUDIT_INFO, spec)).containsExactly("The hosts should not be null or blank.");
     }
 
     @Test

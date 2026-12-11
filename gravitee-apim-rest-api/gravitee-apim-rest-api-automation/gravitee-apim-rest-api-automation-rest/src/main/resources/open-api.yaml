@@ -2681,6 +2681,7 @@ components:
         - $ref: "#/components/schemas/SubscriptionListener"
         - $ref: "#/components/schemas/TcpListener"
         - $ref: "#/components/schemas/KafkaListener"
+        - $ref: "#/components/schemas/MqttListener"
       discriminator:
         propertyName: type
         mapping:
@@ -2688,6 +2689,7 @@ components:
           TCP: "#/components/schemas/TcpListener"
           SUBSCRIPTION: "#/components/schemas/SubscriptionListener"
           KAFKA: "#/components/schemas/KafkaListener"
+          MQTT: "#/components/schemas/MqttListener"
     BaseListener:
       description: Base listener
       type: object
@@ -2714,6 +2716,7 @@ components:
           TCP: "#/components/schemas/TcpListener"
           SUBSCRIPTION: "#/components/schemas/SubscriptionListener"
           KAFKA: "#/components/schemas/KafkaListener"
+          MQTT: "#/components/schemas/MqttListener"
     ListenerType:
       type: string
       description: Listener type.
@@ -3372,6 +3375,22 @@ components:
               type: integer
               minimum: 0
               description: The port of the listener
+          required:
+            - host
+    MqttListener:
+      description: MQTT listener
+      title: "MqttListener"
+      required:
+        - type
+      allOf:
+        - $ref: "#/components/schemas/BaseListener"
+        - type: object
+          properties:
+            host:
+              description: >-
+                The host prefix the gateway MQTT server routes on, matched against the TLS SNI.
+                The client connects to {host}.{domain} on the port of the gateway MQTT server.
+              type: string
           required:
             - host
     FailoverV4:
