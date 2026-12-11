@@ -26,6 +26,7 @@ import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.apim.core.group.model.Group;
 import io.gravitee.apim.core.group.model.crd.GroupCRDStatus;
 import io.gravitee.apim.core.group.use_case.ImportGroupCRDUseCase;
@@ -34,7 +35,13 @@ import io.gravitee.apim.core.member.model.RoleScope;
 import io.gravitee.apim.rest.api.automation.model.GroupDefaultMemberRoles;
 import io.gravitee.apim.rest.api.automation.model.GroupState;
 import io.gravitee.apim.rest.api.automation.resource.base.AbstractResourceTest;
+import io.gravitee.rest.api.model.MemberEntity;
+import io.gravitee.rest.api.model.MembershipMemberType;
+import io.gravitee.rest.api.model.MembershipReferenceType;
+import io.gravitee.rest.api.model.RoleEntity;
+import io.gravitee.rest.api.model.UserEntity;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
+import io.gravitee.rest.api.service.UserService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.HRIDToUUID;
 import jakarta.inject.Inject;
@@ -42,6 +49,7 @@ import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.MediaType;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -53,8 +61,13 @@ import org.mockito.ArgumentCaptor;
 
 class GroupsResourceTest extends AbstractResourceTest {
 
+    private static final ObjectMapper JSON = new ObjectMapper();
+
     @Inject
     private ImportGroupCRDUseCase importGroupCRDUseCase;
+
+    @Inject
+    private UserService userService;
 
     @Inject
     private ValidateGroupCRDUseCase validateGroupCRDUseCase;
@@ -63,6 +76,39 @@ class GroupsResourceTest extends AbstractResourceTest {
     void tearDown() {
         reset(importGroupCRDUseCase);
         reset(validateGroupCRDUseCase);
+        reset(membershipService, userService);
+        groupQueryServiceInMemory.reset();
+    }
+
+    /**
+     * Answers like the import: stores the group of the input under the status' id, so that a read finds it.
+     */
+    private ImportGroupCRDUseCase.Output storeTheGroup(ImportGroupCRDUseCase.Input input, GroupCRDStatus status) {
+        groupQueryServiceInMemory.reset();
+        groupQueryServiceInMemory.initWith(List.of(input.spec().toBuilder().id(status.getId()).build().toGroup(ENVIRONMENT)));
+        return new ImportGroupCRDUseCase.Output(status);
+    }
+
+    private void givenTheImportStores(GroupCRDStatus status) {
+        when(importGroupCRDUseCase.execute(any(ImportGroupCRDUseCase.Input.class))).thenAnswer(call ->
+            storeTheGroup(call.getArgument(0, ImportGroupCRDUseCase.Input.class), status)
+        );
+    }
+
+    private void givenStoredMember(String groupId, String userId, String sourceId) {
+        var member = MemberEntity.builder()
+            .id(userId)
+            .type(MembershipMemberType.USER)
+            .referenceType(MembershipReferenceType.GROUP)
+            .referenceId(groupId)
+            .roles(List.of(RoleEntity.builder().scope(io.gravitee.rest.api.model.permissions.RoleScope.API).name("USER").build()))
+            .build();
+        when(membershipService.getMembersByReference(any(), eq(MembershipReferenceType.GROUP), eq(groupId))).thenReturn(Set.of(member));
+        var user = new UserEntity();
+        user.setId(userId);
+        user.setSource("gravitee");
+        user.setSourceId(sourceId);
+        when(userService.findByIds(any(), eq(Set.of(userId)))).thenReturn(Set.of(user));
     }
 
     @Nested
@@ -70,9 +116,65 @@ class GroupsResourceTest extends AbstractResourceTest {
 
         @BeforeEach
         void setUp() {
-            when(importGroupCRDUseCase.execute(any(ImportGroupCRDUseCase.Input.class))).thenReturn(
-                new ImportGroupCRDUseCase.Output(GroupCRDStatus.builder().id("group-id").members(0).build())
+            givenTheImportStores(GroupCRDStatus.builder().id("group-id").members(0).build());
+        }
+
+        @Test
+        void should_answer_the_group_as_stored_which_a_get_reads_back() throws Exception {
+            var groupId = HRIDToUUID.group().context(new ExecutionContext(ORGANIZATION, ENVIRONMENT)).hrid("my-group").id();
+            givenTheImportStores(GroupCRDStatus.builder().id(groupId).members(1).build());
+            // Under ignoreMembers APIM keeps the members it holds: here one added in the console, not the request's.
+            givenStoredMember(groupId, "user-admin", "admin");
+            // Stored though the request omits them (GKO-3413).
+            when(groupService.findById(any(), eq(groupId))).thenReturn(storedDefaultMemberRoles());
+
+            String put;
+            try (
+                var response = rootTarget()
+                    .queryParam("ignoreMembers", true)
+                    .request()
+                    .accept(MediaType.APPLICATION_JSON_TYPE)
+                    .put(Entity.json(readJSON("group-with-members.json")))
+            ) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                put = response.readEntity(String.class);
+            }
+            String get;
+            try (var response = rootTarget().path("my-group").request().get()) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                get = response.readEntity(String.class);
+            }
+
+            assertThat(JSON.readTree(put)).isEqualTo(JSON.readTree(get));
+            var state = JSON.readValue(put, GroupState.class);
+            SoftAssertions.assertSoftly(soft -> {
+                soft
+                    .assertThat(state.getMembers())
+                    .singleElement()
+                    .satisfies(m -> assertThat(m.getSourceId()).isEqualTo("admin"));
+                soft.assertThat(state.getDefaultMemberRoles()).isEqualTo(new GroupDefaultMemberRoles().api("USER"));
+            });
+        }
+
+        private io.gravitee.rest.api.model.GroupEntity storedDefaultMemberRoles() {
+            var group = new io.gravitee.rest.api.model.GroupEntity();
+            group.setRoles(Map.of(io.gravitee.rest.api.model.permissions.RoleScope.API, "USER"));
+            return group;
+        }
+
+        @Test
+        void should_answer_the_import_errors_with_the_stored_group() {
+            givenTheImportStores(
+                GroupCRDStatus.builder()
+                    .id("group-id")
+                    .members(0)
+                    .errors(new GroupCRDStatus.Errors(List.of(), List.of("unknown role")))
+                    .build()
             );
+
+            var state = expectEntity("group-with-name.json");
+
+            assertThat(state.getErrors().getWarning()).isEqualTo(List.of("unknown role"));
         }
 
         @Test
@@ -90,9 +192,8 @@ class GroupsResourceTest extends AbstractResourceTest {
 
         @Test
         void should_return_state_with_members() {
-            when(importGroupCRDUseCase.execute(any(ImportGroupCRDUseCase.Input.class))).thenReturn(
-                new ImportGroupCRDUseCase.Output(GroupCRDStatus.builder().id("group-id").members(1).build())
-            );
+            givenTheImportStores(GroupCRDStatus.builder().id("group-id").members(1).build());
+            givenStoredMember("group-id", "user-1", "user@example.com");
 
             var state = expectEntity("group-with-members.json");
             SoftAssertions.assertSoftly(soft -> {
@@ -106,7 +207,7 @@ class GroupsResourceTest extends AbstractResourceTest {
         void should_use_name_as_id_when_hrid_contains_uuid() {
             when(importGroupCRDUseCase.execute(any(ImportGroupCRDUseCase.Input.class))).thenAnswer(call -> {
                 ImportGroupCRDUseCase.Input input = call.getArgument(0, ImportGroupCRDUseCase.Input.class);
-                return new ImportGroupCRDUseCase.Output(GroupCRDStatus.builder().id(input.spec().getId()).members(0).build());
+                return storeTheGroup(input, GroupCRDStatus.builder().id(input.spec().getId()).members(0).build());
             });
 
             var state = expectEntity("group-with-name.json", false, true);
@@ -159,9 +260,7 @@ class GroupsResourceTest extends AbstractResourceTest {
         @BeforeEach
         void setUp() {
             reset(groupService);
-            when(importGroupCRDUseCase.execute(any(ImportGroupCRDUseCase.Input.class))).thenReturn(
-                new ImportGroupCRDUseCase.Output(GroupCRDStatus.builder().id("group-id").members(0).build())
-            );
+            givenTheImportStores(GroupCRDStatus.builder().id("group-id").members(0).build());
             when(validateGroupCRDUseCase.execute(any(ImportGroupCRDUseCase.Input.class))).thenReturn(
                 new ImportGroupCRDUseCase.Output(GroupCRDStatus.builder().id("group-id").members(0).build())
             );
@@ -259,9 +358,7 @@ class GroupsResourceTest extends AbstractResourceTest {
 
         @BeforeEach
         void setUp() {
-            when(importGroupCRDUseCase.execute(any(ImportGroupCRDUseCase.Input.class))).thenReturn(
-                new ImportGroupCRDUseCase.Output(GroupCRDStatus.builder().id(groupId).members(0).build())
-            );
+            givenTheImportStores(GroupCRDStatus.builder().id(groupId).members(0).build());
             when(validateGroupCRDUseCase.execute(any(ImportGroupCRDUseCase.Input.class))).thenReturn(
                 new ImportGroupCRDUseCase.Output(GroupCRDStatus.builder().id(groupId).members(0).build())
             );

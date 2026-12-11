@@ -20,7 +20,9 @@ import io.gravitee.apim.core.group.query_service.GroupQueryService;
 import io.gravitee.apim.core.member.model.RoleScope;
 import io.gravitee.apim.rest.api.automation.exception.HRIDNotFoundException;
 import io.gravitee.apim.rest.api.automation.mapper.GroupMapper;
+import io.gravitee.apim.rest.api.automation.model.Errors;
 import io.gravitee.apim.rest.api.automation.model.GroupDefaultMemberRoles;
+import io.gravitee.apim.rest.api.automation.model.GroupState;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.model.MemberEntity;
 import io.gravitee.rest.api.model.MembershipReferenceType;
@@ -76,21 +78,27 @@ public class GroupResource extends AbstractResource {
     public Response getGroupByHRID(@PathParam("hrid") String hrid, @QueryParam("hridContainsUUID") boolean hridContainsUUID) {
         var executionContext = GraviteeContext.getExecutionContext();
         var groupId = hridContainsUUID ? hrid : HRIDToUUID.group().context(executionContext).hrid(hrid).id();
-        var group = groupQueryService
+        return Response.ok(storedState(executionContext, groupId, null).orElseThrow(() -> new HRIDNotFoundException(hrid))).build();
+    }
+
+    /**
+     * The group as APIM stores it: what a GET answers, and what a PUT answers after its import, with the import's errors.
+     * Empty when the group is not in the environment.
+     */
+    Optional<GroupState> storedState(ExecutionContext executionContext, String groupId, Errors errors) {
+        return groupQueryService
             .findById(groupId)
             .filter(g -> executionContext.getEnvironmentId().equalsIgnoreCase(g.getEnvironmentId()))
-            .orElseThrow(() -> new HRIDNotFoundException(hrid));
-
-        Set<MemberEntity> memberEntities = membershipService.getMembersByReference(
-            executionContext,
-            MembershipReferenceType.GROUP,
-            groupId
-        );
-
-        var members = buildGroupMembers(executionContext, memberEntities);
-        var defaultMemberRoles = buildDefaultMemberRoles(executionContext, groupId);
-
-        return Response.ok(GroupMapper.INSTANCE.groupToGroupState(group, members, defaultMemberRoles, executionContext)).build();
+            .map(group -> {
+                Set<MemberEntity> memberEntities = membershipService.getMembersByReference(
+                    executionContext,
+                    MembershipReferenceType.GROUP,
+                    groupId
+                );
+                var members = buildGroupMembers(executionContext, memberEntities);
+                var defaultMemberRoles = buildDefaultMemberRoles(executionContext, groupId);
+                return GroupMapper.INSTANCE.groupToGroupState(group, members, defaultMemberRoles, errors, executionContext);
+            });
     }
 
     @DELETE
