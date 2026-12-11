@@ -187,8 +187,7 @@ public class ApiResource extends AbstractResource {
         if (hasPermission(executionContext, RolePermission.API_DEFINITION, api, RolePermissionAction.READ)) {
             setPictures(apiEntity);
         }
-        filterApiForResponse(executionContext, apiEntity);
-        return Response.ok(apiEntity).tag(Long.toString(apiEntity.getUpdatedAt().getTime())).lastModified(apiEntity.getUpdatedAt()).build();
+        return readableApiResponse(executionContext, apiEntity);
     }
 
     private void setPictures(final ApiEntity apiEntity) {
@@ -349,12 +348,7 @@ public class ApiResource extends AbstractResource {
 
         final ApiEntity updatedApi = apiService.update(GraviteeContext.getExecutionContext(), api, apiToUpdate, true);
         setPictures(updatedApi);
-        filterApiForResponse(GraviteeContext.getExecutionContext(), updatedApi);
-
-        return Response.ok(updatedApi)
-            .tag(Long.toString(updatedApi.getUpdatedAt().getTime()))
-            .lastModified(updatedApi.getUpdatedAt())
-            .build();
+        return readableApiResponse(GraviteeContext.getExecutionContext(), updatedApi);
     }
 
     @DELETE
@@ -391,11 +385,7 @@ public class ApiResource extends AbstractResource {
                 EventType.PUBLISH_API,
                 apiDeploymentEntity
             );
-            filterApiForResponse(GraviteeContext.getExecutionContext(), apiEntity);
-            return Response.ok(apiEntity)
-                .tag(Long.toString(apiEntity.getUpdatedAt().getTime()))
-                .lastModified(apiEntity.getUpdatedAt())
-                .build();
+            return readableApiResponse(GraviteeContext.getExecutionContext(), apiEntity);
         } catch (Exception e) {
             log.error("Error deploying API [{}]", api, e);
             return Response.status(Status.INTERNAL_SERVER_ERROR).entity("JsonProcessingException " + e).build();
@@ -470,11 +460,7 @@ public class ApiResource extends AbstractResource {
     public Response rollbackApi(@Parameter(name = "api", required = true) @Valid @NotNull final RollbackApiEntity apiEntity) {
         try {
             ApiEntity rollbackedApi = apiService.rollback(GraviteeContext.getExecutionContext(), api, apiEntity);
-            filterApiForResponse(GraviteeContext.getExecutionContext(), rollbackedApi);
-            return Response.ok(rollbackedApi)
-                .tag(Long.toString(rollbackedApi.getUpdatedAt().getTime()))
-                .lastModified(rollbackedApi.getUpdatedAt())
-                .build();
+            return readableApiResponse(GraviteeContext.getExecutionContext(), rollbackedApi);
         } catch (AbstractManagementException e) {
             throw e;
         } catch (Exception e) {
@@ -574,11 +560,7 @@ public class ApiResource extends AbstractResource {
             apiEntity.getId(),
             sanitizedPayload
         );
-        filterApiForResponse(GraviteeContext.getExecutionContext(), updatedApi);
-        return Response.ok(updatedApi)
-            .tag(Long.toString(updatedApi.getUpdatedAt().getTime()))
-            .lastModified(updatedApi.getUpdatedAt())
-            .build();
+        return readableApiResponse(GraviteeContext.getExecutionContext(), updatedApi);
     }
 
     @POST
@@ -603,11 +585,7 @@ public class ApiResource extends AbstractResource {
         final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
         SwaggerApiEntity swaggerApiEntity = swaggerService.createAPI(executionContext, swaggerDescriptor);
         final ApiEntity updatedApi = apiService.updateFromSwagger(executionContext, api, swaggerApiEntity, swaggerDescriptor);
-        filterApiForResponse(executionContext, updatedApi);
-        return Response.ok(updatedApi)
-            .tag(Long.toString(updatedApi.getUpdatedAt().getTime()))
-            .lastModified(updatedApi.getUpdatedAt())
-            .build();
+        return readableApiResponse(executionContext, updatedApi);
     }
 
     @PUT
@@ -636,11 +614,7 @@ public class ApiResource extends AbstractResource {
             DefinitionVersion.valueOfLabel(definitionVersion)
         );
         final ApiEntity updatedApi = apiService.updateFromSwagger(executionContext, api, swaggerApiEntity, swaggerDescriptor);
-        filterApiForResponse(executionContext, updatedApi);
-        return Response.ok(updatedApi)
-            .tag(Long.toString(updatedApi.getUpdatedAt().getTime()))
-            .lastModified(updatedApi.getUpdatedAt())
-            .build();
+        return readableApiResponse(executionContext, updatedApi);
     }
 
     @GET
@@ -739,11 +713,7 @@ public class ApiResource extends AbstractResource {
             page,
             DefinitionVersion.valueOfLabel(definitionVersion)
         );
-        filterApiForResponse(GraviteeContext.getExecutionContext(), updatedApi);
-        return Response.ok(updatedApi)
-            .tag(Long.toString(updatedApi.getUpdatedAt().getTime()))
-            .lastModified(updatedApi.getUpdatedAt())
-            .build();
+        return readableApiResponse(GraviteeContext.getExecutionContext(), updatedApi);
     }
 
     @GET
