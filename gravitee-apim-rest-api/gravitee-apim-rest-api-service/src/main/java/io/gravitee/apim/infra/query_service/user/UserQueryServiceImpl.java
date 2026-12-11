@@ -28,15 +28,19 @@ import io.gravitee.repository.management.model.UserStatus;
 import io.gravitee.rest.api.idp.core.authentication.IdentityManager;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import java.util.List;
-import lombok.AllArgsConstructor;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
 @Service
-@AllArgsConstructor
 public class UserQueryServiceImpl implements UserQueryService {
 
     private final IdentityManager identityManager;
     private final UserRepository userRepository;
+
+    public UserQueryServiceImpl(IdentityManager identityManager, @Lazy UserRepository userRepository) {
+        this.identityManager = identityManager;
+        this.userRepository = userRepository;
+    }
 
     @Override
     public List<User> search(UserSearchQuery searchQuery) {
