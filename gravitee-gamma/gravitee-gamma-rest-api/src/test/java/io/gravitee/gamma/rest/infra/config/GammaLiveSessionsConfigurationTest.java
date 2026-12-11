@@ -18,9 +18,11 @@ package io.gravitee.gamma.rest.infra.config;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.API_ID;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.DEPLOYMENT_ID;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.ENVIRONMENT_ID;
+import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.ORGANIZATION_ID;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.SESSION_ID;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.TEN_MINUTES;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.USER_ID;
+import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aCall;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aCommand;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aCommandFiltering;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.anAuditInfo;
@@ -61,10 +63,13 @@ import io.gravitee.gamma.rest.core.live_session.model.UpdateLiveSessionCommand;
 import io.gravitee.gamma.rest.core.live_session.use_case.DeleteLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.FindLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.GetLiveSessionUseCase;
+import io.gravitee.gamma.rest.core.live_session.use_case.ListLiveSessionCallsUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.ListLiveSessionsUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.StartLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.StopLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.UpdateLiveSessionUseCase;
+import io.gravitee.gamma.rest.core.tracing.inmemory.InMemoryTracingPort;
+import io.gravitee.gamma.rest.core.tracing.port.service_provider.TracingPort;
 import io.gravitee.gamma.rest.infra.adapter.inmemory.InMemoryLiveSessionSpi;
 import io.gravitee.repository.management.api.LiveSessionRepository;
 import io.gravitee.repository.management.model.LiveSession;
@@ -93,6 +98,7 @@ class GammaLiveSessionsConfigurationTest {
     private final EventLatestCrudInMemory latestEvents = new EventLatestCrudInMemory();
     private final UserCrudServiceInMemory users = new UserCrudServiceInMemory();
     private final InMemoryLiveSessionSpi spi = new InMemoryLiveSessionSpi();
+    private final InMemoryTracingPort tracing = new InMemoryTracingPort();
 
     /** The whole start on the beans of the module: the stored row, and the event the gateways read. */
     @Test
@@ -331,6 +337,29 @@ class GammaLiveSessionsConfigurationTest {
         }
     }
 
+    /** The tracing port comes from {@code GammaTracingConfiguration}, which the rest-api context imports too. */
+    @Test
+    void should_list_the_calls_of_a_session_from_the_apim_parent_context() throws Exception {
+        try (var context = parentContext()) {
+            // Given
+            context.register(GammaLiveSessionsConfiguration.class);
+            context.refresh();
+            context.getBeanFactory().registerSingleton("liveSessionRepository", spi);
+            context.getBean(StartLiveSessionUseCase.class).execute(new StartLiveSessionUseCase.Input(anAuditInfo(), aCommand()));
+            var startedAt = spi.findById(SESSION_ID).orElseThrow().getCreatedAt().toInstant();
+            var call = aCall(1).startedAt(startedAt).build();
+            tracing.givenLiveSessionCall(ORGANIZATION_ID, ENVIRONMENT_ID, SESSION_ID, API_ID, call);
+
+            // When
+            var page = context
+                .getBean(ListLiveSessionCallsUseCase.class)
+                .execute(new ListLiveSessionCallsUseCase.Input(ORGANIZATION_ID, ENVIRONMENT_ID, SESSION_ID, null, null, 100));
+
+            // Then
+            assertThat(page.calls()).containsExactly(call);
+        }
+    }
+
     /** The whole delete on the beans of the module: the stored row is gone, and the event the gateways read is left as it is. */
     @Test
     void should_delete_a_session_from_the_apim_parent_context() throws Exception {
@@ -403,6 +432,7 @@ class GammaLiveSessionsConfigurationTest {
         context.registerBean(ApiCrudService.class, GammaLiveSessionsConfigurationTest::apis);
         context.registerBean(EventLatestQueryService.class, GammaLiveSessionsConfigurationTest::deployments);
         context.registerBean(UserCrudService.class, () -> users);
+        context.registerBean(TracingPort.class, () -> tracing);
         context.registerBean(AuditDomainService.class, () ->
             new AuditDomainService(new AuditCrudServiceInMemory(), users, new JacksonJsonDiffProcessor())
         );
