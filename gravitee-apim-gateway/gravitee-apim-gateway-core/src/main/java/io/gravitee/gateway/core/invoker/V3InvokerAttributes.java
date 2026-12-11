@@ -16,6 +16,7 @@
 package io.gravitee.gateway.core.invoker;
 
 import io.gravitee.gateway.reactive.api.context.ContextAttributes;
+import java.util.function.BooleanSupplier;
 
 /**
  * Context attributes shared between the legacy (v3) gateway engine components.
@@ -27,6 +28,12 @@ public final class V3InvokerAttributes {
      * It is published as soon as an upstream call is in flight and invoked when the client goes away before the exchange ends.
      */
     public static final String ATTR_INTERNAL_V3_CANCEL_UPSTREAM = ContextAttributes.ATTR_PREFIX + "v3-cancel-upstream";
+
+    /**
+     * Internal attribute holding a {@link BooleanSupplier} that tells whether the status and headers of a
+     * v3 exchange have been sent to the client. From then on a failure can only be reported, no longer answered.
+     */
+    public static final String ATTR_INTERNAL_V3_RESPONSE_HEAD_SENT = ContextAttributes.ATTR_PREFIX + "v3-response-head-sent";
 
     private V3InvokerAttributes() {}
 }
