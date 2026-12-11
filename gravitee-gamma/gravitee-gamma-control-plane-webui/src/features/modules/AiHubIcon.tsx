@@ -16,8 +16,9 @@
 import { forwardRef, useId, type SVGProps } from 'react';
 
 /*
- * AI Hub's product icon, drawn like Graphene's product icons (`Gio*Icon`) until Graphene has one: each shape filled with
- * a gradient through the product colors, and a second set of stops for dark mode, which ends on white.
+ * AI Gateway's product icon, drawn like Graphene's product icons (`Gio*Icon`) until Graphene has one: each shape filled
+ * with a gradient through the product colors, and a second set of stops for dark mode, which ends on white.
+ * It can go once https://github.com/gravitee-io/gravitee-ui-graphene/issues/574 ships.
  *
  * A hub with things orbiting it: a filled hub, a ring, and two dots on the ring at upper right and lower left. The ring
  * stops short of each dot so that the dots read as separate shapes at 20px.

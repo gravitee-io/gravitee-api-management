@@ -39,6 +39,7 @@ import {
     isAccountModule,
     modulePath,
     orderByCatalog,
+    replaceUtmSource,
     useModulesStore,
     type GammaModule,
 } from '../../features/modules';
@@ -98,13 +99,13 @@ function buildAppDefinitions(modules: readonly GammaModule[], appHref: (appKey: 
     ];
 }
 
-function buildOtherProducts(modules: readonly GammaModule[]): OtherProduct[] {
+function buildOtherProducts(modules: readonly GammaModule[], activeAppKey: string): OtherProduct[] {
     return findProductsToOffer(modules).map(product => ({
         key: product.id,
         label: product.label,
         description: product.tagline,
         icon: moduleIcon(product.id),
-        overviewUrl: product.overviewUrl,
+        overviewUrl: replaceUtmSource(product.overviewUrl, activeAppKey),
     }));
 }
 
@@ -182,9 +183,13 @@ function ShellLayoutInner({ modules }: { readonly modules: readonly GammaModule[
             }),
         [consoleUrl, modules, toHref, envHrid],
     );
-    // Until the list is read, no product can be said to be missing: the menu lists the modules it has, as before.
-    const otherProducts = useMemo(() => (moduleListStatus === 'loaded' ? buildOtherProducts(modules) : []), [moduleListStatus, modules]);
     const activeAppKey = useMemo(() => resolveActiveAppKey(pathname, envHrid, modules), [pathname, envHrid, modules]);
+    const productLinksEnabled = config?.productLinksEnabled === true;
+    // Until the list is read, no product can be said to be missing: the menu lists the modules it has, as before.
+    const otherProducts = useMemo(
+        () => (productLinksEnabled && moduleListStatus === 'loaded' ? buildOtherProducts(modules, activeAppKey) : []),
+        [productLinksEnabled, moduleListStatus, modules, activeAppKey],
+    );
     const isAccountScoped = modules.some(m => m.id === activeAppKey && isAccountModule(m));
 
     // Home is the host, not a product: its pages are titled by their breadcrumbs alone.

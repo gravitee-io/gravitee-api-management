@@ -47,7 +47,7 @@ export const REQUEST_ENTERPRISE_LICENSE_URL = 'https://gravitee.io/self-hosted-t
 
 type CardContent = Omit<Application, 'title' | 'moduleId' | 'Icon'>;
 
-/** AI Hub has no card yet: what its card counts, and what it shows an organization without AI Hub, are still open. */
+/** AI Gateway has no card yet: what its card counts, and what it shows an organization without it, are still open. */
 const MODULE_WITHOUT_CARD = 'aihub';
 
 /** Keyed by module id so that adding a product to the catalog fails to compile until it has a card. */
