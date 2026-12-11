@@ -16,11 +16,16 @@
 package io.gravitee.gamma.rest.core.tracing.inmemory;
 
 import io.gravitee.common.data.domain.Page;
+import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCall;
+import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCallAnchor;
+import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCallPage;
+import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCallScope;
 import io.gravitee.gamma.rest.core.tracing.model.Span;
 import io.gravitee.gamma.rest.core.tracing.model.Trace;
 import io.gravitee.gamma.rest.core.tracing.port.service_provider.TracingPort;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -37,8 +42,13 @@ import lombok.Getter;
  */
 public class InMemoryTracingPort implements TracingPort {
 
+    private static final Comparator<LiveSessionCall> NEWEST_FIRST = Comparator.comparing(LiveSessionCall::startedAt)
+        .thenComparing(LiveSessionCall::id)
+        .reversed();
+
     private final List<TraceFixture> traces = new ArrayList<>();
     private final Map<String, List<Span>> spansByTraceId = new HashMap<>();
+    private final List<SessionCallFixture> sessionCalls = new ArrayList<>();
 
     @Getter
     private Map<String, String> lastResourceAttributeFilters;
@@ -71,6 +81,22 @@ public class InMemoryTracingPort implements TracingPort {
         }
     }
 
+    /**
+     * A call a live session captured: its server span carries the id of the session and the one of its API, and is read
+     * in the traces of its organization and environment, as the seeded traces are.
+     */
+    public record SessionCallFixture(String orgId, String envId, String sessionId, String apiId, LiveSessionCall call) {
+        boolean matches(String orgId, String envId, LiveSessionCallScope scope) {
+            return (
+                Objects.equals(this.orgId, orgId) &&
+                Objects.equals(this.envId, envId) &&
+                sessionId.equals(scope.sessionId()) &&
+                apiId.equals(scope.apiId()) &&
+                scope.includes(call.startedAt())
+            );
+        }
+    }
+
     public void givenTrace(String orgId, String envId, Map<String, String> scope, Trace trace, List<Span> spans) {
         traces.add(new TraceFixture(orgId, envId, scope, trace));
         if (spans != null) {
@@ -78,9 +104,14 @@ public class InMemoryTracingPort implements TracingPort {
         }
     }
 
+    public void givenLiveSessionCall(String orgId, String envId, String sessionId, String apiId, LiveSessionCall call) {
+        sessionCalls.add(new SessionCallFixture(orgId, envId, sessionId, apiId, call));
+    }
+
     public void reset() {
         traces.clear();
         spansByTraceId.clear();
+        sessionCalls.clear();
         lastResourceAttributeFilters = null;
         lastAttributeFilters = null;
         lastStart = null;
@@ -128,5 +159,50 @@ public class InMemoryTracingPort implements TracingPort {
             .stream()
             .anyMatch(t -> t.trace().traceId().equals(traceId) && t.matches(orgId, envId, resourceAttributeFilters));
         return inScope ? Optional.ofNullable(spansByTraceId.get(traceId)) : Optional.empty();
+    }
+
+    /**
+     * Like Elasticsearch: sorted by start time then id, beyond the anchor, from its call for an included one, and whether
+     * calls newer than an included anchor exist.
+     */
+    @Override
+    public LiveSessionCallPage searchLiveSessionCalls(
+        String orgId,
+        String envId,
+        LiveSessionCallScope scope,
+        LiveSessionCallAnchor anchor,
+        int limit
+    ) {
+        List<LiveSessionCall> newestFirst = sessionCalls
+            .stream()
+            .filter(fixture -> fixture.matches(orgId, envId, scope))
+            .map(SessionCallFixture::call)
+            .sorted(NEWEST_FIRST)
+            .toList();
+        if (anchor == null) {
+            return new LiveSessionCallPage(newestFirst.stream().limit(limit).toList(), newestFirst.size(), false);
+        }
+        var position = new LiveSessionCall(anchor.callId(), null, null, null, null, 0, anchor.startedAt());
+        return switch (anchor.direction()) {
+            case OLDER -> new LiveSessionCallPage(
+                newestFirst
+                    .stream()
+                    .filter(call ->
+                        anchor.included() ? NEWEST_FIRST.compare(call, position) >= 0 : NEWEST_FIRST.compare(call, position) > 0
+                    )
+                    .limit(limit)
+                    .toList(),
+                newestFirst.size(),
+                anchor.included() && newestFirst.stream().anyMatch(call -> NEWEST_FIRST.compare(call, position) < 0)
+            );
+            case NEWER -> {
+                var newer = newestFirst
+                    .stream()
+                    .filter(call -> NEWEST_FIRST.compare(call, position) < 0)
+                    .toList();
+                // the closest newer calls are the last ones of the list
+                yield new LiveSessionCallPage(newer.subList(Math.max(0, newer.size() - limit), newer.size()), newestFirst.size(), false);
+            }
+        };
     }
 }
