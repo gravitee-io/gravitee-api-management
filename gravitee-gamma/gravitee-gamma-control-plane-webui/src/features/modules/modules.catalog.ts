@@ -43,12 +43,12 @@ export interface OfferedProduct {
 export const PORTALS_MODULE_ID = 'portals' as const;
 
 /**
- * Gravitee products, in the order the app switcher and the home page present them: AI Hub, then the products of the
+ * Gravitee products, in the order the app switcher and the home page present them: AI Gateway, then the products of the
  * gravitee.io Platform menu, in its order, then the other modules.
  * `GET /organizations/{orgId}/modules` returns modules in plugin-registry (hash) order, so the UI owns the order.
  */
 export const MODULE_CATALOG = [
-    { id: 'aihub', label: 'AI Hub', tagline: 'One endpoint for models and MCP tools, with access and budgets' },
+    { id: 'aihub', label: 'AI Gateway', tagline: 'One endpoint for models and MCP tools, with access and budgets' },
     {
         id: 'aim',
         label: 'Agent Management',
@@ -134,6 +134,21 @@ export function findProductsToOffer(modules: readonly Pick<GammaModule, 'id'>[])
     const listed = new Set(modules.map(module => module.id));
     const missing = MODULE_CATALOG.filter(product => !listed.has(product.id));
     return missing.length > 0 ? [...missing.map(toOfferedProduct), ...PRODUCTS_WITHOUT_MODULE] : [];
+}
+
+/**
+ * The overview URL with its `utm_source` replaced by `source`, so that a click is credited to the app it comes from; a URL
+ * without one, which carries no tracking tags, is returned as it is.
+ */
+export function replaceUtmSource(overviewUrl: string, source: string): string {
+    const url = new URL(overviewUrl);
+    if (!url.searchParams.has('utm_source')) {
+        return overviewUrl;
+    }
+    url.searchParams.set('utm_source', source);
+    // URLSearchParams writes a space as '+' (and a '+' as '%2B'): keep the '%20' of the other tags as given.
+    url.search = url.searchParams.toString().replaceAll('+', '%20');
+    return url.href;
 }
 
 /** Modules missing from the catalog go last, by id, so a newly deployed module stays reachable at a stable position. */

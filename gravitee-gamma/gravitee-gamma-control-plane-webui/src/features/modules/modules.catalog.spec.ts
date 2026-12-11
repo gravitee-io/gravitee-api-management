@@ -34,7 +34,7 @@ describe('orderByCatalog', () => {
         expect(orderByCatalog(backendOrder).map(m => m.id)).toEqual(['apim', 'beta', 'zeta']);
     });
 
-    it('should put AI Hub first, before the other products', () => {
+    it('should put AI Gateway first, before the other products', () => {
         const backendOrder = ['apim', 'aim', 'aihub'].map(moduleWithId);
 
         expect(orderByCatalog(backendOrder).map(m => m.id)).toEqual(['aihub', 'aim', 'apim']);
@@ -42,9 +42,9 @@ describe('orderByCatalog', () => {
 });
 
 describe('findModuleProduct', () => {
-    it('should describe AI Hub as a product of the catalog', () => {
+    it('should describe AI Gateway as a product of the catalog', () => {
         expect(findModuleProduct('aihub')).toEqual(
-            expect.objectContaining({ label: 'AI Hub', tagline: 'One endpoint for models and MCP tools, with access and budgets' }),
+            expect.objectContaining({ label: 'AI Gateway', tagline: 'One endpoint for models and MCP tools, with access and budgets' }),
         );
     });
 });
