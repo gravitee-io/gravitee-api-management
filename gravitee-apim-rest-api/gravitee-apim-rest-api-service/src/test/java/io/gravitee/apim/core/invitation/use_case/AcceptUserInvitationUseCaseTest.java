@@ -21,12 +21,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import inmemory.AbstractUseCaseTest;
 import inmemory.InvitationCrudServiceInMemory;
 import inmemory.MembershipDomainServiceInMemory;
+import inmemory.UserQueryServiceInMemory;
 import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
 import io.gravitee.apim.core.audit.model.AuditEntity;
 import io.gravitee.apim.core.audit.model.AuditProperties;
@@ -36,6 +38,7 @@ import io.gravitee.apim.core.invitation.model.InvitationId;
 import io.gravitee.apim.core.invitation.use_case.AcceptUserInvitationUseCase.ApplicationInvitationAction;
 import io.gravitee.apim.core.invitation.use_case.AcceptUserInvitationUseCase.GroupInvitationAction;
 import io.gravitee.apim.core.invitation.use_case.AcceptUserInvitationUseCase.UserRegistrationAction;
+import io.gravitee.apim.core.user.domain_service.UserLimitDomainService;
 import io.gravitee.apim.core.user.model.EncodedPassword;
 import io.gravitee.apim.core.user.model.RawPassword;
 import io.gravitee.apim.infra.domain_service.invitation.AcceptInvitationDomainServiceImpl;
@@ -44,6 +47,7 @@ import io.gravitee.apim.infra.domain_service.user.UserPasswordServiceImpl;
 import io.gravitee.apim.infra.domain_service.user.UserPortalNotificationServiceImpl;
 import io.gravitee.apim.infra.domain_service.user.UserRegistrationEnabledServiceImpl;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
+import io.gravitee.node.api.license.LicenseManager;
 import io.gravitee.rest.api.model.MembershipReferenceType;
 import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
@@ -102,7 +106,11 @@ class AcceptUserInvitationUseCaseTest extends AbstractUseCaseTest {
         auditDomainService = new AuditDomainService(auditCrudService, userCrudService, new JacksonJsonDiffProcessor());
         cut = new AcceptUserInvitationUseCase(
             userCrudService,
-            new CreateUserDomainServiceImpl(userCrudService, (ctx, userId) -> assignedDefaultRoleUserIds.add(userId)),
+            new CreateUserDomainServiceImpl(
+                userCrudService,
+                (ctx, userId) -> assignedDefaultRoleUserIds.add(userId),
+                new UserLimitDomainService(mock(LicenseManager.class), new UserQueryServiceInMemory(userCrudService))
+            ),
             invitationCrudService,
             new AcceptInvitationDomainServiceImpl(membershipDomainService),
             new UserRegistrationEnabledServiceImpl(parameterService),
