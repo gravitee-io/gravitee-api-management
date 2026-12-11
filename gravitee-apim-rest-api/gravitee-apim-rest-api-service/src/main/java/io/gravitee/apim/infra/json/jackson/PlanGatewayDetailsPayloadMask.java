@@ -27,8 +27,9 @@ import java.util.List;
  * an exported API definition, for a caller without API_PLAN[READ] and API_GATEWAY_DEFINITION[READ]. It reads both the v1 export
  * ({@code securityDefinition}, {@code selection_rule}...) and the v4 export ({@code security.configuration}, {@code selectionRule}...).
  * <p>
- * The keys are removed rather than emptied: a definition imported back over the API then leaves them unchanged instead of clearing
- * them.
+ * The keys are removed rather than emptied. A definition imported back over the API by the same caller keeps the stored plans
+ * because the import ignores the plans sent by a caller without these permissions, not because of the missing keys: a caller holding
+ * them who imports such a definition replaces the stored plans with these partial ones.
  * <p>
  * {@link #maskEvent(String)} does the same on an API event payload, whose plans are the ones of the deployed gateway definition.
  */
