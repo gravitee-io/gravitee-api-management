@@ -879,7 +879,9 @@ public class ResourceContextConfiguration {
         KafkaPortRangeCrudServiceInMemory kafkaPortRangeCrudService,
         CRDMembersDomainServiceInMemory crdMembersDomainService,
         PlanCrudService planCrudService,
-        ApiCRDTargetDomainService apiCRDTargetDomainService
+        ApiCRDTargetDomainService apiCRDTargetDomainService,
+        io.gravitee.apim.core.plan.query_service.PlanQueryService planQueryService,
+        io.gravitee.apim.core.api_product.query_service.ApiProductQueryService apiProductQueryService
     ) {
         ValidateGroupsDomainService groupsValidator = new ValidateGroupsDomainService(groupQueryService);
         return new ValidateApiCRDUseCase(
@@ -904,7 +906,9 @@ public class ResourceContextConfiguration {
                 new ValidatePortalNotificationDomainService(groupsValidator),
                 new ValidateHealthCheckScheduleDomainService(new ObjectMapper()),
                 apiCRDTargetDomainService,
-                crdMembersDomainService
+                crdMembersDomainService,
+                planQueryService,
+                apiProductQueryService
             )
         );
     }
@@ -928,6 +932,7 @@ public class ResourceContextConfiguration {
             )
         );
     }
+
 
     @Bean
     public ValidateApplicationSettingsDomainService validateApplicationSettingsDomainService(
