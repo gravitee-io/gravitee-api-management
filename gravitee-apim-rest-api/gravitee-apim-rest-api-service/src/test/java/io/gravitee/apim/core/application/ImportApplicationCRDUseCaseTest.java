@@ -17,6 +17,7 @@ package io.gravitee.apim.core.application;
 
 import static io.gravitee.apim.core.member.model.SystemRole.PRIMARY_OWNER;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
@@ -43,6 +44,12 @@ import io.gravitee.apim.core.member.model.crd.MemberCRD;
 import io.gravitee.apim.core.membership.model.Role;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.apim.core.user.model.IdpSource;
+<<<<<<< HEAD
+=======
+import io.gravitee.apim.core.validation.Validator;
+import io.gravitee.apim.infra.domain_service.application.ValidateApplicationImagesDomainServiceImpl;
+import io.gravitee.apim.infra.domain_service.application.ValidateApplicationMetadataDomainServiceImpl;
+>>>>>>> 4162c12 (fix(automation): refuse in the dry run the app settings and metadata the import refuses (GKO-3518))
 import io.gravitee.apim.infra.domain_service.application.ValidateApplicationSettingsDomainServiceImpl;
 import io.gravitee.apim.infra.domain_service.application_certificates.ClientCertificateValidationDomainServiceImpl;
 import io.gravitee.common.utils.TimeProvider;
@@ -52,10 +59,12 @@ import io.gravitee.rest.api.model.ApplicationMetadataEntity;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.gravitee.rest.api.model.MetadataFormat;
 import io.gravitee.rest.api.model.application.ApplicationSettings;
+import io.gravitee.rest.api.model.application.OAuthClientSettings;
 import io.gravitee.rest.api.model.application.SimpleApplicationSettings;
 import io.gravitee.rest.api.service.ParameterService;
 import io.gravitee.rest.api.service.common.UuidString;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
+import io.gravitee.rest.api.service.impl.MetadataServiceImpl;
 import io.gravitee.rest.api.service.impl.configuration.application.ApplicationTypeServiceImpl;
 import java.time.Clock;
 import java.time.Instant;
@@ -125,6 +134,11 @@ class ImportApplicationCRDUseCaseTest {
             new ClientCertificateValidationDomainServiceImpl(new ClientCertificateCrudServiceInMemory()),
             new ClientCertificateCrudServiceInMemory()
         ),
+<<<<<<< HEAD
+=======
+        new ValidateApplicationImagesDomainServiceImpl(),
+        new ValidateApplicationMetadataDomainServiceImpl(new MetadataServiceImpl(), applicationMetadataQueryService),
+>>>>>>> 4162c12 (fix(automation): refuse in the dry run the app settings and metadata the import refuses (GKO-3518))
         applicationCrudService,
         membersDomainService
     );
@@ -380,6 +394,95 @@ class ImportApplicationCRDUseCaseTest {
         }
     }
 
+<<<<<<< HEAD
+=======
+    @Nested
+    class Images {
+
+        private static final String UNSUPPORTED_IMAGE = "data:image/svg+xml;base64,Y29udGVudA==";
+        private static final String ERROR = "Invalid application picture: unsupported image media type";
+
+        private final ValidateApplicationCRDUseCase dryRun = new ValidateApplicationCRDUseCase(crdValidator);
+
+        @Test
+        void should_refuse_the_same_image_with_the_same_error_with_and_without_dry_run() {
+            var crd = anApplicationCRD();
+            crd.setDescription("new_app_description");
+            crd.setPicture(UNSUPPORTED_IMAGE);
+            var input = new ImportApplicationCRDUseCase.Input(AUDIT_INFO, crd);
+
+            assertThat(dryRun.execute(input).status().getErrors().severe()).containsExactly(ERROR);
+            assertThatThrownBy(() -> useCase.execute(input))
+                .isInstanceOf(ValidationDomainException.class)
+                .hasMessage("Unable to import because of errors [" + ERROR + "]");
+            assertThat(importApplicationCRDDomainService.storage()).extracting("description").containsExactly(APP_DESCRIPTION);
+        }
+
+        @Test
+        void should_accept_http_urls_with_and_without_dry_run() {
+            var crd = anApplicationCRD();
+            crd.setPicture("https://example.test/picture.png");
+            crd.setBackground("http://example.test/background.png");
+            var input = new ImportApplicationCRDUseCase.Input(AUDIT_INFO, crd);
+
+            assertThat(dryRun.execute(input).status().getErrors()).isNull();
+            assertThatNoException().isThrownBy(() -> useCase.execute(input));
+        }
+    }
+
+    @Nested
+    class DryRunParity {
+
+        @Test
+        void should_refuse_both_app_and_oauth_settings_as_the_import_does() {
+            var crd = anApplicationCRD();
+            crd.setSettings(
+                ApplicationSettings.builder()
+                    .app(new SimpleApplicationSettings(APP_TYPE, "junit"))
+                    .oauth(OAuthClientSettings.builder().applicationType("BROWSER").build())
+                    .build()
+            );
+
+            assertRefusedAsByTheImport(crd, "Application is defined with a missing type or multiple types (app / oauth)");
+        }
+
+        @Test
+        void should_refuse_a_metadata_value_that_does_not_match_its_format_as_the_import_does() {
+            var crd = anApplicationCRD();
+            crd.setMetadata(List.of(ApplicationMetadataCRD.builder().name("m").format(MetadataFormat.MAIL).value("nope").build()));
+
+            assertRefusedAsByTheImport(crd, "Error occurred while trying to validate format MAIL of value nope");
+        }
+
+        @Test
+        void should_refuse_two_metadata_names_equal_ignoring_case_as_the_import_does() {
+            var crd = anApplicationCRD();
+            crd.setMetadata(
+                List.of(
+                    ApplicationMetadataCRD.builder().name("a").format(MetadataFormat.STRING).value("1").build(),
+                    ApplicationMetadataCRD.builder().name("A").format(MetadataFormat.STRING).value("2").build()
+                )
+            );
+
+            assertRefusedAsByTheImport(crd, "The metadata 'a' already exists.");
+        }
+
+        private void assertRefusedAsByTheImport(ApplicationCRDSpec crd, String refusal) {
+            var dryRunErrors = crdValidator
+                .validateAndSanitize(new ValidateApplicationCRDDomainService.Input(AUDIT_INFO, crd))
+                .severe()
+                .orElseGet(List::of)
+                .stream()
+                .map(Validator.Error::getMessage)
+                .toList();
+            var importError = catchThrowable(() -> useCase.execute(new ImportApplicationCRDUseCase.Input(AUDIT_INFO, crd)));
+
+            assertThat(dryRunErrors).containsExactly(refusal);
+            assertThat(importError).isInstanceOf(ValidationDomainException.class).hasMessageContaining(refusal);
+        }
+    }
+
+>>>>>>> 4162c12 (fix(automation): refuse in the dry run the app settings and metadata the import refuses (GKO-3518))
     private static ApplicationCRDSpec anApplicationCRD() {
         return ApplicationCRDSpec.builder()
             .id(APP_ID)

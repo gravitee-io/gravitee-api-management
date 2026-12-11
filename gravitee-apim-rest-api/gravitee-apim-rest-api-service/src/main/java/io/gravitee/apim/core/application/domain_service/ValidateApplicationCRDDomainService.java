@@ -47,6 +47,13 @@ public class ValidateApplicationCRDDomainService implements Validator<ValidateAp
 
     private final ValidateApplicationSettingsDomainService settingsValidator;
 
+<<<<<<< HEAD
+=======
+    private final ValidateApplicationImagesDomainService imagesValidator;
+
+    private final ValidateApplicationMetadataDomainService metadataValidator;
+
+>>>>>>> 4162c12 (fix(automation): refuse in the dry run the app settings and metadata the import refuses (GKO-3518))
     private final ApplicationCrudService applicationCrudService;
 
     private final CRDMembersDomainService membersDomainService;
@@ -86,6 +93,25 @@ public class ValidateApplicationCRDDomainService implements Validator<ValidateAp
             )
             .peek(sanitized -> sanitizedBuilder.settings(sanitized.settings()), errors::addAll);
 
+<<<<<<< HEAD
+=======
+        imagesValidator
+            .validateAndSanitize(new ValidateApplicationImagesDomainService.Input(input.spec().getPicture(), input.spec().getBackground()))
+            .errors()
+            .ifPresent(errors::addAll);
+
+        metadataValidator
+            .validateAndSanitize(
+                new ValidateApplicationMetadataDomainService.Input(
+                    input.auditInfo(),
+                    sanitizedBuilder.build().getId(),
+                    input.spec().getMetadata()
+                )
+            )
+            .errors()
+            .ifPresent(errors::addAll);
+
+>>>>>>> 4162c12 (fix(automation): refuse in the dry run the app settings and metadata the import refuses (GKO-3518))
         var sanitizedSpec = sanitizedBuilder.build();
         // Checked here, after the members are sanitized, so a dry run refuses what the import would refuse
         findApplication(sanitizedSpec.getId(), input.auditInfo().environmentId()).ifPresent(application ->
