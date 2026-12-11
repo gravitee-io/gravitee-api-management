@@ -18,6 +18,7 @@ package io.gravitee.gateway.handlers.api.services;
 import io.gravitee.gateway.api.service.ApiKey;
 import io.gravitee.gateway.api.service.ApiKeyService;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -83,6 +84,30 @@ public class ApiKeyCacheService implements ApiKeyService {
                     cacheApiKeysByApi.put(apiKey.getApi(), keysByApi);
                 }
             }
+        }
+    }
+
+    /**
+     * Unregisters the API keys mapped to subscriptions of the given plans of an API and keeps the keys of its other plans.
+     * Driven by an API redeploy that removes plans, together with the eviction of their subscriptions.
+     */
+    public void unregisterByApiPlans(final String apiId, final Set<String> planIds) {
+        Set<String> keysByApi = cacheApiKeysByApi.get(apiId);
+        if (keysByApi == null) {
+            return;
+        }
+        log.debug("Unload api-keys of plans {} of api [api_id: {}]", planIds, apiId);
+        for (String cacheKey : List.copyOf(keysByApi)) {
+            ApiKey cached = cacheApiKeys.get(cacheKey);
+            if (cached == null || cached.getPlan() == null || !planIds.contains(cached.getPlan())) {
+                continue;
+            }
+            cacheApiKeys.remove(cacheKey);
+            cacheMd5ApiKeys.remove(buildMd5CacheKey(cached));
+            keysByApi.remove(cacheKey);
+        }
+        if (keysByApi.isEmpty()) {
+            cacheApiKeysByApi.remove(apiId);
         }
     }
 

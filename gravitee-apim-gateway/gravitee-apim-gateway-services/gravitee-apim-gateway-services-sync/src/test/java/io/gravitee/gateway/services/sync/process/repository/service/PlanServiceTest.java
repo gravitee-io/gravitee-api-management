@@ -65,6 +65,28 @@ class PlanServiceTest {
                 return Try.success(true);
             });
         }
+
+        @Test
+        void should_return_no_previous_plans_on_first_register() {
+            assertThat(cut.register(ApiReactorDeployable.builder().apiId("api").subscribablePlans(Set.of("plan-1")).build())).isEmpty();
+        }
+
+        @Test
+        void should_return_the_plans_registered_before() {
+            cut.register(ApiReactorDeployable.builder().apiId("api").subscribablePlans(Set.of("plan-1", "plan-2")).build());
+
+            Set<String> previousPlans = cut.register(
+                ApiReactorDeployable.builder().apiId("api").subscribablePlans(Set.of("plan-2")).build()
+            );
+
+            assertThat(previousPlans).containsExactlyInAnyOrder("plan-1", "plan-2");
+            assertThat(cut.isDeployed("api", "plan-1")).isFalse();
+        }
+
+        @Test
+        void should_return_no_previous_plans_when_registering_null() {
+            assertThat(cut.register((ApiReactorDeployable) null)).isEmpty();
+        }
     }
 
     @Nested

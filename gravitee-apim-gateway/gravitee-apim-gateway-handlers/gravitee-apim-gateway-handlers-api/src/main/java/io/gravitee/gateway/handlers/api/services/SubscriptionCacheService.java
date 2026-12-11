@@ -26,7 +26,9 @@ import io.gravitee.gateway.reactive.handlers.api.v4.Api;
 import io.gravitee.gateway.reactor.ReactableApi;
 import io.gravitee.gateway.security.core.SubscriptionTrustStoreLoaderManager;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -248,6 +250,28 @@ public class SubscriptionCacheService implements SubscriptionService {
             );
             if (cacheByApiClientCertificate.remove(clientCertificateKeyWithoutPlan) != null) {
                 removeKeyForApi(subscription.getApi(), clientCertificateKeyWithoutPlan);
+            }
+        }
+    }
+
+    /**
+     * Unregisters the subscriptions taken on the given plans of an API and keeps the subscriptions of its other plans.
+     * Driven by an API redeploy that removes plans: the subscription sync skips the closing of their subscriptions, as
+     * their plan is no longer deployed.
+     */
+    public void unregisterByApiPlans(final String apiId, final Set<String> planIds) {
+        Set<String> keysByApi = cacheByApiId.get(apiId);
+        if (keysByApi == null) {
+            return;
+        }
+        log.debug("Unregistering subscriptions of plans {} of API [{}]", planIds, apiId);
+        // Iterates a copy, unregister() removes keys from the API index
+        for (String key : List.copyOf(keysByApi)) {
+            Subscription cached = cacheBySubscriptionId.get(key);
+            if (
+                cached != null && Objects.equals(apiId, cached.getApi()) && cached.getPlan() != null && planIds.contains(cached.getPlan())
+            ) {
+                unregister(cached);
             }
         }
     }

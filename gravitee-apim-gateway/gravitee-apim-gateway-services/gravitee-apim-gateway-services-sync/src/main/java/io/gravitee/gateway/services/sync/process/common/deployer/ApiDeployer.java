@@ -16,12 +16,16 @@
 package io.gravitee.gateway.services.sync.process.common.deployer;
 
 import io.gravitee.gateway.handlers.api.manager.ApiManager;
+import io.gravitee.gateway.handlers.api.services.ApiKeyCacheService;
+import io.gravitee.gateway.handlers.api.services.SubscriptionCacheService;
 import io.gravitee.gateway.reactor.ReactableApi;
 import io.gravitee.gateway.services.sync.process.common.model.SyncException;
 import io.gravitee.gateway.services.sync.process.distributed.service.DistributedSyncService;
 import io.gravitee.gateway.services.sync.process.repository.service.PlanService;
 import io.gravitee.gateway.services.sync.process.repository.synchronizer.api.ApiReactorDeployable;
 import io.reactivex.rxjava3.core.Completable;
+import java.util.HashSet;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -35,6 +39,8 @@ public class ApiDeployer implements Deployer<ApiReactorDeployable> {
 
     private final ApiManager apiManager;
     private final PlanService planService;
+    private final SubscriptionCacheService subscriptionService;
+    private final ApiKeyCacheService apiKeyService;
     private final DistributedSyncService distributedSyncService;
 
     @Override
@@ -55,9 +61,38 @@ public class ApiDeployer implements Deployer<ApiReactorDeployable> {
 
     @Override
     public Completable doAfterDeployment(final ApiReactorDeployable deployable) {
-        return Completable.fromRunnable(() -> planService.register(deployable)).andThen(
+        return Completable.fromRunnable(() -> unregisterRemovedPlans(deployable, planService.register(deployable))).andThen(
             distributedSyncService.distributeIfNeeded(deployable)
         );
+    }
+
+    /**
+     * Evicts the subscriptions and API keys of the plans this deployment removed. The subscription sync does not process
+     * the closing of their subscriptions, as their plan is no longer deployed, so nothing else evicts them before the API
+     * is undeployed.
+     */
+    private void unregisterRemovedPlans(final ApiReactorDeployable deployable, final Set<String> previousPlans) {
+        Set<String> removedPlans = new HashSet<>(previousPlans);
+        removedPlans.removeAll(deployable.subscribablePlans());
+        if (removedPlans.isEmpty()) {
+            return;
+        }
+        String apiId = deployable.apiId();
+        unregisterIsolated("subscriptions", apiId, removedPlans, () -> subscriptionService.unregisterByApiPlans(apiId, removedPlans));
+        unregisterIsolated("api keys", apiId, removedPlans, () -> apiKeyService.unregisterByApiPlans(apiId, removedPlans));
+    }
+
+    private static void unregisterIsolated(
+        final String what,
+        final String apiId,
+        final Set<String> removedPlans,
+        final Runnable unregister
+    ) {
+        try {
+            unregister.run();
+        } catch (Exception e) {
+            log.warn("An error occurred when trying to unregister {} of plans {} removed from api [{}].", what, removedPlans, apiId, e);
+        }
     }
 
     @Override
