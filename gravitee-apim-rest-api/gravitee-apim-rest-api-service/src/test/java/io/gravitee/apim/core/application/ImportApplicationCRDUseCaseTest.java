@@ -19,6 +19,7 @@ import static io.gravitee.apim.core.member.model.SystemRole.PRIMARY_OWNER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
@@ -47,7 +48,9 @@ import io.gravitee.apim.core.member.model.crd.MemberCRD;
 import io.gravitee.apim.core.membership.model.Role;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.apim.core.user.model.IdpSource;
+import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.apim.infra.domain_service.application.ValidateApplicationImagesDomainServiceImpl;
+import io.gravitee.apim.infra.domain_service.application.ValidateApplicationMetadataDomainServiceImpl;
 import io.gravitee.apim.infra.domain_service.application.ValidateApplicationSettingsDomainServiceImpl;
 import io.gravitee.apim.infra.domain_service.application_certificates.ClientCertificateValidationDomainServiceImpl;
 import io.gravitee.common.utils.TimeProvider;
@@ -57,10 +60,12 @@ import io.gravitee.rest.api.model.ApplicationMetadataEntity;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.gravitee.rest.api.model.MetadataFormat;
 import io.gravitee.rest.api.model.application.ApplicationSettings;
+import io.gravitee.rest.api.model.application.OAuthClientSettings;
 import io.gravitee.rest.api.model.application.SimpleApplicationSettings;
 import io.gravitee.rest.api.service.ParameterService;
 import io.gravitee.rest.api.service.common.UuidString;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
+import io.gravitee.rest.api.service.impl.MetadataServiceImpl;
 import io.gravitee.rest.api.service.impl.configuration.application.ApplicationTypeServiceImpl;
 import java.time.Clock;
 import java.time.Instant;
@@ -131,6 +136,7 @@ class ImportApplicationCRDUseCaseTest {
             new ClientCertificateCrudServiceInMemory()
         ),
         new ValidateApplicationImagesDomainServiceImpl(),
+        new ValidateApplicationMetadataDomainServiceImpl(new MetadataServiceImpl(), applicationMetadataQueryService),
         applicationCrudService,
         membersDomainService
     );
@@ -417,6 +423,58 @@ class ImportApplicationCRDUseCaseTest {
 
             assertThat(dryRun.execute(input).status().getErrors()).isNull();
             assertThatNoException().isThrownBy(() -> useCase.execute(input));
+        }
+    }
+
+    @Nested
+    class DryRunParity {
+
+        @Test
+        void should_refuse_both_app_and_oauth_settings_as_the_import_does() {
+            var crd = anApplicationCRD();
+            crd.setSettings(
+                ApplicationSettings.builder()
+                    .app(new SimpleApplicationSettings(APP_TYPE, "junit"))
+                    .oauth(OAuthClientSettings.builder().applicationType("BROWSER").build())
+                    .build()
+            );
+
+            assertRefusedAsByTheImport(crd, "Application is defined with a missing type or multiple types (app / oauth)");
+        }
+
+        @Test
+        void should_refuse_a_metadata_value_that_does_not_match_its_format_as_the_import_does() {
+            var crd = anApplicationCRD();
+            crd.setMetadata(List.of(ApplicationMetadataCRD.builder().name("m").format(MetadataFormat.MAIL).value("nope").build()));
+
+            assertRefusedAsByTheImport(crd, "Error occurred while trying to validate format MAIL of value nope");
+        }
+
+        @Test
+        void should_refuse_two_metadata_names_equal_ignoring_case_as_the_import_does() {
+            var crd = anApplicationCRD();
+            crd.setMetadata(
+                List.of(
+                    ApplicationMetadataCRD.builder().name("a").format(MetadataFormat.STRING).value("1").build(),
+                    ApplicationMetadataCRD.builder().name("A").format(MetadataFormat.STRING).value("2").build()
+                )
+            );
+
+            assertRefusedAsByTheImport(crd, "The metadata 'a' already exists.");
+        }
+
+        private void assertRefusedAsByTheImport(ApplicationCRDSpec crd, String refusal) {
+            var dryRunErrors = crdValidator
+                .validateAndSanitize(new ValidateApplicationCRDDomainService.Input(AUDIT_INFO, crd))
+                .severe()
+                .orElseGet(List::of)
+                .stream()
+                .map(Validator.Error::getMessage)
+                .toList();
+            var importError = catchThrowable(() -> useCase.execute(new ImportApplicationCRDUseCase.Input(AUDIT_INFO, crd)));
+
+            assertThat(dryRunErrors).containsExactly(refusal);
+            assertThat(importError).isInstanceOf(ValidationDomainException.class).hasMessageContaining(refusal);
         }
     }
 
