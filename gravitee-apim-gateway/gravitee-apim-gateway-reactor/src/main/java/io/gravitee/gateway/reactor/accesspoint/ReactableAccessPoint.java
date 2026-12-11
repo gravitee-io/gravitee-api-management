@@ -61,5 +61,6 @@ public class ReactableAccessPoint implements Reactable, Serializable {
         GATEWAY,
         TCP_GATEWAY,
         KAFKA_GATEWAY,
+        MQTT_GATEWAY,
     }
 }

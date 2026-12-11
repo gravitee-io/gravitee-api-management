@@ -54,6 +54,8 @@ public interface AccessPointQueryService {
 
     List<AccessPoint> getKafkaGatewayAccessPoints(final String environmentId);
 
+    List<AccessPoint> getMqttGatewayAccessPoints(final String environmentId);
+
     List<AccessPoint> getGammaConsoleAccessPoints();
 
     List<AccessPoint> getGammaConsoleAccessPoints(final String organizationId);
