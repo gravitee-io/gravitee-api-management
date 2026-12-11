@@ -245,6 +245,8 @@ export class ApiListComponent implements OnInit, OnDestroy {
           const body: ApiSearchQuery = {
             query: filters.searchTerm,
             apiTypes: this.filters.apiTypes,
+            // MQTT APIs are managed in Event Stream Management only
+            excludedListenerTypes: ['MQTT'],
             statuses: this.filters.statuses,
             tags: this.filters.tags,
             categories: this.filters.categories,
