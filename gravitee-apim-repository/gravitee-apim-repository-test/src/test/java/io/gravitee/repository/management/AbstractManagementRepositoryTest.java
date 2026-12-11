@@ -264,6 +264,9 @@ public abstract class AbstractManagementRepositoryTest extends AbstractRepositor
     protected GammaMetricDefinitionRepository gammaMetricDefinitionRepository;
 
     @Inject
+    protected CustomPluginRepository customPluginRepository;
+
+    @Inject
     protected PortalCategoryRepository portalCategoryRepository;
 
     @Inject
@@ -332,6 +335,7 @@ public abstract class AbstractManagementRepositoryTest extends AbstractRepositor
             case CustomDashboard customDashboard -> customDashboardRepository.create(customDashboard);
             case GammaDashboard gammaDashboard -> gammaDashboardRepository.create(gammaDashboard);
             case GammaMetricDefinition gammaMetricDefinition -> gammaMetricDefinitionRepository.create(gammaMetricDefinition);
+            case CustomPlugin customPlugin -> customPluginRepository.create(customPlugin);
             case PortalCategory portalCategory -> portalCategoryRepository.create(portalCategory);
             case Dashboard apiQualityRule -> dashboardRepository.create(apiQualityRule);
             case AlertEvent alertEvent -> alertEventRepository.create(alertEvent);

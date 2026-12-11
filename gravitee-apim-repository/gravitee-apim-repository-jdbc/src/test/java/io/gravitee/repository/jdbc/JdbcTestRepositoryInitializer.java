@@ -80,6 +80,7 @@ public class JdbcTestRepositoryInitializer implements TestRepositoryInitializer 
         "environment_hrids",
         "gamma_dashboards",
         "gamma_metric_definitions",
+        "custom_plugins",
         "events",
         "event_properties",
         "event_environments",

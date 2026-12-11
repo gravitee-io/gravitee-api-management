@@ -48,6 +48,7 @@ import org.junit.platform.suite.api.Suite;
         DashboardRepositoryTest.class,
         GammaDashboardRepositoryTest.class,
         GammaMetricDefinitionRepositoryTest.class,
+        CustomPluginRepositoryTest.class,
         DictionaryRepositoryTest.class,
         EntrypointRepositoryTest.class,
         EnvironmentRepositoryTest.class,
