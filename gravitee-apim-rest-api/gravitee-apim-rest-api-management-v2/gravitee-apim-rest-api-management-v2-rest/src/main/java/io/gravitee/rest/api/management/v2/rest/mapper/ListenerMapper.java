@@ -24,6 +24,7 @@ import io.gravitee.definition.model.v4.listener.subscription.SubscriptionListene
 import io.gravitee.definition.model.v4.listener.tcp.TcpListener;
 import io.gravitee.definition.model.v4.nativeapi.NativeListener;
 import io.gravitee.definition.model.v4.nativeapi.kafka.KafkaListener;
+import io.gravitee.definition.model.v4.nativeapi.mqtt.MqttListener;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -46,6 +47,7 @@ public interface ListenerMapper {
     io.gravitee.rest.api.management.v2.rest.model.SubscriptionListener map(SubscriptionListener subscriptionListener);
     io.gravitee.rest.api.management.v2.rest.model.TcpListener map(TcpListener tcpListener);
     io.gravitee.rest.api.management.v2.rest.model.KafkaListener map(KafkaListener kafkaListener);
+    io.gravitee.rest.api.management.v2.rest.model.MqttListener map(MqttListener mqttListener);
 
     @Mapping(target = "pathMappingsPattern", source = "pathMappings", qualifiedByName = "toPathMappingsPattern")
     HttpListener map(io.gravitee.rest.api.management.v2.rest.model.HttpListener listener);
@@ -53,6 +55,7 @@ public interface ListenerMapper {
     SubscriptionListener map(io.gravitee.rest.api.management.v2.rest.model.SubscriptionListener listener);
     TcpListener map(io.gravitee.rest.api.management.v2.rest.model.TcpListener listener);
     KafkaListener map(io.gravitee.rest.api.management.v2.rest.model.KafkaListener listener);
+    MqttListener map(io.gravitee.rest.api.management.v2.rest.model.MqttListener listener);
 
     ListenerType map(io.gravitee.rest.api.management.v2.rest.model.ListenerType listenerType);
 
@@ -133,6 +136,9 @@ public interface ListenerMapper {
                 if (listener.getActualInstance() instanceof io.gravitee.rest.api.management.v2.rest.model.KafkaListener) {
                     return this.map(listener.getKafkaListener());
                 }
+                if (listener.getActualInstance() instanceof io.gravitee.rest.api.management.v2.rest.model.MqttListener) {
+                    return this.map(listener.getMqttListener());
+                }
                 return null;
             })
             .collect(Collectors.toList());
@@ -149,6 +155,9 @@ public interface ListenerMapper {
             .map(listener -> {
                 if (listener.getType() == io.gravitee.definition.model.v4.listener.ListenerType.KAFKA) {
                     return new io.gravitee.rest.api.management.v2.rest.model.Listener(this.map((KafkaListener) listener));
+                }
+                if (listener.getType() == io.gravitee.definition.model.v4.listener.ListenerType.MQTT) {
+                    return new io.gravitee.rest.api.management.v2.rest.model.Listener(this.map((MqttListener) listener));
                 }
                 return null;
             })
