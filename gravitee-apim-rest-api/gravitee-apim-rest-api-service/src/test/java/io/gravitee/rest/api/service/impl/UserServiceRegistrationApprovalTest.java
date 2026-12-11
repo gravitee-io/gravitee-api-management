@@ -37,6 +37,7 @@ import com.auth0.jwt.algorithms.Algorithm;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
 import io.gravitee.apim.core.user.domain_service.AssignUserDefaultRolesDomainService;
+import io.gravitee.apim.core.user.domain_service.UserLimitDomainService;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.UserRepository;
 import io.gravitee.repository.management.model.RegistrationOrigin;
@@ -66,6 +67,7 @@ import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.common.JWTHelper;
 import io.gravitee.rest.api.service.converter.UserConverter;
+import io.gravitee.rest.api.service.exceptions.ServiceAccountNotManageableException;
 import io.gravitee.rest.api.service.exceptions.UserRegistrationPendingApprovalException;
 import io.gravitee.rest.api.service.exceptions.UserStateConflictException;
 import io.gravitee.rest.api.service.notification.PortalHook;
@@ -105,6 +107,9 @@ class UserServiceRegistrationApprovalTest {
 
     @InjectMocks
     private UserServiceImpl userService = new UserServiceImpl();
+
+    @Mock
+    private UserLimitDomainService userLimitDomainService;
 
     @Mock
     private UserRepository userRepository;
@@ -281,6 +286,28 @@ class UserServiceRegistrationApprovalTest {
 
         assertThatThrownBy(() -> userService.finalizeRegistration(PORTAL_CONTEXT, registerUserEntity)).isInstanceOf(
             UserStateConflictException.class
+        );
+
+        verify(userRepository, never()).update(any());
+    }
+
+    @Test
+    void should_reject_the_finalization_of_a_service_account() throws TechnicalException {
+        when(
+            parameterService.findAsBoolean(PORTAL_CONTEXT, Key.PORTAL_USERCREATION_ENABLED, ENVIRONMENT, ParameterReferenceType.ENVIRONMENT)
+        ).thenReturn(Boolean.TRUE);
+        when(passwordValidator.validate(any())).thenReturn(true);
+        User serviceAccount = pendingUser(null);
+        serviceAccount.setStatus(UserStatus.ACTIVE);
+        serviceAccount.setIsServiceAccount(true);
+        when(userRepository.findById(USER_ID)).thenReturn(of(serviceAccount));
+
+        RegisterUserEntity registerUserEntity = new RegisterUserEntity();
+        registerUserEntity.setToken(registrationToken());
+        registerUserEntity.setPassword("gh2gyf8!zjfnz");
+
+        assertThatThrownBy(() -> userService.finalizeRegistration(PORTAL_CONTEXT, registerUserEntity)).isInstanceOf(
+            ServiceAccountNotManageableException.class
         );
 
         verify(userRepository, never()).update(any());

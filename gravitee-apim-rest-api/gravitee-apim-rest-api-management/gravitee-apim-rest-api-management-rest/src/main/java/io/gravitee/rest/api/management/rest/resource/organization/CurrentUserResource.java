@@ -316,6 +316,8 @@ public class CurrentUserResource extends AbstractResource {
             throw new BadRequestException("Invalid image format : " + e.getMessage());
         }
 
+        // Only administrators change a user's status: a user archiving themselves would free a licensed seat yet keep access.
+        user.setStatus(null);
         return ok(userService.update(executionContext, userEntity.getId(), user)).build();
     }
 
