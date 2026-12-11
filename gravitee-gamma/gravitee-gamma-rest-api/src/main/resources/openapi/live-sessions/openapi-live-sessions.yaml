@@ -617,7 +617,11 @@ components:
                     example: [/checkout, /orders]
                 statuses:
                     type: array
-                    description: The response statuses of the calls to capture.
+                    description: |
+                        A call is kept when its response status is one of them. The status is only known once the call
+                        ends, so every call selected by the methods and paths is captured, then discarded when its status
+                        is not listed: it still costs a full capture, bodies included, and while the session runs it does
+                        not appear in the traces of the API either. A call its client aborts reports the status 499.
                     items:
                         type: integer
                         format: int32
