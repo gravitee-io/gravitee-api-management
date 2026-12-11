@@ -21,6 +21,7 @@ import static io.gravitee.common.http.HttpStatusCode.NOT_FOUND_404;
 import static io.gravitee.common.http.HttpStatusCode.OK_200;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -33,6 +34,7 @@ import io.gravitee.rest.api.model.settings.Email;
 import io.gravitee.rest.api.model.settings.Enabled;
 import io.gravitee.rest.api.model.settings.PortalSettingsEntity;
 import io.gravitee.rest.api.service.common.ExecutionContext;
+import io.gravitee.rest.api.service.exceptions.DefaultApplicationCreationLockedException;
 import io.gravitee.rest.api.service.exceptions.EnvironmentNotFoundException;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validation;
@@ -173,5 +175,59 @@ public class PortalSettingsResourceTest extends AbstractResourceTest {
 
         assertEquals(FORBIDDEN_403, response.getStatus());
         verify(configService, never()).save(any(ExecutionContext.class), any(PortalSettingsEntity.class));
+    }
+
+    @Test
+    public void should_pass_the_default_application_setting_to_the_service() {
+        final Response response = envTarget()
+            .request()
+            .post(Entity.json("{\"application\": {\"defaultApplication\": {\"enabled\": false}}}"));
+
+        assertEquals(OK_200, response.getStatus(), response.readEntity(String.class));
+        ArgumentCaptor<PortalSettingsEntity> saved = ArgumentCaptor.forClass(PortalSettingsEntity.class);
+        verify(configService).save(any(ExecutionContext.class), saved.capture());
+        assertFalse(saved.getValue().getApplication().getDefaultApplication().isEnabled());
+    }
+
+    @Test
+    public void should_pass_no_default_application_setting_when_the_request_leaves_it_out() {
+        final Response response = envTarget()
+            .request()
+            .post(Entity.json("{\"application\": {\"types\": {\"simple\": {\"enabled\": true}}}}"));
+
+        assertEquals(OK_200, response.getStatus(), response.readEntity(String.class));
+        ArgumentCaptor<PortalSettingsEntity> saved = ArgumentCaptor.forClass(PortalSettingsEntity.class);
+        verify(configService).save(any(ExecutionContext.class), saved.capture());
+        assertNull(saved.getValue().getApplication().getDefaultApplication());
+    }
+
+    @Test
+    public void should_return_the_default_application_setting() {
+        PortalSettingsEntity settings = new PortalSettingsEntity();
+        settings.getApplication().setDefaultApplication(new Enabled(false));
+        when(configService.getPortalSettings(any(ExecutionContext.class))).thenReturn(settings);
+
+        final Response response = envTarget().request().get();
+
+        assertEquals(OK_200, response.getStatus());
+        JsonNode application = response.readEntity(JsonNode.class).get("application");
+        assertFalse(application.get("defaultApplication").get("enabled").asBoolean());
+    }
+
+    @Test
+    public void should_return_400_when_the_installation_locks_default_application_creation() {
+        doThrow(new DefaultApplicationCreationLockedException())
+            .when(configService)
+            .save(any(ExecutionContext.class), any(PortalSettingsEntity.class));
+
+        final Response response = envTarget()
+            .request()
+            .post(Entity.json("{\"application\": {\"defaultApplication\": {\"enabled\": true}}}"));
+
+        assertEquals(BAD_REQUEST_400, response.getStatus());
+        assertEquals(
+            "Default application creation is disabled for this installation, so it cannot be turned on for this environment.",
+            response.readEntity(JsonNode.class).get("message").asText()
+        );
     }
 }

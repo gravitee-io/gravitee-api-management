@@ -31,4 +31,6 @@ public @interface ParameterKey {
     Key value();
 
     boolean sensitive() default false;
+
+    boolean keepWhenAbsent() default false;
 }

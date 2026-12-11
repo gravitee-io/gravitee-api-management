@@ -52,12 +52,14 @@ import io.gravitee.rest.api.service.ParameterService;
 import io.gravitee.rest.api.service.ReCaptchaService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import io.gravitee.rest.api.service.exceptions.DefaultApplicationCreationLockedException;
 import io.gravitee.rest.api.service.validator.SenderSettingsValidator;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import lombok.CustomLog;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -95,6 +97,9 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
 
     @Autowired
     private AccessPointQueryService accessPointQueryService;
+
+    @Autowired
+    private DefaultApplicationCreationPolicy defaultApplicationCreationPolicy;
 
     @Lazy
     @Autowired
@@ -147,6 +152,7 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
         );
         enhanceFromConfigFile(portalConfigEntity);
         enhanceUrlFromService(executionContext, portalConfigEntity);
+        applyInstallationLocks(portalConfigEntity);
 
         return portalConfigEntity;
     }
@@ -396,6 +402,7 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
 
     @Override
     public void save(ExecutionContext executionContext, PortalSettingsEntity portalSettingsEntity) {
+        rejectDefaultApplicationWhileLocked(portalSettingsEntity);
         portalAddressDomainService.validatePortalUrl(executionContext.getEnvironmentId(), portalSettingsEntity.getPortal().getUrl());
         Email storedEmail = loadStoredEmail(
             executionContext,
@@ -406,7 +413,14 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
         validateSenderSettings(portalSettingsEntity.getEmail(), storedEmail, false);
         Object[] objects = getObjectArray(portalSettingsEntity);
         var previousPortalUrl = portalAddressDomainService.portalUrl(executionContext.getEnvironmentId());
-        saveConfigByReference(executionContext, objects, executionContext.getEnvironmentId(), ParameterReferenceType.ENVIRONMENT);
+        saveConfigByReference(
+            executionContext,
+            objects,
+            executionContext.getEnvironmentId(),
+            ParameterReferenceType.ENVIRONMENT,
+            false,
+            keysLockedByInstallation()
+        );
         // ParameterService memoizes each key for the request: forget the portal URL read above, so the saved one is resolved.
         GraviteeContext.getCurrentParameters().remove(Key.PORTAL_URL);
         ensureDefaultPortal(executionContext);
@@ -443,7 +457,8 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
             objects,
             executionContext.getOrganizationId(),
             ParameterReferenceType.ORGANIZATION,
-            trialInstance
+            trialInstance,
+            Set.of()
         );
     }
 
@@ -482,66 +497,100 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
         ExecutionContext executionContext,
         Object[] objects,
         String referenceId,
-        ParameterReferenceType referenceType
+        ParameterReferenceType referenceType,
+        boolean isTrialInstance,
+        Set<Key> keysKeptAsStored
     ) {
-        saveConfigByReference(executionContext, objects, referenceId, referenceType, false);
+        for (Object settings : objects) {
+            for (Field field : parameterFieldsToSave(settings, isTrialInstance)) {
+                saveParameter(executionContext, settings, field, referenceId, referenceType, keysKeptAsStored);
+            }
+        }
     }
 
-    private void saveConfigByReference(
+    private List<Field> parameterFieldsToSave(Object settings, boolean isTrialInstance) {
+        return Arrays.stream(settings.getClass().getDeclaredFields())
+            .filter(field -> field.isAnnotationPresent(ParameterKey.class))
+            .filter(field -> !(isTrialInstance && field.getAnnotation(ParameterKey.class).value().isHiddenForTrial()))
+            .toList();
+    }
+
+    private void saveParameter(
         ExecutionContext executionContext,
-        Object[] objects,
+        Object settings,
+        Field field,
         String referenceId,
         ParameterReferenceType referenceType,
-        boolean isTrialInstance
+        Set<Key> keysKeptAsStored
     ) {
-        for (Object o : objects) {
-            for (Field f : o.getClass().getDeclaredFields()) {
-                ParameterKey parameterKey = f.getAnnotation(ParameterKey.class);
-                if (parameterKey != null) {
-                    // do not save parameters that are hidden for trial instances
-                    if (isTrialInstance && parameterKey.value().isHiddenForTrial()) {
-                        continue;
-                    }
-                    boolean accessible = f.isAccessible();
-                    f.setAccessible(true);
-                    try {
-                        if (Enabled.class.isAssignableFrom(f.getType())) {
-                            final String value = f.get(o) == null ? null : Boolean.toString(((Enabled) f.get(o)).isEnabled());
-                            parameterService.save(executionContext, parameterKey.value(), value, referenceId, referenceType);
-                        } else if (Boolean.class.isAssignableFrom(f.getType())) {
-                            final String value = f.get(o) == null ? null : Boolean.toString((Boolean) f.get(o));
-                            parameterService.save(executionContext, parameterKey.value(), value, referenceId, referenceType);
-                        } else if (Integer.class.isAssignableFrom(f.getType())) {
-                            final String value = f.get(o) == null ? null : Integer.toString((Integer) f.get(o));
-                            parameterService.save(executionContext, parameterKey.value(), value, referenceId, referenceType);
-                        } else if (Double.class.isAssignableFrom(f.getType())) {
-                            final String value = f.get(o) == null ? null : Double.toString((Double) f.get(o));
-                            parameterService.save(executionContext, parameterKey.value(), value, referenceId, referenceType);
-                        } else if (Long.class.isAssignableFrom(f.getType())) {
-                            final String value = f.get(o) == null ? null : Long.toString((Long) f.get(o));
-                            parameterService.save(executionContext, parameterKey.value(), value, referenceId, referenceType);
-                        } else if (List.class.isAssignableFrom(f.getType())) {
-                            parameterService.save(executionContext, parameterKey.value(), (List) f.get(o), referenceId, referenceType);
-                        } else if (Map.class.isAssignableFrom(f.getType())) {
-                            parameterService.save(executionContext, parameterKey.value(), (Map) f.get(o), referenceId, referenceType);
-                        } else {
-                            final String value = (String) f.get(o);
-                            if (!parameterKey.sensitive() || !SENSITIVE_VALUE.equals(value)) {
-                                parameterService.save(
-                                    executionContext,
-                                    parameterKey.value(),
-                                    (String) f.get(o),
-                                    referenceId,
-                                    referenceType
-                                );
-                            }
-                        }
-                    } catch (IllegalAccessException e) {
-                        log.error("Unable to set parameter {}. Use the default value", parameterKey.value().key(), e);
-                    }
-                    f.setAccessible(accessible);
-                }
+        ParameterKey parameterKey = field.getAnnotation(ParameterKey.class);
+        boolean accessible = field.isAccessible();
+        field.setAccessible(true);
+        try {
+            Object value = field.get(settings);
+            if (!isKeptAsStored(parameterKey, value, keysKeptAsStored)) {
+                saveValue(executionContext, parameterKey, field.getType(), value, referenceId, referenceType);
             }
+        } catch (IllegalAccessException e) {
+            log.error("Unable to set parameter {}. Use the default value", parameterKey.value().key(), e);
+        } finally {
+            field.setAccessible(accessible);
+        }
+    }
+
+    private void saveValue(
+        ExecutionContext executionContext,
+        ParameterKey parameterKey,
+        Class<?> type,
+        Object value,
+        String referenceId,
+        ParameterReferenceType referenceType
+    ) {
+        if (Enabled.class.isAssignableFrom(type)) {
+            final String stored = value == null ? null : Boolean.toString(((Enabled) value).isEnabled());
+            parameterService.save(executionContext, parameterKey.value(), stored, referenceId, referenceType);
+        } else if (Boolean.class.isAssignableFrom(type)) {
+            final String stored = value == null ? null : Boolean.toString((Boolean) value);
+            parameterService.save(executionContext, parameterKey.value(), stored, referenceId, referenceType);
+        } else if (Integer.class.isAssignableFrom(type)) {
+            final String stored = value == null ? null : Integer.toString((Integer) value);
+            parameterService.save(executionContext, parameterKey.value(), stored, referenceId, referenceType);
+        } else if (Double.class.isAssignableFrom(type)) {
+            final String stored = value == null ? null : Double.toString((Double) value);
+            parameterService.save(executionContext, parameterKey.value(), stored, referenceId, referenceType);
+        } else if (Long.class.isAssignableFrom(type)) {
+            final String stored = value == null ? null : Long.toString((Long) value);
+            parameterService.save(executionContext, parameterKey.value(), stored, referenceId, referenceType);
+        } else if (List.class.isAssignableFrom(type)) {
+            parameterService.save(executionContext, parameterKey.value(), (List) value, referenceId, referenceType);
+        } else if (Map.class.isAssignableFrom(type)) {
+            parameterService.save(executionContext, parameterKey.value(), (Map) value, referenceId, referenceType);
+        } else if (!parameterKey.sensitive() || !SENSITIVE_VALUE.equals(value)) {
+            parameterService.save(executionContext, parameterKey.value(), (String) value, referenceId, referenceType);
+        }
+    }
+
+    private boolean isKeptAsStored(ParameterKey parameterKey, Object value, Set<Key> keysKeptAsStored) {
+        return keysKeptAsStored.contains(parameterKey.value()) || (parameterKey.keepWhenAbsent() && value == null);
+    }
+
+    private Set<Key> keysLockedByInstallation() {
+        return defaultApplicationCreationPolicy.isLockedByInstallation() ? Set.of(Key.APPLICATION_DEFAULT_APPLICATION_ENABLED) : Set.of();
+    }
+
+    private void applyInstallationLocks(PortalSettingsEntity portalSettingsEntity) {
+        if (defaultApplicationCreationPolicy.isLockedByInstallation()) {
+            portalSettingsEntity
+                .getMetadata()
+                .add(PortalSettingsEntity.METADATA_READONLY, Key.APPLICATION_DEFAULT_APPLICATION_ENABLED.key());
+            portalSettingsEntity.getApplication().setDefaultApplication(new Enabled(false));
+        }
+    }
+
+    private void rejectDefaultApplicationWhileLocked(PortalSettingsEntity portalSettingsEntity) {
+        Enabled defaultApplication = portalSettingsEntity.getApplication().getDefaultApplication();
+        if (defaultApplicationCreationPolicy.isLockedByInstallation() && defaultApplication != null && defaultApplication.isEnabled()) {
+            throw new DefaultApplicationCreationLockedException();
         }
     }
 
