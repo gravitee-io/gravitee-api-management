@@ -116,13 +116,23 @@ class PlanGatewayDetailsPayloadMaskTest {
         var payload = mapper.createObjectNode().put("id", "api").put("definition", definition).toString();
 
         assertThat(PlanGatewayDetailsPayloadMask.maskEvent(payload)).isSameAs(payload);
-        assertThat(PlanGatewayDetailsPayloadMask.maskEvent("not json")).isEqualTo("not json");
         assertThat(PlanGatewayDetailsPayloadMask.maskEvent(null)).isNull();
     }
 
     @Test
-    void should_return_text_that_is_not_json_as_given() {
-        assertThat(PlanGatewayDetailsPayloadMask.mask("not json")).isEqualTo("not json");
+    void should_withhold_text_that_cannot_be_parsed() {
+        assertThat(PlanGatewayDetailsPayloadMask.mask("not json")).isNull();
         assertThat(PlanGatewayDetailsPayloadMask.mask(null)).isNull();
+        assertThat(PlanGatewayDetailsPayloadMask.maskEvent("not json")).isNull();
+    }
+
+    @Test
+    void should_withhold_the_definition_of_an_event_that_cannot_be_parsed() throws Exception {
+        var payload = mapper.createObjectNode().put("id", "api").put("definition", "{\"plans\":[").toString();
+
+        var masked = mapper.readTree(PlanGatewayDetailsPayloadMask.maskEvent(payload));
+
+        assertThat(masked.get("id").asText()).isEqualTo("api");
+        assertThat(masked.has("definition")).isFalse();
     }
 }
