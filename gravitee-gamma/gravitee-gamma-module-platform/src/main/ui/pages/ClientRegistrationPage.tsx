@@ -49,6 +49,11 @@ import { FeatureLicenseDialog } from '../shared/components/FeatureLicenseDialog'
 import { notify } from '../shared/notify';
 
 const SYSTEM_READONLY_TOOLTIP = 'Configuration provided by the system';
+const DEFAULT_APPLICATION_PROPERTY = 'application.defaultApplication.enabled';
+const DEFAULT_APPLICATION_LABEL = 'Create a default application on first login';
+const DEFAULT_APPLICATION_HELP =
+    'Applies to this environment only. Users who have already signed in are not affected. Existing default applications stay in the environment.';
+const DEFAULT_APPLICATION_LOCKED_HELP = 'Automatic default applications are disabled for this installation.';
 
 function enabledFlag(value: { enabled?: boolean } | undefined): boolean {
     return value?.enabled ?? false;
@@ -238,6 +243,7 @@ export function ClientRegistrationPage() {
 
     const types = application.types;
     const toggleDisabled = (property: string) => !canUpdateSettings || savingSettings || isPortalSettingReadonly(settings, property);
+    const defaultApplicationLocked = isPortalSettingReadonly(settings, DEFAULT_APPLICATION_PROPERTY);
 
     const addButton = canCreate ? (
         <TooltipProvider delayDuration={200}>
@@ -258,6 +264,22 @@ export function ClientRegistrationPage() {
     return (
         <div className="space-y-6">
             {header}
+
+            <Card>
+                <CardContent className="pt-6">
+                    <TooltipProvider delayDuration={200}>
+                        <ToggleRow
+                            id="default-application-enabled"
+                            label={DEFAULT_APPLICATION_LABEL}
+                            description={defaultApplicationLocked ? DEFAULT_APPLICATION_LOCKED_HELP : DEFAULT_APPLICATION_HELP}
+                            checked={enabledFlag(application.defaultApplication)}
+                            disabled={toggleDisabled(DEFAULT_APPLICATION_PROPERTY)}
+                            systemReadonly={defaultApplicationLocked}
+                            onToggle={enabled => patchApplication(prev => ({ ...prev, defaultApplication: { enabled } }))}
+                        />
+                    </TooltipProvider>
+                </CardContent>
+            </Card>
 
             <Card>
                 <CardContent className="pt-6">
