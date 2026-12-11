@@ -19,6 +19,8 @@ export interface SubscriptionForm {
   gmdContent: string;
   enabled: boolean;
   apiIds: string[];
+  /** Option lists of the fields whose options are an EL expression, by field key. */
+  resolvedOptions?: Record<string, string[]>;
 }
 
 export interface SubscriptionFormTemplate {
