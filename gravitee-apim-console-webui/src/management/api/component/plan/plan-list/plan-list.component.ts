@@ -45,6 +45,8 @@ export interface PlanListContext {
   isReadOnly?: boolean;
   canAddPlan?: boolean;
   isV2Api?: boolean;
+  /** Whether the user may open the Policy Studio of a plan; true when not given */
+  canDesignPlans?: boolean;
   showDeployOnColumn?: boolean;
 }
 
@@ -84,6 +86,7 @@ export class PlanListComponent {
       isReadOnly: ctx.isReadOnly ?? false,
       canAddPlan: ctx.canAddPlan ?? true,
       isV2Api: ctx.isV2Api ?? false,
+      canDesignPlans: ctx.canDesignPlans ?? true,
       showDeployOnColumn: ctx.showDeployOnColumn ?? true,
     };
   });
