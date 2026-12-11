@@ -43,6 +43,7 @@ import io.gravitee.apim.core.portal.domain_service.PortalContentOwnershipDomainS
 import io.gravitee.apim.core.portal.domain_service.PortalNavigationSyncDomainService;
 import io.gravitee.apim.core.portal.domain_service.PortalUrlDomainService;
 import io.gravitee.apim.core.portal.domain_service.ValidatePortalDomainService;
+import io.gravitee.apim.core.portal.domain_service.ValidatePortalWriteDomainService;
 import io.gravitee.apim.core.portal.domain_service.navigation.plan.NavigationSyncPlanExecutor;
 import io.gravitee.apim.core.portal.exception.PortalNotFoundException;
 import io.gravitee.apim.core.portal.model.NavigationPath;
@@ -120,7 +121,12 @@ class DeletePortalUseCaseTest {
         addresses = new PortalAddressDomainServiceInMemory(portalCrudService, installationAccessQueryService);
         var contentOwnership = new PortalContentOwnershipDomainService(portalCrudService, navCrudService);
         setupUseCase = new CreateOrUpdatePortalUseCase(
-            new ValidatePortalDomainService(scopeEnforcer, portalUrlDomainService),
+            new ValidatePortalWriteDomainService(
+                new ValidatePortalDomainService(scopeEnforcer, portalUrlDomainService),
+                portalCrudService,
+                navSync,
+                themeCrudService
+            ),
             portalCrudService,
             navSync,
             pageContentQueryService,

@@ -16,9 +16,10 @@
 package io.gravitee.apim.core.portal.use_case;
 
 import io.gravitee.apim.core.UseCase;
-import io.gravitee.apim.core.portal.domain_service.ValidatePortalDomainService;
+import io.gravitee.apim.core.portal.domain_service.ValidatePortalWriteDomainService;
 import io.gravitee.apim.core.portal.model.PortalId;
 import io.gravitee.apim.core.portal.model.PortalNavigationStructure;
+import io.gravitee.apim.core.validation.DryRun;
 import io.gravitee.apim.core.validation.Validator;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -27,7 +28,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class ValidatePortalUseCase {
 
-    private final ValidatePortalDomainService validator;
+    private final ValidatePortalWriteDomainService writeValidator;
 
     /** What a dry run reports: nothing is created, so there is no portal, only what was declared. */
     public record Output(
@@ -39,10 +40,11 @@ public class ValidatePortalUseCase {
     ) {}
 
     public Output execute(CreateOrUpdatePortalUseCase.Input input) {
-        var declared = new ValidatePortalDomainService.Input(input.auditInfo(), input.portalId(), input.structure());
-        var result = validator.validateAndSanitize(declared);
-        List<Validator.Error> errors = result.errors().orElseGet(List::of);
-        var sanitized = result.value().orElse(declared);
-        return new Output(sanitized.portalId(), input.name(), sanitized.structure(), input.activeThemeHrid(), errors);
+        var errors = DryRun.errorsOf(() ->
+            writeValidator.validate(
+                new ValidatePortalWriteDomainService.Input(input.auditInfo(), input.portalId(), input.structure(), input.activeThemeHrid())
+            )
+        );
+        return new Output(input.portalId(), input.name(), input.structure(), input.activeThemeHrid(), errors);
     }
 }
