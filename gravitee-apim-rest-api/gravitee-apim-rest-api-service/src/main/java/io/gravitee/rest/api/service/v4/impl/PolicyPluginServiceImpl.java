@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.service.v4.impl;
 
+import io.gravitee.apim.core.plugin.model.CustomPlugin;
 import io.gravitee.plugin.core.api.ConfigurablePluginManager;
 import io.gravitee.plugin.core.api.Plugin;
 import io.gravitee.plugin.core.api.PluginDocumentation;
@@ -28,6 +29,7 @@ import io.gravitee.rest.api.service.JsonSchemaService;
 import io.gravitee.rest.api.service.exceptions.InvalidDataException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.impl.AbstractPluginService;
+import io.gravitee.rest.api.service.impl.CurrentOrganizationCustomPlugins;
 import io.gravitee.rest.api.service.v4.PolicyPluginService;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -36,8 +38,10 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -68,23 +72,38 @@ public class PolicyPluginServiceImpl extends AbstractPluginService<PolicyPlugin<
 
     public static final Set<String> INTERNAL_POLICIES_ID = Set.of("shared-policy-group-policy");
 
+    private final CurrentOrganizationCustomPlugins customPlugins;
+
     protected PolicyPluginServiceImpl(
         final JsonSchemaService jsonSchemaService,
-        final ConfigurablePluginManager<PolicyPlugin<?>> policyManager
+        final ConfigurablePluginManager<PolicyPlugin<?>> policyManager,
+        final CurrentOrganizationCustomPlugins customPlugins
     ) {
         super(jsonSchemaService, policyManager);
+        this.customPlugins = customPlugins;
+    }
+
+    @Override
+    protected Optional<CustomPlugin> findCustomPlugin(String pluginId) {
+        return customPlugins.find(CustomPlugin.Type.POLICY, pluginId);
+    }
+
+    @Override
+    protected List<CustomPlugin> listCustomPlugins() {
+        return customPlugins.findAll(CustomPlugin.Type.POLICY);
     }
 
     @Override
     public Set<PolicyPluginEntity> findAll() {
         // Need to preserve list order in Set
-        return super.list().stream().map(this::convert).collect(Collectors.toCollection(LinkedHashSet::new));
+        return Stream.<Plugin>concat(super.list().stream(), listCustom())
+            .map(this::convert)
+            .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
     @Override
     public PolicyPluginEntity findById(String policyPluginId) {
-        PolicyPlugin resourceDefinition = super.get(policyPluginId);
-        return convert(resourceDefinition);
+        return convert(getInstalledOrCustom(policyPluginId));
     }
 
     @Override
@@ -166,7 +185,7 @@ public class PolicyPluginServiceImpl extends AbstractPluginService<PolicyPlugin<
         for (String schemaKey : schemaKeys) {
             try {
                 log.debug("Find plugin schema for format {} by ID: {}", schemaDisplayFormat, policyPluginId);
-                String schema = pluginManager.getSchema(policyPluginId, schemaKey, false, true);
+                String schema = getSchemaNamedByProperty(policyPluginId, schemaKey);
                 if (schema != null) {
                     return schema;
                 }
@@ -182,14 +201,12 @@ public class PolicyPluginServiceImpl extends AbstractPluginService<PolicyPlugin<
     public PluginDocumentation getDocumentation(String policyPluginId, ApiProtocolType apiProtocolType) {
         try {
             if (apiProtocolType != null) {
-                return this.pluginManager.getPluginDocumentation(
+                return getPluginDocumentationNamedByProperty(
                     policyPluginId,
-                    apiProtocolType.name().toLowerCase() + "." + PluginManifestProperties.DOCUMENTATION_PROPERTY,
-                    true,
-                    true
+                    apiProtocolType.name().toLowerCase() + "." + PluginManifestProperties.DOCUMENTATION_PROPERTY
                 );
             }
-            return this.pluginManager.getPluginDocumentation(policyPluginId);
+            return getPluginDocumentation(policyPluginId);
         } catch (IOException ioex) {
             throw new TechnicalManagementException(
                 "An error occurs while trying to get plugin documentation for plugin " + policyPluginId,

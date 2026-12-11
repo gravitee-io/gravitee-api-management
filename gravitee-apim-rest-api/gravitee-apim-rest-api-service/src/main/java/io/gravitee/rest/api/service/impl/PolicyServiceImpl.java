@@ -18,6 +18,7 @@ package io.gravitee.rest.api.service.impl;
 import io.github.classgraph.ClassGraph;
 import io.github.classgraph.MethodInfoList;
 import io.github.classgraph.ScanResult;
+import io.gravitee.apim.core.plugin.model.CustomPlugin;
 import io.gravitee.definition.model.Policy;
 import io.gravitee.definition.model.flow.Step;
 import io.gravitee.plugin.core.api.ConfigurablePluginManager;
@@ -37,7 +38,9 @@ import io.gravitee.rest.api.model.platform.plugin.SchemaDisplayFormat;
 import io.gravitee.rest.api.service.JsonSchemaService;
 import io.gravitee.rest.api.service.PolicyService;
 import java.io.IOException;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
@@ -59,15 +62,33 @@ public class PolicyServiceImpl extends AbstractPluginService<PolicyPlugin<?>, Po
 
     private PolicyClassLoaderFactory policyClassLoaderFactory;
 
+    private final CurrentOrganizationCustomPlugins customPlugins;
+
     public PolicyServiceImpl(
         JsonSchemaService jsonSchemaService,
         ConfigurablePluginManager<PolicyPlugin<?>> pluginManager,
-        PolicyClassLoaderFactory policyClassLoaderFactory
+        PolicyClassLoaderFactory policyClassLoaderFactory,
+        CurrentOrganizationCustomPlugins customPlugins
     ) {
         super(jsonSchemaService, pluginManager);
         this.policyClassLoaderFactory = policyClassLoaderFactory;
+        this.customPlugins = customPlugins;
     }
 
+    @Override
+    protected Optional<CustomPlugin> findCustomPlugin(String pluginId) {
+        return customPlugins.find(CustomPlugin.Type.POLICY, pluginId);
+    }
+
+    @Override
+    protected List<CustomPlugin> listCustomPlugins() {
+        return customPlugins.findAll(CustomPlugin.Type.POLICY);
+    }
+
+    /**
+     * Custom policies are listed whatever {@code withResource} says: telling whether a policy requires a resource
+     * takes its class, which the Management API never loads for them.
+     */
     @Override
     public Set<PolicyEntity> findAll(Boolean withResource) {
         Stream<PolicyPlugin<?>> policies = super.list().stream();
@@ -76,14 +97,17 @@ public class PolicyServiceImpl extends AbstractPluginService<PolicyPlugin<?>, Po
             policies = policies.filter(policyPlugin -> !policyPlugin.policy().isAnnotationPresent(RequireResource.class));
         }
 
-        return policies
-            .filter(
-                policyPlugin ->
-                    StringUtils.isEmpty(policyPlugin.manifest().properties().get("message")) ||
-                    StringUtils.isNotEmpty(policyPlugin.manifest().properties().get("proxy"))
-            )
-            .map(policyDefinition -> convert(policyDefinition, true))
-            .collect(Collectors.toSet());
+        return Stream.concat(
+            policies.filter(PolicyServiceImpl::isProxyPolicy).map(policyDefinition -> convert(policyDefinition, true)),
+            listCustom().filter(PolicyServiceImpl::isProxyPolicy).map(this::convertManifest)
+        ).collect(Collectors.toSet());
+    }
+
+    private static boolean isProxyPolicy(Plugin policyPlugin) {
+        return (
+            StringUtils.isEmpty(policyPlugin.manifest().properties().get("message")) ||
+            StringUtils.isNotEmpty(policyPlugin.manifest().properties().get("proxy"))
+        );
     }
 
     @Override
@@ -93,8 +117,8 @@ public class PolicyServiceImpl extends AbstractPluginService<PolicyPlugin<?>, Po
 
     @Override
     public PolicyEntity findById(String policyId) {
-        PolicyPlugin policyDefinition = super.get(policyId);
-        return convert(policyDefinition, true);
+        Plugin policyDefinition = getInstalledOrCustom(policyId);
+        return policyDefinition instanceof PolicyPlugin<?> installed ? convert(installed, true) : convertManifest(policyDefinition);
     }
 
     @Override
@@ -121,7 +145,7 @@ public class PolicyServiceImpl extends AbstractPluginService<PolicyPlugin<?>, Po
         if (schemaDisplayFormat == SchemaDisplayFormat.GV_SCHEMA_FORM) {
             try {
                 log.debug("Find plugin schema for format {} by ID: {}", schemaDisplayFormat, pluginId);
-                String schema = pluginManager.getSchema(pluginId, "display-gv-schema-form", true);
+                String schema = getSchemaInSubFolder(pluginId, "display-gv-schema-form");
                 if (schema != null) {
                     return schema;
                 }
@@ -133,16 +157,22 @@ public class PolicyServiceImpl extends AbstractPluginService<PolicyPlugin<?>, Po
         return getSchema(pluginId);
     }
 
-    private PolicyEntity convert(PolicyPlugin policyPlugin, Boolean withPlugin) {
+    private PolicyEntity convertManifest(Plugin plugin) {
         PolicyEntity entity = new PolicyEntity();
 
-        entity.setId(policyPlugin.id());
-        entity.setDescription(policyPlugin.manifest().description());
-        entity.setName(policyPlugin.manifest().name());
-        entity.setVersion(policyPlugin.manifest().version());
-        entity.setCategory(policyPlugin.manifest().category());
-        entity.setDeployed(policyPlugin.deployed());
-        entity.setFeature(policyPlugin.manifest().feature());
+        entity.setId(plugin.id());
+        entity.setDescription(plugin.manifest().description());
+        entity.setName(plugin.manifest().name());
+        entity.setVersion(plugin.manifest().version());
+        entity.setCategory(plugin.manifest().category());
+        entity.setDeployed(plugin.deployed());
+        entity.setFeature(plugin.manifest().feature());
+
+        return entity;
+    }
+
+    private PolicyEntity convert(PolicyPlugin policyPlugin, Boolean withPlugin) {
+        PolicyEntity entity = convertManifest(policyPlugin);
 
         if (withPlugin) {
             // Plugin information
