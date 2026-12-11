@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.spy;
@@ -39,8 +40,10 @@ import io.gravitee.rest.api.model.application.OAuthClientSettings;
 import io.gravitee.rest.api.model.application.SimpleApplicationSettings;
 import io.gravitee.rest.api.model.application.TlsSettings;
 import io.gravitee.rest.api.model.clientcertificate.CreateClientCertificate;
+import io.gravitee.rest.api.service.ApplicationService;
 import io.gravitee.rest.api.service.ParameterService;
 import io.gravitee.rest.api.service.configuration.application.ApplicationTypeService;
+import io.gravitee.rest.api.service.exceptions.ApplicationClientIdException;
 import io.gravitee.rest.api.service.impl.configuration.application.ApplicationTypeServiceImpl;
 import java.util.Date;
 import java.util.List;
@@ -61,6 +64,7 @@ class ValidateApplicationSettingsDomainServiceImplTest {
 
     private final ParameterService parameterService = mock(ParameterService.class);
 
+    private final ApplicationService applicationService = mock(ApplicationService.class);
 
     private final ApplicationTypeService applicationTypeService = new ApplicationTypeServiceImpl();
 
@@ -73,14 +77,15 @@ class ValidateApplicationSettingsDomainServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        reset(applicationRepository, parameterService);
+        reset(applicationRepository, parameterService, applicationService);
         clientCertificateCrudService.reset();
         cut = new ValidateApplicationSettingsDomainServiceImpl(
             applicationRepository,
             applicationTypeService,
             parameterService,
             clientCertificateValidationDomainService,
-            clientCertificateCrudService
+            clientCertificateCrudService,
+            applicationService
         );
     }
 
@@ -132,6 +137,40 @@ class ValidateApplicationSettingsDomainServiceImplTest {
         var result = cut.validateAndSanitize(input);
 
         assertThat(result.value()).isNotEmpty().hasValue(input.sanitized(expectedSettings));
+    }
+
+    @Test
+    void should_refuse_removing_the_client_id_of_an_application_whose_subscriptions_use_it_as_the_update_does() {
+        doThrow(new ApplicationClientIdException("Can't update application because client_id is missing and it has subscriptions"))
+            .when(applicationService)
+            .refuseClientIdRemovalWithSubscriptions(any(), eq("app-id"));
+
+        var result = cut.validateAndSanitize(
+            new ValidateApplicationSettingsDomainService.Input(
+                AuditInfo.builder().organizationId("test").environmentId("test").build(),
+                "app-id",
+                ApplicationSettings.builder().app(SimpleApplicationSettings.builder().type("WEB").build()).build()
+            )
+        );
+
+        assertThat(result.severe()).hasValueSatisfying(errors ->
+            assertThat(errors)
+                .extracting(Validator.Error::getMessage)
+                .containsExactly("Can't update application because client_id is missing and it has subscriptions")
+        );
+    }
+
+    @Test
+    void should_accept_an_application_without_client_id_whose_subscriptions_do_not_use_it() {
+        var result = cut.validateAndSanitize(
+            new ValidateApplicationSettingsDomainService.Input(
+                AuditInfo.builder().organizationId("test").environmentId("test").build(),
+                "app-id",
+                ApplicationSettings.builder().app(SimpleApplicationSettings.builder().type("WEB").build()).build()
+            )
+        );
+
+        assertThat(result.severe()).isEmpty();
     }
 
     @Test
@@ -401,7 +440,8 @@ class ValidateApplicationSettingsDomainServiceImplTest {
                 applicationTypeService,
                 parameterService,
                 validationSpy,
-                clientCertificateCrudService
+                clientCertificateCrudService,
+                applicationService
             );
 
             clientCertificateCrudService.initWith(
