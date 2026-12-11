@@ -1040,14 +1040,16 @@ public class ResourceContextConfiguration {
         ApplicationTypeService applicationTypeService,
         ParameterService parameterService,
         ClientCertificateValidationDomainService clientCertificateValidationDomainService,
-        ClientCertificateCrudService clientCertificateCrudService
+        ClientCertificateCrudService clientCertificateCrudService,
+        ApplicationService applicationService
     ) {
         return new ValidateApplicationSettingsDomainServiceImpl(
             applicationRepository,
             applicationTypeService,
             parameterService,
             clientCertificateValidationDomainService,
-            clientCertificateCrudService
+            clientCertificateCrudService,
+            applicationService
         );
     }
 
