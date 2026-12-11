@@ -244,29 +244,43 @@ public class ApiPathIndex implements ApiPathIndexReader, ApiPathIndexWriter {
      */
     public static List<Conflict> scanHostCoverage(Map<String, List<Path>> pathsByApiId, String excludeApiId, List<Path> candidatePaths) {
         var conflicts = new ArrayList<Conflict>();
-        var candidateWithHost = ApiPathExtractor.getPathsWithHost(candidatePaths).values().stream().flatMap(List::stream).toList();
-        var candidateWithoutHost = ApiPathExtractor.getPathsWithoutHost(candidatePaths);
-
         pathsByApiId.forEach((apiId, existingPaths) -> {
             if (apiId.equals(excludeApiId)) {
                 return;
             }
-            var existingWithHost = ApiPathExtractor.getPathsWithHost(existingPaths).values().stream().flatMap(List::stream).toList();
-            var existingWithoutHost = ApiPathExtractor.getPathsWithoutHost(existingPaths);
-
-            candidateWithHost.forEach(candidatePath ->
-                ApiPathExtractor.findConflictingPathError(candidatePath, existingWithoutHost).ifPresent(err ->
-                    conflicts.add(new Conflict(apiId, err))
-                )
-            );
-            candidateWithoutHost.forEach(candidatePath ->
-                ApiPathExtractor.findConflictingPathError(candidatePath, existingWithHost).ifPresent(err ->
-                    conflicts.add(new Conflict(apiId, err))
-                )
+            candidatePaths.forEach(candidate ->
+                existingPaths
+                    .stream()
+                    .filter(existing -> overlapAcrossHost(candidate, existing))
+                    .findFirst()
+                    .ifPresent(existing -> conflicts.add(new Conflict(apiId, hostCoverageError(candidate, existing))))
             );
         });
-
         return conflicts;
+    }
+
+    private static boolean overlapAcrossHost(Path first, Path second) {
+        boolean onlyOneHasHost = first.hasHost() != second.hasHost();
+        boolean pathsOverlap = first.getPath().startsWith(second.getPath()) || second.getPath().startsWith(first.getPath());
+        return onlyOneHasHost && pathsOverlap;
+    }
+
+    private static Validator.Error hostCoverageError(Path candidate, Path existing) {
+        if (candidate.hasHost()) {
+            return Validator.Error.severe(
+                "Path [%s%s] would take requests to path [%s] of another API",
+                candidate.getHost(),
+                candidate.getPath(),
+                existing.getPath()
+            );
+        }
+        return Validator.Error.severe(
+            "Path [%s] would be shadowed on host [%s] by path [%s%s] of another API",
+            candidate.getPath(),
+            existing.getHost(),
+            existing.getHost(),
+            existing.getPath()
+        );
     }
 
     private static EnvSnapshot seedFrom(String envId, Supplier<Stream<Api>> seeder) {
