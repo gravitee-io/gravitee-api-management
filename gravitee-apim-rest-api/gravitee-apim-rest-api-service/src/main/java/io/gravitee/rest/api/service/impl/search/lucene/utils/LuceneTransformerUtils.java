@@ -21,6 +21,7 @@ import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.definition.model.v4.listener.ListenerType;
 import io.gravitee.rest.api.model.v4.api.ApiEntity;
 import io.gravitee.rest.api.model.v4.api.GenericApiEntity;
+import io.gravitee.rest.api.model.v4.nativeapi.NativeApiEntity;
 import java.util.Objects;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
@@ -42,6 +43,9 @@ public final class LuceneTransformerUtils {
     public static String generateApiType(GenericApiEntity api) {
         if (api instanceof ApiEntity) {
             return generateApiType((ApiEntity) api);
+        }
+        if (api instanceof NativeApiEntity) {
+            return generateApiType(api.getDefinitionVersion(), ApiType.NATIVE, false);
         }
 
         return api.getDefinitionVersion().name();

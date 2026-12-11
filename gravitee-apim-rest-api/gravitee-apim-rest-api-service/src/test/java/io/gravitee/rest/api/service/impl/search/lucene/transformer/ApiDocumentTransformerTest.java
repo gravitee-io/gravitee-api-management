@@ -254,6 +254,15 @@ class ApiDocumentTransformerTest {
     }
 
     @Test
+    void transform_native_api_entity_verify_api_type() {
+        var api = NativeApiEntity.builder().id("api-uuid").definitionVersion(DefinitionVersion.V4).visibility(Visibility.PUBLIC).build();
+
+        Document doc = cut.transform(api);
+        assertThat(doc.get("id")).isEqualTo(api.getId());
+        assertThat(doc.get(FIELD_API_TYPE)).isEqualTo("V4_KAFKA");
+    }
+
+    @Test
     void transform_api_entity_v4_tcp_proxy_verify_api_type() {
         var api = new io.gravitee.rest.api.model.v4.api.ApiEntity();
         api.setId("api-uuid");
