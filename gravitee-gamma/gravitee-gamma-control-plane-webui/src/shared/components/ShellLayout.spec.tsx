@@ -183,7 +183,7 @@ describe('ShellLayout app switcher', () => {
         );
     }
 
-    it('should list the products in catalog order, AI Hub first, whatever order the backend returns the modules in', async () => {
+    it('should list the products in catalog order, AI Gateway first, whatever order the backend returns the modules in', async () => {
         const backendOrder: GammaModule[] = ['edge', 'aim', 'portals', 'apim', 'aihub', 'esm', 'platform', 'authz'].map(id => ({
             id,
             name: `${id} plugin`,
@@ -207,7 +207,7 @@ describe('ShellLayout app switcher', () => {
         expect(items.map(item => item.textContent)).toEqual(
             [
                 'Home',
-                'AI Hub',
+                'AI Gateway',
                 'Agent Management',
                 'API Management',
                 'Event Stream Management',
@@ -344,7 +344,7 @@ describe('ShellLayout app switcher, with products the organization does not have
         return <span data-testid="location">{useLocation().pathname}</span>;
     }
 
-    function renderShellWith(moduleIds: readonly string[]) {
+    function renderShellWith(moduleIds: readonly string[], path = '/environments/env-1/home') {
         const modules: GammaModule[] = moduleIds.map(id => ({
             id,
             name: `${id} plugin`,
@@ -353,7 +353,7 @@ describe('ShellLayout app switcher, with products the organization does not have
             exposedModule: 'Module',
         }));
         render(
-            <MemoryRouter initialEntries={['/environments/env-1/home']}>
+            <MemoryRouter initialEntries={[path]}>
                 <Routes>
                     <Route path="/environments/:envHrid" element={<ShellLayout modules={modules} />}>
                         <Route path="*" element={<LocationProbe />} />
@@ -363,11 +363,18 @@ describe('ShellLayout app switcher, with products the organization does not have
         );
     }
 
-    async function openAppSwitcher() {
+    async function openAppSwitcher(activeAppLabel = 'Home') {
         const user = userEvent.setup();
-        await user.click(screen.getByRole('button', { name: 'Home' }));
+        await user.click(screen.getByRole('button', { name: activeAppLabel }));
         await screen.findByRole('menu');
         return user;
+    }
+
+    function overviewHref(label: string): string | null | undefined {
+        return screen
+            .getByRole('menuitem', { name: `${label}, opens its overview in a new tab` })
+            .closest('a')
+            ?.getAttribute('href');
     }
 
     function itemTexts(container: HTMLElement): string[] {
@@ -382,7 +389,7 @@ describe('ShellLayout app switcher, with products the organization does not have
         await openAppSwitcher();
 
         const yours = screen.getByRole('group', { name: 'Your products' });
-        expect(itemTexts(yours)).toEqual(['AI Hub', 'Platform Management'].map(label => expect.stringMatching(`^${label}`)));
+        expect(itemTexts(yours)).toEqual(['AI Gateway', 'Platform Management'].map(label => expect.stringMatching(`^${label}`)));
         const more = screen.getByRole('group', { name: 'More from Gravitee' });
         expect(itemTexts(more)).toEqual(
             [
@@ -408,24 +415,24 @@ describe('ShellLayout app switcher, with products the organization does not have
         expect(home.compareDocumentPosition(yours) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
-    it('should describe AI Hub by its product tagline', async () => {
+    it('should describe AI Gateway by its product tagline', async () => {
         renderShellWith(['platform', 'aihub']);
 
         await openAppSwitcher();
 
-        expect(screen.getByRole('menuitem', { name: /^AI Hub/ }).textContent).toContain(
+        expect(screen.getByRole('menuitem', { name: /^AI Gateway/ }).textContent).toContain(
             'One endpoint for models and MCP tools, with access and budgets',
         );
     });
 
-    it('should show AI Hub with an icon of its own, not the one of a module the console does not know', async () => {
+    it('should show AI Gateway with an icon of its own, not the one of a module the console does not know', async () => {
         renderShellWith(['aihub', 'zeta']);
 
         await openAppSwitcher();
 
         const iconOf = (name: RegExp) => screen.getByRole('menuitem', { name }).querySelector('svg')?.outerHTML;
-        expect(iconOf(/^AI Hub/)).toBeDefined();
-        expect(iconOf(/^AI Hub/)).not.toBe(iconOf(/^zeta plugin/));
+        expect(iconOf(/^AI Gateway/)).toBeDefined();
+        expect(iconOf(/^AI Gateway/)).not.toBe(iconOf(/^zeta plugin/));
     });
 
     it('should open a product the organization does not have on its overview, in a new tab', async () => {
@@ -440,19 +447,32 @@ describe('ShellLayout app switcher, with products the organization does not have
     });
 
     it.each(OVERVIEW_URLS)('should link %s to its overview page', async (label, url) => {
-        renderShellWith(['platform', 'aihub']);
+        renderShellWith(['platform', 'aihub'], '/environments/env-1/aihub');
 
-        await openAppSwitcher();
+        await openAppSwitcher('AI Gateway');
 
-        expect(
-            screen
-                .getByRole('menuitem', { name: `${label}, opens its overview in a new tab` })
-                .closest('a')
-                ?.getAttribute('href'),
-        ).toBe(url);
+        expect(overviewHref(label)).toBe(url);
     });
 
-    it.each(['AI Hub', 'Developer Portals', 'Platform Management'])(
+    it.each([
+        ['/environments/env-1/platform', 'Platform Management', 'platform'],
+        ['/environments/env-1/home', 'Home', 'gamma-console'],
+    ])('should credit a click on an overview link from %s to the app the user is in', async (path, activeAppLabel, source) => {
+        renderShellWith(['platform', 'aihub'], path);
+
+        await openAppSwitcher(activeAppLabel);
+
+        const crossSell = `utm_campaign=61447086-AI%20Hub%20Product%20Cross-sell&utm_source=${source}&utm_medium=product`;
+        expect(overviewHref('API Management')).toBe(`https://www.gravitee.io/platform/api-management?${crossSell}&utm_content=apim`);
+        expect(overviewHref('Identity and Access Management')).toBe(
+            `https://www.gravitee.io/platform/ai-identity-access-management?${crossSell}&utm_content=iam`,
+        );
+        expect(overviewHref('Edge Management')).toBe(
+            'https://documentation.gravitee.io/edge-management/get-started/edge-management-overview',
+        );
+    });
+
+    it.each(['AI Gateway', 'Developer Portals', 'Platform Management'])(
         'should still offer %s, which has no overview page of its own, linking to the Gravitee website',
         async label => {
             renderShellWith(['apim']);
@@ -504,9 +524,9 @@ describe('ShellLayout app switcher, with products the organization does not have
         renderShellWith(['platform', 'aihub']);
 
         const user = await openAppSwitcher();
-        const aiHub = screen.getByRole('menuitem', { name: /^AI Hub/ });
-        expect(aiHub.closest('a')?.getAttribute('href')).toBe('/environments/env-1/aihub');
-        await user.click(aiHub);
+        const aiGateway = screen.getByRole('menuitem', { name: /^AI Gateway/ });
+        expect(aiGateway.closest('a')?.getAttribute('href')).toBe('/environments/env-1/aihub');
+        await user.click(aiGateway);
 
         await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/environments/env-1/aihub'));
     });
@@ -520,6 +540,20 @@ describe('ShellLayout app switcher, with products the organization does not have
         expect(screen.queryByText('More from Gravitee')).toBeNull();
         expect(screen.queryByRole('menuitem', { name: /opens its overview in a new tab/ })).toBeNull();
         expect(screen.getAllByRole('menuitem')).toHaveLength(EVERY_PRODUCT.length + 1);
+    });
+
+    it('should offer no other product, and show no sections, when the installation turns product links off', async () => {
+        seedBootstrap({ productLinksEnabled: false });
+        renderShellWith(['platform', 'aihub']);
+
+        await openAppSwitcher();
+
+        expect(screen.queryByText('Your products')).toBeNull();
+        expect(screen.queryByText('More from Gravitee')).toBeNull();
+        expect(screen.queryByRole('menuitem', { name: /Identity and Access Management/ })).toBeNull();
+        expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(
+            ['Home', 'AI Gateway', 'Platform Management'].map(label => expect.stringMatching(`^${label}`)),
+        );
     });
 
     it.each<ModuleListStatus>(['pending', 'failed'])(

@@ -29,6 +29,8 @@ export interface BootstrapConfig {
     localLoginEnabled: boolean;
     registrationEnabled: boolean;
     automaticValidationEnabled: boolean;
+    /** Whether the app switcher links the products the organization does not have to their pages on gravitee.io. */
+    productLinksEnabled: boolean;
     /** Whether the Management API returns the identity provider's ID token after an SSO login. */
     idTokenExposed: boolean;
     managementTitle?: string;
@@ -54,6 +56,18 @@ function sanitizeBaseURL(url: string): string {
 
 function organizationManagementUrl(managementBaseURL: string, organizationId: string): string {
     return `${sanitizeBaseURL(managementBaseURL)}/organizations/${organizationId}`;
+}
+
+/** The container templates `constants.json` from its environment, so the flag may come as a string, empty when unset. */
+function productLinksEnabledFrom(constants: { readonly productLinksEnabled?: unknown }): boolean {
+    const value = constants.productLinksEnabled;
+    if (value === undefined || value === '' || value === true || value === 'true') {
+        return true;
+    }
+    if (value === false || value === 'false') {
+        return false;
+    }
+    throw new Error(`productLinksEnabled in constants.json must be true or false, not ${JSON.stringify(value)}`);
 }
 
 type ConsoleAccessSettings = Pick<
@@ -171,6 +185,7 @@ export const useBootstrapStore = create<BootstrapState>()(
                     if (!constantsRes.ok) throw new Error(`Failed to fetch constants.json: ${constantsRes.status}`);
                     const constants = await constantsRes.json();
                     const gammaBaseURL = sanitizeBaseURL(constants.gammaBaseURL);
+                    const productLinksEnabled = productLinksEnabledFrom(constants);
 
                     const bootstrapRes = await fetch(`${gammaBaseURL}/ui/bootstrap`);
                     if (!bootstrapRes.ok) throw new Error(`Failed to fetch bootstrap config: ${bootstrapRes.status}`);
@@ -189,6 +204,7 @@ export const useBootstrapStore = create<BootstrapState>()(
                             gammaBaseURL: sanitizeBaseURL(bootstrap.gammaBaseURL),
                             organizationId,
                             consoleUrl,
+                            productLinksEnabled,
                             identityProviders: loginMethods.identityProviders ?? [],
                             ...(loginMethods.consoleSettings ?? UNREAD_CONSOLE_ACCESS_SETTINGS),
                         },

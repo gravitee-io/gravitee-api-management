@@ -62,6 +62,36 @@ describe('bootstrapStore', () => {
         expect(useBootstrapStore.getState().config).toBeNull();
     });
 
+    it('should enable product links when constants.json does not set them', async () => {
+        await useBootstrapStore.getState().initialize();
+
+        expect(useBootstrapStore.getState().config?.productLinksEnabled).toBe(true);
+    });
+
+    it.each([
+        [false, false],
+        ['false', false],
+        [true, true],
+        ['true', true],
+        ['', true],
+    ])('should read productLinksEnabled %j from constants.json as %j', async (productLinksEnabled, expected) => {
+        respondWith('get', '/constants.json', { gammaBaseURL: TEST_CONFIG.gammaBaseURL, productLinksEnabled });
+
+        await useBootstrapStore.getState().initialize();
+
+        expect(useBootstrapStore.getState().config?.productLinksEnabled).toBe(expected);
+    });
+
+    it.each(['no', 'FALSE', 0])(
+        'should fail the bootstrap when constants.json sets productLinksEnabled to %j',
+        async productLinksEnabled => {
+            respondWith('get', '/constants.json', { gammaBaseURL: TEST_CONFIG.gammaBaseURL, productLinksEnabled });
+
+            await expect(useBootstrapStore.getState().initialize()).rejects.toThrow(/productLinksEnabled/);
+            expect(useBootstrapStore.getState().config).toBeNull();
+        },
+    );
+
     it('should fetch and store identity providers', async () => {
         const providers: SocialIdentityProvider[] = [
             {
