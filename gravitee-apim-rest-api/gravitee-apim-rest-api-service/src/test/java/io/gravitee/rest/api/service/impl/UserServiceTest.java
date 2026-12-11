@@ -33,6 +33,8 @@ import com.auth0.jwt.JWT;
 import com.auth0.jwt.algorithms.Algorithm;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
 import io.gravitee.apim.core.user.domain_service.AssignUserDefaultRolesDomainService;
+import io.gravitee.apim.core.user.domain_service.UserLimitDomainService;
+import io.gravitee.apim.core.user.exception.UserLimitReachedException;
 import io.gravitee.common.data.domain.MetadataPage;
 import io.gravitee.common.util.Maps;
 import io.gravitee.repository.exceptions.TechnicalException;
@@ -53,6 +55,7 @@ import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import io.gravitee.rest.api.model.permissions.RoleScope;
 import io.gravitee.rest.api.service.*;
+import io.gravitee.rest.api.service.cockpit.command.handler.TargetTokenCommandHandler;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.JWTHelper;
 import io.gravitee.rest.api.service.converter.UserConverter;
@@ -121,6 +124,9 @@ public class UserServiceTest {
 
     @InjectMocks
     private UserServiceImpl userService = new UserServiceImpl();
+
+    @Mock
+    private UserLimitDomainService userLimitDomainService;
 
     @Mock
     private PasswordValidator passwordValidator;
@@ -626,6 +632,113 @@ public class UserServiceTest {
         verify(newPreRegisterUserEntity, times(1)).setSourceId(LAST_NAME);
         verify(emailService, never()).sendAsyncEmailNotification(eq(EXECUTION_CONTEXT), any());
         verify(notifierService, never()).trigger(eq(EXECUTION_CONTEXT), any(), any());
+    }
+
+    @Test
+    public void should_refuse_a_user_beyond_the_license_user_limit() throws TechnicalException {
+        givenUserToCreate(USER_SOURCE);
+        doThrow(new UserLimitReachedException(3)).when(userLimitDomainService).ensureCanCreate(ORGANIZATION);
+
+        assertThrows(UserLimitReachedException.class, () -> userService.create(EXECUTION_CONTEXT, newUser, false));
+        verify(userRepository, never()).create(any(User.class));
+    }
+
+    @Test
+    public void should_not_hold_a_cloud_token_user_to_the_license_user_limit() throws TechnicalException {
+        givenUserToCreate(TargetTokenCommandHandler.CLOUD_TOKEN_SOURCE);
+        doThrow(new UserLimitReachedException(3)).when(userLimitDomainService).ensureCanCreate(any());
+
+        userService.create(EXECUTION_CONTEXT, newUser, false);
+
+        verify(userRepository).create(any(User.class));
+        verify(userLimitDomainService, never()).ensureCanCreate(any());
+    }
+
+    @Test
+    public void should_not_hold_a_gravitee_service_account_to_the_license_user_limit() throws TechnicalException {
+        givenUserToCreate("gravitee");
+        doThrow(new UserLimitReachedException(3)).when(userLimitDomainService).ensureCanCreate(any());
+        final NewPreRegisterUserEntity serviceAccount = new NewPreRegisterUserEntity();
+        serviceAccount.setService(true);
+        serviceAccount.setLastname(LAST_NAME);
+        serviceAccount.setSource("gravitee");
+        serviceAccount.setSourceId(USER_NAME);
+
+        userService.create(EXECUTION_CONTEXT, serviceAccount, false);
+
+        verify(userRepository).create(any(User.class));
+        verify(userLimitDomainService, never()).ensureCanCreate(any());
+    }
+
+    @Test
+    public void should_hold_a_service_account_of_an_identity_provider_to_the_license_user_limit() throws TechnicalException {
+        doThrow(new UserLimitReachedException(3)).when(userLimitDomainService).ensureCanCreate(ORGANIZATION);
+        final NewPreRegisterUserEntity serviceAccount = new NewPreRegisterUserEntity();
+        serviceAccount.setService(true);
+        serviceAccount.setLastname(LAST_NAME);
+        serviceAccount.setSource(USER_SOURCE);
+        serviceAccount.setSourceId(USER_NAME);
+
+        assertThrows(UserLimitReachedException.class, () -> userService.create(EXECUTION_CONTEXT, serviceAccount, false));
+        verify(userRepository, never()).create(any(User.class));
+    }
+
+    @Test
+    public void should_refuse_turning_a_service_account_into_a_person_beyond_the_license_user_limit() throws TechnicalException {
+        var serviceAccount = User.builder()
+            .id(USER_NAME)
+            .organizationId(ORGANIZATION)
+            .source("gravitee")
+            .status(UserStatus.ACTIVE)
+            .isServiceAccount(true)
+            .build();
+        when(userRepository.findById(USER_NAME)).thenReturn(Optional.of(serviceAccount));
+        doThrow(new UserLimitReachedException(3)).when(userLimitDomainService).ensureCanCreate(ORGANIZATION);
+
+        assertThrows(UserLimitReachedException.class, () -> userService.updateServiceAccountStatus(EXECUTION_CONTEXT, USER_NAME, false));
+        verify(userRepository, never()).update(any(User.class));
+    }
+
+    @Test
+    public void should_not_hold_an_archived_service_account_to_the_license_user_limit() throws TechnicalException {
+        var archived = User.builder()
+            .id(USER_NAME)
+            .organizationId(ORGANIZATION)
+            .source("gravitee")
+            .status(UserStatus.ARCHIVED)
+            .isServiceAccount(true)
+            .build();
+        when(userRepository.findById(USER_NAME)).thenReturn(Optional.of(archived));
+
+        userService.updateServiceAccountStatus(EXECUTION_CONTEXT, USER_NAME, false);
+
+        verify(userLimitDomainService, never()).ensureCanCreate(any());
+        verify(userRepository).update(any(User.class));
+    }
+
+    @Test
+    public void should_turn_a_person_into_a_service_account_at_the_license_user_limit() throws TechnicalException {
+        var person = User.builder().id(USER_NAME).organizationId(ORGANIZATION).source(USER_SOURCE).status(UserStatus.ACTIVE).build();
+        when(userRepository.findById(USER_NAME)).thenReturn(Optional.of(person));
+        doThrow(new UserLimitReachedException(3)).when(userLimitDomainService).ensureCanCreate(any());
+
+        userService.updateServiceAccountStatus(EXECUTION_CONTEXT, USER_NAME, true);
+
+        verify(userRepository).update(argThat(user -> Boolean.TRUE.equals(user.getIsServiceAccount())));
+    }
+
+    private void givenUserToCreate(String source) throws TechnicalException {
+        when(newUser.getSource()).thenReturn(source);
+        when(newUser.getSourceId()).thenReturn(USER_NAME);
+        when(newUser.getLastname()).thenReturn(LAST_NAME);
+        when(userRepository.findBySource(any(), any(), any())).thenReturn(Optional.empty());
+        when(user.getId()).thenReturn(USER_NAME);
+        when(user.getOrganizationId()).thenReturn(ORGANIZATION);
+        when(user.getCreatedAt()).thenReturn(date);
+        when(user.getUpdatedAt()).thenReturn(date);
+        when(userRepository.create(any(User.class))).thenReturn(user);
+        when(organizationService.findById(ORGANIZATION)).thenReturn(new OrganizationEntity());
+        mockDefaultEnvironment();
     }
 
     protected void innerShouldCreate(Map<String, Object> customFields) throws TechnicalException {

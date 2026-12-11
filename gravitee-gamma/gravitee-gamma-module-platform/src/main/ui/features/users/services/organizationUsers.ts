@@ -26,6 +26,7 @@ import type {
     OrganizationRole,
     OrganizationUser,
     OrganizationUserListResponse,
+    OrganizationUserQuota,
     OrganizationUserToken,
     UpdateUserRolesPayload,
     UserGroupsListResponse,
@@ -78,6 +79,10 @@ export async function listOrganizationUsers(params: { query: string; page: numbe
         searchParams.set('q', q);
     }
     return apimFetchJsonOrg<OrganizationUserListResponse>(`/users?${searchParams.toString()}`);
+}
+
+export async function getOrganizationUserQuota(): Promise<OrganizationUserQuota> {
+    return apimFetchJsonV2Org<OrganizationUserQuota>('/users/_quota');
 }
 
 export async function createOrganizationUser(payload: NewPreRegisterUserPayload): Promise<OrganizationUser> {

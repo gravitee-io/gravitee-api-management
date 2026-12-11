@@ -70,6 +70,19 @@ class RepositoryAuthenticationProviderTest {
     }
 
     @Test
+    void should_refuse_a_service_account_with_a_password() {
+        UserEntity serviceAccount = aUser("ACTIVE");
+        serviceAccount.setIsServiceAccount(true);
+        when(
+            userService.findBySource(nullable(String.class), eq(RepositoryIdentityProvider.PROVIDER_TYPE), eq(USERNAME), eq(true))
+        ).thenReturn(serviceAccount);
+
+        assertThatThrownBy(() -> provider.authenticate(new UsernamePasswordAuthenticationToken(USERNAME, "password"))).isInstanceOf(
+            BadCredentialsException.class
+        );
+    }
+
+    @Test
     void should_report_an_unknown_user_as_a_bad_credentials_failure() {
         when(
             userService.findBySource(nullable(String.class), eq(RepositoryIdentityProvider.PROVIDER_TYPE), eq(USERNAME), eq(true))

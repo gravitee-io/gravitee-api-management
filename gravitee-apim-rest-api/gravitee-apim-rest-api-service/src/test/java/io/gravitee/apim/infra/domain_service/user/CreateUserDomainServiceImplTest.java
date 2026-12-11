@@ -16,12 +16,20 @@
 package io.gravitee.apim.infra.domain_service.user;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import fixtures.core.model.LicenseFixtures;
 import inmemory.UserCrudServiceInMemory;
+import inmemory.UserQueryServiceInMemory;
 import io.gravitee.apim.core.user.domain_service.AssignUserDefaultRolesDomainService;
+import io.gravitee.apim.core.user.domain_service.UserLimitDomainService;
+import io.gravitee.apim.core.user.exception.UserLimitReachedException;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.apim.core.user.model.IdpSource;
 import io.gravitee.common.utils.TimeProvider;
+import io.gravitee.node.api.license.LicenseManager;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import java.time.Clock;
 import java.time.Instant;
@@ -44,6 +52,7 @@ class CreateUserDomainServiceImplTest {
 
     UserCrudServiceInMemory userCrudService = new UserCrudServiceInMemory();
     RecordingAssignUserDefaultRoles assignUserDefaultRoles = new RecordingAssignUserDefaultRoles();
+    LicenseManager licenseManager = mock(LicenseManager.class);
     CreateUserDomainServiceImpl service;
 
     @BeforeAll
@@ -58,7 +67,11 @@ class CreateUserDomainServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        service = new CreateUserDomainServiceImpl(userCrudService, assignUserDefaultRoles);
+        service = new CreateUserDomainServiceImpl(
+            userCrudService,
+            assignUserDefaultRoles,
+            new UserLimitDomainService(licenseManager, new UserQueryServiceInMemory(userCrudService))
+        );
     }
 
     @AfterEach
@@ -105,6 +118,20 @@ class CreateUserDomainServiceImplTest {
 
         assertThat(assignUserDefaultRoles.assignedUserIds).containsExactly(result.getId());
         assertThat(assignUserDefaultRoles.lastOrganizationId).isEqualTo("org-id");
+    }
+
+    @Test
+    void should_refuse_a_user_beyond_the_license_user_limit() {
+        when(licenseManager.getOrganizationLicenseOrPlatform("org-id")).thenReturn(
+            LicenseFixtures.aLicenseWithAttribute("gamma-users-max", 1)
+        );
+        service.createGraviteeUser(EXECUTION_CONTEXT, "first@example.com", Optional.empty(), Optional.empty());
+
+        assertThatThrownBy(() -> service.createGraviteeUser(EXECUTION_CONTEXT, "second@example.com", Optional.empty(), Optional.empty()))
+            .isInstanceOf(UserLimitReachedException.class)
+            .hasMessage("The license allows 1 user in this organization");
+        assertThat(userCrudService.storage()).extracting(BaseUserEntity::getEmail).containsExactly("first@example.com");
+        assertThat(assignUserDefaultRoles.assignedUserIds).hasSize(1);
     }
 
     private static class RecordingAssignUserDefaultRoles implements AssignUserDefaultRolesDomainService {
