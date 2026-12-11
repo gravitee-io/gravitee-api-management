@@ -20,6 +20,7 @@ import io.gravitee.apim.core.api.domain_service.CategoryDomainService;
 import io.gravitee.apim.core.api.domain_service.GroupValidationService;
 import io.gravitee.apim.core.api.domain_service.ValidateApiDomainService;
 import io.gravitee.apim.core.api.exception.ApiNotFoundException;
+import io.gravitee.apim.core.api.exception.NativeProtocolChangeNotAllowedException;
 import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.cluster.domain_service.ClusterBindingPermissionDomainService;
 import io.gravitee.apim.core.cluster.domain_service.ValidateApiClusterBindingService;
@@ -42,7 +43,10 @@ import io.gravitee.rest.api.service.v4.validation.EndpointGroupsValidationServic
 import io.gravitee.rest.api.service.v4.validation.ListenerValidationService;
 import io.gravitee.rest.api.service.v4.validation.ResourcesValidationService;
 import io.gravitee.rest.api.service.v4.validation.TagsValidationService;
+import java.util.Collections;
 import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.AllArgsConstructor;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -191,6 +195,8 @@ public class ValidateApiDomainServiceLegacyWrapper implements ValidateApiDomainS
     ) {
         var executionContext = new ExecutionContext(organizationId, environmentId);
 
+        validateNativeProtocolUnchanged(existingApi, nativeApiToBeUpdated);
+
         // Clean description
         toBeUpdatedApi.setDescription(HtmlSanitizer.sanitize(toBeUpdatedApi.getDescription()));
 
@@ -229,6 +235,28 @@ public class ValidateApiDomainServiceLegacyWrapper implements ValidateApiDomainS
         toBeUpdatedApi.setApiDefinitionValue(newDefinition);
 
         return toBeUpdatedApi;
+    }
+
+    // The flows of the plans are only validated when a plan is written: with another protocol, the gateway would silently skip some of
+    // their steps, such as the entrypointConnect ones of a Kafka plan on an MQTT API.
+    private static void validateNativeProtocolUnchanged(Api existingApi, NativeApi newDefinition) {
+        var existingDefinition = existingApi.getApiDefinitionNativeV4();
+        if (existingDefinition == null) {
+            return;
+        }
+        var currentTypes = listenerTypes(existingDefinition);
+        var newTypes = listenerTypes(newDefinition);
+        if (!currentTypes.isEmpty() && !newTypes.isEmpty() && Collections.disjoint(currentTypes, newTypes)) {
+            throw new NativeProtocolChangeNotAllowedException(existingApi.getId(), currentTypes, newTypes);
+        }
+    }
+
+    private static Set<String> listenerTypes(NativeApi definition) {
+        return definition
+            .getListeners()
+            .stream()
+            .map(listener -> listener.getType().getLabel())
+            .collect(Collectors.toSet());
     }
 
     // The caller is the authenticated user, as for the permission filter: an org admin passes, a call without one adds no binding.
