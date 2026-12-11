@@ -15,12 +15,15 @@
  */
 package io.gravitee.rest.api.security.listener;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.*;
 
+import io.gravitee.apim.core.user.exception.UserLimitReachedException;
 import io.gravitee.rest.api.idp.api.authentication.UserDetails;
 import io.gravitee.rest.api.model.*;
 import io.gravitee.rest.api.model.permissions.RoleScope;
+import io.gravitee.rest.api.security.authentication.UserLimitAuthenticationException;
 import io.gravitee.rest.api.service.MembershipService;
 import io.gravitee.rest.api.service.RoleService;
 import io.gravitee.rest.api.service.UserService;
@@ -145,6 +148,25 @@ public class AuthenticationSuccessListenerTest {
         verify(userServiceMock, times(1)).create(eq(GraviteeContext.getExecutionContext()), any(NewExternalUserEntity.class), eq(true));
         verify(userServiceMock, times(1)).connect(GraviteeContext.getExecutionContext(), userDetailsMock.getUsername());
         verify(userDetailsMock, times(1)).setOrganizationId(ORG_ID);
+    }
+
+    @Test
+    public void should_refuse_the_sign_in_when_the_user_limit_is_reached() {
+        when(eventMock.getAuthentication()).thenReturn(authenticationMock);
+        when(authenticationMock.getPrincipal()).thenReturn(userDetailsMock);
+        when(userDetailsMock.getSource()).thenReturn(USERSOURCE);
+        when(userDetailsMock.getSourceId()).thenReturn(USERSOURCEID);
+        when(userServiceMock.findBySource(GraviteeContext.getCurrentOrganization(), USERSOURCE, USERSOURCEID, false)).thenThrow(
+            UserNotFoundException.class
+        );
+        when(userServiceMock.create(eq(GraviteeContext.getExecutionContext()), any(NewExternalUserEntity.class), eq(true))).thenThrow(
+            new UserLimitReachedException(3)
+        );
+
+        assertThatThrownBy(() -> listener.onApplicationEvent(eventMock))
+            .isInstanceOf(UserLimitAuthenticationException.class)
+            .hasMessage("The license allows 3 users in this organization");
+        verify(userServiceMock, never()).connect(any(), any());
     }
 
     @Test

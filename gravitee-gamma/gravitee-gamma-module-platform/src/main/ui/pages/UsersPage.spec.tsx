@@ -22,9 +22,11 @@ import { MemoryRouter } from 'react-router-dom';
 import { useHasPermission } from '@gravitee/gamma-modules-sdk';
 
 import { UsersPage } from './UsersPage';
-import { useOrganizationUsers } from '../features/users/hooks/useOrganizationUsers';
+import { useOrganizationUserQuota, useOrganizationUsers } from '../features/users/hooks/useOrganizationUsers';
 import { useCreateOrganizationUser, useDeleteOrganizationUser } from '../features/users/hooks/useUserMutations';
 import type { OrganizationUser } from '../features/users/types/user';
+import { USER_LIMIT_MESSAGE } from '../features/users/utils/userQuota';
+import { ApimApiError } from '../shared/api/apimClient';
 import { notify } from '../shared/notify';
 
 jest.mock('@gravitee/gamma-modules-sdk', () => ({
@@ -33,6 +35,7 @@ jest.mock('@gravitee/gamma-modules-sdk', () => ({
 
 jest.mock('../features/users/hooks/useOrganizationUsers', () => ({
     useOrganizationUsers: jest.fn(),
+    useOrganizationUserQuota: jest.fn(),
     useIdentityProviders: jest.fn().mockReturnValue({ data: [{ id: 'gravitee', name: 'Gravitee' }], isLoading: false }),
 }));
 
@@ -47,6 +50,8 @@ jest.mock('../shared/notify', () => ({
 
 const mockUseHasPermission = jest.mocked(useHasPermission);
 const mockUseOrganizationUsers = jest.mocked(useOrganizationUsers);
+const mockUseOrganizationUserQuota = jest.mocked(useOrganizationUserQuota);
+const refetchQuota = jest.fn();
 const mockUseCreateOrganizationUser = jest.mocked(useCreateOrganizationUser);
 const mockUseDeleteOrganizationUser = jest.mocked(useDeleteOrganizationUser);
 
@@ -84,6 +89,12 @@ const SAMPLE_USERS: OrganizationUser[] = [
         number_of_active_tokens: 0,
     },
 ];
+
+function givenQuota(quota: { used: number; limit: number | null }) {
+    mockUseOrganizationUserQuota.mockReturnValue({ data: quota, refetch: refetchQuota } as unknown as ReturnType<
+        typeof useOrganizationUserQuota
+    >);
+}
 
 function renderUsersPage() {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -128,6 +139,7 @@ describe('UsersPage', () => {
             isLoading: false,
             isError: false,
         } as ReturnType<typeof useOrganizationUsers>);
+        givenQuota({ used: 2, limit: 3 });
         mockUseCreateOrganizationUser.mockReturnValue({
             mutate: jest.fn(),
             isPending: false,
@@ -250,6 +262,50 @@ describe('UsersPage', () => {
 
         await waitFor(() => expect(notify.error).toHaveBeenCalledWith(expect.any(Error), 'User cannot be created.'));
         expect(screen.queryByText('User cannot be created.')).toBeNull();
+    });
+
+    it('disables Add User and explains why when the license user limit is reached', async () => {
+        mockUseHasPermission.mockReturnValue(true);
+        givenQuota({ used: 3, limit: 3 });
+
+        renderUsersPage();
+        await screen.findByText('Jane Doe');
+
+        expect(screen.getByRole('button', { name: /Add User/i })).toBeDisabled();
+        expect(screen.getByText(USER_LIMIT_MESSAGE)).toBeTruthy();
+    });
+
+    it('keeps Add User enabled when the license sets no user limit', async () => {
+        mockUseHasPermission.mockReturnValue(true);
+        givenQuota({ used: 0, limit: null });
+
+        renderUsersPage();
+        await screen.findByText('Jane Doe');
+
+        expect(screen.getByRole('button', { name: /Add User/i })).toBeEnabled();
+        expect(screen.queryByText(USER_LIMIT_MESSAGE)).toBeNull();
+    });
+
+    it('shows the user limit and refreshes the quota when the server refuses the user', async () => {
+        mockUseHasPermission.mockReturnValue(true);
+        const limitError = new ApimApiError(403, 'Forbidden', { technicalCode: 'user.limitReached' });
+        const mutate = jest.fn((_payload, options?: { onError?: (error: Error) => void }) => options?.onError?.(limitError));
+        mockUseCreateOrganizationUser.mockReturnValue({
+            mutate,
+            isPending: false,
+        } as unknown as ReturnType<typeof useCreateOrganizationUser>);
+
+        renderUsersPage();
+        await screen.findByText('Jane Doe');
+
+        await buttonHarness({ name: /Add User/i }).click();
+        await inputHarness({ name: /First Name/i }).type('New');
+        await inputHarness({ name: /Last Name/i }).type('Person');
+        await inputHarness({ name: /^Email/i }).type('new@company.com');
+        await buttonHarness({ name: /^Add User$/ }).click();
+
+        await waitFor(() => expect(notify.error).toHaveBeenCalledWith(limitError, USER_LIMIT_MESSAGE));
+        expect(refetchQuota).toHaveBeenCalled();
     });
 
     it('shows delete actions for deletable users when delete permission is granted', async () => {
