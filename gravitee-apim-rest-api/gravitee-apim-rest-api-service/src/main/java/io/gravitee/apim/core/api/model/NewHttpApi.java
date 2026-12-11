@@ -57,6 +57,12 @@ public class NewHttpApi extends AbstractNewApi {
 
     private Failover failover;
 
+    /**
+     * The flow the platform manages, created with the API so that its first deployment already runs it. A module sets
+     * it; no publisher request carries it.
+     */
+    private Flow internalFlow;
+
     private Boolean allowedInApiProducts;
 
     /**
@@ -74,6 +80,7 @@ public class NewHttpApi extends AbstractNewApi {
             .listeners(listeners)
             .endpointGroups(endpointGroups)
             .flows(flows)
+            .internalFlow(internalFlow)
             .flowExecution(flowExecution)
             .failover(failover)
             .allowedInApiProducts(allowedInApiProducts);
