@@ -48,7 +48,7 @@ import {
   PlanV4,
 } from '../../../../entities/management-api-v2';
 import { expectGetSharedPolicyGroupPolicyPluginRequest } from '../../../../services-ngx/shared-policy-groups.service.spec';
-import { GioPermissionService, GioTestingPermissionProvider } from '../../../../shared/components/gio-permission/gio-permission.service';
+import { GioTestingPermissionProvider } from '../../../../shared/components/gio-permission/gio-permission.service';
 import { SnackBarService } from '../../../../services-ngx/snack-bar.service';
 
 describe('ApiV4PolicyStudioDesignComponent', () => {
@@ -228,8 +228,11 @@ describe('ApiV4PolicyStudioDesignComponent', () => {
   describe('without the plan gateway read permissions', () => {
     let policyStudioHarness: GioPolicyStudioHarness;
 
+    // Before the component of each test is initialised by the outer beforeEach
+    beforeAll(() => permissions.splice(permissions.indexOf('api-gateway_definition-r'), 1));
+    afterAll(() => permissions.push('api-gateway_definition-r'));
+
     beforeEach(async () => {
-      jest.spyOn(TestBed.inject(GioPermissionService), 'hasAllMatching').mockReturnValue(false);
       const api = fakeApiV4({
         id: API_ID,
         type: 'MESSAGE',
@@ -247,12 +250,14 @@ describe('ApiV4PolicyStudioDesignComponent', () => {
       expectEndpointsGetRequest([{ id: 'kafka', name: 'Kafka', supportedModes: ['PUBLISH', 'SUBSCRIBE'] }]);
       expectGetPolicies();
       expectGetSharedPolicyGroupPolicyPluginRequest(httpTestingController);
-      expectListApiPlans(API_ID, [fakePlanV4({ name: 'PlanA' })]);
       expectGetApi(api);
       policyStudioHarness = await loader.getHarness(GioPolicyStudioHarness);
     });
 
-    it('should show the API flows only', async () => {
+    it('should show the API flows only, without requesting the plans', async () => {
+      httpTestingController.expectNone(
+        `${CONSTANTS_TESTING.env.v2BaseURL}/apis/${API_ID}/plans?page=1&perPage=9999&statuses=PUBLISHED,DEPRECATED`,
+      );
       expect(component.plans).toEqual([]);
       expect((await policyStudioHarness.getFlowsMenu()).map((group) => group.name)).toEqual(['All plans']);
     });
