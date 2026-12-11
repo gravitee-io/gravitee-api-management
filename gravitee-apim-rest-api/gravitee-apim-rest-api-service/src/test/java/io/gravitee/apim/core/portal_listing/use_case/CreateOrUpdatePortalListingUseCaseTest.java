@@ -32,6 +32,7 @@ import io.gravitee.apim.core.portal.model.Portal;
 import io.gravitee.apim.core.portal.model.PortalId;
 import io.gravitee.apim.core.portal_listing.domain_service.PortalListingSyncDomainService;
 import io.gravitee.apim.core.portal_listing.domain_service.ValidatePortalListingDomainService;
+import io.gravitee.apim.core.portal_listing.domain_service.ValidatePortalListingWriteDomainService;
 import io.gravitee.apim.core.portal_listing.model.PortalListingApiEntry;
 import io.gravitee.apim.core.portal_listing.model.PortalListingId;
 import io.gravitee.rest.api.service.common.HRIDToUUID;
@@ -69,7 +70,11 @@ class CreateOrUpdatePortalListingUseCaseTest {
     @BeforeEach
     void setUp() {
         apiCrudService.initWith(List.of(anApi("pets-api"), anApi("shop-api")));
-        useCase = new CreateOrUpdatePortalListingUseCase(validator, portalListingCrudService, mock(PortalListingSyncDomainService.class));
+        useCase = new CreateOrUpdatePortalListingUseCase(
+            new ValidatePortalListingWriteDomainService(validator, mock(PortalListingSyncDomainService.class)),
+            portalListingCrudService,
+            mock(PortalListingSyncDomainService.class)
+        );
     }
 
     @AfterEach
@@ -204,7 +209,13 @@ class CreateOrUpdatePortalListingUseCaseTest {
             List.of(PortalFixtures.aPortal(PORTAL_ID, AUDIT_INFO.environmentId(), AUDIT_INFO.organizationId(), "Established"))
         );
         var restrictedUseCase = new CreateOrUpdatePortalListingUseCase(
-            new ValidatePortalListingDomainService(new PortalAutomationScopeDomainService(establishedCrud, () -> false), apiCrudService),
+            new ValidatePortalListingWriteDomainService(
+                new ValidatePortalListingDomainService(
+                    new PortalAutomationScopeDomainService(establishedCrud, () -> false),
+                    apiCrudService
+                ),
+                mock(PortalListingSyncDomainService.class)
+            ),
             portalListingCrudService,
             mock(PortalListingSyncDomainService.class)
         );
