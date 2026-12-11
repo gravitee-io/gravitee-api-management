@@ -43,6 +43,7 @@ import io.gravitee.rest.api.service.ParameterService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.configuration.application.ApplicationTypeService;
 import io.gravitee.rest.api.service.exceptions.AbstractManagementException;
+import io.gravitee.rest.api.service.exceptions.InvalidApplicationTypeException;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.security.cert.Certificate;
@@ -50,8 +51,10 @@ import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import joptsimple.internal.Strings;
 import lombok.CustomLog;
 import org.springframework.context.annotation.Lazy;
@@ -92,6 +95,10 @@ public class ValidateApplicationSettingsDomainServiceImpl implements ValidateApp
             return Result.ofValue(input.sanitized(ApplicationSettings.builder().app(new SimpleApplicationSettings()).build()));
         }
 
+        if (countSettingsKinds(input.settings()) != 1) {
+            return Result.ofBoth(input, List.of(Error.severe("%s", new InvalidApplicationTypeException().getMessage())));
+        }
+
         var errors = new ArrayList<Error>();
         var sanitizedBuilder = input.settings().toBuilder();
 
@@ -106,6 +113,11 @@ public class ValidateApplicationSettingsDomainServiceImpl implements ValidateApp
         }
 
         return Result.ofBoth(input.sanitized(sanitizedBuilder.build()), errors);
+    }
+
+    // As the import's application service counts them
+    private static long countSettingsKinds(ApplicationSettings settings) {
+        return Stream.of(settings.getApp(), settings.getOauth()).filter(Objects::nonNull).count();
     }
 
     private void validateSimpleSettings(Input input, ApplicationSettings.ApplicationSettingsBuilder sanitizedBuilder, List<Error> errors) {
