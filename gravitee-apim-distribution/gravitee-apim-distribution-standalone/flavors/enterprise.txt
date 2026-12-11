@@ -28,7 +28,6 @@ gravitee-entrypoint-sse
 gravitee-entrypoint-webhook
 gravitee-entrypoint-websocket
 gravitee-entrypoint-native-kafka
-gravitee-entrypoint-agent-to-agent
 gravitee-entrypoint-mcp-proxy
 gravitee-entrypoint-mcp-studio
 gravitee-entrypoint-llm-proxy
@@ -45,7 +44,6 @@ gravitee-endpoint-azure-service-bus
 gravitee-endpoint-native-kafka
 gravitee-endpoint-native-kafka-cluster
 gravitee-endpoint-native-kafka-virtual-cluster
-gravitee-endpoint-agent-to-agent
 gravitee-endpoint-mcp-proxy
 gravitee-endpoint-tools-http
 gravitee-endpoint-tools-mcp
