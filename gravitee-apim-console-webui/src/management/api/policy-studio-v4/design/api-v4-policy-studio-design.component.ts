@@ -15,7 +15,7 @@
  */
 
 import { ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
-import { combineLatest, EMPTY, forkJoin, Observable, Subject } from 'rxjs';
+import { combineLatest, EMPTY, forkJoin, Observable, of, Subject } from 'rxjs';
 import { catchError, finalize, map, switchMap, takeUntil, tap } from 'rxjs/operators';
 import {
   ConnectorInfo,
@@ -198,9 +198,13 @@ export class ApiV4PolicyStudioDesignComponent implements OnInit, OnDestroy {
       this.apiV2Service.get(this.activatedRoute.snapshot.params.apiId).pipe(map((api) => api as ApiV4)),
       this.connectorPluginsV2Service.listEntrypointPlugins(),
       this.connectorPluginsV2Service.listEndpointPlugins(),
-      this.apiPlanV2Service
-        .list(this.activatedRoute.snapshot.params.apiId, undefined, ['PUBLISHED', 'DEPRECATED'], undefined, undefined, 1, 9999)
-        .pipe(map((apiPlansResponse) => apiPlansResponse.data)),
+      // A caller who cannot read the plan gateway details would get the plan summaries, without their flows, or no plan at all
+      // without api-plan-r: the studio then edits the API flows only and does not request the plans
+      this.permissionsService.hasAllMatching(PLAN_GATEWAY_DETAILS_READ_PERMISSIONS)
+        ? this.apiPlanV2Service
+            .list(this.activatedRoute.snapshot.params.apiId, undefined, ['PUBLISHED', 'DEPRECATED'], undefined, undefined, 1, 9999)
+            .pipe(map((apiPlansResponse) => apiPlansResponse.data))
+        : of([]),
       this.policyV2Service.list(),
       this.sharedPolicyGroupsService.getSharedPolicyGroupPolicyPlugin(),
     ]).pipe(
@@ -241,14 +245,11 @@ export class ApiV4PolicyStudioDesignComponent implements OnInit, OnDestroy {
 
         this.commonFlows = api.flows;
 
-        // A caller who cannot read the plan gateway details gets the plan summaries, without their flows: it edits the API flows only
-        this.plans = this.permissionsService.hasAllMatching(PLAN_GATEWAY_DETAILS_READ_PERMISSIONS)
-          ? plans.map((plan) => ({
-              id: plan.id,
-              name: plan.name,
-              flows: plan.flows ?? [],
-            }))
-          : [];
+        this.plans = plans.map((plan) => ({
+          id: plan.id,
+          name: plan.name,
+          flows: plan.flows ?? [],
+        }));
 
         this.policies = policies.map((policy) => ({
           ...policy,

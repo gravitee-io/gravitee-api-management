@@ -129,7 +129,7 @@
               <mat-icon svgIcon="gio:edit-pencil"></mat-icon>
             </button>
           </ng-container>
-          <ng-container *ngIf="isV2Api && element.status !== 'CLOSED'">
+          <ng-container *ngIf="isV2Api && canDesignPlans && element.status !== 'CLOSED'">
             <button
               mat-icon-button
               aria-label="Design the plan"
