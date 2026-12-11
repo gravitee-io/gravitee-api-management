@@ -36,6 +36,7 @@ import io.gravitee.exchange.api.controller.ExchangeController;
 import io.gravitee.exchange.api.controller.metrics.ChannelMetric;
 import io.gravitee.integration.api.command.discover.DiscoverCommand;
 import io.gravitee.integration.api.command.discover.DiscoverReply;
+import io.gravitee.integration.api.command.hello.HelloCommand;
 import io.gravitee.integration.api.command.ingest.StartIngestCommand;
 import io.gravitee.integration.api.command.ingest.StartIngestReply;
 import io.gravitee.integration.api.command.subscribe.SubscribeCommand;
@@ -61,9 +62,14 @@ import org.springframework.stereotype.Component;
 public class IntegrationAgentImpl implements IntegrationAgent {
 
     private final Optional<ExchangeController> exchangeController;
+    private final IntegrationAgentCapabilities agentCapabilities;
 
-    public IntegrationAgentImpl(@Qualifier("integrationExchangeController") Optional<ExchangeController> exchangeController) {
+    public IntegrationAgentImpl(
+        @Qualifier("integrationExchangeController") Optional<ExchangeController> exchangeController,
+        IntegrationAgentCapabilities agentCapabilities
+    ) {
         this.exchangeController = exchangeController;
+        this.agentCapabilities = agentCapabilities;
     }
 
     @Override
@@ -95,10 +101,19 @@ public class IntegrationAgentImpl implements IntegrationAgent {
         String integrationId,
         FederatedApi api,
         SubscriptionParameter subscriptionParameter,
-        String subscriptionId,
+        SubscriptionEntity subscription,
         BaseApplicationEntity application,
         Map<String, String> providerMetadata
     ) {
+        var subscriptionValues = subscriptionValues(subscription);
+        // An agent that does not know subscription values would subscribe without them.
+        if (!subscriptionValues.isEmpty() && !agentCapabilities.supports(integrationId, HelloCommand.CAPABILITY_SUBSCRIPTION_VALUES)) {
+            return Single.error(
+                new IntegrationSubscriptionException(
+                    "The agent of this integration does not support subscription form values. Upgrade the agent to subscribe with these values."
+                )
+            );
+        }
         Map<String, String> metadata = api.getServer() != null ? new HashMap<>(api.getServer()) : new HashMap<>();
         metadata.putAll(providerMetadata);
         SubscriptionType type;
@@ -123,12 +138,16 @@ public class IntegrationAgentImpl implements IntegrationAgent {
         var payload = new SubscribeCommand.Payload(
             api.getProviderId(),
             Subscription.builder()
-                .graviteeSubscriptionId(subscriptionId)
+                .graviteeSubscriptionId(subscription.getId())
                 .graviteeApplicationId(application.getId())
                 .graviteeApplicationName(application.getName())
                 .type(type)
                 .metadata(metadata)
-                .build()
+                .build(),
+            null,
+            null,
+            null,
+            subscriptionValues.isEmpty() ? null : subscriptionValues
         );
 
         return sendSubscribeCommand(new SubscribeCommand(payload), integrationId).flatMap(reply -> {
@@ -149,15 +168,14 @@ public class IntegrationAgentImpl implements IntegrationAgent {
     @Override
     public Completable unsubscribe(String integrationId, FederatedApi api, SubscriptionEntity subscription) {
         var metadata = new HashMap<String, String>();
+        if (subscription.getMetadata() != null) {
+            metadata.putAll(subscription.getMetadata());
+        }
         if (api.getServer() != null) {
             metadata.putAll(api.getServer());
         }
         if (subscription.getClientId() != null) {
             metadata.put(Subscription.METADATA_CONSUMER_KEY, subscription.getClientId());
-        }
-        // let subscription metadata override previous metadata
-        if (subscription.getMetadata() != null) {
-            metadata.putAll(subscription.getMetadata());
         }
         var payload = new UnsubscribeCommand.Payload(
             api.getProviderId(),
@@ -169,6 +187,26 @@ public class IntegrationAgentImpl implements IntegrationAgent {
                 ? Completable.error(new IntegrationSubscriptionException(reply.getErrorDetails()))
                 : Completable.complete()
         );
+    }
+
+    /**
+     * The metadata of a federated subscription only holds the values the consumer entered in the subscription form until the
+     * provider accepts it. They are sent as stored: filtering them on the current form would drop values the admin removed
+     * from the form in the meantime, and the agent would subscribe with fewer filters, or none.
+     */
+    private Map<String, String> subscriptionValues(SubscriptionEntity subscription) {
+        if (subscription.getMetadata() == null) {
+            return Map.of();
+        }
+        var values = new HashMap<String, String>();
+        subscription
+            .getMetadata()
+            .forEach((key, value) -> {
+                if (value != null) {
+                    values.put(key, value);
+                }
+            });
+        return values;
     }
 
     @Override

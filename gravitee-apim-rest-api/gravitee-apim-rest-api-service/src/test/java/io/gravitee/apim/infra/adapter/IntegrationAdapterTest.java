@@ -20,8 +20,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.integration.api.model.Api;
 import io.gravitee.integration.api.model.Metadata;
+import io.gravitee.integration.api.model.PlanSecurityType;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 class IntegrationAdapterTest {
 
@@ -40,5 +43,11 @@ class IntegrationAdapterTest {
         assertThat(integrationApi.metadata()).containsExactly(
             new IntegrationApi.Metadata("name1", "value1", io.gravitee.apim.core.metadata.model.Metadata.MetadataFormat.STRING)
         );
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = PlanSecurityType.class, names = { "MTLS", "UNKNOWN" })
+    void should_map_a_plan_type_apim_does_not_ingest_to_no_type(PlanSecurityType type) {
+        assertThat(IntegrationAdapter.INSTANCE.map(type)).isNull();
     }
 }

@@ -15,6 +15,7 @@
  */
 package io.gravitee.integration.controller.command.hello;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -28,6 +29,7 @@ import io.gravitee.apim.core.exception.TechnicalDomainException;
 import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.use_case.CheckIntegrationUseCase;
 import io.gravitee.apim.core.permission.domain_service.PermissionDomainService;
+import io.gravitee.apim.infra.integration.IntegrationAgentCapabilities;
 import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.exchange.api.command.CommandStatus;
 import io.gravitee.exchange.api.command.hello.HelloReplyPayload;
@@ -35,6 +37,9 @@ import io.gravitee.integration.api.command.IntegrationCommandType;
 import io.gravitee.integration.api.command.hello.HelloCommand;
 import io.gravitee.integration.controller.command.IntegrationCommandContext;
 import io.gravitee.integration.controller.command.IntegrationControllerCommandHandlerFactory;
+import io.gravitee.node.api.cache.CacheConfiguration;
+import io.gravitee.node.api.cache.CacheManager;
+import io.gravitee.node.plugin.cache.common.InMemoryCache;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import java.time.Clock;
@@ -71,6 +76,7 @@ class HelloCommandHandlerTest {
     IntegrationCrudServiceInMemory integrationCrudServiceInMemory = new IntegrationCrudServiceInMemory();
     EnvironmentCrudServiceInMemory environmentCrudService = new EnvironmentCrudServiceInMemory();
     PermissionDomainService permissionDomainService = mock(PermissionDomainService.class);
+    IntegrationAgentCapabilities agentCapabilities;
     HelloCommandHandler commandHandler;
 
     @BeforeAll
@@ -85,9 +91,13 @@ class HelloCommandHandlerTest {
 
     @BeforeEach
     void setUp() {
+        var cacheManager = mock(CacheManager.class);
+        when(cacheManager.getOrCreateCache(any())).thenReturn(new InMemoryCache<>("capabilities", CacheConfiguration.builder().build()));
+        agentCapabilities = new IntegrationAgentCapabilities(cacheManager);
         var factory = new IntegrationControllerCommandHandlerFactory(
             new CheckIntegrationUseCase(integrationCrudServiceInMemory, environmentCrudService, permissionDomainService),
-            null
+            null,
+            agentCapabilities
         );
 
         commandHandler = (HelloCommandHandler) factory
@@ -142,6 +152,60 @@ class HelloCommandHandlerTest {
                 return true;
             })
             .assertNoErrors();
+    }
+
+    @Test
+    void should_keep_the_capabilities_the_agent_declared() {
+        givenAnExistingIntegration();
+
+        commandHandler
+            .handle(
+                new HelloCommand(
+                    COMMAND_ID,
+                    new HelloCommand.Payload(
+                        INTEGRATION_ID,
+                        INTEGRATION_PROVIDER,
+                        Set.of(HelloCommand.CAPABILITY_SUBSCRIPTION_VALUES),
+                        null
+                    )
+                )
+            )
+            .test()
+            .awaitDone(10, TimeUnit.SECONDS)
+            .assertNoErrors();
+
+        assertThat(agentCapabilities.supports(INTEGRATION_ID, HelloCommand.CAPABILITY_SUBSCRIPTION_VALUES)).isTrue();
+    }
+
+    @Test
+    void should_forget_previous_capabilities_when_the_agent_declares_none() {
+        givenAnExistingIntegration();
+        agentCapabilities.register(INTEGRATION_ID, Set.of(HelloCommand.CAPABILITY_SUBSCRIPTION_VALUES));
+
+        commandHandler.handle(COMMAND).test().awaitDone(10, TimeUnit.SECONDS).assertNoErrors();
+
+        assertThat(agentCapabilities.supports(INTEGRATION_ID, HelloCommand.CAPABILITY_SUBSCRIPTION_VALUES)).isFalse();
+    }
+
+    @Test
+    void should_not_keep_capabilities_when_the_integration_does_not_exist() {
+        commandHandler
+            .handle(
+                new HelloCommand(
+                    COMMAND_ID,
+                    new HelloCommand.Payload(
+                        INTEGRATION_ID,
+                        INTEGRATION_PROVIDER,
+                        Set.of(HelloCommand.CAPABILITY_SUBSCRIPTION_VALUES),
+                        null
+                    )
+                )
+            )
+            .test()
+            .awaitDone(10, TimeUnit.SECONDS)
+            .assertNoErrors();
+
+        assertThat(agentCapabilities.supports(INTEGRATION_ID, HelloCommand.CAPABILITY_SUBSCRIPTION_VALUES)).isFalse();
     }
 
     @Test
@@ -209,6 +273,7 @@ class HelloCommandHandlerTest {
         lenient().when(spied.findById(any())).thenThrow(new TechnicalDomainException("error"));
         commandHandler = new HelloCommandHandler(
             new CheckIntegrationUseCase(spied, environmentCrudService, permissionDomainService),
+            agentCapabilities,
             CONTEXT
         );
 
@@ -226,6 +291,29 @@ class HelloCommandHandlerTest {
                 return true;
             })
             .assertNoErrors();
+    }
+
+    private void givenAnExistingIntegration() {
+        givenIntegration(
+            new Integration.ApiIntegration(
+                INTEGRATION_ID,
+                "test-name",
+                "integration-description",
+                INTEGRATION_PROVIDER,
+                ENVIRONMENT.getId(),
+                Instant.parse("2020-02-03T20:22:02.00Z").atZone(ZoneId.systemDefault()),
+                Instant.parse("2020-02-03T20:22:02.00Z").atZone(ZoneId.systemDefault()),
+                Set.of()
+            )
+        );
+        givenPermission(
+            RolePermission.ENVIRONMENT_INTEGRATION,
+            ENVIRONMENT.getId(),
+            RolePermissionAction.CREATE,
+            RolePermissionAction.READ,
+            RolePermissionAction.UPDATE,
+            RolePermissionAction.DELETE
+        );
     }
 
     private Integration givenIntegration(Integration integration) {

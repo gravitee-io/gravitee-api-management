@@ -963,6 +963,27 @@ class IngestFederatedApisUseCaseTest {
     class PlanCreation {
 
         @Test
+        void should_skip_a_plan_without_type_and_create_the_other_plans() {
+            givenAnIngestJob(INGEST_JOB);
+            var apiToIngest = IntegrationApiFixtures.anIntegrationApiForIntegration(INTEGRATION_ID)
+                .toBuilder()
+                .plans(
+                    List.of(
+                        new IntegrationApi.Plan("plan-mtls", "mTLS plan", null, null, List.of()),
+                        new IntegrationApi.Plan("plan1", "My Plan 1", null, IntegrationApi.PlanType.API_KEY, List.of())
+                    )
+                )
+                .build();
+
+            useCase
+                .execute(new IngestFederatedApisUseCase.Input(ORGANIZATION_ID, INGEST_JOB_ID, List.of(apiToIngest), false))
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS);
+
+            assertThat(planCrudService.storage()).extracting(Plan::getId).containsExactly("environment-idintegration-idasset-uidplan1");
+        }
+
+        @Test
         void should_create_all_plans_associated() {
             // Given
             givenAnIngestJob(INGEST_JOB);
@@ -1043,6 +1064,47 @@ class IngestFederatedApisUseCaseTest {
 
     @Nested
     class PlanUpdate {
+
+        @Test
+        void should_skip_a_plan_without_type_and_update_the_other_plans() {
+            givenAnIngestJob(INGEST_JOB);
+            var apiToIngest = IntegrationApiFixtures.anIntegrationApiForIntegration(INTEGRATION_ID)
+                .toBuilder()
+                .plans(
+                    List.of(
+                        new IntegrationApi.Plan("plan-mtls", "mTLS plan", null, null, List.of()),
+                        new IntegrationApi.Plan("plan1", "Renamed plan", null, IntegrationApi.PlanType.API_KEY, List.of())
+                    )
+                )
+                .build();
+            givenExistingApi(ApiFixtures.aFederatedApi().toBuilder().id(ENVIRONMENT_ID + INTEGRATION_ID + "asset-uid").build());
+            givenExistingPlans(
+                Plan.builder()
+                    .id("environment-idintegration-idasset-uidplan1")
+                    .name("My Plan 1")
+                    .definitionVersion(DefinitionVersion.FEDERATED)
+                    .federatedPlanDefinition(
+                        FederatedPlan.builder()
+                            .id("environment-idintegration-idasset-uidplan1")
+                            .providerId("plan1")
+                            .security(PlanSecurity.builder().type(PlanSecurityType.API_KEY.getLabel()).build())
+                            .status(PlanStatus.PUBLISHED)
+                            .build()
+                    )
+                    .referenceType(GenericPlanEntity.ReferenceType.API)
+                    .referenceId("environment-idintegration-idasset-uid")
+                    .build()
+            );
+
+            useCase
+                .execute(new IngestFederatedApisUseCase.Input(ORGANIZATION_ID, INGEST_JOB_ID, List.of(apiToIngest), false))
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS);
+
+            assertThat(planCrudService.storage())
+                .extracting(Plan::getId, Plan::getName)
+                .containsExactly(tuple("environment-idintegration-idasset-uidplan1", "Renamed plan"));
+        }
 
         @Test
         void should_update_plans_if_exist() {

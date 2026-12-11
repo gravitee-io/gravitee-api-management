@@ -157,7 +157,7 @@ public class AcceptSubscriptionDomainService {
                 .orElseThrow(() -> new IntegrationNotFoundException(integrationId));
             var providerMetadata = getProviderRelatedMetadata(metadata, provider);
             return integrationAgent
-                .subscribe(integrationId, apiDefinition, subscriptionParams, subscription.getId(), application, providerMetadata)
+                .subscribe(integrationId, apiDefinition, subscriptionParams, subscription, application, providerMetadata)
                 .map(integrationSubscription -> acceptByIntegration(subscription.getId(), integrationSubscription, auditInfo))
                 .onErrorReturn(throwable -> rejectByIntegration(integrationId, subscription.getId(), auditInfo, throwable.getMessage()))
                 .blockingGet();

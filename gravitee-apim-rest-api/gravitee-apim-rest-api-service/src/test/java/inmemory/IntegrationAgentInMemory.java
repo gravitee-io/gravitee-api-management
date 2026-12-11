@@ -62,7 +62,7 @@ public class IntegrationAgentInMemory implements IntegrationAgent, InMemoryAlter
         String integrationId,
         FederatedApi api,
         SubscriptionParameter subscriptionParameter,
-        String subscriptionId,
+        SubscriptionEntity subscription,
         BaseApplicationEntity application,
         Map<String, String> providerMetadata
     ) {
@@ -74,7 +74,7 @@ public class IntegrationAgentInMemory implements IntegrationAgent, InMemoryAlter
             if (subscriptionIds == null) {
                 subscriptionIds = new ArrayList<>();
             }
-            subscriptionIds.add(subscriptionId);
+            subscriptionIds.add(subscription.getId());
             return subscriptionIds;
         });
         IntegrationSubscription.Type type;
@@ -93,7 +93,7 @@ public class IntegrationAgentInMemory implements IntegrationAgent, InMemoryAlter
             new IntegrationSubscription(
                 integrationId,
                 type,
-                String.join("-", type.name(), subscriptionId, application.getId(), application.getName()),
+                String.join("-", type.name(), subscription.getId(), application.getId(), application.getName()),
                 metadata
             )
         );
