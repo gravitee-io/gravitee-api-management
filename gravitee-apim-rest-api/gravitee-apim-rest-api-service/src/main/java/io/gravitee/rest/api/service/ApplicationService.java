@@ -99,6 +99,14 @@ public interface ApplicationService {
 
     ApplicationEntity renewClientSecret(final ExecutionContext executionContext, String applicationId);
 
+    /**
+     * Refuses an update that leaves the application without a client id while it holds subscriptions to JWT or OAuth2
+     * plans, which the gateway matches on that very client id.
+     *
+     * @throws io.gravitee.rest.api.service.exceptions.ApplicationClientIdException when it holds such subscriptions
+     */
+    void refuseClientIdRemovalWithSubscriptions(ExecutionContext executionContext, String applicationId);
+
     ApplicationEntity restore(final ExecutionContext executionContext, String applicationId);
 
     void archive(final ExecutionContext executionContext, String applicationId);

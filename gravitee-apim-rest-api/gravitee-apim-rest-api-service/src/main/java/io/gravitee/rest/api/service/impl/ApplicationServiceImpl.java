@@ -1207,11 +1207,8 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
         }
     }
 
-    /**
-     * Refuses an update that leaves the application without a client id while it holds subscriptions to JWT or OAuth2
-     * plans, which the gateway matches on that very client id.
-     */
-    private void refuseClientIdRemovalWithSubscriptions(ExecutionContext executionContext, String applicationId) {
+    @Override
+    public void refuseClientIdRemovalWithSubscriptions(ExecutionContext executionContext, String applicationId) {
         Set<String> planIds = subscriptionService
             .findByApplicationAndPlan(executionContext, applicationId, null)
             .stream()
