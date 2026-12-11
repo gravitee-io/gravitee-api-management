@@ -22,8 +22,10 @@ import io.gravitee.gamma.rest.core.live_session.model.UpdateLiveSessionCommand;
 import io.gravitee.gamma.rest.core.live_session.use_case.DeleteLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.FindLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.GetLiveSessionUseCase;
+import io.gravitee.gamma.rest.core.live_session.use_case.ListLiveSessionCallsUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.StopLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.UpdateLiveSessionUseCase;
+import io.gravitee.gamma.rest.resources.live_session.dto.LiveSessionCallsResponseDto;
 import io.gravitee.gamma.rest.resources.live_session.dto.LiveSessionDto;
 import io.gravitee.gamma.rest.resources.live_session.dto.UpdateLiveSessionRequestDto;
 import io.gravitee.rest.api.model.permissions.RolePermission;
@@ -35,12 +37,14 @@ import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
+import jakarta.ws.rs.DefaultValue;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 
@@ -66,12 +70,36 @@ public class LiveSessionResource {
     @Inject
     private DeleteLiveSessionUseCase deleteLiveSessionUseCase;
 
+    @Inject
+    private ListLiveSessionCallsUseCase listLiveSessionCallsUseCase;
+
     @GET
     public LiveSessionDto getLiveSession(@PathParam("sessionId") String sessionId) {
         var environmentId = CurrentAuditInfo.identifiedCaller().environmentId();
         var session = getLiveSessionUseCase.execute(new GetLiveSessionUseCase.Input(environmentId, sessionId)).session();
         checkPermission(session.session(), RolePermissionAction.READ);
         return LiveSessionDto.from(session, LiveSession.now());
+    }
+
+    /**
+     * The calls the session captured, read from the traces: {@code API_LIVE_SESSION[READ]} on the API of the session is
+     * enough, without {@code API_LOG[READ]}. A page size out of bounds and the positions are checked after the
+     * permission.
+     */
+    @GET
+    @Path("calls")
+    public LiveSessionCallsResponseDto listLiveSessionCalls(
+        @PathParam("sessionId") String sessionId,
+        @QueryParam("perPage") @DefaultValue("100") int perPage,
+        @QueryParam("from") String from,
+        @QueryParam("before") String before
+    ) {
+        var caller = CurrentAuditInfo.identifiedCaller();
+        checkPermission(caller.environmentId(), sessionId, RolePermissionAction.READ);
+        var page = listLiveSessionCallsUseCase.execute(
+            new ListLiveSessionCallsUseCase.Input(caller.organizationId(), caller.environmentId(), sessionId, from, before, perPage)
+        );
+        return LiveSessionCallsResponseDto.from(page);
     }
 
     /** A session already stopped or expired is left as it is, with the same answer. */
