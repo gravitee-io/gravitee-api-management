@@ -86,13 +86,14 @@ public interface GroupMapper {
         Group group,
         Set<GroupCRDSpec.Member> members,
         GroupDefaultMemberRoles defaultMemberRoles,
+        Errors errors,
         ExecutionContext executionContext
     ) {
         var state = new GroupState(
             group.getId(),
             executionContext.getEnvironmentId(),
             executionContext.getOrganizationId(),
-            null,
+            errors,
             members != null ? (long) members.size() : 0L
         );
         mapGroupToState(group, state);
