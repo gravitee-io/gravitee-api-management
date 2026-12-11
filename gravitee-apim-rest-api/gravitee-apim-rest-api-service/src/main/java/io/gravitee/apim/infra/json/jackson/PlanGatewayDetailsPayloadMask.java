@@ -21,6 +21,7 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 import java.util.List;
+import lombok.CustomLog;
 
 /**
  * Removes the plan gateway details (security configuration, flows, paths, selection rule, tags and excluded groups) from the plans of
@@ -32,7 +33,10 @@ import java.util.List;
  * them who imports such a definition replaces the stored plans with these partial ones.
  * <p>
  * {@link #maskEvent(String)} does the same on an API event payload, whose plans are the ones of the deployed gateway definition.
+ * <p>
+ * Text that cannot be parsed is withheld ({@code null}): the mask cannot tell whether it holds plans.
  */
+@CustomLog
 public final class PlanGatewayDetailsPayloadMask {
 
     private static final JsonMapper MAPPER = JsonMapperFactory.build();
@@ -62,8 +66,8 @@ public final class PlanGatewayDetailsPayloadMask {
             JsonNode document = MAPPER.readTree(definition);
             return mask(document) ? document.toString() : definition;
         } catch (JsonProcessingException e) {
-            // Text that is not an API definition holds no plan
-            return definition;
+            log.warn("An API definition that cannot be parsed is withheld from a caller who cannot read the plan gateway details");
+            return null;
         }
     }
 
@@ -81,15 +85,18 @@ public final class PlanGatewayDetailsPayloadMask {
             boolean masked = mask(event) | mask(event.path(API_DEFINITION));
             if (event.get(DEFINITION) instanceof TextNode definition) {
                 String maskedDefinition = mask(definition.textValue());
-                if (!maskedDefinition.equals(definition.textValue())) {
+                if (maskedDefinition == null) {
+                    ((ObjectNode) event).remove(DEFINITION);
+                    masked = true;
+                } else if (!maskedDefinition.equals(definition.textValue())) {
                     ((ObjectNode) event).put(DEFINITION, maskedDefinition);
                     masked = true;
                 }
             }
             return masked ? event.toString() : payload;
         } catch (JsonProcessingException e) {
-            // Text that is not an event payload holds no plan
-            return payload;
+            log.warn("An API event payload that cannot be parsed is withheld from a caller who cannot read the plan gateway details");
+            return null;
         }
     }
 
