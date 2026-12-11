@@ -914,7 +914,9 @@ public class ResourceContextConfiguration {
         DataEncryptor dataEncryptor,
         CRDMembersDomainServiceInMemory crdMembersDomainService,
         PlanCrudService planCrudService,
-        ApiCRDTargetDomainService apiCRDTargetDomainService
+        ApiCRDTargetDomainService apiCRDTargetDomainService,
+        io.gravitee.apim.core.plan.query_service.PlanQueryService planQueryService,
+        io.gravitee.apim.core.api_product.query_service.ApiProductQueryService apiProductQueryService
     ) {
         ValidateGroupsDomainService groupsValidator = new ValidateGroupsDomainService(groupQueryService);
         return new ValidateApiCRDUseCase(
@@ -940,7 +942,9 @@ public class ResourceContextConfiguration {
                 new ValidateHealthCheckScheduleDomainService(new ObjectMapper()),
                 apiCRDTargetDomainService,
                 new PropertyDomainService(dataEncryptor),
-                crdMembersDomainService
+                crdMembersDomainService,
+                planQueryService,
+                apiProductQueryService
             )
         );
     }
@@ -964,6 +968,7 @@ public class ResourceContextConfiguration {
             )
         );
     }
+
 
     @Bean
     public ValidateApplicationSettingsDomainService validateApplicationSettingsDomainService(
