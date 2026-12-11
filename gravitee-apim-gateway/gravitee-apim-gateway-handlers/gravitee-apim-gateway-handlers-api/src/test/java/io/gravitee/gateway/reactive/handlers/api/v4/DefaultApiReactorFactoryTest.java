@@ -405,7 +405,16 @@ class DefaultApiReactorFactoryTest {
                 .extracting("tracingContext")
                 .extracting("instrumented", "enabled", "verbose")
                 .containsExactly(true, false, false);
-            verify(openTelemetryFactory, never()).createTracer(any(), any(), any(), any(), any(), anyMap(), any(RedactionConfig.class));
+            verify(openTelemetryFactory, never()).createTracer(
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                anyMap(),
+                any(RedactionConfig.class),
+                any()
+            );
         }
 
         @Test
@@ -413,9 +422,9 @@ class DefaultApiReactorFactoryTest {
             // Given
             givenDefinition(ApiType.PROXY, true);
             when(openTelemetryConfiguration.isTracesEnabled()).thenReturn(true);
-            when(openTelemetryFactory.createTracer(any(), any(), any(), any(), any(), anyMap(), any(RedactionConfig.class))).thenReturn(
-                mock(Tracer.class)
-            );
+            when(
+                openTelemetryFactory.createTracer(any(), any(), any(), any(), any(), anyMap(), any(RedactionConfig.class), any())
+            ).thenReturn(mock(Tracer.class));
 
             // When
             var reactor = cut.create(anApi());
@@ -429,9 +438,9 @@ class DefaultApiReactorFactoryTest {
             // Given
             givenDefinition(ApiType.PROXY, false);
             when(openTelemetryConfiguration.isTracesEnabled()).thenReturn(true);
-            when(openTelemetryFactory.createTracer(any(), any(), any(), any(), any(), anyMap(), any(RedactionConfig.class))).thenReturn(
-                mock(Tracer.class)
-            );
+            when(
+                openTelemetryFactory.createTracer(any(), any(), any(), any(), any(), anyMap(), any(RedactionConfig.class), any())
+            ).thenReturn(mock(Tracer.class));
             var factory = new DefaultApiReactorFactory(
                 applicationContext,
                 configuration,
@@ -480,7 +489,16 @@ class DefaultApiReactorFactoryTest {
 
             // Then
             assertThat(reactor).extracting("tracingContext").extracting("instrumented", "enabled").containsExactly(false, false);
-            verify(openTelemetryFactory, never()).createTracer(any(), any(), any(), any(), any(), anyMap(), any(RedactionConfig.class));
+            verify(openTelemetryFactory, never()).createTracer(
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                anyMap(),
+                any(RedactionConfig.class),
+                any()
+            );
         }
 
         private List<TemplateVariableProvider> registerApiTemplateVariableProvider(List<TemplateVariableProvider> providers) {
@@ -552,14 +570,14 @@ class DefaultApiReactorFactoryTest {
             when(api.getOrganizationId()).thenReturn("org-id");
             when(api.getEnvironmentId()).thenReturn("env-id");
             when(openTelemetryConfiguration.isTracesEnabled()).thenReturn(true);
-            when(openTelemetryFactory.createTracer(any(), any(), any(), any(), any(), anyMap(), any(RedactionConfig.class))).thenReturn(
-                mock(Tracer.class)
-            );
+            when(
+                openTelemetryFactory.createTracer(any(), any(), any(), any(), any(), anyMap(), any(RedactionConfig.class), any())
+            ).thenReturn(mock(Tracer.class));
 
             cut.createTracingContext(api, "test-namespace");
 
             ArgumentCaptor<RedactionConfig> captor = ArgumentCaptor.forClass(RedactionConfig.class);
-            verify(openTelemetryFactory).createTracer(any(), any(), any(), any(), any(), anyMap(), captor.capture());
+            verify(openTelemetryFactory).createTracer(any(), any(), any(), any(), any(), anyMap(), captor.capture(), any());
             assertThat(captor.getValue().rules()).hasSize(1);
             assertThat(captor.getValue().rules().get(0).attributeNamePattern()).isEqualTo("enduser.id");
             assertThat(captor.getValue().rules().get(0).maskingStrategy()).isInstanceOf(FullMaskingStrategy.class);
@@ -588,9 +606,9 @@ class DefaultApiReactorFactoryTest {
             when(openTelemetryConfiguration.isTracesEnabled()).thenReturn(true);
             when(node.id()).thenReturn("node-id");
             when(node.application()).thenReturn("apim-gateway");
-            when(openTelemetryFactory.createTracer(any(), any(), any(), any(), any(), anyMap(), any(RedactionConfig.class))).thenReturn(
-                mock(Tracer.class)
-            );
+            when(
+                openTelemetryFactory.createTracer(any(), any(), any(), any(), any(), anyMap(), any(RedactionConfig.class), any())
+            ).thenReturn(mock(Tracer.class));
 
             cut.createTracingContext(api, "API_V4");
 
@@ -602,7 +620,8 @@ class DefaultApiReactorFactoryTest {
                 any(),
                 anyList(),
                 mapCaptor.capture(),
-                any(RedactionConfig.class)
+                any(RedactionConfig.class),
+                any()
             );
             assertThat(mapCaptor.getValue())
                 .containsEntry("gravitee.module", "apim")

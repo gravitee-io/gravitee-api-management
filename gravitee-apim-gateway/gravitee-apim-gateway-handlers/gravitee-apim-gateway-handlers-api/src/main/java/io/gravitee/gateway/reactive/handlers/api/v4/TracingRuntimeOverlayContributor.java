@@ -35,11 +35,15 @@ import io.gravitee.node.api.opentelemetry.redaction.RedactionRule;
 import io.gravitee.node.opentelemetry.OpenTelemetryFactory;
 import io.gravitee.node.opentelemetry.configuration.OpenTelemetryConfiguration;
 import io.gravitee.runtime.overlay.definition.tracing.TracingPayload;
+import io.opentelemetry.api.common.AttributeKey;
+import io.opentelemetry.sdk.trace.ReadableSpan;
+import io.opentelemetry.sdk.trace.SpanProcessor;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
 /**
@@ -53,8 +57,12 @@ import java.util.stream.Stream;
  *
  * <p>Known limitations:</p>
  * <ul>
- *     <li>the response statuses of the session filters are not read: a session filtered on statuses only captures every
- *     request;</li>
+ *     <li>a request whose response status the session does not list is captured, then dropped when it ends: it still pays
+ *     the whole verbose capture, bodies included, and is traced nowhere, not even by the tracing of the API, as the session
+ *     tracer replaced it for that request;</li>
+ *     <li>a request its client aborts reports the status 499;</li>
+ *     <li>a session filtered on statuses holds at most {@value #MAX_PENDING_SPANS} spans until their request ends: a
+ *     request beyond, or starting while the payload logging memory pressure guard is active, is dropped;</li>
  *     <li>the gateway rules ({@code services.opentelemetry.redactionRules}) still come first, as gravitee-node puts them
  *     ahead: a broad partial gateway rule wins over the session rules;</li>
  *     <li>other credentials stay in clear: an API key sent as a query parameter, API key headers declared by plans,
@@ -79,11 +87,16 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
     private static final String RESPONSE_HEADER = "http.response.header.";
     private static final List<String> POLICY_TOKEN_ATTRIBUTES = List.of("jwt.token", "oauth.token", "oauth.access_token");
     static final int DEFAULT_BODY_MAX_SIZE = 1024 * 1024;
+    static final int MAX_PENDING_SPANS = 10_000;
+    private static final AttributeKey<Long> RESPONSE_STATUS = AttributeKey.longKey("http.response.status_code");
+    // The OpenTelemetry instrumentation of gravitee-node only writes the stable key when otel.semconv-stability.opt-in asks for it
+    private static final AttributeKey<Long> OLD_RESPONSE_STATUS = AttributeKey.longKey("http.status_code");
 
     private final ApiTracerCreator apiTracerCreator;
     private final OpenTelemetryConfiguration openTelemetryConfiguration;
     private final RedactionConfig sessionRedaction;
     private final LiveSessionBodyCaptureSettings bodyCaptureSettings;
+    private final BooleanSupplier memoryPressureGuardActive;
 
     public TracingRuntimeOverlayContributor(
         final Node node,
@@ -105,6 +118,7 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
             loggableContentType,
             memoryPressureGuardActive
         );
+        this.memoryPressureGuardActive = memoryPressureGuardActive;
     }
 
     /**
@@ -160,7 +174,8 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
             ApiTracerCreator.V4_API_TYPE,
             ApiTracerCreator.APIM_MODULE,
             sessionRedaction.mergeWith(TracingRedactionMapper.toRedactionConfig(api)),
-            Map.of(LIVE_SESSION_ID_ATTRIBUTE, overlay.id())
+            Map.of(LIVE_SESSION_ID_ATTRIBUTE, overlay.id()),
+            exportProcessorDecorator(requestFilter)
         );
         var tracingContext = new TracingContext(tracer, true, true);
         try {
@@ -179,6 +194,24 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
                 requestFilter.selects(request.method(), request.uri())
             )
         );
+    }
+
+    private UnaryOperator<SpanProcessor> exportProcessorDecorator(final LiveSessionRequestFilter requestFilter) {
+        if (!requestFilter.hasStatuses()) {
+            return UnaryOperator.identity();
+        }
+        return exportProcessor ->
+            new RequestSelectingSpanProcessor(
+                exportProcessor,
+                root -> requestFilter.selectsStatus(responseStatus(root)),
+                MAX_PENDING_SPANS,
+                memoryPressureGuardActive
+            );
+    }
+
+    private static Long responseStatus(final ReadableSpan root) {
+        var status = root.getAttribute(RESPONSE_STATUS);
+        return status != null ? status : root.getAttribute(OLD_RESPONSE_STATUS);
     }
 
     private Map<String, Object> internalAttributes(final TracingPayload payload) {
