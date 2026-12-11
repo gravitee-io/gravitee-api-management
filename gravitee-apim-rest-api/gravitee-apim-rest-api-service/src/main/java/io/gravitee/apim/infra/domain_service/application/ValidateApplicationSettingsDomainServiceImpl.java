@@ -38,6 +38,7 @@ import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import io.gravitee.rest.api.service.ParameterService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.configuration.application.ApplicationTypeService;
+import io.gravitee.rest.api.service.exceptions.InvalidApplicationTypeException;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.security.cert.Certificate;
@@ -79,6 +80,11 @@ public class ValidateApplicationSettingsDomainServiceImpl implements ValidateApp
         if (input.settings() == null) {
             // treat missing settings as a valid simple application to allow creation without explicit configuration
             return Result.ofValue(input.sanitized(ApplicationSettings.builder().app(new SimpleApplicationSettings()).build()));
+        }
+
+        // As the import's application service checks them
+        if ((input.settings().getApp() == null) == (input.settings().getOauth() == null)) {
+            return Result.ofBoth(input, List.of(Error.severe("%s", new InvalidApplicationTypeException().getMessage())));
         }
 
         var errors = new ArrayList<Error>();
