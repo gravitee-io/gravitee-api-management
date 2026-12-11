@@ -27,17 +27,21 @@ import io.gravitee.apim.core.api.model.ApiWithFlows;
 import io.gravitee.apim.core.api.model.NewHttpApi;
 import io.gravitee.apim.core.api.model.factory.ApiModelFactory;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.membership.domain_service.ApiPrimaryOwnerFactory;
 import io.gravitee.apim.core.user.domain_service.ValidateUserInOrganizationDomainService;
 import io.gravitee.common.http.HttpMethod;
 import io.gravitee.definition.model.flow.Operator;
+import io.gravitee.definition.model.guardrail.GuardrailSteps;
 import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.definition.model.v4.flow.Flow;
 import io.gravitee.definition.model.v4.flow.selector.ConditionSelector;
 import io.gravitee.definition.model.v4.flow.selector.HttpSelector;
 import io.gravitee.rest.api.service.exceptions.ApiAlreadyExistsException;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
@@ -98,6 +102,7 @@ public class CreateHttpApiUseCase {
     public Output execute(Input input) {
         var auditInfo = input.auditInfo;
         ensureSuppliedIdIsFree(input.newHttpApi.getId());
+        refuseGuardrailStepsInInternalFlow(input.newHttpApi.getInternalFlow());
 
         if (input.primaryOwnerId != null) {
             validateUserInOrganizationDomainService.validateActive(input.primaryOwnerId, auditInfo.organizationId());
@@ -134,6 +139,23 @@ public class CreateHttpApiUseCase {
     private void ensureSuppliedIdIsFree(String suppliedId) {
         if (suppliedId != null && apiCrudService.existsById(suppliedId)) {
             throw new ApiAlreadyExistsException(suppliedId);
+        }
+    }
+
+    /**
+     * The Guardrails an API runs are indexed when its definition is updated, not when it is created: a Guardrail run by
+     * an internal flow given here would not be known to run, and could be deleted from under the API.
+     */
+    private static void refuseGuardrailStepsInInternalFlow(@Nullable Flow internalFlow) {
+        if (internalFlow == null) {
+            return;
+        }
+        boolean runsGuardrail = Stream.of(internalFlow.getRequest(), internalFlow.getResponse())
+            .filter(Objects::nonNull)
+            .flatMap(List::stream)
+            .anyMatch(step -> step != null && GuardrailSteps.POLICY.equals(step.getPolicy()));
+        if (runsGuardrail) {
+            throw new ValidationDomainException("An API cannot be created with an internal flow running a Guardrail");
         }
     }
 
