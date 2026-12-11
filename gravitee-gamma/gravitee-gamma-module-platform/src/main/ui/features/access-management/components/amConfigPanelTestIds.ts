@@ -22,4 +22,5 @@ export const AM_CONFIG_PANEL_TEST_IDS = {
     verifyButton: 'am-verify-button',
     cancelVerifyButton: 'am-cancel-verify-button',
     saveButton: 'am-save-button',
+    readOnlyNotice: 'am-read-only-notice',
 } as const;

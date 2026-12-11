@@ -43,7 +43,7 @@ import {
 } from '@gravitee/graphene-core';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
-import { useEnvironment } from '@gravitee/gamma-modules-sdk';
+import { useEnvironment, useHasPermission } from '@gravitee/gamma-modules-sdk';
 
 import { AM_CONFIG_PANEL_TEST_IDS } from './amConfigPanelTestIds';
 import { resolveOrganizationId } from '../../../shared/api/apimClient';
@@ -361,7 +361,9 @@ export function AmConfigPanel({ onSaved, onCancel }: Props) {
 
     const typedOrigin = originOf(form.baseUrl.trim());
     const tokenRequired = form.hadAccessToken && !form.accessToken.trim() && typedOrigin !== null && typedOrigin !== originOf(savedBaseUrl);
+    const canEdit = useHasPermission({ anyOf: ['organization-settings-u'] });
     const canSaveConnection =
+        canEdit &&
         Boolean(form.baseUrl) &&
         Boolean(form.amOrganizationId.trim()) &&
         Boolean(form.accessToken || form.hadAccessToken) &&
@@ -414,11 +416,21 @@ export function AmConfigPanel({ onSaved, onCancel }: Props) {
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="grid gap-4">
+                    {!canEdit && (
+                        <Alert data-testid={AM_CONFIG_PANEL_TEST_IDS.readOnlyNotice}>
+                            <AlertTitle>Read only</AlertTitle>
+                            <AlertDescription>
+                                This connection is shared by every environment of the organization. Only an organization administrator can
+                                change or verify it.
+                            </AlertDescription>
+                        </Alert>
+                    )}
                     <TextField
                         label="Gravitee Access Management base URL"
                         value={form.baseUrl}
                         onChange={v => setField('baseUrl', v)}
                         placeholder="http://localhost:8093"
+                        disabled={!canEdit}
                         testId={AM_CONFIG_PANEL_TEST_IDS.baseUrlInput}
                     />
 
@@ -427,6 +439,7 @@ export function AmConfigPanel({ onSaved, onCancel }: Props) {
                         value={form.amOrganizationId}
                         onChange={v => setField('amOrganizationId', v)}
                         placeholder="DEFAULT"
+                        disabled={!canEdit}
                         testId={AM_CONFIG_PANEL_TEST_IDS.organizationInput}
                     />
 
@@ -438,6 +451,7 @@ export function AmConfigPanel({ onSaved, onCancel }: Props) {
                             form.hadAccessToken && !tokenRequired ? '●●●●●●●● (saved — leave blank to keep)' : 'Bearer token issued by AM'
                         }
                         type="password"
+                        disabled={!canEdit}
                         testId={AM_CONFIG_PANEL_TEST_IDS.accessTokenInput}
                         error={tokenRequired ? 'Enter the service-account token again to use a new Access Management host.' : undefined}
                         errorTestId={AM_CONFIG_PANEL_TEST_IDS.tokenRequiredHint}
@@ -448,7 +462,7 @@ export function AmConfigPanel({ onSaved, onCancel }: Props) {
                             type="button"
                             variant="outline"
                             onClick={handleTest}
-                            disabled={testing || !form.baseUrl || tokenRequired}
+                            disabled={!canEdit || testing || !form.baseUrl || tokenRequired}
                             data-testid={AM_CONFIG_PANEL_TEST_IDS.verifyButton}
                         >
                             {testing ? 'Verifying…' : 'Verify & Load'}
