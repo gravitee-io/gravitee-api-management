@@ -1,0 +1,100 @@
+/*
+ * Copyright © 2015 The Gravitee team (http://gravitee.io)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.gravitee.apim.core.portal_page.domain_service;
+
+import io.gravitee.apim.core.DomainService;
+import io.gravitee.apim.core.async_api.AsyncApi;
+import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.gravitee_markdown.GraviteeMarkdown;
+import io.gravitee.apim.core.open_api.OpenApi;
+import io.gravitee.apim.core.portal.model.PortalVisibility;
+import io.gravitee.apim.core.portal_page.model.AsyncApiPageContent;
+import io.gravitee.apim.core.portal_page.model.AutomationMetadata;
+import io.gravitee.apim.core.portal_page.model.GraviteeMarkdownPageContent;
+import io.gravitee.apim.core.portal_page.model.OpenApiPageContent;
+import io.gravitee.apim.core.portal_page.model.PortalPageContent;
+import io.gravitee.apim.core.portal_page.model.RedocConfiguration;
+import io.gravitee.apim.core.portal_page.model.UpdatePortalPageContent;
+import io.gravitee.apim.core.portal_page.query_service.PortalPageContentQueryService;
+import io.gravitee.apim.core.validation.Validator;
+import java.util.List;
+import java.util.Optional;
+import lombok.RequiredArgsConstructor;
+
+/**
+ * Every check an Automation API API documentation write runs, without writing: the dry run and the write both call it, so
+ * the dry run refuses what the write refuses.
+ */
+@DomainService
+@RequiredArgsConstructor
+public class ValidateApiDocumentationWriteDomainService {
+
+    private final ValidateApiDocumentationDomainService validator;
+    private final PortalPageContentQueryService portalPageContentQueryService;
+    private final PortalPageContentValidatorService pageContentValidatorService;
+    private final ApiDocumentationSyncDomainService syncDomainService;
+
+    public record Input(ValidateApiDocumentationDomainService.Input declared, PortalVisibility visibility) {}
+
+    /** What the checks found, and the page the write stores. */
+    public record Validated(ValidateApiDocumentationDomainService.Input sanitized, Optional<PortalPageContent<?>> existing) {
+        /** The stored page, when the write updates it in place: a page of another type is replaced. */
+        public Optional<PortalPageContent<?>> sameTypeUpdate() {
+            return existing.filter(current -> current.getType() == sanitized.type());
+        }
+
+        public UpdatePortalPageContent updateContent() {
+            return UpdatePortalPageContent.builder().content(sanitized.content()).build();
+        }
+
+        public AutomationMetadata automationMetadata() {
+            return new AutomationMetadata(
+                AutomationMetadata.ReferenceType.API,
+                sanitized.apiId(),
+                sanitized.name(),
+                Optional.ofNullable(sanitized.location()),
+                Optional.ofNullable(sanitized.order())
+            );
+        }
+
+        public PortalPageContent<?> newContent() {
+            var id = sanitized.portalPageContentId();
+            var orgId = sanitized.auditInfo().organizationId();
+            var envId = sanitized.auditInfo().environmentId();
+            var meta = automationMetadata();
+            return switch (sanitized.type()) {
+                case GRAVITEE_MARKDOWN -> new GraviteeMarkdownPageContent(id, orgId, envId, GraviteeMarkdown.of(sanitized.content()), meta);
+                case OPENAPI -> new OpenApiPageContent(id, orgId, envId, OpenApi.of(sanitized.content()), new RedocConfiguration(), meta);
+                case ASYNCAPI -> new AsyncApiPageContent(id, orgId, envId, AsyncApi.of(sanitized.content()), meta);
+            };
+        }
+    }
+
+    /** The validator's errors; once it accepts, the checks against the stored page, which throw. */
+    public Validator.Result<Validated> validate(Input input) {
+        var validation = validator.validateAndSanitize(input.declared());
+        var errors = validation.errors().orElseGet(List::of);
+        if (validation.severe().isPresent()) {
+            return Validator.Result.ofErrors(errors);
+        }
+
+        var sanitized = validation.value().orElseThrow(() -> new ValidationDomainException("Unable to sanitize api documentation"));
+        var validated = new Validated(sanitized, portalPageContentQueryService.findById(sanitized.portalPageContentId()));
+        syncDomainService.validatePlacement(sanitized.auditInfo(), validated.newContent(), input.visibility());
+        validated.sameTypeUpdate().ifPresent(current -> pageContentValidatorService.validateForUpdate(current, validated.updateContent()));
+        return Validator.Result.ofBoth(validated, errors);
+    }
+}
