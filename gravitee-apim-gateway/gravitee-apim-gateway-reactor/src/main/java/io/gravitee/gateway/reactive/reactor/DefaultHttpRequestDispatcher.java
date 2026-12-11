@@ -74,6 +74,7 @@ import io.vertx.core.net.HostAndPort;
 import io.vertx.rxjava3.core.http.HttpHeaders;
 import io.vertx.rxjava3.core.http.HttpServerRequest;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import lombok.CustomLog;
 
 /**
@@ -699,6 +700,10 @@ public class DefaultHttpRequestDispatcher implements HttpRequestDispatcher {
         io.gravitee.gateway.http.vertx.VertxHttpServerRequest request
     ) {
         SimpleExecutionContext simpleExecutionContext = new SimpleExecutionContext(request, request.createResponse());
+        simpleExecutionContext.setAttribute(
+            V3InvokerAttributes.ATTR_INTERNAL_V3_RESPONSE_HEAD_SENT,
+            (BooleanSupplier) () -> httpServerRequest.response().headWritten()
+        );
 
         if (requestTimeoutConfiguration.getRequestTimeout() > 0 && !isV3WebSocket(httpServerRequest)) {
             final long vertxTimerId = vertx.setTimer(requestTimeoutConfiguration.getRequestTimeout(), event -> {
