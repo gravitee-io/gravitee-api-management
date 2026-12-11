@@ -320,6 +320,7 @@ describe('platform nav visibility', () => {
                 'tenants',
                 'entrypoints-and-sharding-tags',
                 'policy-studio',
+                'custom-plugins',
                 'access-management',
                 'authentication',
                 'management-and-schedulers',
@@ -338,6 +339,19 @@ describe('platform nav visibility', () => {
         expect(isNavItemVisible('policy-studio', visibility(['organization-policies-u']))).toBe(false);
         expect(isNavItemVisible('policy-studio', visibility(['organization-settings-r', 'organization-policies-u']))).toBe(true);
         expect(isNavItemVisible('policy-studio', visibility(['organization-settings-r']))).toBe(false);
+    });
+
+    it('gates Custom plugins on organization-policies-r after the org settings gate, like Policy Studio', () => {
+        expect(requiresOrganizationSettingsGate('custom-plugins')).toBe(true);
+        expect(pageGuardForNavItem('custom-plugins')).toEqual({
+            anyOf: ['organization-policies-r'],
+            alsoAnyOf: ['organization-settings-r', 'organization-settings-u'],
+        });
+        expect(isNavItemVisible('custom-plugins', visibility(['organization-settings-r', 'organization-policies-r']))).toBe(true);
+        expect(isNavItemVisible('custom-plugins', visibility(['organization-policies-r']))).toBe(false);
+        expect(isNavItemVisible('custom-plugins', visibility(['organization-settings-r', 'organization-policies-c']))).toBe(false);
+        expect(isNavItemVisible('custom-plugins', visibility([...ORGANIZATION_USER, ...ENVIRONMENT_ADMIN]))).toBe(false);
+        expect(isNavItemVisible('custom-plugins', visibility([...ORGANIZATION_ADMIN]))).toBe(true);
     });
 
     it('does not show Tenants without organization-tenant-r even with the org settings gate', () => {
