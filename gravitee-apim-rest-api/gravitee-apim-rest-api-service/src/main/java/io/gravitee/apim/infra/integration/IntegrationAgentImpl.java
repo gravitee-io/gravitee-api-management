@@ -28,8 +28,6 @@ import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.apim.core.integration.model.IntegrationSubscription;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
-import io.gravitee.apim.core.subscription_form.domain_service.SubscriptionFormResolutionDomainService;
-import io.gravitee.apim.core.subscription_form.model.SubscriptionForm;
 import io.gravitee.apim.infra.adapter.IntegrationAdapter;
 import io.gravitee.definition.model.federation.FederatedApi;
 import io.gravitee.definition.model.federation.SubscriptionParameter;
@@ -55,7 +53,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import lombok.CustomLog;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
@@ -66,16 +63,13 @@ public class IntegrationAgentImpl implements IntegrationAgent {
 
     private final Optional<ExchangeController> exchangeController;
     private final IntegrationAgentCapabilities agentCapabilities;
-    private final SubscriptionFormResolutionDomainService subscriptionFormResolutionDomainService;
 
     public IntegrationAgentImpl(
         @Qualifier("integrationExchangeController") Optional<ExchangeController> exchangeController,
-        IntegrationAgentCapabilities agentCapabilities,
-        SubscriptionFormResolutionDomainService subscriptionFormResolutionDomainService
+        IntegrationAgentCapabilities agentCapabilities
     ) {
         this.exchangeController = exchangeController;
         this.agentCapabilities = agentCapabilities;
-        this.subscriptionFormResolutionDomainService = subscriptionFormResolutionDomainService;
     }
 
     @Override
@@ -196,23 +190,19 @@ public class IntegrationAgentImpl implements IntegrationAgent {
     }
 
     /**
-     * The values the consumer entered in the subscription form of the API: the other keys of the subscription metadata
-     * are written by the server or the provider.
+     * The metadata of a federated subscription only holds the values the consumer entered in the subscription form until the
+     * provider accepts it. They are sent as stored: filtering them on the current form would drop values the admin removed
+     * from the form in the meantime, and the agent would subscribe with fewer filters, or none.
      */
     private Map<String, String> subscriptionValues(SubscriptionEntity subscription) {
-        if (subscription.getMetadata() == null || subscription.getMetadata().isEmpty()) {
+        if (subscription.getMetadata() == null) {
             return Map.of();
         }
-        Set<String> formFieldKeys = subscriptionFormResolutionDomainService
-            .resolveForApi(subscription.getEnvironmentId(), subscription.getApiId())
-            .map(SubscriptionForm::getValidationConstraints)
-            .map(constraints -> constraints.byFieldKey().keySet())
-            .orElse(Set.of());
         var values = new HashMap<String, String>();
         subscription
             .getMetadata()
             .forEach((key, value) -> {
-                if (value != null && formFieldKeys.contains(key)) {
+                if (value != null) {
                     values.put(key, value);
                 }
             });
