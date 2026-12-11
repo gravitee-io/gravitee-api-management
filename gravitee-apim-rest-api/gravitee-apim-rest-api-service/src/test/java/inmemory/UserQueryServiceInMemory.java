@@ -16,6 +16,7 @@
 package inmemory;
 
 import io.gravitee.apim.core.user.model.BaseUserEntity;
+import io.gravitee.apim.core.user.model.IdpSource;
 import io.gravitee.apim.core.user.model.User;
 import io.gravitee.apim.core.user.model.UserSearchQuery;
 import io.gravitee.apim.core.user.query_service.UserQueryService;
@@ -44,6 +45,16 @@ public class UserQueryServiceInMemory implements UserQueryService, InMemoryAlter
             .filter(user -> normalizedQuery.isBlank() || matches(user, normalizedQuery))
             .map(this::toUser)
             .toList();
+    }
+
+    @Override
+    public long countPeople(String organizationId) {
+        return storage
+            .stream()
+            .filter(user -> organizationId.equals(user.getOrganizationId()))
+            .filter(user -> "ACTIVE".equals(user.getStatus()) || "PENDING".equals(user.getStatus()))
+            .filter(user -> !IdpSource.CLOUD_TOKEN.equals(user.getSource()))
+            .count();
     }
 
     private boolean matches(BaseUserEntity user, String query) {
