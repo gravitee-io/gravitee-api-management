@@ -92,4 +92,30 @@ class CorsSimpleRequestProcessorTest extends AbstractProcessorTest {
         verify(spyResponseHeaders).remove(eq(HttpHeaderNames.ACCESS_CONTROL_ALLOW_ORIGIN));
         verify(spyResponseHeaders).remove(eq(HttpHeaderNames.ACCESS_CONTROL_EXPOSE_HEADERS));
     }
+
+    @Test
+    public void should_decide_on_the_kept_origin_when_the_flows_took_the_origin_header_off() {
+        api.getProxy().getCors().setAccessControlAllowOrigin(Set.of("https://console.example.test"));
+        spyCtx.setAttribute(CorsSimpleRequestProcessor.ATTR_CORS_ORIGIN, "https://console.example.test");
+        corsSimpleRequestProcessor.execute(spyCtx).test().assertResult();
+        assertThat(spyResponseHeaders.get(HttpHeaderNames.ACCESS_CONTROL_ALLOW_ORIGIN)).isEqualTo("https://console.example.test");
+    }
+
+    @Test
+    public void should_still_refuse_a_kept_origin_that_is_not_allowed() {
+        api.getProxy().getCors().setAccessControlAllowOrigin(Set.of("https://console.example.test"));
+        spyRequestHeaders.set(ORIGIN, "https://console.example.test");
+        spyCtx.setAttribute(CorsSimpleRequestProcessor.ATTR_CORS_ORIGIN, "https://other.example.test");
+        corsSimpleRequestProcessor.execute(spyCtx).test().assertResult();
+        assertThat(spyResponseHeaders.contains(HttpHeaderNames.ACCESS_CONTROL_ALLOW_ORIGIN)).isFalse();
+    }
+
+    @Test
+    public void should_read_the_origin_header_when_no_origin_is_kept() {
+        api.getProxy().getCors().setAccessControlAllowOrigin(Set.of("https://console.example.test"));
+        spyRequestHeaders.set(ORIGIN, "https://console.example.test");
+        spyCtx.setAttribute(CorsSimpleRequestProcessor.ATTR_CORS_ORIGIN, " ");
+        corsSimpleRequestProcessor.execute(spyCtx).test().assertResult();
+        assertThat(spyResponseHeaders.get(HttpHeaderNames.ACCESS_CONTROL_ALLOW_ORIGIN)).isEqualTo("https://console.example.test");
+    }
 }
