@@ -25,8 +25,23 @@ import java.util.Optional;
 public interface AmConnectionRepository {
     Optional<AmConnection> findByOrg(String orgId);
 
-    /** The connection without its token, so a token that can no longer be decrypted does not block the read. */
-    Optional<AmConnection> findByOrgWithoutToken(String orgId);
+    /**
+     * The connection without its token, so a token that can no longer be decrypted does not block the read.
+     * The default reads through {@link #findByOrg} and only keeps an implementation written before this method compiling.
+     */
+    default Optional<AmConnection> findByOrgWithoutToken(String orgId) {
+        return findByOrg(orgId).map(c ->
+            new AmConnection(
+                c.baseUrl(),
+                null,
+                c.amOrganizationId(),
+                c.environmentId(),
+                c.defaultDomainId(),
+                c.defaultDomainHrid(),
+                c.gatewayUrl()
+            )
+        );
+    }
 
     boolean hasTokenForOrg(String orgId);
 
