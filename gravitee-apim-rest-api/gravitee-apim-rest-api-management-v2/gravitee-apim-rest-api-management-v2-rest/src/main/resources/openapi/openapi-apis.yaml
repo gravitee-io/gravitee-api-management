@@ -259,6 +259,8 @@ paths:
                 Get a specific API.
 
                 User must have at least one management (create, update, or delete) permission on the API to access it.
+
+                Without API_DEFINITION[READ], the API comes without its flows, endpoints, properties, services, resources and response templates.
             operationId: getApi
             responses:
                 "200":
@@ -407,7 +409,7 @@ paths:
 
                 User must have the API_DEFINITION[READ] permission.
 
-                Without both API_PLAN[READ] and API_GATEWAY_DEFINITION[READ], the plans of the deployment leave out their security configuration, flows, paths, selection rule and tags.
+                Without both API_PLAN[READ] and API_GATEWAY_DEFINITION[READ], the plans of the deployment leave out their security configuration, flows, paths, selection rule, tags and excluded groups.
             operationId: getCurrentApiDeployment
             responses:
                 "200":
@@ -557,7 +559,7 @@ paths:
                  - API_METADATA[READ] for the API's metadata
                  - API_DOCUMENTATION[READ] for the API's documentation pages
 
-                Without both API_PLAN[READ] and API_GATEWAY_DEFINITION[READ], the exported plans leave out their security configuration, flows, selection rule, tags and excluded groups.
+                Without both API_PLAN[READ] and API_GATEWAY_DEFINITION[READ], the exported plans leave out their security configuration, flows, paths, selection rule, tags and excluded groups.
             operationId: exportApiDefinition
             responses:
                 "200":
@@ -640,6 +642,8 @@ paths:
         description: |-
           Promote the API to another environment.
           User must have the API_DEFINITION[UPDATE] permission.
+
+          Without both API_PLAN[READ] and API_GATEWAY_DEFINITION[READ], the plans of the returned `apiDefinition` leave out their security configuration, flows, paths, selection rule, tags and excluded groups. The promotion itself carries the full plans.
         operationId: promoteApi
         requestBody:
           content:
@@ -2671,7 +2675,7 @@ paths:
 
                 User must have the API_EVENT[READ] permission.
 
-                Without both API_PLAN[READ] and API_GATEWAY_DEFINITION[READ], the plans in the event payload leave out their security configuration, flows, paths, selection rule and tags.
+                Without both API_PLAN[READ] and API_GATEWAY_DEFINITION[READ], the plans in the event payload leave out their security configuration, flows, paths, selection rule, tags and excluded groups.
             operationId: getApiEvents
             responses:
                 "200":
@@ -2692,7 +2696,7 @@ paths:
 
                 User must have the API_EVENT[READ] permission.
 
-                Without both API_PLAN[READ] and API_GATEWAY_DEFINITION[READ], the plans in the event payload leave out their security configuration, flows, paths, selection rule and tags.
+                Without both API_PLAN[READ] and API_GATEWAY_DEFINITION[READ], the plans in the event payload leave out their security configuration, flows, paths, selection rule, tags and excluded groups.
             operationId: getApiEventById
             responses:
                 "200":
@@ -3147,7 +3151,7 @@ paths:
             description: |-
                 User must have the UPDATE permission on API_DEFINITION to use this service
 
-                Without both API_PLAN[READ] and API_GATEWAY_DEFINITION[READ], the plans in the event payload leave out their security configuration, flows, paths, selection rule and tags.
+                Without both API_PLAN[READ] and API_GATEWAY_DEFINITION[READ], the plans in the event payload leave out their security configuration, flows, paths, selection rule, tags and excluded groups.
             operationId: debugApi
             requestBody:
                 content:
