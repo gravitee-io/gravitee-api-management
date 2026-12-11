@@ -32,6 +32,7 @@ import io.gravitee.apim.rest.api.automation.model.KafkaListener;
 import io.gravitee.apim.rest.api.automation.model.LegacyAPIV4Spec;
 import io.gravitee.apim.rest.api.automation.model.Listener;
 import io.gravitee.apim.rest.api.automation.model.McpSelector;
+import io.gravitee.apim.rest.api.automation.model.MqttListener;
 import io.gravitee.apim.rest.api.automation.model.PageV4;
 import io.gravitee.apim.rest.api.automation.model.PlanV4;
 import io.gravitee.apim.rest.api.automation.model.ResponseTemplate;
@@ -158,6 +159,8 @@ public interface ApiMapper {
 
     io.gravitee.rest.api.management.v2.rest.model.KafkaListener map(KafkaListener listener);
 
+    io.gravitee.rest.api.management.v2.rest.model.MqttListener map(MqttListener listener);
+
     io.gravitee.rest.api.management.v2.rest.model.SubscriptionListener map(SubscriptionListener listener);
 
     HttpListener map(io.gravitee.rest.api.management.v2.rest.model.HttpListener listener);
@@ -165,6 +168,8 @@ public interface ApiMapper {
     TcpListener map(io.gravitee.rest.api.management.v2.rest.model.TcpListener listener);
 
     KafkaListener map(io.gravitee.rest.api.management.v2.rest.model.KafkaListener listener);
+
+    MqttListener map(io.gravitee.rest.api.management.v2.rest.model.MqttListener listener);
 
     SubscriptionListener map(io.gravitee.rest.api.management.v2.rest.model.SubscriptionListener listener);
 
@@ -291,6 +296,8 @@ public interface ApiMapper {
                     return new io.gravitee.rest.api.management.v2.rest.model.Listener(map(listener.getTcpListener()));
                 } else if (listener.getActualInstance() instanceof KafkaListener) {
                     return new io.gravitee.rest.api.management.v2.rest.model.Listener(map(listener.getKafkaListener()));
+                } else if (listener.getActualInstance() instanceof MqttListener) {
+                    return new io.gravitee.rest.api.management.v2.rest.model.Listener(map(listener.getMqttListener()));
                 } else if (listener.getActualInstance() instanceof SubscriptionListener) {
                     return new io.gravitee.rest.api.management.v2.rest.model.Listener(map(listener.getSubscriptionListener()));
                 }
@@ -373,6 +380,8 @@ public interface ApiMapper {
                     return new Listener(map(listener.getTcpListener()));
                 } else if (listener.getActualInstance() instanceof io.gravitee.rest.api.management.v2.rest.model.KafkaListener) {
                     return new Listener(map(listener.getKafkaListener()));
+                } else if (listener.getActualInstance() instanceof io.gravitee.rest.api.management.v2.rest.model.MqttListener) {
+                    return new Listener(map(listener.getMqttListener()));
                 } else if (listener.getActualInstance() instanceof io.gravitee.rest.api.management.v2.rest.model.SubscriptionListener) {
                     return new Listener(map(listener.getSubscriptionListener()));
                 }

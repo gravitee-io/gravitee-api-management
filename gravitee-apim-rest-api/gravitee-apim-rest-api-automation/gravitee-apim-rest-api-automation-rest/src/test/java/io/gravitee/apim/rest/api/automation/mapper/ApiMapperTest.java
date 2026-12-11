@@ -21,11 +21,15 @@ import io.gravitee.apim.core.api.model.crd.ApiCRDStatus;
 import io.gravitee.apim.rest.api.automation.model.ApiV4Spec;
 import io.gravitee.apim.rest.api.automation.model.BaseSelector;
 import io.gravitee.apim.rest.api.automation.model.FlowV4;
+import io.gravitee.apim.rest.api.automation.model.Listener;
+import io.gravitee.apim.rest.api.automation.model.ListenerType;
 import io.gravitee.apim.rest.api.automation.model.McpSelector;
+import io.gravitee.apim.rest.api.automation.model.MqttListener;
 import io.gravitee.apim.rest.api.automation.model.NavigationPath;
 import io.gravitee.apim.rest.api.automation.model.PlanV4;
 import io.gravitee.apim.rest.api.automation.model.PortalVisibility;
 import io.gravitee.apim.rest.api.automation.model.Selector;
+import io.gravitee.rest.api.management.v2.rest.model.ApiCRDSpec;
 import io.gravitee.rest.api.management.v2.rest.model.PlanCRD;
 import java.util.List;
 import java.util.Map;
@@ -143,6 +147,28 @@ class ApiMapperTest {
                 assertThat(selector.getType()).isEqualTo(BaseSelector.TypeEnum.MCP);
                 assertThat(selector.getMethods()).containsExactly("tools/call");
             });
+    }
+
+    @Test
+    void should_keep_an_mqtt_listener_through_the_write_and_the_read_mappings() {
+        var mqttListener = new MqttListener().host("sensors");
+        mqttListener.setType(ListenerType.MQTT);
+        mqttListener.setServers(List.of("server-1"));
+
+        var written = ApiMapper.INSTANCE.mapApiV4SpecListeners(new ApiV4Spec().listeners(List.of(new Listener(mqttListener))));
+        var read = ApiMapper.INSTANCE.mapApiCRDSpecListeners(ApiCRDSpec.builder().listeners(written).build());
+
+        SoftAssertions.assertSoftly(soft -> {
+            soft.assertThat(written).hasSize(1);
+            soft
+                .assertThat(written.getFirst().getActualInstance())
+                .isInstanceOf(io.gravitee.rest.api.management.v2.rest.model.MqttListener.class);
+            soft.assertThat(written.getFirst().getMqttListener().getHost()).isEqualTo("sensors");
+            soft.assertThat(read).hasSize(1);
+            soft.assertThat(read.getFirst().getMqttListener().getHost()).isEqualTo("sensors");
+            soft.assertThat(read.getFirst().getMqttListener().getType()).isEqualTo(ListenerType.MQTT);
+            soft.assertThat(read.getFirst().getMqttListener().getServers()).containsExactly("server-1");
+        });
     }
 
     @Test
