@@ -26,6 +26,10 @@ public class ApiNotDeployableException extends AbstractManagementException {
         super(message);
     }
 
+    public static ApiNotDeployableException withoutPublishedPlanToStart(String apiId) {
+        return new ApiNotDeployableException("The API {" + apiId + "} can not be started without at least one published plan");
+    }
+
     @Override
     public int getHttpStatusCode() {
         return HttpStatusCode.BAD_REQUEST_400;
