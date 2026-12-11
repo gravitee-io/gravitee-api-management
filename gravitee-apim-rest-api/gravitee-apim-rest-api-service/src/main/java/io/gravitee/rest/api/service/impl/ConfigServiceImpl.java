@@ -651,6 +651,7 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
             portalConfigEntity.getOpenAPIDocViewer().getOpenAPIDocType(),
             portalConfigEntity.getPlan(),
             portalConfigEntity.getPlan().getSecurity(),
+            portalConfigEntity.getPlan().getSecurity().getApiKeyRenewal(),
             portalConfigEntity.getPortal(),
             portalConfigEntity.getPortal().getApis(),
             portalConfigEntity.getPortal().getAnalytics(),

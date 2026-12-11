@@ -18,6 +18,7 @@ package io.gravitee.apim.infra.spring.validator;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -25,10 +26,13 @@ import io.gravitee.node.api.configuration.Configuration;
 import io.gravitee.rest.api.model.parameters.Key;
 import jakarta.validation.*;
 import java.util.Set;
+import org.hibernate.validator.messageinterpolation.ParameterMessageInterpolator;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
@@ -117,10 +121,56 @@ class GraviteePropertiesValidatorTest {
         });
     }
 
+    @Test
+    void should_not_throw_if_the_previous_key_expiry_is_not_configured() {
+        assertWithRealValidation(() -> assertDoesNotThrow(() -> cut.validateProperties()));
+    }
+
+    @Test
+    void should_not_throw_if_the_previous_key_expiry_is_valid() {
+        lenient()
+            .when(configuration.getProperty(Key.PLAN_SECURITY_APIKEY_RENEWAL_PREVIOUS_KEY_EXPIRY.key(), String.class))
+            .thenReturn("P14D");
+
+        assertWithRealValidation(() -> assertDoesNotThrow(() -> cut.validateProperties()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "banana", "PT30M", "PT1H30M", "P31D" })
+    void should_throw_if_the_previous_key_expiry_is_invalid(String previousKeyExpiry) {
+        lenient()
+            .when(configuration.getProperty(Key.PLAN_SECURITY_APIKEY_RENEWAL_PREVIOUS_KEY_EXPIRY.key(), String.class))
+            .thenReturn(previousKeyExpiry);
+
+        assertWithRealValidation(() ->
+            assertThatThrownBy(() -> cut.validateProperties())
+                .isInstanceOf(ConstraintViolationException.class)
+                .hasMessageContaining("Previous API key expiry")
+        );
+    }
+
     private void assertWithMockedValidation(Runnable testCase) {
         try (MockedStatic<Validation> validationMock = Mockito.mockStatic(Validation.class)) {
             validationMock.when(Validation::buildDefaultValidatorFactory).thenReturn(validatorFactory);
             when(validatorFactory.getValidator()).thenReturn(validator);
+
+            cut = new GraviteePropertiesValidator(configuration);
+
+            testCase.run();
+        }
+    }
+
+    // The test classpath has no EL implementation, so the default factory cannot be built here.
+    private void assertWithRealValidation(Runnable testCase) {
+        final Validator realValidator = Validation.byDefaultProvider()
+            .configure()
+            .messageInterpolator(new ParameterMessageInterpolator())
+            .buildValidatorFactory()
+            .getValidator();
+
+        try (MockedStatic<Validation> validationMock = Mockito.mockStatic(Validation.class)) {
+            validationMock.when(Validation::buildDefaultValidatorFactory).thenReturn(validatorFactory);
+            when(validatorFactory.getValidator()).thenReturn(realValidator);
 
             cut = new GraviteePropertiesValidator(configuration);
 

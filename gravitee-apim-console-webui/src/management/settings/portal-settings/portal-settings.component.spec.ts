@@ -129,6 +129,24 @@ describe('PortalSettingsComponent', () => {
       });
     });
 
+    it('keeps a plan security setting the console has no control for', async () => {
+      const stored = fakePortalSettings();
+      portalSettingsMock = {
+        ...stored,
+        plan: { security: { ...stored.plan.security, apiKeyRenewal: { previousKeyExpiry: 'P14D' } } },
+      };
+      expectPortalSettingsGetRequest(portalSettingsMock);
+
+      const companyInput = await loader.getHarness(MatInputHarness.with({ selector: '[formControlName=apikeyHeader' }));
+      await companyInput.setValue('Test company');
+      const saveBar = await loader.getHarness(GioSaveBarHarness);
+      await saveBar.clickSubmit();
+
+      const req = httpTestingController.expectOne(`${CONSTANTS_TESTING.env.baseURL}/settings`);
+      expect(req.request.method).toEqual('POST');
+      expect(req.request.body.plan.security.apiKeyRenewal).toEqual({ previousKeyExpiry: 'P14D' });
+    });
+
     it('display settings form and edit Console fields', async () => {
       portalSettingsMock = fakePortalSettings();
       expectPortalSettingsGetRequest(portalSettingsMock);
