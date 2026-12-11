@@ -64,6 +64,7 @@ import io.gravitee.apim.core.audit.model.event.PlanAuditEvent;
 import io.gravitee.apim.core.cluster.domain_service.ClusterBindingPermissionDomainService;
 import io.gravitee.apim.core.cluster.exception.ClusterBindingNotAllowedException;
 import io.gravitee.apim.core.cluster.model.Cluster;
+import io.gravitee.apim.core.deployment.service_provider.ApiDeploymentContributions;
 import io.gravitee.apim.core.deployment.service_provider.ApiDeploymentGate;
 import io.gravitee.apim.core.event.model.Event;
 import io.gravitee.apim.core.exception.ConflictDomainException;
@@ -124,7 +125,9 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -172,6 +175,12 @@ class RollbackApiUseCaseTest {
     private final ClusterQueryServiceInMemory clusterQueryService = new ClusterQueryServiceInMemory();
     private final PermissionDomainService permissionDomainService = mock(PermissionDomainService.class);
     private final ApiDeploymentGate apiDeploymentValidator = mock(ApiDeploymentGate.class);
+    /** What a module answers for the API's plans, by definition; empty when none manages them. */
+    private Optional<List<io.gravitee.definition.model.v4.plan.Plan>> contributedPlans = Optional.empty();
+    private Function<io.gravitee.definition.model.v4.Api, Optional<List<io.gravitee.definition.model.v4.plan.Plan>>> contribution =
+        definition -> contributedPlans;
+    private final ApiDeploymentContributions deploymentContributions = (organizationId, environmentId, definition) ->
+        contribution.apply(definition);
 
     @Mock
     CreatePlanDomainService createPlanDomainService;
@@ -260,7 +269,8 @@ class RollbackApiUseCaseTest {
                 permissionDomainService,
                 new CredentialCrudServiceInMemory(),
                 GraviteeJacksonMapper.getInstance()
-            )
+            ),
+            deploymentContributions
         );
 
         this.initializePrimaryOwnerData();
@@ -1040,6 +1050,156 @@ class RollbackApiUseCaseTest {
 
         assertClosePlanAuditHasBeenCreated(existingPlanToClose);
         assertRollbackAuditHasBeenCreated();
+    }
+
+    @Test
+    void should_leave_the_stored_plans_as_they_are_when_a_module_contributes_the_api_s_plans() throws JsonProcessingException {
+        // Given
+        Plan storedPlan = givenExistingPlan(
+            PlanFixtures.aPlanHttpV4().toBuilder().id("stored-plan").referenceId(existingApi.getId()).name("stored-plan-name").build()
+        );
+        var contributedPlan = io.gravitee.definition.model.v4.plan.Plan.builder()
+            .id("contributed-plan")
+            .name("contributed-plan-name")
+            .status(PlanStatus.PUBLISHED)
+            .security(io.gravitee.definition.model.v4.plan.PlanSecurity.builder().type("module-security").build())
+            .build();
+        contributedPlans = Optional.of(List.of(contributedPlan));
+        var eventApiDefinition = io.gravitee.definition.model.v4.Api.builder()
+            .id(existingApi.getId())
+            .name("api-name")
+            .apiVersion("1.0.0")
+            .plans(Map.of("contributed-plan", contributedPlan))
+            .build();
+        var apiRepositoryModel = io.gravitee.repository.management.model.Api.builder()
+            .id(eventApiDefinition.getId())
+            .name(eventApiDefinition.getName())
+            .version(eventApiDefinition.getApiVersion())
+            .definitionVersion(eventApiDefinition.getDefinitionVersion())
+            .definition(GraviteeJacksonMapper.getInstance().writeValueAsString(eventApiDefinition))
+            .build();
+        var event = Event.builder()
+            .id("event-id")
+            .type(EventType.PUBLISH_API)
+            .environments(Set.of(ENVIRONMENT_ID))
+            .payload(GraviteeJacksonMapper.getInstance().writeValueAsString(apiRepositoryModel))
+            .build();
+        eventQueryService.initWith(List.of(event));
+        when(
+            delegateApiService.update(
+                eq(new ExecutionContext(ORGANIZATION_ID, ENVIRONMENT_ID)),
+                eq(existingApi.getId()),
+                any(),
+                eq(false),
+                eq(USER_ID)
+            )
+        ).thenAnswer(invocation -> {
+            var api = apiCrudService.get(existingApi.getId());
+            api.setUpdatedAt(INSTANT_NOW.atZone(ZoneId.systemDefault()));
+            apiCrudService.update(api);
+
+            return ApiModelFixtures.aModelHttpApiV4()
+                .toBuilder()
+                .id(existingApi.getId())
+                .updatedAt(Date.from(INSTANT_NOW.atZone(ZoneId.systemDefault()).toInstant()))
+                .build();
+        });
+
+        // When
+        useCase.execute(new RollbackApiUseCase.Input(API_ID, event.getId(), AUDIT_INFO));
+
+        // Then
+        verify(delegateApiService).update(
+            eq(new ExecutionContext(ORGANIZATION_ID, ENVIRONMENT_ID)),
+            eq(existingApi.getId()),
+            argThat(updateApiEntity -> "api-name".equals(updateApiEntity.getName())),
+            eq(false),
+            eq(USER_ID)
+        );
+        assertThat(planCrudService.storage())
+            .extracting(Plan::getId, Plan::getPlanStatus)
+            .containsExactly(tuple(storedPlan.getId(), PlanStatus.PUBLISHED));
+        verifyNoInteractions(createPlanDomainService, updatePlanDomainService);
+        assertThat(auditCrudService.storage()).extracting(AuditEntity::getEvent).doesNotContain(PlanAuditEvent.PLAN_CLOSED.name());
+        assertRollbackAuditHasBeenCreated();
+    }
+
+    @Test
+    void should_refuse_a_rollback_to_a_deployment_a_module_would_give_plans_when_it_gives_the_current_api_none()
+        throws JsonProcessingException {
+        // Given
+        contribution = definition -> definition.getInternalFlow() == null ? Optional.empty() : Optional.of(List.of(aContributedPlan()));
+        var event = givenDeploymentOf(
+            io.gravitee.definition.model.v4.Api.builder()
+                .id(existingApi.getId())
+                .name("api-name")
+                .apiVersion("1.0.0")
+                .internalFlow(io.gravitee.definition.model.v4.flow.Flow.builder().name("platform").enabled(true).build())
+                .build()
+        );
+
+        // When
+        var thrown = catchThrowable(() -> useCase.execute(new RollbackApiUseCase.Input(API_ID, event.getId(), AUDIT_INFO)));
+
+        // Then
+        assertThat(thrown).isInstanceOf(ValidationDomainException.class).hasMessageContaining("plans a module gives it would change");
+        verifyNoInteractions(delegateApiService, createPlanDomainService, updatePlanDomainService);
+    }
+
+    @Test
+    void should_refuse_a_rollback_to_a_deployment_a_module_would_give_no_plans_when_it_gives_the_current_api_some()
+        throws JsonProcessingException {
+        // Given
+        var current = apiCrudService.get(existingApi.getId());
+        current
+            .getApiDefinitionHttpV4()
+            .setInternalFlow(io.gravitee.definition.model.v4.flow.Flow.builder().name("platform").enabled(true).build());
+        apiCrudService.update(current);
+        Plan storedPlan = givenExistingPlan(
+            PlanFixtures.aPlanHttpV4().toBuilder().id("stored-plan").referenceId(existingApi.getId()).name("stored-plan-name").build()
+        );
+        contribution = definition -> definition.getInternalFlow() == null ? Optional.empty() : Optional.of(List.of(aContributedPlan()));
+        var event = givenDeploymentOf(
+            io.gravitee.definition.model.v4.Api.builder().id(existingApi.getId()).name("api-name").apiVersion("1.0.0").build()
+        );
+
+        // When
+        var thrown = catchThrowable(() -> useCase.execute(new RollbackApiUseCase.Input(API_ID, event.getId(), AUDIT_INFO)));
+
+        // Then
+        assertThat(thrown).isInstanceOf(ValidationDomainException.class).hasMessageContaining("plans a module gives it would change");
+        verifyNoInteractions(delegateApiService, createPlanDomainService, updatePlanDomainService);
+        assertThat(planCrudService.storage())
+            .extracting(Plan::getId, Plan::getPlanStatus)
+            .containsExactly(tuple(storedPlan.getId(), PlanStatus.PUBLISHED));
+    }
+
+    private static io.gravitee.definition.model.v4.plan.Plan aContributedPlan() {
+        return io.gravitee.definition.model.v4.plan.Plan.builder()
+            .id("contributed-plan")
+            .name("contributed-plan-name")
+            .status(PlanStatus.PUBLISHED)
+            .security(io.gravitee.definition.model.v4.plan.PlanSecurity.builder().type("module-security").build())
+            .build();
+    }
+
+    /** A deployment of {@code definition} the rollback can be asked to restore. */
+    private Event givenDeploymentOf(io.gravitee.definition.model.v4.Api definition) throws JsonProcessingException {
+        var apiRepositoryModel = io.gravitee.repository.management.model.Api.builder()
+            .id(definition.getId())
+            .name(definition.getName())
+            .version(definition.getApiVersion())
+            .definitionVersion(definition.getDefinitionVersion())
+            .definition(GraviteeJacksonMapper.getInstance().writeValueAsString(definition))
+            .build();
+        var event = Event.builder()
+            .id("event-id")
+            .type(EventType.PUBLISH_API)
+            .environments(Set.of(ENVIRONMENT_ID))
+            .payload(GraviteeJacksonMapper.getInstance().writeValueAsString(apiRepositoryModel))
+            .build();
+        eventQueryService.initWith(List.of(event));
+        return event;
     }
 
     @Nested
