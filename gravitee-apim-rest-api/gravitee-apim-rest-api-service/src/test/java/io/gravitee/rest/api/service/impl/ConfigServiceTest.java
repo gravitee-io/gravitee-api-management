@@ -137,7 +137,6 @@ import org.mockito.invocation.Invocation;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.env.ConfigurableEnvironment;
-import org.springframework.test.util.ReflectionTestUtils;
 
 /**
  * @author Nicolas GERAUD (nicolas.geraud at graviteesource.com)
@@ -176,15 +175,13 @@ class ConfigServiceTest {
     @Mock
     private PortalAddressDomainService portalAddressDomainService;
 
+    @Mock
+    private DefaultApplicationCreationPolicy defaultApplicationCreationPolicy;
+
     @BeforeEach
     public void setup() {
         GraviteeContext.cleanContext();
         Mockito.reset(mockParameterService);
-        ReflectionTestUtils.setField(
-            configService,
-            "defaultApplicationCreationPolicy",
-            new DefaultApplicationCreationPolicy(true, mockParameterService)
-        );
     }
 
     @AfterEach
@@ -815,11 +812,7 @@ class ConfigServiceTest {
     }
 
     private void lockDefaultApplicationCreation() {
-        ReflectionTestUtils.setField(
-            configService,
-            "defaultApplicationCreationPolicy",
-            new DefaultApplicationCreationPolicy(false, mockParameterService)
-        );
+        when(defaultApplicationCreationPolicy.isLockedByInstallation()).thenReturn(true);
     }
 
     private List<Invocation> saveCalls() {

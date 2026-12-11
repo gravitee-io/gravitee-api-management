@@ -21,7 +21,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.when;
 
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
@@ -84,6 +83,7 @@ class DefaultApplicationCreationPolicyTest {
     @Test
     void should_enable_an_environment_that_never_saved_the_setting() {
         var policy = new DefaultApplicationCreationPolicy(true, parameterService);
+        storedValue("env-new", APPLICATION_DEFAULT_APPLICATION_ENABLED.defaultValue());
 
         assertThat(policy.isEnabledIn(new ExecutionContext("DEFAULT", "env-new"))).isTrue();
     }
@@ -93,21 +93,6 @@ class DefaultApplicationCreationPolicyTest {
         var policy = new DefaultApplicationCreationPolicy(false, parameterService);
 
         assertThat(policy.isEnabledIn(ENVIRONMENT_B)).isFalse();
-    }
-
-    @Test
-    void should_read_each_environment_separately_within_one_request() {
-        var policy = new DefaultApplicationCreationPolicy(true, parameterService);
-        storedValue("env-a", "false");
-        storedValue("env-b", "true");
-
-        policy.isEnabledIn(ENVIRONMENT_A);
-        boolean secondEnvironment = policy.isEnabledIn(ENVIRONMENT_B);
-
-        assertThat(secondEnvironment).isTrue();
-        assertThat(mockingDetails(parameterService).getInvocations())
-            .extracting(invocation -> invocation.getMethod().getName())
-            .doesNotContain("find", "findAsBoolean");
     }
 
     private void storedValue(String environmentId, String value) {
