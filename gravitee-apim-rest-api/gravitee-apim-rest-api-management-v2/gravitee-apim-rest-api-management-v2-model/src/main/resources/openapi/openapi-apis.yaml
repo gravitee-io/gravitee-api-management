@@ -5414,6 +5414,20 @@ components:
                     type: array
                     items:
                         type: string
+                listenerTypes:
+                    type: array
+                    description: Only the v4 APIs having at least one listener of one of these types.
+                    items:
+                        $ref: "#/components/schemas/ListenerType"
+                    example:
+                        - MQTT
+                excludedListenerTypes:
+                    type: array
+                    description: Leaves out the v4 APIs having a listener of one of these types.
+                    items:
+                        $ref: "#/components/schemas/ListenerType"
+                    example:
+                        - MQTT
                 statuses:
                     type: array
                     items:

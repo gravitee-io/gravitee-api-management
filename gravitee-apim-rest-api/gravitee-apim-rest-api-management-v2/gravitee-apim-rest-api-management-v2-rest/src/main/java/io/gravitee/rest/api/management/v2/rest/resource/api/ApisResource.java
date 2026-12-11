@@ -22,6 +22,7 @@ import static io.gravitee.rest.api.service.impl.search.lucene.transformer.ApiDoc
 import static io.gravitee.rest.api.service.impl.search.lucene.transformer.ApiDocumentTransformer.FIELD_CATEGORIES;
 import static io.gravitee.rest.api.service.impl.search.lucene.transformer.ApiDocumentTransformer.FIELD_DEFINITION_VERSION;
 import static io.gravitee.rest.api.service.impl.search.lucene.transformer.ApiDocumentTransformer.FIELD_ID;
+import static io.gravitee.rest.api.service.impl.search.lucene.transformer.ApiDocumentTransformer.FIELD_LISTENER_TYPE;
 import static io.gravitee.rest.api.service.impl.search.lucene.transformer.ApiDocumentTransformer.FIELD_PORTAL_STATUS;
 import static io.gravitee.rest.api.service.impl.search.lucene.transformer.ApiDocumentTransformer.FIELD_STATUS;
 import static io.gravitee.rest.api.service.impl.search.lucene.transformer.ApiDocumentTransformer.FIELD_TAGS;
@@ -64,6 +65,7 @@ import io.gravitee.rest.api.management.v2.rest.model.ExportApiV4;
 import io.gravitee.rest.api.management.v2.rest.model.GenericApi;
 import io.gravitee.rest.api.management.v2.rest.model.ImportSwaggerDescriptor;
 import io.gravitee.rest.api.management.v2.rest.model.ImportWsdlDescriptor;
+import io.gravitee.rest.api.management.v2.rest.model.ListenerType;
 import io.gravitee.rest.api.management.v2.rest.model.VerifyApiHosts;
 import io.gravitee.rest.api.management.v2.rest.model.VerifyApiHostsResponse;
 import io.gravitee.rest.api.management.v2.rest.model.VerifyApiPaths;
@@ -370,6 +372,10 @@ public class ApisResource extends AbstractResource {
         return createApiWithDefinition(apiToImport);
     }
 
+    private static List<String> listenerTypeNames(List<ListenerType> listenerTypes) {
+        return listenerTypes.stream().map(ListenerType::getValue).toList();
+    }
+
     private static void verifyImage(String imageContent, String imageUsage) {
         try {
             ImageUtils.verify(imageContent);
@@ -405,6 +411,14 @@ public class ApisResource extends AbstractResource {
 
         if (apiSearchQuery.getApiTypes() != null && !apiSearchQuery.getApiTypes().isEmpty()) {
             apiQueryBuilder.addFilter(FIELD_API_TYPE, apiSearchQuery.getApiTypes());
+        }
+
+        if (CollectionUtils.isNotEmpty(apiSearchQuery.getListenerTypes())) {
+            apiQueryBuilder.addFilter(FIELD_LISTENER_TYPE, listenerTypeNames(apiSearchQuery.getListenerTypes()));
+        }
+
+        if (CollectionUtils.isNotEmpty(apiSearchQuery.getExcludedListenerTypes())) {
+            apiQueryBuilder.addExcludedFilter(FIELD_LISTENER_TYPE, listenerTypeNames(apiSearchQuery.getExcludedListenerTypes()));
         }
 
         if (apiSearchQuery.getStatuses() != null && !apiSearchQuery.getStatuses().isEmpty()) {
