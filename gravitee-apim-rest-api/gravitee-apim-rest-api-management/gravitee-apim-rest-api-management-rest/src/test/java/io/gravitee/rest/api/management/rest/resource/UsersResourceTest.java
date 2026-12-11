@@ -21,12 +21,15 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
 
+import io.gravitee.apim.core.user.exception.UserLimitReachedException;
 import io.gravitee.common.http.HttpStatusCode;
+import io.gravitee.rest.api.management.rest.model.ErrorEntity;
 import io.gravitee.rest.api.model.NewPreRegisterUserEntity;
 import io.gravitee.rest.api.model.UserEntity;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.Response;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -57,6 +60,22 @@ public class UsersResourceTest extends AbstractResourceTest {
 
         final Response response = orgTarget().request().post(Entity.json(newPreRegisterUserEntity));
         assertEquals(HttpStatusCode.OK_200, response.getStatus());
+    }
+
+    @Test
+    void should_return_the_user_limit_code_when_the_license_limit_is_reached() {
+        NewPreRegisterUserEntity newPreRegisterUserEntity = new NewPreRegisterUserEntity();
+        newPreRegisterUserEntity.setEmail("mail@fake.fake");
+        newPreRegisterUserEntity.setLastname("Doe");
+
+        when(userService.create(any(), any())).thenThrow(new UserLimitReachedException(3));
+
+        final Response response = orgTarget().request().post(Entity.json(newPreRegisterUserEntity));
+        assertEquals(HttpStatusCode.FORBIDDEN_403, response.getStatus());
+        var error = response.readEntity(ErrorEntity.class);
+        assertEquals("user.limitReached", error.getTechnicalCode());
+        assertEquals(Map.of("limit", "3"), error.getParameters());
+        assertEquals("The license allows 3 users in this organization", error.getMessage());
     }
 
     @Test

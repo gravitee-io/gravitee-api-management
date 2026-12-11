@@ -20,6 +20,7 @@ import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.DE
 import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.ROLE_ENVIRONMENT_API_PUBLISHER;
 import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.ROLE_ENVIRONMENT_FEDERATION_AGENT;
 
+import io.gravitee.apim.core.user.model.IdpSource;
 import io.gravitee.cockpit.api.command.v1.CockpitCommandType;
 import io.gravitee.cockpit.api.command.v1.targettoken.TargetTokenCommand;
 import io.gravitee.cockpit.api.command.v1.targettoken.TargetTokenCommandPayload;
@@ -52,7 +53,7 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class TargetTokenCommandHandler implements CommandHandler<TargetTokenCommand, TargetTokenReply> {
 
-    public static final String CLOUD_TOKEN_SOURCE = "cloud-token";
+    public static final String CLOUD_TOKEN_SOURCE = IdpSource.CLOUD_TOKEN.value();
     public static final String TARGET_TOKEN_USER_NAME = "Cloud Token User";
     public static final String TARGET_TOKEN_NAME = "Cloud Target Token";
 
