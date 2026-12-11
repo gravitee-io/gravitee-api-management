@@ -371,7 +371,7 @@ public class ApiStateServiceImpl implements ApiStateService {
     @Override
     public GenericApiEntity start(ExecutionContext executionContext, String apiId, String userId) {
         if (!apiValidationService.canDeploy(executionContext, apiId)) {
-            throw new ApiNotDeployableException("The API {" + apiId + "} can not be started without at least one published plan");
+            throw ApiNotDeployableException.withoutPublishedPlanToStart(apiId);
         }
 
         try {

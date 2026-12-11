@@ -963,7 +963,8 @@ public class ResourceContextConfiguration {
         FlowValidationDomainService flowValidationDomainService,
         io.gravitee.apim.core.plan.query_service.PlanQueryService planQueryService,
         ApiPrimaryOwnerDomainService apiPrimaryOwnerDomainService,
-        ApiFolderConflictsDomainService apiFolderConflictsDomainService
+        ApiFolderConflictsDomainService apiFolderConflictsDomainService,
+        io.gravitee.apim.core.api_product.query_service.ApiProductQueryService apiProductQueryService
     ) {
         ValidateGroupsDomainService groupsValidator = new ValidateGroupsDomainService(groupQueryService);
         return new ValidateApiCRDUseCase(
@@ -999,7 +1000,8 @@ public class ResourceContextConfiguration {
                 flowValidationDomainService,
                 planQueryService,
                 apiPrimaryOwnerDomainService,
-                apiFolderConflictsDomainService
+                apiFolderConflictsDomainService,
+                apiProductQueryService
             )
         );
     }
@@ -1023,6 +1025,7 @@ public class ResourceContextConfiguration {
             )
         );
     }
+
 
     @Bean
     public ValidateApplicationSettingsDomainService validateApplicationSettingsDomainService(

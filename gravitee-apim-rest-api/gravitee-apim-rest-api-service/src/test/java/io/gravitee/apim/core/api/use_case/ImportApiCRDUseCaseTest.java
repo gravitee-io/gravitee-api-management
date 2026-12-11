@@ -52,6 +52,7 @@ import inmemory.ApiDefaultAlertsDomainServiceInMemory;
 import inmemory.ApiKeyCrudServiceInMemory;
 import inmemory.ApiKeyQueryServiceInMemory;
 import inmemory.ApiMetadataQueryServiceInMemory;
+import inmemory.ApiProductQueryServiceInMemory;
 import inmemory.ApiQueryServiceInMemory;
 import inmemory.ApplicationCrudServiceInMemory;
 import inmemory.AuditCrudServiceInMemory;
@@ -205,6 +206,7 @@ import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.settings.ApiPrimaryOwnerMode;
 import io.gravitee.rest.api.service.common.UuidString;
 import io.gravitee.rest.api.service.exceptions.AbstractManagementException;
+import io.gravitee.rest.api.service.exceptions.ApiNotDeployableException;
 import io.gravitee.rest.api.service.exceptions.EndpointGroupNameAlreadyExistsException;
 import io.gravitee.rest.api.service.exceptions.EndpointMissingException;
 import io.gravitee.rest.api.service.exceptions.EndpointNameAlreadyExistsException;
@@ -225,6 +227,7 @@ import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -526,7 +529,8 @@ class ImportApiCRDUseCaseTest {
             flowValidationDomainService,
             planQueryService,
             apiPrimaryOwnerService,
-            portalListingSyncDomainService
+            portalListingSyncDomainService,
+            new ApiProductQueryServiceInMemory()
         );
 
         useCase = new ImportApiCRDUseCase(
@@ -2666,6 +2670,19 @@ class ImportApiCRDUseCaseTest {
         }
 
         // The dry run answers 200 with the refusal's message as a severe error; the import refuses with a 400 carrying it
+        @Test
+        void should_refuse_to_start_a_stopped_api_without_a_published_plan_as_the_import_does() {
+            apiQueryService.initWith(List.of(Update.API_PROXY_V4.toBuilder().lifecycleState(Api.LifecycleState.STOPPED).build()));
+            var spec = aCRD().build();
+            var stagedPlans = new LinkedHashMap<String, PlanCRD>();
+            spec.getPlans().forEach((key, plan) -> stagedPlans.put(key, plan.toBuilder().status(PlanStatus.STAGING).build()));
+
+            assertRefusedAsByTheImport(
+                spec.toBuilder().state("STARTED").plans(stagedPlans).build(),
+                ApiNotDeployableException.withoutPublishedPlanToStart(API_ID)
+            );
+        }
+
         private void assertRefusedAsByTheImport(ApiCRDSpec spec, Exception expected) {
             var dryRunErrors = dryRunSevereErrors(spec);
             var importError = catchThrowable(() -> useCase.execute(new ImportApiCRDUseCase.Input(AUDIT_INFO, spec)));
