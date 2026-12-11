@@ -22,6 +22,8 @@ import static org.assertj.core.api.AssertionsForClassTypes.assertThatExceptionOf
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.gravitee.apim.core.api.domain_service.ApiHostValidatorDomainService;
@@ -49,6 +51,7 @@ import io.gravitee.definition.model.v4.listener.tcp.TcpListener;
 import io.gravitee.definition.model.v4.nativeapi.NativeEntrypoint;
 import io.gravitee.definition.model.v4.nativeapi.NativeListener;
 import io.gravitee.definition.model.v4.nativeapi.kafka.KafkaListener;
+import io.gravitee.definition.model.v4.nativeapi.mqtt.MqttListener;
 import io.gravitee.rest.api.model.v4.connector.ConnectorPluginEntity;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.v4.EndpointConnectorPluginService;
@@ -63,6 +66,7 @@ import io.gravitee.rest.api.service.v4.exception.ListenerEntrypointUnsupportedLi
 import io.gravitee.rest.api.service.v4.exception.ListenerEntrypointUnsupportedQosException;
 import io.gravitee.rest.api.service.v4.exception.ListenerMissingException;
 import io.gravitee.rest.api.service.v4.exception.ListenersDuplicatedException;
+import io.gravitee.rest.api.service.v4.exception.NativeListenersMixedException;
 import io.gravitee.rest.api.service.v4.validation.CorsValidationService;
 import java.util.ArrayList;
 import java.util.List;
@@ -808,6 +812,85 @@ class ListenerValidationServiceImplTest {
                     emptyList()
                 )
             );
+        }
+
+        @Test
+        void should_return_validated_mqtt_listener_after_checking_its_host() {
+            NativeEntrypoint entrypoint = NativeEntrypoint.builder().type("native-mqtt").build();
+            MqttListener mqttListener = MqttListener.builder().host("sensors").entrypoints(List.of(entrypoint)).build();
+            when(entrypointService.findById("native-mqtt")).thenReturn(mock(ConnectorPluginEntity.class));
+
+            List<NativeListener> validatedListeners = listenerValidationService.validateAndSanitizeNativeV4(
+                GraviteeContext.getExecutionContext(),
+                "api-id",
+                List.of(mqttListener),
+                emptyList()
+            );
+
+            assertThat(validatedListeners).containsExactly(mqttListener);
+            verify(verifyApiHostsDomainService).checkApiHosts(
+                GraviteeContext.getExecutionContext().getEnvironmentId(),
+                "api-id",
+                List.of("sensors"),
+                ListenerType.MQTT
+            );
+        }
+
+        @Test
+        void should_throw_error_when_mqtt_listener_host_is_not_valid() {
+            when(verifyApiHostsDomainService.checkApiHosts(any(), any(), any(), any())).thenThrow(
+                new InvalidHostException("invalid hosts")
+            );
+
+            assertThatExceptionOfType(InvalidHostException.class).isThrownBy(() ->
+                listenerValidationService.validateAndSanitizeNativeV4(
+                    GraviteeContext.getExecutionContext(),
+                    null,
+                    List.of(MqttListener.builder().host("").build()),
+                    emptyList()
+                )
+            );
+        }
+
+        @Test
+        void should_reject_an_mqtt_entrypoint_declaring_another_listener_type() {
+            ConnectorPluginEntity kafkaEntrypoint = new ConnectorPluginEntity();
+            kafkaEntrypoint.setId("native-kafka");
+            kafkaEntrypoint.setSupportedListenerType(ListenerType.KAFKA);
+            when(entrypointService.findById("native-kafka")).thenReturn(kafkaEntrypoint);
+            MqttListener mqttListener = MqttListener.builder()
+                .host("sensors")
+                .entrypoints(List.of(NativeEntrypoint.builder().type("native-kafka").build()))
+                .build();
+
+            assertThatExceptionOfType(ListenerEntrypointUnsupportedListenerTypeException.class).isThrownBy(() ->
+                listenerValidationService.validateAndSanitizeNativeV4(
+                    GraviteeContext.getExecutionContext(),
+                    null,
+                    List.of(mqttListener),
+                    emptyList()
+                )
+            );
+        }
+
+        @Test
+        void should_reject_kafka_and_mqtt_listeners_in_one_api() {
+            List<NativeListener> listeners = List.of(
+                KafkaListener.builder().host("orders").port(9092).build(),
+                MqttListener.builder().host("sensors").build()
+            );
+
+            assertThatExceptionOfType(NativeListenersMixedException.class)
+                .isThrownBy(() ->
+                    listenerValidationService.validateAndSanitizeNativeV4(
+                        GraviteeContext.getExecutionContext(),
+                        null,
+                        listeners,
+                        emptyList()
+                    )
+                )
+                .withMessage("A native api accepts listeners of a single protocol, found [kafka, mqtt].");
+            verifyNoInteractions(verifyApiHostsDomainService);
         }
 
         @Test

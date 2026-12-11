@@ -39,6 +39,7 @@ import io.gravitee.definition.model.v4.nativeapi.NativeEndpoint;
 import io.gravitee.definition.model.v4.nativeapi.NativeEndpointGroup;
 import io.gravitee.definition.model.v4.nativeapi.NativeEntrypoint;
 import io.gravitee.definition.model.v4.nativeapi.kafka.KafkaListener;
+import io.gravitee.definition.model.v4.nativeapi.mqtt.MqttListener;
 import io.gravitee.rest.api.model.context.OriginContext;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -476,6 +477,29 @@ public class ApiFixtures {
                         )
                     )
                     .flows(List.of())
+                    .build()
+            )
+            .build();
+    }
+
+    public static Api aNativeMqttApi() {
+        var kafkaApi = aNativeApi();
+        var definition = (NativeApi) kafkaApi.getApiDefinitionValue();
+        return kafkaApi
+            .toBuilder()
+            .id("my-mqtt-api")
+            .apiDefinitionValue(
+                definition
+                    .toBuilder()
+                    .id("my-mqtt-api")
+                    .listeners(
+                        List.of(
+                            MqttListener.builder()
+                                .host("native.mqtt")
+                                .entrypoints(List.of(NativeEntrypoint.builder().type("native-mqtt").configuration("{}").build()))
+                                .build()
+                        )
+                    )
                     .build()
             )
             .build();
