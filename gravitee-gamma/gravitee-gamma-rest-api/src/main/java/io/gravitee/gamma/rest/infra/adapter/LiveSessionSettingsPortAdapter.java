@@ -21,7 +21,7 @@ import io.gravitee.apim.core.parameters.model.ParameterContext;
 import io.gravitee.apim.core.parameters.query_service.ParametersQueryService;
 import io.gravitee.gamma.rest.core.live_session.port.service_provider.LiveSessionSettingsPort;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
-import java.util.Optional;
+import io.gravitee.rest.api.model.settings.LiveSessions;
 import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
 
@@ -41,22 +41,14 @@ public class LiveSessionSettingsPortAdapter implements LiveSessionSettingsPort {
     @Override
     public long maxDuration() {
         var value = parametersQueryService.findAsString(LIVE_SESSIONS_MAX_DURATION, SYSTEM);
-        return positive(value).orElseGet(() -> {
+        return LiveSessions.usableMaxDuration(value).orElseGet(() -> {
             log.warn(
                 "Ignoring the value [{}] of [{}], which is not a positive number of milliseconds. Using the default, {}.",
                 value,
                 LIVE_SESSIONS_MAX_DURATION.key(),
                 LIVE_SESSIONS_MAX_DURATION.defaultValue()
             );
-            return Long.valueOf(LIVE_SESSIONS_MAX_DURATION.defaultValue());
+            return LiveSessions.DEFAULT_MAX_DURATION;
         });
-    }
-
-    private static Optional<Long> positive(String value) {
-        try {
-            return Optional.of(Long.valueOf(value == null ? "" : value.trim())).filter(duration -> duration > 0);
-        } catch (NumberFormatException e) {
-            return Optional.empty();
-        }
     }
 }
