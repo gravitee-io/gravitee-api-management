@@ -183,6 +183,14 @@ public abstract class AbstractResource {
         }
     }
 
+    /**
+     * Answers with the API as the caller may read it (see {@link #filterApiForResponse}), tagged with its last update.
+     */
+    protected Response readableApiResponse(final ExecutionContext executionContext, final ApiEntity apiEntity) {
+        filterApiForResponse(executionContext, apiEntity);
+        return Response.ok(apiEntity).tag(Long.toString(apiEntity.getUpdatedAt().getTime())).lastModified(apiEntity.getUpdatedAt()).build();
+    }
+
     private static void filterSensitiveData(ApiEntity entity) {
         final Proxy filteredProxy = new Proxy();
         final VirtualHost virtualHost = entity.getProxy().getVirtualHosts().get(0);
