@@ -15,12 +15,13 @@
  */
 import { HarnessLoader } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
-import { Component, input } from '@angular/core';
+import { Component, input, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { GmdRadioComponent } from './gmd-radio.component';
 import { GmdRadioComponentHarness } from './gmd-radio.component.harness';
 import { GMD_FORM_STATE_STORE } from '../../services/gmd-form-state.store';
+import { GMD_RESOLVED_OPTIONS } from '../../services/gmd-resolved-options';
 
 @Component({
   template: `
@@ -57,16 +58,21 @@ describe('GmdRadioComponent', () => {
   let harness: GmdRadioComponentHarness;
 
   let mockStore: { updateField: jest.Mock; removeField: jest.Mock };
+  const resolvedOptions = signal<Record<string, string[]>>({});
 
   beforeEach(async () => {
     mockStore = {
       updateField: jest.fn(),
       removeField: jest.fn(),
     };
+    resolvedOptions.set({});
 
     await TestBed.configureTestingModule({
       imports: [TestHostComponent],
-      providers: [{ provide: GMD_FORM_STATE_STORE, useValue: mockStore }],
+      providers: [
+        { provide: GMD_FORM_STATE_STORE, useValue: mockStore },
+        { provide: GMD_RESOLVED_OPTIONS, useValue: resolvedOptions },
+      ],
     }).compileComponents();
 
     fixture = TestBed.createComponent(TestHostComponent);
@@ -113,6 +119,33 @@ describe('GmdRadioComponent', () => {
 
       const options = radioComponent.optionsVM();
       expect(options).toEqual(['France', 'Spain']);
+    });
+
+    it('should show the options resolved for its field key instead of the EL fallback', () => {
+      resolvedOptions.set({ country: ['France', 'Germany', 'Italy'] });
+      fixture.componentRef.setInput('fieldKey', 'country');
+      fixture.componentRef.setInput('options', "{#api.metadata['countries']}:France,Spain");
+      fixture.detectChanges();
+
+      expect(radioComponent.optionsVM()).toEqual(['France', 'Germany', 'Italy']);
+    });
+
+    it('should keep the EL fallback when no options are resolved for its field key', () => {
+      resolvedOptions.set({ other: ['Germany'], country: [] });
+      fixture.componentRef.setInput('fieldKey', 'country');
+      fixture.componentRef.setInput('options', "{#api.metadata['countries']}:France,Spain");
+      fixture.detectChanges();
+
+      expect(radioComponent.optionsVM()).toEqual(['France', 'Spain']);
+    });
+
+    it('should ignore resolved options when its options are not an EL expression', () => {
+      resolvedOptions.set({ country: ['Germany'] });
+      fixture.componentRef.setInput('fieldKey', 'country');
+      fixture.componentRef.setInput('options', 'France,Spain');
+      fixture.detectChanges();
+
+      expect(radioComponent.optionsVM()).toEqual(['France', 'Spain']);
     });
 
     it('should parse comma-separated options', () => {

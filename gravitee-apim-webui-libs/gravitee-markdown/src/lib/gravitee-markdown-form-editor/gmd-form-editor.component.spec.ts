@@ -13,10 +13,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Component, inject, Input, OnDestroy } from '@angular/core';
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import { Component, inject, Input, OnDestroy, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { FormControl, ReactiveFormsModule } from '@angular/forms';
 
 import { GmdFormEditorComponent } from './gmd-form-editor.component';
+import { ConfigureTestingGmdFormEditor } from './gmd-form-editor.component.harness';
+import { GraviteeMarkdownViewerHarness } from '../gravitee-markdown-viewer/gravitee-markdown-viewer.harness';
 import { GraviteeMarkdownViewerModule } from '../gravitee-markdown-viewer/gravitee-markdown-viewer.module';
 import { GMD_FORM_STATE_STORE, provideGmdFormStore } from '../services/gmd-form-state.store';
 
@@ -191,5 +195,56 @@ describe('GmdFormEditorComponent', () => {
     // Check that they share the same parent host
     const hostElements = fixture.nativeElement.querySelectorAll('gmd-form-host');
     expect(hostElements.length).toBe(1); // Only one host wrapping both
+  });
+});
+
+@Component({
+  template: `<gmd-form-editor [formControl]="content" [resolvedOptions]="resolvedOptions()" />`,
+  imports: [GmdFormEditorComponent, ReactiveFormsModule],
+})
+class ResolvedOptionsHostComponent {
+  readonly content = new FormControl(
+    `<gmd-checkbox-group fieldKey="facility" options="{#api.metadata['facilities']}:ZAB"></gmd-checkbox-group>`,
+  );
+  readonly resolvedOptions = signal<Record<string, string[]>>({});
+}
+
+describe('GmdFormEditorComponent preview with resolved options', () => {
+  let fixture: ComponentFixture<ResolvedOptionsHostComponent>;
+
+  beforeEach(async () => {
+    TestBed.configureTestingModule({
+      imports: [ResolvedOptionsHostComponent],
+      providers: [provideGmdFormStore()],
+    });
+    ConfigureTestingGmdFormEditor();
+    await TestBed.compileComponents();
+
+    fixture = TestBed.createComponent(ResolvedOptionsHostComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+  });
+
+  async function renderedPreview(): Promise<string> {
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const viewer = await TestbedHarnessEnvironment.loader(fixture).getHarness(GraviteeMarkdownViewerHarness);
+    return viewer.getRenderedHtml();
+  }
+
+  it('should preview the fallback options of an EL field when none are resolved', async () => {
+    const preview = await renderedPreview();
+
+    expect(preview).toContain('ZAB');
+    expect(preview).not.toContain('ZBW');
+  });
+
+  it('should preview the options resolved for the field key of an EL field', async () => {
+    fixture.componentInstance.resolvedOptions.set({ facility: ['ZAB', 'ZBW', 'ZDC'] });
+
+    const preview = await renderedPreview();
+
+    expect(preview).toContain('ZBW');
+    expect(preview).toContain('ZDC');
   });
 });

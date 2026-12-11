@@ -13,19 +13,21 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { GMD_FORM_STATE_STORE, GmdFormEditorComponent, provideGmdFormStore } from '@gravitee/gravitee-markdown';
+import { GMD_FORM_STATE_STORE, GmdFormEditorComponent, hasElOptionFields, provideGmdFormStore } from '@gravitee/gravitee-markdown';
 
 import { Component, computed, DestroyRef, effect, HostListener, inject, NgZone, signal, untracked } from '@angular/core';
-import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { rxResource, takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { BehaviorSubject, EMPTY, Observable, of } from 'rxjs';
-import { catchError, filter, startWith, switchMap, tap } from 'rxjs/operators';
+import { catchError, filter, map, startWith, switchMap, tap } from 'rxjs/operators';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { MatSelectModule } from '@angular/material/select';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { GIO_DIALOG_WIDTH, GioConfirmDialogComponent, GioConfirmDialogData } from '@gravitee/ui-particles-angular';
 
 import { SubscriptionFormListComponent } from './subscription-form-list/subscription-form-list.component';
@@ -52,6 +54,8 @@ import { confirmDiscardChanges, normalizeContent } from '../../shared/utils/cont
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
+    MatSelectModule,
+    MatTooltipModule,
     GioPermissionModule,
     GmdFormEditorComponent,
     SubscriptionFormListComponent,
@@ -109,6 +113,11 @@ export class SubscriptionFormComponent implements HasUnsavedChanges {
   /** APIs the edited form is dedicated to; the name is the id until the API search resolves it. */
   readonly selectedApis = signal<MappedApi[]>([]);
 
+  /** The API picked to preview the form for: `null` for none, `undefined` until picked, meaning the first one. */
+  private readonly previewApiChoice = signal<string | null | undefined>(undefined);
+  /** Until the API lookup answers, which of the form's APIs the user can see is not known. */
+  private readonly areApiNamesResolved = signal(true);
+
   private readonly initialName = signal('');
   private readonly initialContent = signal('');
   private readonly initialApiIds = signal<string[]>([]);
@@ -161,6 +170,53 @@ export class SubscriptionFormComponent implements HasUnsavedChanges {
   });
 
   readonly saveButtonLabel = computed(() => (this.isCreating() ? 'Create' : 'Save'));
+
+  /** Options are resolved from the saved form: only its EL options can be previewed for an API. */
+  readonly hasSavedElOptions = computed(() => hasElOptionFields(this.initialContent()));
+
+  /**
+   * The APIs the form can be previewed for: the ones it is saved with, which the Management API checks, except those
+   * the user cannot see, whose metadata the Management API would not resolve for them.
+   */
+  readonly previewApis = computed<MappedApi[]>(() => {
+    if (!this.hasSavedElOptions()) return [];
+    const savedApiIds = new Set(this.initialApiIds());
+    return this.selectedApis().filter(api => savedApiIds.has(api.id) && !api.unlisted);
+  });
+
+  readonly previewApiId = computed<string | null>(() => {
+    const choice = this.previewApiChoice();
+    if (choice === null) return null;
+    const apis = this.previewApis();
+    if (choice !== undefined && apis.some(api => api.id === choice)) return choice;
+    return apis[0]?.id ?? null;
+  });
+
+  private readonly previewResolvedOptionsResource = rxResource({
+    params: () => {
+      const formId = this.loadedForm()?.id;
+      const apiId = this.previewApiId();
+      if (!formId || !apiId || !this.areApiNamesResolved()) return null;
+      // The saved content is a parameter so that a save resolves the options again.
+      return { formId, apiId, savedContent: this.initialContent() };
+    },
+    stream: ({ params }) => {
+      if (!params) return of({});
+      return this.subscriptionFormService.get(params.formId, params.apiId).pipe(
+        map(form => form.resolvedOptions ?? {}),
+        catchError(({ status, error }) => {
+          // The API search cannot tell which of the APIs the user sees have metadata they cannot read.
+          this.snackbarService.error(
+            status === 403
+              ? 'You cannot read the metadata of this API: the preview shows the fallback values of its EL options.'
+              : (error?.message ?? 'An error occurred while resolving the options of the form for this API.'),
+          );
+          return of({});
+        }),
+      );
+    },
+  });
+  readonly previewResolvedOptions = computed<Record<string, string[]>>(() => this.previewResolvedOptionsResource.value() ?? {});
 
   protected readonly hasConfigErrors = computed(() => this.store.criticalConfigErrors().length > 0);
 
@@ -240,6 +296,10 @@ export class SubscriptionFormComponent implements HasUnsavedChanges {
 
   togglePreview(): void {
     this.isPreviewVisible.update(visible => !visible);
+  }
+
+  selectPreviewApi(apiId: string | null): void {
+    this.previewApiChoice.set(apiId);
   }
 
   save(): void {
@@ -367,6 +427,7 @@ export class SubscriptionFormComponent implements HasUnsavedChanges {
   }
 
   private resetEditor(name: string, content: string, apiIds: string[] = []): void {
+    this.previewApiChoice.set(undefined);
     this.initialName.set(name);
     this.initialContent.set(content);
     this.initialApiIds.set(apiIds);
@@ -404,6 +465,7 @@ export class SubscriptionFormComponent implements HasUnsavedChanges {
 
   private resolveApiNames(apiIds: string[]): void {
     if (apiIds.length === 0) return;
+    this.areApiNamesResolved.set(false);
     this.apiService
       .search({ ids: apiIds }, undefined, 1, apiIds.length, false)
       .pipe(
@@ -412,6 +474,7 @@ export class SubscriptionFormComponent implements HasUnsavedChanges {
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe(response => {
+        this.areApiNamesResolved.set(true);
         if (response === null) return;
         const names = new Map((response.data ?? []).map(api => [api.id, api.name]));
         // Only the ids this lookup asked about can be judged: anything mapped since is left alone.

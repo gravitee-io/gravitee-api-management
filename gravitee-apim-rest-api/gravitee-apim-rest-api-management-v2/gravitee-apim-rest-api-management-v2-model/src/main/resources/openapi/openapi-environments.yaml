@@ -2472,10 +2472,19 @@ paths:
       summary: Get a subscription form
       description: |-
         Get one form of the catalog, whether enabled or not, with the option lists of its dynamic fields
-        resolved without API context.
+        resolved against the metadata of the given API, or without API context when no API is given.
 
-        User must have the ENVIRONMENT_METADATA[READ] permission.
+        User must have the ENVIRONMENT_METADATA[READ] permission, and the API_METADATA[READ] permission on the given API.
       operationId: getSubscriptionForm
+      parameters:
+        - name: apiId
+          in: query
+          required: false
+          description: |-
+            An API the form is dedicated to, whose metadata the EL expressions of the dynamic fields are resolved
+            against, as the Developer Portal does when a consumer subscribes to it.
+          schema:
+            type: string
       responses:
         "200":
           description: Subscription form retrieved successfully
@@ -2483,6 +2492,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SubscriptionForm"
+        "400":
+          description: The given API is not one the form is dedicated to
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: The user cannot read the metadata of the given API
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "404":
           description: No subscription form exists with this ID
           content:
@@ -4561,7 +4582,8 @@ components:
           type: object
           description: |-
             Resolved option lists for fields that use EL expressions.
-            Keys are field keys; values are the effective option lists (fallback values when no API context is available).
+            Keys are field keys; values are the effective option lists, resolved against the metadata of the API given
+            with `apiId`, or the fallback values when no API context is available.
             Present only when at least one field has dynamic options.
           additionalProperties:
             type: array

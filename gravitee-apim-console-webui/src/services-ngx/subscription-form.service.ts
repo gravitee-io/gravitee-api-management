@@ -33,8 +33,11 @@ export class SubscriptionFormService {
     return this.http.get<SubscriptionForm[]>(`${this.constants.env.v2BaseURL}/subscription-forms`);
   }
 
-  public get(id: string): Observable<SubscriptionForm> {
-    return this.http.get<SubscriptionForm>(`${this.constants.env.v2BaseURL}/subscription-forms/${id}`);
+  /** With an API the form is dedicated to, the EL options of its fields are resolved against that API's metadata. */
+  public get(id: string, apiId?: string): Observable<SubscriptionForm> {
+    return this.http.get<SubscriptionForm>(`${this.constants.env.v2BaseURL}/subscription-forms/${id}`, {
+      params: apiId ? { apiId } : {},
+    });
   }
 
   public getTemplate(): Observable<SubscriptionFormTemplate> {

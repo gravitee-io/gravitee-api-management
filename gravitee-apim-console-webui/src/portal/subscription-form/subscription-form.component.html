@@ -86,6 +86,29 @@
           <button mat-stroked-button type="button" data-testid="assign-apis-button" [disabled]="!isEditable()" (click)="openAssignApis()">
             Assign APIs
           </button>
+          @if (isPreviewVisible() && hasSavedElOptions()) {
+            <mat-form-field
+              appearance="outline"
+              subscriptSizing="dynamic"
+              class="panel-header__preview-api"
+              data-testid="subscription-form-preview-api-field"
+              matTooltip="EL options are resolved with the metadata of this API. Only the APIs saved with the form are listed: assign an API, then save the form."
+            >
+              <mat-label>Preview with saved API</mat-label>
+              <mat-select
+                data-testid="subscription-form-preview-api-select"
+                canSelectNullableOptions
+                [disabled]="previewApis().length === 0"
+                [value]="previewApiId()"
+                (selectionChange)="selectPreviewApi($event.value)"
+              >
+                <mat-option [value]="null">None (fallback values)</mat-option>
+                @for (api of previewApis(); track api.id) {
+                  <mat-option [value]="api.id">{{ api.name }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+          }
           <button
             mat-stroked-button
             type="button"
@@ -111,7 +134,7 @@
     </header>
 
     @if (hasSelection()) {
-      <gmd-form-editor [formControl]="contentControl" [showPreview]="isPreviewVisible()" />
+      <gmd-form-editor [formControl]="contentControl" [showPreview]="isPreviewVisible()" [resolvedOptions]="previewResolvedOptions()" />
     } @else {
       <div class="empty-editor">
         <mat-card appearance="outlined" class="empty-state">

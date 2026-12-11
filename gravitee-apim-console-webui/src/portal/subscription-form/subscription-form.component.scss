@@ -62,6 +62,10 @@ $outline-color: mat.m2-get-color-from-palette(gio.$mat-space-palette, lighter80)
     gap: 8px;
     flex-shrink: 0;
   }
+
+  &__preview-api {
+    width: 240px;
+  }
 }
 
 .sections-panel {

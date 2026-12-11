@@ -22,6 +22,7 @@ import { GraviteeMarkdownEditorModule } from '../gravitee-markdown-editor/gravit
 import { GmdFormHostComponent } from '../gravitee-markdown-form-host/gmd-form-host.component';
 import { GmdFormValidationPanelComponent } from '../gravitee-markdown-form-validation-panel/gmd-form-validation-panel.component';
 import { GraviteeMarkdownViewerModule } from '../gravitee-markdown-viewer/gravitee-markdown-viewer.module';
+import { GMD_RESOLVED_OPTIONS } from '../services/gmd-resolved-options';
 
 @Component({
   selector: 'gmd-form-editor',
@@ -41,12 +42,18 @@ import { GraviteeMarkdownViewerModule } from '../gravitee-markdown-viewer/gravit
       useExisting: forwardRef(() => GmdFormEditorComponent),
       multi: true,
     },
+    {
+      provide: GMD_RESOLVED_OPTIONS,
+      useFactory: () => inject(GmdFormEditorComponent).resolvedOptions,
+    },
   ],
 })
 export class GmdFormEditorComponent implements ControlValueAccessor {
   private readonly changeDetectorRef = inject(ChangeDetectorRef);
 
   readonly showPreview = input(true);
+  /** Options resolved for the EL-backed fields of the preview, by field key; the others show their fallback values. */
+  readonly resolvedOptions = input<Record<string, string[]>>({});
 
   value = '';
   isDisabled = false;

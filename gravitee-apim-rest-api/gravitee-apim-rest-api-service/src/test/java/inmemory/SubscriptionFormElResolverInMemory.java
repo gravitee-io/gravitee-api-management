@@ -27,20 +27,27 @@ import java.util.Map;
 /**
  * In-memory test double for {@link SubscriptionFormElResolverDomainService}.
  *
- * <p>Pre-configured with a map of {@code expression → resolved options} via {@link #withResolved(Map)}.
- * If an expression is not in the map, the fallback values are returned.</p>
+ * <p>Pre-configured with a map of {@code expression → resolved options} via {@link #withResolved(Map)}, or for one API
+ * only via {@link #withResolvedForApi(String, Map)}. If an expression is not in the map, the fallback values are returned.</p>
  */
 public class SubscriptionFormElResolverInMemory implements SubscriptionFormElResolverDomainService {
 
     private Map<String, List<String>> resolvedByExpression = Map.of();
+    private Map<String, Map<String, List<String>>> resolvedByApi = Map.of();
 
     public SubscriptionFormElResolverInMemory withResolved(Map<String, List<String>> resolvedByExpression) {
         this.resolvedByExpression = Map.copyOf(resolvedByExpression);
         return this;
     }
 
+    public SubscriptionFormElResolverInMemory withResolvedForApi(String apiId, Map<String, List<String>> resolvedByExpression) {
+        this.resolvedByApi = Map.of(apiId, Map.copyOf(resolvedByExpression));
+        return this;
+    }
+
     public void reset() {
         this.resolvedByExpression = Map.of();
+        this.resolvedByApi = Map.of();
     }
 
     @Override
@@ -59,11 +66,12 @@ public class SubscriptionFormElResolverInMemory implements SubscriptionFormElRes
             return Map.of();
         }
 
+        var resolved = apiId == null ? resolvedByExpression : resolvedByApi.getOrDefault(apiId, resolvedByExpression);
         Map<String, List<String>> result = new LinkedHashMap<>();
         for (SubscriptionFormSchema.Field field : schema.fields()) {
             if (field instanceof DynamicOptionsAttribute dyn && dyn.dynamicOptions() != null) {
                 var dynamic = dyn.dynamicOptions();
-                result.put(field.fieldKey(), resolvedByExpression.getOrDefault(dynamic.expression(), dynamic.fallback()));
+                result.put(field.fieldKey(), resolved.getOrDefault(dynamic.expression(), dynamic.fallback()));
             }
         }
         return result;
