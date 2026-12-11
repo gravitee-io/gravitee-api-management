@@ -301,8 +301,8 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
     @Autowired
     private InstallationAccessQueryService installationAccessQueryService;
 
-    @Value("${user.login.defaultApplication:true}")
-    private boolean defaultApplicationForFirstConnection;
+    @Autowired
+    private DefaultApplicationCreationPolicy defaultApplicationCreationPolicy;
 
     @Value("${user.anonymize-on-delete.enabled:false}")
     private boolean anonymizeOnDelete;
@@ -396,33 +396,7 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
                     new NotificationParamsBuilder().user(convert(user, false)).build()
                 );
                 user.setFirstConnectionAt(new Date());
-                if (defaultApplicationForFirstConnection) {
-                    log.debug("Create a default application for {}", userId);
-                    NewApplicationEntity defaultApp = new NewApplicationEntity();
-                    defaultApp.setName("Default application");
-                    defaultApp.setDescription("My default application");
-
-                    // To preserve backward compatibility, ensure that we have at least default settings for simple application type
-                    ApplicationSettings settings = new ApplicationSettings();
-                    SimpleApplicationSettings simpleAppSettings = new SimpleApplicationSettings();
-                    settings.setApp(simpleAppSettings);
-                    defaultApp.setSettings(settings);
-
-                    try {
-                        environmentService
-                            .findByUser(executionContext.getOrganizationId(), userId)
-                            .forEach(env ->
-                                applicationService.create(
-                                    new ExecutionContext(executionContext.getOrganizationId(), env.getId()),
-                                    defaultApp,
-                                    userId
-                                )
-                            );
-                    } catch (IllegalStateException ex) {
-                        //do not fail to create a user even if we are not able to create its default app
-                        log.warn("Not able to create default app for user {}", userId);
-                    }
-                }
+                createDefaultApplications(executionContext, userId);
             }
             // Set date fields
             user.setLastConnectionAt(new Date());
@@ -450,6 +424,36 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
             return userEntity;
         } catch (TechnicalException ex) {
             throw new TechnicalManagementException("An error occurs while trying to connect " + userId, ex);
+        }
+    }
+
+    private void createDefaultApplications(ExecutionContext executionContext, String userId) {
+        if (defaultApplicationCreationPolicy.isLockedByInstallation()) {
+            return;
+        }
+        String organizationId = executionContext.getOrganizationId();
+        NewApplicationEntity defaultApp = new NewApplicationEntity();
+        defaultApp.setName("Default application");
+        defaultApp.setDescription("My default application");
+
+        // To preserve backward compatibility, ensure that we have at least default settings for simple application type
+        ApplicationSettings settings = new ApplicationSettings();
+        SimpleApplicationSettings simpleAppSettings = new SimpleApplicationSettings();
+        settings.setApp(simpleAppSettings);
+        defaultApp.setSettings(settings);
+
+        try {
+            environmentService
+                .findByUser(organizationId, userId)
+                .stream()
+                .map(env -> new ExecutionContext(organizationId, env.getId()))
+                .forEach(environmentContext -> {
+                    log.debug("Create a default application for {} in environment {}", userId, environmentContext.getEnvironmentId());
+                    applicationService.create(environmentContext, defaultApp, userId);
+                });
+        } catch (IllegalStateException ex) {
+            //do not fail to create a user even if we are not able to create its default app
+            log.warn("Not able to create default app for user {}", userId);
         }
     }
 
