@@ -67,7 +67,10 @@ describe('ApiPlanListComponent', () => {
     await TestBed.configureTestingModule({
       imports: [ApiPlansModule, NoopAnimationsModule, GioTestingModule, MatIconTestingModule],
       providers: [
-        { provide: GioTestingPermissionProvider, useValue: ['api-plan-u', 'api-plan-r', 'api-plan-d'] },
+        {
+          provide: GioTestingPermissionProvider,
+          useValue: ['api-plan-u', 'api-plan-r', 'api-plan-d', 'api-definition-r', 'api-gateway_definition-r'],
+        },
         {
           provide: InteractivityChecker,
           useValue: {
@@ -323,6 +326,16 @@ describe('ApiPlanListComponent', () => {
         expect(routerNavigateSpy).toBeCalledWith(['../v4/policy-studio'], {
           relativeTo: expect.anything(),
         });
+      });
+
+      it.each([
+        ['api-definition-r', ['api-plan-u', 'api-plan-r', 'api-gateway_definition-r']],
+        ['api-gateway_definition-r', ['api-plan-u', 'api-plan-r', 'api-definition-r']],
+      ])('should not offer to design the plan without %s', async (_, permissions) => {
+        TestBed.overrideProvider(GioTestingPermissionProvider, { useValue: permissions });
+        await initComponent([fakePlanV2()]);
+
+        expect(await planListHarness.isDesignPlanButtonVisible()).toBe(false);
       });
 
       describe('should publish the staging plan', () => {
