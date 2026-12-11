@@ -80,6 +80,7 @@ public class DeleteOrganizationCommandHandler implements CommandHandler<DeleteOr
     private final DashboardRepository dashboardRepository;
     private final PortalListingRepository portalListingRepository;
     private final OrganizationKeyRepository organizationKeyRepository;
+    private final CustomPluginRepository customPluginRepository;
     private final DeleteEnvironmentCommandHandler deleteEnvironmentCommandHandler;
 
     public DeleteOrganizationCommandHandler(
@@ -108,6 +109,7 @@ public class DeleteOrganizationCommandHandler implements CommandHandler<DeleteOr
         @Lazy DashboardRepository dashboardRepository,
         @Lazy PortalListingRepository portalListingRepository,
         @Lazy OrganizationKeyRepository organizationKeyRepository,
+        @Lazy CustomPluginRepository customPluginRepository,
         AccessPointCrudService accessPointService,
         EnvironmentService environmentService,
         IdentityProviderActivationService identityProviderActivationService,
@@ -145,6 +147,7 @@ public class DeleteOrganizationCommandHandler implements CommandHandler<DeleteOr
         this.dashboardRepository = dashboardRepository;
         this.portalListingRepository = portalListingRepository;
         this.organizationKeyRepository = organizationKeyRepository;
+        this.customPluginRepository = customPluginRepository;
         this.deleteEnvironmentCommandHandler = deleteEnvironmentCommandHandler;
     }
 
@@ -244,6 +247,7 @@ public class DeleteOrganizationCommandHandler implements CommandHandler<DeleteOr
         entrypointRepository.deleteByReferenceIdAndReferenceType(organization.getId(), EntrypointReferenceType.ORGANIZATION);
         clusterRepository.deleteByOrganizationId(organization.getId());
         portalListingRepository.deleteByOrganizationId(organization.getId());
+        customPluginRepository.deleteByOrganizationId(organization.getId());
         log.debug("Deleting am connection for organization [{}]", organization.getId());
         amConnectionRepository.delete(organization.getId());
     }
