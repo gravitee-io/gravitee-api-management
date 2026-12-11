@@ -744,12 +744,14 @@ public class ResourceContextConfiguration {
     public ValidateApplicationSettingsDomainService validateApplicationSettingsDomainService(
         ApplicationRepository applicationRepository,
         ApplicationTypeService applicationTypeService,
-        ParameterService parameterService
+        ParameterService parameterService,
+        ApplicationService applicationService
     ) {
         return new ValidateApplicationSettingsDomainServiceImpl(
             applicationRepository,
             applicationTypeService,
-            parameterService
+            parameterService,
+            applicationService
         );
     }
 

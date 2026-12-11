@@ -19,6 +19,9 @@ import static io.gravitee.apim.core.member.model.SystemRole.PRIMARY_OWNER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
@@ -56,8 +59,10 @@ import io.gravitee.rest.api.model.MetadataFormat;
 import io.gravitee.rest.api.model.application.ApplicationSettings;
 import io.gravitee.rest.api.model.application.OAuthClientSettings;
 import io.gravitee.rest.api.model.application.SimpleApplicationSettings;
+import io.gravitee.rest.api.service.ApplicationService;
 import io.gravitee.rest.api.service.ParameterService;
 import io.gravitee.rest.api.service.common.UuidString;
+import io.gravitee.rest.api.service.exceptions.ApplicationClientIdException;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
 import io.gravitee.rest.api.service.impl.MetadataServiceImpl;
 import io.gravitee.rest.api.service.impl.configuration.application.ApplicationTypeServiceImpl;
@@ -114,6 +119,7 @@ class ImportApplicationCRDUseCaseTest {
     private final CRDMembersDomainServiceInMemory membersDomainService = new CRDMembersDomainServiceInMemory();
     private final ApplicationRepository applicationRepository = mock(ApplicationRepository.class);
     private final ParameterService parameterService = mock(ParameterService.class);
+    private final ApplicationService applicationService = mock(ApplicationService.class);
     private final MtlsSubscriptionSyncDomainService mtlsSubscriptionSyncDomainService = mock(MtlsSubscriptionSyncDomainService.class);
 
     private final GroupQueryServiceInMemory groupQueryService = new GroupQueryServiceInMemory();
@@ -124,7 +130,8 @@ class ImportApplicationCRDUseCaseTest {
         new ValidateApplicationSettingsDomainServiceImpl(
             applicationRepository,
             new ApplicationTypeServiceImpl(),
-            parameterService
+            parameterService,
+            applicationService
         ),
         new ValidateApplicationMetadataDomainServiceImpl(new MetadataServiceImpl(), applicationMetadataQueryService),
         applicationCrudService,
@@ -385,6 +392,18 @@ class ImportApplicationCRDUseCaseTest {
             );
 
             assertRefusedAsByTheImport(crd, "The metadata 'a' already exists.");
+        }
+
+        @Test
+        void should_refuse_removing_a_client_id_that_subscriptions_use_as_the_import_does() {
+            applicationCrudService.initWith(List.of(anApplicationCRD()));
+            doThrow(new ApplicationClientIdException("Can't update application because client_id is missing and it has subscriptions"))
+                .when(applicationService)
+                .refuseClientIdRemovalWithSubscriptions(any(), eq(APP_ID));
+            var crd = anApplicationCRD();
+            crd.setSettings(new ApplicationSettings(new SimpleApplicationSettings(APP_TYPE, null), null));
+
+            assertRefusedAsByTheImport(crd, "Can't update application because client_id is missing and it has subscriptions");
         }
 
         private void assertRefusedAsByTheImport(ApplicationCRDSpec crd, String refusal) {
