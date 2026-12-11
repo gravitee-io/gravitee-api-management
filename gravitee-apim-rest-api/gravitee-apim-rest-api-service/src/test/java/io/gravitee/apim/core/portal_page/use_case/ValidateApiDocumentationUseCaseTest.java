@@ -17,32 +17,47 @@ package io.gravitee.apim.core.portal_page.use_case;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import inmemory.ApiCrudServiceInMemory;
 import inmemory.ApiProductQueryServiceInMemory;
 import inmemory.PortalNavigationItemSourceDomainServiceInMemory;
 import inmemory.PortalNavigationItemsCrudServiceInMemory;
 import inmemory.PortalNavigationItemsQueryServiceInMemory;
+import inmemory.PortalPageContentCrudServiceInMemory;
 import inmemory.PortalPageContentQueryServiceInMemory;
+import io.gravitee.apim.core.api.service_provider.ApiTemplateModelProvider;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.environment.service_provider.EnvironmentTemplateModelProvider;
+import io.gravitee.apim.core.gravitee_markdown.GraviteeMarkdownValidator;
 import io.gravitee.apim.core.portal.model.PortalArea;
 import io.gravitee.apim.core.portal.model.PortalVisibility;
 import io.gravitee.apim.core.portal_page.domain_service.ApiDocumentationSyncDomainService;
+import io.gravitee.apim.core.portal_page.domain_service.GraviteePortalPageContentValidatorService;
+import io.gravitee.apim.core.portal_page.domain_service.PortalNavigationEnclosingApiDomainService;
 import io.gravitee.apim.core.portal_page.domain_service.PortalNavigationItemValidatorService;
+import io.gravitee.apim.core.portal_page.domain_service.PortalPageContentValidatorService;
 import io.gravitee.apim.core.portal_page.domain_service.ValidateApiDocumentationDomainService;
+import io.gravitee.apim.core.portal_page.domain_service.ValidateApiDocumentationWriteDomainService;
 import io.gravitee.apim.core.portal_page.exception.ParentTypeMismatchException;
+import io.gravitee.apim.core.portal_page.exception.PortalPageContentTemplateException;
 import io.gravitee.apim.core.portal_page.model.NavigationItemReference;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationItemId;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationPage;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentType;
+import io.gravitee.apim.core.portal_page.service_provider.PortalNavigationTemplatingService;
 import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.rest.api.service.common.HRIDToUUID;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -64,6 +79,9 @@ class ValidateApiDocumentationUseCaseTest {
     private final PortalNavigationItemsQueryServiceInMemory navQueryService = new PortalNavigationItemsQueryServiceInMemory(
         navCrudService.storage()
     );
+    private final PortalPageContentCrudServiceInMemory contentCrudService = new PortalPageContentCrudServiceInMemory();
+    private final PortalNavigationTemplatingService templatingService = mock(PortalNavigationTemplatingService.class);
+    private CreateOrUpdateApiDocumentationUseCase write;
     private ValidateApiDocumentationUseCase useCase;
 
     @BeforeEach
@@ -79,7 +97,67 @@ class ValidateApiDocumentationUseCaseTest {
                 new ApiCrudServiceInMemory()
             )
         );
-        useCase = new ValidateApiDocumentationUseCase(new ValidateApiDocumentationDomainService(), syncDomainService);
+        var contentValidator = new GraviteePortalPageContentValidatorService(
+            new GraviteeMarkdownValidator(),
+            navQueryService,
+            mock(PortalNavigationEnclosingApiDomainService.class),
+            templatingService,
+            mock(ApiTemplateModelProvider.class),
+            mock(EnvironmentTemplateModelProvider.class)
+        );
+        var writeValidator = new ValidateApiDocumentationWriteDomainService(
+            new ValidateApiDocumentationDomainService(),
+            PortalPageContentQueryServiceInMemory.sharing(contentCrudService.storage()),
+            new PortalPageContentValidatorService(List.of(contentValidator)),
+            syncDomainService
+        );
+        write = new CreateOrUpdateApiDocumentationUseCase(writeValidator, contentCrudService, syncDomainService);
+        useCase = new ValidateApiDocumentationUseCase(writeValidator);
+    }
+
+    @Nested
+    class WhatTheWriteRefuses {
+
+        @Test
+        void should_report_blank_content_on_an_update() {
+            write.execute(input("Getting Started", PortalPageContentType.GRAVITEE_MARKDOWN, "# Hello", "/getting-started", 1));
+
+            assertReportsTheWriteRefusal(
+                input("Getting Started", PortalPageContentType.GRAVITEE_MARKDOWN, "   ", "/getting-started", 1),
+                "Content must not be null or empty"
+            );
+        }
+
+        @Test
+        void should_report_a_template_value_the_page_cannot_render() {
+            write.execute(input("Getting Started", PortalPageContentType.GRAVITEE_MARKDOWN, "# Hello", "/getting-started", 1));
+            when(templatingService.renderGraviteeMarkdown(any())).thenThrow(
+                new PortalPageContentTemplateException("Invalid expression or value is missing for drp")
+            );
+
+            assertReportsTheWriteRefusal(
+                input("Getting Started", PortalPageContentType.GRAVITEE_MARKDOWN, "${drp.missing}", "/getting-started", 1),
+                "Invalid expression or value is missing for drp"
+            );
+        }
+
+        private void assertReportsTheWriteRefusal(CreateOrUpdateApiDocumentationUseCase.Input input, String expectedInMessage) {
+            var storedContent = List.copyOf(contentCrudService.storage());
+            var storedNavigation = List.copyOf(navCrudService.storage());
+
+            var output = useCase.execute(input);
+
+            assertThat(contentCrudService.storage()).containsExactlyInAnyOrderElementsOf(storedContent);
+            assertThat(navCrudService.storage()).containsExactlyInAnyOrderElementsOf(storedNavigation);
+            var refusal = catchThrowable(() -> write.execute(input));
+            assertThat(refusal).hasMessageContaining(expectedInMessage);
+            assertThat(output.errors())
+                .singleElement()
+                .satisfies(error -> {
+                    assertThat(error.isSevere()).isTrue();
+                    assertThat(error.getMessage()).isEqualTo(refusal.getMessage());
+                });
+        }
     }
 
     @Test
@@ -152,12 +230,15 @@ class ValidateApiDocumentationUseCaseTest {
             .build();
         navCrudService.create(conflictingPage);
         var storageBefore = List.copyOf(navCrudService.storage());
+        var input = input("Getting Started", PortalPageContentType.GRAVITEE_MARKDOWN, "# Hello", "/guides", 1);
 
-        assertThatThrownBy(() ->
-            useCase.execute(input("Getting Started", PortalPageContentType.GRAVITEE_MARKDOWN, "# Hello", "/guides", 1))
-        ).isInstanceOf(ParentTypeMismatchException.class);
+        var output = useCase.execute(input);
 
         assertThat(navCrudService.storage()).containsExactlyInAnyOrderElementsOf(storageBefore);
+        assertThat(catchThrowable(() -> write.execute(input))).isInstanceOf(ParentTypeMismatchException.class);
+        assertThat(output.errors())
+            .singleElement()
+            .satisfies(error -> assertThat(error.isSevere()).isTrue());
     }
 
     private static CreateOrUpdateApiDocumentationUseCase.Input input(
