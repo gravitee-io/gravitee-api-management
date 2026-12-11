@@ -581,7 +581,8 @@ public class ApiResource extends AbstractResource {
 
     /**
      * The plans exported to a caller who cannot read their gateway details come without them, like the plan summary. The fields are
-     * left out rather than emptied, so that the definition imported back over the API does not clear them.
+     * left out rather than emptied. The stored plans survive a re-import by the same caller because the imports ignore the plans of
+     * such a caller; a caller holding the permissions who imports this definition replaces the stored plans with these partial ones.
      */
     private static void leavePlanGatewayDetailsOut(ExportApiV4 exportedApi) {
         stream(exportedApi.getPlans()).forEach(plan -> {
