@@ -46,7 +46,7 @@ Radio group input with label, options, validation, and error display. It is desi
 - Comma-separated: `"Basic,Pro,Enterprise"`
 - EL expression with fallback: `"{#api.metadata['plans']}:Basic,Pro,Enterprise"`
 
-When options use EL, the fallback list is used for preview/editing contexts where runtime values cannot be resolved.
+When options use EL, the fallback list is used for preview/editing contexts where runtime values cannot be resolved, unless `gmd-form-editor` is given `resolvedOptions` for the field's `fieldKey`: the preview then shows those.
 If no fallback is provided for an EL expression, the component reports a `missingElFallback` config error.
 
 ## Theming
