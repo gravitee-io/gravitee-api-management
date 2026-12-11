@@ -16,12 +16,15 @@
 package io.gravitee.rest.api.model.settings;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import io.gravitee.rest.api.model.parameters.Key;
+import java.util.OptionalLong;
 import lombok.Getter;
 import lombok.Setter;
 
 /**
  * The live session settings of the installation. Filled by the configuration service with the effective value of the
  * SYSTEM setting {@code liveSessions.maxDuration}, and never saved: no field carries a {@code @ParameterKey}.
+ * Also holds the rule that makes a configured value usable, shared with the start of a live session.
  *
  * @author GraviteeSource Team
  */
@@ -30,5 +33,23 @@ import lombok.Setter;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class LiveSessions {
 
+    public static final long DEFAULT_MAX_DURATION = Long.parseLong(Key.LIVE_SESSIONS_MAX_DURATION.defaultValue());
+
     private Long maxDuration;
+
+    /**
+     * @param configured the configured value of {@code liveSessions.maxDuration}
+     * @return the value, when it is a whole number of milliseconds above 0 once trimmed; empty otherwise
+     */
+    public static OptionalLong usableMaxDuration(String configured) {
+        if (configured == null) {
+            return OptionalLong.empty();
+        }
+        try {
+            long maxDuration = Long.parseLong(configured.trim());
+            return maxDuration > 0 ? OptionalLong.of(maxDuration) : OptionalLong.empty();
+        } catch (NumberFormatException e) {
+            return OptionalLong.empty();
+        }
+    }
 }
