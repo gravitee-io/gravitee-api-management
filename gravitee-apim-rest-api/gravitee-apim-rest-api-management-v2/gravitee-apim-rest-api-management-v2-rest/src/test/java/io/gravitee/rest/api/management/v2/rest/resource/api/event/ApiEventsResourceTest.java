@@ -69,6 +69,9 @@ class ApiEventsResourceTest extends ApiResourceTest {
     private static final String DEPLOYMENT_PAYLOAD = """
         {"id":"my-api","definition":"{\\"properties\\":[{\\"key\\":\\"secret\\",\\"value\\":\\"ciphertext\\",\\"encrypted\\":true}]}"}""";
 
+    private static final String JWT_PLAN_PAYLOAD = """
+        {"id":"my-api","definition":"{\\"plans\\":[{\\"id\\":\\"plan\\",\\"security\\":{\\"type\\":\\"jwt\\",\\"configuration\\":{\\"resolverParameter\\":\\"signing-key\\"}}}]}"}""";
+
     @Inject
     EventQueryServiceInMemory eventQueryService;
 
@@ -161,6 +164,35 @@ class ApiEventsResourceTest extends ApiResourceTest {
                     var payload = events.getData().getFirst().getPayload();
                     assertThat(payload).doesNotContain("ciphertext").contains(ENCRYPTED_VALUE_MASK);
                 });
+        }
+
+        @Test
+        public void should_drop_the_plan_security_configuration_from_the_payload_when_caller_cannot_read_the_gateway_definition() {
+            eventQueryService.initWith(
+                List.of(EventFixtures.anApiEvent(API).toBuilder().environments(Set.of(ENVIRONMENT)).payload(JWT_PLAN_PAYLOAD).build())
+            );
+            cannotReadGatewayDefinition();
+
+            final Response response = target.request().get();
+
+            assertThat(response)
+                .hasStatus(OK_200)
+                .asEntity(EventsResponse.class)
+                .satisfies(events -> assertThat(events.getData().getFirst().getPayload()).doesNotContain("signing-key").contains("jwt"));
+        }
+
+        @Test
+        public void should_keep_the_plan_security_configuration_in_the_payload_when_caller_can_read_the_gateway_definition() {
+            eventQueryService.initWith(
+                List.of(EventFixtures.anApiEvent(API).toBuilder().environments(Set.of(ENVIRONMENT)).payload(JWT_PLAN_PAYLOAD).build())
+            );
+
+            final Response response = target.request().get();
+
+            assertThat(response)
+                .hasStatus(OK_200)
+                .asEntity(EventsResponse.class)
+                .satisfies(events -> assertThat(events.getData().getFirst().getPayload()).contains("signing-key"));
         }
 
         @Test
@@ -320,5 +352,45 @@ class ApiEventsResourceTest extends ApiResourceTest {
                 .asEntity(Event.class)
                 .satisfies(event -> assertThat(event.getPayload()).doesNotContain("ciphertext").contains(ENCRYPTED_VALUE_MASK));
         }
+
+        @Test
+        public void should_drop_the_plan_security_configuration_from_the_payload_when_caller_cannot_read_the_gateway_definition() {
+            eventQueryService.initWith(
+                List.of(EventFixtures.anApiEvent(API).toBuilder().environments(Set.of(ENVIRONMENT)).payload(JWT_PLAN_PAYLOAD).build())
+            );
+            cannotReadGatewayDefinition();
+
+            final Response response = rootTarget().path("event-id").request().get();
+
+            assertThat(response)
+                .hasStatus(OK_200)
+                .asEntity(Event.class)
+                .satisfies(event -> assertThat(event.getPayload()).doesNotContain("signing-key").contains("jwt"));
+        }
+
+        @Test
+        public void should_keep_the_plan_security_configuration_in_the_payload_when_caller_can_read_the_gateway_definition() {
+            eventQueryService.initWith(
+                List.of(EventFixtures.anApiEvent(API).toBuilder().environments(Set.of(ENVIRONMENT)).payload(JWT_PLAN_PAYLOAD).build())
+            );
+
+            final Response response = rootTarget().path("event-id").request().get();
+
+            assertThat(response)
+                .hasStatus(OK_200)
+                .asEntity(Event.class)
+                .satisfies(event -> assertThat(event.getPayload()).contains("signing-key"));
+        }
+    }
+
+    private void cannotReadGatewayDefinition() {
+        when(
+            permissionService.hasPermission(
+                GraviteeContext.getExecutionContext(),
+                RolePermission.API_GATEWAY_DEFINITION,
+                API,
+                RolePermissionAction.READ
+            )
+        ).thenReturn(false);
     }
 }

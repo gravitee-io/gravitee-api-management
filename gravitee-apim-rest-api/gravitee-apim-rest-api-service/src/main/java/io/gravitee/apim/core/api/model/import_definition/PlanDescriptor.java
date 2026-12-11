@@ -41,7 +41,7 @@ public sealed interface PlanDescriptor {
         return PlanStatus.CLOSED.equals(status());
     }
 
-    @Builder
+    @Builder(toBuilder = true)
     record V4(
         String id,
         String crossId,
@@ -216,7 +216,7 @@ public sealed interface PlanDescriptor {
         }
     }
 
-    @Builder
+    @Builder(toBuilder = true)
     record Native(
         String id,
         String crossId,

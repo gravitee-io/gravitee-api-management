@@ -19,14 +19,18 @@ import static io.gravitee.common.http.HttpStatusCode.OK_200;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import fixtures.definition.ApiDefinitionFixtures;
 import io.gravitee.apim.core.api.use_case.GetApiDefinitionUseCase;
 import io.gravitee.common.http.HttpStatusCode;
 import io.gravitee.rest.api.model.permissions.RolePermission;
+import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import jakarta.ws.rs.core.Response;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -34,6 +38,11 @@ public class ApiResource_DeploymentsCurrentTest extends ApiResourceTest {
 
     @Autowired
     GetApiDefinitionUseCase getApiDefinitionUseCase;
+
+    @BeforeEach
+    void resetGetApiDefinitionUseCase() {
+        reset(getApiDefinitionUseCase);
+    }
 
     @Override
     protected String contextPath() {
@@ -62,6 +71,34 @@ public class ApiResource_DeploymentsCurrentTest extends ApiResourceTest {
 
         final Response response = rootTarget(API + "/deployments/current").request().get();
         assertThat(response.getStatus()).isEqualTo(OK_200);
+    }
+
+    @Test
+    public void should_get_plan_security_configuration_when_caller_can_read_the_gateway_definition() {
+        when(getApiDefinitionUseCase.execute(any())).thenReturn(new GetApiDefinitionUseCase.Output(ApiDefinitionFixtures.anApiV4()));
+
+        final Response response = rootTarget(API + "/deployments/current").request().get();
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        verify(getApiDefinitionUseCase).execute(new GetApiDefinitionUseCase.Input(API, true));
+    }
+
+    @Test
+    public void should_get_plan_security_type_only_when_caller_cannot_read_the_gateway_definition() {
+        when(
+            permissionService.hasPermission(
+                GraviteeContext.getExecutionContext(),
+                RolePermission.API_GATEWAY_DEFINITION,
+                API,
+                RolePermissionAction.READ
+            )
+        ).thenReturn(false);
+        when(getApiDefinitionUseCase.execute(any())).thenReturn(new GetApiDefinitionUseCase.Output(ApiDefinitionFixtures.anApiV4()));
+
+        final Response response = rootTarget(API + "/deployments/current").request().get();
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        verify(getApiDefinitionUseCase).execute(new GetApiDefinitionUseCase.Input(API, false));
     }
 
     @Test

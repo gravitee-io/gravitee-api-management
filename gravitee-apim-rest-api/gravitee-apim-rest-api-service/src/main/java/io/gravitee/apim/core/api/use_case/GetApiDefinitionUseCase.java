@@ -21,6 +21,7 @@ import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.api.model.property.EncryptedPropertyMask;
 import io.gravitee.apim.core.flow.crud_service.FlowCrudService;
 import io.gravitee.apim.core.plan.model.Plan;
+import io.gravitee.apim.core.plan.model.PlanSecurityConfigurationMask;
 import io.gravitee.apim.core.plan.query_service.PlanQueryService;
 import io.gravitee.definition.model.ApiDefinition;
 import io.gravitee.definition.model.v4.nativeapi.NativeApi;
@@ -35,7 +36,11 @@ public class GetApiDefinitionUseCase {
     private final FlowCrudService flowCrudService;
     private final PlanQueryService planQueryService;
 
-    public record Input(String apiId) {}
+    /**
+     * @param includePlanSecurityConfiguration whether plans keep their security configuration; only a caller who can read the API
+     *                                         gateway definition and its plans may receive it
+     */
+    public record Input(String apiId, boolean includePlanSecurityConfiguration) {}
 
     public record Output(ApiDefinition apiDefinition) {}
 
@@ -49,6 +54,9 @@ public class GetApiDefinitionUseCase {
             default -> null;
         };
         EncryptedPropertyMask.maskInPlace(apiDefinition);
+        if (!input.includePlanSecurityConfiguration()) {
+            PlanSecurityConfigurationMask.dropInPlace(apiDefinition);
+        }
 
         return new Output(apiDefinition);
     }

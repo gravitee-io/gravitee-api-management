@@ -23,6 +23,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 
+import fixtures.core.model.PlanFixtures;
 import inmemory.ApiCategoryQueryServiceInMemory;
 import inmemory.ApiCrudServiceInMemory;
 import inmemory.AuditCrudServiceInMemory;
@@ -42,12 +43,14 @@ import inmemory.WorkflowCrudServiceInMemory;
 import io.gravitee.apim.core.api.domain_service.ApiExportDomainService;
 import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.api.model.import_definition.GraviteeDefinition;
+import io.gravitee.apim.core.api.model.import_definition.PlanDescriptor;
 import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.membership.domain_service.ApiPrimaryOwnerDomainService;
 import io.gravitee.apim.core.membership.model.Membership;
 import io.gravitee.apim.core.membership.model.Role;
+import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.apim.infra.domain_service.api.ApiExportDomainServiceImpl;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
@@ -55,6 +58,7 @@ import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.federation.FederatedApi;
 import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.definition.model.v4.nativeapi.NativeApi;
+import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import io.gravitee.definition.model.v4.property.Property;
 import io.gravitee.rest.api.service.PermissionService;
 import io.gravitee.rest.api.service.exceptions.ApiDefinitionVersionNotSupportedException;
@@ -82,6 +86,8 @@ class ExportApiUseCaseTest {
     static final String API_ID = "apiId";
     static final String API_NAME = "MyAPI";
     static final String API_VERSION = "3.14.159";
+    static final String JWT_CONFIGURATION =
+        "{\"signature\":\"HMAC_HS256\",\"publicKeyResolver\":\"GIVEN_KEY\",\"resolverParameter\":\"signing-key\"}";
 
     @Mock
     PermissionService permissionService;
@@ -276,6 +282,54 @@ class ExportApiUseCaseTest {
     }
 
     @Test
+    void should_export_plan_security_type_without_its_configuration_by_default() {
+        // Given
+        apiCrudService.initWith(List.of(v4Api(API_NAME, API_VERSION)));
+        planCrudService.initWith(List.of(jwtPlanHttpV4()));
+        var input = ExportApiUseCase.Input.of(API_ID, auditInfo, Set.of());
+
+        // When
+        var output = sut.execute(input);
+
+        // Then
+        assertThat(((GraviteeDefinition.V4) output.definition()).plans())
+            .extracting(PlanDescriptor.V4::security)
+            .containsExactly(PlanSecurity.builder().type("JWT").build());
+    }
+
+    @Test
+    void should_export_plan_security_type_of_a_native_api_without_its_configuration_by_default() {
+        // Given
+        apiCrudService.initWith(List.of(nativeApi()));
+        planCrudService.initWith(List.of(jwtPlanNativeV4()));
+        var input = ExportApiUseCase.Input.of(API_ID, auditInfo, Set.of());
+
+        // When
+        var output = sut.execute(input);
+
+        // Then
+        assertThat(((GraviteeDefinition.Native) output.definition()).plans())
+            .extracting(PlanDescriptor.Native::security)
+            .containsExactly(PlanSecurity.builder().type("JWT").build());
+    }
+
+    @Test
+    void should_export_plan_security_configuration_when_requested() {
+        // Given
+        apiCrudService.initWith(List.of(v4Api(API_NAME, API_VERSION)));
+        planCrudService.initWith(List.of(jwtPlanHttpV4()));
+        var input = ExportApiUseCase.Input.of(API_ID, auditInfo, Set.of()).withPlanSecurityConfiguration(true);
+
+        // When
+        var output = sut.execute(input);
+
+        // Then
+        assertThat(((GraviteeDefinition.V4) output.definition()).plans())
+            .extracting(plan -> plan.security().getConfiguration())
+            .containsExactly(JWT_CONFIGURATION);
+    }
+
+    @Test
     void should_not_export_federated_API() {
         // Given
         apiCrudService.initWith(List.of(federatedApi()));
@@ -303,6 +357,18 @@ class ExportApiUseCaseTest {
 
         // Then
         assertThat(throwable).isInstanceOf(ApiNotFoundException.class);
+    }
+
+    private static Plan jwtPlanHttpV4() {
+        var plan = PlanFixtures.aPlanHttpV4().toBuilder().referenceId(API_ID).build();
+        plan.getPlanDefinitionHttpV4().setSecurity(PlanSecurity.builder().type("jwt").configuration(JWT_CONFIGURATION).build());
+        return plan;
+    }
+
+    private static Plan jwtPlanNativeV4() {
+        var plan = PlanFixtures.aPlanNativeV4().toBuilder().referenceId(API_ID).build();
+        plan.getPlanDefinitionNativeV4().setSecurity(PlanSecurity.builder().type("jwt").configuration(JWT_CONFIGURATION).build());
+        return plan;
     }
 
     private static Api federatedApi() {
