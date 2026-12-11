@@ -16,6 +16,7 @@
 package io.gravitee.apim.core.shared_policy_group.domain_service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -25,12 +26,16 @@ import static org.mockito.Mockito.when;
 import fixtures.core.model.SharedPolicyGroupFixtures;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.plugin.model.FlowPhase;
 import io.gravitee.apim.core.shared_policy_group.crud_service.SharedPolicyGroupCrudService;
 import io.gravitee.apim.core.shared_policy_group.model.SharedPolicyGroupCRD;
 import io.gravitee.apim.core.validation.Validator;
+import io.gravitee.definition.model.v4.ApiType;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 /**
  * @author Kamiel Ahmadpour (kamiel.ahmadpour at graviteesource.com)
@@ -159,22 +164,16 @@ class ValidateSharedPolicyGroupCRDDomainServiceTest {
     void should_return_no_warning_or_errors_on_update() {
         SharedPolicyGroupCRD aCRD = SharedPolicyGroupFixtures.aSharedPolicyGroupCRD();
 
-        var sanitizedSPG = aCRD.toSharedPolicyGroup().toBuilder().hrid(aCRD.getCrossId()).build();
-
         when(sharedPolicyGroupCrudService.findByEnvironmentIdAndCrossId(ENV_ID, aCRD.getCrossId())).thenReturn(
             Optional.of(aCRD.toSharedPolicyGroup())
         );
-        when(
-            validateUpdateSharedPolicyGroupDomainService.validateAndSanitize(
-                new ValidateUpdateSharedPolicyGroupDomainService.Input(AUDIT_INFO, sanitizedSPG)
-            )
-        ).thenReturn(Validator.Result.ofValue(null));
+        when(validateUpdateSharedPolicyGroupDomainService.validateAndSanitize(any())).thenReturn(Validator.Result.ofValue(null));
 
         var result = cut.validateAndSanitize(new ValidateSharedPolicyGroupCRDDomainService.Input(AUDIT_INFO, aCRD));
 
         result.peek(sanitized -> {}, errors -> assertThat(errors).isEmpty());
         verify(validateCreateSharedPolicyGroupDomainService, times(0)).validateAndSanitize(any());
-        verify(validateUpdateSharedPolicyGroupDomainService, times(1)).validateAndSanitize(any());
+        verify(validateUpdateSharedPolicyGroupDomainService, times(2)).validateAndSanitize(any());
     }
 
     @Test
@@ -187,18 +186,44 @@ class ValidateSharedPolicyGroupCRDDomainServiceTest {
             Optional.of(aCRD.toSharedPolicyGroup())
         );
 
-        var sanitizedSPG = aCRD.toSharedPolicyGroup().toBuilder().hrid(aCRD.getCrossId()).build();
-
-        when(
-            validateUpdateSharedPolicyGroupDomainService.validateAndSanitize(
-                new ValidateUpdateSharedPolicyGroupDomainService.Input(AUDIT_INFO, sanitizedSPG)
-            )
-        ).thenReturn(Validator.Result.withError(Validator.Error.severe("validation failed")));
+        when(validateUpdateSharedPolicyGroupDomainService.validateAndSanitize(any())).thenReturn(
+            Validator.Result.withError(Validator.Error.severe("validation failed"))
+        );
 
         var result = cut.validateAndSanitize(new ValidateSharedPolicyGroupCRDDomainService.Input(AUDIT_INFO, aCRD));
 
         result.peek(sanitized -> {}, errors -> assertThat(errors).hasSize(1));
         verify(validateCreateSharedPolicyGroupDomainService, times(0)).validateAndSanitize(any());
-        verify(validateUpdateSharedPolicyGroupDomainService, times(1)).validateAndSanitize(any());
+        verify(validateUpdateSharedPolicyGroupDomainService, times(2)).validateAndSanitize(any());
+    }
+
+    @Test
+    void should_validate_an_update_against_the_spec_and_the_stored_type_and_phase() {
+        var spec = SharedPolicyGroupFixtures.aSharedPolicyGroupCRD()
+            .toBuilder()
+            .crossId("spg-cross-id")
+            .apiType(ApiType.MESSAGE)
+            .phase(FlowPhase.PUBLISH)
+            .build();
+        var stored = spec
+            .toSharedPolicyGroup()
+            .toBuilder()
+            .id("existing-spg-id")
+            .environmentId(ENV_ID)
+            .apiType(ApiType.PROXY)
+            .phase(FlowPhase.REQUEST)
+            .build();
+        when(sharedPolicyGroupCrudService.findByEnvironmentIdAndCrossId(ENV_ID, "spg-cross-id")).thenReturn(Optional.of(stored));
+        when(validateUpdateSharedPolicyGroupDomainService.validateAndSanitize(any())).thenAnswer(call ->
+            Validator.Result.ofValue(call.getArgument(0))
+        );
+
+        cut.validateAndSanitize(new ValidateSharedPolicyGroupCRDDomainService.Input(AUDIT_INFO, spec));
+
+        var validated = ArgumentCaptor.forClass(ValidateUpdateSharedPolicyGroupDomainService.Input.class);
+        verify(validateUpdateSharedPolicyGroupDomainService, times(2)).validateAndSanitize(validated.capture());
+        assertThat(validated.getAllValues())
+            .extracting(input -> input.sharedPolicyGroup().getApiType(), input -> input.sharedPolicyGroup().getPhase())
+            .containsExactly(tuple(ApiType.MESSAGE, FlowPhase.PUBLISH), tuple(ApiType.PROXY, FlowPhase.REQUEST));
     }
 }
