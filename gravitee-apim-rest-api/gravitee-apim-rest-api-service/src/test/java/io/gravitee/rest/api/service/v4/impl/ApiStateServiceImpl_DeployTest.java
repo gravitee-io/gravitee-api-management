@@ -245,7 +245,12 @@ public class ApiStateServiceImpl_DeployTest {
         final Event previousPublishedEvent = new Event();
         previousPublishedEvent.setProperties(Map.of(Event.EventProperties.DEPLOYMENT_NUMBER.getValue(), "3"));
 
-        when(apiValidationService.canDeploy(GraviteeContext.getExecutionContext(), API_ID)).thenReturn(true);
+        when(
+            apiValidationService.canDeploy(
+                eq(GraviteeContext.getExecutionContext()),
+                argThat(candidate -> API_ID.equals(candidate.getId()))
+            )
+        ).thenReturn(true);
         when(apiSearchService.findRepositoryApiById(any(), eq(API_ID))).thenReturn(api);
         when(apiRepository.update(api)).thenReturn(api);
         when(eventLatestRepository.search(any(EventCriteria.class), eq(Event.EventProperties.API_ID), eq(0L), eq(1L))).thenReturn(
@@ -280,7 +285,12 @@ public class ApiStateServiceImpl_DeployTest {
     @Test
     public void should_not_deploy_when_no_active_plan_for_api() {
         assertThrows(ApiNotDeployableException.class, () -> {
-            when(apiValidationService.canDeploy(GraviteeContext.getExecutionContext(), API_ID)).thenReturn(false);
+            when(
+                apiValidationService.canDeploy(
+                    eq(GraviteeContext.getExecutionContext()),
+                    argThat(candidate -> API_ID.equals(candidate.getId()))
+                )
+            ).thenReturn(false);
             when(apiSearchService.findRepositoryApiById(any(), eq(API_ID))).thenReturn(api);
             apiStateService.deploy(GraviteeContext.getExecutionContext(), API_ID, "some-user", new ApiDeploymentEntity());
         });
@@ -288,7 +298,12 @@ public class ApiStateServiceImpl_DeployTest {
 
     @Test
     public void should_not_deploy_when_a_validator_refuses_the_definition() throws TechnicalException {
-        when(apiValidationService.canDeploy(GraviteeContext.getExecutionContext(), API_ID)).thenReturn(true);
+        when(
+            apiValidationService.canDeploy(
+                eq(GraviteeContext.getExecutionContext()),
+                argThat(candidate -> API_ID.equals(candidate.getId()))
+            )
+        ).thenReturn(true);
         when(apiSearchService.findRepositoryApiById(any(), eq(API_ID))).thenReturn(api);
         doThrow(new ApiNotDeployableException("Guardrail 'guardrail-1' is not deployed"))
             .when(deploymentValidator)
@@ -305,7 +320,12 @@ public class ApiStateServiceImpl_DeployTest {
         final Event previousPublishedEvent = new Event();
         previousPublishedEvent.setProperties(Map.of(Event.EventProperties.DEPLOYMENT_NUMBER.getValue(), "3"));
 
-        when(apiValidationService.canDeploy(GraviteeContext.getExecutionContext(), API_ID)).thenReturn(true);
+        when(
+            apiValidationService.canDeploy(
+                eq(GraviteeContext.getExecutionContext()),
+                argThat(candidate -> API_ID.equals(candidate.getId()))
+            )
+        ).thenReturn(true);
         when(apiSearchService.findRepositoryApiById(GraviteeContext.getExecutionContext(), API_ID)).thenReturn(api);
         when(apiRepository.update(api)).thenReturn(api);
         when(eventLatestRepository.search(any(EventCriteria.class), eq(Event.EventProperties.API_ID), eq(0L), eq(1L))).thenReturn(
@@ -339,7 +359,12 @@ public class ApiStateServiceImpl_DeployTest {
 
     @Test
     public void should_redeploy_api_with_synced_dynamic_properties() throws TechnicalException {
-        when(apiValidationService.canDeploy(GraviteeContext.getExecutionContext(), API_ID)).thenReturn(true);
+        when(
+            apiValidationService.canDeploy(
+                eq(GraviteeContext.getExecutionContext()),
+                argThat(candidate -> API_ID.equals(candidate.getId()))
+            )
+        ).thenReturn(true);
         when(apiSearchService.findRepositoryApiById(GraviteeContext.getExecutionContext(), API_ID)).thenReturn(api);
         when(apiRepository.update(api)).thenReturn(api);
 
@@ -446,7 +471,12 @@ public class ApiStateServiceImpl_DeployTest {
     @Test
     public void should_not_audit_a_rejected_deploy() {
         api.setDefinition(ENCRYPTED_PROPERTY_DEFINITION);
-        when(apiValidationService.canDeploy(GraviteeContext.getExecutionContext(), API_ID)).thenReturn(false);
+        when(
+            apiValidationService.canDeploy(
+                eq(GraviteeContext.getExecutionContext()),
+                argThat(candidate -> API_ID.equals(candidate.getId()))
+            )
+        ).thenReturn(false);
         when(apiSearchService.findRepositoryApiById(GraviteeContext.getExecutionContext(), API_ID)).thenReturn(api);
 
         assertThrows(ApiNotDeployableException.class, () ->
@@ -494,7 +524,12 @@ public class ApiStateServiceImpl_DeployTest {
     @Test
     public void should_throw_technical_exception_during_update() throws TechnicalException {
         assertThrows(TechnicalManagementException.class, () -> {
-            when(apiValidationService.canDeploy(GraviteeContext.getExecutionContext(), API_ID)).thenReturn(true);
+            when(
+                apiValidationService.canDeploy(
+                    eq(GraviteeContext.getExecutionContext()),
+                    argThat(candidate -> API_ID.equals(candidate.getId()))
+                )
+            ).thenReturn(true);
             when(apiSearchService.findRepositoryApiById(GraviteeContext.getExecutionContext(), API_ID)).thenReturn(api);
             when(apiRepository.update(api)).thenThrow(new TechnicalException());
             apiStateService.deploy(GraviteeContext.getExecutionContext(), API_ID, "some-user", new ApiDeploymentEntity());
@@ -560,7 +595,12 @@ public class ApiStateServiceImpl_DeployTest {
     private void given_deployable_api(ApiType type, String definition) throws TechnicalException {
         api.setType(type);
         api.setDefinition(definition);
-        when(apiValidationService.canDeploy(GraviteeContext.getExecutionContext(), API_ID)).thenReturn(true);
+        when(
+            apiValidationService.canDeploy(
+                eq(GraviteeContext.getExecutionContext()),
+                argThat(candidate -> API_ID.equals(candidate.getId()))
+            )
+        ).thenReturn(true);
         when(apiSearchService.findRepositoryApiById(GraviteeContext.getExecutionContext(), API_ID)).thenReturn(api);
         when(apiRepository.update(api)).thenReturn(api);
     }
