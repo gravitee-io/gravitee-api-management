@@ -24,6 +24,7 @@ import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import io.gravitee.common.http.HttpMethod;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSessionStatus;
+import io.gravitee.gamma.rest.core.live_session.use_case.ListLiveSessionCallsUseCase;
 import io.gravitee.gamma.rest.resources.dto.PaginatedResponseDto;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -50,6 +51,7 @@ class LiveSessionsOpenApiSpecTest {
     private static final String ONE_SESSION = "/paths/~1organizations~1{orgId}~1environments~1{envId}~1live-sessions~1{sessionId}";
     private static final String SEARCH = "/paths/~1organizations~1{orgId}~1environments~1{envId}~1live-sessions~1_search/post";
     private static final String STOP = "/paths/~1organizations~1{orgId}~1environments~1{envId}~1live-sessions~1{sessionId}~1_stop";
+    private static final String CALLS = "/paths/~1organizations~1{orgId}~1environments~1{envId}~1live-sessions~1{sessionId}~1calls";
 
     static Stream<Arguments> documentedRecords() {
         return Stream.of(
@@ -60,7 +62,10 @@ class LiveSessionsOpenApiSpecTest {
             Arguments.of("LiveSessionUser", LiveSessionDto.User.class),
             Arguments.of("LiveSessionConflict", LiveSessionConflictDto.class),
             Arguments.of("LiveSessionFilters", StartLiveSessionRequestDto.Filters.class),
-            Arguments.of("SearchLiveSessions", SearchLiveSessionsRequestDto.class)
+            Arguments.of("SearchLiveSessions", SearchLiveSessionsRequestDto.class),
+            Arguments.of("LiveSessionCallsResponse", LiveSessionCallsResponseDto.class),
+            Arguments.of("LiveSessionCallsPagination", LiveSessionCallsResponseDto.Pagination.class),
+            Arguments.of("LiveSessionCall", LiveSessionCallDto.class)
         );
     }
 
@@ -256,7 +261,9 @@ class LiveSessionsOpenApiSpecTest {
     static Stream<Arguments> alwaysPresentProperties() {
         return Stream.of(
             Arguments.of("LiveSessionsResponse", PaginatedResponseDto.class),
-            Arguments.of("Pagination", PaginatedResponseDto.Pagination.class)
+            Arguments.of("Pagination", PaginatedResponseDto.Pagination.class),
+            Arguments.of("LiveSessionCallsResponse", LiveSessionCallsResponseDto.class),
+            Arguments.of("LiveSessionCallsPagination", LiveSessionCallsResponseDto.Pagination.class)
         );
     }
 
@@ -313,6 +320,7 @@ class LiveSessionsOpenApiSpecTest {
         textBlock = """
         pageParam,    1, , 1
         perPageParam, 1, 100, 10
+        callsPerPageParam, 1, 100, 100
         """
     )
     void should_document_the_bounds_of_a_page(String parameter, int minimum, Integer maximum, int defaultValue) {
@@ -696,6 +704,157 @@ class LiveSessionsOpenApiSpecTest {
                 .assertThat(parameters)
                 .extracting(parameter -> parameter.path("required").asBoolean())
                 .containsOnly(true);
+        });
+    }
+
+    @Test
+    void should_document_every_answer_of_the_call_list() {
+        // When
+        var responses = SPEC.at(CALLS + "/get/responses");
+
+        // Then
+        assertThat(names(responses)).containsExactly("200", "400", "401", "403", "404");
+    }
+
+    @Test
+    void should_document_the_call_list_as_pages_of_calls() {
+        // When
+        var operation = SPEC.at(CALLS + "/get");
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(operation.path("operationId").asText()).isEqualTo("listLiveSessionCalls");
+            softly
+                .assertThat(operation.at("/responses/200/content/application~1json/schema/$ref").asText())
+                .isEqualTo("#/components/schemas/LiveSessionCallsResponse");
+            softly
+                .assertThat(SPEC.at("/components/schemas/LiveSessionCallsResponse/properties/data/items/$ref").asText())
+                .isEqualTo("#/components/schemas/LiveSessionCall");
+            softly
+                .assertThat(SPEC.at("/components/schemas/LiveSessionCallsResponse/properties/pagination/$ref").asText())
+                .isEqualTo("#/components/schemas/LiveSessionCallsPagination");
+            softly.assertThat(operation.at("/responses/401/$ref").asText()).isEqualTo("#/components/responses/Unauthorized");
+        });
+    }
+
+    @Test
+    void should_document_the_parameters_of_the_call_list() {
+        // When
+        var parameters = Stream.concat(SPEC.at(CALLS + "/parameters").valueStream(), SPEC.at(CALLS + "/get/parameters").valueStream())
+            .map(parameter -> SPEC.at(parameter.path("$ref").asText().substring(1)))
+            .toList();
+
+        // Then
+        assertSoftly(softly -> {
+            softly
+                .assertThat(parameters)
+                .extracting(parameter -> parameter.path("name").asText())
+                .containsExactly("orgId", "envId", "sessionId", "perPage", "from", "before");
+            softly
+                .assertThat(parameters)
+                .extracting(parameter -> parameter.path("in").asText())
+                .containsExactly("path", "path", "path", "query", "query", "query");
+            softly
+                .assertThat(parameters)
+                .extracting(parameter -> parameter.path("required").asBoolean())
+                .containsExactly(true, true, true, false, false, false);
+        });
+    }
+
+    @Test
+    void should_bound_the_calls_of_a_page_like_the_use_case() {
+        // When
+        var maximum = SPEC.at("/components/parameters/callsPerPageParam/schema/maximum").asInt();
+
+        // Then
+        assertThat(maximum).isEqualTo(ListLiveSessionCallsUseCase.MAX_PER_PAGE);
+    }
+
+    @Test
+    void should_describe_the_position_of_a_call_as_built_from_its_row() {
+        // When
+        var position = SPEC.at("/components/schemas/LiveSessionCallPosition");
+
+        // Then
+        assertSoftly(softly -> {
+            softly
+                .assertThat(position.path("description").asText().replaceAll("\\s+", " "))
+                .contains("`<startedAt>_<id>`: the `startedAt` of its row as written, an underscore, then its `id`.");
+            softly.assertThat(position.path("example").asText()).isEqualTo("2026-12-10T10:02:03.417Z_f57242c2a1da3ae1");
+            softly.assertThat("2026-12-10T10:02:03.417Z_f57242c2a1da3ae1").matches(position.path("pattern").asText());
+        });
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "fromParam, before", "beforeParam, from" })
+    void should_take_a_position_in_each_direction_never_both(String parameter, String other) {
+        // When
+        var description = SPEC.at("/components/parameters/" + parameter);
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(description.at("/schema/$ref").asText()).isEqualTo("#/components/schemas/LiveSessionCallPosition");
+            softly.assertThat(description.path("description").asText().replaceAll("\\s+", " ")).contains("Not with `" + other + "`.");
+        });
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "next, from", "prev, before" })
+    void should_describe_each_position_of_the_pagination_as_null_when_nothing_lies_beyond(String property, String parameter) {
+        // When
+        var position = SPEC.at("/components/schemas/LiveSessionCallsPagination/properties/" + property);
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(position.path("type").asText()).as("type").isEqualTo("string");
+            softly.assertThat(position.path("nullable").asBoolean()).as("nullable").isTrue();
+            softly
+                .assertThat(position.path("pattern").asText())
+                .as("the pattern of a position")
+                .isNotEmpty()
+                .isEqualTo(SPEC.at("/components/schemas/LiveSessionCallPosition/pattern").asText());
+            softly
+                .assertThat(position.path("description").asText().replaceAll("\\s+", " "))
+                .contains("to pass as `" + parameter + "`")
+                .contains("Same format as `LiveSessionCallPosition`.");
+        });
+    }
+
+    /** The gateway leaves the path out of a request target it cannot read, and a server span may carry no status. */
+    @Test
+    void should_require_every_property_of_a_call_but_its_path_and_its_status() {
+        // Given
+        var properties = Arrays.stream(LiveSessionCallDto.class.getRecordComponents())
+            .map(LiveSessionsOpenApiSpecTest::jsonName)
+            .filter(property -> !List.of("path", "status").contains(property))
+            .toList();
+
+        // When
+        var required = texts(SPEC.at("/components/schemas/LiveSessionCall/required"));
+
+        // Then
+        assertThat(required).containsExactlyElementsOf(properties);
+    }
+
+    @Test
+    void should_describe_when_a_call_has_no_path() {
+        // When
+        var path = SPEC.at("/components/schemas/LiveSessionCall/properties/path/description").asText().replaceAll("\\s+", " ");
+
+        // Then
+        assertThat(path).contains("Absent when the gateway could not read the request target.");
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "400, before", "403, session", "404, from" })
+    void should_describe_the_refusals_of_the_call_list_in_the_operation(String status, String subject) {
+        // When
+        var response = SPEC.at(CALLS + "/get/responses/" + status);
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(response.path("description").asText()).contains(subject);
+            softly.assertThat(response.at("/content/application~1json/schema/$ref").asText()).isEqualTo("#/components/schemas/Error");
         });
     }
 
