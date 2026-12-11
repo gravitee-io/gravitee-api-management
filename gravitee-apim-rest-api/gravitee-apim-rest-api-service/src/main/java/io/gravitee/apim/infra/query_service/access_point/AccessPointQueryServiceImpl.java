@@ -297,6 +297,18 @@ public class AccessPointQueryServiceImpl implements AccessPointQueryService {
         }
     }
 
+    @Override
+    public List<AccessPoint> getMqttGatewayAccessPoints(String environmentId) {
+        try {
+            return findAccessPoints(AccessPoint.ReferenceType.ENVIRONMENT, environmentId, AccessPoint.Target.MQTT_GATEWAY, false).toList();
+        } catch (TechnicalException e) {
+            throw new TechnicalManagementException(
+                String.format("An error occurs while getting the MQTT gateway access points of environment '%s'", environmentId),
+                e
+            );
+        }
+    }
+
     private List<AccessPoint> findAccessPoints(final AccessPoint.Target target) throws TechnicalException {
         return accessPointRepository
             .findByTarget(AccessPointAdapter.INSTANCE.fromEntity(target))
