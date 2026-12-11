@@ -26,14 +26,18 @@ import io.gravitee.gateway.api.Response;
 import io.gravitee.gateway.api.buffer.Buffer;
 import io.gravitee.gateway.api.http.HttpHeaderNames;
 import io.gravitee.gateway.api.processor.ProcessorFailure;
+import io.gravitee.gateway.core.invoker.V3InvokerAttributes;
 import io.gravitee.gateway.core.processor.AbstractProcessor;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import java.util.List;
+import java.util.function.BooleanSupplier;
+import lombok.CustomLog;
 
 /**
  * @author David BRASSELY (david.brassely at graviteesource.com)
  * @author GraviteeSource Team
  */
+@CustomLog
 public class SimpleFailureProcessor extends AbstractProcessor<ExecutionContext> {
 
     /**
@@ -53,13 +57,30 @@ public class SimpleFailureProcessor extends AbstractProcessor<ExecutionContext> 
             context.request().metrics().setApplication(APPLICATION_NAME_ANONYMOUS);
         }
 
-        handleFailure(context, failure);
+        if (isResponseHeadSent(context)) {
+            log.debug("Failure after the response head was sent: {} - {}", failure.key(), failure.message());
+            handleLateFailure(context, failure);
+        } else {
+            handleFailure(context, failure);
+        }
         next.handle(context);
     }
 
-    protected void handleFailure(final ExecutionContext context, final ProcessorFailure failure) {
-        final Response response = context.response();
+    private static boolean isResponseHeadSent(final ExecutionContext context) {
+        return (
+            context.getAttribute(V3InvokerAttributes.ATTR_INTERNAL_V3_RESPONSE_HEAD_SENT) instanceof BooleanSupplier headSent &&
+            headSent.getAsBoolean()
+        );
+    }
 
+    /**
+     * Records a failure that can no longer be answered, the response head being already sent.
+     */
+    protected void handleLateFailure(final ExecutionContext context, final ProcessorFailure failure) {
+        reportFailure(context, failure);
+    }
+
+    private static void reportFailure(final ExecutionContext context, final ProcessorFailure failure) {
         context.request().metrics().setErrorKey(failure.key());
         String existingMessage = context.request().metrics().getMessage();
         if (existingMessage == null) {
@@ -70,6 +91,12 @@ public class SimpleFailureProcessor extends AbstractProcessor<ExecutionContext> 
             //    -> "Unauthorized (Signed JWT rejected: Invalid signature)"
             context.request().metrics().setMessage(failure.message() + " (" + existingMessage + ")");
         }
+    }
+
+    protected void handleFailure(final ExecutionContext context, final ProcessorFailure failure) {
+        final Response response = context.response();
+
+        reportFailure(context, failure);
 
         response.status(failure.statusCode());
         response.reason(HttpResponseStatus.valueOf(response.status()).reasonPhrase());
