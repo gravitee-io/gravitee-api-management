@@ -21,13 +21,14 @@ import { useHasPermission } from '@gravitee/gamma-modules-sdk';
 
 import { AddUserSheet } from '../features/users/components/AddUserSheet';
 import { UsersTable } from '../features/users/components/UsersTable';
-import { useOrganizationUsers } from '../features/users/hooks/useOrganizationUsers';
+import { useOrganizationUserQuota, useOrganizationUsers } from '../features/users/hooks/useOrganizationUsers';
 import { useCreateOrganizationUser, useDeleteOrganizationUser } from '../features/users/hooks/useUserMutations';
 import type { NewPreRegisterUserPayload, OrganizationUser } from '../features/users/types/user';
 import { DEFAULT_USER_LIST_PAGE_SIZE, USER_SEARCH_DEBOUNCE_MS } from '../features/users/utils/paginationConstants';
 import { formatUserDisplayName } from '../features/users/utils/userDetailDisplay';
 import { isStillPrimaryOwnerError } from '../features/users/utils/userDisplay';
 import { ORGANIZATION_USER_CREATE_PERMISSION, ORGANIZATION_USER_DELETE_PERMISSION } from '../features/users/utils/userPermissions';
+import { USER_LIMIT_MESSAGE, isUserLimitError, isUserLimitReached } from '../features/users/utils/userQuota';
 import { ConfirmDialog } from '../shared/components/ConfirmDialog';
 import { notify } from '../shared/notify';
 
@@ -43,6 +44,9 @@ export function UsersPage() {
     const [userToDelete, setUserToDelete] = useState<OrganizationUser | null>(null);
 
     const createMutation = useCreateOrganizationUser();
+    // The server enforces the limit; this only spares an admin a form the server would refuse.
+    const { data: quota, refetch: refetchQuota } = useOrganizationUserQuota();
+    const atUserLimit = isUserLimitReached(quota);
     const deleteMutation = useDeleteOrganizationUser();
 
     useEffect(() => {
@@ -85,6 +89,12 @@ export function UsersPage() {
                 setSheetOpen(false);
             },
             onError: error => {
+                if (isUserLimitError(error)) {
+                    notify.error(error, USER_LIMIT_MESSAGE);
+                    setSheetOpen(false);
+                    void refetchQuota();
+                    return;
+                }
                 const message = error instanceof Error ? error.message : 'Failed to register user.';
                 notify.error(error, message);
             },
@@ -126,10 +136,22 @@ export function UsersPage() {
                     <p className="text-sm text-muted-foreground">Manage users and service accounts across your organization.</p>
                 </div>
                 {canCreate && !isFirstUse ? (
-                    <Button size="sm" className="shrink-0" onClick={openCreateSheet}>
-                        <PlusIcon className="size-4" aria-hidden />
-                        Add User
-                    </Button>
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                        <Button
+                            size="sm"
+                            disabled={atUserLimit}
+                            aria-describedby={atUserLimit ? 'user-limit-reason' : undefined}
+                            onClick={openCreateSheet}
+                        >
+                            <PlusIcon className="size-4" aria-hidden />
+                            Add User
+                        </Button>
+                        {atUserLimit ? (
+                            <span id="user-limit-reason" className="text-sm text-muted-foreground">
+                                {USER_LIMIT_MESSAGE}
+                            </span>
+                        ) : null}
+                    </div>
                 ) : null}
             </div>
 
@@ -144,7 +166,7 @@ export function UsersPage() {
                 onSearchChange={handleSearchChange}
                 onPageChange={setPage}
                 onPageSizeChange={setPageSize}
-                onAddUser={canCreate ? openCreateSheet : undefined}
+                onAddUser={canCreate && !atUserLimit ? openCreateSheet : undefined}
                 canDelete={canDelete}
                 onDeleteUser={user => setUserToDelete(user)}
             />

@@ -330,6 +330,64 @@ public class UserRepositoryTest extends AbstractManagementRepositoryTest {
     }
 
     @Test
+    public void should_search_users_without_excluded_sources_and_service_accounts() throws Exception {
+        createUser("person-active", UserStatus.ACTIVE, "gravitee", null);
+        createUser("person-pending", UserStatus.PENDING, "cockpit", false);
+        createUser("person-no-source", UserStatus.ACTIVE, null, null);
+        createUser("person-archived", UserStatus.ARCHIVED, "gravitee", null);
+        createUser("cloud-token-user", UserStatus.ACTIVE, "cloud-token", null);
+        createUser("service-account", UserStatus.ACTIVE, "gravitee", true);
+        createUser("oidc-service-account", UserStatus.ACTIVE, "oidc", true);
+
+        Page<User> page = userRepository.search(
+            new UserCriteria.Builder()
+                .organizationId("PEOPLE")
+                .statuses(UserStatus.ACTIVE, UserStatus.PENDING)
+                .excludedSources("cloud-token")
+                .excludedServiceAccountSource("gravitee")
+                .build(),
+            new PageableBuilder().pageNumber(0).pageSize(Integer.MAX_VALUE).build()
+        );
+
+        assertEquals(4, page.getTotalElements());
+        assertEquals(
+            Set.of("person-active", "person-pending", "person-no-source", "oidc-service-account"),
+            Set.copyOf(page.getContent().stream().map(User::getId).toList())
+        );
+    }
+
+    @Test
+    public void should_count_users_on_a_page_of_one() throws Exception {
+        createUser("person-active", UserStatus.ACTIVE, "gravitee", null);
+        createUser("person-pending", UserStatus.PENDING, "cockpit", null);
+
+        Page<User> page = userRepository.search(
+            new UserCriteria.Builder()
+                .organizationId("PEOPLE")
+                .excludedSources("cloud-token")
+                .excludedServiceAccountSource("gravitee")
+                .build(),
+            new PageableBuilder().pageNumber(0).pageSize(1).build()
+        );
+
+        assertEquals(2, page.getTotalElements());
+    }
+
+    private void createUser(String id, UserStatus status, String source, Boolean serviceAccount) throws TechnicalException {
+        User user = new User();
+        user.setId(id);
+        user.setOrganizationId("PEOPLE");
+        user.setCreatedAt(new Date());
+        user.setUpdatedAt(user.getCreatedAt());
+        user.setEmail(id + "@gravitee.io");
+        user.setStatus(status);
+        user.setSource(source);
+        user.setSourceId(id);
+        user.setIsServiceAccount(serviceAccount);
+        userRepository.create(user);
+    }
+
+    @Test
     public void shouldSearchActiveUsers() throws Exception {
         List<User> users = userRepository
             .search(
