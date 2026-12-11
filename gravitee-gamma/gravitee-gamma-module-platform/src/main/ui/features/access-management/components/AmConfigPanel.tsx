@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEnvironment } from '@gravitee/gamma-modules-sdk';
+import { useEnvironment, useHasPermission } from '@gravitee/gamma-modules-sdk';
 import {
     Alert,
     AlertDescription,
@@ -44,11 +44,6 @@ import {
 } from '@gravitee/graphene-core';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
-<<<<<<< HEAD
-=======
-import { useEnvironment, useHasPermission } from '@gravitee/gamma-modules-sdk';
-
->>>>>>> 4222458 (fix(gamma): ask for the AM token again when the AM host changes)
 import { AM_CONFIG_PANEL_TEST_IDS } from './amConfigPanelTestIds';
 import { resolveOrganizationId } from '../../../shared/api/apimClient';
 import {
