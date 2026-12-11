@@ -46,6 +46,7 @@ import io.gravitee.apim.core.portal_page.domain_service.PortalNavigationEnclosin
 import io.gravitee.apim.core.portal_page.domain_service.PortalNavigationItemValidatorService;
 import io.gravitee.apim.core.portal_page.domain_service.PortalPageContentValidatorService;
 import io.gravitee.apim.core.portal_page.domain_service.ValidatePortalDocumentationDomainService;
+import io.gravitee.apim.core.portal_page.domain_service.ValidatePortalDocumentationWriteDomainService;
 import io.gravitee.apim.core.portal_page.domain_service.reconciliation.HomepageReconciler;
 import io.gravitee.apim.core.portal_page.exception.HomepageAlreadyExistsException;
 import io.gravitee.apim.core.portal_page.model.AutomationMetadata;
@@ -99,17 +100,25 @@ class CreateOrUpdatePortalDocumentationUseCaseTest {
             mock(EnvironmentTemplateModelProvider.class)
         );
         useCase = new CreateOrUpdatePortalDocumentationUseCase(
-            validator,
+            new ValidatePortalDocumentationWriteDomainService(
+                validator,
+                queryService,
+                new PortalPageContentValidatorService(List.of(gmdContentValidator)),
+                new PortalDocumentationSyncDomainService(
+                    navCrudService,
+                    navQueryService,
+                    new HomepageReconciler(navQueryService, navCrudService, crudService),
+                    mock(PortalNavigationItemValidatorService.class)
+                ),
+                scopeEnforcer
+            ),
             crudService,
-            queryService,
-            new PortalPageContentValidatorService(List.of(gmdContentValidator)),
             new PortalDocumentationSyncDomainService(
                 navCrudService,
                 navQueryService,
                 new HomepageReconciler(navQueryService, navCrudService, crudService),
                 mock(PortalNavigationItemValidatorService.class)
-            ),
-            scopeEnforcer
+            )
         );
     }
 
@@ -250,17 +259,25 @@ class CreateOrUpdatePortalDocumentationUseCaseTest {
         );
         var restrictedEnforcer = new PortalAutomationScopeDomainService(establishedCrud, () -> false);
         var restrictedUseCase = new CreateOrUpdatePortalDocumentationUseCase(
-            new ValidatePortalDocumentationDomainService(restrictedEnforcer),
+            new ValidatePortalDocumentationWriteDomainService(
+                new ValidatePortalDocumentationDomainService(restrictedEnforcer),
+                queryService,
+                mock(PortalPageContentValidatorService.class),
+                new PortalDocumentationSyncDomainService(
+                    navCrudService,
+                    navQueryService,
+                    new HomepageReconciler(navQueryService, navCrudService, crudService),
+                    mock(PortalNavigationItemValidatorService.class)
+                ),
+                restrictedEnforcer
+            ),
             crudService,
-            queryService,
-            mock(PortalPageContentValidatorService.class),
             new PortalDocumentationSyncDomainService(
                 navCrudService,
                 navQueryService,
                 new HomepageReconciler(navQueryService, navCrudService, crudService),
                 mock(PortalNavigationItemValidatorService.class)
-            ),
-            restrictedEnforcer
+            )
         );
         var nonDefaultPortalId = PortalId.of(HRIDToUUID.portal().context(AUDIT_INFO).hrid("foo-portal").id());
 
@@ -440,10 +457,25 @@ class CreateOrUpdatePortalDocumentationUseCaseTest {
             mock(EnvironmentTemplateModelProvider.class)
         );
         return new CreateOrUpdatePortalDocumentationUseCase(
-            validator,
+            new ValidatePortalDocumentationWriteDomainService(
+                validator,
+                queryService,
+                new PortalPageContentValidatorService(List.of(gmdContentValidator)),
+                new PortalDocumentationSyncDomainService(
+                    navCrudService,
+                    navQueryService,
+                    new HomepageReconciler(navQueryService, navCrudService, crudService),
+                    new PortalNavigationItemValidatorService(
+                        navQueryService,
+                        PortalPageContentQueryServiceInMemory.sharing(crudService.storage()),
+                        new ApiProductQueryServiceInMemory(),
+                        new PortalNavigationItemSourceDomainServiceInMemory(),
+                        new ApiCrudServiceInMemory()
+                    )
+                ),
+                scopeEnforcer
+            ),
             crudService,
-            queryService,
-            new PortalPageContentValidatorService(List.of(gmdContentValidator)),
             new PortalDocumentationSyncDomainService(
                 navCrudService,
                 navQueryService,
@@ -455,8 +487,7 @@ class CreateOrUpdatePortalDocumentationUseCaseTest {
                     new PortalNavigationItemSourceDomainServiceInMemory(),
                     new ApiCrudServiceInMemory()
                 )
-            ),
-            scopeEnforcer
+            )
         );
     }
 
