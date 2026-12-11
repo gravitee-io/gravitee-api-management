@@ -17,6 +17,9 @@ package io.gravitee.apim.infra.domain_service.application;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.reset;
 
@@ -29,8 +32,10 @@ import io.gravitee.rest.api.model.application.OAuthClientSettings;
 import io.gravitee.rest.api.model.application.SimpleApplicationSettings;
 import io.gravitee.rest.api.model.application.TlsSettings;
 import io.gravitee.rest.api.model.clientcertificate.CreateClientCertificate;
+import io.gravitee.rest.api.service.ApplicationService;
 import io.gravitee.rest.api.service.ParameterService;
 import io.gravitee.rest.api.service.configuration.application.ApplicationTypeService;
+import io.gravitee.rest.api.service.exceptions.ApplicationClientIdException;
 import io.gravitee.rest.api.service.impl.configuration.application.ApplicationTypeServiceImpl;
 import java.util.Date;
 import java.util.List;
@@ -53,16 +58,18 @@ class ValidateApplicationSettingsDomainServiceImplTest {
 
     private final ApplicationTypeService applicationTypeService = new ApplicationTypeServiceImpl();
 
+    private final ApplicationService applicationService = mock(ApplicationService.class);
 
     private ValidateApplicationSettingsDomainServiceImpl cut;
 
     @BeforeEach
     void setUp() {
-        reset(applicationRepository, parameterService);
+        reset(applicationRepository, parameterService, applicationService);
         cut = new ValidateApplicationSettingsDomainServiceImpl(
             applicationRepository,
             applicationTypeService,
-            parameterService
+            parameterService,
+            applicationService
         );
     }
 
@@ -98,6 +105,27 @@ class ValidateApplicationSettingsDomainServiceImplTest {
             assertThat(errors)
                 .extracting(Validator.Error::getMessage)
                 .containsExactly("Application is defined with a missing type or multiple types (app / oauth)")
+        );
+    }
+
+    @Test
+    void should_refuse_removing_the_client_id_of_an_application_whose_subscriptions_use_it_as_the_update_does() {
+        doThrow(new ApplicationClientIdException("Can't update application because client_id is missing and it has subscriptions"))
+            .when(applicationService)
+            .refuseClientIdRemovalWithSubscriptions(any(), eq("app-id"));
+
+        var result = cut.validateAndSanitize(
+            new ValidateApplicationSettingsDomainService.Input(
+                anAuditInfo(),
+                "app-id",
+                ApplicationSettings.builder().app(SimpleApplicationSettings.builder().type("WEB").build()).build()
+            )
+        );
+
+        assertThat(result.severe()).hasValueSatisfying(errors ->
+            assertThat(errors)
+                .extracting(Validator.Error::getMessage)
+                .containsExactly("Can't update application because client_id is missing and it has subscriptions")
         );
     }
 
