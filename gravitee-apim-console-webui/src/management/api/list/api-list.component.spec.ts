@@ -240,7 +240,7 @@ describe('ApisListComponent', () => {
             request.params.get('perPage') === '25' &&
             request.params.get('expands') === 'deploymentState',
         );
-        expect(req.request.body).toEqual({ query: 'bad-search' });
+        expect(req.request.body).toEqual({ query: 'bad-search', excludedListenerTypes: ['MQTT'] });
 
         req.flush('Internal error', { status: 500, statusText: 'Internal error' });
 
@@ -635,9 +635,11 @@ describe('ApisListComponent', () => {
         (sortBy ? request.params.get('sortBy') === sortBy : request.params.get('sortBy') === null),
     );
     expect(req.request.method).toEqual('POST');
+    // MQTT APIs are managed in Event Stream Management only
+    expect(req.request.body.excludedListenerTypes).toEqual(['MQTT']);
 
     if (query) {
-      expect(req.request.body).toEqual({ query });
+      expect(req.request.body).toEqual({ query, excludedListenerTypes: ['MQTT'] });
     }
 
     req.flush(fakePagedResult(apis));
