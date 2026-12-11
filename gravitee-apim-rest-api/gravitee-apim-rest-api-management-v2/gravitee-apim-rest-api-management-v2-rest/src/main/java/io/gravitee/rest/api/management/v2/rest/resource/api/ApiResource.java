@@ -57,6 +57,7 @@ import io.gravitee.common.http.MediaType;
 import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.definition.model.v4.listener.Listener;
+import io.gravitee.definition.model.v4.nativeapi.mqtt.MqttListener;
 import io.gravitee.rest.api.exception.InvalidImageException;
 import io.gravitee.rest.api.management.v2.rest.mapper.ApiCRDMapper;
 import io.gravitee.rest.api.management.v2.rest.mapper.ApiMapper;
@@ -1153,8 +1154,9 @@ public class ApiResource extends AbstractResource {
      */
     private String duplicateNativeApi(NativeApiEntity sourceApi, DuplicateApiOptions duplicateOptions) {
         if (duplicateOptions.getHost() == null || duplicateOptions.getHost().isBlank()) {
-            // the host is part of the gateway's unique Kafka hostname, so the copy cannot share the source's
-            throw new ApiDuplicateException("Cannot find a host for Kafka Listener");
+            // the host is part of the gateway's unique Kafka or MQTT hostname, so the copy cannot share the source's
+            var protocol = stream(sourceApi.getListeners()).anyMatch(MqttListener.class::isInstance) ? "MQTT" : "Kafka";
+            throw new ApiDuplicateException("Cannot find a host for " + protocol + " Listener");
         }
 
         var auditInfo = getAuditInfo();
@@ -1178,7 +1180,7 @@ public class ApiResource extends AbstractResource {
         if (duplicateOptions.getVersion() != null) {
             api.setApiVersion(duplicateOptions.getVersion());
         }
-        api.setListeners(rehostKafkaListeners(api.getListeners(), duplicateOptions.getHost()));
+        api.setListeners(rehostNativeListeners(api.getListeners(), duplicateOptions.getHost()));
         clearPlanPortRouting(toImport.getPlans());
 
         var output = importApiDefinitionUseCase.execute(
@@ -1223,18 +1225,22 @@ public class ApiResource extends AbstractResource {
         });
     }
 
-    private static List<io.gravitee.rest.api.management.v2.rest.model.Listener> rehostKafkaListeners(
+    private static List<io.gravitee.rest.api.management.v2.rest.model.Listener> rehostNativeListeners(
         List<io.gravitee.rest.api.management.v2.rest.model.Listener> listeners,
         String host
     ) {
         return stream(listeners)
-            .map(listener -> {
-                var kafkaListener = listener.getKafkaListener();
-                if (kafkaListener != null) {
-                    return new io.gravitee.rest.api.management.v2.rest.model.Listener(kafkaListener.host(host));
+            .map(listener ->
+                switch (listener.getActualInstance()) {
+                    case io.gravitee.rest.api.management.v2.rest.model.KafkaListener kafkaListener -> new io.gravitee.rest.api.management.v2.rest.model.Listener(
+                        kafkaListener.host(host)
+                    );
+                    case io.gravitee.rest.api.management.v2.rest.model.MqttListener mqttListener -> new io.gravitee.rest.api.management.v2.rest.model.Listener(
+                        mqttListener.host(host)
+                    );
+                    case null, default -> listener;
                 }
-                return listener;
-            })
+            )
             .toList();
     }
 
