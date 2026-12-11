@@ -1,0 +1,4 @@
+title: CSR uploaded
+message: >
+  A certificate signing request was uploaded for "${application.name}".
+  <#if clientCertificate?? && clientCertificate.pem??>${clientCertificate.pem}</#if>
