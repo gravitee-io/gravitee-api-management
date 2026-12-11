@@ -23,9 +23,9 @@ import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
  * The plan of a request record, such as a log or an analytics detail. Like the plan summary, it keeps the security type without its
  * configuration and none of the other gateway details of the plan, which the log and analytics read permissions do not cover.
  */
-public final class PlanSummary {
+public final class RecordedPlan {
 
-    private PlanSummary() {}
+    private RecordedPlan() {}
 
     public static GenericPlanEntity of(GenericPlanEntity plan) {
         return BasePlanEntity.builder()
