@@ -43,7 +43,10 @@ public class PortalSettingsEntity extends AbstractCommonSettingsEntity {
     private PortalCors cors;
     private Documentation documentation;
     private OpenAPIDocViewer openAPIDocViewer;
+
+    @Valid
     private PlanSettings plan;
+
     private Logging logging;
 
     @Valid
