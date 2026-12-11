@@ -27,6 +27,7 @@ import static org.springframework.util.CollectionUtils.isEmpty;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.gravitee.apim.core.deployment.service_provider.ApiDeploymentContributions;
 import io.gravitee.apim.core.flow.crud_service.FlowCrudService;
 import io.gravitee.apim.core.plan.query_service.PlanQueryService;
 import io.gravitee.common.data.domain.Page;
@@ -35,6 +36,7 @@ import io.gravitee.definition.model.v4.AbstractApi;
 import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.definition.model.v4.edge.EdgeApi;
 import io.gravitee.definition.model.v4.nativeapi.NativeApi;
+import io.gravitee.definition.model.v4.plan.Plan;
 import io.gravitee.definition.model.v4.plan.PlanStatus;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.EventLatestRepository;
@@ -113,6 +115,9 @@ public class EventServiceImpl extends TransactionalService implements EventServi
 
     @Autowired
     private PlanMapper planMapper;
+
+    @Autowired
+    private ApiDeploymentContributions deploymentContributions;
 
     @Autowired
     private io.gravitee.rest.api.service.v4.FlowService flowServiceV4;
@@ -552,15 +557,22 @@ public class EventServiceImpl extends TransactionalService implements EventServi
         throws JsonProcessingException {
         var apiDefinitionV4 = objectMapper.readValue(api.getDefinition(), io.gravitee.definition.model.v4.Api.class);
 
+        apiDefinitionV4.setPlans(
+            deploymentContributions
+                .plans(executionContext.getOrganizationId(), api.getEnvironmentId(), apiDefinitionV4)
+                .orElseGet(() -> storedPlans(executionContext, api.getId()))
+        );
+        apiDefinitionV4.setFlows(flowServiceV4.findByReference(FlowReferenceType.API, api.getId()));
+        return apiDefinitionV4;
+    }
+
+    private List<Plan> storedPlans(ExecutionContext executionContext, String apiId) {
         Set<io.gravitee.rest.api.model.v4.plan.PlanEntity> plans = planServiceV4
-            .findByApi(executionContext, api.getId())
+            .findByApi(executionContext, apiId)
             .stream()
             .filter(p -> p.getPlanStatus() != PlanStatus.CLOSED)
             .collect(toSet());
-
-        apiDefinitionV4.setPlans(planMapper.toDefinitions(plans));
-        apiDefinitionV4.setFlows(flowServiceV4.findByReference(FlowReferenceType.API, api.getId()));
-        return apiDefinitionV4;
+        return planMapper.toDefinitions(plans);
     }
 
     /**
