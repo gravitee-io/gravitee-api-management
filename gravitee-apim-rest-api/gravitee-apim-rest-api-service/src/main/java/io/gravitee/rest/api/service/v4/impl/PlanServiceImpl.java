@@ -333,6 +333,7 @@ public class PlanServiceImpl extends AbstractService implements PlanService {
             //copy immutable values
             newPlan.setDefinitionVersion(oldPlan.getDefinitionVersion());
             newPlan.setId(oldPlan.getId());
+            newPlan.setHrid(oldPlan.getHrid());
             newPlan.setDefinitionVersion(oldPlan.getDefinitionVersion());
             newPlan.setSecurity(oldPlan.getSecurity());
             newPlan.setType(oldPlan.getType());
@@ -368,6 +369,7 @@ public class PlanServiceImpl extends AbstractService implements PlanService {
             newPlan.setTags(updatePlan.getTags());
             newPlan.setSelectionRule(updatePlan.getSelectionRule());
             newPlan.setGeneralConditions(updatePlan.getGeneralConditions());
+            newPlan.setGeneralConditionsHrid(updatePlan.getGeneralConditionsHrid());
 
             if (Plan.Status.PUBLISHED.equals(newPlan.getStatus()) || Plan.Status.DEPRECATED.equals(newPlan.getStatus())) {
                 checkStatusOfGeneralConditions(newPlan);
