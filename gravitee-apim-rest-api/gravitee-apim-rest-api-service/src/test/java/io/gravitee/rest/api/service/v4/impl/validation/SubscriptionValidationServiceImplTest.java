@@ -35,6 +35,7 @@ import io.gravitee.apim.core.subscription_form.model.SubscriptionForm;
 import io.gravitee.apim.core.subscription_form.model.SubscriptionFormFieldConstraints;
 import io.gravitee.apim.core.subscription_form.model.SubscriptionFormId;
 import io.gravitee.apim.core.subscription_form.model.SubscriptionFormSchema;
+import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.v4.plan.PlanMode;
 import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import io.gravitee.rest.api.model.NewSubscriptionEntity;
@@ -475,6 +476,99 @@ public class SubscriptionValidationServiceImplTest {
             assertThatThrownBy(() -> cut.validateAndSanitize(planEntity, subscription)).isInstanceOf(
                 SubscriptionFormValidationException.class
             );
+        }
+    }
+
+    @Nested
+    class Federated_subscription_metadata {
+
+        private static SubscriptionFormFieldConstraints optional_airport_constraints() {
+            return SubscriptionFormConstraintsFactory.fromSchema(
+                new SubscriptionFormSchema(List.of(new SubscriptionFormSchema.InputField("airport", false, null, null, null, null)))
+            );
+        }
+
+        @BeforeEach
+        void beforeEach() {
+            planEntity.setDefinitionVersion(DefinitionVersion.FEDERATED);
+            planEntity.setEnvironmentId(SubscriptionFormFixtures.ENVIRONMENT_ID);
+            planEntity.setReferenceType(GenericPlanEntity.ReferenceType.API);
+            planEntity.setReferenceId("api-1");
+        }
+
+        private void givenAnAirportForm() {
+            subscriptionFormQueryService.initWith(
+                List.of(
+                    SubscriptionFormFixtures.aSubscriptionFormBuilder()
+                        .apiIds(List.of("api-1"))
+                        .enabled(true)
+                        .validationConstraints(optional_airport_constraints())
+                        .gmdContent(GraviteeMarkdown.of("<p/>"))
+                        .build()
+                )
+            );
+        }
+
+        @Test
+        void should_accept_the_fields_of_the_subscription_form() {
+            givenAnAirportForm();
+            var subscription = new NewSubscriptionEntity();
+            subscription.setMetadata(Map.of("airport", "KABQ"));
+
+            assertThatCode(() -> cut.validateAndSanitize(planEntity, subscription)).doesNotThrowAnyException();
+        }
+
+        @Test
+        void should_reject_keys_that_are_not_fields_of_the_subscription_form() {
+            givenAnAirportForm();
+            var subscription = new NewSubscriptionEntity();
+            subscription.setSubscriptionFormMetadataValidationRequired(true);
+            subscription.setMetadata(Map.of("airport", "KABQ", "consumerKey", "another-client-id"));
+
+            assertThatThrownBy(() -> cut.validateAndSanitize(planEntity, subscription))
+                .isInstanceOf(SubscriptionFormValidationException.class)
+                .extracting(e -> ((SubscriptionFormValidationException) e).getErrors())
+                .satisfies(errors -> assertThat(errors).containsExactly("Field 'consumerKey' is not part of the subscription form"));
+        }
+
+        @Test
+        void should_reject_keys_even_when_the_subscription_form_is_not_validated() {
+            givenAnAirportForm();
+            var subscription = new NewSubscriptionEntity();
+            subscription.setSubscriptionFormMetadataValidationRequired(false);
+            subscription.setMetadata(Map.of("planId", "another-plan"));
+
+            assertThatThrownBy(() -> cut.validateAndSanitize(planEntity, subscription)).isInstanceOf(
+                SubscriptionFormValidationException.class
+            );
+        }
+
+        @Test
+        void should_reject_any_key_when_the_api_has_no_subscription_form() {
+            var subscription = new NewSubscriptionEntity();
+            subscription.setMetadata(Map.of("airport", "KABQ"));
+
+            assertThatThrownBy(() -> cut.validateAndSanitize(planEntity, subscription)).isInstanceOf(
+                SubscriptionFormValidationException.class
+            );
+        }
+
+        @Test
+        void should_accept_no_metadata_when_the_api_has_no_subscription_form() {
+            var subscription = new NewSubscriptionEntity();
+            subscription.setMetadata(null);
+
+            assertThatCode(() -> cut.validateAndSanitize(planEntity, subscription)).doesNotThrowAnyException();
+        }
+
+        @Test
+        void should_keep_accepting_keys_outside_the_subscription_form_for_other_api_types() {
+            planEntity.setDefinitionVersion(DefinitionVersion.V4);
+            givenAnAirportForm();
+            var subscription = new NewSubscriptionEntity();
+            subscription.setMetadata(Map.of("airport", "KABQ", "other", "value"));
+
+            assertThatCode(() -> cut.validateAndSanitize(planEntity, subscription)).doesNotThrowAnyException();
         }
     }
 

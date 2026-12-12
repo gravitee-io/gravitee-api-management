@@ -20,7 +20,9 @@ import static java.util.Optional.ofNullable;
 import io.gravitee.apim.core.subscription_form.domain_service.SubscriptionFormElResolverDomainService;
 import io.gravitee.apim.core.subscription_form.domain_service.SubscriptionFormResolutionDomainService;
 import io.gravitee.apim.core.subscription_form.domain_service.SubscriptionFormSubmissionValidator;
+import io.gravitee.apim.core.subscription_form.exception.SubscriptionFormValidationException;
 import io.gravitee.apim.core.subscription_form.model.SubscriptionForm;
+import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.v4.plan.PlanMode;
 import io.gravitee.rest.api.model.NewSubscriptionEntity;
 import io.gravitee.rest.api.model.SubscriptionConfigurationEntity;
@@ -32,8 +34,10 @@ import io.gravitee.rest.api.service.v4.EntrypointConnectorPluginService;
 import io.gravitee.rest.api.service.v4.exception.SubscriptionEntrypointIdMissingException;
 import io.gravitee.rest.api.service.v4.validation.SubscriptionMetadataSanitizer;
 import io.gravitee.rest.api.service.v4.validation.SubscriptionValidationService;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -62,6 +66,33 @@ public class SubscriptionValidationServiceImpl extends TransactionalService impl
         }
         if (Boolean.TRUE.equals(subscription.getSubscriptionFormMetadataValidationRequired())) {
             validateSubscriptionFormMetadataIfApplicable(genericPlanEntity, metadata);
+        }
+        if (genericPlanEntity.getDefinitionVersion() == DefinitionVersion.FEDERATED) {
+            rejectKeysOutsideSubscriptionForm(genericPlanEntity, metadata);
+        }
+    }
+
+    /**
+     * The metadata of a federated subscription is sent to the provider's agent, which identifies what it grants and
+     * revokes with some of its keys: a consumer may only fill the fields of the subscription form.
+     */
+    private void rejectKeysOutsideSubscriptionForm(final GenericPlanEntity genericPlanEntity, final Map<String, String> metadata) {
+        if (metadata == null || metadata.isEmpty()) {
+            return;
+        }
+        Set<String> formFieldKeys = resolveSubscriptionForm(genericPlanEntity)
+            .map(SubscriptionForm::getValidationConstraints)
+            .map(constraints -> constraints.byFieldKey().keySet())
+            .orElse(Set.of());
+        List<String> errors = metadata
+            .keySet()
+            .stream()
+            .filter(key -> !formFieldKeys.contains(key))
+            .sorted()
+            .map(key -> "Field '" + key + "' is not part of the subscription form")
+            .toList();
+        if (!errors.isEmpty()) {
+            throw new SubscriptionFormValidationException(errors);
         }
     }
 

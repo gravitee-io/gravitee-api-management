@@ -136,6 +136,7 @@ import io.gravitee.rest.api.service.exceptions.PlanRestrictedException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionConsumerStatusNotUpdatableException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionFailureCustomerStatusRequiredException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionFailureException;
+import io.gravitee.rest.api.service.exceptions.SubscriptionMetadataNotUpdatableException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotFoundException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotPausableException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotPausedException;
@@ -170,6 +171,8 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -3209,6 +3212,126 @@ public class SubscriptionServiceTest {
         subscriptionService.update(GraviteeContext.getExecutionContext(), updateSubscriptionConfigurationEntity);
 
         verify(subscriptionRepository).update(argThat(sub -> Map.of("formField", "updatedByUser").equals(sub.getMetadata())));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Subscription.Status.class, names = { "ACCEPTED", "PAUSED" })
+    public void should_not_reset_federated_status_on_configuration_update(Subscription.Status status) throws TechnicalException {
+        givenASubscriptionOnAManualPlan(DefinitionVersion.FEDERATED, status, Map.of("airport", "KABQ"));
+        when(subscriptionRepository.update(any())).thenAnswer(returnsFirstArg());
+
+        UpdateSubscriptionConfigurationEntity updateSubscriptionConfigurationEntity = new UpdateSubscriptionConfigurationEntity();
+        updateSubscriptionConfigurationEntity.setSubscriptionId(SUBSCRIPTION_ID);
+        updateSubscriptionConfigurationEntity.setMetadata(Map.of("airport", "KABQ"));
+        updateSubscriptionConfigurationEntity.setUpdateMetadata(true);
+
+        subscriptionService.update(GraviteeContext.getExecutionContext(), updateSubscriptionConfigurationEntity);
+
+        verify(subscriptionRepository).update(
+            argThat(sub -> sub.getStatus() == status && Map.of("airport", "KABQ").equals(sub.getMetadata()))
+        );
+        verifyNoInteractions(acceptSubscriptionDomainService);
+    }
+
+    @Test
+    public void should_reset_rejected_federated_subscription_to_pending_on_configuration_update() throws TechnicalException {
+        givenASubscriptionOnAManualPlan(DefinitionVersion.FEDERATED, Subscription.Status.REJECTED, Map.of("airport", "KABQ"));
+        when(subscriptionRepository.update(any())).thenAnswer(returnsFirstArg());
+
+        UpdateSubscriptionConfigurationEntity updateSubscriptionConfigurationEntity = new UpdateSubscriptionConfigurationEntity();
+        updateSubscriptionConfigurationEntity.setSubscriptionId(SUBSCRIPTION_ID);
+        updateSubscriptionConfigurationEntity.setUpdateMetadata(false);
+
+        subscriptionService.update(GraviteeContext.getExecutionContext(), updateSubscriptionConfigurationEntity);
+
+        verify(subscriptionRepository).update(argThat(sub -> sub.getStatus() == PENDING));
+    }
+
+    @Test
+    public void should_reset_federated_agent_subscription_to_pending_on_configuration_update() throws TechnicalException {
+        givenASubscriptionOnAManualPlan(DefinitionVersion.FEDERATED_AGENT, Subscription.Status.ACCEPTED, Map.of("airport", "KABQ"));
+        when(subscriptionRepository.update(any())).thenAnswer(returnsFirstArg());
+
+        UpdateSubscriptionConfigurationEntity updateSubscriptionConfigurationEntity = new UpdateSubscriptionConfigurationEntity();
+        updateSubscriptionConfigurationEntity.setSubscriptionId(SUBSCRIPTION_ID);
+        updateSubscriptionConfigurationEntity.setUpdateMetadata(false);
+
+        subscriptionService.update(GraviteeContext.getExecutionContext(), updateSubscriptionConfigurationEntity);
+
+        verify(subscriptionRepository).update(argThat(sub -> sub.getStatus() == PENDING));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Subscription.Status.class, names = { "PENDING", "ACCEPTED", "PAUSED", "REJECTED" })
+    public void should_refuse_a_metadata_change_on_a_federated_subscription(Subscription.Status status) throws TechnicalException {
+        givenASubscriptionOnAManualPlan(DefinitionVersion.FEDERATED, status, Map.of("airport", "KABQ", "planId", "provider-plan"));
+
+        UpdateSubscriptionConfigurationEntity updateSubscriptionConfigurationEntity = new UpdateSubscriptionConfigurationEntity();
+        updateSubscriptionConfigurationEntity.setSubscriptionId(SUBSCRIPTION_ID);
+        updateSubscriptionConfigurationEntity.setMetadata(Map.of("airport", "KABQ", "planId", "another-plan"));
+        updateSubscriptionConfigurationEntity.setUpdateMetadata(true);
+
+        assertThatThrownBy(() ->
+            subscriptionService.update(GraviteeContext.getExecutionContext(), updateSubscriptionConfigurationEntity)
+        ).isInstanceOf(SubscriptionMetadataNotUpdatableException.class);
+        verify(subscriptionRepository, never()).update(any());
+    }
+
+    @Test
+    public void should_refuse_to_clear_the_metadata_of_a_federated_subscription() throws TechnicalException {
+        givenASubscriptionOnAManualPlan(DefinitionVersion.FEDERATED, Subscription.Status.ACCEPTED, Map.of("planId", "provider-plan"));
+
+        UpdateSubscriptionConfigurationEntity updateSubscriptionConfigurationEntity = new UpdateSubscriptionConfigurationEntity();
+        updateSubscriptionConfigurationEntity.setSubscriptionId(SUBSCRIPTION_ID);
+        updateSubscriptionConfigurationEntity.setUpdateMetadata(true);
+
+        assertThatThrownBy(() ->
+            subscriptionService.update(GraviteeContext.getExecutionContext(), updateSubscriptionConfigurationEntity)
+        ).isInstanceOf(SubscriptionMetadataNotUpdatableException.class);
+        verify(subscriptionRepository, never()).update(any());
+    }
+
+    private void givenASubscriptionOnAManualPlan(
+        DefinitionVersion definitionVersion,
+        Subscription.Status status,
+        Map<String, String> metadata
+    ) throws TechnicalException {
+        io.gravitee.rest.api.model.v4.plan.PlanEntity plan = new io.gravitee.rest.api.model.v4.plan.PlanEntity();
+        plan.setDefinitionVersion(definitionVersion);
+        plan.setValidation(MANUAL);
+        when(planSearchService.findById(eq(GraviteeContext.getExecutionContext()), eq(PLAN_ID))).thenReturn(plan);
+
+        Subscription subscription = new Subscription();
+        subscription.setId(SUBSCRIPTION_ID);
+        subscription.setStatus(status);
+        subscription.setPlan(PLAN_ID);
+        subscription.setMetadata(metadata);
+        when(subscriptionRepository.findById(SUBSCRIPTION_ID)).thenReturn(Optional.of(subscription));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Subscription.Status.class, names = { "ACCEPTED", "PAUSED" })
+    public void should_not_reset_federated_status_on_update(Subscription.Status status) throws TechnicalException {
+        io.gravitee.rest.api.model.v4.plan.PlanEntity federatedPlan = new io.gravitee.rest.api.model.v4.plan.PlanEntity();
+        federatedPlan.setDefinitionVersion(DefinitionVersion.FEDERATED);
+        federatedPlan.setValidation(MANUAL);
+        when(planSearchService.findById(eq(GraviteeContext.getExecutionContext()), eq(PLAN_ID))).thenReturn(federatedPlan);
+
+        Subscription subscription = buildTestSubscription(status);
+        subscription.setMetadata(Map.of("airport", "KABQ"));
+        when(subscriptionRepository.findById(SUBSCRIPTION_ID)).thenReturn(Optional.of(subscription));
+        when(subscriptionRepository.update(any())).thenAnswer(returnsFirstArg());
+
+        UpdateSubscriptionEntity updateSubscriptionEntity = new UpdateSubscriptionEntity();
+        updateSubscriptionEntity.setId(SUBSCRIPTION_ID);
+        updateSubscriptionEntity.setMetadata(Map.of("airport", "KSFO"));
+
+        subscriptionService.update(GraviteeContext.getExecutionContext(), updateSubscriptionEntity);
+
+        verify(subscriptionRepository).update(
+            argThat(sub -> sub.getStatus() == status && Map.of("airport", "KSFO").equals(sub.getMetadata()))
+        );
+        verifyNoInteractions(acceptSubscriptionDomainService);
     }
 
     @Test
