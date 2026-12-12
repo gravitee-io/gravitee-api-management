@@ -17,6 +17,7 @@
 import { Component, OnDestroy, OnInit } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { MatDialog } from '@angular/material/dialog';
+import { union } from 'lodash';
 import { catchError, filter, map, switchMap, takeUntil, tap } from 'rxjs/operators';
 import { BehaviorSubject, combineLatest, EMPTY, Observable, Subject } from 'rxjs';
 import { GIO_DIALOG_WIDTH, GioConfirmDialogComponent, GioConfirmDialogData } from '@gravitee/ui-particles-angular';
@@ -68,7 +69,7 @@ export class ApiNotificationComponent implements OnInit, OnDestroy {
         return {
           id: notification.id ?? notification.config_type,
           name: notification.name,
-          subscribedEvents: notification.hooks.length ?? 0,
+          subscribedEvents: union(notification.hooks, notification.groupHooks).length,
           notifier: this.notifiers.find(n => n.id === notification.notifier),
           isPortalNotification: notification.config_type === 'PORTAL',
           isReadonly: notification.origin && notification.origin !== 'MANAGEMENT',
