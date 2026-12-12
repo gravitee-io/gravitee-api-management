@@ -24,6 +24,8 @@ import java.util.Optional;
 public interface AmConnectionService {
     Optional<AmConnectionEntity> findByOrganizationId(String organizationId);
 
+    Optional<AmConnectionEntity> findByOrganizationIdWithoutToken(String organizationId);
+
     boolean hasToken(String organizationId);
 
     /**
@@ -31,6 +33,8 @@ public interface AmConnectionService {
      * token is encrypted and replaces the stored one.
      * <p>All other fields (baseUrl, defaultDomainId, defaultDomainHrid, gatewayUrl) fully replace the
      * stored values, so a null on any of them clears it.
+     * <p>The returned entity carries the non-blank token from the request, or null; it never holds
+     * the stored token.
      */
     AmConnectionEntity save(String organizationId, AmConnectionEntity entity);
 
