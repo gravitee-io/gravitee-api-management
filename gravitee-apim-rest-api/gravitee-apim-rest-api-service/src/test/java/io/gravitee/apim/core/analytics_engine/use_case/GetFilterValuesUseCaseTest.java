@@ -76,6 +76,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -348,6 +349,29 @@ class GetFilterValuesUseCaseTest {
                 eq(null),
                 eq(Set.of())
             );
+        }
+
+        /** OBS-253: a direct-value keyword already reports its total; the dropdown pages on it. */
+        @Test
+        void should_report_the_total_counted_by_the_store() {
+            when(
+                filterValuesQueryService.searchFilterValues(
+                    any(),
+                    any(),
+                    eq(FilterSpec.Name.GATEWAY),
+                    any(),
+                    any(),
+                    anyInt(),
+                    eq(2),
+                    any(),
+                    any(),
+                    any()
+                )
+            ).thenReturn(new FilterValuesPage(List.of(new FilterValue("gw-1"), new FilterValue("gw-2")), Map.of("value", "gw-2"), 27L));
+
+            var output = useCase.execute(new GetFilterValuesUseCase.Input(AUDIT_INFO, "GATEWAY", null, null, 1, 2, null));
+
+            assertThat(output.valuesPage().totalFilteredCount()).isEqualTo(27L);
         }
 
         @Test
@@ -713,6 +737,33 @@ class GetFilterValuesUseCaseTest {
 
             assertThat(output.valuesPage().afterKey()).containsEntry("value", "api-id-2");
             verifyNoInteractions(filterValueNameResolver);
+        }
+
+        /** OBS-253: without the total, a full first page read as the last one and the dropdowns never loaded page 2. */
+        @ParameterizedTest
+        @EnumSource(value = FilterSpec.Name.class, names = { "API", "APPLICATION", "PLAN", "API_PRODUCT" })
+        void should_report_the_total_counted_by_the_store_when_listing_ids_without_a_query(FilterSpec.Name filterName) {
+            when(definitionQueryService.getAllFilters()).thenReturn(List.of(FilterSpecFixtures.keyword(filterName, filterName.name())));
+            var firstPage = new FilterValuesPage(List.of(new FilterValue("id-1"), new FilterValue("id-2")), Map.of("value", "id-2"), 36L);
+            when(
+                filterValuesQueryService.searchFilterValues(
+                    any(),
+                    any(),
+                    eq(filterName),
+                    any(),
+                    any(),
+                    anyInt(),
+                    eq(2),
+                    any(),
+                    any(),
+                    any()
+                )
+            ).thenReturn(firstPage);
+
+            var output = useCase.execute(new GetFilterValuesUseCase.Input(AUDIT_INFO, filterName.name(), null, null, 1, 2, null));
+
+            assertThat(output.valuesPage().data()).hasSize(2);
+            assertThat(output.valuesPage().totalFilteredCount()).isEqualTo(36L);
         }
 
         @Test

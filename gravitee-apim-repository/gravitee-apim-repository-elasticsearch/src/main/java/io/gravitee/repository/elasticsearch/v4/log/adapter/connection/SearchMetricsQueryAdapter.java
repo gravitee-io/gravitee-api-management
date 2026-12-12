@@ -17,7 +17,9 @@ package io.gravitee.repository.elasticsearch.v4.log.adapter.connection;
 
 import io.gravitee.common.http.HttpMethod;
 import io.gravitee.repository.analytics.engine.api.query.AdditionalMetricField;
+import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Aggs;
 import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Keys;
+import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Limits;
 import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Query;
 import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Tokens;
 import io.gravitee.repository.elasticsearch.v4.analytics.engine.adapter.EndUserClause;
@@ -48,7 +50,6 @@ public class SearchMetricsQueryAdapter {
     private static final FieldResolver REQUEST_FIELDS = new HTTPFieldResolver();
 
     public static final String CONNECTIONS_AGGREGATION = "connections";
-    private static final int CONNECTIONS_PRECISION = 40000;
     private static final String REQUEST_ID_FIELD = RequestV2MetricsV4Fields.REQUEST_ID.v4Metrics();
 
     private SearchMetricsQueryAdapter() {}
@@ -56,7 +57,7 @@ public class SearchMetricsQueryAdapter {
     /**
      * The same page, one row per connection: a message API connection writes an opening and an end, and only the
      * end is shown once there is one. The total then counts connections rather than documents — approximately
-     * past {@value #CONNECTIONS_PRECISION}, which is beyond the deepest page a search can reach.
+     * past {@value Limits#MAX_CARDINALITY_PRECISION}, which is beyond the deepest page a search can reach.
      *
      * <p>v4 indices only: collapsing fails on an index that does not map {@code request-id}, the v2 one among them.
      */
@@ -69,7 +70,10 @@ public class SearchMetricsQueryAdapter {
                 Keys.AGGS,
                 JsonObject.of(
                     CONNECTIONS_AGGREGATION,
-                    JsonObject.of("cardinality", JsonObject.of("field", REQUEST_ID_FIELD, "precision_threshold", CONNECTIONS_PRECISION))
+                    JsonObject.of(
+                        Aggs.CARDINALITY,
+                        JsonObject.of(Tokens.FIELD, REQUEST_ID_FIELD, Aggs.PRECISION_THRESHOLD, Limits.MAX_CARDINALITY_PRECISION)
+                    )
                 )
             );
         }

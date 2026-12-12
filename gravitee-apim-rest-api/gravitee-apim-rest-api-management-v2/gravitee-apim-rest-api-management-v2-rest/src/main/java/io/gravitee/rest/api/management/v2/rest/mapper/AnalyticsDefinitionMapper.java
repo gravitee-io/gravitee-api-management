@@ -33,6 +33,8 @@ import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.FilterValu
 import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.MetricSpec;
 import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.MetricSpecsResponse;
 import io.gravitee.rest.api.management.v2.rest.model.analytics.engine.ObservabilityFilterName;
+import io.gravitee.rest.api.management.v2.rest.pagination.PaginationInfo;
+import io.gravitee.rest.api.management.v2.rest.resource.param.PaginationParam;
 import java.util.List;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
@@ -108,11 +110,10 @@ public interface AnalyticsDefinitionMapper {
 
     default FilterValuesResponse toFilterValuesResponse(FilterValuesPage page, int pageNumber, int perPage) {
         var data = mapFilterValues(page.data());
-        var pagination = new Pagination()
-            .page(pageNumber)
-            .perPage(perPage)
-            .pageItemsCount(data.size())
-            .totalCount(page.totalFilteredCount());
+        var total = page.totalFilteredCount();
+        var pagination = total == null
+            ? new Pagination().page(pageNumber).perPage(perPage).pageItemsCount(data.size())
+            : PaginationInfo.computePaginationInfo(total, data.size(), new PaginationParam(pageNumber, perPage));
         return new FilterValuesResponse().data(data).pagination(pagination);
     }
 }

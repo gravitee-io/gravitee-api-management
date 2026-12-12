@@ -94,8 +94,8 @@ public class ObservabilityFilterDataPortAdapter implements ObservabilityFilterDa
             );
             var valuesPage = output.valuesPage();
             List<FilterValue> data = valuesPage.data().stream().map(ObservabilityFilterDataPortAdapter::toCoreValue).toList();
-            // The ES composite-aggregation paths report no exact total (cursor pagination), so fall back
-            // to a lower bound derived from the current slice.
+            // Every platform path reports a total (OBS-253). The lower bound below only guards a path that
+            // stops doing so: it reads as the last page, so the dropdown stops loading there.
             long total = valuesPage.totalFilteredCount() != null
                 ? valuesPage.totalFilteredCount()
                 : (long) (page - 1) * perPage + data.size();

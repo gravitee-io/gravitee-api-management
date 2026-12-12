@@ -52,6 +52,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -183,6 +184,40 @@ class ObservabilityFilterValuesResourceTest extends AbstractResourceTest {
             .satisfies(data -> {
                 assertThat(data).hasSize(2);
                 assertThat(data).extracting(FilterValueItem::getValue).containsExactly("gw-1", "gw-2");
+            });
+    }
+
+    /** OBS-253: 36 APIs listed 20 per page are two pages, not one of unknown size. */
+    @Test
+    void should_page_the_api_values_on_the_total_counted_by_the_store() {
+        var twentyApis = IntStream.rangeClosed(1, 20)
+            .mapToObj(i -> new FilterValue("api-" + i))
+            .toList();
+        when(
+            filterValuesQueryService.searchFilterValues(
+                any(),
+                any(),
+                eq(FilterSpec.Name.API),
+                any(),
+                any(),
+                eq(1),
+                eq(20),
+                any(),
+                any(),
+                any()
+            )
+        ).thenReturn(new FilterValuesPage(twentyApis, Map.of("value", "api-20"), 36L));
+
+        var response = rootTarget("API/values").queryParam("page", 1).queryParam("perPage", 20).request().get();
+
+        assertThat(response)
+            .hasStatus(200)
+            .asEntity(FilterValuesResponse.class)
+            .extracting(FilterValuesResponse::getPagination)
+            .satisfies(pagination -> {
+                assertThat(pagination.getPageItemsCount()).isEqualTo(20);
+                assertThat(pagination.getTotalCount()).isEqualTo(36L);
+                assertThat(pagination.getPageCount()).isEqualTo(2);
             });
     }
 
@@ -593,6 +628,7 @@ class ObservabilityFilterValuesResourceTest extends AbstractResourceTest {
                 assertThat(body.getPagination().getPerPage()).isEqualTo(5);
                 assertThat(body.getPagination().getPageItemsCount()).isEqualTo(2);
                 assertThat(body.getPagination().getTotalCount()).isEqualTo(12L);
+                assertThat(body.getPagination().getPageCount()).isEqualTo(3);
             });
     }
 
@@ -653,6 +689,7 @@ class ObservabilityFilterValuesResourceTest extends AbstractResourceTest {
                 assertThat(body.getPagination().getPage()).isEqualTo(5);
                 assertThat(body.getPagination().getPageItemsCount()).isEqualTo(0);
                 assertThat(body.getPagination().getTotalCount()).isEqualTo(3L);
+                assertThat(body.getPagination().getPageCount()).isEqualTo(1);
             });
     }
 
