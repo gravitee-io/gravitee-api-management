@@ -15,6 +15,7 @@
  */
 package io.gravitee.gamma.rest.resources.live_session;
 
+import io.gravitee.apim.plugin.gamma.api.audit.CurrentAuditInfo;
 import io.gravitee.gamma.rest.core.live_session.exception.LiveSessionNotFoundException;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.gamma.rest.core.live_session.model.UpdateLiveSessionCommand;
@@ -67,7 +68,7 @@ public class LiveSessionResource {
 
     @GET
     public LiveSessionDto getLiveSession(@PathParam("sessionId") String sessionId) {
-        var environmentId = LiveSessionsResource.identifiedCaller().environmentId();
+        var environmentId = CurrentAuditInfo.identifiedCaller().environmentId();
         var session = getLiveSessionUseCase.execute(new GetLiveSessionUseCase.Input(environmentId, sessionId)).session();
         checkPermission(session.session(), RolePermissionAction.READ);
         return LiveSessionDto.from(session, LiveSession.now());
@@ -77,7 +78,7 @@ public class LiveSessionResource {
     @POST
     @Path("_stop")
     public Response stopLiveSession(@PathParam("sessionId") String sessionId) {
-        var auditInfo = LiveSessionsResource.identifiedCaller();
+        var auditInfo = CurrentAuditInfo.identifiedCaller();
         checkPermission(auditInfo.environmentId(), sessionId, RolePermissionAction.UPDATE);
         stopLiveSessionUseCase.execute(new StopLiveSessionUseCase.Input(auditInfo, sessionId));
         return Response.noContent().build();
@@ -90,7 +91,7 @@ public class LiveSessionResource {
     @PUT
     @Consumes(MediaType.APPLICATION_JSON)
     public Response updateLiveSession(@PathParam("sessionId") String sessionId, UpdateLiveSessionRequestDto request) {
-        var auditInfo = LiveSessionsResource.identifiedCaller();
+        var auditInfo = CurrentAuditInfo.identifiedCaller();
         checkPermission(auditInfo.environmentId(), sessionId, RolePermissionAction.UPDATE);
         var command = request == null ? new UpdateLiveSessionCommand(null) : request.toCommand();
         var updated = updateLiveSessionUseCase.execute(new UpdateLiveSessionUseCase.Input(auditInfo, sessionId, command)).session();
@@ -100,7 +101,7 @@ public class LiveSessionResource {
     /** A running session is refused: it has to be stopped first. */
     @DELETE
     public Response deleteLiveSession(@PathParam("sessionId") String sessionId) {
-        var auditInfo = LiveSessionsResource.identifiedCaller();
+        var auditInfo = CurrentAuditInfo.identifiedCaller();
         checkPermission(auditInfo.environmentId(), sessionId, RolePermissionAction.DELETE);
         deleteLiveSessionUseCase.execute(new DeleteLiveSessionUseCase.Input(auditInfo, sessionId));
         return Response.noContent().build();

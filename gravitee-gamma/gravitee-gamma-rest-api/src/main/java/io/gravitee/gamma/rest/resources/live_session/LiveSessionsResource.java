@@ -15,7 +15,6 @@
  */
 package io.gravitee.gamma.rest.resources.live_session;
 
-import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.plugin.gamma.api.audit.CurrentAuditInfo;
 import io.gravitee.gamma.rest.core.live_session.exception.MissingLiveSessionApiException;
 import io.gravitee.gamma.rest.core.live_session.exception.MissingLiveSessionFieldException;
@@ -33,7 +32,6 @@ import io.gravitee.rest.api.service.PermissionService;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.common.UuidString;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
-import io.gravitee.rest.api.service.exceptions.UnauthorizedAccessException;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DefaultValue;
@@ -83,7 +81,7 @@ public class LiveSessionsResource {
     @POST
     @Consumes(MediaType.APPLICATION_JSON)
     public Response startLiveSession(StartLiveSessionRequestDto request) {
-        var auditInfo = identifiedCaller();
+        var auditInfo = CurrentAuditInfo.identifiedCaller();
         requireApi(request);
         if (
             !permissionService.hasPermission(
@@ -115,7 +113,7 @@ public class LiveSessionsResource {
         @QueryParam("page") @DefaultValue("1") int page,
         @QueryParam("perPage") @DefaultValue("10") int perPage
     ) {
-        var environmentId = identifiedCaller().environmentId();
+        var environmentId = CurrentAuditInfo.identifiedCaller().environmentId();
         if (apiId == null || apiId.isBlank()) {
             throw new MissingLiveSessionApiException();
         }
@@ -158,7 +156,7 @@ public class LiveSessionsResource {
         @QueryParam("perPage") @DefaultValue("10") int perPage,
         SearchLiveSessionsRequestDto request
     ) {
-        var environmentId = identifiedCaller().environmentId();
+        var environmentId = CurrentAuditInfo.identifiedCaller().environmentId();
         if (request == null || request.apiId() == null || request.apiId().isBlank()) {
             throw new MissingLiveSessionApiException();
         }
@@ -206,14 +204,5 @@ public class LiveSessionsResource {
         if (request == null || request.apiId() == null || request.apiId().isBlank()) {
             throw new MissingLiveSessionFieldException("apiId");
         }
-    }
-
-    // A session keeps the id of its creator, so a caller without one must not get through.
-    static AuditInfo identifiedCaller() {
-        var auditInfo = CurrentAuditInfo.of();
-        if (auditInfo.actor().userId() == null) {
-            throw new UnauthorizedAccessException();
-        }
-        return auditInfo;
     }
 }

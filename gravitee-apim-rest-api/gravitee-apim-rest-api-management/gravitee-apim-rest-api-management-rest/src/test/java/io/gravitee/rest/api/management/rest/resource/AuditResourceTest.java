@@ -199,6 +199,16 @@ public class AuditResourceTest extends AbstractResourceTest {
     }
 
     @Test
+    public void should_list_the_logs_export_page_read_event() {
+        // When
+        final Response response = envTarget().path("events").request().get();
+
+        // Then
+        assertEquals(HttpStatusCode.OK_200, response.getStatus());
+        assertThat(response.readEntity(String.class)).as("listed audit events").contains("\"LOGS_EXPORT_PAGE_READ\"");
+    }
+
+    @Test
     public void should_list_the_live_session_created_event() {
         // When
         final Response response = envTarget().path("events").request().get();

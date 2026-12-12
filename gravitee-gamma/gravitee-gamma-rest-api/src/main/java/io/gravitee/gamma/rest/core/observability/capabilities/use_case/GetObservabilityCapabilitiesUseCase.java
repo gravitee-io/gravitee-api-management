@@ -18,6 +18,7 @@ package io.gravitee.gamma.rest.core.observability.capabilities.use_case;
 import io.gravitee.apim.core.UseCase;
 import io.gravitee.gamma.rest.core.observability.analytics.model.DataKind;
 import io.gravitee.gamma.rest.core.observability.analytics.port.service_provider.ObservabilityAnalyticsDataPort;
+import io.gravitee.gamma.rest.core.observability.capabilities.domain_service.LogsReadDomainService;
 import io.gravitee.gamma.rest.core.observability.capabilities.model.ObservabilityCapabilities;
 import io.gravitee.gamma.rest.core.observability.capabilities.port.service_provider.DashboardPermissionPort;
 import io.gravitee.gamma.rest.core.observability.capabilities.port.service_provider.DashboardPermissionPort.Action;
@@ -40,13 +41,14 @@ public class GetObservabilityCapabilitiesUseCase {
 
     private final ObservabilityAnalyticsDataPort analyticsDataPort;
     private final DashboardPermissionPort dashboardPermissionPort;
+    private final LogsReadDomainService logsRead;
 
     public record Input(String organizationId, String environmentId) {}
 
     public record Output(ObservabilityCapabilities capabilities) {}
 
     public Output execute(Input input) {
-        var readsRequests = readsAnyApi(input, DataKind.PER_REQUEST);
+        var readsRequests = logsRead.readsLogs(input.organizationId(), input.environmentId());
         // The permission first: it is one check, where the aggregates are a search of the readable APIs.
         var readsDashboards = holds(input, Action.READ) || readsAnyApi(input, DataKind.AGGREGATES);
         var writesDashboards = holds(input, Action.CREATE) || holds(input, Action.UPDATE);

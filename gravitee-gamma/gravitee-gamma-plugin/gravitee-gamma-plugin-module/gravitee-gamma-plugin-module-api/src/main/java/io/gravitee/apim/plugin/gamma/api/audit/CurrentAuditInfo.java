@@ -19,6 +19,7 @@ import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.rest.api.idp.api.authentication.UserDetails;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import io.gravitee.rest.api.service.exceptions.UnauthorizedAccessException;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 /**
@@ -36,6 +37,20 @@ public final class CurrentAuditInfo {
     public static AuditInfo of() {
         var ctx = GraviteeContext.getExecutionContext();
         return AuditInfo.builder().organizationId(ctx.getOrganizationId()).environmentId(ctx.getEnvironmentId()).actor(actor()).build();
+    }
+
+    /**
+     * For an action that must name who did it, such as a live session keeping the id of its creator or an audited read
+     * of the logs: a caller that is not a Gravitee user is refused rather than recorded as nobody.
+     *
+     * @throws UnauthorizedAccessException when nothing identifies the caller
+     */
+    public static AuditInfo identifiedCaller() {
+        var auditInfo = of();
+        if (auditInfo.actor().userId() == null) {
+            throw new UnauthorizedAccessException();
+        }
+        return auditInfo;
     }
 
     /**
