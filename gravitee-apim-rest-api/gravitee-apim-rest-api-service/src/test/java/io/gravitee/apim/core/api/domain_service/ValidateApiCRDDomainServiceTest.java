@@ -31,13 +31,18 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import fixtures.core.model.ApiCRDFixtures;
 import fixtures.core.model.ApiFixtures;
 import inmemory.ApiCrudServiceInMemory;
+import inmemory.ApiProductQueryServiceInMemory;
 import inmemory.ApiQueryServiceInMemory;
 import inmemory.CRDMembersDomainServiceInMemory;
+import inmemory.PlanQueryServiceInMemory;
 import io.gravitee.apim.core.api.domain_service.property.PropertyDomainService;
 import io.gravitee.apim.core.api.exception.ApiPropertyEncryptedToPlainException;
 import io.gravitee.apim.core.api.exception.ApiPropertyNotCiphertextException;
+import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.api.model.crd.ApiCRDSpec;
+import io.gravitee.apim.core.api.model.crd.PlanCRD;
 import io.gravitee.apim.core.api.model.property.EncryptableProperty;
+import io.gravitee.apim.core.api_product.model.ApiProduct;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.category.domain_service.ValidateCategoryIdsDomainService;
 import io.gravitee.apim.core.documentation.domain_service.ValidatePagesDomainService;
@@ -48,27 +53,35 @@ import io.gravitee.apim.core.member.domain_service.ValidateCRDMembersDomainServi
 import io.gravitee.apim.core.member.model.MembershipReferenceType;
 import io.gravitee.apim.core.notification.domain_service.ValidatePortalNotificationDomainService;
 import io.gravitee.apim.core.plan.domain_service.ValidatePlanDomainService;
+import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.resource.domain_service.ValidateResourceDomainService;
 import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.common.util.DataEncryptor;
+import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.v4.endpointgroup.EndpointGroup;
 import io.gravitee.definition.model.v4.endpointgroup.service.EndpointGroupServices;
 import io.gravitee.definition.model.v4.flow.Flow;
 import io.gravitee.definition.model.v4.flow.selector.HttpSelector;
+import io.gravitee.definition.model.v4.plan.PlanStatus;
 import io.gravitee.definition.model.v4.property.Property;
 import io.gravitee.definition.model.v4.service.Service;
 import io.gravitee.rest.api.model.notification.NotificationConfigType;
 import io.gravitee.rest.api.model.notification.PortalNotificationConfigEntity;
+import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
 import java.security.GeneralSecurityException;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
@@ -109,6 +122,10 @@ class ValidateApiCRDDomainServiceTest {
 
     CRDMembersDomainServiceInMemory membersDomainService = new CRDMembersDomainServiceInMemory();
 
+    PlanQueryServiceInMemory planQueryService = new PlanQueryServiceInMemory();
+
+    ApiProductQueryServiceInMemory apiProductQueryService = new ApiProductQueryServiceInMemory();
+
     ValidateApiCRDDomainService cut = new ValidateApiCRDDomainService(
         categoryIdsValidator,
         pathValidator,
@@ -122,7 +139,9 @@ class ValidateApiCRDDomainServiceTest {
         healthCheckScheduleValidator,
         new ApiCRDTargetDomainService(apiQueryService, apiCrudService),
         new PropertyDomainService(dataEncryptor),
-        membersDomainService
+        membersDomainService,
+        planQueryService,
+        apiProductQueryService
     );
 
     PortalNotificationConfigEntity consoleNotificationConfiguration = new PortalNotificationConfigEntity();
@@ -228,6 +247,77 @@ class ValidateApiCRDDomainServiceTest {
             .isThrownBy(() -> cut.validateAndSanitize(new ValidateApiCRDDomainService.Input(AUDIT_INFO, spec)))
             .withMessageContaining(foreignApi.getId())
             .withMessageContaining("another environment");
+    }
+
+    @Nested
+    class StartWithoutPublishedPlan {
+
+        private static final String NO_PUBLISHED_PLAN = "The API {existing-api-id} can not be started without at least one published plan";
+
+        @BeforeEach
+        void givenAStoredStoppedApi() {
+            givenEveryValidatorAccepts();
+            apiQueryService.initWith(
+                List.of(
+                    ApiFixtures.aProxyApiV4()
+                        .toBuilder()
+                        .id("existing-api-id")
+                        .environmentId(ENV_ID)
+                        .crossId(API_CROSS_ID)
+                        .lifecycleState(Api.LifecycleState.STOPPED)
+                        .build()
+                )
+            );
+        }
+
+        @Test
+        void should_refuse_to_start_a_stopped_api_without_a_published_plan_as_the_start_does() {
+            assertThat(severeErrorMessages(aStartedSpecWithAPlan(PlanStatus.STAGING))).contains(NO_PUBLISHED_PLAN);
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = PlanStatus.class, names = { "PUBLISHED", "DEPRECATED" })
+        void should_start_a_stopped_api_with_a_published_or_deprecated_plan(PlanStatus status) {
+            assertThat(severeErrorMessages(aStartedSpecWithAPlan(status))).doesNotContain(NO_PUBLISHED_PLAN);
+        }
+
+        @Test
+        void should_start_a_stopped_api_whose_api_product_publishes_a_plan() {
+            apiProductQueryService.initWith(
+                List.of(ApiProduct.builder().id("product-id").environmentId(ENV_ID).apiIds(Set.of("existing-api-id")).build())
+            );
+            planQueryService.initWith(
+                List.of(
+                    Plan.builder()
+                        .id("product-plan")
+                        .referenceId("product-id")
+                        .referenceType(GenericPlanEntity.ReferenceType.API_PRODUCT)
+                        .definitionVersion(DefinitionVersion.V4)
+                        .planDefinitionHttpV4(io.gravitee.definition.model.v4.plan.Plan.builder().status(PlanStatus.PUBLISHED).build())
+                        .build()
+                )
+            );
+
+            assertThat(severeErrorMessages(aStartedSpecWithAPlan(PlanStatus.STAGING))).doesNotContain(NO_PUBLISHED_PLAN);
+        }
+
+        @Test
+        void should_not_check_the_plans_of_an_api_kept_stopped() {
+            assertThat(severeErrorMessages(aStartedSpecWithAPlan(PlanStatus.STAGING).toBuilder().state("STOPPED").build())).doesNotContain(
+                NO_PUBLISHED_PLAN
+            );
+        }
+
+        private ApiCRDSpec aStartedSpecWithAPlan(PlanStatus status) {
+            var plan = PlanCRD.builder().id("plan-id").name("plan").status(status).build();
+            return ApiCRDFixtures.newBaseSpec()
+                .id("existing-api-id")
+                .crossId(API_CROSS_ID)
+                .consoleNotificationConfiguration(consoleNotificationConfiguration)
+                .state("STARTED")
+                .plans(Map.of("plan", plan))
+                .build();
+        }
     }
 
     @Test

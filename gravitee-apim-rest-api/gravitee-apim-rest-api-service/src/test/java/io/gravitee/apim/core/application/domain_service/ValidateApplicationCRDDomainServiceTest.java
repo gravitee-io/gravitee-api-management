@@ -15,6 +15,7 @@
  */
 package io.gravitee.apim.core.application.domain_service;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.mockito.ArgumentMatchers.any;
@@ -22,20 +23,27 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import inmemory.ApplicationCrudServiceInMemory;
+import inmemory.ApplicationMetadataQueryServiceInMemory;
 import inmemory.CRDMembersDomainServiceInMemory;
 import io.gravitee.apim.core.application.model.crd.ApplicationCRDSpec;
+import io.gravitee.apim.core.application.model.crd.ApplicationMetadataCRD;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.group.domain_service.ValidateGroupsDomainService;
 import io.gravitee.apim.core.member.domain_service.ValidateCRDMembersDomainService;
 import io.gravitee.apim.core.validation.Validator;
+import io.gravitee.apim.infra.domain_service.application.ValidateApplicationMetadataDomainServiceImpl;
+import io.gravitee.rest.api.model.ApplicationMetadataEntity;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
+import io.gravitee.rest.api.model.MetadataFormat;
 import io.gravitee.rest.api.model.application.ApplicationSettings;
 import io.gravitee.rest.api.model.application.SimpleApplicationSettings;
 import io.gravitee.rest.api.service.common.UuidString;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
+import io.gravitee.rest.api.service.impl.MetadataServiceImpl;
 import java.util.Date;
 import java.util.List;
 import org.assertj.core.api.Assertions;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 class ValidateApplicationCRDDomainServiceTest {
@@ -56,11 +64,13 @@ class ValidateApplicationCRDDomainServiceTest {
 
     ApplicationCrudServiceInMemory applicationCrudService = new ApplicationCrudServiceInMemory();
     CRDMembersDomainServiceInMemory membersDomainService = new CRDMembersDomainServiceInMemory();
+    ApplicationMetadataQueryServiceInMemory applicationMetadataQueryService = new ApplicationMetadataQueryServiceInMemory();
 
     private ValidateApplicationCRDDomainService cut = new ValidateApplicationCRDDomainService(
         groupsValidator,
         membersValidator,
         settingsValidator,
+        new ValidateApplicationMetadataDomainServiceImpl(new MetadataServiceImpl(), applicationMetadataQueryService),
         applicationCrudService,
         membersDomainService
     );
@@ -87,6 +97,81 @@ class ValidateApplicationCRDDomainServiceTest {
         assertThatNoException().isThrownBy(() ->
             cut.validateAndSanitize(new ValidateApplicationCRDDomainService.Input(AUDIT_INFO, anApplicationCRD()))
         );
+    }
+
+    @Nested
+    class Metadata {
+
+        @Test
+        void should_refuse_a_value_that_does_not_match_its_format_with_the_import_message() {
+            givenEveryValidatorAccepts();
+
+            var result = validate(aMetadata("m", MetadataFormat.MAIL, "nope"));
+
+            assertThat(severeMessages(result)).containsExactly("Error occurred while trying to validate format MAIL of value nope");
+        }
+
+        @Test
+        void should_not_check_a_templated_value_that_only_the_write_can_fill() {
+            givenEveryValidatorAccepts();
+
+            var result = validate(aMetadata("m", MetadataFormat.MAIL, "${application.primaryOwner.email}"));
+
+            assertThat(result.severe()).isEmpty();
+        }
+
+        @Test
+        void should_refuse_two_names_equal_ignoring_case_with_the_import_message() {
+            givenEveryValidatorAccepts();
+
+            var result = validate(aMetadata("a", MetadataFormat.STRING, "1"), aMetadata("A", MetadataFormat.STRING, "2"));
+
+            assertThat(severeMessages(result)).containsExactly("The metadata 'a' already exists.");
+        }
+
+        @Test
+        void should_refuse_a_new_name_equal_ignoring_case_to_a_stored_one() {
+            givenEveryValidatorAccepts();
+            givenStoredMetadata("a");
+
+            var result = validate(aMetadata("A", MetadataFormat.STRING, "2"));
+
+            assertThat(severeMessages(result)).containsExactly("The metadata 'a' already exists.");
+        }
+
+        @Test
+        void should_accept_metadata_that_update_the_stored_ones() {
+            givenEveryValidatorAccepts();
+            givenStoredMetadata("a");
+
+            var result = validate(aMetadata("a", MetadataFormat.STRING, "2"));
+
+            assertThat(result.severe()).isEmpty();
+        }
+
+        private Validator.Result<ValidateApplicationCRDDomainService.Input> validate(ApplicationMetadataCRD... metadata) {
+            var crd = anApplicationCRD();
+            crd.setMetadata(List.of(metadata));
+            return cut.validateAndSanitize(new ValidateApplicationCRDDomainService.Input(AUDIT_INFO, crd));
+        }
+
+        private void givenStoredMetadata(String name) {
+            var stored = new ApplicationMetadataEntity();
+            stored.setApplicationId(APP_ID);
+            stored.setKey(name);
+            stored.setName(name);
+            stored.setFormat(MetadataFormat.STRING);
+            stored.setValue("1");
+            applicationMetadataQueryService.initWith(new java.util.ArrayList<>(List.of(stored)));
+        }
+
+        private static ApplicationMetadataCRD aMetadata(String name, MetadataFormat format, String value) {
+            return ApplicationMetadataCRD.builder().name(name).format(format).value(value).build();
+        }
+
+        private static List<String> severeMessages(Validator.Result<?> result) {
+            return result.severe().orElseGet(List::of).stream().map(Validator.Error::getMessage).toList();
+        }
     }
 
     private void givenEveryValidatorAccepts() {
