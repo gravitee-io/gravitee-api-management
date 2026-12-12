@@ -56,6 +56,18 @@ describe('WorkflowJob', () => {
     });
   });
 
+  it('emits matrixExclude as matrix.exclude', () => {
+    const generated = new WorkflowJob(job, { matrix: { node: ['22'] }, matrixExclude: [{ node: '22' }] }).generate();
+
+    expect(generated).toStrictEqual({ 'job-danger-js': { matrix: { parameters: { node: ['22'] }, exclude: [{ node: '22' }] } } });
+  });
+
+  it('omits matrix.exclude when there is nothing to exclude', () => {
+    const generated = new WorkflowJob(job, { matrix: { node: ['22'] }, matrixExclude: [] }).generate();
+
+    expect(generated).toStrictEqual({ 'job-danger-js': { matrix: { parameters: { node: ['22'] } } } });
+  });
+
   it('wraps the matrix values under parameters', () => {
     const generated = new WorkflowJob(job, {
       name: 'E2E',

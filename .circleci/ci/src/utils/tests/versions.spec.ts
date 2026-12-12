@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 import {
+  bridgeClientShipsGamma,
   bridgeClientTags,
   computeApimVersion,
   corePin,
@@ -30,6 +31,21 @@ import {
 import { CircleCIEnvironment } from '../../pipelines';
 
 describe('version', function () {
+  describe('bridgeClientShipsGamma', () => {
+    it.each`
+      clientTag              | expected
+      ${'master-latest'}     | ${true}
+      ${'5.0.x-latest'}      | ${true}
+      ${'4.13.x-latest'}     | ${true}
+      ${'graviteeio@4.12.0'} | ${true}
+      ${'4.11.x-latest'}     | ${false}
+      ${'graviteeio@4.11.0'} | ${false}
+      ${'graviteeio@3.20.0'} | ${false}
+    `('answers $expected for $clientTag', ({ clientTag, expected }) => {
+      expect(bridgeClientShipsGamma(clientTag)).toEqual(expected);
+    });
+  });
+
   describe('parse', function () {
     it.each`
       versionToParse     | versionFull | major  | minor  | patch  | qualifierFull | qualifierName | qualifierVersion

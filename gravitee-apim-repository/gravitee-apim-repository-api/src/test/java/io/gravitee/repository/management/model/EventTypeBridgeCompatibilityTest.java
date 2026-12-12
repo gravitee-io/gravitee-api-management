@@ -25,8 +25,8 @@ import org.junit.jupiter.api.Test;
 
 class EventTypeBridgeCompatibilityTest {
 
-    // The EventType names of the oldest gateway line that syncs through this bridge server.
-    private static final List<String> GATEWAY_4_13_EVENT_TYPES = List.of(
+    // The EventType names that 4.13 and 4.14 gateways use through this bridge server; 4.12 names are among them.
+    private static final List<String> GATEWAY_4_13_AND_4_14_EVENT_TYPES = List.of(
         "PUBLISH_API",
         "PUBLISH_API_RESULT",
         "UNPUBLISH_API",
@@ -57,15 +57,17 @@ class EventTypeBridgeCompatibilityTest {
         "PUBLISH_AUTHZ_SCHEMA",
         "UNPUBLISH_AUTHZ_SCHEMA",
         "PUBLISH_CREDENTIAL",
-        "UNPUBLISH_CREDENTIAL"
+        "UNPUBLISH_CREDENTIAL",
+        "PUBLISH_GENERIC_EVENT",
+        "UNPUBLISH_GENERIC_EVENT"
     );
 
     @Test
-    void should_keep_every_event_type_a_4_13_gateway_can_request_through_the_bridge() {
+    void should_keep_every_event_type_a_4_13_or_4_14_gateway_can_request_through_the_bridge() {
         Set<String> current = Arrays.stream(EventType.values()).map(Enum::name).collect(Collectors.toSet());
 
         assertThat(current)
             .as("The bridge server rejects the whole gateway sync when a requested event type is unknown")
-            .containsAll(GATEWAY_4_13_EVENT_TYPES);
+            .containsAll(GATEWAY_4_13_AND_4_14_EVENT_TYPES);
     }
 }
