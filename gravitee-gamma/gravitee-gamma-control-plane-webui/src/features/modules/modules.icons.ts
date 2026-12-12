@@ -15,6 +15,7 @@
  */
 import {
     GioAgentManagementIcon,
+    GioAiGatewayIcon,
     GioApiManagementIcon,
     GioAuthorizationIcon,
     GioDeveloperPortalIcon,
@@ -36,6 +37,7 @@ export const HOME_ICON = GioHomeIcon;
 
 /** Every catalog product must have an icon; lookups by an arbitrary module id may miss. */
 export const MODULE_ICONS: Record<ModuleId, LucideIcon> & Partial<Record<string, LucideIcon>> = {
+    aihub: GioAiGatewayIcon,
     aim: GioAgentManagementIcon,
     apim: GioApiManagementIcon,
     platform: GioPlatformIcon,
