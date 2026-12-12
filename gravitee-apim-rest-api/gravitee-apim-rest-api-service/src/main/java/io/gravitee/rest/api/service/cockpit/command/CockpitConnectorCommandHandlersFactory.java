@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.service.cockpit.command;
 
+import io.gravitee.cockpit.api.command.v1.CockpitCommandType;
 import io.gravitee.exchange.api.command.Command;
 import io.gravitee.exchange.api.command.CommandAdapter;
 import io.gravitee.exchange.api.command.CommandHandler;
@@ -23,8 +24,12 @@ import io.gravitee.exchange.api.command.ReplyAdapter;
 import io.gravitee.exchange.api.connector.ConnectorCommandContext;
 import io.gravitee.exchange.api.connector.ConnectorCommandHandlersFactory;
 import io.gravitee.exchange.api.websocket.protocol.ProtocolVersion;
+import io.gravitee.rest.api.service.cockpit.command.module.ModuleCommandHandler;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.stereotype.Component;
 
 /**
@@ -35,15 +40,21 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class CockpitConnectorCommandHandlersFactory implements ConnectorCommandHandlersFactory {
 
+    static final Set<String> MODULE_COMMAND_TYPES = Set.of(CockpitCommandType.AI_HUB.name());
+
     private final List<CommandHandler<? extends Command<?>, ? extends Reply<?>>> commandHandlers;
     private final List<CommandAdapter<? extends Command<?>, ? extends Command<?>, ? extends Reply<?>>> commandAdapters;
     private final List<ReplyAdapter<? extends Reply<?>, ? extends Reply<?>>> replyAdapters;
+    private final ListableBeanFactory beanFactory;
 
     @Override
     public List<CommandHandler<? extends Command<?>, ? extends Reply<?>>> buildCommandHandlers(
         final ConnectorCommandContext connectorCommandContext
     ) {
-        return commandHandlers;
+        return Stream.concat(
+            commandHandlers.stream(),
+            MODULE_COMMAND_TYPES.stream().map(type -> new ModuleCommandHandler(type, beanFactory))
+        ).toList();
     }
 
     @Override
