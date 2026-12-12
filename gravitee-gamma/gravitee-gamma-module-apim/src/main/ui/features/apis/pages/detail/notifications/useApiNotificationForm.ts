@@ -174,10 +174,11 @@ export function useApiNotificationForm(): UseApiNotificationFormReturn {
         if (!apiId || isReadonly || isPending) return;
         setSaveError(null);
 
-        // ── Edit: PUT with selected hooks (group hooks are not user-owned) + target ──
+        // ── Edit: PUT with selected hooks (events only a group grants are not user-owned) + target ──
         if (isUpdate) {
             if (!editingRow) return;
-            const userHooks = [...selectedHooks].filter(h => !groupHookIds.has(h));
+            const ownHooks = new Set(editingRow.notification.hooks);
+            const userHooks = [...selectedHooks].filter(h => ownHooks.has(h) || !groupHookIds.has(h));
             updateMutation.mutate(
                 // useSystemProxy is webhook-specific; only include it for the WEBHOOK channel.
                 { ...editingRow.notification, hooks: userHooks, config, ...(channel === 'WEBHOOK' ? { useSystemProxy } : {}) },
