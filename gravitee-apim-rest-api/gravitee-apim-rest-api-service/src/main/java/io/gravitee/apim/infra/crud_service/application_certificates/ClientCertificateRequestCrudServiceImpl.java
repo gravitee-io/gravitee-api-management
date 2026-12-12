@@ -66,6 +66,20 @@ public class ClientCertificateRequestCrudServiceImpl implements ClientCertificat
     }
 
     @Override
+    public ClientCertificateRequest update(ClientCertificateRequest request) {
+        try {
+            log.debug("Update client certificate request of application: {}", request.getApplicationId());
+            var updated = clientCertificateRequestRepository.update(ClientCertificateRequestAdapter.INSTANCE.toRepo(request));
+            return ClientCertificateRequestAdapter.INSTANCE.toDomain(updated);
+        } catch (TechnicalException e) {
+            throw new TechnicalDomainException(
+                "An error occurred while updating the client certificate request of application " + request.getApplicationId(),
+                e
+            );
+        }
+    }
+
+    @Override
     public void deleteByApplicationId(String applicationId) {
         try {
             log.debug("Delete client certificate request of application: {}", applicationId);
