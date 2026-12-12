@@ -40,6 +40,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.CustomLog;
@@ -328,18 +329,37 @@ public class SubscriptionCacheService implements SubscriptionService {
         );
     }
 
+    /**
+     * Unregisters the subscriptions taken on the given plans of an API and keeps the subscriptions of its other plans.
+     * Driven by an API redeploy that removes plans: the subscription sync skips the closing of their subscriptions, as
+     * their plan is no longer deployed.
+     */
+    public void unregisterByApiPlans(final String apiId, final Set<String> planIds) {
+        Set<String> subscriptionIds = cacheIdsByScope.get(apiId);
+        if (subscriptionIds == null) {
+            return;
+        }
+        log.debug("Unregistering subscriptions of plans {} of API [{}]", planIds, apiId);
+        evictFromScope(apiId, subscriptionIds, cached -> cached.getPlan() != null && planIds.contains(cached.getPlan()));
+    }
+
     private void unregisterByScopeId(final String scopeId) {
         Set<String> subscriptionIds = cacheIdsByScope.remove(scopeId);
         if (subscriptionIds == null) {
             return;
         }
+        evictFromScope(scopeId, subscriptionIds, cached -> true);
+    }
+
+    private void evictFromScope(final String scopeId, final Set<String> subscriptionIds, final Predicate<Subscription> toEvict) {
         subscriptionIds.forEach(subscriptionId ->
             cacheById.computeIfPresent(subscriptionId, (id, cached) -> {
-                if (!Objects.equals(scopeId, scopeOf(cached))) {
-                    // Re-registered under another scope in the meantime: leave it alone.
+                // Re-registered under another scope in the meantime, or not targeted: leave it alone.
+                if (!Objects.equals(scopeId, scopeOf(cached)) || !toEvict.test(cached)) {
                     return cached;
                 }
                 evictEverywhere(cached);
+                evictIdFromScope(scopeId, id);
                 return null;
             })
         );
@@ -355,7 +375,8 @@ public class SubscriptionCacheService implements SubscriptionService {
         }
     }
 
-    private void updateCacheIdsByScope(final String scopeId, final String subscriptionId) {
+    // visible for testing
+    void updateCacheIdsByScope(final String scopeId, final String subscriptionId) {
         // compute() so concurrent register/unregister calls for the same scope (sync appenders run
         // in parallel) cannot lose updates or mutate a plain HashSet across threads.
         cacheIdsByScope.compute(scopeId, (id, subscriptionIds) -> {
