@@ -112,6 +112,7 @@ public enum RolePermission {
     ENVIRONMENT_HITL_RULES(RoleScope.ENVIRONMENT, EnvironmentPermission.HITL_RULES),
     ENVIRONMENT_HITL_DECISIONS(RoleScope.ENVIRONMENT, EnvironmentPermission.HITL_DECISIONS),
     ENVIRONMENT_HITL_NOTIFICATIONS(RoleScope.ENVIRONMENT, EnvironmentPermission.HITL_NOTIFICATIONS),
+    ENVIRONMENT_AI_HUB(RoleScope.ENVIRONMENT, EnvironmentPermission.AI_HUB),
 
     ORGANIZATION_USERS(RoleScope.ORGANIZATION, OrganizationPermission.USER),
     ORGANIZATION_USERS_TOKEN(RoleScope.ORGANIZATION, OrganizationPermission.USER_TOKEN),
@@ -153,7 +154,20 @@ public enum RolePermission {
     AI_WORKSPACE_DEFINITION(RoleScope.AI_WORKSPACE, AiWorkspacePermission.DEFINITION),
     AI_WORKSPACE_PLAN(RoleScope.AI_WORKSPACE, AiWorkspacePermission.PLAN),
     AI_WORKSPACE_USER(RoleScope.AI_WORKSPACE, AiWorkspacePermission.USER),
-    AI_WORKSPACE_MEMBER(RoleScope.AI_WORKSPACE, AiWorkspacePermission.MEMBER);
+    AI_WORKSPACE_MEMBER(RoleScope.AI_WORKSPACE, AiWorkspacePermission.MEMBER),
+
+    AI_HUB_DEFINITION(RoleScope.AI_HUB, AiHubPermission.DEFINITION),
+    AI_HUB_MEMBER(RoleScope.AI_HUB, AiHubPermission.MEMBER),
+    AI_HUB_MODEL(RoleScope.AI_HUB, AiHubPermission.MODEL),
+    AI_HUB_ROUTING(RoleScope.AI_HUB, AiHubPermission.ROUTING),
+    AI_HUB_SYSTEM_MODEL(RoleScope.AI_HUB, AiHubPermission.SYSTEM_MODEL),
+    AI_HUB_TOOL(RoleScope.AI_HUB, AiHubPermission.TOOL),
+    AI_HUB_ACCESS(RoleScope.AI_HUB, AiHubPermission.ACCESS),
+    AI_HUB_ACCESS_KEY(RoleScope.AI_HUB, AiHubPermission.ACCESS_KEY),
+    AI_HUB_BUDGET(RoleScope.AI_HUB, AiHubPermission.BUDGET),
+    AI_HUB_BUDGET_GRANT(RoleScope.AI_HUB, AiHubPermission.BUDGET_GRANT),
+    AI_HUB_GUARDIAN(RoleScope.AI_HUB, AiHubPermission.GUARDIAN),
+    AI_HUB_OBSERVABILITY(RoleScope.AI_HUB, AiHubPermission.OBSERVABILITY);
 
     final RoleScope scope;
     final Permission permission;

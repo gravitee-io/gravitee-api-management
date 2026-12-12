@@ -23,6 +23,7 @@ import io.gravitee.repository.management.model.RoleScope;
 import io.gravitee.rest.api.management.rest.model.wrapper.RoleScopesLinkedHashMap;
 import io.gravitee.rest.api.management.rest.resource.AbstractResource;
 import io.gravitee.rest.api.model.permissions.AiCatalogPermission;
+import io.gravitee.rest.api.model.permissions.AiHubPermission;
 import io.gravitee.rest.api.model.permissions.AiWorkspacePermission;
 import io.gravitee.rest.api.model.permissions.ApiPermission;
 import io.gravitee.rest.api.model.permissions.ApiProductPermission;
@@ -98,6 +99,7 @@ public class RoleScopesResource extends AbstractResource {
             RoleScope.AI_WORKSPACE.name(),
             stream(AiWorkspacePermission.values()).map(AiWorkspacePermission::getName).sorted().collect(toList())
         );
+        roles.put(RoleScope.AI_HUB.name(), stream(AiHubPermission.values()).map(AiHubPermission::getName).sorted().collect(toList()));
         return roles;
     }
 
