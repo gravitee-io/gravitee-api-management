@@ -15,12 +15,19 @@
  */
 package io.gravitee.gateway.reactor.handler;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import io.gravitee.gateway.reactive.reactor.v4.reactor.ReactorFactoryManager;
 import io.gravitee.gateway.reactor.Reactable;
+import io.gravitee.gateway.reactor.ReactableApi;
 import io.gravitee.gateway.reactor.handler.impl.DefaultReactorHandlerRegistry;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -34,7 +41,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 import java.util.stream.Collectors;
 import javax.annotation.Nonnull;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -42,6 +52,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.slf4j.LoggerFactory;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -843,6 +854,123 @@ public class ReactorHandlerRegistryTest {
         assertTrue(readers.awaitTermination(30, TimeUnit.SECONDS), "Readers did not finish");
 
         Assertions.assertNull(errors.get(), "Concurrent modification detected: " + errors.get());
+    }
+
+    @Nested
+    class HostCoverageWarning {
+
+        private final Logger registryLogger = (Logger) LoggerFactory.getLogger(DefaultReactorHandlerRegistry.class);
+        private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+
+        @BeforeEach
+        void attachAppender() {
+            appender.start();
+            registryLogger.addAppender(appender);
+        }
+
+        @AfterEach
+        void detachAppender() {
+            registryLogger.detachAppender(appender);
+        }
+
+        @Test
+        void should_warn_once_when_a_host_scoped_acceptor_covers_a_hostless_acceptor_of_another_api() {
+            deploy(api("victim"), createReactorHandler("/echo"));
+
+            deploy(api("cover"), createReactorHandler("gw.example.com", "/"));
+
+            assertThat(warnings())
+                .singleElement()
+                .satisfies(message -> assertThat(message).contains("cover", "victim"));
+            assertThat(reactorHandlerRegistry.getAcceptors(HttpAcceptor.class))
+                .extracting(HttpAcceptor::host, HttpAcceptor::path)
+                .containsExactly(tuple("gw.example.com", "/"), tuple(null, "/echo/"));
+        }
+
+        @Test
+        void should_warn_when_a_hostless_acceptor_is_registered_under_a_host_scoped_acceptor_of_another_api() {
+            deploy(api("cover"), createReactorHandler("gw.example.com", "/"));
+
+            deploy(api("victim"), createReactorHandler("/echo"));
+
+            assertThat(warnings())
+                .singleElement()
+                .satisfies(message -> assertThat(message).contains("cover", "victim"));
+        }
+
+        @Test
+        void should_not_warn_for_acceptors_of_the_same_api() {
+            deploy(api("single"), createReactorHandler(new DefaultHttpAcceptor("gw.example.com", "/"), new DefaultHttpAcceptor("/echo")));
+
+            assertThat(warnings()).isEmpty();
+        }
+
+        @Test
+        void should_not_warn_for_disjoint_paths() {
+            deploy(api("orders"), createReactorHandler("/orders"));
+
+            deploy(api("payments"), createReactorHandler("gw.example.com", "/payments"));
+
+            assertThat(warnings()).isEmpty();
+        }
+
+        @Test
+        void should_list_every_covered_api_in_one_warning() {
+            deploy(api("echo"), createReactorHandler("/echo"));
+            deploy(api("orders"), createReactorHandler("/orders"));
+            deploy(api("payments"), createReactorHandler("/payments"));
+
+            deploy(api("cover"), createReactorHandler("gw.example.com", "/"));
+
+            assertThat(warnings())
+                .singleElement()
+                .satisfies(message -> assertThat(message).contains("cover", "echo", "orders", "payments"));
+        }
+
+        @Test
+        void should_not_repeat_the_warning_when_an_api_of_the_pair_is_redeployed() {
+            var victim = api("victim");
+            var cover = api("cover");
+            deploy(victim, createReactorHandler("/echo"));
+            deploy(cover, createReactorHandler("gw.example.com", "/"));
+
+            var redeployed = createReactorHandler("gw.example.com", "/");
+            when(reactorHandlerFactoryManager.create(cover)).thenReturn(List.of(redeployed));
+            reactorHandlerRegistry.update(cover);
+            var redeployedVictim = createReactorHandler("/echo");
+            when(reactorHandlerFactoryManager.create(victim)).thenReturn(List.of(redeployedVictim));
+            reactorHandlerRegistry.update(victim);
+
+            assertThat(warnings()).hasSize(1);
+        }
+
+        @Test
+        void should_not_warn_for_host_scoped_acceptors_on_different_hosts_sharing_a_prefix() {
+            deploy(api("host-a"), createReactorHandler("a.example.com", "/"));
+
+            deploy(api("host-b"), createReactorHandler("b.example.com", "/echo"));
+
+            assertThat(warnings()).isEmpty();
+        }
+
+        private void deploy(Reactable reactable, ReactorHandler handler) {
+            when(reactorHandlerFactoryManager.create(reactable)).thenReturn(List.of(handler));
+            reactorHandlerRegistry.create(reactable);
+        }
+
+        private ReactableApi<?> api(String id) {
+            ReactableApi<?> api = mock(ReactableApi.class);
+            when(api.getId()).thenReturn(id);
+            return api;
+        }
+
+        private List<String> warnings() {
+            return appender.list
+                .stream()
+                .filter(event -> event.getLevel() == Level.WARN)
+                .map(ILoggingEvent::getFormattedMessage)
+                .toList();
+        }
     }
 
     private void assertEntryPoint(String host, String path, HttpAcceptor httpAcceptor) {

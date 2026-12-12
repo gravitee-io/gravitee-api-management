@@ -474,7 +474,8 @@ public class ApisResource extends AbstractResource {
             verifyApiPathsUsecase.execute(
                 new VerifyApiPathsUseCase.Request(
                     verifyApiParam.getApiId(),
-                    List.of(io.gravitee.apim.core.api.model.Path.builder().path(verifyApiParam.getContextPath()).build())
+                    List.of(io.gravitee.apim.core.api.model.Path.builder().path(verifyApiParam.getContextPath()).build()),
+                    getAuthenticatedUser()
                 )
             );
             return Response.ok("API context [" + verifyApiParam.getContextPath() + "] is available").build();

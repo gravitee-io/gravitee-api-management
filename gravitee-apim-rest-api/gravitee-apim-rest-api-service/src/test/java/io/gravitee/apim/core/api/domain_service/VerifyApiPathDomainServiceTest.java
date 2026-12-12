@@ -20,6 +20,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 import fixtures.definition.ApiDefinitionFixtures;
 import inmemory.ApiHostValidatorDomainServiceGoogleImpl;
@@ -31,12 +34,15 @@ import io.gravitee.apim.core.api.model.Path;
 import io.gravitee.apim.core.api.query_service.ApiQueryService;
 import io.gravitee.apim.core.installation.model.RestrictedDomain;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
+import io.gravitee.apim.core.permission.domain_service.PermissionDomainService;
 import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.Proxy;
 import io.gravitee.definition.model.VirtualHost;
 import io.gravitee.definition.model.v4.listener.http.HttpListener;
 import io.gravitee.definition.model.v4.nativeapi.kafka.KafkaListener;
+import io.gravitee.rest.api.model.permissions.RolePermission;
+import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import java.util.List;
 import java.util.stream.Stream;
@@ -65,6 +71,9 @@ class VerifyApiPathDomainServiceTest {
 
     @Mock
     InstallationAccessQueryService installationAccessQueryService;
+
+    @Mock
+    PermissionDomainService permissionDomainService;
 
     VerifyApiPathDomainService service;
 
@@ -95,7 +104,8 @@ class VerifyApiPathDomainServiceTest {
             apiSearchService,
             installationAccessQueryService,
             new ApiHostValidatorDomainServiceGoogleImpl(),
-            new ApiPathIndex()
+            new ApiPathIndex(),
+            permissionDomainService
         );
     }
 
@@ -692,6 +702,50 @@ class VerifyApiPathDomainServiceTest {
             );
         }
 
+        @Test
+        void host_coverage_conflict_of_a_cross_pod_create_detected_via_supplementary_query() {
+            givenExistingRestrictedDomains(ENVIRONMENT_ID, null);
+            var foreign = buildApiHttpV4WithPaths(ENVIRONMENT_ID, "foreign-api", List.of(Pair.of(null, "/echo")));
+            stubSeederResponse(ENVIRONMENT_ID, List.of());
+            stubSupplementaryResponse(ENVIRONMENT_ID, List.of(foreign));
+
+            var errors = service
+                .validateAndSanitize(
+                    new VerifyApiPathDomainService.Input(
+                        ENVIRONMENT_ID,
+                        API_ID,
+                        List.of(Path.builder().host("gw.example.com").path("/").build())
+                    )
+                )
+                .severe();
+
+            assertThat(errors).hasValue(
+                List.of(Validator.Error.severe("Path [gw.example.com/] would take requests to path [/echo/] of another API"))
+            );
+        }
+
+        @Test
+        void stale_host_coverage_conflict_dropped_via_recheck() {
+            givenExistingRestrictedDomains(ENVIRONMENT_ID, null);
+            var staleX = buildApiHttpV4WithPaths(ENVIRONMENT_ID, "X", List.of(Pair.of(null, "/echo")));
+            var currentX = buildApiHttpV4WithPaths(ENVIRONMENT_ID, "X", List.of(Pair.of("other.example.com", "/echo")));
+            stubSeederResponse(ENVIRONMENT_ID, List.of(staleX));
+            stubSupplementaryResponse(ENVIRONMENT_ID, List.of());
+            stubRecheckResponse(ENVIRONMENT_ID, List.of(currentX));
+
+            var errors = service
+                .validateAndSanitize(
+                    new VerifyApiPathDomainService.Input(
+                        ENVIRONMENT_ID,
+                        API_ID,
+                        List.of(Path.builder().host("gw.example.com").path("/").build())
+                    )
+                )
+                .severe();
+
+            assertThat(errors).isNotPresent();
+        }
+
         private void stubSeederResponse(String environmentId, List<Api> apis) {
             lenient()
                 .when(
@@ -741,6 +795,240 @@ class VerifyApiPathDomainServiceTest {
                     )
                 )
                 .thenAnswer(invocation -> apis.stream());
+        }
+    }
+
+    @Nested
+    class HostCoverage {
+
+        private static final String ORGANIZATION_ID = "organization-id";
+        private static final String USER_ID = "publisher";
+        private static final VerifyApiPathDomainService.Caller CALLER = new VerifyApiPathDomainService.Caller(ORGANIZATION_ID, USER_ID);
+        private static final String GATEWAY_HOST = "gw.example.com";
+
+        @Test
+        void should_reject_a_host_scoped_root_over_a_hostless_path_of_another_api() {
+            givenExistingRestrictedDomains(ENVIRONMENT_ID, null);
+            givenExistingApis(
+                ENVIRONMENT_ID,
+                Stream.of(buildApiHttpV4WithPaths(ENVIRONMENT_ID, "victim", List.of(Pair.of(null, "/echo"))))
+            );
+
+            var errors = service.validateAndSanitize(input(Path.builder().host(GATEWAY_HOST).path("/").build())).severe();
+
+            assertThat(errors).hasValue(
+                List.of(Validator.Error.severe("Path [gw.example.com/] would take requests to path [/echo/] of another API"))
+            );
+        }
+
+        @Test
+        void should_reject_a_hostless_path_under_a_host_scoped_root_of_another_api() {
+            givenExistingRestrictedDomains(ENVIRONMENT_ID, null);
+            givenExistingApis(
+                ENVIRONMENT_ID,
+                Stream.of(buildApiHttpV4WithPaths(ENVIRONMENT_ID, "owner", List.of(Pair.of(GATEWAY_HOST, "/"))))
+            );
+
+            var errors = service.validateAndSanitize(input(Path.builder().path("/echo").build())).severe();
+
+            assertThat(errors).hasValue(
+                List.of(
+                    Validator.Error.severe(
+                        "Path [/echo/] would be shadowed on host [gw.example.com] by path [gw.example.com/] of another API"
+                    )
+                )
+            );
+        }
+
+        @Test
+        void should_accept_the_overlap_when_the_caller_can_update_the_other_api() {
+            givenExistingRestrictedDomains(ENVIRONMENT_ID, null);
+            givenExistingApis(
+                ENVIRONMENT_ID,
+                Stream.of(buildApiHttpV4WithPaths(ENVIRONMENT_ID, "victim", List.of(Pair.of(null, "/echo"))))
+            );
+            givenCallerCanUpdate("victim");
+
+            var errors = service.validateAndSanitize(input(Path.builder().host(GATEWAY_HOST).path("/").build())).severe();
+
+            assertThat(errors).isEmpty();
+        }
+
+        @Test
+        void should_reject_the_overlap_when_the_caller_can_update_only_some_of_the_other_apis() {
+            givenExistingRestrictedDomains(ENVIRONMENT_ID, null);
+            givenExistingApis(
+                ENVIRONMENT_ID,
+                Stream.of(
+                    buildApiHttpV4WithPaths(ENVIRONMENT_ID, "editable", List.of(Pair.of(null, "/echo"))),
+                    buildApiHttpV4WithPaths(ENVIRONMENT_ID, "foreign", List.of(Pair.of(null, "/payments")))
+                )
+            );
+            givenCallerCanUpdate("editable");
+
+            var errors = service.validateAndSanitize(input(Path.builder().host(GATEWAY_HOST).path("/").build())).severe();
+
+            assertThat(errors).hasValue(
+                List.of(Validator.Error.severe("Path [gw.example.com/] would take requests to path [/payments/] of another API"))
+            );
+        }
+
+        @Test
+        void should_accept_a_save_that_leaves_the_stored_paths_unchanged() {
+            givenExistingRestrictedDomains(ENVIRONMENT_ID, null);
+            givenExistingApis(
+                ENVIRONMENT_ID,
+                Stream.of(
+                    buildApiHttpV4WithPaths(ENVIRONMENT_ID, "victim", List.of(Pair.of(null, "/echo"))),
+                    buildApiHttpV4WithPaths(ENVIRONMENT_ID, API_ID, List.of(Pair.of(GATEWAY_HOST, "/")))
+                )
+            );
+
+            var errors = service.validateAndSanitize(input(Path.builder().host(GATEWAY_HOST).path("/").build())).severe();
+
+            assertThat(errors).isEmpty();
+        }
+
+        @Test
+        void should_still_reject_a_same_scope_conflict_when_the_stored_paths_are_unchanged() {
+            givenExistingRestrictedDomains(ENVIRONMENT_ID, null);
+            givenExistingApis(
+                ENVIRONMENT_ID,
+                Stream.of(
+                    buildApiHttpV4WithPaths(ENVIRONMENT_ID, "other", List.of(Pair.of(null, "/echo"))),
+                    buildApiHttpV4WithPaths(ENVIRONMENT_ID, API_ID, List.of(Pair.of(null, "/echo")))
+                )
+            );
+
+            var errors = service.validateAndSanitize(input(Path.builder().path("/echo").build())).severe();
+
+            assertThat(errors).hasValue(List.of(Validator.Error.severe("Path [/echo/] already exists")));
+        }
+
+        @Test
+        void should_reject_a_save_that_adds_a_path_next_to_stored_ones() {
+            givenExistingRestrictedDomains(ENVIRONMENT_ID, null);
+            givenExistingApis(
+                ENVIRONMENT_ID,
+                Stream.of(
+                    buildApiHttpV4WithPaths(ENVIRONMENT_ID, "victim", List.of(Pair.of(null, "/echo"))),
+                    buildApiHttpV4WithPaths(ENVIRONMENT_ID, API_ID, List.of(Pair.of(GATEWAY_HOST, "/mine")))
+                )
+            );
+
+            var errors = service
+                .validateAndSanitize(
+                    input(Path.builder().host(GATEWAY_HOST).path("/mine").build(), Path.builder().host(GATEWAY_HOST).path("/").build())
+                )
+                .severe();
+
+            assertThat(errors).hasValue(
+                List.of(Validator.Error.severe("Path [gw.example.com/] would take requests to path [/echo/] of another API"))
+            );
+        }
+
+        @Test
+        void should_reject_the_overlap_without_checking_permissions_when_the_caller_is_unknown() {
+            givenExistingRestrictedDomains(ENVIRONMENT_ID, null);
+            givenExistingApis(
+                ENVIRONMENT_ID,
+                Stream.of(buildApiHttpV4WithPaths(ENVIRONMENT_ID, "victim", List.of(Pair.of(null, "/echo"))))
+            );
+
+            var errors = service
+                .validateAndSanitize(
+                    new VerifyApiPathDomainService.Input(
+                        ENVIRONMENT_ID,
+                        API_ID,
+                        List.of(Path.builder().host(GATEWAY_HOST).path("/").build())
+                    )
+                )
+                .severe();
+
+            assertThat(errors).hasValue(
+                List.of(Validator.Error.severe("Path [gw.example.com/] would take requests to path [/echo/] of another API"))
+            );
+            verify(permissionDomainService, never()).hasPermission(any(), any(), any(), any(), any());
+        }
+
+        @Test
+        void should_report_one_coverage_error_and_stop_permission_lookups_at_the_first_denied_api() {
+            givenExistingRestrictedDomains(ENVIRONMENT_ID, null);
+            givenExistingApis(
+                ENVIRONMENT_ID,
+                Stream.of(
+                    buildApiHttpV4WithPaths(ENVIRONMENT_ID, "first", List.of(Pair.of(null, "/echo"))),
+                    buildApiHttpV4WithPaths(ENVIRONMENT_ID, "second", List.of(Pair.of(null, "/orders"))),
+                    buildApiHttpV4WithPaths(ENVIRONMENT_ID, "third", List.of(Pair.of(null, "/payments")))
+                )
+            );
+
+            var errors = service.validateAndSanitize(input(Path.builder().host(GATEWAY_HOST).path("/").build())).severe();
+
+            assertThat(errors).hasValueSatisfying(list -> assertThat(list).hasSize(1));
+            verify(permissionDomainService, times(1)).hasPermission(any(), any(), any(), any(), any());
+        }
+
+        @Test
+        void should_reject_a_host_scoped_root_on_the_access_point_of_a_multi_tenant_environment() {
+            givenExistingRestrictedDomains(ENVIRONMENT_ID, List.of(GATEWAY_HOST));
+            givenExistingApis(
+                ENVIRONMENT_ID,
+                Stream.of(buildApiHttpV4WithPaths(ENVIRONMENT_ID, "victim", List.of(Pair.of(null, "/echo"))))
+            );
+
+            var errors = service.validateAndSanitize(input(Path.builder().host(GATEWAY_HOST).path("/").build())).severe();
+
+            assertThat(errors).hasValue(
+                List.of(Validator.Error.severe("Path [gw.example.com/] would take requests to path [/echo/] of another API"))
+            );
+        }
+
+        @Test
+        void should_reject_a_hostless_path_under_a_root_on_the_access_point_of_a_multi_tenant_environment() {
+            givenExistingRestrictedDomains(ENVIRONMENT_ID, List.of(GATEWAY_HOST));
+            givenExistingApis(
+                ENVIRONMENT_ID,
+                Stream.of(buildApiHttpV4WithPaths(ENVIRONMENT_ID, "owner", List.of(Pair.of(GATEWAY_HOST, "/"))))
+            );
+
+            var errors = service.validateAndSanitize(input(Path.builder().path("/echo").build())).severe();
+
+            assertThat(errors).hasValue(
+                List.of(
+                    Validator.Error.severe(
+                        "Path [/echo/] would be shadowed on host [gw.example.com] by path [gw.example.com/] of another API"
+                    )
+                )
+            );
+        }
+
+        @Test
+        void should_keep_the_caller_on_the_sanitized_input() {
+            givenExistingRestrictedDomains(ENVIRONMENT_ID, null);
+            givenExistingApis(ENVIRONMENT_ID, Stream.empty());
+
+            var sanitized = service.validateAndSanitize(input(Path.builder().path("/echo").build())).value();
+
+            assertThat(sanitized).map(VerifyApiPathDomainService.Input::caller).hasValue(CALLER);
+        }
+
+        private VerifyApiPathDomainService.Input input(Path... paths) {
+            return new VerifyApiPathDomainService.Input(ENVIRONMENT_ID, API_ID, List.of(paths), CALLER);
+        }
+
+        private void givenCallerCanUpdate(String apiId) {
+            lenient()
+                .when(
+                    permissionDomainService.hasPermission(
+                        ORGANIZATION_ID,
+                        USER_ID,
+                        RolePermission.API_DEFINITION,
+                        apiId,
+                        RolePermissionAction.UPDATE
+                    )
+                )
+                .thenReturn(true);
         }
     }
 }

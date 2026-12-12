@@ -84,7 +84,14 @@ public class ApiValidationServiceImpl extends AbstractService implements ApiVali
             .build();
 
         apiPathValidator
-            .validateAndSanitize(new VerifyApiPathDomainService.Input(executionContext.getEnvironmentId(), api.getId(), extractPaths(api)))
+            .validateAndSanitize(
+                new VerifyApiPathDomainService.Input(
+                    executionContext.getEnvironmentId(),
+                    api.getId(),
+                    extractPaths(api),
+                    new VerifyApiPathDomainService.Caller(executionContext.getOrganizationId(), authenticatedUser.getUsername())
+                )
+            )
             .peek(sanitized -> api.getProxy().setVirtualHosts(mapPaths(sanitized.paths())), errors::addAll);
 
         validateCategoryIdsDomainService

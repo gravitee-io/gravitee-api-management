@@ -45,6 +45,7 @@ import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryS
 import io.gravitee.apim.core.member.domain_service.ValidateCRDMembersDomainService;
 import io.gravitee.apim.core.membership.model.Role;
 import io.gravitee.apim.core.notification.domain_service.ValidatePortalNotificationDomainService;
+import io.gravitee.apim.core.permission.domain_service.PermissionDomainService;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.apim.core.user.model.IdpSource;
 import io.gravitee.apim.core.validation.Validator;
@@ -56,6 +57,8 @@ import io.gravitee.rest.api.idp.api.authentication.UserDetails;
 import io.gravitee.rest.api.model.api.ApiCRDEntity;
 import io.gravitee.rest.api.model.api.ApiValidationResult;
 import io.gravitee.rest.api.model.notification.PortalNotificationConfigEntity;
+import io.gravitee.rest.api.model.permissions.RolePermission;
+import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.common.UuidString;
@@ -91,12 +94,15 @@ public class ApiValidationServiceImplTest {
 
     private final ApiHostValidatorDomainService apiHostValidatorDomainService = mock(ApiHostValidatorDomainService.class);
 
+    private final PermissionDomainService permissionDomainService = mock(PermissionDomainService.class);
+
     @Spy
     private VerifyApiPathDomainService pathValidator = new VerifyApiPathDomainService(
         apiQueryService,
         installationAccessQueryService,
         apiHostValidatorDomainService,
-        new io.gravitee.apim.core.api.domain_service.ApiPathIndex()
+        new io.gravitee.apim.core.api.domain_service.ApiPathIndex(),
+        permissionDomainService
     );
 
     @Spy
@@ -312,6 +318,54 @@ public class ApiValidationServiceImplTest {
         assertEquals(1, validationResult.getSevere().size());
         assertEquals(0, validationResult.getWarning().size());
         assertEquals("Path [/echo/] already exists", validationResult.getSevere().get(0));
+    }
+
+    @Test
+    public void should_reject_a_host_scoped_path_over_another_api_the_actor_cannot_update() {
+        givenAnApiServingTheGatewayRoot();
+
+        var validationResult = cut.validateAndSanitizeApiDefinitionCRD(executionContext, anApiCRDEntity());
+
+        assertEquals(
+            List.of("Path [/echo/] would be shadowed on host [gw.example.com] by path [gw.example.com/] of another API"),
+            validationResult.getSevere()
+        );
+    }
+
+    @Test
+    public void should_accept_a_host_scoped_path_over_another_api_the_actor_can_update() {
+        givenAnApiServingTheGatewayRoot();
+        when(
+            permissionDomainService.hasPermission(
+                executionContext.getOrganizationId(),
+                ACTOR_USER_NAME,
+                RolePermission.API_DEFINITION,
+                "root-api-id",
+                RolePermissionAction.UPDATE
+            )
+        ).thenReturn(true);
+
+        var validationResult = cut.validateAndSanitizeApiDefinitionCRD(executionContext, anApiCRDEntity());
+
+        assertEquals(List.of(), validationResult.getSevere());
+    }
+
+    private void givenAnApiServingTheGatewayRoot() {
+        apiQueryService.initWith(
+            List.of(
+                Api.builder()
+                    .id("root-api-id")
+                    .environmentId(executionContext.getEnvironmentId())
+                    .apiDefinition(
+                        io.gravitee.definition.model.Api.builder()
+                            .id("root-api-id")
+                            .proxy(Proxy.builder().virtualHosts(List.of(new VirtualHost("gw.example.com", "/"))).build())
+                            .definitionVersion(DefinitionVersion.V2)
+                            .build()
+                    )
+                    .build()
+            )
+        );
     }
 
     @Test

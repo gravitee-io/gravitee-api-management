@@ -236,6 +236,53 @@ public class ApiPathIndex implements ApiPathIndexReader, ApiPathIndexWriter {
         return conflicts;
     }
 
+    /**
+     * Scans a {@code apiId -> paths} view for the overlaps {@link #scanPaths} leaves out: a candidate path with a host
+     * against host-less paths of other APIs, and a host-less candidate against their paths with a host. Same prefix
+     * rule as {@link #scanPaths}. Host-less paths match every host and the gateway tries paths with a host first, so
+     * either overlap reroutes part of the other API's traffic.
+     */
+    public static List<Conflict> scanHostCoverage(Map<String, List<Path>> pathsByApiId, String excludeApiId, List<Path> candidatePaths) {
+        var conflicts = new ArrayList<Conflict>();
+        pathsByApiId.forEach((apiId, existingPaths) -> {
+            if (apiId.equals(excludeApiId)) {
+                return;
+            }
+            candidatePaths.forEach(candidate ->
+                existingPaths
+                    .stream()
+                    .filter(existing -> overlapAcrossHost(candidate, existing))
+                    .findFirst()
+                    .ifPresent(existing -> conflicts.add(new Conflict(apiId, hostCoverageError(candidate, existing))))
+            );
+        });
+        return conflicts;
+    }
+
+    private static boolean overlapAcrossHost(Path first, Path second) {
+        boolean onlyOneHasHost = first.hasHost() != second.hasHost();
+        boolean pathsOverlap = first.getPath().startsWith(second.getPath()) || second.getPath().startsWith(first.getPath());
+        return onlyOneHasHost && pathsOverlap;
+    }
+
+    private static Validator.Error hostCoverageError(Path candidate, Path existing) {
+        if (candidate.hasHost()) {
+            return Validator.Error.severe(
+                "Path [%s%s] would take requests to path [%s] of another API",
+                candidate.getHost(),
+                candidate.getPath(),
+                existing.getPath()
+            );
+        }
+        return Validator.Error.severe(
+            "Path [%s] would be shadowed on host [%s] by path [%s%s] of another API",
+            candidate.getPath(),
+            existing.getHost(),
+            existing.getHost(),
+            existing.getPath()
+        );
+    }
+
     private static EnvSnapshot seedFrom(String envId, Supplier<Stream<Api>> seeder) {
         var snapshot = new EnvSnapshot(Instant.EPOCH);
         var skipped = new java.util.concurrent.atomic.AtomicInteger();

@@ -136,7 +136,7 @@ public class ApiServiceCockpitImpl implements ApiServiceCockpit {
     ) {
         if (mode == DeploymentMode.API_DOCUMENTED) {
             log.debug("Update Documented Api [{}].", apiId);
-            return updateDocumentedApi(executionContext, apiId, swaggerDefinition, labels);
+            return updateDocumentedApi(executionContext, apiId, userId, swaggerDefinition, labels);
         }
 
         if (mode == DeploymentMode.API_MOCKED) {
@@ -162,10 +162,11 @@ public class ApiServiceCockpitImpl implements ApiServiceCockpit {
     private ApiEntityResult updateDocumentedApi(
         ExecutionContext executionContext,
         String apiId,
+        String userId,
         String swaggerDefinition,
         List<String> labels
     ) {
-        return updateApiEntity(executionContext, apiId, buildForDocumentedApi(swaggerDefinition), labels);
+        return updateApiEntity(executionContext, apiId, userId, buildForDocumentedApi(swaggerDefinition), labels);
     }
 
     private ApiEntityResult createMockedApi(
@@ -197,7 +198,7 @@ public class ApiServiceCockpitImpl implements ApiServiceCockpit {
         String environmentId,
         List<String> labels
     ) {
-        ApiEntityResult apiEntityResult = updateApiEntity(executionContext, apiId, buildForMockedApi(swaggerDefinition), labels);
+        ApiEntityResult apiEntityResult = updateApiEntity(executionContext, apiId, userId, buildForMockedApi(swaggerDefinition), labels);
 
         ApiDeploymentEntity apiDeployment = new ApiDeploymentEntity();
         apiDeployment.setDeploymentLabel("Model updated");
@@ -267,6 +268,7 @@ public class ApiServiceCockpitImpl implements ApiServiceCockpit {
     private ApiEntityResult updateApiEntity(
         ExecutionContext executionContext,
         String apiId,
+        String userId,
         ImportSwaggerDescriptorEntity swaggerDescriptor,
         List<String> labels
     ) {
@@ -274,7 +276,7 @@ public class ApiServiceCockpitImpl implements ApiServiceCockpit {
         api.setLabels(labels);
 
         // apply update to proxy paths
-        final ContextPathValidationResult result = checkContextPath(executionContext.getEnvironmentId(), api, apiId);
+        final ContextPathValidationResult result = checkContextPath(executionContext, api, apiId, userId);
         if (result.hasError()) {
             return ApiEntityResult.failure(result.getError());
         }
@@ -293,7 +295,7 @@ public class ApiServiceCockpitImpl implements ApiServiceCockpit {
         final SwaggerApiEntity api = swaggerService.createAPI(executionContext, swaggerDescriptor, DefinitionVersion.V2);
         api.setLabels(labels);
 
-        final ContextPathValidationResult result = checkContextPath(executionContext.getEnvironmentId(), api);
+        final ContextPathValidationResult result = checkContextPath(executionContext, api, null, userId);
         if (result.hasError()) {
             return ApiEntityResult.failure(result.getError());
         }
@@ -313,22 +315,19 @@ public class ApiServiceCockpitImpl implements ApiServiceCockpit {
         return ApiEntityResult.success(createdApi);
     }
 
-    ContextPathValidationResult checkContextPath(String environmentId, SwaggerApiEntity api) {
-        return checkContextPath(environmentId, api, null);
-    }
-
-    ContextPathValidationResult checkContextPath(String environmentId, SwaggerApiEntity api, String apiId) {
+    ContextPathValidationResult checkContextPath(ExecutionContext executionContext, SwaggerApiEntity api, String apiId, String userId) {
         try {
             var validationResult = verifyApiPathDomainService.validateAndSanitize(
                 new VerifyApiPathDomainService.Input(
-                    environmentId,
+                    executionContext.getEnvironmentId(),
                     apiId,
                     api
                         .getProxy()
                         .getVirtualHosts()
                         .stream()
                         .map(h -> Path.builder().path(h.getPath()).host(h.getHost()).overrideAccess(h.isOverrideEntrypoint()).build())
-                        .toList()
+                        .toList(),
+                    new VerifyApiPathDomainService.Caller(executionContext.getOrganizationId(), userId)
                 )
             );
 
