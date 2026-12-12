@@ -28,7 +28,10 @@ public enum ApplicationHook implements Hook {
     SUBSCRIPTION_REJECTED("Subscription Rejected", "Triggered when a Subscription is rejected.", "SUBSCRIPTION"),
     SUBSCRIPTION_TRANSFERRED("Subscription Transferred", "Triggered when a Subscription is transferred.", "SUBSCRIPTION"),
     SUBSCRIPTION_FAILED("Subscription Failed", "Triggered when a Subscription fails.", "SUBSCRIPTION"),
-    NEW_SUPPORT_TICKET("New Support Ticket", "Triggered when a new support ticket is created", "SUPPORT");
+    NEW_SUPPORT_TICKET("New Support Ticket", "Triggered when a new support ticket is created", "SUPPORT"),
+    CSR_UPLOAD("CSR Upload", "Triggered when an API consumer uploads a certificate signing request.", "CERTIFICATE"),
+    CERTIFICATE_UPLOADED("Certificate Uploaded", "Triggered when a client certificate is added to the application.", "CERTIFICATE"),
+    CERTIFICATE_EXPIRY("Certificate Expiry", "Triggered when a client certificate is about to expire.", "CERTIFICATE");
 
     private String label;
     private String description;
@@ -58,5 +61,9 @@ public enum ApplicationHook implements Hook {
     @Override
     public HookScope getScope() {
         return HookScope.APPLICATION;
+    }
+
+    public boolean isIncludedInDefaultMailSubscription() {
+        return this != CSR_UPLOAD && this != CERTIFICATE_UPLOADED && this != CERTIFICATE_EXPIRY;
     }
 }

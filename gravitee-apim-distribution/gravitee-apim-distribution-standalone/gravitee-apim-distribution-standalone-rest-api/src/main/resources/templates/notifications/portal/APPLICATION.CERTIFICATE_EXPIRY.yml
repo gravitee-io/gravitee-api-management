@@ -1,0 +1,3 @@
+title: Certificate expiring
+message: >
+  The certificate "${clientCertificate.name}" on "${application.name}" expires on ${clientCertificate.expiresAt}.

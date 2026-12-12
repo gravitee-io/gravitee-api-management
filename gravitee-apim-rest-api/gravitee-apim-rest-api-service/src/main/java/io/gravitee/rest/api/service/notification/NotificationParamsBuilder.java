@@ -44,6 +44,7 @@ public class NotificationParamsBuilder {
     public static final String PARAM_GROUP = "group";
     public static final String PARAM_SUBSCRIPTION_URL = "subscriptionsUrl";
     public static final String PARAM_SUBSCRIPTION = "subscription";
+    public static final String PARAM_CLIENT_CERTIFICATE = "clientCertificate";
     public static final String PARAM_TOKEN = "token";
     public static final String PARAM_REGISTRATION_URL = "registrationUrl";
     public static final String PARAM_EXPIRATION_DATE = "expirationDate";

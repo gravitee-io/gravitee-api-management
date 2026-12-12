@@ -206,6 +206,17 @@ public class EmailNotificationBuilder {
             "supportTicketNotification.html",
             "New support Ticket by ${user.displayName}"
         ),
+        APPLICATION_CSR_UPLOAD(ApplicationHook.CSR_UPLOAD, "csrUploadNotification.html", "CSR uploaded for ${application.name}"),
+        APPLICATION_CERTIFICATE_UPLOADED(
+            ApplicationHook.CERTIFICATE_UPLOADED,
+            "certificateUploadedNotification.html",
+            "Certificate uploaded for ${application.name}"
+        ),
+        APPLICATION_CERTIFICATE_EXPIRY(
+            ApplicationHook.CERTIFICATE_EXPIRY,
+            "certificateExpiryNotification.html",
+            "Certificate for ${application.name} expires on ${clientCertificate.expiresAt}"
+        ),
         PORTAL_USER_REGISTRATION_REQUEST(
             PortalHook.USER_REGISTRATION_REQUEST,
             "userRegistrationRequest.html",
