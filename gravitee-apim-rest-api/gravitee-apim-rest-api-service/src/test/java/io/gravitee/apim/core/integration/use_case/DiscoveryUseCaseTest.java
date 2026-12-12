@@ -32,11 +32,14 @@ import inmemory.LicenseCrudServiceInMemory;
 import io.gravitee.apim.core.api.model.factory.ApiModelFactory;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.NotAllowedDomainException;
+import io.gravitee.apim.core.integration.exception.IntegrationAgentRefusedException;
 import io.gravitee.apim.core.integration.exception.IntegrationNotFoundException;
+import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.apim.core.license.domain_service.LicenseDomainService;
 import io.gravitee.node.api.license.LicenseManager;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -86,6 +89,20 @@ class DiscoveryUseCaseTest {
     void should_throw_exception_if_no_integration_found() {
         //When
         usecase.execute(new DiscoveryUseCase.Input(INTEGRATION_ID, AUDIT_INFO)).test().assertError(IntegrationNotFoundException.class);
+    }
+
+    @Test
+    void should_refuse_discovery_while_the_integration_is_held() {
+        integrationCrudService.initWith(
+            List.of(
+                IntegrationFixture.anApiIntegration(ENV_ID).withAgentState(
+                    IntegrationAgentState.initial().connected(Set.of(IntegrationAgentState.IDENTITY), null)
+                )
+            )
+        );
+        integrationAgent.initWith(List.of(IntegrationApiFixtures.anIntegrationApiForIntegration(INTEGRATION_ID)));
+
+        usecase.execute(new DiscoveryUseCase.Input(INTEGRATION_ID, AUDIT_INFO)).test().assertError(IntegrationAgentRefusedException.class);
     }
 
     @Test

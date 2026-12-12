@@ -16,6 +16,7 @@
 package io.gravitee.apim.infra.adapter;
 
 import io.gravitee.apim.core.integration.model.Integration;
+import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.integration.api.model.PlanSecurityType;
 import org.mapstruct.Mapper;
@@ -47,6 +48,8 @@ public interface IntegrationAdapter {
         };
     }
 
+    io.gravitee.repository.management.model.integration.IntegrationAgentState toRepository(IntegrationAgentState agentState);
+
     IntegrationApi map(io.gravitee.integration.api.model.Api source, String integrationId);
 
     @Mapping(source = "planSecurityType", target = "type")
@@ -55,6 +58,8 @@ public interface IntegrationAdapter {
     @ValueMapping(source = "API_KEY", target = "API_KEY")
     @ValueMapping(source = "JWT", target = "JWT")
     @ValueMapping(source = "OAUTH2", target = "OAUTH2")
+    // Plan types APIM does not ingest yet (mTLS) stay unmapped rather than turning into another plan type.
+    @ValueMapping(source = MappingConstants.ANY_REMAINING, target = MappingConstants.NULL)
     IntegrationApi.PlanType map(PlanSecurityType source);
 
     IntegrationApi.Page map(io.gravitee.integration.api.model.Page source);

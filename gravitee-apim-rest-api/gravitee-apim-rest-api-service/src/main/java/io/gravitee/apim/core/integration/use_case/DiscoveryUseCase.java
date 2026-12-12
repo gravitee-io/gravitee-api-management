@@ -26,6 +26,7 @@ import io.gravitee.apim.core.api.query_service.ApiQueryService;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
 import io.gravitee.apim.core.integration.exception.IntegrationNotFoundException;
+import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.license.domain_service.LicenseDomainService;
@@ -59,6 +60,7 @@ public class DiscoveryUseCase {
         return Maybe.fromOptional(integrationCrudService.findApiIntegrationById(integrationId))
             .filter(integration -> integration.environmentId().equals(input.auditInfo.environmentId()))
             .switchIfEmpty(Single.error(new IntegrationNotFoundException(integrationId)))
+            .doOnSuccess(Integration.ApiIntegration::checkCommandsAllowed)
             .flatMap(integration -> integrationAgent.discoverApis(integration.id()))
             .map(discoveredApis -> {
                 var previewApis = discoveredApis

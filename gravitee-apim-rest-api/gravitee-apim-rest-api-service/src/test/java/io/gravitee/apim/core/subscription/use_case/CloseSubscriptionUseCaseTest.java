@@ -47,6 +47,7 @@ import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
 import io.gravitee.apim.core.audit.model.AuditEntity;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.audit.model.event.SubscriptionAuditEvent;
+import io.gravitee.apim.core.integration.exception.IntegrationAgentRefusedException;
 import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
 import io.gravitee.apim.core.notification.model.hook.SubscriptionClosedApiHookContext;
 import io.gravitee.apim.core.notification.model.hook.SubscriptionClosedApiProductHookContext;
@@ -562,6 +563,60 @@ class CloseSubscriptionUseCaseTest {
 
         // Then
         assertThat(integrationAgent.closedSubscriptions("integration-id")).containsExactly(subscription);
+    }
+
+    @Test
+    void should_label_a_federated_subscription_closed_with_an_old_agent() {
+        var subscription = givenAcceptedFederatedSubscription();
+        integrationAgent.configureOldAgentFor("integration-id");
+
+        usecase.execute(new Input(SUBSCRIPTION_ID, AUDIT_INFO));
+
+        var closed = subscriptionCrudService.get(subscription.getId());
+        assertThat(closed.getStatus()).isEqualTo(SubscriptionEntity.Status.CLOSED);
+        assertThat(closed.getMetadata())
+            .containsEntry("api-key-provider-id", "value")
+            .containsEntry("closedWithOldAgent", "true")
+            .containsEntry("closedWithOldAgentClientId", "client-id");
+    }
+
+    @Test
+    void should_not_label_a_federated_subscription_closed_with_an_agent_reporting_identity() {
+        var subscription = givenAcceptedFederatedSubscription();
+
+        usecase.execute(new Input(SUBSCRIPTION_ID, AUDIT_INFO));
+
+        assertThat(subscriptionCrudService.get(subscription.getId()).getMetadata()).doesNotContainKey("closedWithOldAgent");
+    }
+
+    @Test
+    void should_keep_a_federated_subscription_accepted_when_the_agent_refuses_the_close() {
+        var subscription = givenAcceptedFederatedSubscription();
+        integrationAgent.configureUnsubscribeFailureFor("integration-id", new IntegrationAgentRefusedException("integration-id", "held"));
+
+        var throwable = catchThrowable(() -> usecase.execute(new Input(SUBSCRIPTION_ID, AUDIT_INFO)));
+
+        assertThat(throwable).isInstanceOf(IntegrationAgentRefusedException.class);
+        assertThat(subscriptionCrudService.get(subscription.getId()).getStatus()).isEqualTo(SubscriptionEntity.Status.ACCEPTED);
+    }
+
+    private SubscriptionEntity givenAcceptedFederatedSubscription() {
+        var api = givenExistingApi(ApiFixtures.aFederatedApi());
+        var application = givenExistingApplication(
+            BaseApplicationEntity.builder().id(APPLICATION_ID).apiKeyMode(ApiKeyMode.EXCLUSIVE).build()
+        );
+        return givenExistingSubscription(
+            SubscriptionFixtures.aSubscription()
+                .toBuilder()
+                .id(SUBSCRIPTION_ID)
+                .referenceId(api.getId())
+                .referenceType(SubscriptionReferenceType.API)
+                .applicationId(application.getId())
+                .clientId("client-id")
+                .status(SubscriptionEntity.Status.ACCEPTED)
+                .metadata(Map.of("api-key-provider-id", "value"))
+                .build()
+        );
     }
 
     private Api givenExistingApi(Api api) {

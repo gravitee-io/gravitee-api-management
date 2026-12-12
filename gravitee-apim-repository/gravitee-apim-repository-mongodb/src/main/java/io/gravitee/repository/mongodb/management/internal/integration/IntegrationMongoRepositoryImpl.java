@@ -21,14 +21,18 @@ import io.gravitee.repository.mongodb.management.internal.model.IntegrationMongo
 import io.gravitee.repository.mongodb.utils.MongoQueries;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Stream;
 import lombok.AllArgsConstructor;
 import lombok.CustomLog;
+import org.bson.Document;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Component;
 
 @CustomLog
@@ -36,8 +40,45 @@ import org.springframework.stereotype.Component;
 @AllArgsConstructor
 public class IntegrationMongoRepositoryImpl implements IntegrationMongoRepositoryCustom {
 
+    private static final List<String> FIELDS_BUT_AGENT_STATE = List.of(
+        "name",
+        "description",
+        "provider",
+        "environmentId",
+        "groups",
+        "wellKnownUrls",
+        "createdAt",
+        "updatedAt"
+    );
+
     private final MongoTemplate mongoTemplate;
     private final MongoQueries mongoQueries;
+
+    @Override
+    public Optional<IntegrationMongo> updateAllButAgentState(IntegrationMongo integration) {
+        var document = new Document();
+        mongoTemplate.getConverter().write(integration, document);
+        var update = new Update();
+        FIELDS_BUT_AGENT_STATE.forEach(field -> update.set(field, document.get(field)));
+        return Optional.ofNullable(
+            mongoTemplate.findAndModify(
+                Query.query(Criteria.where("_id").is(integration.getId())),
+                update,
+                FindAndModifyOptions.options().returnNew(true),
+                IntegrationMongo.class
+            )
+        );
+    }
+
+    @Override
+    public boolean updateAgentState(String integrationId, IntegrationMongo.AgentState agentState) {
+        var result = mongoTemplate.updateFirst(
+            Query.query(Criteria.where("_id").is(integrationId)),
+            new Update().set("agentState", agentState),
+            IntegrationMongo.class
+        );
+        return result.getMatchedCount() > 0;
+    }
 
     @Override
     public Page<IntegrationMongo> findAllByEnvironmentIdAndGroups(
