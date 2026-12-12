@@ -77,17 +77,20 @@ public class EmailServiceImpl extends TransactionalService implements EmailServi
     private final GraviteeJavaMailManager mailManager;
     private final NotificationTemplateService notificationTemplateService;
     private final ParameterService parameterService;
+    private final SesTenantResolver sesTenantResolver;
     private final String templatesPath;
 
     public EmailServiceImpl(
         GraviteeJavaMailManager mailManager,
         NotificationTemplateService notificationTemplateService,
         ParameterService parameterService,
+        SesTenantResolver sesTenantResolver,
         @Value("${templates.path:${gravitee.home}/templates}") String templatesPath
     ) {
         this.mailManager = mailManager;
         this.notificationTemplateService = notificationTemplateService;
         this.parameterService = parameterService;
+        this.sesTenantResolver = sesTenantResolver;
         this.templatesPath = templatesPath;
     }
 
@@ -144,7 +147,7 @@ public class EmailServiceImpl extends TransactionalService implements EmailServi
                 // Per-group send fault-isolation and idempotency (best-effort vs all-or-nothing, retry, per-group
                 // logging) are deferred to APIM-14632 (F2) to keep this PR scoped; this keeps today's fail-fast.
                 for (RecipientGroup group : buildRecipientGroups(emailNotification, mailParameters)) {
-                    sendGroupedMessage(mailSender, emailNotification, emailSubject, content, group);
+                    sendGroupedMessage(executionContext, mailSender, emailNotification, emailSubject, content, group);
                 }
             } catch (final Exception ex) {
                 throw new TechnicalManagementException("Error while sending email notification", ex);
@@ -212,6 +215,7 @@ public class EmailServiceImpl extends TransactionalService implements EmailServi
     }
 
     private void sendGroupedMessage(
+        ExecutionContext executionContext,
         JavaMailSender mailSender,
         EmailNotification emailNotification,
         String emailSubject,
@@ -239,6 +243,11 @@ public class EmailServiceImpl extends TransactionalService implements EmailServi
         }
         if (!group.bcc().isEmpty()) {
             mailMessage.setBcc(group.bcc().toArray(new String[0]));
+        }
+
+        final Optional<String> sesTenant = sesTenantResolver.resolve(executionContext.getOrganizationId(), group.from());
+        if (sesTenant.isPresent()) {
+            mailMessage.getMimeMessage().setHeader(SesTenantResolver.HEADER, sesTenant.get());
         }
 
         mailMessage.setSubject(applySubject(group.subjectTemplate(), emailSubject));

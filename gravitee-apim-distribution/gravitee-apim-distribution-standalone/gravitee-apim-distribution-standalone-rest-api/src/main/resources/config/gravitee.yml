@@ -653,6 +653,14 @@ email:
 #        - example.org
 #      from: noreply@example.com
 #      subject: "[Example] %s"
+  # Amazon SES tenants (optional, SES only): when "tenant" is set, every email carries an X-SES-TENANT header.
+  # An email sent from the "from" address above gets "default_tenant" (no header when unset); any other sender
+  # gets "tenant", where "{cockpitId}" is replaced by the sending organization's Cockpit ID. Quote the value:
+  # unquoted, YAML reads {cockpitId} as a map and the setting is ignored. Only read from this file, and the
+  # header is only added when "host" above is set here too. Leave it unset for any other mail server.
+#  ses:
+#    tenant: "{cockpitId}"
+#    default_tenant: my-default-tenant
 #  username: user@my.domain
 #  password: password
 #  properties:

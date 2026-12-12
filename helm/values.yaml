@@ -235,6 +235,11 @@ smtp:
 #    auth: true
 #    starttls.enable: false
 #    localhost: apim.example.com
+#  Amazon SES tenants (SES only): X-SES-TENANT header on every email; see the email.ses section of the
+#  Management API gravitee.yml. Keep "{cockpitId}" quoted.
+#  ses:
+#    tenant: "{cockpitId}"
+#    default_tenant: my-default-tenant
 
 notifiers:
   smtp:
