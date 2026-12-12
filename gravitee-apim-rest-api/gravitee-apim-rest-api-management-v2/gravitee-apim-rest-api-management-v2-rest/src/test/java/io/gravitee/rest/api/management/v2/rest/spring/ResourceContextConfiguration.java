@@ -28,6 +28,7 @@ import inmemory.ApiCrudServiceInMemory;
 import inmemory.ApiExposedEntrypointDomainServiceInMemory;
 import inmemory.ApiQueryServiceInMemory;
 import inmemory.ApplicationCrudServiceInMemory;
+import inmemory.ApplicationMetadataQueryServiceInMemory;
 import inmemory.CRDMembersDomainServiceInMemory;
 import inmemory.CategoryQueryServiceInMemory;
 import inmemory.EnvironmentCrudServiceInMemory;
@@ -111,6 +112,7 @@ import io.gravitee.apim.core.api_product.use_case.members.GetApiProductMembersUs
 import io.gravitee.apim.core.api_product.use_case.members.UpdateApiProductMemberUseCase;
 import io.gravitee.apim.core.apim.service_provider.ApimProductInfo;
 import io.gravitee.apim.core.application.domain_service.ValidateApplicationCRDDomainService;
+import io.gravitee.apim.core.application.domain_service.ValidateApplicationMetadataDomainService;
 import io.gravitee.apim.core.application.domain_service.ValidateApplicationSettingsDomainService;
 import io.gravitee.apim.core.application.use_case.ValidateApplicationCRDUseCase;
 import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateCrudService;
@@ -267,6 +269,7 @@ import io.gravitee.apim.infra.adapter.SubscriptionAdapterImpl;
 import io.gravitee.apim.infra.domain_service.analytics_engine.definition.AnalyticsDefinitionYAMLQueryService;
 import io.gravitee.apim.infra.domain_service.analytics_engine.processors.UnitEnrichmentPostProcessorImpl;
 import io.gravitee.apim.infra.domain_service.api.FetchApiDefinitionFromUrlDomainServiceImpl;
+import io.gravitee.apim.infra.domain_service.application.ValidateApplicationMetadataDomainServiceImpl;
 import io.gravitee.apim.infra.domain_service.application.ValidateApplicationSettingsDomainServiceImpl;
 import io.gravitee.apim.infra.domain_service.documentation.ValidatePageSourceDomainServiceImpl;
 import io.gravitee.apim.infra.domain_service.group.ValidateGroupCRDDomainServiceImpl;
@@ -318,6 +321,7 @@ import io.gravitee.rest.api.service.SubscriptionService;
 import io.gravitee.rest.api.service.UserService;
 import io.gravitee.rest.api.service.WorkflowService;
 import io.gravitee.rest.api.service.configuration.application.ApplicationTypeService;
+import io.gravitee.rest.api.service.impl.MetadataServiceImpl;
 import io.gravitee.rest.api.service.impl.configuration.application.ApplicationTypeServiceImpl;
 import io.gravitee.rest.api.service.spring.ImportConfiguration;
 import io.gravitee.rest.api.service.v4.ApiDuplicateService;
@@ -879,7 +883,9 @@ public class ResourceContextConfiguration {
         KafkaPortRangeCrudServiceInMemory kafkaPortRangeCrudService,
         CRDMembersDomainServiceInMemory crdMembersDomainService,
         PlanCrudService planCrudService,
-        ApiCRDTargetDomainService apiCRDTargetDomainService
+        ApiCRDTargetDomainService apiCRDTargetDomainService,
+        io.gravitee.apim.core.plan.query_service.PlanQueryService planQueryService,
+        io.gravitee.apim.core.api_product.query_service.ApiProductQueryService apiProductQueryService
     ) {
         ValidateGroupsDomainService groupsValidator = new ValidateGroupsDomainService(groupQueryService);
         return new ValidateApiCRDUseCase(
@@ -904,7 +910,9 @@ public class ResourceContextConfiguration {
                 new ValidatePortalNotificationDomainService(groupsValidator),
                 new ValidateHealthCheckScheduleDomainService(new ObjectMapper()),
                 apiCRDTargetDomainService,
-                crdMembersDomainService
+                crdMembersDomainService,
+                planQueryService,
+                apiProductQueryService
             )
         );
     }
@@ -916,17 +924,26 @@ public class ResourceContextConfiguration {
         RoleQueryServiceInMemory roleQueryService,
         ValidateApplicationSettingsDomainService validateApplicationSettingsDomainService,
         ApplicationCrudServiceInMemory applicationCrudService,
-        CRDMembersDomainServiceInMemory crdMembersDomainService
+        CRDMembersDomainServiceInMemory crdMembersDomainService,
+        ValidateApplicationMetadataDomainService validateApplicationMetadataDomainService
     ) {
         return new ValidateApplicationCRDUseCase(
             new ValidateApplicationCRDDomainService(
                 new ValidateGroupsDomainService(groupQueryService),
                 new ValidateCRDMembersDomainService(userDomainService, roleQueryService),
                 validateApplicationSettingsDomainService,
+                validateApplicationMetadataDomainService,
                 applicationCrudService,
                 crdMembersDomainService
             )
         );
+    }
+
+    @Bean
+    public ValidateApplicationMetadataDomainService validateApplicationMetadataDomainService(
+        ApplicationMetadataQueryServiceInMemory applicationMetadataQueryService
+    ) {
+        return new ValidateApplicationMetadataDomainServiceImpl(new MetadataServiceImpl(), applicationMetadataQueryService);
     }
 
     @Bean
@@ -935,14 +952,16 @@ public class ResourceContextConfiguration {
         ApplicationTypeService applicationTypeService,
         ParameterService parameterService,
         ClientCertificateValidationDomainService clientCertificateValidationDomainService,
-        ClientCertificateCrudService clientCertificateCrudService
+        ClientCertificateCrudService clientCertificateCrudService,
+        ApplicationService applicationService
     ) {
         return new ValidateApplicationSettingsDomainServiceImpl(
             applicationRepository,
             applicationTypeService,
             parameterService,
             clientCertificateValidationDomainService,
-            clientCertificateCrudService
+            clientCertificateCrudService,
+            applicationService
         );
     }
 
