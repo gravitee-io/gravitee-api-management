@@ -86,7 +86,8 @@ public class RepositoryAuthenticationProvider
                 true
             );
             if (RepositoryIdentityProvider.PROVIDER_TYPE.equals(user.getSource())) {
-                if (user.getPassword() == null) {
+                // Bad credentials rather than disabled, so that the next identity provider still gets to try this username.
+                if (user.getPassword() == null || Boolean.TRUE.equals(user.getIsServiceAccount())) {
                     throw new BadCredentialsException(
                         messages.getMessage("AbstractUserDetailsAuthenticationProvider.badCredentials", "Bad credentials")
                     );

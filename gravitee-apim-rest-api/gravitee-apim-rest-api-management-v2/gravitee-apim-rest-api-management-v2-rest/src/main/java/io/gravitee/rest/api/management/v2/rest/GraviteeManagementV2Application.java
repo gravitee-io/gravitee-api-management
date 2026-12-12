@@ -32,6 +32,7 @@ import io.gravitee.rest.api.management.v2.rest.exceptionmapper.domain.NotFoundDo
 import io.gravitee.rest.api.management.v2.rest.exceptionmapper.domain.PortalLimitReachedExceptionMapper;
 import io.gravitee.rest.api.management.v2.rest.exceptionmapper.domain.PortalNameAlreadyExistsExceptionMapper;
 import io.gravitee.rest.api.management.v2.rest.exceptionmapper.domain.TechnicalDomainExceptionMapper;
+import io.gravitee.rest.api.management.v2.rest.exceptionmapper.domain.UserLimitReachedExceptionMapper;
 import io.gravitee.rest.api.management.v2.rest.exceptionmapper.domain.ValidationDomainExceptionMapper;
 import io.gravitee.rest.api.management.v2.rest.provider.ByteArrayOutputStreamWriter;
 import io.gravitee.rest.api.management.v2.rest.provider.CommaSeparatedQueryParamConverterProvider;
@@ -119,6 +120,7 @@ public class GraviteeManagementV2Application extends ResourceConfig {
         register(ValidationDomainExceptionMapper.class);
         register(TechnicalDomainExceptionMapper.class);
         register(NotAllowedDomainExceptionMapper.class);
+        register(UserLimitReachedExceptionMapper.class);
         register(NotFoundDomainExceptionMapper.class);
         register(ConflictDomainExceptionMapper.class);
         register(PortalNameAlreadyExistsExceptionMapper.class);

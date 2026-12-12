@@ -15,7 +15,7 @@
  */
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
-import { listIdentityProviders, listOrganizationUsers } from '../services/organizationUsers';
+import { getOrganizationUserQuota, listIdentityProviders, listOrganizationUsers } from '../services/organizationUsers';
 import { GRAVITEE_IDP } from '../types/user';
 import { organizationUserKeys } from '../utils/queryKeys';
 
@@ -25,6 +25,14 @@ export function useOrganizationUsers({ query, page, size }: { query: string; pag
         queryFn: () => listOrganizationUsers({ query, page, size }),
         staleTime: 30_000,
         placeholderData: keepPreviousData,
+    });
+}
+
+export function useOrganizationUserQuota() {
+    return useQuery({
+        queryKey: organizationUserKeys.quota(),
+        queryFn: getOrganizationUserQuota,
+        staleTime: 30_000,
     });
 }
 

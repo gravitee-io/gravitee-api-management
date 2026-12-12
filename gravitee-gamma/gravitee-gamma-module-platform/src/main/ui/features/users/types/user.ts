@@ -152,6 +152,12 @@ export interface UserPageMeta {
     total_elements: number;
 }
 
+/** How many people the organization holds, and how many its license allows; no `limit` means unlimited. */
+export interface OrganizationUserQuota {
+    used: number;
+    limit?: number | null;
+}
+
 export interface OrganizationUserListResponse {
     data: OrganizationUser[];
     metadata?: Record<string, Record<string, unknown>>;

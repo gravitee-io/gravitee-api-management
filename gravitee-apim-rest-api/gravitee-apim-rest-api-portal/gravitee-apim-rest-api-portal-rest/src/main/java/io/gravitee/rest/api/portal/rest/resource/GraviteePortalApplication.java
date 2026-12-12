@@ -32,6 +32,7 @@ import io.gravitee.rest.api.portal.rest.provider.domain.InvalidCertificateSignin
 import io.gravitee.rest.api.portal.rest.provider.domain.NotAllowedDomainExceptionMapper;
 import io.gravitee.rest.api.portal.rest.provider.domain.NotFoundDomainExceptionMapper;
 import io.gravitee.rest.api.portal.rest.provider.domain.TechnicalDomainExceptionMapper;
+import io.gravitee.rest.api.portal.rest.provider.domain.UserLimitReachedExceptionMapper;
 import io.gravitee.rest.api.portal.rest.provider.domain.ValidationDomainExceptionMapper;
 import io.gravitee.rest.api.portal.rest.resource.bootstrap.PortalUIBootstrapResource;
 import io.gravitee.rest.api.portal.rest.security.RequirePortalAuthFilter;
@@ -79,6 +80,7 @@ public class GraviteePortalApplication extends ResourceConfig {
 
         register(ConflictDomainExceptionMapper.class);
         register(NotAllowedDomainExceptionMapper.class);
+        register(UserLimitReachedExceptionMapper.class);
         register(NotFoundDomainExceptionMapper.class);
         register(TechnicalDomainExceptionMapper.class);
         register(ValidationDomainExceptionMapper.class);
