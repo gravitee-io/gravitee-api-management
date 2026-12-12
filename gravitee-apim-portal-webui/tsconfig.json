@@ -14,7 +14,12 @@
     "typeRoots": ["node_modules/@types"],
     "lib": ["es2018", "dom"],
     "useDefineForClassFields": false,
-    "allowSyntheticDefaultImports": true
+    "allowSyntheticDefaultImports": true,
+    "paths": {
+      // swagger-ui's default browser bundle imports to-buffer as a namespace, which the build cannot call: PKCE fails.
+      // The types come from @types; esbuild skips that extension-less .d.ts entry and bundles the self-contained build.
+      "swagger-ui": ["node_modules/@types/swagger-ui/index", "node_modules/swagger-ui/dist/swagger-ui-es-bundle.js"]
+    }
   },
   "angularCompilerOptions": {
     "fullTemplateTypeCheck": true,
