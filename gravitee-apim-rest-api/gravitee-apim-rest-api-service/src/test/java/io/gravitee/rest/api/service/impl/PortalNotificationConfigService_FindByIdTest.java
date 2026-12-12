@@ -125,6 +125,24 @@ public class PortalNotificationConfigService_FindByIdTest {
     }
 
     @Test
+    public void shouldNotAddGroupHooksToThePrimaryOwnerWhoseSubscriptionTheyAre() throws TechnicalException {
+        var poCfg = PortalNotificationConfig.builder()
+            .referenceType(NotificationReferenceType.API)
+            .referenceId("123")
+            .user("api-po-id")
+            .hooks(List.of("A", "B", "C"))
+            .groups(Set.of("group-id"))
+            .build();
+        when(portalNotificationConfigRepository.findById("api-po-id", NotificationReferenceType.API, "123")).thenReturn(of(poCfg));
+        when(groupService.findByUser("api-po-id")).thenReturn(Set.of(GroupEntity.builder().id("group-id").build()));
+        when(membershipService.getPrimaryOwnerUserId(any(), eq(MembershipReferenceType.API), eq("123"))).thenReturn("api-po-id");
+
+        var entity = underTest.findById("api-po-id", NotificationReferenceType.API, "123");
+
+        assertEquals(Set.of(), entity.getGroupHooks(), "groupHooks");
+    }
+
+    @Test
     public void shouldNotAddGroupHooks() throws TechnicalException {
         var cfg = PortalNotificationConfig.builder()
             .referenceType(NotificationReferenceType.APPLICATION)
