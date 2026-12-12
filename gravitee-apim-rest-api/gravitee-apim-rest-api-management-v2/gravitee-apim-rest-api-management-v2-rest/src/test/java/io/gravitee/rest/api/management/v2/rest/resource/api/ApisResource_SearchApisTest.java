@@ -38,6 +38,7 @@ import io.gravitee.rest.api.management.v2.rest.model.ApisResponse;
 import io.gravitee.rest.api.management.v2.rest.model.BaseOriginContext;
 import io.gravitee.rest.api.management.v2.rest.model.GenericApi;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationOriginContext;
+import io.gravitee.rest.api.management.v2.rest.model.ListenerType;
 import io.gravitee.rest.api.model.common.PageableImpl;
 import io.gravitee.rest.api.model.common.SortableImpl;
 import io.gravitee.rest.api.model.context.OriginContext;
@@ -253,6 +254,35 @@ public class ApisResource_SearchApisTest extends AbstractApisResourceTest {
         var apiQueryBuilder = apiQueryBuilderCaptor.getValue();
         var apiQuery = apiQueryBuilder.build();
         SoftAssertions.assertSoftly(soft -> soft.assertThat(apiQuery.getFilters()).containsOnly(Map.entry("api", List.of("id-1", "id-2"))));
+    }
+
+    @Test
+    void should_search_with_included_and_excluded_listener_types() {
+        var apiSearchQuery = new ApiSearchQuery();
+        apiSearchQuery.setListenerTypes(List.of(ListenerType.KAFKA));
+        apiSearchQuery.setExcludedListenerTypes(List.of(ListenerType.MQTT));
+        when(
+            apiSearchServiceV4.search(
+                eq(GraviteeContext.getExecutionContext()),
+                eq("UnitTests"),
+                eq(true),
+                apiQueryBuilderCaptor.capture(),
+                eq(new PageableImpl(1, 10)),
+                eq(false),
+                eq(true),
+                isNull(),
+                isNull()
+            )
+        ).thenReturn(new Page<>(List.of(), 1, 0, 0));
+
+        final Response response = rootTarget().request().post(Entity.json(apiSearchQuery));
+
+        assertThat(response).hasStatus(OK_200);
+        var apiQuery = apiQueryBuilderCaptor.getValue().build();
+        SoftAssertions.assertSoftly(soft -> {
+            soft.assertThat(apiQuery.getFilters()).containsOnly(Map.entry("listener_type", List.of("KAFKA")));
+            soft.assertThat(apiQuery.getExcludedFilters()).containsOnly(Map.entry("listener_type", List.of("MQTT")));
+        });
     }
 
     @Test

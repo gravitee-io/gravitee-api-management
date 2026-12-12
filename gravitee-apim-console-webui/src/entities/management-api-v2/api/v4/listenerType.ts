@@ -17,4 +17,4 @@
 /**
  * Listener type.
  */
-export type ListenerType = 'HTTP' | 'SUBSCRIPTION' | 'TCP' | 'KAFKA';
+export type ListenerType = 'HTTP' | 'SUBSCRIPTION' | 'TCP' | 'KAFKA' | 'MQTT';

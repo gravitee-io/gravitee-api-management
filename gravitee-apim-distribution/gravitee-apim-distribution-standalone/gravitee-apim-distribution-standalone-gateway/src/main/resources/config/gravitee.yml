@@ -416,6 +416,58 @@ secrets:
 #      watch: true # Watch for any updates on the keystore/pem and reload it. Default is true.
 #    openssl: false # Used to rely on OpenSSL Engine instead of default JDK SSL Engine
 
+# Gateway MQTT server (native MQTT APIs, MQTT 5), served by the native MQTT reactor
+#mqtt:
+#  enabled: false
+#  # Clients reach an MQTT API at `{apiHost}.{domain}`: the server routes a connection to its API by the TLS SNI host
+#  # only, so TLS and SNI are always on.
+#  routingHostMode:
+#    # The domains where the MQTT APIs are exposed. ex: `myapi` will be exposed as `myapi.mqtt.mycompany.org`.
+#    # Each domain should be set according to a public wildcard DNS/Certificate. Must be a list.
+#    domains:
+#      - mqtt.mycompany.org
+#
+#  # Maximum number of client connections a gateway instance accepts on the MQTT port; connections past it are refused
+#  # before TLS. 0 turns it off.
+#  maxConnections: 0
+#  # Same limit expressed per GiB of JVM max heap. When both are set, the smaller one applies. 0 turns it off.
+#  maxConnectionsPerGiB: 0
+#  readiness:
+#    # The `mqtt-readiness` probe: the instance reports not ready once it holds `notReadyPercent` of its connection
+#    # limit, and ready again at `readyPercent` or below. 1 <= readyPercent < notReadyPercent <= 100.
+#    enabled: false
+#    notReadyPercent: 90
+#    readyPercent: 80
+#
+#  # How often, in milliseconds, the gateway checks the credential of each open client connection and closes the ones
+#  # whose API key was revoked or expired, or whose subscription was closed, paused or has ended. 0 or less turns the
+#  # check off.
+#  credentialRevalidationInterval: 10_000 # default is 10_000 ms
+#
+#  # MQTT Network settings
+#  port: 8883
+#  host: 0.0.0.0
+#  idleTimeout: 0
+#  tcpKeepAlive: true
+#  instances: 0
+#  ssl:
+#    # Forced to `true`: the MQTT server routes by SNI
+#    sni: true
+#    clientAuth: none # Supports none, request, required
+#    sendClientCertificateAuthorities: false
+#    tlsProtocols: TLSv1.2, TLSv1.3
+#    keystore:
+#      type: pem # Supports jks, pem, pkcs12, self-signed
+#      certificates: # Certificates are required if keystore's type is pem
+#        - cert: ${gravitee.home}/security/mqtt.mycompany.org.pem
+#          key: ${gravitee.home}/security/mqtt.mycompany.org.key
+#      watch: true # Watch for any updates on the keystore and reload it. Default is true.
+#    truststore:
+#      type: pem # Supports jks, pem, pkcs12, pem-folder
+#      path: ${gravitee.home}/security/truststore.pem
+#      watch: true
+#    openssl: false # Used to rely on OpenSSL Engine instead of default JDK SSL Engine
+
 
 # Plugins repository
 #plugins:

@@ -39,6 +39,7 @@ import io.gravitee.definition.model.v4.listener.tcp.TcpListener;
 import io.gravitee.definition.model.v4.nativeapi.NativeEndpointGroup;
 import io.gravitee.definition.model.v4.nativeapi.NativeListener;
 import io.gravitee.definition.model.v4.nativeapi.kafka.KafkaListener;
+import io.gravitee.definition.model.v4.nativeapi.mqtt.MqttListener;
 import io.gravitee.rest.api.model.v4.connector.ConnectorPluginEntity;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.impl.TransactionalService;
@@ -53,6 +54,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 import lombok.CustomLog;
 import org.springframework.stereotype.Component;
@@ -128,9 +130,12 @@ public class ListenerValidationServiceImpl extends TransactionalService implemen
         }
         if (listeners != null) {
             checkDuplicatedListeners(listeners);
+            checkSingleNativeProtocol(listeners);
             listeners.forEach(listener -> {
                 if (listener.getType() == ListenerType.KAFKA) {
                     validateAndSanitizeKafkaListener(executionContext, apiId, (KafkaListener) listener, endpointGroups);
+                } else if (listener.getType() == ListenerType.MQTT) {
+                    validateAndSanitizeMqttListener(executionContext, apiId, (MqttListener) listener, endpointGroups);
                 }
             });
         }
@@ -151,6 +156,33 @@ public class ListenerValidationServiceImpl extends TransactionalService implemen
         );
 
         validateEntrypoints(listener.getType(), listener.getEntrypoints(), endpointGroups);
+    }
+
+    private void validateAndSanitizeMqttListener(
+        ExecutionContext executionContext,
+        String apiId,
+        MqttListener listener,
+        List<NativeEndpointGroup> endpointGroups
+    ) {
+        verifyApiHostsDomainService.checkApiHosts(
+            executionContext.getEnvironmentId(),
+            apiId,
+            Collections.singletonList(listener.getHost()),
+            ListenerType.MQTT
+        );
+
+        validateEntrypoints(listener.getType(), listener.getEntrypoints(), endpointGroups);
+    }
+
+    private void checkSingleNativeProtocol(final List<NativeListener> listeners) {
+        Set<String> listenerTypes = listeners
+            .stream()
+            .map(NativeListener::getType)
+            .map(ListenerType::getLabel)
+            .collect(Collectors.toCollection(TreeSet::new));
+        if (listenerTypes.size() > 1) {
+            throw new NativeListenersMixedException(listenerTypes);
+        }
     }
 
     private void checkDuplicatedListeners(final List<? extends AbstractListener> listeners) {

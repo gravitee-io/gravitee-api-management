@@ -30,6 +30,8 @@ annotations:
   # "changes" must be the last section in this file, because a CI job clean it after each release
   ###########
   artifacthub.io/changes: |
+    - kind: added
+      description: "Add `gateway.mqtt` to configure the native MQTT server of the gateway, with its Service port (`gateway.services.mqtt`) and the `mqtt-server` and `mqtt-readiness` probes; not rendered unless set (ESM-556)"
     - kind: changed
       description: "Breaking change: `jwtSecret` has no default value and is now required, as a unique value of at least 32 bytes, unless `jwtSecretFrom.secretKeyRef` reads it from an existing Secret; `helm install` and `helm upgrade` fail without one of them (configuration hardening)"
     - kind: removed

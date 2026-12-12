@@ -64,6 +64,10 @@ public interface PolicyPluginMapper {
         if (flowPhaseCompatibility.get(ApiProtocolType.NATIVE_KAFKA) != null) {
             policyPluginAllOfFlowPhaseCompatibility.NATIVE_KAFKA(mapToFlowPhase(flowPhaseCompatibility.get(ApiProtocolType.NATIVE_KAFKA)));
         }
+        var nativeMqttPhases = flowPhaseCompatibility.get(ApiProtocolType.NATIVE_MQTT);
+        if (nativeMqttPhases != null) {
+            policyPluginAllOfFlowPhaseCompatibility.NATIVE_MQTT(mapToFlowPhase(nativeMqttPhases));
+        }
         var mcpProxyPhases = flowPhaseCompatibility.get(ApiProtocolType.MCP_PROXY);
         if (mcpProxyPhases != null) {
             policyPluginAllOfFlowPhaseCompatibility.MCP_PROXY(mapToFlowPhase(mcpProxyPhases));

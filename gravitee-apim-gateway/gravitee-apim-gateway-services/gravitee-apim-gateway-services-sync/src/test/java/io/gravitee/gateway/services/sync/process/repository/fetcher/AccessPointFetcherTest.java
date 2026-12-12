@@ -78,7 +78,14 @@ class AccessPointFetcherTest {
                         arg.getTo() > to.toEpochMilli() &&
                         arg
                             .getTargets()
-                            .equals(List.of(AccessPointTarget.GATEWAY, AccessPointTarget.TCP_GATEWAY, AccessPointTarget.KAFKA_GATEWAY)) &&
+                            .equals(
+                                List.of(
+                                    AccessPointTarget.GATEWAY,
+                                    AccessPointTarget.TCP_GATEWAY,
+                                    AccessPointTarget.KAFKA_GATEWAY,
+                                    AccessPointTarget.MQTT_GATEWAY
+                                )
+                            ) &&
                         arg.getReferenceType().equals(AccessPointReferenceType.ENVIRONMENT) &&
                         arg.getReferenceIds().containsAll(List.of("env1", "env2")) &&
                         arg.getReferenceIds().size() == 2

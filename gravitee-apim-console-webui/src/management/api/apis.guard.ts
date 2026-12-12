@@ -27,6 +27,8 @@ export const ApisGuard: {
   loadPermissions: CanActivateFn;
   clearPermissions: CanDeactivateFn<unknown>;
   denyNativeApi: CanActivateFn;
+  denyMqttApi: CanActivateFn;
+  clearApiContext: CanActivateFn;
 } = {
   /**
    * Refuses a route for a NATIVE API, sending the user to the API's own pages instead.
@@ -52,6 +54,27 @@ export const ApisGuard: {
       );
   },
 
+  /**
+   * Refuses every page of an MQTT API, sending the user to a page saying it is managed in Event Stream Management.
+   *
+   * The API list leaves MQTT APIs out, but a bookmark or a pasted link would still open their pages, where nothing
+   * knows how to edit them.
+   */
+  denyMqttApi: (route: ActivatedRouteSnapshot, _state: RouterStateSnapshot) => {
+    const router = inject(Router);
+    return inject(ApiV2Service)
+      .get(route.params.apiId)
+      .pipe(
+        map(api => {
+          if (api.definitionVersion === 'V4' && api.type === 'NATIVE' && api.listeners?.some(listener => listener.type === 'MQTT')) {
+            const apisSegments = route.parent.pathFromRoot.flatMap(ancestor => ancestor.url.map(segment => segment.path));
+            return router.createUrlTree([...apisSegments, 'managed-in-esm', route.params.apiId]);
+          }
+          return true;
+        }),
+      );
+  },
+
   loadPermissions: (route: ActivatedRouteSnapshot, _state: RouterStateSnapshot) => {
     const gioPermissionService = inject(GioPermissionService);
     inject(NewtAIService).addToContext('apiId', route.params.apiId);
@@ -64,12 +87,24 @@ export const ApisGuard: {
   },
 
   clearPermissions: (_component: ApiNavigationComponent, _currentRoute: ActivatedRouteSnapshot, _currentState: RouterStateSnapshot) => {
-    const gioPermissionService = inject(GioPermissionService);
-    inject(NewtAIService).removeToContext('apiId');
-    gioPermissionService.clearApiPermissions();
+    clearApiContext();
+    return true;
+  },
+
+  /**
+   * Clears what `loadPermissions` set for an API whose pages were refused: it runs alongside `denyMqttApi`, and
+   * `clearPermissions` never runs since the API pages are never entered.
+   */
+  clearApiContext: () => {
+    clearApiContext();
     return true;
   },
 };
+
+function clearApiContext(): void {
+  inject(NewtAIService).removeToContext('apiId');
+  inject(GioPermissionService).clearApiPermissions();
+}
 
 /**
  * The API's own page, built from the route that is being refused rather than from a literal.

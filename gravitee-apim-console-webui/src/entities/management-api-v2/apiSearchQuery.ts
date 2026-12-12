@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { DefinitionVersion } from './api';
+import { DefinitionVersion, ListenerType } from './api';
 
 export interface ApiSearchQuery {
   /**
@@ -27,6 +27,14 @@ export interface ApiSearchQuery {
   definitionVersion?: DefinitionVersion;
   definitionVersions?: DefinitionVersion[];
   apiTypes?: string[];
+  /**
+   * Only the v4 APIs having at least one listener of one of these types.
+   */
+  listenerTypes?: ListenerType[];
+  /**
+   * Leaves out the v4 APIs having a listener of one of these types.
+   */
+  excludedListenerTypes?: ListenerType[];
   statuses?: string[];
   tags?: string[];
   categories?: string[];

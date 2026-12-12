@@ -93,6 +93,11 @@ public class AccessPointQueryServiceInMemory implements AccessPointQueryService,
     }
 
     @Override
+    public List<AccessPoint> getMqttGatewayAccessPoints(String environmentId) {
+        return List.of();
+    }
+
+    @Override
     public List<AccessPoint> getGammaConsoleAccessPoints() {
         return List.of();
     }

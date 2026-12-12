@@ -25,7 +25,9 @@ import io.gravitee.definition.model.v4.listener.ListenerType;
 import io.gravitee.definition.model.v4.listener.http.HttpListener;
 import io.gravitee.definition.model.v4.listener.subscription.SubscriptionListener;
 import io.gravitee.definition.model.v4.listener.tcp.TcpListener;
+import io.gravitee.definition.model.v4.nativeapi.NativeEntrypoint;
 import io.gravitee.definition.model.v4.nativeapi.kafka.KafkaListener;
+import io.gravitee.definition.model.v4.nativeapi.mqtt.MqttListener;
 import io.gravitee.rest.api.management.v2.rest.model.Listener;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -158,6 +160,40 @@ public class ListenerMapperTest {
             .asList()
             .hasSameSizeAs(modelKafkaListener.getServers())
             .contains(modelKafkaListener.getServers().toArray());
+    }
+
+    @Test
+    void should_map_an_mqtt_listener_from_the_definition() {
+        var mqttListener = MqttListener.builder()
+            .host("sensors")
+            .servers(List.of("server-1"))
+            .entrypoints(List.of(NativeEntrypoint.builder().type("native-mqtt").configuration("{}").build()))
+            .build();
+
+        var listeners = listenerMapper.mapFromNativeListenerV4List(List.of(mqttListener));
+
+        assertThat(listeners).asList().hasSize(1);
+        var mapped = listeners.get(0).getMqttListener();
+        assertThat(mapped.getType()).isEqualTo(io.gravitee.rest.api.management.v2.rest.model.ListenerType.MQTT);
+        assertThat(mapped.getHost()).isEqualTo("sensors");
+        assertThat(mapped.getServers()).asList().containsExactly("server-1");
+        assertThat(mapped.getEntrypoints()).asList().hasSize(1);
+    }
+
+    @Test
+    void should_map_an_mqtt_listener_to_the_definition() {
+        var mqttListener = new io.gravitee.rest.api.management.v2.rest.model.MqttListener().host("sensors");
+        mqttListener.setType(io.gravitee.rest.api.management.v2.rest.model.ListenerType.MQTT);
+        mqttListener.setServers(List.of("server-1"));
+
+        var listeners = listenerMapper.mapToNativeListenerV4List(List.of(new Listener(mqttListener)));
+
+        assertThat(listeners).asList().hasSize(1);
+        assertThat(listeners.get(0)).isInstanceOf(MqttListener.class);
+        var mapped = (MqttListener) listeners.get(0);
+        assertThat(mapped.getType()).isEqualTo(ListenerType.MQTT);
+        assertThat(mapped.getHost()).isEqualTo("sensors");
+        assertThat(mapped.getServers()).asList().containsExactly("server-1");
     }
 
     @Test

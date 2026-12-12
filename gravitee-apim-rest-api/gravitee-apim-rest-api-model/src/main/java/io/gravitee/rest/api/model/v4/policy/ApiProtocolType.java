@@ -19,6 +19,7 @@ public enum ApiProtocolType {
     HTTP_PROXY,
     HTTP_MESSAGE,
     NATIVE_KAFKA,
+    NATIVE_MQTT,
     MCP_PROXY,
     LLM_PROXY,
     A2A_PROXY,

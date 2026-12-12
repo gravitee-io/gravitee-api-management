@@ -22,8 +22,11 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 
+import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.Proxy;
 import io.gravitee.definition.model.VirtualHost;
+import io.gravitee.definition.model.v4.ApiType;
+import io.gravitee.definition.model.v4.nativeapi.mqtt.MqttListener;
 import io.gravitee.rest.api.model.PrimaryOwnerEntity;
 import io.gravitee.rest.api.model.RatingSummaryEntity;
 import io.gravitee.rest.api.model.UserEntity;
@@ -32,8 +35,10 @@ import io.gravitee.rest.api.model.api.ApiEntrypointEntity;
 import io.gravitee.rest.api.model.api.ApiLifecycleState;
 import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
+import io.gravitee.rest.api.model.v4.nativeapi.NativeApiEntity;
 import io.gravitee.rest.api.portal.rest.model.Api;
 import io.gravitee.rest.api.portal.rest.model.ApiLinks;
+import io.gravitee.rest.api.portal.rest.model.ListenerType;
 import io.gravitee.rest.api.portal.rest.model.RatingSummary;
 import io.gravitee.rest.api.portal.rest.model.User;
 import io.gravitee.rest.api.service.CategoryService;
@@ -53,6 +58,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -240,6 +246,24 @@ public class ApiMapperTest {
 
         RatingSummary ratingSummary = responseApi.getRatingSummary();
         assertNull(ratingSummary);
+    }
+
+    @Test
+    void should_convert_a_native_mqtt_api_with_its_mqtts_address() {
+        var mqttApi = new NativeApiEntity();
+        mqttApi.setId(API_ID);
+        mqttApi.setDefinitionVersion(DefinitionVersion.V4);
+        mqttApi.setType(ApiType.NATIVE);
+        mqttApi.setListeners(List.of(MqttListener.builder().host("sensors").build()));
+        when(apiEntrypointService.getApiEntrypoints(any(), eq(mqttApi))).thenReturn(
+            List.of(new ApiEntrypointEntity(Set.of(), "mqtts://sensors.mqtt.example.com:8883", "sensors"))
+        );
+        when(apiEntrypointService.getApiEntrypointsListenerType(eq(mqttApi))).thenReturn("MQTT");
+
+        Api responseApi = apiMapper.convert(GraviteeContext.getExecutionContext(), mqttApi);
+
+        assertEquals(ListenerType.MQTT, responseApi.getListenerType());
+        assertEquals(List.of("mqtts://sensors.mqtt.example.com:8883"), responseApi.getEntrypoints());
     }
 
     @Test

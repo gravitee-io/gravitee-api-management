@@ -1857,6 +1857,57 @@ gateway:
 #        watch: true # Watch for any updates on the keystore/pem and reload it. Default is true.
 #      openssl: false # Used to rely on OpenSSL Engine instead of default JDK SSL Engine
 
+# # Gateway MQTT server (native MQTT APIs, MQTT 5). Needs APIM 4.15 or later with the native MQTT reactor: when
+# # `enabled` is true the liveness, readiness and startup probes name `mqtt-server`, which a gateway without that
+# # reactor does not register, so its probes fail and the pods are restarted.
+#  mqtt:
+#    enabled: false
+#    # Clients reach an MQTT API at `{apiHost}.{domain}` on the port below, with TLS and SNI: the gateway routes
+#    # a connection to its API by the SNI host only.
+#    routingHostMode:
+#      # Each domain should be set according to a public wildcard DNS/Certificate. Must be a list.
+#      domains:
+#        - mqtt.mycompany.org
+#    port: 8883
+#    host: 0.0.0.0
+#    idleTimeout: 0
+#    tcpKeepAlive: true
+#    instances: 0
+#    # Maximum number of client connections a gateway instance accepts on the MQTT port; connections past it are
+#    # refused before TLS. 0 turns it off.
+#    maxConnections: 5000
+#    # Same limit expressed per GiB of JVM max heap. When both are set, the smaller one applies. 0 turns it off.
+#    maxConnectionsPerGiB: 100
+#    readiness:
+#      # The `mqtt-readiness` probe: the pod reports not ready once it holds `notReadyPercent` of its connection
+#      # limit, and ready again at `readyPercent` or below. Rendered in the readiness check only when `enabled` is true.
+#      enabled: true
+#      notReadyPercent: 90
+#      readyPercent: 80
+#    # How often, in milliseconds, the gateway checks the credential of each open client connection and closes the
+#    # ones whose API key was revoked or expired, or whose subscription was closed, paused or has ended.
+#    # 0 or less turns the check off.
+#    credentialRevalidationInterval: 10000
+#    ssl:
+#      # Forced to `true`: the MQTT server always routes by SNI
+#      sni: true
+#      clientAuth: none # Supports none, request, required
+#      sendClientCertificateAuthorities: false
+#      tlsProtocols: TLSv1.2, TLSv1.3
+#      keystore:
+#        type: pem # Supports jks, pem, pkcs12, bcfks, self-signed
+#        certificates: # Certificates are required if keystore's type is pem
+#          - cert: ${gravitee.home}/security/mqtt.mycompany.org.pem
+#            key: ${gravitee.home}/security/mqtt.mycompany.org.key
+#        watch: true # Watch for any updates on the keystore and reload it. Default is true.
+#        # The following is for type 'pem', report to 'secrets' section for other secret-provider plugins.
+#        secret: secret://kubernetes/my-mqtt-tls-secret
+#      truststore:
+#        type: pem # Supports jks, pem, pkcs12, bcfks, pem-folder
+#        path: ${gravitee.home}/security/truststore.pem
+#        watch: true
+#      openssl: false # Used to rely on OpenSSL Engine instead of default JDK SSL Engine
+
   # @deprecated Use `logback` for logback.xml override and `node.logging` for MDC/pattern configuration
   logging:
     debug: false
@@ -2306,6 +2357,11 @@ gateway:
       service:
         externalPort: 9092
         internalPort: 9092
+    mqtt:
+      enabled: true # Activated if `gateway.mqtt.enabled` is also enabled
+      service:
+        externalPort: 8883
+        internalPort: 8883
     edge:
       enabled: true # Activated if `gateway.edge.enabled` is also enabled
       service:

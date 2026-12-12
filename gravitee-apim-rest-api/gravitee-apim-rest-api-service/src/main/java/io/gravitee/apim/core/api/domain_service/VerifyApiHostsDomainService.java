@@ -29,9 +29,11 @@ import io.gravitee.definition.model.v4.listener.ListenerType;
 import io.gravitee.definition.model.v4.listener.tcp.TcpListener;
 import io.gravitee.definition.model.v4.nativeapi.NativeApi;
 import io.gravitee.definition.model.v4.nativeapi.kafka.KafkaListener;
+import io.gravitee.definition.model.v4.nativeapi.mqtt.MqttListener;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -161,9 +163,14 @@ public class VerifyApiHostsDomainService {
             case NativeApi nativeApi -> nativeApi
                 .getListeners()
                 .stream()
-                .filter(KafkaListener.class::isInstance)
-                .map(KafkaListener.class::cast)
-                .map(KafkaListener::getHost);
+                .map(listener ->
+                    switch (listener) {
+                        case KafkaListener kafkaListener -> kafkaListener.getHost();
+                        case MqttListener mqttListener -> mqttListener.getHost();
+                        default -> null;
+                    }
+                )
+                .filter(Objects::nonNull);
             case null, default -> Stream.of();
         };
     }
