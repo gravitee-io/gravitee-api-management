@@ -38,6 +38,7 @@ import { GioPermissionService } from '../../../shared/components/gio-permission/
 import { fakeGroup } from '../../../entities/group/group.fixture';
 import { ApiV4, fakePagedResult } from '../../../entities/management-api-v2';
 import { fakeUser } from '../../../entities/user/user.fixture';
+import { NotificationSettings } from '../../../entities/notification/notificationSettings';
 
 describe('ApiNotificationComponent', () => {
   const API_ID = 'an-api-id';
@@ -96,7 +97,11 @@ describe('ApiNotificationComponent', () => {
     initComponent();
   });
 
-  function initComponent(permissions = ['api-notification-c', 'api-notification-d', 'api-notification-u'], checkUser = true) {
+  function initComponent(
+    permissions = ['api-notification-c', 'api-notification-d', 'api-notification-u'],
+    checkUser = true,
+    notifications = [PORTAL_NOTIFICATION, EMAIL_NOTIFICATION, WEBHOOK_NOTIFICATION],
+  ) {
     permissionsService._setPermissions(permissions);
     fixture = TestBed.createComponent(ApiNotificationComponent);
     fixture.detectChanges();
@@ -105,7 +110,7 @@ describe('ApiNotificationComponent', () => {
     rootLoader = TestbedHarnessEnvironment.documentRootLoader(fixture);
     httpTestingController = TestBed.inject(HttpTestingController);
 
-    expectAllRequest(checkUser);
+    expectAllRequest(checkUser, notifications);
   }
 
   afterEach(() => {
@@ -507,8 +512,8 @@ describe('ApiNotificationComponent', () => {
     });
   });
 
-  function expectAllRequest(checkUser: boolean) {
-    expectNotificationSettingsRequest();
+  function expectAllRequest(checkUser: boolean, notifications: NotificationSettings[]) {
+    expectNotificationSettingsRequest(notifications);
     expectPrimaryOwnerRequest();
     expectApiRequest();
     expectGroupsRequest();
@@ -517,6 +522,44 @@ describe('ApiNotificationComponent', () => {
       expectUserRequest();
     }
   }
+
+  describe('Events inherited from a group', () => {
+    it.each([
+      { case: 'only group events', hooks: [], groupHooks: ['API_STARTED', 'API_UPDATED'] },
+      { case: 'an event that is both own and from a group', hooks: ['API_STARTED'], groupHooks: ['API_STARTED', 'API_UPDATED'] },
+    ])('should count each subscribed event once with $case', async ({ hooks, groupHooks }) => {
+      initComponent(['api-notification-u'], false, [fakePortalNotificationSettings({ hooks, groupHooks })]);
+
+      const table = await loader.getHarness(NotificationListHarness);
+
+      expect((await table.rows()).map(row => row.subscribedEvents)).toEqual(['2 events']);
+    });
+
+    it.each([
+      { case: 'not copy a group event into the user subscription', hooks: [], expected: ['API_STARTED'] },
+      {
+        case: 'keep an event the user subscribed that a group also grants',
+        hooks: ['API_UPDATED'],
+        expected: ['API_STARTED', 'API_UPDATED'],
+      },
+    ])('should $case on save', async ({ hooks, expected }) => {
+      const notification = fakePortalNotificationSettings({ hooks, groupHooks: ['API_UPDATED'] });
+      const table = await loader.getHarness(NotificationListHarness);
+      await table.editRow(0);
+      expectHooksRequest();
+      expectNotificationSettingsRequest([notification]);
+
+      const dialog = await rootLoader.getHarness(NotificationEditDialogHarness);
+      await dialog.getHookCheckbox('API_STARTED').then(checkbox => checkbox.check());
+      await dialog.save();
+
+      const req = httpTestingController.expectOne({
+        method: 'PUT',
+        url: `${CONSTANTS_TESTING.env.baseURL}/apis/${API_ID}/notificationsettings/`,
+      });
+      expect(req.request.body.hooks).toEqual(expected);
+    });
+  });
 
   function expectHooksRequest(
     response = [

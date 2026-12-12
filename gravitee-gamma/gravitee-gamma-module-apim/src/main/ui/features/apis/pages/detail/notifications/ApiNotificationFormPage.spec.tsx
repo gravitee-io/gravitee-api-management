@@ -316,3 +316,31 @@ it('does not show Groups when editing a non-console notification', () => {
     renderForm('/apis/api-1/notifications/notif-email-1');
     expect(screen.queryByLabelText('Groups')).toBeNull();
 });
+
+it.each([
+    { outcome: 'does not copy a group event into the user subscription', hooks: [] as string[], expected: ['API_STARTED'] },
+    {
+        outcome: 'keeps an event the user subscribed that a group also grants',
+        hooks: ['API_STOPPED'],
+        expected: ['API_STOPPED', 'API_STARTED'],
+    },
+])('$outcome on save', async ({ hooks, expected }) => {
+    const updateMutate = jest.fn((_payload: unknown, opts: { onSuccess?: () => void }) => opts.onSuccess?.());
+    mockUseUpdateNotification.mockReturnValue({ mutate: updateMutate, isPending: false });
+    mockUseApiNotifications.mockReturnValue({
+        rows: [{ ...PORTAL_ROW, notification: { ...PORTAL_ROW.notification, hooks, groupHooks: ['API_STOPPED'] } }],
+        notifiers: [],
+        hookCategories: HOOK_CATEGORIES,
+        isLoading: false,
+        isLoadingHooks: false,
+        isError: false,
+    });
+
+    const user = userEvent.setup();
+    renderForm('/apis/api-1/notifications/PORTAL');
+    await user.click(screen.getByLabelText(/api started/i));
+    await user.click(screen.getByRole('button', { name: /^save$/i }));
+
+    await waitFor(() => expect(updateMutate).toHaveBeenCalledTimes(1));
+    expect((updateMutate.mock.calls[0][0] as { hooks: string[] }).hooks).toEqual(expected);
+});
