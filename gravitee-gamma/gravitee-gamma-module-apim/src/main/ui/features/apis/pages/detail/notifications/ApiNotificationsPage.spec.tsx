@@ -177,6 +177,22 @@ it('renders notification rows in the table', () => {
     expect(screen.getByText('Ops email')).not.toBeNull();
 });
 
+it.each([
+    { inherited: 'only group events', hooks: [], groupHooks: ['API_STARTED', 'API_STOPPED'] },
+    { inherited: 'an event that is both own and from a group', hooks: ['API_STARTED'], groupHooks: ['API_STARTED', 'API_STOPPED'] },
+])('counts each subscribed event once with $inherited', ({ hooks, groupHooks }) => {
+    mockUseApiNotifications.mockReturnValue({
+        rows: [{ ...PORTAL_ROW, notification: { ...PORTAL_ROW.notification, hooks, groupHooks } }],
+        notifiers: NOTIFIERS,
+        hookCategories: HOOK_CATEGORIES,
+        isLoading: false,
+        isLoadingHooks: false,
+        isError: false,
+    });
+    renderPage();
+    expect(screen.getByText('2 events')).not.toBeNull();
+});
+
 // ─── 4. Permissions: no Add button when canCreate is false ───────────────────
 
 it('hides Add notification button when user lacks api-notification-c', () => {

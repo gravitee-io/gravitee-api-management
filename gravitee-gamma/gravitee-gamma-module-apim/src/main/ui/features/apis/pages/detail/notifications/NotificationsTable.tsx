@@ -146,7 +146,7 @@ export function NotificationsTable({
                                     </TableCell>
                                     <TableCell>
                                         <EventCountBadge
-                                            count={row.notification.hooks.length + (row.notification.groupHooks?.length ?? 0)}
+                                            count={new Set([...row.notification.hooks, ...(row.notification.groupHooks ?? [])]).size}
                                         />
                                     </TableCell>
                                     <TableCell>

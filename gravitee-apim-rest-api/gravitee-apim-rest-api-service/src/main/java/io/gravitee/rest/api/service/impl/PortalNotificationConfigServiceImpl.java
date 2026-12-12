@@ -223,6 +223,10 @@ public class PortalNotificationConfigServiceImpl extends AbstractService impleme
                 MembershipReferenceType.API,
                 referenceId
             );
+            // Groups inherit the primary owner's subscription: as group hooks, the owner could no longer unsubscribe.
+            if (userId.equals(primaryOwnerUserId)) {
+                return Set.of();
+            }
 
             var poNotif = portalNotificationConfigRepository.findById(primaryOwnerUserId, referenceType, referenceId);
 
