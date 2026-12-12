@@ -140,8 +140,9 @@ export function useMyAccount() {
 
     const deleteAccount = useCallback(async () => {
         setDeleting(true);
+        let cloudLogoutUrl: string | undefined;
         try {
-            await deleteCurrentUser();
+            cloudLogoutUrl = await deleteCurrentUser();
         } catch (err) {
             toast.error(errorMessage(err, 'Failed to delete account'));
             setDeleting(false);
@@ -149,7 +150,7 @@ export function useMyAccount() {
         }
         toast.success('You have been successfully deleted');
         try {
-            await logout();
+            await logout(cloudLogoutUrl);
         } catch {
             // Account is already gone; leave deleting true so a retry cannot hit 404.
         }

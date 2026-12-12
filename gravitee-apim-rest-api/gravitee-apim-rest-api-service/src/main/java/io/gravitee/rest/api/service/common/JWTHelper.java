@@ -49,6 +49,7 @@ public interface JWTHelper {
         String ACTION = "action";
         String ORG = "org";
         String GCAT = "gcat";
+<<<<<<< HEAD
         String TOKEN_TYPE = "token_type";
     }
 
@@ -75,6 +76,9 @@ public interface JWTHelper {
         if (REGISTRATION_ACTIONS.stream().noneMatch(allowed -> allowed.name().equals(action))) {
             throw new UserStateConflictException("Invalid action on registration resource");
         }
+=======
+        String LOGOUT_URL = "logout_url";
+>>>>>>> 0e75dcd (feat(rest-api): send a Cloud session to its logout page on logout (AIHUB-80))
     }
 
     interface DefaultValues {

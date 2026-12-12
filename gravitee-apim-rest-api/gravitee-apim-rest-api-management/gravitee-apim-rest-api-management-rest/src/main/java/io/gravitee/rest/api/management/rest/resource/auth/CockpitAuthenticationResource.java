@@ -58,6 +58,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.security.Key;
 import java.security.KeyStore;
 import java.security.KeyStoreException;
@@ -66,6 +67,7 @@ import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
 import java.security.interfaces.RSAPublicKey;
 import java.text.ParseException;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -201,9 +203,17 @@ public class CockpitAuthenticationResource extends AbstractAuthenticationResourc
             }
 
             // Cockpit user is authenticated, connect user (ie: generate cookie).
-            // The Cloud module proxies Cockpit calls for this user with the token, so it must survive in the APIM session.
+            // The Cloud module proxies Cockpit calls for this user with the token, and the logout ends the Cockpit session at
+            // the logout url: both must survive in the APIM session.
+            Map<String, String> additionalClaims = new HashMap<>();
             final String gcat = jwtClaimsSet.getStringClaim(JWTHelper.Claims.GCAT);
-            Map<String, String> additionalClaims = gcat != null ? Map.of(JWTHelper.Claims.GCAT, gcat) : null;
+            if (gcat != null) {
+                additionalClaims.put(JWTHelper.Claims.GCAT, gcat);
+            }
+            final String logoutUrl = httpsUrl(jwtClaimsSet.getClaim(JWTHelper.Claims.LOGOUT_URL));
+            if (logoutUrl != null) {
+                additionalClaims.put(JWTHelper.Claims.LOGOUT_URL, logoutUrl);
+            }
             super.connectUser(user, httpResponse, additionalClaims);
 
             if (APPLICATION_PORTAL.equalsIgnoreCase(application)) {
@@ -291,5 +301,21 @@ public class CockpitAuthenticationResource extends AbstractAuthenticationResourc
             value = environment.getProperty(fallback, targetType);
         }
         return value != null ? value : defaultValue;
+    }
+
+    /**
+     * The console navigates to the logout url: anything but an https url, a javascript: one included, could run code on the
+     * console origin. A claim that is not a string is dropped too, so an extra for the logout never blocks the login.
+     */
+    private static String httpsUrl(final Object claim) {
+        if (!(claim instanceof String url)) {
+            return null;
+        }
+        try {
+            final URI uri = new URI(url);
+            return "https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null ? url : null;
+        } catch (URISyntaxException e) {
+            return null;
+        }
     }
 }
