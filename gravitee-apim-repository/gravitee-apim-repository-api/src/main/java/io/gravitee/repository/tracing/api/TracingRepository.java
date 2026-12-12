@@ -17,6 +17,8 @@ package io.gravitee.repository.tracing.api;
 
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.repository.common.query.QueryContext;
+import io.gravitee.repository.tracing.model.SessionCallPage;
+import io.gravitee.repository.tracing.model.SessionCallSearchCriteria;
 import io.gravitee.repository.tracing.model.Trace;
 import io.gravitee.repository.tracing.model.TraceSearchCriteria;
 import io.reactivex.rxjava3.core.Maybe;
@@ -67,4 +69,27 @@ public interface TracingRepository {
      *         but doesn't satisfy the resource filter
      */
     Maybe<Trace> getTrace(QueryContext queryContext, String traceId, Map<String, String> resourceAttributeFilters);
+
+    /**
+     * List the calls a live session captured: the server spans in {@code criteria.scope()}, one call each. Child spans,
+     * the calls of other sessions or other APIs, and the calls started outside the window are left out.
+     * <p>
+     * Calls are ordered by start time, newest first, then by span id, descending. Start times are at the resolution
+     * the backend sorts on (milliseconds on Elasticsearch's OTel mapping), so calls started in the same millisecond
+     * keep a stable order through their span ids.
+     * <p>
+     * The page holds at most {@code criteria.limit()} calls: without an anchor the newest ones, with an anchor the ones
+     * closest to it in the anchor's direction, still returned newest first. A caller that needs to know whether calls
+     * exist beyond the page asks for one more call than it shows. The anchor call is excluded, unless an included
+     * {@code OLDER} anchor starts the page on its call when that call is in the scope, otherwise on the closest older
+     * call: the caller checks the first row.
+     * {@link SessionCallPage#hasNewer()} tells whether calls newer than an included anchor exist, the anchor call not
+     * counted ({@code false} for any other search); {@link SessionCallPage#total()} counts every call in the scope,
+     * whatever the anchor.
+     *
+     * @param queryContext caller's org/env, used to resolve tenant-aware indices/headers
+     * @param criteria the session's scope, the anchor of the page and its size
+     * @return the page of calls; no calls and a zero total when nothing matches
+     */
+    Single<SessionCallPage> searchSessionCalls(QueryContext queryContext, SessionCallSearchCriteria criteria);
 }

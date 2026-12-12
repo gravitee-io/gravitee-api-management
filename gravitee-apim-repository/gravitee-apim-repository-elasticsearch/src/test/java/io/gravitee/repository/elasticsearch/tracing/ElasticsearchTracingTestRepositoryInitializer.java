@@ -23,21 +23,33 @@ import io.gravitee.repository.common.query.QueryContext;
 import io.gravitee.repository.config.TestRepositoryInitializer;
 import io.gravitee.repository.tracing.TracingRepositoryTest.Fixtures;
 import io.gravitee.repository.tracing.api.TracingRepository;
+import io.gravitee.repository.tracing.model.SessionCall;
+import io.gravitee.repository.tracing.model.SessionCallScope;
+import io.gravitee.repository.tracing.model.SessionCallSearchCriteria;
+import io.gravitee.repository.tracing.model.Trace;
 import io.gravitee.repository.tracing.model.TraceSearchCriteria;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.SpanContext;
+import io.opentelemetry.api.trace.SpanKind;
 import io.opentelemetry.api.trace.StatusCode;
+import io.opentelemetry.api.trace.TraceFlags;
+import io.opentelemetry.api.trace.TraceState;
 import io.opentelemetry.api.trace.Tracer;
+import io.opentelemetry.context.Context;
 import io.opentelemetry.exporter.otlp.http.trace.OtlpHttpSpanExporter;
 import io.opentelemetry.sdk.OpenTelemetrySdk;
+import io.opentelemetry.sdk.common.CompletableResultCode;
 import io.opentelemetry.sdk.resources.Resource;
 import io.opentelemetry.sdk.trace.IdGenerator;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.testcontainers.containers.GenericContainer;
 
@@ -77,7 +89,9 @@ public class ElasticsearchTracingTestRepositoryInitializer implements TestReposi
             return;
         }
         seedFixtureTraces();
+        seedLiveSessionCalls();
         awaitTracesQueryable();
+        awaitLiveSessionCallsQueryable();
         seeded = true;
     }
 
@@ -87,25 +101,28 @@ public class ElasticsearchTracingTestRepositoryInitializer implements TestReposi
         // unnecessary — the suite seeds once and tests share the read-only fixture set.
     }
 
-    private void seedFixtureTraces() {
-        String otlpEndpoint =
+    private String otlpEndpoint() {
+        return (
             "http://" +
             otelCollectorContainer.getHost() +
             ":" +
             otelCollectorContainer.getMappedPort(OTEL_COLLECTOR_OTLP_HTTP_PORT) +
-            "/v1/traces";
+            "/v1/traces"
+        );
+    }
 
-        OtlpHttpSpanExporter exporter = OtlpHttpSpanExporter.builder().setEndpoint(otlpEndpoint).build();
-        // The contract test calls with QueryContext("test-org", "test-env"), so the impl auto-injects an env clause
-        // (resource.attributes.gravitee.environment.id = "test-env"). The fixture spans must carry that resource
-        // attribute or the env filter will reject them.
+    private void seedFixtureTraces() {
+        OtlpHttpSpanExporter exporter = OtlpHttpSpanExporter.builder().setEndpoint(otlpEndpoint()).build();
+        FixtureIdGenerator ids = new FixtureIdGenerator();
+        // ElasticsearchTracingRepository adds no environment clause of its own: a caller scopes a search with its
+        // resource-attribute filters, as the contract tests do with service.name.
         SdkTracerProvider tracerProvider = SdkTracerProvider.builder()
             .setResource(
                 Resource.create(
                     Attributes.of(stringKey("service.name"), Fixtures.SERVICE_NAME, stringKey("gravitee.environment.id"), Fixtures.ENV_ID)
                 )
             )
-            .setIdGenerator(new FixtureIdGenerator())
+            .setIdGenerator(ids)
             .addSpanProcessor(SimpleSpanProcessor.create(exporter))
             .build();
 
@@ -113,6 +130,8 @@ public class ElasticsearchTracingTestRepositoryInitializer implements TestReposi
             Tracer tracer = sdk.getTracer("elasticsearch-tracing-test-fixtures");
 
             long okStartNanos = nanos(Fixtures.TRACE_OK_START_TIME.getEpochSecond());
+            ids.nextTraceId(Fixtures.TRACE_OK_ID);
+            ids.nextSpanId("0000000000000a01");
             Span okSpan = tracer
                 .spanBuilder(Fixtures.TRACE_OK_ROOT_OPERATION)
                 .setStartTimestamp(okStartNanos, TimeUnit.NANOSECONDS)
@@ -121,6 +140,8 @@ public class ElasticsearchTracingTestRepositoryInitializer implements TestReposi
             okSpan.end(okStartNanos + Duration.ofMillis(5).toNanos(), TimeUnit.NANOSECONDS);
 
             long errorStartNanos = nanos(Fixtures.TRACE_ERROR_START_TIME.getEpochSecond());
+            ids.nextTraceId(Fixtures.TRACE_ERROR_ID);
+            ids.nextSpanId("0000000000000a02");
             Span errorSpan = tracer
                 .spanBuilder(Fixtures.TRACE_ERROR_ROOT_OPERATION)
                 .setStartTimestamp(errorStartNanos, TimeUnit.NANOSECONDS)
@@ -133,9 +154,102 @@ public class ElasticsearchTracingTestRepositoryInitializer implements TestReposi
         }
     }
 
+    /** Seeds the session's calls and the spans its list must leave out. */
+    private void seedLiveSessionCalls() {
+        try (
+            LiveSessionGateway otherSession = new LiveSessionGateway(Fixtures.OTHER_LIVE_SESSION_ID, Fixtures.LIVE_SESSION_API_ID);
+            LiveSessionGateway otherApi = new LiveSessionGateway(Fixtures.LIVE_SESSION_ID, Fixtures.OTHER_API_ID)
+        ) {
+            otherSession.call(Fixtures.OTHER_SESSION_CALL, 0L);
+            otherApi.call(Fixtures.OTHER_API_CALL, 0L);
+        }
+        try (LiveSessionGateway gateway = new LiveSessionGateway(Fixtures.LIVE_SESSION_ID, Fixtures.LIVE_SESSION_API_ID)) {
+            gateway.call(Fixtures.OUT_OF_WINDOW_CALL, 0L);
+            gateway.call(Fixtures.CALL_1, 250_000L);
+            gateway.childSpan(Fixtures.CALL_1, Fixtures.CHILD_SPAN_ID);
+            gateway.call(Fixtures.CALL_2, 0L);
+            // The gateway continues the client's trace: both server spans have a remote parent and share its trace id.
+            gateway.callUnderRemoteParent(Fixtures.CALL_3, "a1a1a1a1a1a1a1a1");
+            gateway.callUnderRemoteParent(Fixtures.CALL_4, "b2b2b2b2b2b2b2b2");
+            gateway.call(Fixtures.CALL_5A, 900_000L);
+            gateway.call(Fixtures.CALL_5B, 100_000L);
+            gateway.call(Fixtures.CALL_6, 0L);
+        }
+    }
+
+    /**
+     * Waits for every live session span, the ones the list must leave out included: a test asserting that a span is left
+     * out would pass whatever the filters do if that span never got indexed.
+     */
+    private void awaitLiveSessionCallsQueryable() {
+        QueryContext queryContext = new QueryContext(Fixtures.ORG_ID, Fixtures.ENV_ID);
+        SessionCallSearchCriteria sessionCalls = new SessionCallSearchCriteria(
+            new SessionCallScope(
+                Fixtures.LIVE_SESSION_ID,
+                Fixtures.LIVE_SESSION_API_ID,
+                Fixtures.LIVE_SESSION_FROM,
+                Fixtures.LIVE_SESSION_TO
+            ),
+            null,
+            1
+        );
+        SessionCallScope otherSession = new SessionCallScope(
+            Fixtures.OTHER_LIVE_SESSION_ID,
+            Fixtures.LIVE_SESSION_API_ID,
+            Fixtures.LIVE_SESSION_FROM,
+            Fixtures.LIVE_SESSION_TO
+        );
+        SessionCallScope otherApi = new SessionCallScope(
+            Fixtures.LIVE_SESSION_ID,
+            Fixtures.OTHER_API_ID,
+            Fixtures.LIVE_SESSION_FROM,
+            Fixtures.LIVE_SESSION_TO
+        );
+        SessionCallScope windowUpToTheOutOfWindowCall = new SessionCallScope(
+            Fixtures.LIVE_SESSION_ID,
+            Fixtures.LIVE_SESSION_API_ID,
+            Fixtures.LIVE_SESSION_FROM,
+            Fixtures.OUT_OF_WINDOW_CALL.startedAt()
+        );
+
+        await()
+            .atMost(QUERYABLE_POLL_TIMEOUT)
+            .pollInterval(QUERYABLE_POLL_INTERVAL)
+            .until(
+                () ->
+                    tracingRepository.searchSessionCalls(queryContext, sessionCalls).blockingGet().total() >=
+                        Fixtures.LIVE_SESSION_CALLS.size() &&
+                    isIndexed(queryContext, otherSession, Fixtures.OTHER_SESSION_CALL) &&
+                    isIndexed(queryContext, otherApi, Fixtures.OTHER_API_CALL) &&
+                    isIndexed(queryContext, windowUpToTheOutOfWindowCall, Fixtures.OUT_OF_WINDOW_CALL) &&
+                    isChildSpanIndexed(queryContext)
+            );
+    }
+
+    /** Reads {@code call} as the newest call of {@code scope}: each scope given here holds no call newer than it. */
+    private boolean isIndexed(QueryContext queryContext, SessionCallScope scope, SessionCall call) {
+        return tracingRepository
+            .searchSessionCalls(queryContext, new SessionCallSearchCriteria(scope, null, 1))
+            .blockingGet()
+            .calls()
+            .stream()
+            .anyMatch(newest -> newest.spanId().equals(call.spanId()));
+    }
+
+    private boolean isChildSpanIndexed(QueryContext queryContext) {
+        Trace trace = tracingRepository.getTrace(queryContext, Fixtures.CALL_1.traceId(), Map.of()).blockingGet();
+        return (
+            trace != null &&
+            trace
+                .spans()
+                .stream()
+                .anyMatch(span -> Fixtures.CHILD_SPAN_ID.equals(span.spanId()))
+        );
+    }
+
     private void awaitTracesQueryable() {
         QueryContext queryContext = new QueryContext(Fixtures.ORG_ID, Fixtures.ENV_ID);
-        TraceSearchCriteria criteria = new TraceSearchCriteria(Map.of("service.name", Fixtures.SERVICE_NAME), 20, null, null, Map.of());
+        TraceSearchCriteria criteria = new TraceSearchCriteria(Map.of(), 20, null, null, Map.of("service.name", Fixtures.SERVICE_NAME));
 
         await()
             .atMost(QUERYABLE_POLL_TIMEOUT)
@@ -150,34 +264,127 @@ public class ElasticsearchTracingTestRepositoryInitializer implements TestReposi
         return epochSeconds * 1_000_000_000L;
     }
 
+    private static long nanos(Instant instant) {
+        return nanos(instant.getEpochSecond()) + instant.getNano();
+    }
+
     /**
-     * Hands out the contract's fixture trace IDs to the OTel SDK in the order it asks. Each trace's first span emits
-     * {@link IdGenerator#generateTraceId()} once; subsequent calls fall back to random IDs. Order matches the
-     * sequence in which {@link #seedFixtureTraces()} starts spans (OK first, then error).
+     * Hands the fixture IDs queued before a span starts to the OTel SDK, which asks for a trace ID only for a span
+     * without parent, and for a span ID for every span. Falls back to random IDs once a queue is empty.
      */
     private static final class FixtureIdGenerator implements IdGenerator {
 
-        private final AtomicInteger traceCursor = new AtomicInteger();
-        private final AtomicInteger spanCursor = new AtomicInteger();
+        private final Deque<String> traceIds = new ArrayDeque<>();
+        private final Deque<String> spanIds = new ArrayDeque<>();
+
+        void nextTraceId(String traceId) {
+            traceIds.add(traceId);
+        }
+
+        void nextSpanId(String spanId) {
+            spanIds.add(spanId);
+        }
 
         @Override
         public String generateTraceId() {
-            int index = traceCursor.getAndIncrement();
-            return switch (index) {
-                case 0 -> Fixtures.TRACE_OK_ID;
-                case 1 -> Fixtures.TRACE_ERROR_ID;
-                default -> IdGenerator.random().generateTraceId();
-            };
+            String traceId = traceIds.poll();
+            return traceId != null ? traceId : IdGenerator.random().generateTraceId();
         }
 
         @Override
         public String generateSpanId() {
-            int index = spanCursor.getAndIncrement();
-            return switch (index) {
-                case 0 -> "0000000000000a01";
-                case 1 -> "0000000000000a02";
-                default -> IdGenerator.random().generateSpanId();
-            };
+            String spanId = spanIds.poll();
+            return spanId != null ? spanId : IdGenerator.random().generateSpanId();
+        }
+    }
+
+    /**
+     * A gateway capturing the calls of one live session on one API: its spans carry {@code gravitee.env.id},
+     * {@code gravitee.live_session.id} and {@code gravitee.api.id} on their resource, the keys the gateway's tracer
+     * writes during a live session.
+     */
+    private final class LiveSessionGateway implements AutoCloseable {
+
+        /** Seeded on top of each call's whole milliseconds, so the read duration proves the conversion truncates. */
+        private static final long DURATION_REMAINDER_NANOS = 900_000L;
+
+        private final FixtureIdGenerator ids = new FixtureIdGenerator();
+        private final SdkTracerProvider tracerProvider;
+        private final Tracer tracer;
+
+        LiveSessionGateway(String sessionId, String apiId) {
+            tracerProvider = SdkTracerProvider.builder()
+                .setResource(
+                    Resource.create(
+                        Attributes.builder()
+                            .put("service.name", Fixtures.LIVE_SESSION_SERVICE_NAME)
+                            .put("gravitee.env.id", Fixtures.ENV_ID)
+                            .put("gravitee.live_session.id", sessionId)
+                            .put("gravitee.api.id", apiId)
+                            .build()
+                    )
+                )
+                .setIdGenerator(ids)
+                .addSpanProcessor(SimpleSpanProcessor.create(OtlpHttpSpanExporter.builder().setEndpoint(otlpEndpoint()).build()))
+                .build();
+            tracer = tracerProvider.get("elasticsearch-tracing-test-fixtures");
+        }
+
+        /** Records the call as a server span without parent, started {@code subMillisNanos} into its millisecond. */
+        void call(SessionCall call, long subMillisNanos) {
+            ids.nextTraceId(call.traceId());
+            ids.nextSpanId(call.spanId());
+            recordServerSpan(call, subMillisNanos, Context.root());
+        }
+
+        /** Records the call as a server span continuing the client's trace, as an incoming {@code traceparent} makes it. */
+        void callUnderRemoteParent(SessionCall call, String remoteParentSpanId) {
+            ids.nextSpanId(call.spanId());
+            SpanContext remoteParent = SpanContext.createFromRemoteParent(
+                call.traceId(),
+                remoteParentSpanId,
+                TraceFlags.getSampled(),
+                TraceState.getDefault()
+            );
+            recordServerSpan(call, 0L, Context.root().with(Span.wrap(remoteParent)));
+        }
+
+        /** Records an internal span under the call's server span, one millisecond after the call started. */
+        void childSpan(SessionCall call, String spanId) {
+            ids.nextSpanId(spanId);
+            SpanContext parent = SpanContext.create(call.traceId(), call.spanId(), TraceFlags.getSampled(), TraceState.getDefault());
+            long startNanos = nanos(call.startedAt()) + Duration.ofMillis(1).toNanos();
+            tracer
+                .spanBuilder("policy")
+                .setParent(Context.root().with(Span.wrap(parent)))
+                .setStartTimestamp(startNanos, TimeUnit.NANOSECONDS)
+                .startSpan()
+                .end(startNanos + Duration.ofMillis(1).toNanos(), TimeUnit.NANOSECONDS);
+        }
+
+        private void recordServerSpan(SessionCall call, long subMillisNanos, Context parent) {
+            long startNanos = nanos(call.startedAt()) + subMillisNanos;
+            Span span = tracer
+                .spanBuilder(call.method() + " " + call.path())
+                .setSpanKind(SpanKind.SERVER)
+                .setParent(parent)
+                .setStartTimestamp(startNanos, TimeUnit.NANOSECONDS)
+                .setAttribute("http.method", call.method())
+                .setAttribute("http.target", call.path())
+                .startSpan();
+            if (call.status() != null) {
+                span.setAttribute("http.status_code", call.status().longValue());
+            }
+            span.end(startNanos + Duration.ofMillis(call.durationMs()).toNanos() + DURATION_REMAINDER_NANOS, TimeUnit.NANOSECONDS);
+        }
+
+        @Override
+        public void close() {
+            CompletableResultCode flush = tracerProvider.forceFlush().join(10, TimeUnit.SECONDS);
+            tracerProvider.close();
+            if (!flush.isSuccess()) {
+                throw new IllegalStateException("The live session fixture spans did not reach the OTel collector");
+            }
         }
     }
 }

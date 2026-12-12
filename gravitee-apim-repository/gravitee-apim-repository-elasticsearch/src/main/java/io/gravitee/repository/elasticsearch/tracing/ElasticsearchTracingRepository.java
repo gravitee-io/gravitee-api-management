@@ -15,6 +15,12 @@
  */
 package io.gravitee.repository.elasticsearch.tracing;
 
+import static io.gravitee.repository.elasticsearch.utils.ElasticsearchQueryNodes.array;
+import static io.gravitee.repository.elasticsearch.utils.ElasticsearchQueryNodes.boolFilter;
+import static io.gravitee.repository.elasticsearch.utils.ElasticsearchQueryNodes.obj;
+import static io.gravitee.repository.elasticsearch.utils.ElasticsearchQueryNodes.range;
+import static io.gravitee.repository.elasticsearch.utils.ElasticsearchQueryNodes.term;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
@@ -25,9 +31,16 @@ import io.gravitee.elasticsearch.model.Aggregation;
 import io.gravitee.elasticsearch.model.SearchHit;
 import io.gravitee.elasticsearch.model.SearchResponse;
 import io.gravitee.repository.common.query.QueryContext;
+import io.gravitee.repository.elasticsearch.utils.ElasticsearchSearchResponses;
 import io.gravitee.repository.elasticsearch.utils.JsonNodeUtils;
 import io.gravitee.repository.elasticsearch.utils.OtelDataStreamIndexUtils;
 import io.gravitee.repository.tracing.api.TracingRepository;
+import io.gravitee.repository.tracing.model.SessionCall;
+import io.gravitee.repository.tracing.model.SessionCallAnchor;
+import io.gravitee.repository.tracing.model.SessionCallAnchor.Direction;
+import io.gravitee.repository.tracing.model.SessionCallPage;
+import io.gravitee.repository.tracing.model.SessionCallScope;
+import io.gravitee.repository.tracing.model.SessionCallSearchCriteria;
 import io.gravitee.repository.tracing.model.Trace;
 import io.gravitee.repository.tracing.model.TraceSearchCriteria;
 import io.gravitee.repository.tracing.model.TraceSpan;
@@ -41,6 +54,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import lombok.CustomLog;
 
 /**
@@ -73,6 +87,29 @@ public class ElasticsearchTracingRepository implements TracingRepository {
     /** ES aggregation JSON key naming the field to aggregate on — shared by the terms, min and cardinality aggs. */
     private static final String AGG_FIELD_KEY = "field";
 
+    private static final String SESSION_ID_RESOURCE_ATTR = "gravitee.live_session.id";
+
+    private static final String API_ID_RESOURCE_ATTR = "gravitee.api.id";
+
+    /** How the OTel exporter writes {@code SPAN_KIND_SERVER} in the {@code kind} field: one server span per call. */
+    private static final String SERVER_SPAN_KIND = "Server";
+
+    /**
+     * Formats the {@code @timestamp} sort values, and parses the {@code search_after} anchor, at the resolution of the
+     * field's mapping: milliseconds for the {@code date} type of the OTel index template, nanoseconds for
+     * {@code date_nanos}. A call's start time read from its sort value therefore makes an exact anchor.
+     */
+    private static final String TIMESTAMP_SORT_FORMAT = "strict_date_optional_time_nanos";
+
+    private static final String NEWER_AGG = "newer";
+
+    /**
+     * Counts the calls of the {@link #NEWER_AGG} filter aggregation: the client's {@link Aggregation} drops a filter
+     * aggregation's {@code doc_count} and keeps its sub-aggregations. Not {@code count}, which the client reads as one
+     * of its own fields.
+     */
+    private static final String NEWER_CALLS_AGG = "calls";
+
     private static final JsonNodeFactory JSON = JsonNodeFactory.instance;
 
     private final String indexTemplate;
@@ -104,6 +141,13 @@ public class ElasticsearchTracingRepository implements TracingRepository {
                 Trace trace = parseGetTraceResponse(traceId, response);
                 return trace == null ? Maybe.empty() : Maybe.just(trace);
             });
+    }
+
+    @Override
+    public Single<SessionCallPage> searchSessionCalls(QueryContext queryContext, SessionCallSearchCriteria criteria) {
+        String index = resolveIndex(indexTemplate, queryContext);
+        String body = buildSearchSessionCallsBody(criteria);
+        return client.search(index, null, body).map(response -> parseSessionCallPage(response, criteria));
     }
 
     private String resolveIndex(String template, QueryContext queryContext) {
@@ -197,6 +241,72 @@ public class ElasticsearchTracingRepository implements TracingRepository {
         ObjectNode query = JSON.objectNode();
         query.set("bool", bool);
         return query;
+    }
+
+    /**
+     * Composes a {@code _search} body over the session's server spans, sorted by {@code @timestamp} then
+     * {@code span_id} (descending from the newest call or toward older calls, ascending toward newer calls) and
+     * resumed from the anchor through {@code search_after}. It asks for the exact total of the session's calls. An
+     * included anchor also counts the calls newer than it, in the same search; no other search pays for that count.
+     */
+    private static String buildSearchSessionCallsBody(SessionCallSearchCriteria criteria) {
+        ObjectNode body = JSON.objectNode().put("size", criteria.limit()).put("track_total_hits", true);
+        body.set("query", boolFilter(sessionCallFilters(criteria.scope())));
+        body.set("sort", sessionCallSort(directionOf(criteria)));
+        SessionCallAnchor anchor = criteria.anchor();
+        if (anchor != null) {
+            // An included anchor resumes after its span id followed by "0", which sorts just above that span id and
+            // below any other span id of the same millisecond: span ids all have 16 hex characters, so a greater one
+            // already differs within those 16 characters.
+            String spanId = anchor.included() ? anchor.spanId() + "0" : anchor.spanId();
+            body.set("search_after", JSON.arrayNode().add(anchor.startedAt().toString()).add(spanId));
+            if (anchor.included()) {
+                body.set("aggs", obj(NEWER_AGG, newerCallsAgg(anchor)));
+            }
+        }
+        return body.toString();
+    }
+
+    /**
+     * Filter aggregation counting the calls newer than the anchor call, in the sort order: a later {@code @timestamp},
+     * or the same one and a greater {@code span_id}. Aggregations ignore {@code search_after}, so it sees the whole
+     * scope.
+     */
+    private static ObjectNode newerCallsAgg(SessionCallAnchor anchor) {
+        String startedAt = anchor.startedAt().toString();
+        ObjectNode later = range("@timestamp", JSON.objectNode().put("gt", startedAt).put("format", TIMESTAMP_SORT_FORMAT));
+        ObjectNode sameMillisecondGreaterSpanId = boolFilter(
+            array(term("@timestamp", startedAt), range("span_id", JSON.objectNode().put("gt", anchor.spanId())))
+        );
+        ObjectNode newer = obj(
+            "bool",
+            obj("should", array(later, sameMillisecondGreaterSpanId), "minimum_should_match", JSON.numberNode(1))
+        );
+        ObjectNode calls = obj("value_count", JSON.objectNode().put(AGG_FIELD_KEY, "span_id"));
+        return obj("filter", newer, "aggs", obj(NEWER_CALLS_AGG, calls));
+    }
+
+    private static Direction directionOf(SessionCallSearchCriteria criteria) {
+        return criteria.anchor() == null ? Direction.OLDER : criteria.anchor().direction();
+    }
+
+    private static ArrayNode sessionCallFilters(SessionCallScope scope) {
+        return array(
+            buildResourceTermFilter(SESSION_ID_RESOURCE_ATTR, scope.sessionId()),
+            buildResourceTermFilter(API_ID_RESOURCE_ATTR, scope.apiId()),
+            term("kind", SERVER_SPAN_KIND),
+            range("@timestamp", JSON.objectNode().put("gte", scope.from().toString()).put("lte", scope.to().toString()))
+        );
+    }
+
+    private static ArrayNode sessionCallSort(Direction direction) {
+        String order = direction == Direction.OLDER ? "desc" : "asc";
+        // span_id breaks ties between calls started in the same millisecond, so search_after never skips nor
+        // repeats one of them across a page boundary.
+        return array(
+            obj("@timestamp", JSON.objectNode().put("order", order).put("format", TIMESTAMP_SORT_FORMAT)),
+            obj("span_id", JSON.objectNode().put("order", order))
+        );
     }
 
     private static ObjectNode buildQuery(TraceSearchCriteria criteria) {
@@ -375,6 +485,56 @@ public class ElasticsearchTracingRepository implements TracingRepository {
         int spanCount = (int) bucket.path("doc_count").asLong(0L);
 
         return new Trace(traceId, traceStart, durationNanos, rootService, rootOperation, status, spanCount, List.of());
+    }
+
+    private static SessionCallPage parseSessionCallPage(SearchResponse response, SessionCallSearchCriteria criteria) {
+        List<SessionCall> closestFirst = ElasticsearchSearchResponses.hits(response)
+            .stream()
+            .map(ElasticsearchTracingRepository::parseSessionCall)
+            .toList();
+        // A newer page is fetched ascending from its anchor; the list always reads newest first.
+        List<SessionCall> calls = directionOf(criteria) == Direction.NEWER ? closestFirst.reversed() : closestFirst;
+        // hits.total ignores search_after: it counts every call of the session, even on a page past the last one.
+        long total = ElasticsearchSearchResponses.total(response);
+        return new SessionCallPage(calls, total, hasNewerCalls(response, criteria));
+    }
+
+    private static boolean hasNewerCalls(SearchResponse response, SessionCallSearchCriteria criteria) {
+        if (criteria.anchor() == null || !criteria.anchor().included() || response.getAggregations() == null) {
+            return false;
+        }
+        Aggregation newer = response.getAggregations().get(NEWER_AGG);
+        Aggregation calls = newer != null ? newer.getAggregations().get(NEWER_CALLS_AGG) : null;
+        return calls != null && calls.getValue() != null && calls.getValue() > 0;
+    }
+
+    private static SessionCall parseSessionCall(SearchHit hit) {
+        JsonNode source = hit.getSource();
+        String spanId = textOrNull(source.get("span_id"));
+        Map<String, String> attributes = flattenStringMap(source.path("attributes"), "");
+        return new SessionCall(
+            spanId,
+            textOrNull(source.get("trace_id")),
+            attributes.get("http.method"),
+            attributes.get("http.target"),
+            parseStatusCode(attributes.get("http.status_code"), spanId),
+            TimeUnit.NANOSECONDS.toMillis(source.path("duration").asLong(0L)),
+            // The sort value, not the sub-millisecond @timestamp of _source: an anchor built from it must match
+            // the value ES sorts on, or calls of the same millisecond would be skipped or repeated.
+            Instant.parse(hit.getSort().get(0).getS())
+        );
+    }
+
+    private static Integer parseStatusCode(String statusCode, String spanId) {
+        if (statusCode == null) {
+            return null;
+        }
+        try {
+            return Integer.valueOf(statusCode);
+        } catch (NumberFormatException e) {
+            log.warn("Unexpected http.status_code '{}' on server span {}, the call is listed without a status", statusCode, spanId);
+            return null;
+        }
     }
 
     private static Trace parseGetTraceResponse(String traceId, SearchResponse response) {

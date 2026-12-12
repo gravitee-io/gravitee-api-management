@@ -20,6 +20,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.common.data.domain.Page;
@@ -28,7 +29,15 @@ import io.gravitee.elasticsearch.model.Aggregation;
 import io.gravitee.elasticsearch.model.SearchHit;
 import io.gravitee.elasticsearch.model.SearchHits;
 import io.gravitee.elasticsearch.model.SearchResponse;
+import io.gravitee.elasticsearch.model.Sort;
+import io.gravitee.elasticsearch.model.TotalHits;
 import io.gravitee.repository.common.query.QueryContext;
+import io.gravitee.repository.tracing.model.SessionCall;
+import io.gravitee.repository.tracing.model.SessionCallAnchor;
+import io.gravitee.repository.tracing.model.SessionCallAnchor.Direction;
+import io.gravitee.repository.tracing.model.SessionCallPage;
+import io.gravitee.repository.tracing.model.SessionCallScope;
+import io.gravitee.repository.tracing.model.SessionCallSearchCriteria;
 import io.gravitee.repository.tracing.model.Trace;
 import io.gravitee.repository.tracing.model.TraceSearchCriteria;
 import io.gravitee.repository.tracing.model.TraceSpan;
@@ -47,6 +56,49 @@ class ElasticsearchTracingRepositoryTest {
     private static final QueryContext QUERY_CONTEXT = new QueryContext("test-org", "test-env");
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    private static final SessionCallScope SESSION_CALL_SCOPE = new SessionCallScope(
+        "session-1",
+        "api-1",
+        Instant.parse("2026-05-01T10:00:00Z"),
+        Instant.parse("2026-05-01T10:10:00Z")
+    );
+
+    private static final String SESSION_CALL_FILTER = """
+        "query": {
+          "bool": {
+            "filter": [
+              { "term": { "resource.attributes.gravitee.live_session.id": "session-1" } },
+              { "term": { "resource.attributes.gravitee.api.id": "api-1" } },
+              { "term": { "kind": "Server" } },
+              { "range": { "@timestamp": { "gte": "2026-05-01T10:00:00Z", "lte": "2026-05-01T10:10:00Z" } } }
+            ]
+          }
+        }""";
+
+    /** Counts the calls newer than an included anchor at 10:05:00.123 with span id c0ffee000000005b. */
+    private static final String NEWER_AGGREGATION = """
+        "aggs": {
+          "newer": {
+            "filter": {
+              "bool": {
+                "should": [
+                  { "range": { "@timestamp": { "gt": "2026-05-01T10:05:00.123Z", "format": "strict_date_optional_time_nanos" } } },
+                  {
+                    "bool": {
+                      "filter": [
+                        { "term": { "@timestamp": "2026-05-01T10:05:00.123Z" } },
+                        { "range": { "span_id": { "gt": "c0ffee000000005b" } } }
+                      ]
+                    }
+                  }
+                ],
+                "minimum_should_match": 1
+              }
+            },
+            "aggs": { "calls": { "value_count": { "field": "span_id" } } }
+          }
+        }""";
 
     private Client client;
     private ElasticsearchTracingRepository repository;
@@ -373,6 +425,335 @@ class ElasticsearchTracingRepositoryTest {
         // 500 distinct traces exist, but the terms agg / fetch-and-slice can only serve 200 — cap the reported total
         // so the UI never advertises pages it can't fill.
         assertThat(page.getTotalElements()).isEqualTo(200L);
+    }
+
+    @Test
+    void searchSessionCalls_should_query_the_newest_server_spans_of_the_session_within_the_window() throws Exception {
+        stubBackends(sessionCallResponse(0L));
+
+        repository.searchSessionCalls(QUERY_CONTEXT, new SessionCallSearchCriteria(SESSION_CALL_SCOPE, null, 2)).blockingGet();
+
+        ArgumentCaptor<String> indexCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> bodyCaptor = ArgumentCaptor.forClass(String.class);
+        Mockito.verify(client).search(indexCaptor.capture(), eq(null), bodyCaptor.capture());
+        assertThat(indexCaptor.getValue()).isEqualTo("traces-apim.otel-test-org");
+        assertThat(MAPPER.readTree(bodyCaptor.getValue())).isEqualTo(
+            MAPPER.readTree(
+                """
+                {
+                  "size": 2,
+                  "track_total_hits": true,
+                  %s,
+                  "sort": [
+                    { "@timestamp": { "order": "desc", "format": "strict_date_optional_time_nanos" } },
+                    { "span_id": { "order": "desc" } }
+                  ]
+                }""".formatted(SESSION_CALL_FILTER)
+            )
+        );
+    }
+
+    @Test
+    void searchSessionCalls_should_search_after_an_excluded_older_anchor_without_counting_newer_calls() throws Exception {
+        stubBackends(sessionCallResponse(0L));
+        SessionCallAnchor anchor = new SessionCallAnchor(
+            Instant.parse("2026-05-01T10:05:00.123Z"),
+            "c0ffee000000005b",
+            Direction.OLDER,
+            false
+        );
+
+        repository.searchSessionCalls(QUERY_CONTEXT, new SessionCallSearchCriteria(SESSION_CALL_SCOPE, anchor, 2)).blockingGet();
+
+        ArgumentCaptor<String> bodyCaptor = ArgumentCaptor.forClass(String.class);
+        Mockito.verify(client).search(any(), eq(null), bodyCaptor.capture());
+        assertThat(MAPPER.readTree(bodyCaptor.getValue())).isEqualTo(
+            MAPPER.readTree(
+                """
+                {
+                  "size": 2,
+                  "track_total_hits": true,
+                  %s,
+                  "sort": [
+                    { "@timestamp": { "order": "desc", "format": "strict_date_optional_time_nanos" } },
+                    { "span_id": { "order": "desc" } }
+                  ],
+                  "search_after": [ "2026-05-01T10:05:00.123Z", "c0ffee000000005b" ]
+                }""".formatted(SESSION_CALL_FILTER)
+            )
+        );
+    }
+
+    @Test
+    void searchSessionCalls_should_search_just_above_an_included_older_anchor() throws Exception {
+        stubBackends(sessionCallResponse(0L));
+        SessionCallAnchor anchor = new SessionCallAnchor(
+            Instant.parse("2026-05-01T10:05:00.123Z"),
+            "c0ffee000000005b",
+            Direction.OLDER,
+            true
+        );
+
+        repository.searchSessionCalls(QUERY_CONTEXT, new SessionCallSearchCriteria(SESSION_CALL_SCOPE, anchor, 2)).blockingGet();
+
+        ArgumentCaptor<String> bodyCaptor = ArgumentCaptor.forClass(String.class);
+        Mockito.verify(client).search(any(), eq(null), bodyCaptor.capture());
+        // "c0ffee000000005b0" sorts just above the anchor's span id, so search_after resumes on the anchor call.
+        assertThat(MAPPER.readTree(bodyCaptor.getValue())).isEqualTo(
+            MAPPER.readTree(
+                """
+                {
+                  "size": 2,
+                  "track_total_hits": true,
+                  %s,
+                  "sort": [
+                    { "@timestamp": { "order": "desc", "format": "strict_date_optional_time_nanos" } },
+                    { "span_id": { "order": "desc" } }
+                  ],
+                  "search_after": [ "2026-05-01T10:05:00.123Z", "c0ffee000000005b0" ],
+                  %s
+                }""".formatted(SESSION_CALL_FILTER, NEWER_AGGREGATION)
+            )
+        );
+    }
+
+    @Test
+    void searchSessionCalls_should_search_after_the_anchor_in_ascending_order_for_newer_calls() throws Exception {
+        stubBackends(sessionCallResponse(0L));
+        SessionCallAnchor anchor = new SessionCallAnchor(
+            Instant.parse("2026-05-01T10:05:00.123Z"),
+            "c0ffee000000005a",
+            Direction.NEWER,
+            false
+        );
+
+        repository.searchSessionCalls(QUERY_CONTEXT, new SessionCallSearchCriteria(SESSION_CALL_SCOPE, anchor, 2)).blockingGet();
+
+        ArgumentCaptor<String> bodyCaptor = ArgumentCaptor.forClass(String.class);
+        Mockito.verify(client).search(any(), eq(null), bodyCaptor.capture());
+        assertThat(MAPPER.readTree(bodyCaptor.getValue())).isEqualTo(
+            MAPPER.readTree(
+                """
+                {
+                  "size": 2,
+                  "track_total_hits": true,
+                  %s,
+                  "sort": [
+                    { "@timestamp": { "order": "asc", "format": "strict_date_optional_time_nanos" } },
+                    { "span_id": { "order": "asc" } }
+                  ],
+                  "search_after": [ "2026-05-01T10:05:00.123Z", "c0ffee000000005a" ]
+                }""".formatted(SESSION_CALL_FILTER)
+            )
+        );
+    }
+
+    @Test
+    void searchSessionCalls_should_read_the_call_on_its_server_span() {
+        stubBackends(
+            sessionCallResponse(
+                1L,
+                sessionCallHit(
+                    "c0ffee0000000006",
+                    "2026-05-01T10:06:00.123Z",
+                    Map.of("http.method", "GET", "http.target", "/calls/6?page=2", "http.status_code", 200)
+                )
+            )
+        );
+
+        SessionCallPage page = repository
+            .searchSessionCalls(QUERY_CONTEXT, new SessionCallSearchCriteria(SESSION_CALL_SCOPE, null, 2))
+            .blockingGet();
+
+        // startedAt comes from the sort value, at the resolution ES sorts on, not from the sub-millisecond _source
+        // value: an anchor built from it then lands exactly on the call.
+        assertThat(page.calls()).containsExactly(
+            new SessionCall(
+                "c0ffee0000000006",
+                "b0ba000000000000000000000000c0de",
+                "GET",
+                "/calls/6?page=2",
+                200,
+                12L,
+                Instant.parse("2026-05-01T10:06:00.123Z")
+            )
+        );
+    }
+
+    @Test
+    void searchSessionCalls_should_leave_the_status_empty_when_the_span_has_none() {
+        stubBackends(
+            sessionCallResponse(1L, sessionCallHit("c0ffee0000000002", "2026-05-01T10:02:00.000Z", Map.of("http.method", "POST")))
+        );
+
+        SessionCallPage page = repository
+            .searchSessionCalls(QUERY_CONTEXT, new SessionCallSearchCriteria(SESSION_CALL_SCOPE, null, 2))
+            .blockingGet();
+
+        assertThat(page.calls()).extracting(SessionCall::status).containsExactly((Integer) null);
+    }
+
+    @Test
+    void searchSessionCalls_should_leave_the_status_empty_when_it_is_not_a_number() {
+        stubBackends(
+            sessionCallResponse(1L, sessionCallHit("c0ffee0000000002", "2026-05-01T10:02:00.000Z", Map.of("http.status_code", "n/a")))
+        );
+
+        SessionCallPage page = repository
+            .searchSessionCalls(QUERY_CONTEXT, new SessionCallSearchCriteria(SESSION_CALL_SCOPE, null, 2))
+            .blockingGet();
+
+        assertThat(page.calls()).extracting(SessionCall::status).containsExactly((Integer) null);
+    }
+
+    @Test
+    void searchSessionCalls_should_return_the_calls_in_the_order_of_the_hits_with_the_total_of_the_session() {
+        stubBackends(
+            sessionCallResponse(
+                7L,
+                sessionCallHit("c0ffee0000000006", "2026-05-01T10:06:00.000Z", Map.of()),
+                sessionCallHit("c0ffee000000005b", "2026-05-01T10:05:00.123Z", Map.of())
+            )
+        );
+
+        SessionCallPage page = repository
+            .searchSessionCalls(QUERY_CONTEXT, new SessionCallSearchCriteria(SESSION_CALL_SCOPE, null, 2))
+            .blockingGet();
+
+        assertThat(page.calls()).extracting(SessionCall::spanId).containsExactly("c0ffee0000000006", "c0ffee000000005b");
+        assertThat(page.total()).isEqualTo(7L);
+    }
+
+    @Test
+    void searchSessionCalls_should_return_newer_calls_newest_first() {
+        // Hits of a newer page come back oldest first, the closest to the anchor first.
+        stubBackends(
+            sessionCallResponse(
+                7L,
+                sessionCallHit("c0ffee000000005b", "2026-05-01T10:05:00.123Z", Map.of()),
+                sessionCallHit("c0ffee0000000006", "2026-05-01T10:06:00.000Z", Map.of())
+            )
+        );
+        SessionCallAnchor anchor = new SessionCallAnchor(
+            Instant.parse("2026-05-01T10:05:00.123Z"),
+            "c0ffee000000005a",
+            Direction.NEWER,
+            false
+        );
+
+        SessionCallPage page = repository
+            .searchSessionCalls(QUERY_CONTEXT, new SessionCallSearchCriteria(SESSION_CALL_SCOPE, anchor, 2))
+            .blockingGet();
+
+        assertThat(page.calls()).extracting(SessionCall::spanId).containsExactly("c0ffee0000000006", "c0ffee000000005b");
+    }
+
+    @Test
+    void searchSessionCalls_should_report_newer_calls_when_the_newer_aggregation_counts_some() throws Exception {
+        stubBackends(withNewerCalls(sessionCallResponse(7L), 4));
+        SessionCallAnchor anchor = new SessionCallAnchor(
+            Instant.parse("2026-05-01T10:05:00.123Z"),
+            "c0ffee000000005b",
+            Direction.OLDER,
+            true
+        );
+
+        SessionCallPage page = repository
+            .searchSessionCalls(QUERY_CONTEXT, new SessionCallSearchCriteria(SESSION_CALL_SCOPE, anchor, 2))
+            .blockingGet();
+
+        assertThat(page.hasNewer()).isTrue();
+    }
+
+    @Test
+    void searchSessionCalls_should_report_no_newer_calls_for_an_excluded_older_anchor() throws Exception {
+        stubBackends(withNewerCalls(sessionCallResponse(7L), 4));
+        SessionCallAnchor anchor = new SessionCallAnchor(
+            Instant.parse("2026-05-01T10:05:00.123Z"),
+            "c0ffee000000005b",
+            Direction.OLDER,
+            false
+        );
+
+        SessionCallPage page = repository
+            .searchSessionCalls(QUERY_CONTEXT, new SessionCallSearchCriteria(SESSION_CALL_SCOPE, anchor, 2))
+            .blockingGet();
+
+        assertThat(page.hasNewer()).isFalse();
+    }
+
+    @Test
+    void searchSessionCalls_should_report_no_newer_calls_when_the_newer_aggregation_counts_none() throws Exception {
+        stubBackends(withNewerCalls(sessionCallResponse(7L), 0));
+        SessionCallAnchor anchor = new SessionCallAnchor(Instant.parse("2026-05-01T10:06:00Z"), "c0ffee0000000006", Direction.OLDER, true);
+
+        SessionCallPage page = repository
+            .searchSessionCalls(QUERY_CONTEXT, new SessionCallSearchCriteria(SESSION_CALL_SCOPE, anchor, 2))
+            .blockingGet();
+
+        assertThat(page.hasNewer()).isFalse();
+    }
+
+    @Test
+    void searchSessionCalls_should_return_an_empty_page_when_no_hits() {
+        stubBackends(sessionCallResponse(0L));
+
+        SessionCallPage page = repository
+            .searchSessionCalls(QUERY_CONTEXT, new SessionCallSearchCriteria(SESSION_CALL_SCOPE, null, 2))
+            .blockingGet();
+
+        assertThat(page).isEqualTo(SessionCallPage.empty());
+    }
+
+    @Test
+    void searchSessionCalls_should_count_every_call_of_the_session_on_a_page_past_the_last_call() {
+        stubBackends(sessionCallResponse(7L));
+        SessionCallAnchor anchor = new SessionCallAnchor(Instant.parse("2026-05-01T10:01:00Z"), "c0ffee0000000001", Direction.OLDER, false);
+
+        SessionCallPage page = repository
+            .searchSessionCalls(QUERY_CONTEXT, new SessionCallSearchCriteria(SESSION_CALL_SCOPE, anchor, 2))
+            .blockingGet();
+
+        assertThat(page).isEqualTo(new SessionCallPage(List.of(), 7L, false));
+    }
+
+    private static SearchResponse sessionCallResponse(long total, SearchHit... hits) {
+        SearchHits searchHits = new SearchHits();
+        searchHits.setTotal(new TotalHits(total));
+        searchHits.setHits(List.of(hits));
+        SearchResponse response = new SearchResponse();
+        response.setSearchHits(searchHits);
+        return response;
+    }
+
+    /**
+     * Adds the {@code newer} aggregation as Elasticsearch answers it. The client's {@link Aggregation} drops the
+     * {@code doc_count} of a filter aggregation and keeps its sub-aggregations, so the count is read from {@code calls}.
+     */
+    private static SearchResponse withNewerCalls(SearchResponse response, int newerCalls) throws Exception {
+        response.setAggregations(
+            MAPPER.readValue(
+                """
+                { "newer": { "doc_count": %d, "calls": { "value": %d.0 } } }""".formatted(newerCalls, newerCalls),
+                new TypeReference<Map<String, Aggregation>>() {}
+            )
+        );
+        return response;
+    }
+
+    private static SearchHit sessionCallHit(String spanId, String sortedStartedAt, Map<String, Object> attributes) {
+        Map<String, Object> source = new HashMap<>();
+        source.put("trace_id", "b0ba000000000000000000000000c0de");
+        source.put("span_id", spanId);
+        source.put("kind", "Server");
+        // The OTel exporter writes epoch milliseconds with sub-millisecond digits; ES sorts on the millisecond.
+        source.put("@timestamp", "1777629960123.900000");
+        source.put("duration", 12_900_000L);
+        source.put("attributes", attributes);
+        SearchHit hit = new SearchHit();
+        hit.setSource(MAPPER.valueToTree(source));
+        hit.setSort(List.of(new Sort(sortedStartedAt), new Sort(spanId)));
+        return hit;
     }
 
     private static Aggregation cardinalityAggregation(double value) {

@@ -18,12 +18,22 @@ package io.gravitee.repository.noop.tracing;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.gravitee.repository.common.query.QueryContext;
+import io.gravitee.repository.tracing.model.SessionCallScope;
+import io.gravitee.repository.tracing.model.SessionCallSearchCriteria;
 import io.gravitee.repository.tracing.model.Trace;
 import io.gravitee.repository.tracing.model.TraceSearchCriteria;
+import java.time.Instant;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 public class NoOpTracingRepositoryTest {
+
+    private static final SessionCallScope SESSION_CALL_SCOPE = new SessionCallScope(
+        "session-1",
+        "api-1",
+        Instant.parse("2026-05-01T10:00:00Z"),
+        Instant.parse("2026-05-01T10:10:00Z")
+    );
 
     private final NoOpTracingRepository repository = new NoOpTracingRepository();
 
@@ -45,5 +55,16 @@ public class NoOpTracingRepositoryTest {
         Trace trace = repository.getTrace(new QueryContext("org#1", "env#1"), "a1b2c3d4", Map.of("gravitee.api.id", "api-1")).blockingGet();
 
         assertThat(trace).isNull();
+    }
+
+    @Test
+    public void searchSessionCalls_should_return_empty_page() {
+        var page = repository
+            .searchSessionCalls(new QueryContext("org#1", "env#1"), new SessionCallSearchCriteria(SESSION_CALL_SCOPE, null, 100))
+            .blockingGet();
+
+        assertThat(page.calls()).isEmpty();
+        assertThat(page.total()).isZero();
+        assertThat(page.hasNewer()).isFalse();
     }
 }

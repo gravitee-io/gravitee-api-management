@@ -22,6 +22,7 @@ import io.gravitee.elasticsearch.client.http.HttpClient;
 import io.gravitee.elasticsearch.client.http.HttpClientConfiguration;
 import io.gravitee.elasticsearch.config.Endpoint;
 import io.gravitee.repository.otel.log.api.OtelLogRepository;
+import io.vertx.rxjava3.core.Vertx;
 import java.time.Duration;
 import java.util.List;
 import org.springframework.context.annotation.Bean;
@@ -66,11 +67,10 @@ public class ElasticsearchOtelLogTestRepositoryConfiguration {
         return Network.newNetwork();
     }
 
-    // No `Vertx` @Bean here on purpose. {@code AbstractRepositoryTest} component-scans every
-    // {@code *TestRepository*} config in the module, so this config and the tracing IT config load into the
-    // same Spring context. {@link io.gravitee.elasticsearch.client.http.HttpClient}'s
-    // {@code @Autowired Vertx vertx} would be ambiguous if both configs registered one. We rely on the
-    // single Vertx bean declared by the tracing IT config (or any other test that defines exactly one).
+    @Bean
+    public Vertx otelLogTestVertx() {
+        return Vertx.vertx();
+    }
 
     @Bean(destroyMethod = "stop")
     public ElasticsearchContainer otelLogTestElasticsearchContainer(Network otelLogTestNetwork) {

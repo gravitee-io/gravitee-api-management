@@ -16,15 +16,23 @@
 package io.gravitee.repository.elasticsearch.otel.log;
 
 import io.gravitee.repository.otel.log.OtelLogRepositoryTest;
+import org.springframework.test.context.ContextConfiguration;
 
 /**
  * Runs the shared {@link OtelLogRepositoryTest} contract against the Elasticsearch implementation: the
  * production {@link ElasticsearchOtelLogRepository} queries an Elasticsearch testcontainer fed by an OTel
  * Collector container (configured for {@code mapping.mode: otel}). Fixtures are seeded by
  * {@link ElasticsearchOtelLogTestRepositoryInitializer} over OTLP HTTP on both pipelines (traces — for
- * span-event docs — and logs — for payload-log docs). {@code ElasticsearchOtelLogTest*} beans are picked
- * up by {@code AbstractRepositoryTest}'s {@code .*TestRepository.*} component scan.
+ * span-event docs — and logs — for payload-log docs).
+ * <p>
+ * The context holds this IT's beans only: {@code AbstractRepositoryTest}'s {@code .*TestRepository.*} component scan
+ * would also load the other OTel IT of this module, whose initializer makes the {@code TestRepositoryInitializer}
+ * injection ambiguous.
  *
  * @author GraviteeSource Team
  */
+@ContextConfiguration(
+    classes = { ElasticsearchOtelLogTestRepositoryConfiguration.class, ElasticsearchOtelLogTestRepositoryInitializer.class },
+    inheritLocations = false
+)
 public class ElasticsearchOtelLogRepositoryIT extends OtelLogRepositoryTest {}
