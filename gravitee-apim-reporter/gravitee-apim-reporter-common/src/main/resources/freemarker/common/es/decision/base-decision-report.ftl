@@ -1,14 +1,14 @@
 <#ftl output_format="JSON">
 <#macro baseDecisionReport report @timestamp index="" date="">
 <#if index?has_content>
-    { "create": { "_index": "${index}" } }
+    { "create": { "_index": "${index?json_string}" } }
 </#if>
 <@compress single_line=true>
 {
-    "@timestamp": "${@timestamp}"
+    "@timestamp": "${@timestamp?json_string}"
     <#if !index?has_content>
     ,"type": "decisions"
-    ,"date": "${date}"
+    ,"date": "${date?json_string}"
     </#if>
     ,"gw-id": "${report.getGatewayId()?json_string}"
     ,"org-id": "${report.getOrganizationId()?json_string}"

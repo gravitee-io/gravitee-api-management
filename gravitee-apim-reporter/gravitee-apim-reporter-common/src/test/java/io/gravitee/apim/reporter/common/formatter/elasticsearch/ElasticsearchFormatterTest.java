@@ -22,20 +22,29 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.gravitee.apim.reporter.common.formatter.AbstractFormatterTest;
 import io.gravitee.apim.reporter.common.formatter.Type;
 import io.gravitee.node.api.Node;
 import io.gravitee.reporter.api.Reportable;
 import io.gravitee.reporter.api.monitor.Monitor;
+import io.gravitee.reporter.api.v4.metric.Metrics;
 import java.io.IOException;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * @author Antoine CORDIER (antoine.cordier at graviteesource.com)
@@ -44,6 +53,11 @@ import org.junit.jupiter.params.provider.CsvSource;
 class ElasticsearchFormatterTest extends AbstractFormatterTest {
 
     private static final String GENERATED_ID = "<generated>";
+
+    /** Also fails on a field present twice in a document, which a default parser silently accepts. */
+    private static final ObjectMapper STRICT_JSON = new ObjectMapper().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
+
+    private static final ObjectReader STRICT_JSON_LINES = STRICT_JSON.readerFor(JsonNode.class);
 
     @Override
     protected Type type() {
@@ -200,6 +214,92 @@ class ElasticsearchFormatterTest extends AbstractFormatterTest {
         if (GENERATED_ID.equals(expected.path("_id").asText())) {
             assertThat(UUID.fromString(actual.path("_id").asText())).isNotNull();
             actual.put("_id", GENERATED_ID);
+        }
+    }
+
+    static Stream<Arguments> every_reportable_of_every_elasticsearch_version() {
+        var reportables = List.of(
+            Arguments.of("log.Log", "log.json"),
+            Arguments.of("http.Metrics", "metrics.json"),
+            Arguments.of("http.Metrics", "metrics-with-additional.json"),
+            Arguments.of("health.EndpointStatus", "endpoint-status.json"),
+            Arguments.of("monitor.Monitor", "monitor.json"),
+            Arguments.of("v4.log.Log", "v4/log.json"),
+            Arguments.of("v4.metric.Metrics", "v4/metrics.json"),
+            Arguments.of("v4.metric.Metrics", "v4/metrics-with-additional.json"),
+            Arguments.of("v4.metric.Metrics", "v4/metrics-with-warnings.json"),
+            Arguments.of("v4.metric.Metrics", "v4/metrics-with-decisions.json"),
+            Arguments.of("v4.metric.Metrics", "v4/metrics-message-connection-opening.json"),
+            Arguments.of("v4.metric.Metrics", "v4/metrics-message-connection-ended.json"),
+            Arguments.of("v4.metric.MessageMetrics", "v4/message-metrics-with-connection-dimensions.json"),
+            Arguments.of("v4.metric.MessageMetrics", "v4/message-metrics-with-additional.json"),
+            Arguments.of("v4.log.MessageLog", "v4/message-log.json"),
+            Arguments.of("v4.metric.event.ApiEventMetrics", "v4/api-event-metrics.json"),
+            Arguments.of("v4.metric.event.ApplicationEventMetrics", "v4/application-event-metrics.json"),
+            Arguments.of("v4.metric.event.TopicEventMetrics", "v4/topic-event-metrics.json"),
+            Arguments.of("v4.metric.event.OperationEventMetrics", "v4/operation-event-metrics.json"),
+            Arguments.of("v4.report.DecisionReport", "v4/decision-report.json")
+        );
+        return Stream.of(7, 8, 9).flatMap(version ->
+            Stream.of(false, true).flatMap(bulk ->
+                reportables.stream().map(reportable -> Arguments.of(version, bulk, reportable.get()[0], reportable.get()[1]))
+            )
+        );
+    }
+
+    @MethodSource("every_reportable_of_every_elasticsearch_version")
+    @ParameterizedTest(name = "es{0}x bulk={1} {3}")
+    void should_escape_quotes_and_backslashes_in_every_string_field(int elasticsearchVersion, boolean bulk, String className, String input)
+        throws IOException {
+        Node node = when(mock(Node.class).id()).thenReturn(SpecialCharacterStrings.appendTo("gateway-id")).getMock();
+        var versionedFormatter = new ElasticsearchFormatter<Reportable>(node, elasticsearchVersion);
+        var reportable = SpecialCharacterStrings.appendTo(readGiven(input, className));
+        Map<String, Object> options = bulk
+            ? Map.of("index", SpecialCharacterStrings.appendTo("gravitee-index"), "pipeline", SpecialCharacterStrings.appendTo("pipeline"))
+            : null;
+
+        var lines = STRICT_JSON_LINES.<JsonNode>readValues(versionedFormatter.format(reportable, options).getBytes()).readAll();
+
+        var strings = new ArrayList<String>();
+        lines.forEach(line -> collectStrings(line, strings));
+        assertThat(lines).hasSize(bulk ? 2 : 1);
+        assertThat(strings)
+            .doesNotContain("extra")
+            .noneMatch(s -> s.contains("\\\""));
+        assertThat(strings)
+            .filteredOn(s -> s.contains("a\"b"))
+            .isNotEmpty()
+            .allMatch(s -> s.endsWith(SpecialCharacterStrings.MARK));
+    }
+
+    @Test
+    void should_store_request_values_verbatim() throws IOException {
+        var metrics = readGiven("v4/metrics.json", Metrics.class);
+        metrics.setTransactionId("tx\"x");
+        metrics.setClientIdentifier("ci\"x");
+        metrics.setPathInfo("/raw\"x\\");
+        metrics.setMappedPath("/raw\"x\\");
+
+        var document = STRICT_JSON.readTree(formatter.format(metrics).getBytes());
+
+        assertThat(document.get("transaction-id").asText()).isEqualTo("tx\"x");
+        assertThat(document.get("client-identifier").asText()).isEqualTo("ci\"x");
+        assertThat(document.get("path-info").asText()).isEqualTo("/raw\"x\\");
+        assertThat(document.get("mapped-path").asText()).isEqualTo("/raw\"x\\");
+    }
+
+    private static void collectStrings(JsonNode node, List<String> strings) {
+        if (node.isTextual()) {
+            strings.add(node.asText());
+        }
+        node
+            .properties()
+            .forEach(field -> {
+                strings.add(field.getKey());
+                collectStrings(field.getValue(), strings);
+            });
+        if (node.isArray()) {
+            node.forEach(element -> collectStrings(element, strings));
         }
     }
 

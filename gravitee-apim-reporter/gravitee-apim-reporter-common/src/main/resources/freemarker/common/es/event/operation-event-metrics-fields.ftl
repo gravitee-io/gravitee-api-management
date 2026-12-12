@@ -1,6 +1,6 @@
 <#-- @ftlvariable name="metrics" type="io.gravitee.reporter.api.v4.metric.event.OperationEventMetrics" -->
 <#if metrics.getOperation()??>
-,"operation": "${metrics.getOperation()}"
+,"operation": "${metrics.getOperation()?json_string}"
 </#if>
 <#if metrics.getUpstreamDurationsNanos()??>
 ,"upstream-durations-nanos": ${metrics.getUpstreamDurationsNanos()}
