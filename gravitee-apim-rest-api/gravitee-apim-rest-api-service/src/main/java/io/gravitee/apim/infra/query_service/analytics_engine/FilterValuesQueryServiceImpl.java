@@ -217,6 +217,7 @@ public class FilterValuesQueryServiceImpl implements FilterValuesQueryService {
             case NATIVE_CLIENT_ID -> ADDITIONAL_METRICS_PREFIX + NativeApiMetricKeys.CLIENT_ID;
             case NATIVE_CLIENT_SOFTWARE_NAME -> ADDITIONAL_METRICS_PREFIX + NativeApiMetricKeys.CLIENT_SOFTWARE_NAME;
             case NATIVE_CLIENT_SOFTWARE_VERSION -> ADDITIONAL_METRICS_PREFIX + NativeApiMetricKeys.CLIENT_SOFTWARE_VERSION;
+            case NATIVE_PRINCIPAL -> ADDITIONAL_METRICS_PREFIX + NativeApiMetricKeys.PRINCIPAL;
             case ENTRYPOINT -> "entrypoint-id";
             case ERROR_KEY -> "error-key";
             case REQUEST_ID -> "request-id";

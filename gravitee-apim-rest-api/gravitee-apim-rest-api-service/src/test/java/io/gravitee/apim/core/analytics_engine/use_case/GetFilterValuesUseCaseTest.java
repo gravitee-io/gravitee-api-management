@@ -1836,6 +1836,50 @@ class GetFilterValuesUseCaseTest {
         }
 
         @Test
+        void should_refuse_listing_kafka_principals_before_reading_any_api_or_value_while_the_organization_does_not_display_end_users() {
+            when(definitionQueryService.getAllFilters()).thenReturn(
+                List.of(FilterSpecFixtures.keyword(FilterSpec.Name.NATIVE_PRINCIPAL, "Kafka Principal"))
+            );
+
+            assertThatThrownBy(() ->
+                useCase.execute(new GetFilterValuesUseCase.Input(AUDIT_INFO, "NATIVE_PRINCIPAL", null, null, 1, 10, null))
+            )
+                .isInstanceOfSatisfying(InvalidQueryException.class, refusal ->
+                    assertThat(refusal.getTechnicalCode()).isEqualTo("observability.filter.end_user_not_displayed")
+                )
+                .hasMessage("Filter 'NATIVE_PRINCIPAL' needs the organization setting 'logging.user.displayed'");
+            verifyNoInteractions(contextLoader, filterValuesQueryService);
+        }
+
+        @Test
+        void should_list_kafka_principals_while_the_organization_displays_end_users() {
+            when(definitionQueryService.getAllFilters()).thenReturn(
+                List.of(FilterSpecFixtures.keyword(FilterSpec.Name.NATIVE_PRINCIPAL, "Kafka Principal"))
+            );
+            when(
+                parametersQueryService.findAsBoolean(
+                    Key.LOGGING_USER_DISPLAYED,
+                    new ParameterContext(null, AUDIT_INFO.organizationId(), ParameterReferenceType.ORGANIZATION)
+                )
+            ).thenReturn(true);
+
+            useCase.execute(new GetFilterValuesUseCase.Input(AUDIT_INFO, "NATIVE_PRINCIPAL", null, null, 1, 10, null));
+
+            verify(filterValuesQueryService).searchFilterValues(
+                any(),
+                any(),
+                eq(FilterSpec.Name.NATIVE_PRINCIPAL),
+                any(),
+                any(),
+                anyInt(),
+                eq(10),
+                any(),
+                any(),
+                any()
+            );
+        }
+
+        @Test
         void should_list_end_users_while_the_organization_displays_them() {
             when(
                 parametersQueryService.findAsBoolean(

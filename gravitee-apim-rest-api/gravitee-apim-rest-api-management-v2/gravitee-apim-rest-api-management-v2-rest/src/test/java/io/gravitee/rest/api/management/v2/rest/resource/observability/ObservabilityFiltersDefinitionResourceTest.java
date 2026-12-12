@@ -79,7 +79,7 @@ class ObservabilityFiltersDefinitionResourceTest extends AbstractResourceTest {
             .satisfies(filters -> {
                 // The bare count keeps every catalog addition a deliberate decision. On its own it
                 // says nothing about what broke, so the names of the last additions come with it.
-                assertThat(filters).hasSize(69);
+                assertThat(filters).hasSize(70);
                 assertThat(filters)
                     .extracting(filter -> filter.getName().getValue())
                     .contains(
@@ -90,6 +90,7 @@ class ObservabilityFiltersDefinitionResourceTest extends AbstractResourceTest {
                         "NATIVE_CLIENT_ID",
                         "NATIVE_CLIENT_SOFTWARE_NAME",
                         "NATIVE_CLIENT_SOFTWARE_VERSION",
+                        "NATIVE_PRINCIPAL",
                         "NATIVE_TOPIC",
                         "NATIVE_OPERATION",
                         "AUTHZ_DECISION",
@@ -111,7 +112,7 @@ class ObservabilityFiltersDefinitionResourceTest extends AbstractResourceTest {
     }
 
     @Test
-    void should_leave_the_end_user_out_while_the_organization_does_not_display_it() {
+    void should_leave_the_end_user_and_the_kafka_principal_out_while_the_organization_does_not_display_the_end_user() {
         var response = rootTarget().request().get();
 
         assertThat(response)
@@ -119,7 +120,7 @@ class ObservabilityFiltersDefinitionResourceTest extends AbstractResourceTest {
             .asEntity(FilterSpecsResponse.class)
             .extracting(FilterSpecsResponse::getData)
             .satisfies(filters -> {
-                assertThat(names(filters)).doesNotContain("USER");
+                assertThat(names(filters)).doesNotContain("USER", "NATIVE_PRINCIPAL");
                 assertThat(filters).hasSize(68);
             });
     }

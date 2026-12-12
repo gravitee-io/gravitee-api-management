@@ -102,6 +102,7 @@ public record LogDetail(
     /** Client library advertised at the handshake; the literal "unknown" when the client advertises none. */
     String clientSoftwareName,
     String clientSoftwareVersion,
+    String principal,
     /** Credential the connection authenticated with; top-level in the document, not hoisted. */
     String securityType,
     String securityToken,

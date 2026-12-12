@@ -82,6 +82,7 @@ public record LogEntry(
     String clientId,
     String clientSoftwareName,
     String clientSoftwareVersion,
+    String principal,
     String brokerId,
     Long connectionDurationMs,
     AuthzDecision authz,

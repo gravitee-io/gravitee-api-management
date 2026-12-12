@@ -274,6 +274,112 @@ class ObservabilityLogsDataPortAdapterTest {
         assertThat(row.clientSoftwareVersion()).isNull();
     }
 
+    @Test
+    void should_hoist_the_kafka_principal_onto_the_row_once_the_organization_displays_end_users() {
+        givenALogRowOfPrincipal("orders-service");
+
+        var row = adapter.searchLogs(ORG, ENV, queryDisplayingTheEndUser()).data().getFirst();
+
+        assertThat(row.principal()).isEqualTo("orders-service");
+        assertThat(row.additionalMetrics()).containsEntry(NativeApiMetricKeys.PRINCIPAL, "orders-service");
+    }
+
+    @Test
+    void should_leave_the_kafka_principal_off_the_row_and_its_additional_metrics_while_the_organization_does_not_display_end_users() {
+        givenALogRowOfPrincipal("orders-service");
+
+        var row = adapter.searchLogs(ORG, ENV, queryWith()).data().getFirst();
+
+        assertThat(row.principal()).isNull();
+        assertThat(row.additionalMetrics())
+            .doesNotContainKey(NativeApiMetricKeys.PRINCIPAL)
+            .containsEntry(NativeApiMetricKeys.CLIENT_ID, "rdkafka");
+        assertThat(row.clientId()).isEqualTo("rdkafka");
+    }
+
+    @Test
+    void should_leave_the_principal_null_when_the_api_does_not_report_it() {
+        when(connectionLogsCrudService.searchApiConnectionLogs(any(), any(SearchLogsFilters.class), any(), any())).thenReturn(
+            new SearchLogsResponse<>(
+                1,
+                List.of(
+                    BaseConnectionLog.builder().apiId("api-1").additionalMetrics(Map.of(NativeApiMetricKeys.CLIENT_ID, "rdkafka")).build()
+                )
+            )
+        );
+
+        var row = adapter.searchLogs(ORG, ENV, queryDisplayingTheEndUser()).data().getFirst();
+
+        assertThat(row.principal()).isNull();
+    }
+
+    @Test
+    void should_serve_the_kafka_principal_on_the_log_detail_once_the_organization_displays_end_users() {
+        givenADetailOfPrincipal("orders-service");
+
+        var detail = adapterDisplayingEndUsers().getLogDetail(ORG, ENV, "api-1", "req-1").orElseThrow();
+
+        assertThat(detail.principal()).isEqualTo("orders-service");
+        assertThat(detail.additionalMetrics()).containsEntry(NativeApiMetricKeys.PRINCIPAL, "orders-service");
+    }
+
+    @Test
+    void should_leave_the_kafka_principal_off_the_log_detail_and_its_additional_metrics_while_the_organization_does_not_display_end_users() {
+        givenADetailOfPrincipal("orders-service");
+
+        var detail = adapter.getLogDetail(ORG, ENV, "api-1", "req-1").orElseThrow();
+
+        assertThat(detail.principal()).isNull();
+        assertThat(detail.additionalMetrics())
+            .doesNotContainKey(NativeApiMetricKeys.PRINCIPAL)
+            .containsEntry(NativeApiMetricKeys.CLIENT_ID, "rdkafka");
+        assertThat(detail.clientId()).isEqualTo("rdkafka");
+    }
+
+    private void givenALogRowOfPrincipal(String principal) {
+        when(connectionLogsCrudService.searchApiConnectionLogs(any(), any(SearchLogsFilters.class), any(), any())).thenReturn(
+            new SearchLogsResponse<>(
+                1,
+                List.of(
+                    BaseConnectionLog.builder()
+                        .apiId("api-1")
+                        .additionalMetrics(Map.of(NativeApiMetricKeys.PRINCIPAL, principal, NativeApiMetricKeys.CLIENT_ID, "rdkafka"))
+                        .build()
+                )
+            )
+        );
+    }
+
+    private void givenADetailOfPrincipal(String principal) {
+        when(analyticsQueryService.findApiMetricsDetail(any(), eq("api-1"), eq("req-1"))).thenReturn(
+            Optional.of(
+                io.gravitee.rest.api.model.v4.analytics.ApiMetricsDetail.builder()
+                    .apiId("api-1")
+                    .requestId("req-1")
+                    .additionalMetrics(Map.of(NativeApiMetricKeys.PRINCIPAL, principal, NativeApiMetricKeys.CLIENT_ID, "rdkafka"))
+                    .build()
+            )
+        );
+    }
+
+    private ObservabilityLogsDataPortAdapter adapterDisplayingEndUsers() {
+        return new ObservabilityLogsDataPortAdapter(
+            aggregatedMessageLogCrudService,
+            connectionLogsCrudService,
+            authzDecisionLogsCrudService,
+            guardrailDecisionLogsCrudService,
+            analyticsQueryService,
+            userContextLoader,
+            planCrudService,
+            applicationCrudService,
+            instanceQueryService,
+            apiProductQueryService,
+            apiCrudService,
+            new AdditionalMetricGrammarPortAdapter(),
+            ORG::equals
+        );
+    }
+
     @Nested
     class HttpStatusFilter {
 
@@ -632,6 +738,16 @@ class ObservabilityLogsDataPortAdapterTest {
             adapter.searchLogs(ORG, ENV, query);
 
             assertThat(captureSearchFilters().nativeClientSoftwareVersions()).containsExactlyInAnyOrder("1.8.2", "2.6.1");
+        }
+
+        @Test
+        void should_translate_kafka_principal_filter() {
+            stubEmptySearchResult();
+            var query = queryWith(new FilterCondition("NATIVE_PRINCIPAL", FilterOperator.IN, List.of("orders-service", "orders256")));
+
+            adapter.searchLogs(ORG, ENV, query);
+
+            assertThat(captureSearchFilters().nativePrincipals()).containsExactlyInAnyOrder("orders-service", "orders256");
         }
 
         @Test
@@ -1002,7 +1118,7 @@ class ObservabilityLogsDataPortAdapterTest {
             givenALogRowOfEndUser();
 
             // The setting the use case read is the one applied: the adapter does not read it a second time.
-            var row = adapterDisplayingTheEndUser().searchLogs(ORG, ENV, queryWith()).data().getFirst();
+            var row = adapterDisplayingEndUsers().searchLogs(ORG, ENV, queryWith()).data().getFirst();
 
             assertThat(row.user()).isNull();
         }
@@ -1011,7 +1127,7 @@ class ObservabilityLogsDataPortAdapterTest {
         void should_serve_the_end_user_on_the_log_detail_once_the_organization_displays_it() {
             givenADetailOfEndUser();
 
-            var detail = adapterDisplayingTheEndUser().getLogDetail(ORG, ENV, "api-1", "req-1").orElseThrow();
+            var detail = adapterDisplayingEndUsers().getLogDetail(ORG, ENV, "api-1", "req-1").orElseThrow();
 
             assertThat(detail.user()).isEqualTo(END_USER);
         }
@@ -1030,7 +1146,7 @@ class ObservabilityLogsDataPortAdapterTest {
             stubEmptySearchResult();
             var query = queryWith(new FilterCondition("USER", FilterOperator.IN, List.of(END_USER, "idp-subject-7")));
 
-            adapterDisplayingTheEndUser().searchLogs(ORG, ENV, query);
+            adapterDisplayingEndUsers().searchLogs(ORG, ENV, query);
 
             assertThat(captureSearchFilters().users()).containsExactlyInAnyOrder(END_USER, "idp-subject-7");
         }
@@ -1050,24 +1166,6 @@ class ObservabilityLogsDataPortAdapterTest {
                         .user(END_USER)
                         .build()
                 )
-            );
-        }
-
-        private ObservabilityLogsDataPortAdapter adapterDisplayingTheEndUser() {
-            return new ObservabilityLogsDataPortAdapter(
-                aggregatedMessageLogCrudService,
-                connectionLogsCrudService,
-                authzDecisionLogsCrudService,
-                guardrailDecisionLogsCrudService,
-                analyticsQueryService,
-                userContextLoader,
-                planCrudService,
-                applicationCrudService,
-                instanceQueryService,
-                apiProductQueryService,
-                apiCrudService,
-                new AdditionalMetricGrammarPortAdapter(),
-                ORG::equals
             );
         }
     }

@@ -69,6 +69,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.CustomLog;
@@ -507,9 +508,10 @@ public class AnalyticsServiceImpl implements AnalyticsService {
      * user, in any query, asks about a given person: it is refused. The free {@code query} is not parsed.
      */
     private void requireEndUserDisplayedIfNamed(ExecutionContext executionContext, Stream<String> fields) {
-        if (fields.anyMatch(EndUserField::names)) {
-            endUserDisplaySetting.requireDisplayed(executionContext.getOrganizationId());
-        }
+        endUserDisplaySetting.requireDisplayedIfNamed(
+            executionContext.getOrganizationId(),
+            fields.map(EndUserField::named).flatMap(Optional::stream).findFirst()
+        );
     }
 
     /**

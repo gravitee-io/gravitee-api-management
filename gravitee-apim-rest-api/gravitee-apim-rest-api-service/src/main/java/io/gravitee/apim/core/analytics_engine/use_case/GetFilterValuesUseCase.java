@@ -196,8 +196,8 @@ public class GetFilterValuesUseCase {
         }
 
         var filterName = validateFilterName(input.filterName());
-        if (filterName == FilterSpec.Name.USER) {
-            endUserDisplaySetting.requireDisplayed(input.auditInfo().organizationId());
+        if (filterName instanceof FilterSpec.Name builtIn && builtIn.isEndUser()) {
+            endUserDisplaySetting.requireDisplayed(input.auditInfo().organizationId(), builtIn);
         }
         return switch (filterName) {
             case FilterSpec.Name builtIn -> builtInValues(input, builtIn);

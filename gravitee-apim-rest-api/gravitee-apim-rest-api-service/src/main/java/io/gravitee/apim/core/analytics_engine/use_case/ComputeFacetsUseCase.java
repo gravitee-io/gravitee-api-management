@@ -85,9 +85,7 @@ public class ComputeFacetsUseCase {
     public record Output(FacetsResponse response) {}
 
     public ComputeFacetsUseCase.Output execute(Input input) {
-        if (input.request.namesEndUser()) {
-            endUserDisplaySetting.requireDisplayed(input.auditInfo.organizationId());
-        }
+        endUserDisplaySetting.requireDisplayedIfNamed(input.auditInfo.organizationId(), input.request.endUserNamed());
         validator.validateFacetsRequest(input.request);
         return compute(
             contextLoader.load(input.auditInfo, input.scope(), input.request.dataKind(queryContextProvider::identifiesCaller)),
@@ -98,13 +96,11 @@ public class ComputeFacetsUseCase {
     /**
      * Runs a query already authorized by the caller.
      * {@code authorizedApiIds} is the only API set applied. Portal navigation and management permissions are not consulted.
-     * The end-user setting ({@code logging.user.displayed}) still applies: a request naming {@code USER} is refused while
-     * the organization does not display the end user.
+     * The end-user setting ({@code logging.user.displayed}) still applies: a request naming an end-user field ({@code USER},
+     * {@code NATIVE_PRINCIPAL}) is refused while the organization does not display the end user.
      */
     public ComputeFacetsUseCase.Output executeForApis(AuditInfo auditInfo, FacetsRequest request, Set<String> authorizedApiIds) {
-        if (request.namesEndUser()) {
-            endUserDisplaySetting.requireDisplayed(auditInfo.organizationId());
-        }
+        endUserDisplaySetting.requireDisplayedIfNamed(auditInfo.organizationId(), request.endUserNamed());
         validator.validateFacetsRequest(request);
         return compute(AnalyticsQueryContext.forApis(auditInfo, authorizedApiIds), request);
     }

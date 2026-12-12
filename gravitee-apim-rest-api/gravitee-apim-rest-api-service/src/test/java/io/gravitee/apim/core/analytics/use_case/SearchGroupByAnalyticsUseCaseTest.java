@@ -60,6 +60,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
@@ -306,6 +307,21 @@ class SearchGroupByAnalyticsUseCaseTest {
                 InvalidQueryException.class,
                 refusal -> assertThat(refusal.getTechnicalCode()).isEqualTo("observability.filter.end_user_not_displayed")
             );
+            verifyNoInteractions(analyticsQueryService);
+        }
+
+        @ParameterizedTest
+        @CsvSource(
+            {
+                "user, USER",
+                "additional-metrics.keyword_native-kafka_principal, NATIVE_PRINCIPAL",
+                "additional-metrics.keyword_native-kafka_principal.keyword, NATIVE_PRINCIPAL",
+            }
+        )
+        void should_name_the_end_user_field_grouped_by_in_the_refusal(String field, String named) {
+            assertThatThrownBy(() -> useCase.execute(GraviteeContext.getExecutionContext(), groupBy(field)))
+                .isInstanceOf(InvalidQueryException.class)
+                .hasMessage("Filter '" + named + "' needs the organization setting 'logging.user.displayed'");
             verifyNoInteractions(analyticsQueryService);
         }
 

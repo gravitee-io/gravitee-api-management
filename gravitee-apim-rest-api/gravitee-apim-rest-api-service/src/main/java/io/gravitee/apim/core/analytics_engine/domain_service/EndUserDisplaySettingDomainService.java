@@ -25,12 +25,14 @@ import io.gravitee.apim.core.parameters.query_service.ParametersQueryService;
 import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import java.util.List;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 
 /**
  * Whether an organization shows the end user of a call, the identity a JWT or OAuth2 plan reports as {@code user}: the
  * organization setting {@code logging.user.displayed}, off by default, that the Console logs already honour. While it is off,
- * a request naming {@code USER} is refused and the catalogs leave {@code USER} out.
+ * a request naming an end-user field ({@link FilterSpec.Name#isEndUser()}: {@code USER}, and {@code NATIVE_PRINCIPAL} for
+ * the authenticated principal of a native Kafka connection) is refused and the catalogs leave those fields out.
  *
  * @author GraviteeSource Team
  */
@@ -47,10 +49,16 @@ public class EndUserDisplaySettingDomainService {
         );
     }
 
-    public void requireDisplayed(String organizationId) {
+    /** @param named the end-user field the request names, quoted by the refusal */
+    public void requireDisplayed(String organizationId, FilterSpec.Name named) {
         if (!isDisplayed(organizationId)) {
-            throw InvalidQueryException.forEndUserNotDisplayed();
+            throw InvalidQueryException.forEndUserNotDisplayed(named.name());
         }
+    }
+
+    /** Refuses the request if it names an end-user field while the organization hides it; reads the setting only then. */
+    public void requireDisplayedIfNamed(String organizationId, Optional<FilterSpec.Name> named) {
+        named.ifPresent(name -> requireDisplayed(organizationId, name));
     }
 
     public List<FilterSpec> shownFilters(String organizationId, List<FilterSpec> specs) {
@@ -59,7 +67,7 @@ public class EndUserDisplaySettingDomainService {
         }
         return specs
             .stream()
-            .filter(spec -> spec.name() != FilterSpec.Name.USER)
+            .filter(spec -> !spec.name().isEndUser())
             .toList();
     }
 
@@ -69,7 +77,7 @@ public class EndUserDisplaySettingDomainService {
         }
         return specs
             .stream()
-            .filter(spec -> spec.name() != FacetSpec.Name.USER)
+            .filter(spec -> !spec.name().isEndUser())
             .toList();
     }
 

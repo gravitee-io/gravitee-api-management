@@ -50,6 +50,13 @@ public class NativeAnalytics {
      */
     protected Set<NativeConnectionEvent> connectionEvents;
 
+    /**
+     * Whether connection documents carry the authenticated Kafka principal. Off unless the API owner turns it on:
+     * the principal can be personal data (an OAuth token subject), and an API deployed before this field existed
+     * must not start writing it on upgrade.
+     */
+    protected boolean reportPrincipal;
+
     /** Per-API OpenTelemetry tracing toggle (enabled + verbose). */
     private Tracing tracing;
 

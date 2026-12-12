@@ -86,6 +86,18 @@ class NativeApiFieldResolverTest {
     }
 
     @Test
+    void resolves_principal_facet_to_additional_metrics_keyword() {
+        assertThat(fieldResolver.fromFacet(Facet.NATIVE_PRINCIPAL)).isEqualTo("additional-metrics." + NativeApiMetricKeys.PRINCIPAL);
+    }
+
+    @Test
+    void resolves_principal_filter_to_additional_metrics_keyword() {
+        assertThat(fieldResolver.fromFilter(new Filter(Filter.Name.NATIVE_PRINCIPAL, Filter.Operator.EQ, "orders-service"))).isEqualTo(
+            "additional-metrics." + NativeApiMetricKeys.PRINCIPAL
+        );
+    }
+
+    @Test
     void resolves_failure_side_filter_to_additional_metrics_keyword() {
         assertThat(
             fieldResolver.fromFilter(new Filter(Filter.Name.NATIVE_FAILURE_SIDE, Filter.Operator.IN, List.of("DOWNSTREAM")))

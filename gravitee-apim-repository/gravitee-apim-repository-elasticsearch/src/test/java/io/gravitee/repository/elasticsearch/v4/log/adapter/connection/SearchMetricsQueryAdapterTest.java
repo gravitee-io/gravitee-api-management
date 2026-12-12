@@ -1350,6 +1350,7 @@ class SearchMetricsQueryAdapterTest {
             RequestV2MetricsV4Fields.ADDITIONAL_METRICS + "." + NativeApiMetricKeys.CLIENT_SOFTWARE_NAME;
         private static final String SOFTWARE_VERSION_FIELD =
             RequestV2MetricsV4Fields.ADDITIONAL_METRICS + "." + NativeApiMetricKeys.CLIENT_SOFTWARE_VERSION;
+        private static final String PRINCIPAL_FIELD = "additional-metrics." + NativeApiMetricKeys.PRINCIPAL;
 
         @Test
         void should_add_kafka_client_id_terms_filter_on_additional_metrics() {
@@ -1376,6 +1377,24 @@ class SearchMetricsQueryAdapterTest {
                 .build();
 
             assertThat(hasTermsOn(query, SOFTWARE_VERSION_FIELD)).isTrue();
+        }
+
+        @Test
+        void should_add_kafka_principal_terms_filter_on_additional_metrics() {
+            var query = MetricsQuery.builder()
+                .filter(MetricsQuery.Filter.builder().nativePrincipals(Set.of("orders-service")).build())
+                .build();
+
+            assertThat(hasTermsOn(query, PRINCIPAL_FIELD)).isTrue();
+        }
+
+        @Test
+        void should_not_add_a_kafka_principal_filter_when_null_or_empty() {
+            var nullQuery = MetricsQuery.builder().filter(MetricsQuery.Filter.builder().nativePrincipals(null).build()).build();
+            var emptyQuery = MetricsQuery.builder().filter(MetricsQuery.Filter.builder().nativePrincipals(Set.of()).build()).build();
+
+            assertThat(hasTermsOn(nullQuery, PRINCIPAL_FIELD)).isFalse();
+            assertThat(hasTermsOn(emptyQuery, PRINCIPAL_FIELD)).isFalse();
         }
 
         @Test

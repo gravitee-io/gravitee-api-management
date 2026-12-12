@@ -106,6 +106,27 @@ class FilterAdapterTest {
         }
     }
 
+    @Nested
+    class NativeFilters {
+
+        private final FilterAdapter adapter = new FilterAdapter(new NativeApiFieldResolver());
+
+        @Test
+        void should_keep_a_kafka_principal_condition_on_the_native_query() {
+            var query = new MeasuresQuery(
+                buildTimeRange(),
+                List.of(new Filter(Filter.Name.NATIVE_PRINCIPAL, Filter.Operator.IN, List.of("orders-service", "alice"))),
+                List.of(new MetricMeasuresQuery(Metric.NATIVE_CONNECTIONS_SUMMARY, Set.of(Measure.COUNT)))
+            );
+
+            var filters = adapter.adaptForNative(query);
+
+            assertThat(filters.encode())
+                .contains("\"additional-metrics.keyword_native-kafka_principal\"")
+                .contains("\"orders-service\"", "\"alice\"");
+        }
+    }
+
     /**
      * Decides whether a message query still needs its connection phase. Getting this wrong in one
      * direction returns wrong numbers, in the other it keeps a ceiling the query could have avoided.

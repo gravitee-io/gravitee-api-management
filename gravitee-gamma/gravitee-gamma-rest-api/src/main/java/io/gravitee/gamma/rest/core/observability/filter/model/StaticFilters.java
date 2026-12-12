@@ -283,6 +283,11 @@ public enum StaticFilters {
         Set.of(ApiType.NATIVE)
     ),
     /**
+     * Authenticated Kafka principal, validated by the broker or by an OAuth2/JWT plan. Only written for APIs that report
+     * it ({@code analytics.reportPrincipal}); identifying, like {@link #NATIVE_CLIENT_ID}.
+     */
+    NATIVE_PRINCIPAL("Kafka Principal", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.LOGS_ANALYTICS, Set.of(ApiType.NATIVE)),
+    /**
      * Dimensions of the Kafka event metrics, ANALYTICS-only: they live in the {@code event-metrics} data
      * stream, which the logs signal does not read. Both are KEYWORD rather than ENUM — a topic name
      * is unbounded, and the set of Kafka protocol operations grows with the protocol. Neither is
@@ -356,16 +361,26 @@ public enum StaticFilters {
         return WITHOUT_VALUE_LISTING;
     }
 
-    /** Served only when the organization displays the end user ({@code logging.user.displayed}). */
+    /**
+     * Served only when the organization displays the end user ({@code logging.user.displayed}): the end user of an HTTP
+     * call and the authenticated principal of a native Kafka connection, which names its caller just as much.
+     */
     public static boolean isEndUser(String name) {
-        return USER.name().equals(name);
+        return name != null && END_USER.contains(name);
     }
+
+    public static Set<String> endUserNames() {
+        return END_USER;
+    }
+
+    private static final Set<String> END_USER = Set.of(USER.name(), NATIVE_PRINCIPAL.name());
 
     /** Fields holding a person or a client identifier, as the platform catalog classifies them (pinned by a test). */
     private static final Set<String> IDENTIFYING = Set.of(
         CONSUMER_IP.name(),
         USER.name(),
         NATIVE_CLIENT_ID.name(),
+        NATIVE_PRINCIPAL.name(),
         AUTHZ_SUBJECT_ID.name()
     );
 

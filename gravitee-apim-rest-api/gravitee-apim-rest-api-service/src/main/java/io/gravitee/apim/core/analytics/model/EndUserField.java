@@ -15,17 +15,43 @@
  */
 package io.gravitee.apim.core.analytics.model;
 
+import io.gravitee.apim.core.analytics_engine.model.FilterSpec;
+import java.util.Optional;
+
 /**
- * The analytics store field holding the end user of a call, as the legacy API analytics name it. The store reads field
- * names verbatim, so a sub-field such as {@code user.keyword} names the end user too.
+ * The analytics store fields naming who made a call, as the legacy API analytics name them: the end user of an HTTP call
+ * ({@code user}) and the authenticated principal of a native Kafka connection, which the connection documents keep under
+ * their additional metrics. The store reads field names verbatim, so a sub-field such as {@code user.keyword} names the
+ * end user too.
  */
 public final class EndUserField {
 
-    private static final String NAME = "user";
+    private static final String USER = "user";
+
+    /** {@code additional-metrics.} + {@code NativeApiMetricKeys.PRINCIPAL}, pinned by {@code EndUserFieldTest}. */
+    static final String NATIVE_PRINCIPAL = "additional-metrics.keyword_native-kafka_principal";
 
     private EndUserField() {}
 
     public static boolean names(String field) {
-        return field != null && (field.equals(NAME) || field.startsWith(NAME + "."));
+        return named(field).isPresent();
+    }
+
+    /** The end-user field {@code field} names, as the refusal quotes it: {@code USER} or {@code NATIVE_PRINCIPAL}. */
+    public static Optional<FilterSpec.Name> named(String field) {
+        if (field == null) {
+            return Optional.empty();
+        }
+        if (isOrUnder(field, USER)) {
+            return Optional.of(FilterSpec.Name.USER);
+        }
+        if (isOrUnder(field, NATIVE_PRINCIPAL)) {
+            return Optional.of(FilterSpec.Name.NATIVE_PRINCIPAL);
+        }
+        return Optional.empty();
+    }
+
+    private static boolean isOrUnder(String field, String name) {
+        return field.equals(name) || field.startsWith(name + ".");
     }
 }

@@ -68,20 +68,20 @@ class GetAnalyticsFilterDefinitionsUseCaseTest {
     }
 
     @Test
-    void should_leave_the_end_user_out_while_the_organization_does_not_display_it() {
+    void should_leave_the_end_user_and_the_kafka_principal_out_while_the_organization_does_not_display_the_end_user() {
         var specs = useCase.execute(ALL).specs();
 
-        assertThat(specs).extracting(FilterSpec::name).doesNotContain(FilterSpec.Name.USER);
-        assertThat(specs).hasSize(catalog.getAllFilters().size() - 1);
+        assertThat(specs).extracting(FilterSpec::name).doesNotContain(FilterSpec.Name.USER, FilterSpec.Name.NATIVE_PRINCIPAL);
+        assertThat(specs).hasSize(catalog.getAllFilters().size() - 2);
     }
 
     @Test
-    void should_offer_the_end_user_while_the_organization_displays_it() {
+    void should_offer_the_end_user_and_the_kafka_principal_while_the_organization_displays_the_end_user() {
         givenTheOrganizationDisplaysTheEndUser();
 
         var specs = useCase.execute(ALL).specs();
 
-        assertThat(specs).extracting(FilterSpec::name).contains(FilterSpec.Name.USER);
+        assertThat(specs).extracting(FilterSpec::name).contains(FilterSpec.Name.USER, FilterSpec.Name.NATIVE_PRINCIPAL);
     }
 
     @Test
