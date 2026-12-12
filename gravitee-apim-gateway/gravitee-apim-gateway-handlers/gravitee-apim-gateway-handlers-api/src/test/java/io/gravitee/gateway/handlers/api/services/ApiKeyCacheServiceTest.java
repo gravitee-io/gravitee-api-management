@@ -15,7 +15,7 @@
  */
 package io.gravitee.gateway.handlers.api.services;
 
-import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import io.gravitee.gateway.api.service.ApiKey;
 import java.util.Map;
@@ -228,6 +228,74 @@ public class ApiKeyCacheServiceTest {
 
             Optional<ApiKey> md5KeyFoundOpt = apiKeyService.getByApiAndMd5Key("my-api", DigestUtils.md5DigestAsHex("my-key".getBytes()));
             assertThat(md5KeyFoundOpt).isEmpty();
+        }
+    }
+
+    @Nested
+    class UnregisterByApiPlansTest {
+
+        @Test
+        void should_unregister_api_keys_of_the_given_plans_and_keep_the_others() {
+            ApiKey removedPlanKey = buildApiKeyOnPlan("my-api", "removed-plan-key", "plan-1");
+            ApiKey keptPlanKey = buildApiKeyOnPlan("my-api", "kept-plan-key", "plan-2");
+            apiKeyService.register(removedPlanKey);
+            apiKeyService.register(keptPlanKey);
+
+            apiKeyService.unregisterByApiPlans("my-api", Set.of("plan-1"));
+
+            assertThat(apiKeyService.getByApiAndKey("my-api", "removed-plan-key")).isEmpty();
+            assertThat(apiKeyService.getByApiAndMd5Key("my-api", md5("removed-plan-key"))).isEmpty();
+            assertThat(apiKeyService.getByApiAndKey("my-api", "kept-plan-key")).contains(keptPlanKey);
+            assertThat(apiKeyService.getByApiAndMd5Key("my-api", md5("kept-plan-key"))).contains(keptPlanKey);
+        }
+
+        @Test
+        void should_drop_the_api_index_once_its_last_api_key_is_unregistered() {
+            apiKeyService.register(buildApiKeyOnPlan("my-api", "my-key", "plan-1"));
+
+            apiKeyService.unregisterByApiPlans("my-api", Set.of("plan-1"));
+
+            assertThat(cacheApiKeysByApi.containsKey("my-api")).isFalse();
+        }
+
+        @Test
+        void should_keep_api_keys_of_another_api_on_the_same_plan() {
+            ApiKey otherApiKey = buildApiKeyOnPlan("other-api", "my-key", "plan-1");
+            apiKeyService.register(buildApiKeyOnPlan("my-api", "my-key", "plan-1"));
+            apiKeyService.register(otherApiKey);
+
+            apiKeyService.unregisterByApiPlans("my-api", Set.of("plan-1"));
+
+            assertThat(apiKeyService.getByApiAndKey("my-api", "my-key")).isEmpty();
+            assertThat(apiKeyService.getByApiAndKey("other-api", "my-key")).contains(otherApiKey);
+        }
+
+        @Test
+        void should_keep_api_keys_without_plan() {
+            ApiKey keyWithoutPlan = buildApiKeyOnPlan("my-api", "my-key", null);
+            apiKeyService.register(keyWithoutPlan);
+
+            apiKeyService.unregisterByApiPlans("my-api", Set.of("plan-1"));
+
+            assertThat(apiKeyService.getByApiAndKey("my-api", "my-key")).contains(keyWithoutPlan);
+        }
+
+        @Test
+        void should_do_nothing_when_the_api_has_no_api_key() {
+            apiKeyService.unregisterByApiPlans("my-api", Set.of("plan-1"));
+
+            assertThat(cacheApiKeys.isEmpty()).isTrue();
+            assertThat(cacheApiKeysByApi.isEmpty()).isTrue();
+        }
+
+        private String md5(String key) {
+            return org.springframework.util.DigestUtils.md5DigestAsHex(key.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+
+        private ApiKey buildApiKeyOnPlan(String api, String key, String plan) {
+            ApiKey apiKey = buildApiKey(api, key, true);
+            apiKey.setPlan(plan);
+            return apiKey;
         }
     }
 
