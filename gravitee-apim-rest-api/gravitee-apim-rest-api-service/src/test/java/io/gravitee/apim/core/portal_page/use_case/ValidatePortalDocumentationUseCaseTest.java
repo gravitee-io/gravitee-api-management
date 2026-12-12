@@ -17,7 +17,12 @@ package io.gravitee.apim.core.portal_page.use_case;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import fixtures.core.model.PortalFixtures;
 import inmemory.ApiCrudServiceInMemory;
 import inmemory.ApiProductQueryServiceInMemory;
 import inmemory.PortalCrudServiceInMemory;
@@ -26,21 +31,30 @@ import inmemory.PortalNavigationItemsCrudServiceInMemory;
 import inmemory.PortalNavigationItemsQueryServiceInMemory;
 import inmemory.PortalPageContentCrudServiceInMemory;
 import inmemory.PortalPageContentQueryServiceInMemory;
+import io.gravitee.apim.core.api.service_provider.ApiTemplateModelProvider;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.environment.service_provider.EnvironmentTemplateModelProvider;
 import io.gravitee.apim.core.gravitee_markdown.GraviteeMarkdown;
+import io.gravitee.apim.core.gravitee_markdown.GraviteeMarkdownValidator;
 import io.gravitee.apim.core.portal.domain_service.PortalAutomationScopeDomainService;
 import io.gravitee.apim.core.portal.model.PortalArea;
 import io.gravitee.apim.core.portal.model.PortalId;
+import io.gravitee.apim.core.portal_page.domain_service.GraviteePortalPageContentValidatorService;
 import io.gravitee.apim.core.portal_page.domain_service.PortalDocumentationSyncDomainService;
+import io.gravitee.apim.core.portal_page.domain_service.PortalNavigationEnclosingApiDomainService;
 import io.gravitee.apim.core.portal_page.domain_service.PortalNavigationItemValidatorService;
+import io.gravitee.apim.core.portal_page.domain_service.PortalPageContentValidatorService;
 import io.gravitee.apim.core.portal_page.domain_service.ValidatePortalDocumentationDomainService;
+import io.gravitee.apim.core.portal_page.domain_service.ValidatePortalDocumentationWriteDomainService;
 import io.gravitee.apim.core.portal_page.domain_service.reconciliation.HomepageReconciler;
 import io.gravitee.apim.core.portal_page.exception.HomepageAlreadyExistsException;
+import io.gravitee.apim.core.portal_page.exception.PortalPageContentTemplateException;
 import io.gravitee.apim.core.portal_page.model.AutomationMetadata;
 import io.gravitee.apim.core.portal_page.model.GraviteeMarkdownPageContent;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentType;
+import io.gravitee.apim.core.portal_page.service_provider.PortalNavigationTemplatingService;
 import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.rest.api.service.common.HRIDToUUID;
 import java.util.List;
@@ -49,6 +63,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -71,11 +86,18 @@ class ValidatePortalDocumentationUseCaseTest {
     private final PortalNavigationItemsQueryServiceInMemory navQueryService = new PortalNavigationItemsQueryServiceInMemory(
         navCrudService.storage()
     );
+    private final PortalCrudServiceInMemory portalCrudService = new PortalCrudServiceInMemory();
+    private final PortalNavigationTemplatingService templatingService = mock(PortalNavigationTemplatingService.class);
     private PortalDocumentationSyncDomainService syncDomainService;
+    private ValidatePortalDocumentationWriteDomainService writeValidator;
+    private CreateOrUpdatePortalDocumentationUseCase write;
     private ValidatePortalDocumentationUseCase useCase;
 
     @BeforeEach
     void setUp() {
+        portalCrudService.initWith(
+            List.of(PortalFixtures.aPortal(PORTAL_ID, AUDIT_INFO.environmentId(), AUDIT_INFO.organizationId(), "Portal"))
+        );
         syncDomainService = new PortalDocumentationSyncDomainService(
             navCrudService,
             navQueryService,
@@ -88,12 +110,112 @@ class ValidatePortalDocumentationUseCaseTest {
                 new ApiCrudServiceInMemory()
             )
         );
-        useCase = new ValidatePortalDocumentationUseCase(
-            new ValidatePortalDocumentationDomainService(
-                new PortalAutomationScopeDomainService(new PortalCrudServiceInMemory(), () -> false)
-            ),
-            syncDomainService
+        writeValidator = aWriteValidator(new PortalAutomationScopeDomainService(portalCrudService, () -> false));
+        write = aWrite(writeValidator);
+        useCase = new ValidatePortalDocumentationUseCase(writeValidator);
+    }
+
+    private CreateOrUpdatePortalDocumentationUseCase aWrite(ValidatePortalDocumentationWriteDomainService aWriteValidator) {
+        return new CreateOrUpdatePortalDocumentationUseCase(aWriteValidator, contentCrudService, syncDomainService);
+    }
+
+    private ValidatePortalDocumentationWriteDomainService aWriteValidator(PortalAutomationScopeDomainService scopeEnforcer) {
+        var contentValidator = new GraviteePortalPageContentValidatorService(
+            new GraviteeMarkdownValidator(),
+            navQueryService,
+            mock(PortalNavigationEnclosingApiDomainService.class),
+            templatingService,
+            mock(ApiTemplateModelProvider.class),
+            mock(EnvironmentTemplateModelProvider.class)
         );
+        return new ValidatePortalDocumentationWriteDomainService(
+            new ValidatePortalDocumentationDomainService(scopeEnforcer),
+            PortalPageContentQueryServiceInMemory.sharing(contentCrudService.storage()),
+            new PortalPageContentValidatorService(List.of(contentValidator)),
+            syncDomainService,
+            scopeEnforcer
+        );
+    }
+
+    @Nested
+    class WhatTheWriteRefuses {
+
+        @Test
+        void should_report_blank_content_on_an_update() {
+            write.execute(input("Getting Started", PortalPageContentType.GRAVITEE_MARKDOWN, "# Hello", "/projects/alpha", 1));
+
+            assertReportsTheWriteRefusal(
+                writeValidator,
+                input("Getting Started", PortalPageContentType.GRAVITEE_MARKDOWN, "   ", "/projects/alpha", 1),
+                "Content must not be null or empty"
+            );
+        }
+
+        @Test
+        void should_report_a_template_value_the_page_cannot_render() {
+            write.execute(input("Getting Started", PortalPageContentType.GRAVITEE_MARKDOWN, "# Hello", "/projects/alpha", 1));
+            when(templatingService.renderGraviteeMarkdown(any())).thenThrow(
+                new PortalPageContentTemplateException("Invalid expression or value is missing for drp")
+            );
+
+            assertReportsTheWriteRefusal(
+                writeValidator,
+                input("Getting Started", PortalPageContentType.GRAVITEE_MARKDOWN, "${drp.missing}", "/projects/alpha", 1),
+                "Invalid expression or value is missing for drp"
+            );
+        }
+
+        @Test
+        void should_report_a_portal_that_does_not_exist() {
+            portalCrudService.reset();
+
+            assertReportsTheWriteRefusal(
+                writeValidator,
+                input("Getting Started", PortalPageContentType.GRAVITEE_MARKDOWN, "# Hello", "/projects/alpha", 1),
+                "does not exist in this environment"
+            );
+        }
+
+        @Test
+        void should_report_a_portal_that_does_not_exist_when_several_portals_are_allowed() {
+            portalCrudService.reset();
+            var severalPortals = aWriteValidator(new PortalAutomationScopeDomainService(portalCrudService, () -> true));
+
+            assertReportsTheWriteRefusal(
+                severalPortals,
+                input("Getting Started", PortalPageContentType.GRAVITEE_MARKDOWN, "# Hello", "/projects/alpha", 1),
+                "does not exist in this environment"
+            );
+        }
+
+        @Test
+        void should_report_a_second_homepage() {
+            syncDomainService.materialize(AUDIT_INFO, homepageContent("home-1", "Home"), PortalArea.HOMEPAGE, null);
+
+            assertReportsTheWriteRefusal(writeValidator, homepageInput("home-2", "Home 2"), "");
+        }
+    }
+
+    private void assertReportsTheWriteRefusal(
+        ValidatePortalDocumentationWriteDomainService aWriteValidator,
+        CreateOrUpdatePortalDocumentationUseCase.Input input,
+        String expectedInMessage
+    ) {
+        var storedContent = List.copyOf(contentCrudService.storage());
+        var storedNavigation = List.copyOf(navCrudService.storage());
+
+        var output = new ValidatePortalDocumentationUseCase(aWriteValidator).execute(input);
+
+        assertThat(contentCrudService.storage()).containsExactlyInAnyOrderElementsOf(storedContent);
+        assertThat(navCrudService.storage()).containsExactlyInAnyOrderElementsOf(storedNavigation);
+        var refusal = catchThrowable(() -> aWrite(aWriteValidator).execute(input));
+        assertThat(refusal).hasMessageContaining(expectedInMessage);
+        assertThat(output.errors())
+            .singleElement()
+            .satisfies(error -> {
+                assertThat(error.isSevere()).isTrue();
+                assertThat(error.getMessage()).isEqualTo(refusal.getMessage());
+            });
     }
 
     @AfterEach
@@ -107,13 +229,6 @@ class ValidatePortalDocumentationUseCaseTest {
         var output = useCase.execute(input("Getting Started", PortalPageContentType.GRAVITEE_MARKDOWN, "# Hello", "/projects/alpha", 1));
 
         assertThat(output.id()).isEqualTo(DOC_ID);
-        assertThat(output.errors()).isEmpty();
-    }
-
-    @Test
-    void should_not_block_when_referenced_portal_does_not_exist() {
-        var output = useCase.execute(input("Getting Started", PortalPageContentType.GRAVITEE_MARKDOWN, "# Hello", "/projects/alpha", 1));
-
         assertThat(output.errors()).isEmpty();
     }
 
@@ -152,16 +267,6 @@ class ValidatePortalDocumentationUseCaseTest {
         assertThat(output.errors())
             .extracting(Validator.Error::getMessage)
             .anyMatch(m -> m.contains("content"));
-    }
-
-    @Test
-    void should_reject_a_second_homepage_without_persisting_anything() {
-        syncDomainService.materialize(AUDIT_INFO, homepageContent("home-1", "Home"), PortalArea.HOMEPAGE, null);
-        var storageBefore = List.copyOf(navCrudService.storage());
-
-        assertThatThrownBy(() -> useCase.execute(homepageInput("home-2", "Home 2"))).isInstanceOf(HomepageAlreadyExistsException.class);
-
-        assertThat(navCrudService.storage()).containsExactlyInAnyOrderElementsOf(storageBefore);
     }
 
     @Test
@@ -204,23 +309,24 @@ class ValidatePortalDocumentationUseCaseTest {
         );
         var storageBefore = List.copyOf(navCrudService.storage());
 
-        assertThatThrownBy(() ->
-            useCase.execute(
-                new CreateOrUpdatePortalDocumentationUseCase.Input(
-                    AUDIT_INFO,
-                    DOC_ID,
-                    PORTAL_ID,
-                    "Getting Started",
-                    PortalPageContentType.GRAVITEE_MARKDOWN,
-                    "# New content",
-                    null,
-                    0,
-                    PortalArea.HOMEPAGE,
-                    null
-                )
+        var output = useCase.execute(
+            new CreateOrUpdatePortalDocumentationUseCase.Input(
+                AUDIT_INFO,
+                DOC_ID,
+                PORTAL_ID,
+                "Getting Started",
+                PortalPageContentType.GRAVITEE_MARKDOWN,
+                "# New content",
+                null,
+                0,
+                PortalArea.HOMEPAGE,
+                null
             )
-        ).isInstanceOf(HomepageAlreadyExistsException.class);
+        );
 
+        assertThat(output.errors())
+            .singleElement()
+            .satisfies(error -> assertThat(error.isSevere()).isTrue());
         assertThat(navCrudService.storage()).containsExactlyInAnyOrderElementsOf(storageBefore);
     }
 

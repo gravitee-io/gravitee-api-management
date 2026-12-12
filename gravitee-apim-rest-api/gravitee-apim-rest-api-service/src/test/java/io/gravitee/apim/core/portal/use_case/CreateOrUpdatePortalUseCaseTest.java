@@ -43,6 +43,7 @@ import io.gravitee.apim.core.portal.domain_service.PortalContentOwnershipDomainS
 import io.gravitee.apim.core.portal.domain_service.PortalNavigationSyncDomainService;
 import io.gravitee.apim.core.portal.domain_service.PortalUrlDomainService;
 import io.gravitee.apim.core.portal.domain_service.ValidatePortalDomainService;
+import io.gravitee.apim.core.portal.domain_service.ValidatePortalWriteDomainService;
 import io.gravitee.apim.core.portal.domain_service.navigation.plan.NavigationSyncPlanExecutor;
 import io.gravitee.apim.core.portal.model.NavigationPath;
 import io.gravitee.apim.core.portal.model.Portal;
@@ -109,7 +110,17 @@ class CreateOrUpdatePortalUseCaseTest {
         var scopeEnforcer = new PortalAutomationScopeDomainService(portals, properties);
         addresses = new PortalAddressDomainServiceInMemory(portals, installationAccessQueryService);
         return new CreateOrUpdatePortalUseCase(
-            new ValidatePortalDomainService(scopeEnforcer, new PortalUrlDomainService(installationAccessQueryService)),
+            new ValidatePortalWriteDomainService(
+                new ValidatePortalDomainService(scopeEnforcer, new PortalUrlDomainService(installationAccessQueryService)),
+                portals,
+                new PortalNavigationSyncDomainService(
+                    navQueryService,
+                    new AutomationManagedNavigationItemsQueryService(portalListingCrudService, navQueryService),
+                    new NavigationSyncPlanExecutor(navCrudService, navQueryService, pageContentCrudService),
+                    mock(PortalNavigationItemValidatorService.class)
+                ),
+                themeCrudService
+            ),
             portals,
             new PortalNavigationSyncDomainService(
                 navQueryService,

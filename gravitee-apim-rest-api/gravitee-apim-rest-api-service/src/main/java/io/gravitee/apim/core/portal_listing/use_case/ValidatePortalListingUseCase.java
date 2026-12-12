@@ -17,21 +17,22 @@ package io.gravitee.apim.core.portal_listing.use_case;
 
 import io.gravitee.apim.core.UseCase;
 import io.gravitee.apim.core.portal_listing.domain_service.ValidatePortalListingDomainService;
-import io.gravitee.apim.core.validation.Validator;
-import java.util.List;
+import io.gravitee.apim.core.portal_listing.domain_service.ValidatePortalListingWriteDomainService;
+import io.gravitee.apim.core.validation.DryRun;
 import lombok.RequiredArgsConstructor;
 
 @UseCase
 @RequiredArgsConstructor
 public class ValidatePortalListingUseCase {
 
-    private final ValidatePortalListingDomainService validator;
+    private final ValidatePortalListingWriteDomainService writeValidator;
 
     public CreateOrUpdatePortalListingUseCase.Output execute(CreateOrUpdatePortalListingUseCase.Input input) {
-        var result = validator.validateAndSanitize(
-            new ValidatePortalListingDomainService.Input(input.auditInfo(), input.listingId(), input.portalId(), input.apis())
+        var errors = DryRun.errorsOf(() ->
+            writeValidator.validate(
+                new ValidatePortalListingDomainService.Input(input.auditInfo(), input.listingId(), input.portalId(), input.apis())
+            )
         );
-        List<Validator.Error> errors = result.errors().orElseGet(List::of);
         return new CreateOrUpdatePortalListingUseCase.Output(input.listingId(), errors);
     }
 }

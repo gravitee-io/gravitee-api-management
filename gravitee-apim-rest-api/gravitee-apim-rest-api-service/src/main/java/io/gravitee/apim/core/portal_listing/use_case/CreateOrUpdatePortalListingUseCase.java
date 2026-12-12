@@ -22,6 +22,7 @@ import io.gravitee.apim.core.portal.model.PortalId;
 import io.gravitee.apim.core.portal_listing.crud_service.PortalListingCrudService;
 import io.gravitee.apim.core.portal_listing.domain_service.PortalListingSyncDomainService;
 import io.gravitee.apim.core.portal_listing.domain_service.ValidatePortalListingDomainService;
+import io.gravitee.apim.core.portal_listing.domain_service.ValidatePortalListingWriteDomainService;
 import io.gravitee.apim.core.portal_listing.model.PortalListing;
 import io.gravitee.apim.core.portal_listing.model.PortalListingApiEntry;
 import io.gravitee.apim.core.portal_listing.model.PortalListingId;
@@ -34,7 +35,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class CreateOrUpdatePortalListingUseCase {
 
-    private final ValidatePortalListingDomainService validator;
+    private final ValidatePortalListingWriteDomainService writeValidator;
     private final PortalListingCrudService portalListingCrudService;
     private final PortalListingSyncDomainService syncDomainService;
 
@@ -43,7 +44,7 @@ public class CreateOrUpdatePortalListingUseCase {
     public record Output(PortalListingId id, List<Validator.Error> errors) {}
 
     public Output execute(Input input) {
-        var validation = validator.validateAndSanitize(
+        var validation = writeValidator.validate(
             new ValidatePortalListingDomainService.Input(input.auditInfo(), input.listingId(), input.portalId(), input.apis())
         );
 
@@ -55,19 +56,9 @@ public class CreateOrUpdatePortalListingUseCase {
 
         var warnings = validation.warning().orElseGet(List::of);
 
-        var sanitized = validation.value().orElseThrow(() -> new ValidationDomainException("Unable to sanitize portal listing"));
+        var listing = validation.value().orElseThrow(() -> new ValidationDomainException("Unable to sanitize portal listing"));
 
-        var listing = PortalListing.of(
-            sanitized.listingId(),
-            input.auditInfo().environmentId(),
-            input.auditInfo().organizationId(),
-            sanitized.portalId(),
-            sanitized.apis() == null ? List.of() : sanitized.apis()
-        );
-
-        syncDomainService.validateForConflicts(input.auditInfo(), sanitized.portalId(), listing);
-
-        var existing = portalListingCrudService.findByIdAndEnvironmentId(sanitized.listingId(), input.auditInfo().environmentId());
+        var existing = portalListingCrudService.findByIdAndEnvironmentId(listing.getId(), input.auditInfo().environmentId());
         var previousApis = existing.map(PortalListing::getApis).orElseGet(List::of);
         var saved = existing.isPresent() ? portalListingCrudService.update(listing) : portalListingCrudService.create(listing);
 

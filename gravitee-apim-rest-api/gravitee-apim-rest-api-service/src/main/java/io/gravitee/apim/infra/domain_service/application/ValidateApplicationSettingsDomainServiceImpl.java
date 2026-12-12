@@ -39,10 +39,13 @@ import io.gravitee.rest.api.model.configuration.application.ApplicationGrantType
 import io.gravitee.rest.api.model.configuration.application.ApplicationTypeEntity;
 import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
+import io.gravitee.rest.api.service.ApplicationService;
 import io.gravitee.rest.api.service.ParameterService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.configuration.application.ApplicationTypeService;
 import io.gravitee.rest.api.service.exceptions.AbstractManagementException;
+import io.gravitee.rest.api.service.exceptions.ApplicationClientIdException;
+import io.gravitee.rest.api.service.exceptions.InvalidApplicationTypeException;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.security.cert.Certificate;
@@ -50,8 +53,11 @@ import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import joptsimple.internal.Strings;
 import lombok.CustomLog;
 import org.springframework.context.annotation.Lazy;
@@ -70,19 +76,22 @@ public class ValidateApplicationSettingsDomainServiceImpl implements ValidateApp
     private final ParameterService parameterService;
     private final ClientCertificateValidationDomainService clientCertificateValidationDomainService;
     private final ClientCertificateCrudService clientCertificateCrudService;
+    private final ApplicationService applicationService;
 
     public ValidateApplicationSettingsDomainServiceImpl(
         @Lazy ApplicationRepository applicationRepository,
         ApplicationTypeService applicationTypeService,
         ParameterService parameterService,
         ClientCertificateValidationDomainService clientCertificateValidationDomainService,
-        ClientCertificateCrudService clientCertificateCrudService
+        ClientCertificateCrudService clientCertificateCrudService,
+        @Lazy ApplicationService applicationService
     ) {
         this.applicationRepository = applicationRepository;
         this.applicationTypeService = applicationTypeService;
         this.parameterService = parameterService;
         this.clientCertificateValidationDomainService = clientCertificateValidationDomainService;
         this.clientCertificateCrudService = clientCertificateCrudService;
+        this.applicationService = applicationService;
     }
 
     @Override
@@ -90,6 +99,10 @@ public class ValidateApplicationSettingsDomainServiceImpl implements ValidateApp
         if (input.settings() == null) {
             // treat missing settings as a valid simple application to allow creation without explicit configuration
             return Result.ofValue(input.sanitized(ApplicationSettings.builder().app(new SimpleApplicationSettings()).build()));
+        }
+
+        if (countSettingsKinds(input.settings()) != 1) {
+            return Result.ofBoth(input, List.of(Error.severe("%s", new InvalidApplicationTypeException().getMessage())));
         }
 
         var errors = new ArrayList<Error>();
@@ -108,14 +121,34 @@ public class ValidateApplicationSettingsDomainServiceImpl implements ValidateApp
         return Result.ofBoth(input.sanitized(sanitizedBuilder.build()), errors);
     }
 
+    // As the import's application service counts them
+    private static long countSettingsKinds(ApplicationSettings settings) {
+        return Stream.of(settings.getApp(), settings.getOauth(), settings.getAgent()).filter(Objects::nonNull).count();
+    }
+
     private void validateSimpleSettings(Input input, ApplicationSettings.ApplicationSettingsBuilder sanitizedBuilder, List<Error> errors) {
         var simpleSettings = input.settings().getApp().toBuilder().build();
 
         if (StringUtils.isNotEmpty(simpleSettings.getClientId())) {
             errors.addAll(validateClientId(input.auditInfo().environmentId(), input.applicationId(), simpleSettings));
+        } else if (input.applicationId() != null) {
+            validateClientIdRemoval(input).ifPresent(errors::add);
         }
 
         sanitizedBuilder.app(simpleSettings);
+    }
+
+    // The update refuses it with the same rule
+    private Optional<Error> validateClientIdRemoval(Input input) {
+        try {
+            applicationService.refuseClientIdRemovalWithSubscriptions(
+                new ExecutionContext(input.auditInfo().organizationId(), input.auditInfo().environmentId()),
+                input.applicationId()
+            );
+            return Optional.empty();
+        } catch (ApplicationClientIdException e) {
+            return Optional.of(Error.severe("%s", e.getMessage()));
+        }
     }
 
     private void validateOAuthSettings(Input input, ApplicationSettings.ApplicationSettingsBuilder sanitizedBuilder, List<Error> errors) {

@@ -24,6 +24,7 @@ import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.api.model.crd.ApiCRDSpec;
 import io.gravitee.apim.core.api.model.crd.PlanCRD;
 import io.gravitee.apim.core.api.model.factory.ApiModelFactory;
+import io.gravitee.apim.core.api_product.query_service.ApiProductQueryService;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.category.domain_service.ValidateCategoryIdsDomainService;
 import io.gravitee.apim.core.cluster.domain_service.ClusterBindingPermissionDomainService;
@@ -63,6 +64,7 @@ import io.gravitee.definition.model.v4.nativeapi.NativeApi;
 import io.gravitee.definition.model.v4.nativeapi.NativeFlow;
 import io.gravitee.definition.model.v4.nativeapi.kafka.KafkaListener;
 import io.gravitee.definition.model.v4.plan.PlanStatus;
+import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity.ReferenceType;
 import io.gravitee.rest.api.service.exceptions.AbstractManagementException;
 import io.gravitee.rest.api.service.exceptions.ApiNotDeployableException;
 import io.gravitee.rest.api.service.exceptions.InvalidDataException;
@@ -130,6 +132,8 @@ public class ValidateApiCRDDomainService implements Validator<ValidateApiCRDDoma
     private final ApiPrimaryOwnerDomainService apiPrimaryOwnerDomainService;
 
     private final ApiFolderConflictsDomainService apiFolderConflictsValidator;
+
+    private final ApiProductQueryService apiProductQueryService;
 
     @Override
     public Validator.Result<ValidateApiCRDDomainService.Input> validateAndSanitize(ValidateApiCRDDomainService.Input input) {
@@ -270,6 +274,9 @@ public class ValidateApiCRDDomainService implements Validator<ValidateApiCRDDoma
                     apiType(sanitizedSpec),
                     sanitizedSpec.getEndpointGroups()
                 );
+                existingApi
+                    .filter(api -> api.getLifecycleState() != Api.LifecycleState.STARTED)
+                    .ifPresent(api -> validatePublishedPlanToStart(api.getId(), input.auditInfo().environmentId(), sanitizedSpec));
             } catch (ApiNotDeployableException e) {
                 errors.add(Error.severe(e.getMessage()));
             }
@@ -353,6 +360,30 @@ public class ValidateApiCRDDomainService implements Validator<ValidateApiCRDDoma
             auditInfo.environmentId(),
             auditInfo.organizationId()
         );
+    }
+
+    // The import starts a stored API once the spec's plans are written, and the start refuses an API without a published plan
+    // of its own or of an API product: refuse it here, or a failure leaves the API saved but not started
+    private void validatePublishedPlanToStart(String apiId, String environmentId, ApiCRDSpec spec) {
+        var specPublishesAPlan = plansOf(spec)
+            .stream()
+            .anyMatch(plan -> isPublishedOrDeprecated(plan.getStatus()));
+        if (!specPublishesAPlan && !anApiProductPublishesAPlan(apiId, environmentId)) {
+            throw ApiNotDeployableException.withoutPublishedPlanToStart(apiId);
+        }
+    }
+
+    private boolean anApiProductPublishesAPlan(String apiId, String environmentId) {
+        return apiProductQueryService
+            .findByApiId(apiId)
+            .stream()
+            .filter(product -> Objects.equals(product.getEnvironmentId(), environmentId))
+            .flatMap(product -> planQueryService.findAllByReferenceIdAndReferenceType(product.getId(), ReferenceType.API_PRODUCT).stream())
+            .anyMatch(plan -> isPublishedOrDeprecated(plan.getPlanStatus()));
+    }
+
+    private static boolean isPublishedOrDeprecated(PlanStatus status) {
+        return status == PlanStatus.PUBLISHED || status == PlanStatus.DEPRECATED;
     }
 
     private static void validatePageParents(List<Page> pages) {
