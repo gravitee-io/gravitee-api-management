@@ -17,7 +17,7 @@
 import { ChangeDetectionStrategy, Component, Inject } from '@angular/core';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { FormControl, FormGroup } from '@angular/forms';
-import { groupBy, map } from 'lodash';
+import { difference, groupBy, map } from 'lodash';
 
 import { Hooks } from '../../../entities/notification/hooks';
 import { Notifier } from '../../../entities/notification/notifier';
@@ -70,18 +70,22 @@ export class NotificationEditDialogComponent {
 
     const cleansedGroups = raw.groups ? Object.values(raw.groups).filter(g => g !== this.primaryOwner) : [];
 
+    // A group's events show as checked, but saving one would leave the user subscribed after leaving the group.
+    const groupOnlyHooks = difference(this.notification.groupHooks, this.notification.hooks);
+    const checkedHooks = Object.values(raw.hooks)
+      .map(category => {
+        return Object.entries(category)
+          .filter(([_, value]) => value)
+          .map(([key, _]) => key);
+      })
+      .flat();
+
     this.dialogRef.close({
       ...this.notification,
       config: raw?.notifier?.config,
       useSystemProxy: raw?.notifier?.useSystemProxy,
       groups: cleansedGroups,
-      hooks: Object.values(raw.hooks)
-        .map(category => {
-          return Object.entries(category)
-            .filter(([_, value]) => value)
-            .map(([key, _]) => key);
-        })
-        .flat(),
+      hooks: difference(checkedHooks, groupOnlyHooks),
     });
     this.notification.groups = cleansedGroups;
   }
