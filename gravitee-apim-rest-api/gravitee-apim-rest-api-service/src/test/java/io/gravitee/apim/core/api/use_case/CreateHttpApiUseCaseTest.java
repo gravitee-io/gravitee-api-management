@@ -75,10 +75,12 @@ import io.gravitee.common.http.HttpMethod;
 import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.definition.model.RequestValidation;
 import io.gravitee.definition.model.flow.Operator;
+import io.gravitee.definition.model.guardrail.GuardrailSteps;
 import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.definition.model.v4.flow.Flow;
 import io.gravitee.definition.model.v4.flow.selector.ConditionSelector;
 import io.gravitee.definition.model.v4.flow.selector.HttpSelector;
+import io.gravitee.definition.model.v4.flow.step.Step;
 import io.gravitee.definition.model.v4.listener.http.HttpListener;
 import io.gravitee.repository.management.model.Parameter;
 import io.gravitee.repository.management.model.ParameterReferenceType;
@@ -442,6 +444,49 @@ class CreateHttpApiUseCaseTest {
             soft.assertThat(apiCrudService.storage()).extracting(Api::getId).containsExactly("supplied-id");
             soft.assertThat(auditCrudService.storage()).isNotEmpty().extracting(AuditEntity::getReferenceId).containsOnly("supplied-id");
         });
+    }
+
+    @Test
+    void should_create_the_api_with_the_internal_flow_it_is_given() {
+        var step = Step.builder().policy("platform-policy").configuration("{}").build();
+        var internalFlow = Flow.builder().name("platform").enabled(true).request(List.of(step)).build();
+        var newApi = NewApiFixtures.aProxyApiV4().toBuilder().internalFlow(internalFlow).build();
+
+        var output = useCase.execute(new Input(newApi, AUDIT_INFO));
+
+        SoftAssertions.assertSoftly(soft -> {
+            soft.assertThat(output.api().getApiDefinitionHttpV4().getInternalFlow()).isEqualTo(internalFlow);
+            soft
+                .assertThat(apiCrudService.storage())
+                .singleElement()
+                .extracting(api -> api.getApiDefinitionHttpV4().getInternalFlow())
+                .isEqualTo(internalFlow);
+        });
+    }
+
+    @Test
+    void should_refuse_an_internal_flow_running_a_guardrail_and_create_nothing() {
+        // Given
+        var internalFlow = Flow.builder()
+            .name("platform")
+            .enabled(true)
+            .response(List.of(GuardrailSteps.of("guardrail-id", "Guardrail")))
+            .build();
+        var newApi = NewApiFixtures.aProxyApiV4().toBuilder().internalFlow(internalFlow).build();
+
+        // When
+        var thrown = catchThrowable(() -> useCase.execute(new Input(newApi, AUDIT_INFO)));
+
+        // Then
+        assertThat(thrown).isInstanceOf(ValidationDomainException.class).hasMessageContaining("Guardrail");
+        assertThat(apiCrudService.storage()).isEmpty();
+    }
+
+    @Test
+    void should_create_the_api_without_an_internal_flow_when_it_is_given_none() {
+        var output = useCase.execute(new Input(NewApiFixtures.aProxyApiV4(), AUDIT_INFO));
+
+        assertThat(output.api().getApiDefinitionHttpV4().getInternalFlow()).isNull();
     }
 
     @Test

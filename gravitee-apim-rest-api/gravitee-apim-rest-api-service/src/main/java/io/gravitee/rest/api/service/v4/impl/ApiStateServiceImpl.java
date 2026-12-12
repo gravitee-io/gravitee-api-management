@@ -235,7 +235,7 @@ public class ApiStateServiceImpl implements ApiStateService {
     ) {
         log.debug("Deploy API: {}", apiToDeploy.getId());
 
-        if (!apiValidationService.canDeploy(executionContext, apiToDeploy.getId())) {
+        if (!apiValidationService.canDeploy(executionContext, apiToDeploy)) {
             throw new ApiNotDeployableException(
                 "The api {" + apiToDeploy.getId() + "} can not be deployed without at least one published plan"
             );
@@ -370,7 +370,7 @@ public class ApiStateServiceImpl implements ApiStateService {
 
     @Override
     public GenericApiEntity start(ExecutionContext executionContext, String apiId, String userId) {
-        if (!apiValidationService.canDeploy(executionContext, apiId)) {
+        if (!apiValidationService.canDeploy(executionContext, apiSearchService.findRepositoryApiById(executionContext, apiId))) {
             throw new ApiNotDeployableException("The API {" + apiId + "} can not be started without at least one published plan");
         }
 
