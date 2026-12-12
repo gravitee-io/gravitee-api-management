@@ -15,13 +15,24 @@
  */
 package io.gravitee.rest.api.management.security.config;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import io.gravitee.rest.api.model.EnvironmentEntity;
 import io.gravitee.rest.api.security.config.AbstractSecurityConfigurerAdapterTest;
+import io.gravitee.rest.api.service.EnvironmentService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.web.servlet.ResultActions;
@@ -39,6 +50,18 @@ import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 )
 class BasicSecurityConfigurerAdapterTest extends AbstractSecurityConfigurerAdapterTest {
 
+    @Autowired
+    private EnvironmentService environmentService;
+
+    @BeforeEach
+    void stub_default_environment() {
+        EnvironmentEntity environment = new EnvironmentEntity();
+        environment.setId("DEFAULT");
+        environment.setOrganizationId("DEFAULT");
+        when(environmentService.findById(any())).thenReturn(environment);
+        when(environmentService.findByOrgAndIdOrHrid(any(), any())).thenReturn(environment);
+    }
+
     @Override
     protected String getPath() {
         return "/openapi.json";
@@ -47,6 +70,36 @@ class BasicSecurityConfigurerAdapterTest extends AbstractSecurityConfigurerAdapt
     @Test
     void should_refuse_to_start_with_a_weak_jwt_secret() {
         assertStartupRefusedWithJwtSecret(BasicSecurityConfigurerAdapter.class, "too-short-jwt-secret");
+    }
+
+    /**
+     * A path let through reaches the dispatcher, which has no handler for it (404); any other is challenged (401).
+     * Organization-level rules also apply under an environment, as the former {@code /organizations/**} Ant patterns did.
+     */
+    @ParameterizedTest(name = "{0} {1} -> {2}")
+    @CsvSource(
+        {
+            "GET, /organizations/DEFAULT/console/settings, 404",
+            "GET, /organizations/DEFAULT/social-identities, 404",
+            "GET, /organizations/DEFAULT/users/custom-fields, 404",
+            "GET, /organizations/DEFAULT/configuration/rolescopes, 404",
+            "GET, /organizations/DEFAULT/configuration/password-policy, 404",
+            "GET, /organizations/DEFAULT/environments/DEFAULT/configuration/rolescopes, 404",
+            "GET, /organizations/DEFAULT/environments/DEFAULT/users/custom-fields, 404",
+            "GET, /organizations/DEFAULT/environments/DEFAULT/entrypoints, 404",
+            "POST, /organizations/DEFAULT/users/my-user/changePassword, 404",
+            "POST, /organizations/DEFAULT/environments/DEFAULT/users/my-user/changePassword, 404",
+            "OPTIONS, /organizations/DEFAULT/environments/DEFAULT/apis/my-api/plans, 404",
+            "GET, /organizations/DEFAULT/users, 401",
+            "GET, /organizations/DEFAULT/configuration/identities, 401",
+            "GET, /organizations/DEFAULT/environments/DEFAULT/configuration/categories, 401",
+            "GET, /organizations/DEFAULT/environments/DEFAULT/apis/my-api, 401",
+            "PUT, /organizations/DEFAULT/environments/DEFAULT/applications/my-application, 401",
+            "GET, /organizations/DEFAULT/environments/DEFAULT/platform/analytics, 401",
+        }
+    )
+    void should_apply_the_access_rules_to_anonymous_requests(String method, String path, int expectedStatus) throws Exception {
+        assertEquals(expectedStatus, mockMvc.perform(request(HttpMethod.valueOf(method), path)).andReturn().getResponse().getStatus());
     }
 
     @Test

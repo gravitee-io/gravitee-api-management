@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.gravitee.node.api.healthcheck.Result;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
+import io.vertx.core.internal.CloseableResource;
 import io.vertx.core.internal.VertxInternal;
 import io.vertx.core.net.NetClient;
 import io.vertx.core.net.NetServer;
@@ -91,6 +92,7 @@ class HttpServerProbeTest {
     void should_not_register_a_new_net_client_on_every_check() throws Exception {
         check();
         long afterFirstCheck = registeredNetClients();
+        assertThat(afterFirstCheck).isEqualTo(1);
 
         for (int i = 0; i < 9; i++) {
             check();
@@ -104,16 +106,23 @@ class HttpServerProbeTest {
     }
 
     /**
-     * Vert.x keeps every client it creates in the private {@code children} map of its owner's close future, and
-     * only releases them when that owner closes. Counting them is the only way to observe from a test that a
-     * client is retained for the whole life of the node rather than released after the check that created it.
+     * Vert.x keeps every client it creates in the private {@code children} map of its owner's close future, behind a
+     * {@link CloseableResource} since 5.2, and only releases them when that owner closes. Counting them is the only way to
+     * observe from a test that a client is retained for the whole life of the node rather than released after the check
+     * that created it.
      */
     private long registeredNetClients() throws Exception {
         Object closeFuture = ((VertxInternal) vertx).closeFuture();
         Field childrenField = closeFuture.getClass().getDeclaredField("children");
         childrenField.setAccessible(true);
         Map<?, ?> children = (Map<?, ?>) childrenField.get(closeFuture);
-        return children == null ? 0 : children.keySet().stream().filter(NetClient.class::isInstance).count();
+        return children == null
+            ? 0
+            : children.keySet().stream().map(HttpServerProbeTest::unwrap).filter(NetClient.class::isInstance).count();
+    }
+
+    private static Object unwrap(Object child) {
+        return child instanceof CloseableResource<?> resource ? resource.get() : child;
     }
 
     private static <T> T await(Future<T> future) throws Exception {

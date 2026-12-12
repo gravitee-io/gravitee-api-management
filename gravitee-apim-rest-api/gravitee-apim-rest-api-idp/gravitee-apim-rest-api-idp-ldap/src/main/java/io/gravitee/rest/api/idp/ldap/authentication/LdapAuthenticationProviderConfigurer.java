@@ -21,7 +21,7 @@ import lombok.CustomLog;
 import org.springframework.ldap.core.support.BaseLdapPathContextSource;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
-import org.springframework.security.config.annotation.ObjectPostProcessor;
+import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.SecurityConfigurerAdapter;
 import org.springframework.security.config.annotation.authentication.ProviderManagerBuilder;
 import org.springframework.security.config.annotation.web.configurers.ChannelSecurityConfigurer;
@@ -32,7 +32,7 @@ import org.springframework.security.ldap.authentication.*;
 import org.springframework.security.ldap.authentication.LdapAuthenticationProvider;
 import org.springframework.security.ldap.search.FilterBasedLdapUserSearch;
 import org.springframework.security.ldap.search.LdapUserSearch;
-import org.springframework.security.ldap.server.ApacheDSContainer;
+import org.springframework.security.ldap.server.UnboundIdContainer;
 import org.springframework.security.ldap.userdetails.*;
 import org.springframework.util.Assert;
 
@@ -319,9 +319,13 @@ public class LdapAuthenticationProviderConfigurer<B extends ProviderManagerBuild
     }
 
     @Override
-    public void configure(B builder) throws Exception {
-        LdapAuthenticationProvider provider = postProcess(build());
-        builder.authenticationProvider(provider);
+    public void configure(B builder) {
+        try {
+            LdapAuthenticationProvider provider = postProcess(build());
+            builder.authenticationProvider(provider);
+        } catch (Exception e) {
+            throw new IllegalStateException("Unable to configure the LDAP authentication provider", e);
+        }
     }
 
     /**
@@ -480,9 +484,9 @@ public class LdapAuthenticationProviderConfigurer<B extends ProviderManagerBuild
             if (url != null) {
                 return contextSource;
             }
-            ApacheDSContainer apacheDsContainer = new ApacheDSContainer(root, ldif);
-            apacheDsContainer.setPort(getPort());
-            postProcess(apacheDsContainer);
+            UnboundIdContainer embeddedLdapContainer = new UnboundIdContainer(root, ldif);
+            embeddedLdapContainer.setPort(getPort());
+            postProcess(embeddedLdapContainer);
             return contextSource;
         }
 

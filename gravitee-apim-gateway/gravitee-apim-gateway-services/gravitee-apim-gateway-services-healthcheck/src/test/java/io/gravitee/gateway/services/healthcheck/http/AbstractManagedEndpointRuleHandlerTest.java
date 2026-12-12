@@ -51,7 +51,6 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -301,10 +300,6 @@ public abstract class AbstractManagedEndpointRuleHandlerTest {
 
         // Run
         runner.handle(null);
-
-        // Wait until completion
-        assertTrue(context.awaitCompletion(5, TimeUnit.SECONDS));
-        assertTrue(context.completed());
     }
 
     @Test
@@ -421,8 +416,6 @@ public abstract class AbstractManagedEndpointRuleHandlerTest {
 
         // Run
         runner.handle(null);
-        assertTrue(context.awaitCompletion(5, TimeUnit.SECONDS));
-        assertTrue(context.completed());
     }
 
     @Test

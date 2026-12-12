@@ -81,7 +81,7 @@
             Versions of artifacts the distribution uses directly and the APIM core does not manage
             through gravitee-apim-bom; anything it does manage takes its version from the BOM.
         -->
-        <gravitee-connector-http.version>6.0.9</gravitee-connector-http.version>
+        <gravitee-connector-http.version>7.0.0-alpha.1</gravitee-connector-http.version>
 
         <!-- Build plugins the distribution drives itself -->
         <maven-dependency-plugin.version>3.11.0</maven-dependency-plugin.version>
@@ -224,7 +224,7 @@
     <gravitee-resource-schema-registry-http.version>1.0.2</gravitee-resource-schema-registry-http.version>
     <gravitee-resource-storage-azure-blob.version>1.1.1</gravitee-resource-storage-azure-blob.version>
     <gravitee-reactor-message.version>11.1.2</gravitee-reactor-message.version>
-    <gravitee-reactor-native-kafka.version>9.1.0-alpha.8</gravitee-reactor-native-kafka.version>
+    <gravitee-reactor-native-kafka.version>10.0.0-alpha.1</gravitee-reactor-native-kafka.version>
     <gravitee-reactor-mcp-proxy.version>7.1.6</gravitee-reactor-mcp-proxy.version>
     <gravitee-reactor-llm-proxy.version>6.1.1</gravitee-reactor-llm-proxy.version>
     <gravitee-reactor-a2a-proxy.version>2.1.6</gravitee-reactor-a2a-proxy.version>
