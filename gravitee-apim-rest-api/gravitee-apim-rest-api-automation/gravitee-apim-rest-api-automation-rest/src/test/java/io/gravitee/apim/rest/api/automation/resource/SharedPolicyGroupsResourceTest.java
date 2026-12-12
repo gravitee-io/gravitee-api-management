@@ -21,16 +21,22 @@ import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import inmemory.SharedPolicyGroupCrudServiceInMemory;
+import io.gravitee.apim.core.plugin.model.FlowPhase;
+import io.gravitee.apim.core.policy.domain_service.PolicyValidationDomainService;
+import io.gravitee.apim.core.policy.exception.UnexpectedPoliciesException;
 import io.gravitee.apim.core.shared_policy_group.model.SharedPolicyGroup;
 import io.gravitee.apim.core.shared_policy_group.use_case.CreateSharedPolicyGroupUseCase;
 import io.gravitee.apim.core.shared_policy_group.use_case.UpdateSharedPolicyGroupUseCase;
+import io.gravitee.apim.rest.api.automation.model.SharedPolicyGroupState;
 import io.gravitee.apim.rest.api.automation.resource.base.AbstractResourceTest;
+import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.IdBuilder;
@@ -54,6 +60,9 @@ class SharedPolicyGroupsResourceTest extends AbstractResourceTest {
 
     @Inject
     UpdateSharedPolicyGroupUseCase updateSharedPolicyGroupUseCase;
+
+    @Inject
+    PolicyValidationDomainService policyValidationDomainService;
 
     @Override
     protected String contextPath() {
@@ -175,6 +184,67 @@ class SharedPolicyGroupsResourceTest extends AbstractResourceTest {
             try (var response = rootTarget().queryParam("dryRun", dryRun).queryParam("legacy", legacy).request().put(Entity.json(spec))) {
                 return response.getStatus();
             }
+        }
+    }
+
+    @Nested
+    class WhatTheImportRefuses {
+
+        private final IdBuilder ids = IdBuilder.builder(new ExecutionContext(ORGANIZATION, ENVIRONMENT), HRID);
+
+        @BeforeEach
+        void givenAStoredProxyRequestGroup() {
+            sharedPolicyGroupCrudService.initWith(
+                List.of(
+                    SharedPolicyGroup.builder()
+                        .id(ids.buildId())
+                        .crossId(ids.buildCrossId())
+                        .name("existing")
+                        .apiType(ApiType.PROXY)
+                        .phase(FlowPhase.REQUEST)
+                        .environmentId(ENVIRONMENT)
+                        .organizationId(ORGANIZATION)
+                        .build()
+                )
+            );
+        }
+
+        @AfterEach
+        void tearDown() {
+            sharedPolicyGroupCrudService.reset();
+            reset(policyValidationDomainService, updateSharedPolicyGroupUseCase);
+        }
+
+        @Test
+        void should_report_on_a_dry_run_steps_that_do_not_fit_the_spec_type_and_phase_as_the_import_refuses_them() {
+            doThrow(new UnexpectedPoliciesException(List.of("IPFiltering"), "MESSAGE", "PUBLISH"))
+                .when(policyValidationDomainService)
+                .validatePoliciesFlowPhase(any(), eq(ApiType.MESSAGE), eq(FlowPhase.PUBLISH));
+
+            assertTheDryRunReportsWhatTheImportRefuses("Unexpected policies [IPFiltering] for API type MESSAGE and phase PUBLISH");
+        }
+
+        @Test
+        void should_report_on_a_dry_run_steps_that_do_not_fit_the_stored_type_and_phase_as_the_import_refuses_them() {
+            doThrow(new UnexpectedPoliciesException(List.of("Message Filtering"), "PROXY", "REQUEST"))
+                .when(policyValidationDomainService)
+                .validatePoliciesFlowPhase(any(), eq(ApiType.PROXY), eq(FlowPhase.REQUEST));
+
+            assertTheDryRunReportsWhatTheImportRefuses("Unexpected policies [Message Filtering] for API type PROXY and phase REQUEST");
+        }
+
+        private void assertTheDryRunReportsWhatTheImportRefuses(String refusal) {
+            var spec = readJSON("shared-policy-group.json").replace("\"PROXY\"", "\"MESSAGE\"").replace("\"REQUEST\"", "\"PUBLISH\"");
+
+            try (var dryRun = rootTarget().queryParam("dryRun", true).request().put(Entity.json(spec))) {
+                assertThat(dryRun.getStatus()).isEqualTo(200);
+                assertThat(dryRun.readEntity(SharedPolicyGroupState.class).getErrors().getSevere()).containsExactly(refusal);
+            }
+            try (var write = rootTarget().request().put(Entity.json(spec))) {
+                assertThat(write.getStatus()).isEqualTo(400);
+                assertThat(write.readEntity(String.class)).contains(refusal);
+            }
+            verify(updateSharedPolicyGroupUseCase, never()).execute(any());
         }
     }
 }

@@ -18,10 +18,12 @@ package io.gravitee.apim.core.shared_policy_group.domain_service;
 import io.gravitee.apim.core.DomainService;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.shared_policy_group.crud_service.SharedPolicyGroupCrudService;
+import io.gravitee.apim.core.shared_policy_group.model.SharedPolicyGroup;
 import io.gravitee.apim.core.shared_policy_group.model.SharedPolicyGroupCRD;
 import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.rest.api.service.common.IdBuilder;
 import java.util.ArrayList;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 
 /**
@@ -70,11 +72,10 @@ public class ValidateSharedPolicyGroupCRDDomainService implements Validator<Vali
             .ifPresentOrElse(
                 spg -> {
                     input.crd.setSharedPolicyGroupId(spg.getId());
-                    validateUpdateSharedPolicyGroupDomainService
-                        .validateAndSanitize(
-                            new ValidateUpdateSharedPolicyGroupDomainService.Input(input.auditInfo, input.crd.toSharedPolicyGroup())
-                        )
-                        .peek(i -> {}, errors::addAll);
+                    // The spec's steps must fit the spec's own API type and phase, and the update, which keeps the stored
+                    // type and phase, checks them against those too
+                    validateUpdate(input.auditInfo, input.crd.toSharedPolicyGroup(), errors);
+                    validateUpdate(input.auditInfo, spg.update(input.crd.toUpdateSharedPolicyGroup()), errors);
                 },
                 () ->
                     validateCreateSharedPolicyGroupDomainService
@@ -85,5 +86,15 @@ public class ValidateSharedPolicyGroupCRDDomainService implements Validator<Vali
             );
 
         return Validator.Result.ofBoth(new Input(input.auditInfo(), sanitizedBuilder.build()), errors);
+    }
+
+    private void validateUpdate(AuditInfo auditInfo, SharedPolicyGroup sharedPolicyGroup, List<Error> errors) {
+        validateUpdateSharedPolicyGroupDomainService
+            .validateAndSanitize(new ValidateUpdateSharedPolicyGroupDomainService.Input(auditInfo, sharedPolicyGroup))
+            .errors()
+            .orElseGet(List::of)
+            .stream()
+            .filter(error -> !errors.contains(error))
+            .forEach(errors::add);
     }
 }
