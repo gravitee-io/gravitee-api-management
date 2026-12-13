@@ -37,6 +37,7 @@ import io.gravitee.apim.core.subscription.use_case.AcceptSubscriptionUseCase;
 import io.gravitee.apim.core.subscription.use_case.RejectSubscriptionUseCase;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.model.Api;
+import io.gravitee.rest.api.management.v2.rest.model.AcceptedSubscription;
 import io.gravitee.rest.api.management.v2.rest.model.ApiKeyMode;
 import io.gravitee.rest.api.management.v2.rest.model.BaseApplication;
 import io.gravitee.rest.api.management.v2.rest.model.BasePlan;
@@ -326,6 +327,40 @@ public class ApiSubscriptionsResourceTest extends AbstractResourceTest {
         }
 
         @Test
+        public void should_not_return_the_integration_error_when_creating_and_auto_processing() {
+            when(subscriptionService.create(eq(GraviteeContext.getExecutionContext()), any(NewSubscriptionEntity.class), any())).thenReturn(
+                SubscriptionFixtures.aSubscriptionEntity()
+                    .toBuilder()
+                    .id(SUBSCRIPTION)
+                    .application(APPLICATION)
+                    .plan(PLAN)
+                    .status(SubscriptionStatus.PENDING)
+                    .build()
+            );
+            doReturn(
+                new AcceptSubscriptionUseCase.Output(
+                    fixtures.core.model.SubscriptionFixtures.aSubscription()
+                        .toBuilder()
+                        .id(SUBSCRIPTION)
+                        .planId(PLAN)
+                        .applicationId(APPLICATION)
+                        .status(io.gravitee.apim.core.subscription.model.SubscriptionEntity.Status.REJECTED)
+                        .build(),
+                    "agent error"
+                )
+            )
+                .when(acceptSubscriptionUseCase)
+                .execute(any());
+
+            final Response response = target
+                .request()
+                .post(Entity.json(SubscriptionFixtures.aCreateSubscription().applicationId(APPLICATION).planId(PLAN).customApiKey(null)));
+
+            assertThat(response.getStatus()).isEqualTo(CREATED_201);
+            assertThat(response.readEntity(String.class)).doesNotContain("integrationError").doesNotContain("agent error");
+        }
+
+        @Test
         public void should_create_subscription_with_null_custom_api_key_and_auto_process_it_if_pending() {
             final CreateSubscription createSubscription = SubscriptionFixtures.aCreateSubscription()
                 .applicationId(APPLICATION)
@@ -504,6 +539,36 @@ public class ApiSubscriptionsResourceTest extends AbstractResourceTest {
                 soft.assertThat(input.reasonMessage()).isEqualTo(acceptSubscription.getReason());
                 soft.assertThat(input.customKey()).isEqualTo(acceptSubscription.getCustomApiKey());
             });
+        }
+
+        @Test
+        public void should_return_the_integration_error_in_the_accept_answer() {
+            doReturn(
+                new AcceptSubscriptionUseCase.Output(
+                    fixtures.core.model.SubscriptionFixtures.aSubscription()
+                        .toBuilder()
+                        .id(SUBSCRIPTION)
+                        .planId(PLAN)
+                        .applicationId(APPLICATION)
+                        .status(io.gravitee.apim.core.subscription.model.SubscriptionEntity.Status.REJECTED)
+                        .reasonMessage("Solace could not create the access")
+                        .build(),
+                    "Registration [registration-1] already holds CN [consumer-beta]"
+                )
+            )
+                .when(acceptSubscriptionUseCase)
+                .execute(any());
+
+            final Response response = target.request().post(Entity.json(SubscriptionFixtures.anAcceptSubscription()));
+
+            assertThat(response)
+                .hasStatus(OK_200)
+                .asEntity(AcceptedSubscription.class)
+                .satisfies(accepted -> {
+                    assertThat(accepted.getIntegrationError()).isEqualTo("Registration [registration-1] already holds CN [consumer-beta]");
+                    assertThat(accepted.getStatus().name()).isEqualTo("REJECTED");
+                    assertThat(accepted.getId()).isEqualTo(SUBSCRIPTION);
+                });
         }
 
         @Test

@@ -49,6 +49,7 @@ public class MongoCnReservationRepository implements CnReservationRepository {
     private static final String LATEST_CERTIFICATE_EXPIRY = "latestCertificateExpiry";
     private static final String UPDATED_AT = "updatedAt";
     private static final String SENT = "sent";
+    private static final String APPROVAL_IN_FLIGHT_UNTIL = "approvalInFlightUntil";
 
     private final CnReservationMongoRepository internalRepository;
     private final GraviteeMapper mapper;
@@ -166,6 +167,30 @@ public class MongoCnReservationRepository implements CnReservationRepository {
             return mongoTemplate.updateFirst(query, update, CnReservationMongo.class).getModifiedCount() > 0;
         } catch (Exception e) {
             throw new TechnicalException("Failed to mark CN reservation " + id + " as sent", e);
+        }
+    }
+
+    @Override
+    public boolean markApprovalInFlight(String id, Date until, Date updatedAt) throws TechnicalException {
+        log.debug("MongoCnReservationRepository.markApprovalInFlight({})", id);
+        try {
+            var query = Query.query(Criteria.where(ID).is(id));
+            var update = new Update().set(APPROVAL_IN_FLIGHT_UNTIL, until).set(UPDATED_AT, updatedAt);
+            return mongoTemplate.updateFirst(query, update, CnReservationMongo.class).getMatchedCount() > 0;
+        } catch (Exception e) {
+            throw new TechnicalException("Failed to mark an approval in flight on CN reservation " + id, e);
+        }
+    }
+
+    @Override
+    public boolean clearApprovalInFlight(String id, Date until) throws TechnicalException {
+        log.debug("MongoCnReservationRepository.clearApprovalInFlight({})", id);
+        try {
+            var query = Query.query(Criteria.where(ID).is(id).and(APPROVAL_IN_FLIGHT_UNTIL).is(until));
+            var update = new Update().unset(APPROVAL_IN_FLIGHT_UNTIL);
+            return mongoTemplate.updateFirst(query, update, CnReservationMongo.class).getModifiedCount() > 0;
+        } catch (Exception e) {
+            throw new TechnicalException("Failed to clear the approval in flight on CN reservation " + id, e);
         }
     }
 

@@ -19,8 +19,10 @@ import fakes.FakeAnalyticsQueryService;
 import fakes.FakeApiHealthQueryService;
 import fakes.FakeApiImagesService;
 import io.gravitee.apim.core.api.service_provider.ApiImagesServiceProvider;
+import io.gravitee.apim.core.subscription.domain_service.FederatedMtlsApprovalDomainService;
 import io.gravitee.common.event.EventManager;
 import io.gravitee.common.event.impl.EventManagerImpl;
+import org.mockito.Mockito;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -45,5 +47,10 @@ public class FakeConfiguration {
     @Bean
     public ApiImagesServiceProvider apiImagesServiceProvider() {
         return new FakeApiImagesService();
+    }
+
+    @Bean
+    public FederatedMtlsApprovalDomainService federatedMtlsApprovalDomainService() {
+        return Mockito.mock(FederatedMtlsApprovalDomainService.class);
     }
 }

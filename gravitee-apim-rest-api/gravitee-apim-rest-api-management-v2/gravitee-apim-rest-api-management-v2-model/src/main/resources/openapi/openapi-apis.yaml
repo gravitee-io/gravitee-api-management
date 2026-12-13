@@ -2437,11 +2437,12 @@ paths:
                 required: true
             responses:
                 "200":
-                    description: API's subscription successfully accepted
+                    description: |-
+                        API's subscription processed: accepted, or rejected when the federation agent failed it.
                     content:
                         application/json:
                             schema:
-                                $ref: "#/components/schemas/Subscription"
+                                $ref: "#/components/schemas/AcceptedSubscription"
                 default:
                     $ref: "#/components/responses/Error"
     /environments/{envId}/apis/{apiId}/subscriptions/{subscriptionId}/_reject:
@@ -7029,6 +7030,16 @@ components:
                     description: Subscription's uuid.
                     example: 34f8c9e7-68fd-4922-b8c9-e778fc790777
 
+        AcceptedSubscription:
+            description: The subscription as the accept call left it.
+            allOf:
+                - $ref: "#/components/schemas/Subscription"
+                - properties:
+                      integrationError:
+                          type: string
+                          description: |-
+                              The full error of the federation agent when it failed a federated mTLS subscription, which is then
+                              rejected with a short reason. Only in the answer of the accept call; never stored.
         Subscription:
             allOf:
                 - $ref: "#/components/schemas/BaseSubscription"

@@ -55,17 +55,16 @@ public class AcceptSubscriptionUseCase {
         checkSubscriptionStatus(subscription);
         var plan = checkPlanStatus(subscription);
 
-        return new Output(
-            acceptSubscriptionDomainService.accept(
-                subscription,
-                plan,
-                input.startingAt,
-                input.endingAt,
-                input.reasonMessage,
-                input.customKey,
-                input.auditInfo
-            )
+        var outcome = acceptSubscriptionDomainService.acceptAndReport(
+            subscription,
+            plan,
+            input.startingAt,
+            input.endingAt,
+            input.reasonMessage,
+            input.customKey,
+            input.auditInfo
         );
+        return new Output(outcome.subscription(), outcome.integrationError());
     }
 
     private void validateSubscription(SubscriptionEntity subscription, String referenceId, SubscriptionReferenceType referenceType) {
@@ -100,5 +99,13 @@ public class AcceptSubscriptionUseCase {
         AuditInfo auditInfo
     ) {}
 
-    public record Output(SubscriptionEntity subscription) {}
+    /**
+     * @param integrationError the federation agent's full error when it failed a federated mTLS subscribe, for the person
+     *                         who approved; never stored on the subscription.
+     */
+    public record Output(SubscriptionEntity subscription, String integrationError) {
+        public Output(SubscriptionEntity subscription) {
+            this(subscription, null);
+        }
+    }
 }

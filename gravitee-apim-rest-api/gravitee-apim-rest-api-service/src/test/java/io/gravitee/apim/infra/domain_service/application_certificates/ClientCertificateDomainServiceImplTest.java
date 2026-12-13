@@ -187,6 +187,50 @@ class ClientCertificateDomainServiceImplTest {
     }
 
     @Test
+    void should_remove_a_created_certificate_when_a_subscription_with_another_cn_was_stored_meanwhile() {
+        // The first check passes; the check after the write sees the subscription stored in between.
+        when(federatedMtlsCertificateRulesDomainService.writeViolations(eq(APPLICATION_ID), any(), any(), any(), any()))
+            .thenReturn(List.of())
+            .thenReturn(
+                List.of(
+                    "certificate 'next' has the CN 'consumer-beta', but a federated mTLS subscription with the CN 'consumer_alpha' was stored meanwhile"
+                )
+            );
+        var toCreate = buildClientCertificate(null, "next", null);
+
+        assertThatThrownBy(() -> service.create(APPLICATION_ID, toCreate, null))
+            .isInstanceOf(ValidationDomainException.class)
+            .hasMessageContaining("stored meanwhile");
+        assertThat(clientCertificateCrudService.storage()).isEmpty();
+        verify(federatedMtlsCertificateRulesDomainService, never()).recordCertificates(any(), any());
+        verify(mtlsSubscriptionSyncDomainService, never()).updateActiveMTLSSubscriptions(anyString());
+    }
+
+    @Test
+    void should_restore_the_dates_of_a_certificate_when_a_subscription_with_another_cn_was_stored_meanwhile() {
+        var existing = buildClientCertificate("cert-id", "Original Name", ClientCertificateStatus.ACTIVE);
+        clientCertificateCrudService.initWith(List.of(existing));
+        // The first check passes; the check after the write sees the subscription stored in between.
+        when(federatedMtlsCertificateRulesDomainService.writeViolations(eq(APPLICATION_ID), any(), any(), any(), any()))
+            .thenReturn(List.of())
+            .thenReturn(
+                List.of("certificate 'Updated Name' has the CN 'consumer-beta', but a federated mTLS subscription was stored meanwhile")
+            );
+        var updateRequest = new ClientCertificate("Updated Name", new Date(0), new Date(1000));
+
+        assertThatThrownBy(() -> service.update("cert-id", updateRequest)).isInstanceOf(ValidationDomainException.class);
+
+        assertThat(clientCertificateCrudService.storage())
+            .singleElement()
+            .satisfies(stored -> {
+                assertThat(stored.name()).isEqualTo("Original Name");
+                assertThat(stored.startsAt()).isEqualTo(existing.startsAt());
+                assertThat(stored.endsAt()).isEqualTo(existing.endsAt());
+            });
+        verify(mtlsSubscriptionSyncDomainService, never()).updateActiveMTLSSubscriptions(anyString());
+    }
+
+    @Test
     void should_judge_a_date_edit_on_the_stored_certificate_with_its_new_dates() {
         var stored = buildClientCertificate("cert-id", "current", ClientCertificateStatus.ACTIVE_WITH_END);
         clientCertificateCrudService.initWith(List.of(stored));

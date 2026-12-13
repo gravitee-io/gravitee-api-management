@@ -31,6 +31,7 @@ import io.gravitee.apim.core.integration.model.IntegrationSubscription;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.infra.adapter.IntegrationAdapter;
+import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.definition.model.federation.FederatedApi;
 import io.gravitee.definition.model.federation.SubscriptionParameter;
 import io.gravitee.exchange.api.command.CommandStatus;
@@ -45,6 +46,7 @@ import io.gravitee.integration.api.command.subscribe.SubscribeCommand;
 import io.gravitee.integration.api.command.subscribe.SubscribeReply;
 import io.gravitee.integration.api.command.unsubscribe.UnsubscribeCommand;
 import io.gravitee.integration.api.command.unsubscribe.UnsubscribeReply;
+import io.gravitee.integration.api.model.ProviderIdentity;
 import io.gravitee.integration.api.model.Subscription;
 import io.gravitee.integration.api.model.SubscriptionType;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
@@ -151,6 +153,7 @@ public class IntegrationAgentImpl implements IntegrationAgent {
         Map<String, String> metadata = api.getServer() != null ? new HashMap<>(api.getServer()) : new HashMap<>();
         metadata.putAll(providerMetadata);
         SubscriptionType type;
+        String clientCertificateCn = null;
         if (subscriptionParameter instanceof SubscriptionParameter.ApiKey apiKeyParams) {
             type = SubscriptionType.API_KEY;
             metadata.put(Subscription.METADATA_PLAN_ID, apiKeyParams.plan().getProviderId());
@@ -164,39 +167,68 @@ public class IntegrationAgentImpl implements IntegrationAgent {
                     oauthParams.clientId()
                 )
             );
+        } else if (subscriptionParameter instanceof SubscriptionParameter.Mtls mtlsParams) {
+            type = SubscriptionType.MTLS;
+            metadata.put(Subscription.METADATA_PLAN_ID, mtlsParams.plan().getProviderId());
+            clientCertificateCn = mtlsParams.commonName();
         } else {
             return Single.error(
                 new IntegrationIngestionException("Unsupported subscription type: " + subscriptionParameter.plan().getSecurity().getType())
             );
         }
-        var payload = new SubscribeCommand.Payload(
-            api.getProviderId(),
-            Subscription.builder()
-                .graviteeSubscriptionId(subscription.getId())
-                .graviteeApplicationId(application.getId())
-                .graviteeApplicationName(application.getName())
-                .type(type)
-                .metadata(metadata)
-                .build(),
-            null,
-            null,
-            null,
-            subscriptionValues.isEmpty() ? null : subscriptionValues
-        );
+        var agentSubscription = Subscription.builder()
+            .graviteeSubscriptionId(subscription.getId())
+            .graviteeApplicationId(application.getId())
+            .graviteeApplicationName(application.getName())
+            .type(type)
+            .metadata(metadata)
+            .clientCertificateCn(clientCertificateCn)
+            .build();
+        var values = subscriptionValues.isEmpty() ? null : subscriptionValues;
+        var command = new SubscribeCommand(new SubscribeCommand.Payload(api.getProviderId(), agentSubscription, null, null, null, values));
+        if (type == SubscriptionType.MTLS) {
+            // Lets the agent drop a subscribe that reaches it after APIM stopped waiting for the reply.
+            command = new SubscribeCommand(
+                new SubscribeCommand.Payload(
+                    api.getProviderId(),
+                    agentSubscription,
+                    TimeProvider.instantNow().toEpochMilli(),
+                    (long) command.getReplyTimeoutMs(),
+                    null,
+                    values
+                )
+            );
+        }
 
-        return sendSubscribeCommand(new SubscribeCommand(payload), integrationId).flatMap(reply -> {
+        return sendSubscribeCommand(command, integrationId).flatMap(reply -> {
             if (reply.getCommandStatus() == CommandStatus.ERROR) {
                 return Single.error(new IntegrationSubscriptionException(reply.getErrorDetails()));
             }
             var subscriptionResult = reply.getPayload().subscription();
-            return switch (payload.subscription().type()) {
-                case API_KEY -> Single.just(apiKey(integrationId, subscriptionResult.apiKey(), subscriptionResult.metadata()));
-                case OAUTH -> Single.just(oAuth(integrationId, subscriptionResult.metadata()));
-                default -> Single.error(
-                    new IntegrationSubscriptionException("Unsupported subscription type: " + payload.subscription().type())
+            var identity = identity(subscriptionResult.identity());
+            return switch (type) {
+                case API_KEY -> Single.just(
+                    apiKey(integrationId, subscriptionResult.apiKey(), subscriptionResult.metadata()).withIdentity(identity)
                 );
+                case OAUTH -> Single.just(oAuth(integrationId, subscriptionResult.metadata()).withIdentity(identity));
+                case MTLS -> Single.just(
+                    new IntegrationSubscription(
+                        integrationId,
+                        IntegrationSubscription.Type.MTLS,
+                        null,
+                        subscriptionResult.metadata(),
+                        identity
+                    )
+                );
+                default -> Single.error(new IntegrationSubscriptionException("Unsupported subscription type: " + type));
             };
         });
+    }
+
+    private static IntegrationSubscription.Identity identity(ProviderIdentity identity) {
+        return identity == null
+            ? null
+            : new IntegrationSubscription.Identity(identity.registrationId(), identity.accessRequestId(), identity.organizationId());
     }
 
     @Override
@@ -218,7 +250,15 @@ public class IntegrationAgentImpl implements IntegrationAgent {
         );
 
         return Completable.fromRunnable(() ->
-            integrationCrudService.findApiIntegrationById(integrationId).ifPresent(Integration.ApiIntegration::checkFederatedCloseAllowed)
+            integrationCrudService
+                .findApiIntegrationById(integrationId)
+                .ifPresent(integration -> {
+                    if (subscription.getFederatedMtlsCommonName() != null) {
+                        integration.checkFederatedMtlsCloseAllowed();
+                    } else {
+                        integration.checkFederatedCloseAllowed();
+                    }
+                })
         )
             .andThen(Single.defer(() -> sendUnsubscribeCommand(new UnsubscribeCommand(payload), integrationId)))
             .flatMapCompletable(reply ->

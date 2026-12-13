@@ -513,3 +513,5 @@ databaseChangeLog:
         - file: liquibase/changelogs/v4_15_0/06_add_federated_mtls_common_name_to_subscriptions.yml
     - include:
         - file: liquibase/changelogs/v4_15_0/07_create_cn_reservations_table.yml
+    - include:
+        - file: liquibase/changelogs/v4_15_0/08_add_approval_in_flight_to_cn_reservations.yml

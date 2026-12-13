@@ -108,6 +108,14 @@ public sealed interface Integration {
             checkCommandsAllowed();
         }
 
+        /** An agent without the mtls capability cannot remove a certificate access. */
+        public void checkFederatedMtlsCloseAllowed() {
+            checkFederatedCloseAllowed();
+            if (!agentStateOrInitial().mtlsSupported()) {
+                throw new IntegrationAgentRefusedException(id, IntegrationAgentState.MTLS_NOT_SUPPORTED_MESSAGE);
+            }
+        }
+
         /** The agent of a provider that records identities has never reported it: it predates that capability. */
         public boolean agentUpgradeRequired() {
             return IDENTITY_PROVIDERS.contains(provider) && (agentState == null || !agentState.identityReported());

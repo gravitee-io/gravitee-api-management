@@ -34,11 +34,29 @@ public sealed interface SubscriptionParameter {
         }
     }
 
+    /**
+     * @param commonName the CN of the application's client certificates, the broker username the provider grants
+     */
+    record Mtls(String commonName, FederatedPlan plan) implements SubscriptionParameter {
+        public Mtls {
+            if (!plan.isMtls()) {
+                throw new IllegalArgumentException("The plan is not a mTLS");
+            }
+            if (commonName == null || commonName.isBlank()) {
+                throw new IllegalArgumentException("A mTLS subscription needs the certificate CN");
+            }
+        }
+    }
+
     public static SubscriptionParameter apiKey(FederatedPlan plan) {
         return new ApiKey(plan);
     }
 
     public static SubscriptionParameter oAuth(String clientId, FederatedPlan plan) {
         return new OAuth(clientId, plan);
+    }
+
+    public static SubscriptionParameter mtls(String commonName, FederatedPlan plan) {
+        return new Mtls(commonName, plan);
     }
 }

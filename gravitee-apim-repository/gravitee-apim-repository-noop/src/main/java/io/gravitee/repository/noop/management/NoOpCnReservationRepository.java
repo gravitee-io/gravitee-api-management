@@ -50,6 +50,16 @@ public class NoOpCnReservationRepository
     }
 
     @Override
+    public boolean markApprovalInFlight(String id, Date until, Date updatedAt) throws TechnicalException {
+        return false;
+    }
+
+    @Override
+    public boolean clearApprovalInFlight(String id, Date until) throws TechnicalException {
+        return false;
+    }
+
+    @Override
     public boolean deleteIfUnchanged(String id, Date updatedAt) throws TechnicalException {
         return false;
     }

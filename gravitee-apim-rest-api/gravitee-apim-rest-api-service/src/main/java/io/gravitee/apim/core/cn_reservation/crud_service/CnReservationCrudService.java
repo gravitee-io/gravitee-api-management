@@ -36,6 +36,12 @@ public interface CnReservationCrudService {
 
     boolean markSent(String id, Date updatedAt);
 
+    /** Records an approval in flight until {@code until}; false when the reservation no longer exists. */
+    boolean markApprovalInFlight(String id, Date until, Date updatedAt);
+
+    /** Clears the approval in flight only when it is still the one recorded until {@code until}. */
+    boolean clearApprovalInFlight(String id, Date until);
+
     boolean deleteIfUnchanged(String id, Date updatedAt);
 
     boolean deleteIfUnsent(String id);

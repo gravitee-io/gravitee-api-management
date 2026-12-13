@@ -159,6 +159,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -911,6 +912,8 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
             .stream()
             .collect(Collectors.toMap(cert -> cert, cert -> fingerprint(cert.certificate())));
         Set<String> matchedIds = new HashSet<>();
+        List<ClientCertificate> createdCertificates = new ArrayList<>();
+        Map<ClientCertificate, ClientCertificate> redatedFrom = new LinkedHashMap<>();
         for (CreateClientCertificate incomingCert : incoming) {
             String incomingFingerprint = incomingFingerprints.get(incomingCert);
             ClientCertificate existingCert = existingByFingerprint.get(incomingFingerprint);
@@ -925,7 +928,7 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
                     applicationId,
                     validateAndEnrich(certToCreate, executionContext, applicationId)
                 );
-                federatedMtlsCertificateRulesDomainService.recordCertificates(applicationId, List.of(created));
+                createdCertificates.add(created);
             } else {
                 matchedIds.add(existingCert.id());
                 if (hasChanges(incomingCert, existingCert)) {
@@ -933,9 +936,13 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
                         existingCert.id(),
                         new ClientCertificate(incomingCert.name(), incomingCert.startsAt(), incomingCert.endsAt())
                     );
+                    redatedFrom.put(redated(existingCert, incomingCert), existingCert);
                 }
             }
         }
+
+        recheckFederatedMtlsRules(applicationId, existing, matchedIds, createdCertificates, redatedFrom);
+        federatedMtlsCertificateRulesDomainService.recordCertificates(applicationId, createdCertificates);
 
         for (ClientCertificate cert : existing) {
             if (!matchedIds.contains(cert.id())) {
@@ -944,6 +951,62 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
         }
 
         applicationCertificatesUpdateDomainService.updateActiveMTLSSubscriptions(applicationId);
+    }
+
+    /**
+     * Runs the federated mTLS rules of the settings check again once the certificates are written: a federated mTLS
+     * subscription stored meanwhile is seen now, as the subscribe re-checks the certificates once its subscription is
+     * stored. On a violation the creations and date edits are undone, before any existing certificate is deleted.
+     */
+    private void recheckFederatedMtlsRules(
+        String applicationId,
+        List<ClientCertificate> existing,
+        Set<String> matchedIds,
+        List<ClientCertificate> created,
+        Map<ClientCertificate, ClientCertificate> redatedFrom
+    ) {
+        var after = new ArrayList<ClientCertificate>(created);
+        after.addAll(redatedFrom.keySet());
+        var redatedIds = redatedFrom.keySet().stream().map(ClientCertificate::id).collect(Collectors.toSet());
+        existing
+            .stream()
+            .filter(certificate -> matchedIds.contains(certificate.id()) && !redatedIds.contains(certificate.id()))
+            .forEach(after::add);
+        var violations = federatedMtlsCertificateRulesDomainService.writeViolations(
+            applicationId,
+            existing,
+            after,
+            created,
+            List.copyOf(redatedFrom.keySet())
+        );
+        if (!violations.isEmpty()) {
+            created.forEach(certificate -> clientCertificateCrudService.delete(certificate.id()));
+            redatedFrom.values().forEach(original -> clientCertificateCrudService.update(original.id(), original));
+            throw new ValidationDomainException(
+                "Certificate refused by the federated mTLS rules: " + String.join("; ", violations),
+                Map.of("applicationId", applicationId)
+            );
+        }
+    }
+
+    private static ClientCertificate redated(ClientCertificate existing, CreateClientCertificate incoming) {
+        return new ClientCertificate(
+            existing.id(),
+            existing.crossId(),
+            existing.applicationId(),
+            incoming.name(),
+            incoming.startsAt(),
+            incoming.endsAt(),
+            existing.createdAt(),
+            existing.updatedAt(),
+            existing.certificate(),
+            existing.certificateExpiration(),
+            existing.subject(),
+            existing.issuer(),
+            existing.fingerprint(),
+            existing.environmentId(),
+            existing.status()
+        );
     }
 
     private ClientCertificate validateAndEnrich(

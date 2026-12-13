@@ -96,6 +96,24 @@ public class CnReservationCrudServiceImpl implements CnReservationCrudService {
     }
 
     @Override
+    public boolean markApprovalInFlight(String id, Date until, Date updatedAt) {
+        try {
+            return cnReservationRepository.markApprovalInFlight(id, until, updatedAt);
+        } catch (TechnicalException e) {
+            throw new TechnicalDomainException("An error occurred while marking an approval in flight on CN reservation " + id, e);
+        }
+    }
+
+    @Override
+    public boolean clearApprovalInFlight(String id, Date until) {
+        try {
+            return cnReservationRepository.clearApprovalInFlight(id, until);
+        } catch (TechnicalException e) {
+            throw new TechnicalDomainException("An error occurred while clearing the approval in flight on CN reservation " + id, e);
+        }
+    }
+
+    @Override
     public boolean deleteIfUnchanged(String id, Date updatedAt) {
         try {
             return cnReservationRepository.deleteIfUnchanged(id, updatedAt);
