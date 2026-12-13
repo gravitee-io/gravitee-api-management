@@ -1887,6 +1887,41 @@ paths:
                                 $ref: "#/components/schemas/IntegrationIngestionResponse"
                 default:
                     $ref: "#/components/responses/Error"
+    /environments/{envId}/integrations/{integrationId}/cn-reservations/_release:
+        parameters:
+            - $ref: "#/components/parameters/envIdParam"
+            - $ref: "#/components/parameters/integrationIdParam"
+        post:
+            tags:
+                - Integrations
+            summary: Release a certificate CN reserved in the integration's Solace organization
+            description: |-
+                Ends early the reservation of a certificate CN in the Solace organization recorded for the integration.
+
+                Only an administrator of the environment can release a CN, and only for an application of this
+                environment. The release is refused while the holding application has an accepted or paused federated
+                mTLS subscription with that CN in that organization, while an approval for that CN is in flight, and
+                for the reservation of a held approval.
+
+                Without `acknowledged: true` nothing changes: the answer carries the warning, the CN, the holding
+                application and the latest X.509 expiry of its certificates with that CN. With it, the reservation is
+                released and the audit entry records the acknowledgement.
+            operationId: releaseIntegrationCnReservation
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/CnReservationRelease"
+            responses:
+                "200":
+                    description: The release, or the warning to acknowledge when the call did not acknowledge it
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/CnReservationReleaseResponse"
+                default:
+                    $ref: "#/components/responses/Error"
     /environments/{envId}/integrations/{integrationId}/_preview:
         parameters:
             - $ref: "#/components/parameters/envIdParam"
@@ -7184,6 +7219,43 @@ components:
                             ]
                         }
             required: [entrypointId]
+
+        CnReservationRelease:
+            type: object
+            properties:
+                commonName:
+                    type: string
+                    description: The certificate CN to release, compared ignoring case.
+                acknowledged:
+                    type: boolean
+                    default: false
+                    description: Whether the caller acknowledges the warning; without it nothing changes.
+            required: ["commonName"]
+
+        CnReservationReleaseResponse:
+            type: object
+            properties:
+                released:
+                    type: boolean
+                    description: Whether the reservation was released.
+                commonName:
+                    type: string
+                    description: The CN as it was reserved.
+                holder:
+                    type: object
+                    description: The application that held the CN.
+                    properties:
+                        id:
+                            type: string
+                        name:
+                            type: string
+                latestCertificateExpiry:
+                    type: string
+                    format: date-time
+                    description: The latest X.509 expiry of the holder's certificates with this CN, deleted ones included.
+                warning:
+                    type: string
+                    description: What releasing the CN allows.
 
         ApisIngest:
             type: object

@@ -58,6 +58,7 @@ public class ClientCertificateDomainServiceImpl implements ClientCertificateDoma
             endActiveCertificates(applicationId, certificate, currentCertificateEndsAt);
         }
         var created = clientCertificateCrudService.create(applicationId, certificate);
+        federatedMtlsCertificateRulesDomainService.recordCertificates(applicationId, List.of(created));
         mtlsSubscriptionSyncDomainService.updateActiveMTLSSubscriptions(applicationId);
         return created;
     }

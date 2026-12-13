@@ -1,0 +1,34 @@
+databaseChangeLog:
+  - changeSet:
+      id: 4.15.0_08_create_cn_reservations_table
+      author: GraviteeSource Team
+      changes:
+        - createTable:
+            tableName: ${gravitee_prefix}cn_reservations
+            columns:
+              - column: {name: id, type: nvarchar(64), constraints: { nullable: false, primaryKey: true, primaryKeyName: "pk_${gravitee_prefix}cn_reservations" } }
+              - column: {name: organization_id, type: nvarchar(255), constraints: { nullable: false } }
+              - column: {name: common_name, type: nvarchar(64), constraints: { nullable: false } }
+              - column: {name: common_name_key, type: nvarchar(64), constraints: { nullable: false } }
+              - column: {name: application_id, type: nvarchar(64), constraints: { nullable: false } }
+              - column: {name: environment_id, type: nvarchar(64), constraints: { nullable: false } }
+              - column: {name: latest_certificate_expiry, type: timestamp(6), constraints: { nullable: true } }
+              - column: {name: sent, type: boolean, constraints: { nullable: false } }
+              - column: {name: created_at, type: timestamp(6), constraints: { nullable: false } }
+              - column: {name: updated_at, type: timestamp(6), constraints: { nullable: false } }
+        - addUniqueConstraint:
+            constraintName: uc_${gravitee_prefix}cn_reservations_organization_id_common_name_key
+            columnNames: organization_id, common_name_key
+            tableName: ${gravitee_prefix}cn_reservations
+        - createIndex:
+            indexName: idx_${gravitee_prefix}cn_reservations_application_id
+            columns:
+              - column:
+                  name: application_id
+            tableName: ${gravitee_prefix}cn_reservations
+        - createIndex:
+            indexName: idx_${gravitee_prefix}cn_reservations_environment_id
+            columns:
+              - column:
+                  name: environment_id
+            tableName: ${gravitee_prefix}cn_reservations
