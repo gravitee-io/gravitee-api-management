@@ -15,6 +15,7 @@
  */
 package io.gravitee.apim.infra.domain_service.application_certificates;
 
+import io.gravitee.apim.core.api.crud_service.ApiCrudService;
 import io.gravitee.apim.core.application.crud_service.ApplicationCrudService;
 import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateCrudService;
 import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
@@ -28,14 +29,18 @@ import io.gravitee.apim.core.cn_reservation.exception.CnReservedException;
 import io.gravitee.apim.core.cn_reservation.model.CnReservation;
 import io.gravitee.apim.core.environment.crud_service.EnvironmentCrudService;
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
+import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.permission.domain_service.PermissionDomainService;
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.query_service.SubscriptionQueryService;
 import io.gravitee.common.utils.TimeProvider;
+import io.gravitee.rest.api.model.context.OriginContext;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
+import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import io.gravitee.rest.api.model.v4.plan.PlanSecurityType;
 import io.gravitee.rest.api.service.exceptions.EnvironmentNotFoundException;
 import java.util.ArrayList;
@@ -64,12 +69,20 @@ public class FederatedMtlsCertificateRulesDomainServiceImpl implements Federated
     private final PermissionDomainService permissionDomainService;
     private final ApplicationCrudService applicationCrudService;
     private final EnvironmentCrudService environmentCrudService;
+    private final ApiCrudService apiCrudService;
+    private final IntegrationCrudService integrationCrudService;
 
     @Override
     public Optional<String> checkSubscribe(String planId, String applicationId, AuditInfo caller) {
         var plan = planCrudService.getById(planId);
         if (!isFederatedMtls(plan)) {
             return Optional.empty();
+        }
+        if (!mtlsSupported(plan)) {
+            throw new ValidationDomainException(
+                "Subscribing to a federated mTLS plan is refused: " + IntegrationAgentState.MTLS_NOT_SUPPORTED_MESSAGE,
+                Map.of("applicationId", applicationId, "planId", planId)
+            );
         }
         var certificates = liveCertificates(applicationId);
         var now = TimeProvider.instantNow();
@@ -84,6 +97,17 @@ public class FederatedMtlsCertificateRulesDomainServiceImpl implements Federated
             throw new ValidationDomainException(message, Map.of("applicationId", applicationId, "planId", planId));
         }
         return commonName;
+    }
+
+    /** False when the plan's integration is known and its agent lacks the mtls capability, connected or not. */
+    private boolean mtlsSupported(Plan plan) {
+        // An ingested federated plan records its API as its reference only.
+        return Optional.ofNullable(plan.getReferenceType() == GenericPlanEntity.ReferenceType.API ? plan.getReferenceId() : null)
+            .flatMap(apiCrudService::findById)
+            .map(api -> api.getOriginContext() instanceof OriginContext.Integration integration ? integration.integrationId() : null)
+            .flatMap(integrationCrudService::findApiIntegrationById)
+            .map(integration -> integration.agentStateOrInitial().mtlsSupported())
+            .orElse(true);
     }
 
     @Override

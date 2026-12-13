@@ -25,9 +25,4 @@ class NoCnReservationQueryServicesTest {
     void should_show_no_cn_in_event_portal() {
         assertThat(new NoEventPortalCnQueryService().isShown("organization-1", "consumer_alpha")).isFalse();
     }
-
-    @Test
-    void should_have_no_approval_in_flight() {
-        assertThat(new NoCnApprovalInFlightQueryService().isInFlight("organization-1", "consumer_alpha")).isFalse();
-    }
 }

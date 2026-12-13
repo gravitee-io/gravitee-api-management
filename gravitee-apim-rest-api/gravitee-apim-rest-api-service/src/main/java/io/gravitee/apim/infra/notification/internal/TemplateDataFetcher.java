@@ -158,6 +158,7 @@ public class TemplateDataFetcher {
             case CLIENT_CERTIFICATE_ID -> buildCertificateNotificationData(hookName, entry.getValue()).map(templateData ->
                 Map.entry("clientCertificate", (Object) templateData)
             );
+            case INTEGRATION_ERROR -> Optional.of(Map.entry("integrationError", (Object) entry.getValue()));
         };
     }
 

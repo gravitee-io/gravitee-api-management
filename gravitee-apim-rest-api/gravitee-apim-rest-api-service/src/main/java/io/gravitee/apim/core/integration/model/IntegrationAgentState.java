@@ -43,6 +43,7 @@ public record IntegrationAgentState(
         "Organization unreadable: give the agent's token read access to the Solace Cloud organization";
     public static final String ORGANIZATION_MISMATCH_MESSAGE = "Organization mismatch: reconnect the agent to %s";
     public static final String AGENT_DOWNGRADED_MESSAGE = "Agent downgraded: upgrade the agent";
+    public static final String MTLS_NOT_SUPPORTED_MESSAGE = "the connected agent does not support mTLS: upgrade the agent";
 
     public static IntegrationAgentState initial() {
         return new IntegrationAgentState(null, false, null, null, null);

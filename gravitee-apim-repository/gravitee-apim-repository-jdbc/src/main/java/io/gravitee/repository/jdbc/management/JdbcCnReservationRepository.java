@@ -54,6 +54,7 @@ public class JdbcCnReservationRepository extends JdbcAbstractCrudRepository<CnRe
             .addColumn("environment_id", Types.NVARCHAR, String.class)
             .addColumn("latest_certificate_expiry", Types.TIMESTAMP, Date.class)
             .addColumn("sent", Types.BOOLEAN, boolean.class)
+            .addColumn("approval_in_flight_until", Types.TIMESTAMP, Date.class)
             .addColumn("created_at", Types.TIMESTAMP, Date.class)
             .addColumn("updated_at", Types.TIMESTAMP, Date.class)
             .build();
@@ -130,6 +131,41 @@ public class JdbcCnReservationRepository extends JdbcAbstractCrudRepository<CnRe
             );
         } catch (Exception ex) {
             throw new TechnicalException("Failed to mark CN reservation " + id + " as sent", ex);
+        }
+    }
+
+    @Override
+    public boolean markApprovalInFlight(String id, Date until, Date updatedAt) throws TechnicalException {
+        log.debug("JdbcCnReservationRepository.markApprovalInFlight({})", id);
+        try {
+            return (
+                jdbcTemplate.update(
+                    UPDATE + this.tableName + " set approval_in_flight_until = ?, updated_at = ? where id = ?",
+                    until,
+                    updatedAt,
+                    id
+                ) >
+                0
+            );
+        } catch (Exception ex) {
+            throw new TechnicalException("Failed to mark an approval in flight on CN reservation " + id, ex);
+        }
+    }
+
+    @Override
+    public boolean clearApprovalInFlight(String id, Date until) throws TechnicalException {
+        log.debug("JdbcCnReservationRepository.clearApprovalInFlight({})", id);
+        try {
+            return (
+                jdbcTemplate.update(
+                    UPDATE + this.tableName + " set approval_in_flight_until = null where id = ? and approval_in_flight_until = ?",
+                    id,
+                    until
+                ) >
+                0
+            );
+        } catch (Exception ex) {
+            throw new TechnicalException("Failed to clear the approval in flight on CN reservation " + id, ex);
         }
     }
 

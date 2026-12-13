@@ -232,6 +232,56 @@ class CnReservationRepositoryTest extends AbstractManagementRepositoryTest {
     }
 
     @Nested
+    class ApprovalInFlight {
+
+        private static final Date UNTIL = new Date(1764720300000L);
+        private static final Date MARKED_AT = new Date(1764720000000L);
+
+        @Test
+        void should_record_an_approval_in_flight_and_update_the_reservation() throws Exception {
+            assertThat(cnReservationRepository.markApprovalInFlight(ALPHA_ID, UNTIL, MARKED_AT)).isTrue();
+
+            var marked = cnReservationRepository.findById(ALPHA_ID).orElseThrow();
+            assertThat(marked.getApprovalInFlightUntil()).isEqualTo(UNTIL);
+            assertThat(marked.getUpdatedAt()).isEqualTo(MARKED_AT);
+        }
+
+        @Test
+        void should_make_a_conditional_delete_read_before_the_mark_fail() throws Exception {
+            var read = cnReservationRepository.findById(ALPHA_ID).orElseThrow();
+            cnReservationRepository.markApprovalInFlight(ALPHA_ID, UNTIL, MARKED_AT);
+
+            assertThat(cnReservationRepository.deleteIfUnchanged(ALPHA_ID, read.getUpdatedAt())).isFalse();
+
+            assertThat(cnReservationRepository.findById(ALPHA_ID)).isPresent();
+        }
+
+        @Test
+        void should_not_mark_an_unknown_reservation() throws Exception {
+            assertThat(cnReservationRepository.markApprovalInFlight("unknown", UNTIL, MARKED_AT)).isFalse();
+        }
+
+        @Test
+        void should_clear_the_approval_recorded_until_the_same_date() throws Exception {
+            cnReservationRepository.markApprovalInFlight(ALPHA_ID, UNTIL, MARKED_AT);
+
+            assertThat(cnReservationRepository.clearApprovalInFlight(ALPHA_ID, UNTIL)).isTrue();
+
+            assertThat(cnReservationRepository.findById(ALPHA_ID).orElseThrow().getApprovalInFlightUntil()).isNull();
+        }
+
+        @Test
+        void should_keep_a_later_approval_in_flight() throws Exception {
+            var later = new Date(UNTIL.getTime() + 60_000L);
+            cnReservationRepository.markApprovalInFlight(ALPHA_ID, later, MARKED_AT);
+
+            assertThat(cnReservationRepository.clearApprovalInFlight(ALPHA_ID, UNTIL)).isFalse();
+
+            assertThat(cnReservationRepository.findById(ALPHA_ID).orElseThrow().getApprovalInFlightUntil()).isEqualTo(later);
+        }
+    }
+
+    @Nested
     class DeleteIfUnsent {
 
         @Test

@@ -470,7 +470,7 @@ public class ApiSubscriptionsResource extends AbstractResource {
             .auditInfo(getAuditInfo())
             .build();
 
-        return Response.ok().entity(subscriptionMapper.map(acceptSubscriptionUsecase.execute(input).subscription())).build();
+        return Response.ok().entity(subscriptionMapper.mapToAccepted(acceptSubscriptionUsecase.execute(input))).build();
     }
 
     @POST

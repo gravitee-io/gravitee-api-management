@@ -75,6 +75,26 @@ public class AuditRepositoryTest extends AbstractManagementRepositoryTest {
     }
 
     @Test
+    public void should_store_a_long_patch_complete() throws Exception {
+        final Audit audit = new Audit();
+        audit.setId("longPatchAudit");
+        audit.setOrganizationId("DEFAULT");
+        audit.setEnvironmentId("DEFAULT");
+        audit.setReferenceType(Audit.AuditReferenceType.API);
+        audit.setReferenceId("1");
+        audit.setEvent(Plan.AuditEvent.PLAN_CREATED.name());
+        audit.setProperties(Map.of(Audit.AuditProperties.APPLICATION.name(), "app"));
+        audit.setUser("JohnDoe");
+        final String patch = "[{\"op\":\"add\",\"path\":\"/integrationError\",\"value\":\"" + "e".repeat(2000) + "\"}]";
+        audit.setPatch(patch);
+        audit.setCreatedAt(new Date(1486771200000L));
+
+        auditRepository.create(audit);
+
+        assertEquals(patch, auditRepository.findById("longPatchAudit").orElseThrow().getPatch(), "patch");
+    }
+
+    @Test
     public void should_find_by_id() throws TechnicalException {
         Optional<Audit> auditOptional = auditRepository.findById("new");
 

@@ -46,6 +46,9 @@ public class CnReservation {
     /** Whether the CN was sent to the provider; a reservation that was never sent belongs to a held approval. */
     private boolean sent;
 
+    /** Until when an approval that sends this CN waits for the provider's answer; null when none is in flight. */
+    private Date approvalInFlightUntil;
+
     private Date createdAt;
     private Date updatedAt;
 

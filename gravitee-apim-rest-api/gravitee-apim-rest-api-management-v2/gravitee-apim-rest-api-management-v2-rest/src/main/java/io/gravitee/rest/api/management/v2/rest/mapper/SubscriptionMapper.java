@@ -56,6 +56,16 @@ public interface SubscriptionMapper {
     @Mapping(target = "consumerConfiguration", source = "configuration")
     Subscription map(io.gravitee.apim.core.subscription.model.SubscriptionEntity subscriptionEntity);
 
+    @Mapping(target = "integrationError", ignore = true)
+    AcceptedSubscription mapToAccepted(Subscription subscription);
+
+    /** The accept answer: the agent's full error is set here only, never on a stored or listed subscription. */
+    default AcceptedSubscription mapToAccepted(AcceptSubscriptionUseCase.Output output) {
+        var accepted = mapToAccepted(map(output.subscription()));
+        accepted.setIntegrationError(output.integrationError());
+        return accepted;
+    }
+
     List<Subscription> mapToList(List<SubscriptionEntity> subscriptionEntities);
 
     SubscriptionStatus map(io.gravitee.rest.api.management.v2.rest.model.SubscriptionStatus subscriptionStatus);

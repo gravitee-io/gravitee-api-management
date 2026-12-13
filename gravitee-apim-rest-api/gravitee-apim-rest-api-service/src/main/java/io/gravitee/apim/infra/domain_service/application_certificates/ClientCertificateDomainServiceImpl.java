@@ -54,33 +54,39 @@ public class ClientCertificateDomainServiceImpl implements ClientCertificateDoma
         var after = new ArrayList<>(before);
         after.add(certificate);
         checkFederatedMtlsRules(applicationId, before, after, List.of(certificate), List.of());
-        if (currentCertificateEndsAt != null) {
-            endActiveCertificates(applicationId, certificate, currentCertificateEndsAt);
-        }
+        List<ClientCertificate> ended = currentCertificateEndsAt != null
+            ? endActiveCertificates(applicationId, certificate, currentCertificateEndsAt)
+            : List.of();
         var created = clientCertificateCrudService.create(applicationId, certificate);
+        recheckFederatedMtlsRules(applicationId, before, after, List.of(certificate), List.of(), () -> {
+            clientCertificateCrudService.delete(created.id());
+            ended.forEach(original -> clientCertificateCrudService.update(original.id(), original));
+        });
         federatedMtlsCertificateRulesDomainService.recordCertificates(applicationId, List.of(created));
         mtlsSubscriptionSyncDomainService.updateActiveMTLSSubscriptions(applicationId);
         return created;
     }
 
-    private void endActiveCertificates(String applicationId, ClientCertificate replacement, Date endsAt) {
+    private List<ClientCertificate> endActiveCertificates(String applicationId, ClientCertificate replacement, Date endsAt) {
         var activeCertificates = clientCertificateCrudService.findByApplicationIdAndStatuses(
             applicationId,
             ClientCertificateStatus.ACTIVE,
             ClientCertificateStatus.ACTIVE_WITH_END
         );
         if (activeCertificates.isEmpty()) {
-            return;
+            return List.of();
         }
         validateGracePeriod(applicationId, replacement, activeCertificates, endsAt);
-        activeCertificates
+        var ended = activeCertificates
             .stream()
             // An end date set earlier by an administrator is kept: the grace period never extends a certificate.
             .filter(active -> active.endsAt() == null || active.endsAt().after(endsAt))
-            .forEach(active -> {
-                log.debug("Ending client certificate [{}] of application [{}] for its replacement", active.id(), applicationId);
-                clientCertificateCrudService.update(active.id(), new ClientCertificate(active.name(), active.startsAt(), endsAt));
-            });
+            .toList();
+        ended.forEach(active -> {
+            log.debug("Ending client certificate [{}] of application [{}] for its replacement", active.id(), applicationId);
+            clientCertificateCrudService.update(active.id(), new ClientCertificate(active.name(), active.startsAt(), endsAt));
+        });
+        return ended;
     }
 
     private static void validateGracePeriod(
@@ -139,6 +145,9 @@ public class ClientCertificateDomainServiceImpl implements ClientCertificateDoma
         after.add(redated);
         checkFederatedMtlsRules(existing.applicationId(), before, after, List.of(), List.of(redated));
         var updated = clientCertificateCrudService.update(certificateId, certificate);
+        recheckFederatedMtlsRules(existing.applicationId(), before, after, List.of(), List.of(redated), () ->
+            clientCertificateCrudService.update(certificateId, existing)
+        );
         mtlsSubscriptionSyncDomainService.updateActiveMTLSSubscriptions(updated.applicationId());
         return updated;
     }
@@ -158,6 +167,27 @@ public class ClientCertificateDomainServiceImpl implements ClientCertificateDoma
             ClientCertificateStatus.ACTIVE_WITH_END,
             ClientCertificateStatus.SCHEDULED
         );
+    }
+
+    /**
+     * Runs the same rules once the certificate is stored: a federated mTLS subscription stored between the first check and
+     * the write is seen now, as the subscribe re-checks the certificates once its subscription is stored. On a violation
+     * the write is undone.
+     */
+    private void recheckFederatedMtlsRules(
+        String applicationId,
+        List<ClientCertificate> before,
+        List<ClientCertificate> after,
+        List<ClientCertificate> created,
+        List<ClientCertificate> redated,
+        Runnable undo
+    ) {
+        try {
+            checkFederatedMtlsRules(applicationId, before, after, created, redated);
+        } catch (ValidationDomainException e) {
+            undo.run();
+            throw e;
+        }
     }
 
     private void checkFederatedMtlsRules(
