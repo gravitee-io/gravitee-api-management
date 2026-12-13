@@ -13,16 +13,19 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.gravitee.apim.infra.domain_service.application_certificates;
+package io.gravitee.apim.infra.query_service.cn_reservation;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import io.gravitee.apim.core.cn_reservation.query_service.EventPortalCnQueryService;
+import org.springframework.stereotype.Service;
 
-import org.junit.jupiter.api.Test;
+/**
+ * Shows no CN until the Solace access status reports what Event Portal shows.
+ */
+@Service
+public class NoEventPortalCnQueryService implements EventPortalCnQueryService {
 
-class NoCnReservationCheckerTest {
-
-    @Test
-    void should_reserve_no_cn() {
-        assertThat(new NoCnReservationChecker().isReservedByAnotherApplication("app-id", "consumer_alpha")).isFalse();
+    @Override
+    public boolean isShown(String organizationId, String commonName) {
+        return false;
     }
 }

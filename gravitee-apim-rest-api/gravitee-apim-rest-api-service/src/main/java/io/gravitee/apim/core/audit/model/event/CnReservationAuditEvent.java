@@ -13,19 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.gravitee.apim.infra.domain_service.application_certificates;
+package io.gravitee.apim.core.audit.model.event;
 
-import io.gravitee.apim.core.application_certificate.domain_service.CnReservationChecker;
-import org.springframework.stereotype.Service;
-
-/**
- * Reserves no CN, until CN reservations are recorded per Solace organization.
- */
-@Service
-public class NoCnReservationChecker implements CnReservationChecker {
-
-    @Override
-    public boolean isReservedByAnotherApplication(String applicationId, String commonName) {
-        return false;
-    }
+public enum CnReservationAuditEvent implements AuditEvent {
+    CN_RESERVATION_RELEASED,
 }

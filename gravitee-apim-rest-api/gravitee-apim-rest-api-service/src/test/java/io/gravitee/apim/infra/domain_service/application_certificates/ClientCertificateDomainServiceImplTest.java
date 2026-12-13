@@ -111,6 +111,7 @@ class ClientCertificateDomainServiceImplTest {
         assertThat(result.name()).isEqualTo("Test Certificate");
         assertThat(clientCertificateCrudService.storage()).hasSize(1);
         verify(mtlsSubscriptionSyncDomainService).updateActiveMTLSSubscriptions(APPLICATION_ID);
+        verify(federatedMtlsCertificateRulesDomainService).recordCertificates(APPLICATION_ID, List.of(result));
     }
 
     @Test

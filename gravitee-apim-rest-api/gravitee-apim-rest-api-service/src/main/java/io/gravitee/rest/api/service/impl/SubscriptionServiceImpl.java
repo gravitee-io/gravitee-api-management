@@ -726,7 +726,17 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
             String clientCertificate = null;
             String federatedMtlsCommonName = null;
             if (planSecurityType == PlanSecurityType.MTLS) {
-                federatedMtlsCommonName = federatedMtlsCertificateRulesDomainService.checkSubscribe(plan, application).orElse(null);
+                federatedMtlsCommonName = federatedMtlsCertificateRulesDomainService
+                    .checkSubscribe(
+                        plan,
+                        application,
+                        AuditInfo.builder()
+                            .organizationId(executionContext.getOrganizationId())
+                            .environmentId(executionContext.getEnvironmentId())
+                            .actor(getAuthenticatedUserAsAuditActor())
+                            .build()
+                    )
+                    .orElse(null);
                 clientCertificate = extractAndEncodeClientCertificate(applicationEntity).orElseThrow(
                     PlanNotSubscribableWithoutClientCertificateException::new
                 );

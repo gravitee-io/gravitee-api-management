@@ -51,6 +51,7 @@ public class ClientCertificateDomainServiceImpl implements ClientCertificateDoma
         after.add(certificate);
         checkFederatedMtlsRules(applicationId, before, after, List.of(certificate), List.of());
         var created = clientCertificateCrudService.create(applicationId, certificate);
+        federatedMtlsCertificateRulesDomainService.recordCertificates(applicationId, List.of(created));
         mtlsSubscriptionSyncDomainService.updateActiveMTLSSubscriptions(applicationId);
         return created;
     }

@@ -719,4 +719,9 @@ public class InMemoryConfiguration {
     ) {
         return new PortalCategoryDomainService(portalCategoryCrudServiceInMemory, portalCategoryQueryServiceInMemory);
     }
+
+    @Bean
+    public CnReservationCrudServiceInMemory cnReservationCrudService() {
+        return new CnReservationCrudServiceInMemory();
+    }
 }

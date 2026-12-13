@@ -41,6 +41,7 @@ import io.gravitee.repository.management.api.ClientCertificateRepository;
 import io.gravitee.repository.management.api.ClientCertificateRequestRepository;
 import io.gravitee.repository.management.api.ClientRegistrationProviderRepository;
 import io.gravitee.repository.management.api.ClusterRepository;
+import io.gravitee.repository.management.api.CnReservationRepository;
 import io.gravitee.repository.management.api.CommandRepository;
 import io.gravitee.repository.management.api.CredentialRepository;
 import io.gravitee.repository.management.api.CustomDashboardRepository;
@@ -208,6 +209,7 @@ public class DeleteEnvironmentCommandHandler implements CommandHandler<DeleteEnv
     private final TicketRepository ticketRepository;
     private final WorkflowRepository workflowRepository;
     private final ClusterRepository clusterRepository;
+    private final CnReservationRepository cnReservationRepository;
     private final UserRepository userRepository;
 
     public DeleteEnvironmentCommandHandler(
@@ -276,6 +278,7 @@ public class DeleteEnvironmentCommandHandler implements CommandHandler<DeleteEnv
         @Lazy TicketRepository ticketRepository,
         @Lazy WorkflowRepository workflowRepository,
         @Lazy ClusterRepository clusterRepository,
+        @Lazy CnReservationRepository cnReservationRepository,
         AccessPointCrudService accessPointService,
         AlertService alertService,
         ApiStateService apiStateService,
@@ -359,6 +362,7 @@ public class DeleteEnvironmentCommandHandler implements CommandHandler<DeleteEnv
         this.ticketRepository = ticketRepository;
         this.workflowRepository = workflowRepository;
         this.clusterRepository = clusterRepository;
+        this.cnReservationRepository = cnReservationRepository;
         this.userRepository = userRepository;
     }
 
@@ -496,6 +500,7 @@ public class DeleteEnvironmentCommandHandler implements CommandHandler<DeleteEnv
         clientRegistrationProviderRepository.deleteByEnvironmentId(environment.getId());
         qualityRuleRepository.deleteByReferenceIdAndReferenceType(environment.getId(), QualityRule.ReferenceType.ENVIRONMENT);
         clusterRepository.deleteByEnvironmentId(environment.getId());
+        cnReservationRepository.deleteByEnvironmentId(environment.getId());
         subscriptionFormRepository.deleteByEnvironmentId(environment.getId());
     }
 

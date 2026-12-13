@@ -15,10 +15,17 @@
  */
 package io.gravitee.apim.core.application_certificate.domain_service;
 
+import io.gravitee.apim.core.cn_reservation.model.CnReservation;
+import java.util.Optional;
+
 /**
- * Tells whether a certificate CN is reserved by another application in a Solace organization where the application
- * has federated mTLS subscriptions. A CN reserved elsewhere is another application's broker username.
+ * Tells whether a certificate CN is reserved by another application in a Solace organization. A CN reserved elsewhere
+ * is another application's broker username. Reservations are keyed by the integration's recorded organization.
  */
 public interface CnReservationChecker {
-    boolean isReservedByAnotherApplication(String applicationId, String commonName);
+    /**
+     * The reservation that another application holds on the CN in the organization, the CN compared ignoring case;
+     * empty for the application's own reservation or when no organization is recorded.
+     */
+    Optional<CnReservation> findHeldByAnotherApplication(String organizationId, String applicationId, String commonName);
 }

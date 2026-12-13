@@ -484,6 +484,9 @@ public interface GraviteeMapper {
     ClientCertificateRequest map(ClientCertificateRequestMongo toMap);
     ClientCertificateRequestMongo map(ClientCertificateRequest toMap);
 
+    CnReservation map(CnReservationMongo toMap);
+    CnReservationMongo map(CnReservation toMap);
+
     // SubscriptionForm mapping
     SubscriptionForm map(SubscriptionFormMongo toMap);
     SubscriptionFormMongo map(SubscriptionForm toMap);

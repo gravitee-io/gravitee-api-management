@@ -47,6 +47,7 @@ import io.gravitee.repository.management.api.ClientCertificateRepository;
 import io.gravitee.repository.management.api.ClientCertificateRequestRepository;
 import io.gravitee.repository.management.api.ClientRegistrationProviderRepository;
 import io.gravitee.repository.management.api.ClusterRepository;
+import io.gravitee.repository.management.api.CnReservationRepository;
 import io.gravitee.repository.management.api.CommandRepository;
 import io.gravitee.repository.management.api.CredentialRepository;
 import io.gravitee.repository.management.api.CustomDashboardRepository;
@@ -377,6 +378,9 @@ public class DeleteEnvironmentCommandHandlerTest {
     private ClusterRepository clusterRepository;
 
     @Mock
+    private CnReservationRepository cnReservationRepository;
+
+    @Mock
     private UserRepository userRepository;
 
     @Mock
@@ -538,6 +542,7 @@ public class DeleteEnvironmentCommandHandlerTest {
             ticketRepository,
             workflowRepository,
             clusterRepository,
+            cnReservationRepository,
             accessPointService,
             alertService,
             apiStateService,
@@ -646,6 +651,7 @@ public class DeleteEnvironmentCommandHandlerTest {
         verify(clientRegistrationProviderRepository).deleteByEnvironmentId(ENV_ID);
         verify(qualityRuleRepository).deleteByReferenceIdAndReferenceType(ENV_ID, QualityRule.ReferenceType.ENVIRONMENT);
         verify(clusterRepository).deleteByEnvironmentId(ENV_ID);
+        verify(cnReservationRepository).deleteByEnvironmentId(ENV_ID);
         verify(subscriptionFormRepository).deleteByEnvironmentId(ENV_ID);
         verify(secretRepository).deleteByEnvironmentId(ENV_ID);
         verify(credentialRepository).deleteByEnvironmentId(ENV_ID);

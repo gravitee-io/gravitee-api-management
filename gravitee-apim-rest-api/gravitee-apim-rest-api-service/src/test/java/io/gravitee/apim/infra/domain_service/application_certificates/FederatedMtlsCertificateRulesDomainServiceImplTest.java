@@ -17,22 +17,35 @@ package io.gravitee.apim.infra.domain_service.application_certificates;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import fixtures.core.model.PlanFixtures;
 import fixtures.core.model.SubscriptionFixtures;
+import inmemory.ApplicationCrudServiceInMemory;
 import inmemory.ClientCertificateCrudServiceInMemory;
+import inmemory.EnvironmentCrudServiceInMemory;
 import inmemory.PlanCrudServiceInMemory;
-import io.gravitee.apim.core.application_certificate.domain_service.CnReservationChecker;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus;
 import io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificateFlag;
+import io.gravitee.apim.core.audit.model.AuditActor;
+import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.cn_reservation.domain_service.CnReservationDomainService;
+import io.gravitee.apim.core.cn_reservation.model.CnReservation;
+import io.gravitee.apim.core.environment.model.Environment;
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.permission.domain_service.PermissionDomainService;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.query_service.SubscriptionQueryService;
 import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.definition.model.v4.plan.PlanSecurity;
+import io.gravitee.rest.api.model.BaseApplicationEntity;
+import io.gravitee.rest.api.model.permissions.RolePermission;
+import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -41,6 +54,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -61,11 +75,26 @@ class FederatedMtlsCertificateRulesDomainServiceImplTest {
     private static final String FEDERATED_MTLS_PLAN = "federated-mtls";
     private static final String FEDERATED_OAUTH_PLAN = "federated-oauth";
     private static final String GATEWAY_MTLS_PLAN = "mtls";
+    private static final String ORGANIZATION = "organization-1";
+    private static final String HOLDER_ID = "holder-app";
+    private static final String HOLDER_ENVIRONMENT = "holder-env";
+    private static final AuditInfo CALLER = AuditInfo.builder()
+        .organizationId("DEFAULT")
+        .environmentId("DEFAULT")
+        .actor(AuditActor.builder().userId("user-1").build())
+        .build();
 
     private final PlanCrudServiceInMemory planCrudService = new PlanCrudServiceInMemory();
     private final ClientCertificateCrudServiceInMemory clientCertificateCrudService = new ClientCertificateCrudServiceInMemory();
     private final Set<String> reservedCommonNames = new HashSet<>();
-    private final CnReservationChecker cnReservationChecker = (applicationId, commonName) -> reservedCommonNames.contains(commonName);
+    private final ApplicationCrudServiceInMemory applicationCrudService = new ApplicationCrudServiceInMemory();
+    private final EnvironmentCrudServiceInMemory environmentCrudService = new EnvironmentCrudServiceInMemory();
+
+    @Mock
+    private CnReservationDomainService cnReservationDomainService;
+
+    @Mock
+    private PermissionDomainService permissionDomainService;
 
     @Mock
     private SubscriptionQueryService subscriptionQueryService;
@@ -86,8 +115,25 @@ class FederatedMtlsCertificateRulesDomainServiceImplTest {
             planCrudService,
             subscriptionQueryService,
             clientCertificateCrudService,
-            cnReservationChecker
+            cnReservationDomainService,
+            permissionDomainService,
+            applicationCrudService,
+            environmentCrudService
         );
+        environmentCrudService.initWith(
+            List.of(
+                Environment.builder().id("DEFAULT").organizationId("DEFAULT").build(),
+                Environment.builder().id(HOLDER_ENVIRONMENT).organizationId("DEFAULT").build()
+            )
+        );
+        lenient().when(cnReservationDomainService.organizationOf(any())).thenReturn(Optional.of(ORGANIZATION));
+        lenient()
+            .when(cnReservationDomainService.findHeldByAnotherApplication(any(), any(), any()))
+            .thenAnswer(invocation ->
+                ORGANIZATION.equals(invocation.getArgument(0)) && reservedCommonNames.contains(invocation.getArgument(2))
+                    ? Optional.of(holderReservation(invocation.getArgument(2)))
+                    : Optional.empty()
+            );
     }
 
     @AfterEach
@@ -95,6 +141,8 @@ class FederatedMtlsCertificateRulesDomainServiceImplTest {
         TimeProvider.overrideClock(Clock.systemDefaultZone());
         clientCertificateCrudService.reset();
         planCrudService.reset();
+        applicationCrudService.reset();
+        environmentCrudService.reset();
     }
 
     @Nested
@@ -104,12 +152,12 @@ class FederatedMtlsCertificateRulesDomainServiceImplTest {
         void should_accept_an_application_with_one_well_formed_active_cn_and_return_it() {
             clientCertificateCrudService.initWith(List.of(cert("c1", "consumer_alpha", null, null)));
 
-            assertThat(service.checkSubscribe(FEDERATED_MTLS_PLAN, APPLICATION_ID)).contains("consumer_alpha");
+            assertThat(service.checkSubscribe(FEDERATED_MTLS_PLAN, APPLICATION_ID, null)).contains("consumer_alpha");
         }
 
         @Test
         void should_refuse_an_application_without_active_certificate() {
-            assertThatThrownBy(() -> service.checkSubscribe(FEDERATED_MTLS_PLAN, APPLICATION_ID))
+            assertThatThrownBy(() -> service.checkSubscribe(FEDERATED_MTLS_PLAN, APPLICATION_ID, null))
                 .isInstanceOf(ValidationDomainException.class)
                 .hasMessageContaining("an active certificate is required");
         }
@@ -120,7 +168,7 @@ class FederatedMtlsCertificateRulesDomainServiceImplTest {
                 List.of(cert("c1", "consumer_alpha", null, days(10)), cert("c2", "consumer-beta", days(10), null))
             );
 
-            assertThatThrownBy(() -> service.checkSubscribe(FEDERATED_MTLS_PLAN, APPLICATION_ID))
+            assertThatThrownBy(() -> service.checkSubscribe(FEDERATED_MTLS_PLAN, APPLICATION_ID, null))
                 .isInstanceOf(ValidationDomainException.class)
                 .hasMessageContaining("one CN")
                 .hasMessageContaining("consumer_alpha")
@@ -132,9 +180,128 @@ class FederatedMtlsCertificateRulesDomainServiceImplTest {
             clientCertificateCrudService.initWith(List.of(cert("c1", "consumer_alpha", null, null)));
             reservedCommonNames.add("consumer_alpha");
 
-            assertThatThrownBy(() -> service.checkSubscribe(FEDERATED_MTLS_PLAN, APPLICATION_ID))
+            assertThatThrownBy(() -> service.checkSubscribe(FEDERATED_MTLS_PLAN, APPLICATION_ID, null))
                 .isInstanceOf(ValidationDomainException.class)
-                .hasMessageContaining("'consumer_alpha' is reserved by another application");
+                .hasMessageContaining("'consumer_alpha' is already used in this Solace organization;")
+                .hasMessageNotContaining("by application");
+        }
+
+        @Test
+        void should_name_the_holder_to_a_caller_who_can_read_it() {
+            givenReservedByHolderApp();
+            when(
+                permissionDomainService.hasPermission(
+                    "DEFAULT",
+                    "user-1",
+                    RolePermission.APPLICATION_DEFINITION,
+                    HOLDER_ID,
+                    RolePermissionAction.READ
+                )
+            ).thenReturn(true);
+
+            assertThatThrownBy(() -> service.checkSubscribe(FEDERATED_MTLS_PLAN, APPLICATION_ID, CALLER)).hasMessageContaining(
+                "already used in this Solace organization by application 'Holder App'; an environment admin can release it once its holder"
+            );
+        }
+
+        @Test
+        void should_name_the_holder_to_an_admin() {
+            givenReservedByHolderApp();
+            when(permissionDomainService.isAdmin("DEFAULT", HOLDER_ENVIRONMENT, "user-1")).thenReturn(true);
+
+            assertThatThrownBy(() -> service.checkSubscribe(FEDERATED_MTLS_PLAN, APPLICATION_ID, CALLER)).hasMessageContaining(
+                "by application 'Holder App'"
+            );
+        }
+
+        @Test
+        void should_not_name_the_holder_to_an_admin_of_another_environment_only() {
+            givenReservedByHolderApp();
+            lenient().when(permissionDomainService.isAdmin("DEFAULT", "DEFAULT", "user-1")).thenReturn(true);
+
+            assertThatThrownBy(() -> service.checkSubscribe(FEDERATED_MTLS_PLAN, APPLICATION_ID, CALLER))
+                .isInstanceOf(ValidationDomainException.class)
+                .hasMessageContaining("'consumer_alpha' is already used in this Solace organization;")
+                .hasMessageNotContaining("Holder App");
+        }
+
+        @Test
+        void should_not_name_the_holder_of_an_environment_of_another_organization() {
+            givenReservedByHolderApp();
+            environmentCrudService.reset();
+            environmentCrudService.initWith(
+                List.of(Environment.builder().id(HOLDER_ENVIRONMENT).organizationId("other-organization").build())
+            );
+            lenient().when(permissionDomainService.isAdmin(any(), any(), any())).thenReturn(true);
+            lenient().when(permissionDomainService.hasPermission(any(), any(), any(), any(), any())).thenReturn(true);
+
+            assertThatThrownBy(() -> service.checkSubscribe(FEDERATED_MTLS_PLAN, APPLICATION_ID, CALLER))
+                .isInstanceOf(ValidationDomainException.class)
+                .hasMessageContaining("'consumer_alpha' is already used in this Solace organization;")
+                .hasMessageNotContaining("Holder App");
+        }
+
+        @Test
+        void should_not_name_the_holder_of_an_unknown_environment() {
+            givenReservedByHolderApp();
+            environmentCrudService.reset();
+            environmentCrudService.initWith(List.of(Environment.builder().id("DEFAULT").organizationId("DEFAULT").build()));
+            lenient().when(permissionDomainService.isAdmin(any(), any(), any())).thenReturn(true);
+            lenient().when(permissionDomainService.hasPermission(any(), any(), any(), any(), any())).thenReturn(true);
+
+            assertThatThrownBy(() -> service.checkSubscribe(FEDERATED_MTLS_PLAN, APPLICATION_ID, CALLER))
+                .isInstanceOf(ValidationDomainException.class)
+                .hasMessageContaining("'consumer_alpha' is already used in this Solace organization;")
+                .hasMessageNotContaining("Holder App");
+        }
+
+        @Test
+        void should_not_name_the_holder_to_a_caller_without_actor() {
+            givenReservedByHolderApp();
+            lenient().when(permissionDomainService.isAdmin(any(), any(), any())).thenReturn(true);
+            var caller = AuditInfo.builder().organizationId("DEFAULT").environmentId("DEFAULT").actor(null).build();
+
+            assertThatThrownBy(() -> service.checkSubscribe(FEDERATED_MTLS_PLAN, APPLICATION_ID, caller))
+                .isInstanceOf(ValidationDomainException.class)
+                .hasMessageContaining("'consumer_alpha' is already used in this Solace organization;")
+                .hasMessageNotContaining("Holder App");
+        }
+
+        @Test
+        void should_not_name_the_holder_to_a_caller_without_user() {
+            givenReservedByHolderApp();
+            lenient().when(permissionDomainService.isAdmin(any(), any(), any())).thenReturn(true);
+            var caller = AuditInfo.builder().organizationId("DEFAULT").environmentId("DEFAULT").actor(AuditActor.builder().build()).build();
+
+            assertThatThrownBy(() -> service.checkSubscribe(FEDERATED_MTLS_PLAN, APPLICATION_ID, caller))
+                .isInstanceOf(ValidationDomainException.class)
+                .hasMessageContaining("'consumer_alpha' is already used in this Solace organization;")
+                .hasMessageNotContaining("Holder App");
+        }
+
+        @Test
+        void should_not_name_the_holder_to_a_caller_who_cannot_read_it() {
+            givenReservedByHolderApp();
+
+            assertThatThrownBy(() -> service.checkSubscribe(FEDERATED_MTLS_PLAN, APPLICATION_ID, CALLER))
+                .hasMessageContaining("'consumer_alpha' is already used in this Solace organization;")
+                .hasMessageNotContaining("Holder App");
+        }
+
+        @Test
+        void should_check_the_reservations_of_the_plan_organization_only() {
+            givenReservedByHolderApp();
+            when(cnReservationDomainService.organizationOf(any())).thenReturn(Optional.of("organization-2"));
+
+            assertThat(service.checkSubscribe(FEDERATED_MTLS_PLAN, APPLICATION_ID, CALLER)).contains("consumer_alpha");
+        }
+
+        private void givenReservedByHolderApp() {
+            clientCertificateCrudService.initWith(List.of(cert("c1", "consumer_alpha", null, null)));
+            reservedCommonNames.add("consumer_alpha");
+            applicationCrudService.initWith(
+                List.of(BaseApplicationEntity.builder().id(HOLDER_ID).name("Holder App").environmentId(HOLDER_ENVIRONMENT).build())
+            );
         }
 
         @Test
@@ -142,7 +309,7 @@ class FederatedMtlsCertificateRulesDomainServiceImplTest {
             clientCertificateCrudService.initWith(List.of(cert("c1", "consumer_alpha", days(10), null)));
             reservedCommonNames.add("consumer_alpha");
 
-            assertThatThrownBy(() -> service.checkSubscribe(FEDERATED_MTLS_PLAN, APPLICATION_ID))
+            assertThatThrownBy(() -> service.checkSubscribe(FEDERATED_MTLS_PLAN, APPLICATION_ID, null))
                 .isInstanceOf(ValidationDomainException.class)
                 .hasMessageContaining("an active certificate is required")
                 .hasMessageNotContaining("reserved");
@@ -150,8 +317,8 @@ class FederatedMtlsCertificateRulesDomainServiceImplTest {
 
         @Test
         void should_not_check_other_plans() {
-            assertThat(service.checkSubscribe(FEDERATED_OAUTH_PLAN, APPLICATION_ID)).isEmpty();
-            assertThat(service.checkSubscribe(GATEWAY_MTLS_PLAN, APPLICATION_ID)).isEmpty();
+            assertThat(service.checkSubscribe(FEDERATED_OAUTH_PLAN, APPLICATION_ID, null)).isEmpty();
+            assertThat(service.checkSubscribe(GATEWAY_MTLS_PLAN, APPLICATION_ID, null)).isEmpty();
         }
     }
 
@@ -236,7 +403,7 @@ class FederatedMtlsCertificateRulesDomainServiceImplTest {
             assertThat(created(List.of(), otherCn))
                 .singleElement()
                 .asString()
-                .contains("'consumer-beta' is reserved by another application");
+                .contains("'consumer-beta' is already used in this Solace organization");
         }
 
         private List<String> created(List<ClientCertificate> before, ClientCertificate written) {
@@ -244,6 +411,15 @@ class FederatedMtlsCertificateRulesDomainServiceImplTest {
             after.add(written);
             return service.writeViolations(APPLICATION_ID, before, after, List.of(written), List.of());
         }
+    }
+
+    @Test
+    void should_keep_the_expiry_of_written_certificates_on_the_cn_reservations() {
+        var written = List.of(cert("c1", "consumer_alpha", null, null));
+
+        service.recordCertificates(APPLICATION_ID, written);
+
+        verify(cnReservationDomainService).recordCertificates(APPLICATION_ID, written);
     }
 
     @Nested
@@ -321,6 +497,17 @@ class FederatedMtlsCertificateRulesDomainServiceImplTest {
             .planId(planId)
             .status(status)
             .federatedMtlsCommonName(commonName)
+            .build();
+    }
+
+    private static CnReservation holderReservation(String commonName) {
+        return CnReservation.builder()
+            .id("reservation-" + commonName)
+            .organizationId(ORGANIZATION)
+            .commonName(commonName)
+            .applicationId(HOLDER_ID)
+            .environmentId(HOLDER_ENVIRONMENT)
+            .sent(true)
             .build();
     }
 
