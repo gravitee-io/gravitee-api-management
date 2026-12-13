@@ -23,7 +23,9 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.when;
 
 import fixtures.ApplicationModelFixtures;
 import fixtures.core.model.*;
@@ -209,6 +211,30 @@ class AcceptSubscriptionUseCaseTest {
                 SubscriptionEntity::getEndingAt
             )
             .contains(subscription.getId(), SubscriptionEntity.Status.ACCEPTED, REASON, STARTING_AT, ENDING_AT);
+    }
+
+    @Test
+    void should_return_the_integration_error_of_the_accept_outcome() {
+        var api = givenExistingApi(ApiFixtures.aProxyApiV4().setId(API_ID));
+        var plan = givenExistingPlan(PlanFixtures.HttpV4.anApiKey().setPlanStatus(PlanStatus.PUBLISHED));
+        var subscription = givenExistingPendingSubscriptionFor(api, plan, givenExistingApplication());
+        var domainService = mock(AcceptSubscriptionDomainService.class);
+        var rejected = subscription.toBuilder().status(SubscriptionEntity.Status.REJECTED).build();
+        when(domainService.acceptAndReport(any(), any(), any(), any(), any(), any(), any())).thenReturn(
+            new AcceptSubscriptionDomainService.Outcome(rejected, "agent error")
+        );
+
+        var result = new AcceptSubscriptionUseCase(subscriptionCrudService, planCrudService, domainService).execute(
+            AcceptSubscriptionUseCase.Input.builder()
+                .referenceId(API_ID)
+                .referenceType(SubscriptionReferenceType.API)
+                .subscriptionId(subscription.getId())
+                .auditInfo(AUDIT_INFO)
+                .build()
+        );
+
+        assertThat(result.subscription()).isSameAs(rejected);
+        assertThat(result.integrationError()).isEqualTo("agent error");
     }
 
     @Test

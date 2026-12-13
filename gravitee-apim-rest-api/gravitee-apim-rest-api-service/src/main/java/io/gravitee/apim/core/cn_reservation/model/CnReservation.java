@@ -35,8 +35,14 @@ public record CnReservation(
     Date latestCertificateExpiry,
     boolean sent,
     Date createdAt,
-    Date updatedAt
+    Date updatedAt,
+    Date approvalInFlightUntil
 ) {
+    /** Whether an approval that sends this CN still waits for the provider's answer. */
+    public boolean approvalInFlight(Date now) {
+        return approvalInFlightUntil != null && approvalInFlightUntil.after(now);
+    }
+
     /** Two CNs collide when they are equal ignoring case. */
     public static boolean collide(String commonName, String otherCommonName) {
         return commonName != null && otherCommonName != null && key(commonName).equals(key(otherCommonName));

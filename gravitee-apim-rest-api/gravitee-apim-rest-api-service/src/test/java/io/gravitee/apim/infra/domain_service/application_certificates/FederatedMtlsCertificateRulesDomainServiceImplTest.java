@@ -16,18 +16,27 @@
 package io.gravitee.apim.infra.domain_service.application_certificates;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import fixtures.core.model.IntegrationFixture;
 import fixtures.core.model.PlanFixtures;
 import fixtures.core.model.SubscriptionFixtures;
+import inmemory.ApiCrudServiceInMemory;
 import inmemory.ApplicationCrudServiceInMemory;
 import inmemory.ClientCertificateCrudServiceInMemory;
 import inmemory.EnvironmentCrudServiceInMemory;
+import inmemory.IntegrationCrudServiceInMemory;
 import inmemory.PlanCrudServiceInMemory;
+import inmemory.SubscriptionCrudServiceInMemory;
+import io.gravitee.apim.core.api.model.Api;
+import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService;
+import io.gravitee.apim.core.application_certificate.domain_service.MtlsSubscriptionSyncDomainService;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus;
 import io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificateFlag;
@@ -37,6 +46,7 @@ import io.gravitee.apim.core.cn_reservation.domain_service.CnReservationDomainSe
 import io.gravitee.apim.core.cn_reservation.model.CnReservation;
 import io.gravitee.apim.core.environment.model.Environment;
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.permission.domain_service.PermissionDomainService;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
@@ -44,8 +54,15 @@ import io.gravitee.apim.core.subscription.query_service.SubscriptionQueryService
 import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
+import io.gravitee.rest.api.model.UpdateApplicationEntity;
+import io.gravitee.rest.api.model.application.ApplicationSettings;
+import io.gravitee.rest.api.model.application.SimpleApplicationSettings;
+import io.gravitee.rest.api.model.application.TlsSettings;
+import io.gravitee.rest.api.model.context.OriginContext;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
+import io.gravitee.rest.api.service.common.ExecutionContext;
+import io.gravitee.rest.api.service.impl.ApplicationServiceImpl;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -54,6 +71,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
@@ -65,6 +83,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -89,6 +108,8 @@ class FederatedMtlsCertificateRulesDomainServiceImplTest {
     private final Set<String> reservedCommonNames = new HashSet<>();
     private final ApplicationCrudServiceInMemory applicationCrudService = new ApplicationCrudServiceInMemory();
     private final EnvironmentCrudServiceInMemory environmentCrudService = new EnvironmentCrudServiceInMemory();
+    private final ApiCrudServiceInMemory apiCrudService = new ApiCrudServiceInMemory();
+    private final IntegrationCrudServiceInMemory integrationCrudService = new IntegrationCrudServiceInMemory();
 
     @Mock
     private CnReservationDomainService cnReservationDomainService;
@@ -118,7 +139,9 @@ class FederatedMtlsCertificateRulesDomainServiceImplTest {
             cnReservationDomainService,
             permissionDomainService,
             applicationCrudService,
-            environmentCrudService
+            environmentCrudService,
+            apiCrudService,
+            integrationCrudService
         );
         environmentCrudService.initWith(
             List.of(
@@ -143,10 +166,69 @@ class FederatedMtlsCertificateRulesDomainServiceImplTest {
         planCrudService.reset();
         applicationCrudService.reset();
         environmentCrudService.reset();
+        apiCrudService.reset();
+        integrationCrudService.reset();
     }
 
     @Nested
     class CheckSubscribe {
+
+        @Test
+        void should_refuse_when_the_agent_of_the_plan_integration_lacks_the_mtls_capability() {
+            givenIntegrationAgentWith(Set.of(IntegrationAgentState.IDENTITY));
+            clientCertificateCrudService.initWith(List.of(cert("c1", "consumer_alpha", null, null)));
+
+            assertThatThrownBy(() -> service.checkSubscribe(FEDERATED_MTLS_PLAN, APPLICATION_ID, null))
+                .isInstanceOf(ValidationDomainException.class)
+                .hasMessageContaining(IntegrationAgentState.MTLS_NOT_SUPPORTED_MESSAGE);
+        }
+
+        @Test
+        void should_accept_when_the_agent_of_the_plan_integration_has_the_mtls_capability() {
+            givenIntegrationAgentWith(Set.of(IntegrationAgentState.IDENTITY, IntegrationAgentState.MTLS));
+            clientCertificateCrudService.initWith(List.of(cert("c1", "consumer_alpha", null, null)));
+
+            assertThat(service.checkSubscribe(FEDERATED_MTLS_PLAN, APPLICATION_ID, null)).contains("consumer_alpha");
+        }
+
+        @Test
+        void should_refuse_an_ingested_plan_whose_api_is_only_its_reference_when_the_agent_lacks_the_mtls_capability() {
+            planCrudService.update(planCrudService.getById(FEDERATED_MTLS_PLAN).toBuilder().apiId(null).build());
+            givenIntegrationAgentWith(Set.of(IntegrationAgentState.IDENTITY));
+            clientCertificateCrudService.initWith(List.of(cert("c1", "consumer_alpha", null, null)));
+
+            assertThatThrownBy(() -> service.checkSubscribe(FEDERATED_MTLS_PLAN, APPLICATION_ID, null))
+                .isInstanceOf(ValidationDomainException.class)
+                .hasMessageContaining(IntegrationAgentState.MTLS_NOT_SUPPORTED_MESSAGE);
+        }
+
+        @Test
+        void should_accept_an_ingested_plan_whose_api_is_only_its_reference_when_the_agent_has_the_mtls_capability() {
+            planCrudService.update(planCrudService.getById(FEDERATED_MTLS_PLAN).toBuilder().apiId(null).build());
+            givenIntegrationAgentWith(Set.of(IntegrationAgentState.IDENTITY, IntegrationAgentState.MTLS));
+            clientCertificateCrudService.initWith(List.of(cert("c1", "consumer_alpha", null, null)));
+
+            var commonName = new ArrayList<Optional<String>>();
+            assertThatCode(() ->
+                commonName.add(service.checkSubscribe(FEDERATED_MTLS_PLAN, APPLICATION_ID, null))
+            ).doesNotThrowAnyException();
+
+            assertThat(commonName).containsExactly(Optional.of("consumer_alpha"));
+        }
+
+        private void givenIntegrationAgentWith(Set<String> capabilities) {
+            var plan = planCrudService.getById(FEDERATED_MTLS_PLAN);
+            apiCrudService.initWith(
+                List.of(Api.builder().id(plan.getReferenceId()).originContext(new OriginContext.Integration("integration-id")).build())
+            );
+            integrationCrudService.initWith(
+                List.of(
+                    IntegrationFixture.anApiIntegration()
+                        .withId("integration-id")
+                        .withAgentState(IntegrationAgentState.initial().connected(capabilities, ORGANIZATION))
+                )
+            );
+        }
 
         @Test
         void should_accept_an_application_with_one_well_formed_active_cn_and_return_it() {
@@ -563,6 +645,171 @@ class FederatedMtlsCertificateRulesDomainServiceImplTest {
         );
     }
 
+    /**
+     * A certificate write and a subscribe racing on two nodes: each side writes, then checks again, so whichever order the
+     * writes land in, at least one side sees the other and refuses.
+     */
+    @Nested
+    class WriteRace {
+
+        private final List<Runnable> onCertificateWrite = new ArrayList<>();
+        private final ClientCertificateCrudServiceInMemory certificates = new ClientCertificateCrudServiceInMemory() {
+            @Override
+            public ClientCertificate create(String applicationId, ClientCertificate certificate) {
+                var created = super.create(applicationId, certificate);
+                onCertificateWrite.forEach(Runnable::run);
+                return created;
+            }
+        };
+        private FederatedMtlsCertificateRulesDomainServiceImpl rules;
+        private ClientCertificateDomainServiceImpl certificateWrites;
+
+        @BeforeEach
+        void setUp() {
+            rules = new FederatedMtlsCertificateRulesDomainServiceImpl(
+                planCrudService,
+                subscriptionQueryService,
+                certificates,
+                cnReservationDomainService,
+                permissionDomainService,
+                applicationCrudService,
+                environmentCrudService,
+                apiCrudService,
+                integrationCrudService
+            );
+            certificateWrites = new ClientCertificateDomainServiceImpl(certificates, mock(MtlsSubscriptionSyncDomainService.class), rules);
+            certificates.initWith(List.of(cert("c1", "consumer_alpha", null, null)));
+            givenSubscriptions();
+        }
+
+        @Test
+        void should_undo_a_certificate_write_when_the_subscription_is_stored_between_its_check_and_its_write() {
+            onCertificateWrite.add(() ->
+                givenSubscriptions(subscription(FEDERATED_MTLS_PLAN, SubscriptionEntity.Status.PENDING, "consumer_alpha"))
+            );
+
+            assertThatThrownBy(() -> certificateWrites.create(APPLICATION_ID, cert(null, "consumer-beta", null, null), null))
+                .isInstanceOf(ValidationDomainException.class)
+                .hasMessageContaining("consumer-beta");
+            assertThat(certificates.storage()).extracting(ClientCertificate::subject).containsExactly("CN=consumer_alpha,O=Example");
+        }
+
+        @Test
+        void should_refuse_the_subscribe_when_a_certificate_is_written_between_its_check_and_its_write() {
+            assertThat(rules.checkSubscribe(FEDERATED_MTLS_PLAN, APPLICATION_ID, CALLER)).contains("consumer_alpha");
+            // The certificate write sees no subscription yet, so it passes and is stored.
+            certificateWrites.create(APPLICATION_ID, cert(null, "consumer-beta", null, null), null);
+            givenSubscriptions(subscription(FEDERATED_MTLS_PLAN, SubscriptionEntity.Status.PENDING, "consumer_alpha"));
+
+            assertThatThrownBy(() -> rules.checkSubscribe(FEDERATED_MTLS_PLAN, APPLICATION_ID, CALLER)).isInstanceOf(
+                ValidationDomainException.class
+            );
+        }
+    }
+
+    /**
+     * Renewing the certificate with the same CN on an application with an accepted federated mTLS subscription: the new
+     * certificate is stored and the subscription is left as it is, so nothing re-opens its approval.
+     */
+    @Nested
+    class SameCommonNameRenewal {
+
+        private static final String RENEWED_PEM = "renewed-pem";
+
+        private final ClientCertificateCrudServiceInMemory certificates = new ClientCertificateCrudServiceInMemory();
+        private final SubscriptionCrudServiceInMemory subscriptions = new SubscriptionCrudServiceInMemory();
+        private final SubscriptionEntity accepted = subscription(FEDERATED_MTLS_PLAN, SubscriptionEntity.Status.ACCEPTED, "consumer_alpha")
+            .toBuilder()
+            .metadata(Map.of("registrationId", "gravitee-mtls-app-id", "identityConfirmed", "true"))
+            .build();
+        private FederatedMtlsCertificateRulesDomainServiceImpl rules;
+        private MtlsSubscriptionSyncDomainServiceImpl subscriptionSync;
+
+        @BeforeEach
+        void setUp() {
+            rules = new FederatedMtlsCertificateRulesDomainServiceImpl(
+                planCrudService,
+                subscriptionQueryService,
+                certificates,
+                cnReservationDomainService,
+                permissionDomainService,
+                applicationCrudService,
+                environmentCrudService,
+                apiCrudService,
+                integrationCrudService
+            );
+            subscriptionSync = new MtlsSubscriptionSyncDomainServiceImpl(subscriptionQueryService, subscriptions, certificates);
+            certificates.initWith(
+                List.of(cert("c1", "consumer_alpha", null, null, MtlsSubscriptionSyncDomainServiceImplTest.PEM_CERTIFICATE_1))
+            );
+            subscriptions.initWith(List.of(accepted));
+            givenSubscriptions(accepted);
+        }
+
+        @Test
+        void should_store_the_renewal_and_leave_the_subscription_as_it_is_through_the_certificate_service() {
+            var certificateWrites = new ClientCertificateDomainServiceImpl(certificates, subscriptionSync, rules);
+
+            certificateWrites.create(
+                APPLICATION_ID,
+                cert(null, "consumer_alpha", null, null, MtlsSubscriptionSyncDomainServiceImplTest.PEM_CERTIFICATE_2),
+                null
+            );
+            certificateWrites.delete(APPLICATION_ID, "c1");
+
+            assertThat(certificates.storage())
+                .singleElement()
+                .satisfies(renewed -> {
+                    assertThat(renewed.id()).isNotEqualTo("c1");
+                    assertThat(renewed.subject()).isEqualTo("CN=consumer_alpha,O=Example");
+                });
+            assertUntouched(subscriptions.get(accepted.getId()));
+        }
+
+        @Test
+        void should_store_the_renewal_and_leave_the_subscription_as_it_is_through_the_application_settings() {
+            var validation = mock(ClientCertificateValidationDomainService.class);
+            when(validation.validate(any())).thenAnswer(invocation ->
+                new ClientCertificateValidationDomainService.CertificateInfo(
+                    days(365),
+                    "CN=consumer_alpha,O=Example",
+                    "CN=Example CA",
+                    "fp-" + invocation.getArgument(0)
+                )
+            );
+            when(validation.validateForCreation(any(), any(), any())).thenAnswer(invocation ->
+                validation.validate(invocation.<ClientCertificate>getArgument(0).certificate())
+            );
+            var applicationService = new ApplicationServiceImpl();
+            ReflectionTestUtils.setField(applicationService, "clientCertificateCrudService", certificates);
+            ReflectionTestUtils.setField(applicationService, "clientCertificateValidationDomainService", validation);
+            ReflectionTestUtils.setField(applicationService, "federatedMtlsCertificateRulesDomainService", rules);
+            ReflectionTestUtils.setField(applicationService, "applicationCertificatesUpdateDomainService", subscriptionSync);
+            var settings = new ApplicationSettings();
+            settings.setApp(new SimpleApplicationSettings());
+            settings.setTls(TlsSettings.builder().clientCertificate(RENEWED_PEM).build());
+            var update = new UpdateApplicationEntity();
+            update.setName("application");
+            update.setSettings(settings);
+
+            applicationService.syncClientCertificates(new ExecutionContext("DEFAULT", "DEFAULT"), APPLICATION_ID, update);
+
+            assertThat(certificates.storage())
+                .singleElement()
+                .satisfies(renewed -> {
+                    assertThat(renewed.fingerprint()).isEqualTo("fp-" + RENEWED_PEM);
+                    assertThat(renewed.subject()).isEqualTo("CN=consumer_alpha,O=Example");
+                });
+            assertUntouched(subscriptions.get(accepted.getId()));
+        }
+
+        private void assertUntouched(SubscriptionEntity stored) {
+            assertThat(stored.getStatus()).isEqualTo(SubscriptionEntity.Status.ACCEPTED);
+            assertThat(stored.getFederatedMtlsCommonName()).isEqualTo("consumer_alpha");
+            assertThat(stored.getMetadata()).isEqualTo(Map.of("registrationId", "gravitee-mtls-app-id", "identityConfirmed", "true"));
+        }
+    }
+
     private void givenSubscriptions(SubscriptionEntity... subscriptions) {
         lenient()
             .when(subscriptionQueryService.findActiveByApplicationIdAndPlanSecurityTypes(APPLICATION_ID, List.of("MTLS")))
@@ -604,6 +851,10 @@ class FederatedMtlsCertificateRulesDomainServiceImplTest {
     }
 
     private static ClientCertificate cert(String id, String cn, Date startsAt, Date endsAt) {
+        return cert(id, cn, startsAt, endsAt, "pem");
+    }
+
+    private static ClientCertificate cert(String id, String cn, Date startsAt, Date endsAt, String pem) {
         return new ClientCertificate(
             id,
             null,
@@ -613,7 +864,7 @@ class FederatedMtlsCertificateRulesDomainServiceImplTest {
             endsAt,
             Date.from(NOW.minus(1, ChronoUnit.DAYS)),
             null,
-            "pem",
+            pem,
             null,
             "CN=" + cn + ",O=Example",
             "CN=Example CA",

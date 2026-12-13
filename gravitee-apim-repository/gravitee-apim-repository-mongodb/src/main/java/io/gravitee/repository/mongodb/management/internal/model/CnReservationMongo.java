@@ -43,6 +43,8 @@ public class CnReservationMongo {
     private String environmentId;
     private Date latestCertificateExpiry;
     private boolean sent;
+
+    private Date approvalInFlightUntil;
     private Date createdAt;
     private Date updatedAt;
 }

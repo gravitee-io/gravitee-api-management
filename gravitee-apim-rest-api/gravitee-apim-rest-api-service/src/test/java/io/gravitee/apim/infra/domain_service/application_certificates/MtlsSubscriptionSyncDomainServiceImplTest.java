@@ -56,7 +56,7 @@ class MtlsSubscriptionSyncDomainServiceImplTest {
     private static final String SUBSCRIPTION_ID = "sub-id";
     private static final String ENVIRONMENT_ID = "env-id";
 
-    private static final String PEM_CERTIFICATE_1 = """
+    static final String PEM_CERTIFICATE_1 = """
         -----BEGIN CERTIFICATE-----
         MIIDCTCCAfGgAwIBAgIUdh1NFpteTomLlWoO7O5HKI7fg10wDQYJKoZIhvcNAQEL
         BQAwFDESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTI2MDEyOTE0MTYyMVoXDTI3MDEy
@@ -78,7 +78,7 @@ class MtlsSubscriptionSyncDomainServiceImplTest {
         -----END CERTIFICATE-----
         """;
 
-    private static final String PEM_CERTIFICATE_2 = """
+    static final String PEM_CERTIFICATE_2 = """
         -----BEGIN CERTIFICATE-----
         MIIDCTCCAfGgAwIBAgIUYh2NFpteTomLlWoO7O5HKI7fg10wDQYJKoZIhvcNAQEL
         BQAwFDESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTI2MDEyOTE0MTYyMVoXDTI3MDEy

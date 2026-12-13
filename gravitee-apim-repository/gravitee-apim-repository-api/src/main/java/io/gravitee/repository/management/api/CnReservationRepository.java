@@ -40,6 +40,17 @@ public interface CnReservationRepository extends CrudRepository<CnReservation, S
     /** Marks the reservation as sent to the provider, when it was not. */
     boolean markSent(String id, Date updatedAt) throws TechnicalException;
 
+    /**
+     * Records an approval in flight until {@code until}, and sets {@code updatedAt} so a conditional delete read before
+     * fails.
+     *
+     * @return false when the reservation no longer exists
+     */
+    boolean markApprovalInFlight(String id, Date until, Date updatedAt) throws TechnicalException;
+
+    /** Clears the approval in flight only when it is still the one recorded until {@code until}. */
+    boolean clearApprovalInFlight(String id, Date until) throws TechnicalException;
+
     /** Deletes the reservation only when it was not updated since {@code updatedAt}. */
     boolean deleteIfUnchanged(String id, Date updatedAt) throws TechnicalException;
 

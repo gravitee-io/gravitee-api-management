@@ -2,4 +2,5 @@ title: |
   [${api.name}] Subscription Rejected
 message: |
   The subscription request for the application "${application.name}" 
-  to the plan "${plan.name}" was rejected.
+  to the plan "${plan.name}" was rejected.<#if integrationError??>
+  Error reported by the federation agent: ${integrationError?truncate(2000)}</#if>

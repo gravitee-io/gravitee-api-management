@@ -79,6 +79,24 @@ public class CnReservationCrudServiceInMemory implements CnReservationCrudServic
     }
 
     @Override
+    public boolean markApprovalInFlight(String id, Date until, Date updatedAt) {
+        return replace(
+            id,
+            reservation -> true,
+            reservation -> reservation.toBuilder().approvalInFlightUntil(until).updatedAt(updatedAt).build()
+        );
+    }
+
+    @Override
+    public boolean clearApprovalInFlight(String id, Date until) {
+        return replace(
+            id,
+            reservation -> Objects.equals(reservation.approvalInFlightUntil(), until),
+            reservation -> reservation.toBuilder().approvalInFlightUntil(null).build()
+        );
+    }
+
+    @Override
     public boolean deleteIfUnchanged(String id, Date updatedAt) {
         return storage.removeIf(reservation -> reservation.id().equals(id) && Objects.equals(reservation.updatedAt(), updatedAt));
     }

@@ -13,19 +13,17 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.gravitee.apim.infra.query_service.cn_reservation;
+package io.gravitee.apim.core.subscription.domain_service;
 
-import io.gravitee.apim.core.cn_reservation.query_service.CnApprovalInFlightQueryService;
-import org.springframework.stereotype.Service;
+import io.gravitee.apim.core.plan.model.Plan;
+import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
+import java.util.Optional;
 
 /**
- * No approval of a federated mTLS subscription is in flight until those approvals are sent to the agent.
+ * A rule of the gate before the subscribe command of a federated mTLS approval. A rule that holds the approval leaves the
+ * subscription pending with its reason, and nothing is sent to the provider.
  */
-@Service
-public class NoCnApprovalInFlightQueryService implements CnApprovalInFlightQueryService {
-
-    @Override
-    public boolean isInFlight(String organizationId, String commonName) {
-        return false;
-    }
+public interface FederatedMtlsApprovalRule {
+    /** Why the approval is held, empty when this rule lets it through. */
+    Optional<String> holdReason(SubscriptionEntity subscription, Plan plan);
 }
