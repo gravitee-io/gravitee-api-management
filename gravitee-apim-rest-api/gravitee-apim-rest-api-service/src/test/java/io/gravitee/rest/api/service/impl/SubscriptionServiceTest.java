@@ -54,6 +54,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
+import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
 import io.gravitee.apim.core.notification.model.UserNotificationTemplateData;
@@ -1207,7 +1208,9 @@ public class SubscriptionServiceTest {
         when(applicationService.findById(GraviteeContext.getExecutionContext(), APPLICATION_ID)).thenReturn(application);
         when(apiTemplateService.findByIdForTemplates(GraviteeContext.getExecutionContext(), API_ID)).thenReturn(apiModelEntity);
         when(subscriptionRepository.create(any())).thenAnswer(returnsFirstArg());
-        when(federatedMtlsCertificateRulesDomainService.checkSubscribe(PLAN_ID, APPLICATION_ID)).thenReturn(Optional.of("consumer_alpha"));
+        when(federatedMtlsCertificateRulesDomainService.checkSubscribe(eq(PLAN_ID), eq(APPLICATION_ID), any())).thenReturn(
+            Optional.of("consumer_alpha")
+        );
         SecurityContextHolder.setContext(generateSecurityContext());
 
         subscriptionService.create(GraviteeContext.getExecutionContext(), new NewSubscriptionEntity(PLAN_ID, APPLICATION_ID));
@@ -1215,6 +1218,11 @@ public class SubscriptionServiceTest {
         ArgumentCaptor<Subscription> created = ArgumentCaptor.forClass(Subscription.class);
         verify(subscriptionRepository).create(created.capture());
         assertThat(created.getValue().getFederatedMtlsCommonName()).isEqualTo("consumer_alpha");
+        ArgumentCaptor<AuditInfo> caller = ArgumentCaptor.forClass(AuditInfo.class);
+        verify(federatedMtlsCertificateRulesDomainService).checkSubscribe(eq(PLAN_ID), eq(APPLICATION_ID), caller.capture());
+        assertThat(caller.getValue().organizationId()).isEqualTo(GraviteeContext.getExecutionContext().getOrganizationId());
+        assertThat(caller.getValue().environmentId()).isEqualTo(GraviteeContext.getExecutionContext().getEnvironmentId());
+        assertThat(caller.getValue().actor()).isNotNull();
     }
 
     @Test
@@ -1225,7 +1233,7 @@ public class SubscriptionServiceTest {
         when(applicationService.findById(GraviteeContext.getExecutionContext(), APPLICATION_ID)).thenReturn(application);
         doThrow(new ValidationDomainException("the active certificates must share one CN"))
             .when(federatedMtlsCertificateRulesDomainService)
-            .checkSubscribe(PLAN_ID, APPLICATION_ID);
+            .checkSubscribe(eq(PLAN_ID), eq(APPLICATION_ID), any());
         SecurityContextHolder.setContext(generateSecurityContext());
 
         assertThatThrownBy(() ->

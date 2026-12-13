@@ -127,4 +127,9 @@ public class NoOpManagementRepositoryConfiguration {
     public ClientCertificateRequestRepository clientCertificateRequestRepository() {
         return new NoOpClientCertificateRequestRepository();
     }
+
+    @Bean
+    public CnReservationRepository cnReservationRepository() {
+        return new NoOpCnReservationRepository();
+    }
 }

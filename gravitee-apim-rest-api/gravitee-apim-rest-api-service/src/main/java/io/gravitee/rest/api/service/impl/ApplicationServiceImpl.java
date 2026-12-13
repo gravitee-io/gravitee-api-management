@@ -37,6 +37,7 @@ import io.gravitee.apim.core.application.domain_service.ValidateApplicationImage
 import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateCrudService;
 import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateRequestCrudService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService;
+import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.MtlsSubscriptionSyncDomainService;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus;
@@ -186,6 +187,9 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
     @Lazy
     @Autowired
     private ApplicationRepository applicationRepository;
+
+    @Autowired
+    private FederatedMtlsCertificateRulesDomainService federatedMtlsCertificateRulesDomainService;
 
     @Autowired
     private UserService userService;
@@ -917,7 +921,11 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
                     incomingCert.startsAt(),
                     incomingCert.endsAt()
                 );
-                clientCertificateCrudService.create(applicationId, validateAndEnrich(certToCreate, executionContext, applicationId));
+                var created = clientCertificateCrudService.create(
+                    applicationId,
+                    validateAndEnrich(certToCreate, executionContext, applicationId)
+                );
+                federatedMtlsCertificateRulesDomainService.recordCertificates(applicationId, List.of(created));
             } else {
                 matchedIds.add(existingCert.id());
                 if (hasChanges(incomingCert, existingCert)) {
