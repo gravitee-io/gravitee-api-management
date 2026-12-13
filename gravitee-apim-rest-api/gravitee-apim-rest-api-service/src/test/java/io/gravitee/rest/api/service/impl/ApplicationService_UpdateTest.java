@@ -37,6 +37,7 @@ import inmemory.ClientCertificateCrudServiceInMemory;
 import io.gravitee.apim.core.application.domain_service.ValidateApplicationImagesDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService.CertificateInfo;
+import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.MtlsSubscriptionSyncDomainService;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.infra.domain_service.application.ValidateApplicationImagesDomainServiceImpl;
@@ -193,6 +194,9 @@ public class ApplicationService_UpdateTest {
 
     @Mock
     private io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateCrudService clientCertificateCrudService;
+
+    @Mock
+    private FederatedMtlsCertificateRulesDomainService federatedMtlsCertificateRulesDomainService;
 
     @Mock
     private ClientCertificateValidationDomainService clientCertificateValidationDomainService;
@@ -1534,10 +1538,12 @@ public class ApplicationService_UpdateTest {
 
         verify(clientCertificateCrudService).create(eq(APPLICATION_ID), any());
         verify(clientCertificateValidationDomainService).validateForCreation(any(), any(), eq(APPLICATION_ID));
+        verify(federatedMtlsCertificateRulesDomainService).recordCertificates(eq(APPLICATION_ID), argThat(written -> written.size() == 1));
     }
 
     @Test
     public void should_update_client_certificate_via_crud_service() throws TechnicalException {
+        when(clientCertificateCrudService.create(eq(APPLICATION_ID), any())).thenAnswer(invocation -> invocation.getArgument(1));
         ApplicationSettings settings = new ApplicationSettings();
         settings.setApp(new SimpleApplicationSettings());
         settings.setTls(TlsSettings.builder().clientCertificate(VALID_PEM_1).build());
@@ -1560,6 +1566,7 @@ public class ApplicationService_UpdateTest {
 
     @Test
     public void should_update_certificate_and_expire_old_one() throws TechnicalException {
+        when(clientCertificateCrudService.create(eq(APPLICATION_ID), any())).thenAnswer(invocation -> invocation.getArgument(1));
         ApplicationSettings settings = new ApplicationSettings();
         SimpleApplicationSettings clientSettings = new SimpleApplicationSettings();
         clientSettings.setClientId(CLIENT_ID);
@@ -1603,6 +1610,7 @@ public class ApplicationService_UpdateTest {
 
     @Test
     public void should_create_multiple_certificates_from_list() throws TechnicalException {
+        when(clientCertificateCrudService.create(eq(APPLICATION_ID), any())).thenAnswer(invocation -> invocation.getArgument(1));
         ApplicationSettings settings = new ApplicationSettings();
         settings.setApp(new SimpleApplicationSettings());
         settings.setTls(
@@ -1639,6 +1647,7 @@ public class ApplicationService_UpdateTest {
 
     @Test
     public void should_keep_existing_cert_and_add_new_one() throws TechnicalException {
+        when(clientCertificateCrudService.create(eq(APPLICATION_ID), any())).thenAnswer(invocation -> invocation.getArgument(1));
         ApplicationSettings settings = new ApplicationSettings();
         settings.setApp(new SimpleApplicationSettings());
         settings.setTls(

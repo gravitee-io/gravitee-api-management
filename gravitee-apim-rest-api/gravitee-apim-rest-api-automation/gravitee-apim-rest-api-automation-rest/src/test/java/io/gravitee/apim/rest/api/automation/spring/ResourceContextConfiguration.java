@@ -108,6 +108,8 @@ import io.gravitee.apim.core.cluster.use_case.members.GetClusterMembersUseCase;
 import io.gravitee.apim.core.cluster.use_case.members.GetClusterPermissionsUseCase;
 import io.gravitee.apim.core.cluster.use_case.members.TransferClusterOwnershipUseCase;
 import io.gravitee.apim.core.cluster.use_case.members.UpdateClusterMemberUseCase;
+import io.gravitee.apim.core.cn_reservation.domain_service.CnReservationDomainService;
+import io.gravitee.apim.core.cn_reservation.query_service.CnApprovalInFlightQueryService;
 import io.gravitee.apim.core.dictionary.domain_service.DictionaryAutomationDomainService;
 import io.gravitee.apim.core.dictionary.domain_service.ValidateDictionaryDomainService;
 import io.gravitee.apim.core.dictionary.use_case.CreateOrUpdateDictionaryUseCase;
@@ -1574,5 +1576,15 @@ public class ResourceContextConfiguration {
     @Bean
     public GammaAutomationPort gammaAutomationPort() {
         return mock(GammaAutomationPort.class);
+    }
+
+    @Bean
+    public CnReservationDomainService cnReservationDomainService() {
+        return mock(CnReservationDomainService.class);
+    }
+
+    @Bean
+    public CnApprovalInFlightQueryService cnApprovalInFlightQueryService() {
+        return mock(CnApprovalInFlightQueryService.class);
     }
 }

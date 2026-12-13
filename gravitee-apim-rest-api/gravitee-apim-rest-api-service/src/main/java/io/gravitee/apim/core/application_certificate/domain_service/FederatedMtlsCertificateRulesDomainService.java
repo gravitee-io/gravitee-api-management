@@ -17,6 +17,7 @@ package io.gravitee.apim.core.application_certificate.domain_service;
 
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificateFlag;
+import io.gravitee.apim.core.audit.model.AuditInfo;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -30,10 +31,14 @@ public interface FederatedMtlsCertificateRulesDomainService {
      * Refuses a subscription to a federated mTLS plan when the application's certificates break a rule, or when their
      * CN is reserved by another application.
      *
+     * The CN must be free in the Solace organization of the plan's integration; the application holding it is named only
+     * when the caller can see that application.
+     *
+     * @param caller who subscribes; null names no other application
      * @return the application's CN, to record on the subscription; empty for any plan but a federated mTLS one
      * @throws io.gravitee.apim.core.exception.ValidationDomainException naming the broken rules and the CNs found
      */
-    Optional<String> checkSubscribe(String planId, String applicationId);
+    Optional<String> checkSubscribe(String planId, String applicationId, AuditInfo caller);
 
     /**
      * The certificate flag of a subscription of the application to the plan, empty for any plan but a federated mTLS
@@ -61,6 +66,9 @@ public interface FederatedMtlsCertificateRulesDomainService {
      * Solace for it at approval.
      */
     boolean hasValidCertificate(String applicationId);
+
+    /** Keeps the X.509 expiry of written certificates on the application's CN reservations with the same CN. */
+    void recordCertificates(String applicationId, Collection<ClientCertificate> written);
 
     /**
      * Rules broken by a certificate write, empty when the application has no pending, accepted or paused

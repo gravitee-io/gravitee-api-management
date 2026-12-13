@@ -21,6 +21,7 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import io.gravitee.repository.management.api.AlertEventRepository;
 import io.gravitee.repository.management.api.AlertTriggerRepository;
+import io.gravitee.repository.management.api.CnReservationRepository;
 import io.gravitee.repository.management.api.CrudRepository;
 import io.gravitee.repository.management.api.EnvironmentRepository;
 import io.gravitee.repository.management.api.EventLatestRepository;
@@ -50,7 +51,9 @@ public class DeleteCommandHandlerTest {
         EnvironmentRepository.class,
         AlertTriggerRepository.class,
         AlertEventRepository.class,
-        SecretValueRepository.class
+        SecretValueRepository.class,
+        // CN reservations outlive their environment: the CN may still be live at the provider
+        CnReservationRepository.class
     );
 
     /**

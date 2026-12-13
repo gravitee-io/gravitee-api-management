@@ -110,6 +110,8 @@ import io.gravitee.apim.core.cluster.use_case.members.GetClusterMembersUseCase;
 import io.gravitee.apim.core.cluster.use_case.members.GetClusterPermissionsUseCase;
 import io.gravitee.apim.core.cluster.use_case.members.TransferClusterOwnershipUseCase;
 import io.gravitee.apim.core.cluster.use_case.members.UpdateClusterMemberUseCase;
+import io.gravitee.apim.core.cn_reservation.domain_service.CnReservationDomainService;
+import io.gravitee.apim.core.cn_reservation.query_service.CnApprovalInFlightQueryService;
 import io.gravitee.apim.core.dictionary.domain_service.DictionaryAutomationDomainService;
 import io.gravitee.apim.core.documentation.domain_service.ValidatePageSourceDomainService;
 import io.gravitee.apim.core.environment.service_provider.EnvironmentTemplateModelProvider;
@@ -1630,5 +1632,15 @@ public class ResourceContextConfiguration {
         public List<Flow> fromPatchedFlowsNode(JsonNode flowsNode) {
             throw new UnsupportedOperationException(MESSAGE);
         }
+    }
+
+    @Bean
+    public CnReservationDomainService cnReservationDomainService() {
+        return mock(CnReservationDomainService.class);
+    }
+
+    @Bean
+    public CnApprovalInFlightQueryService cnApprovalInFlightQueryService() {
+        return mock(CnApprovalInFlightQueryService.class);
     }
 }

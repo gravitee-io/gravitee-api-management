@@ -41,6 +41,7 @@ import io.gravitee.repository.management.api.ClientCertificateRepository;
 import io.gravitee.repository.management.api.ClientCertificateRequestRepository;
 import io.gravitee.repository.management.api.ClientRegistrationProviderRepository;
 import io.gravitee.repository.management.api.ClusterRepository;
+import io.gravitee.repository.management.api.CnReservationRepository;
 import io.gravitee.repository.management.api.CommandRepository;
 import io.gravitee.repository.management.api.CredentialRepository;
 import io.gravitee.repository.management.api.CustomDashboardRepository;
@@ -155,6 +156,7 @@ public class DeleteEnvironmentCommandHandler implements CommandHandler<DeleteEnv
     private final ClientCertificateRepository clientCertificateRepository;
     private final ClientCertificateRequestRepository clientCertificateRequestRepository;
     private final ClientRegistrationProviderRepository clientRegistrationProviderRepository;
+    private final CnReservationRepository cnReservationRepository;
     private final CustomUserFieldsRepository customUserFieldsRepository;
     private final DashboardRepository dashboardRepository;
     private final DictionaryRepository dictionaryRepository;
@@ -226,6 +228,7 @@ public class DeleteEnvironmentCommandHandler implements CommandHandler<DeleteEnv
         @Lazy ClientCertificateRepository clientCertificateRepository,
         @Lazy ClientCertificateRequestRepository clientCertificateRequestRepository,
         @Lazy ClientRegistrationProviderRepository clientRegistrationProviderRepository,
+        @Lazy CnReservationRepository cnReservationRepository,
         @Lazy CommandRepository commandRepository,
         @Lazy CustomDashboardRepository customDashboardRepository,
         @Lazy CustomUserFieldsRepository customUserFieldsRepository,
@@ -304,6 +307,7 @@ public class DeleteEnvironmentCommandHandler implements CommandHandler<DeleteEnv
         this.clientCertificateRepository = clientCertificateRepository;
         this.clientCertificateRequestRepository = clientCertificateRequestRepository;
         this.clientRegistrationProviderRepository = clientRegistrationProviderRepository;
+        this.cnReservationRepository = cnReservationRepository;
         this.commandRepository = commandRepository;
         this.customDashboardRepository = customDashboardRepository;
         this.customUserFieldsRepository = customUserFieldsRepository;
@@ -496,7 +500,17 @@ public class DeleteEnvironmentCommandHandler implements CommandHandler<DeleteEnv
         clientRegistrationProviderRepository.deleteByEnvironmentId(environment.getId());
         qualityRuleRepository.deleteByReferenceIdAndReferenceType(environment.getId(), QualityRule.ReferenceType.ENVIRONMENT);
         clusterRepository.deleteByEnvironmentId(environment.getId());
+        // Sent CN reservations are kept: the CN may still be live at the provider, and they lapse with the certificate.
         subscriptionFormRepository.deleteByEnvironmentId(environment.getId());
+    }
+
+    private void deleteUnsentCnReservations(String applicationId) throws TechnicalException {
+        // A reservation never sent created nothing at the provider; once its application is gone nothing would end it.
+        for (var reservation : cnReservationRepository.findByApplicationId(applicationId)) {
+            if (!reservation.isSent()) {
+                cnReservationRepository.deleteIfUnsent(reservation.getId());
+            }
+        }
     }
 
     private void deletePortalNavigationItems(EnvironmentEntity environment) throws TechnicalException {
@@ -628,6 +642,7 @@ public class DeleteEnvironmentCommandHandler implements CommandHandler<DeleteEnv
                     ticketRepository.deleteByApplicationId(applicationId);
                     clientCertificateRepository.deleteByApplicationId(applicationId);
                     clientCertificateRequestRepository.deleteByApplicationId(applicationId);
+                    deleteUnsentCnReservations(applicationId);
                 } catch (TechnicalException e) {
                     throw new TechnicalManagementException(e);
                 }

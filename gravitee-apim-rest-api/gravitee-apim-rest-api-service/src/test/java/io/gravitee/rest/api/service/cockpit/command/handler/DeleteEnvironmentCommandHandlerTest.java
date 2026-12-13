@@ -47,6 +47,7 @@ import io.gravitee.repository.management.api.ClientCertificateRepository;
 import io.gravitee.repository.management.api.ClientCertificateRequestRepository;
 import io.gravitee.repository.management.api.ClientRegistrationProviderRepository;
 import io.gravitee.repository.management.api.ClusterRepository;
+import io.gravitee.repository.management.api.CnReservationRepository;
 import io.gravitee.repository.management.api.CommandRepository;
 import io.gravitee.repository.management.api.CredentialRepository;
 import io.gravitee.repository.management.api.CustomDashboardRepository;
@@ -102,6 +103,7 @@ import io.gravitee.repository.management.model.AccessPointReferenceType;
 import io.gravitee.repository.management.model.Api;
 import io.gravitee.repository.management.model.ApiProduct;
 import io.gravitee.repository.management.model.Audit;
+import io.gravitee.repository.management.model.CnReservation;
 import io.gravitee.repository.management.model.CustomUserFieldReferenceType;
 import io.gravitee.repository.management.model.DashboardReferenceType;
 import io.gravitee.repository.management.model.InvitationReferenceType;
@@ -368,6 +370,9 @@ public class DeleteEnvironmentCommandHandlerTest {
     private ClientRegistrationProviderRepository clientRegistrationProviderRepository;
 
     @Mock
+    private CnReservationRepository cnReservationRepository;
+
+    @Mock
     private QualityRuleRepository qualityRuleRepository;
 
     @Mock
@@ -488,6 +493,7 @@ public class DeleteEnvironmentCommandHandlerTest {
             clientCertificateRepository,
             clientCertificateRequestRepository,
             clientRegistrationProviderRepository,
+            cnReservationRepository,
             commandRepository,
             customDashboardRepository,
             customUserFieldsRepository,
@@ -558,6 +564,24 @@ public class DeleteEnvironmentCommandHandlerTest {
 
         verify(environmentService).delete(EMPTY_ENV_ID);
         assertEquals(CommandStatus.SUCCEEDED, reply.getCommandStatus());
+    }
+
+    @Test
+    public void should_delete_unsent_cn_reservations_and_keep_sent_ones() throws TechnicalException {
+        when(cnReservationRepository.findByApplicationId(APP_ID_1)).thenReturn(
+            List.of(
+                CnReservation.builder().id("unsent-reservation").applicationId(APP_ID_1).sent(false).build(),
+                CnReservation.builder().id("sent-reservation").applicationId(APP_ID_1).sent(true).build()
+            )
+        );
+
+        DeleteEnvironmentReply reply = cut
+            .handle(new DeleteEnvironmentCommand(new DeleteEnvironmentCommandPayload("delete-env", ENV_ID, COCKPIT_USER_ID)))
+            .blockingGet();
+
+        assertEquals(CommandStatus.SUCCEEDED, reply.getCommandStatus());
+        verify(cnReservationRepository).deleteIfUnsent("unsent-reservation");
+        verify(cnReservationRepository, never()).deleteIfUnsent("sent-reservation");
     }
 
     @Test
