@@ -68,6 +68,10 @@ function saveButton() {
     return screen.getByTestId(AM_CONFIG_PANEL_TEST_IDS.saveButton) as HTMLButtonElement;
 }
 
+function baseUrl() {
+    return screen.getByTestId(AM_CONFIG_PANEL_TEST_IDS.baseUrlInput) as HTMLInputElement;
+}
+
 function verifyButton() {
     return screen.getByTestId(AM_CONFIG_PANEL_TEST_IDS.verifyButton);
 }
@@ -168,5 +172,86 @@ describe('AmConfigPanel', () => {
         fireEvent.change(org(), { target: { value: 'am-org' } });
 
         await waitFor(() => expect(capturedSignal?.aborted).toBe(true));
+    });
+
+    it('asks for the token again when the base URL moves to another host', async () => {
+        renderPanel();
+        await waitFor(() => expect(baseUrl().value).toBe('https://am.example'));
+
+        fireEvent.change(baseUrl(), { target: { value: 'https://other.example' } });
+
+        expect(screen.getByTestId(AM_CONFIG_PANEL_TEST_IDS.tokenRequiredHint)).toBeTruthy();
+        expect(saveButton().disabled).toBe(true);
+        expect((verifyButton() as HTMLButtonElement).disabled).toBe(true);
+
+        fireEvent.change(screen.getByTestId(AM_CONFIG_PANEL_TEST_IDS.accessTokenInput), { target: { value: 'new-token' } });
+
+        expect(screen.queryByTestId(AM_CONFIG_PANEL_TEST_IDS.tokenRequiredHint)).toBeNull();
+        expect(saveButton().disabled).toBe(false);
+    });
+
+    it('marks the token input invalid and announces the token hint', async () => {
+        renderPanel();
+        await waitFor(() => expect(baseUrl().value).toBe('https://am.example'));
+
+        fireEvent.change(baseUrl(), { target: { value: 'https://other.example' } });
+
+        const hint = screen.getByTestId(AM_CONFIG_PANEL_TEST_IDS.tokenRequiredHint);
+        const tokenInput = screen.getByTestId(AM_CONFIG_PANEL_TEST_IDS.accessTokenInput);
+        expect(tokenInput.getAttribute('aria-describedby')).toBe(hint.id);
+        expect(tokenInput.getAttribute('aria-invalid')).toBe('true');
+        expect(hint.getAttribute('role')).toBe('alert');
+    });
+
+    it('stops offering to keep the saved token when the base URL moves to another host', async () => {
+        renderPanel();
+        await waitFor(() => expect(baseUrl().value).toBe('https://am.example'));
+
+        fireEvent.change(baseUrl(), { target: { value: 'https://other.example' } });
+
+        const tokenInput = screen.getByTestId(AM_CONFIG_PANEL_TEST_IDS.accessTokenInput) as HTMLInputElement;
+        expect(tokenInput.placeholder).toBe('Bearer token issued by AM');
+    });
+
+    it('still asks for the token when only spaces are typed for a new host', async () => {
+        renderPanel();
+        await waitFor(() => expect(baseUrl().value).toBe('https://am.example'));
+
+        fireEvent.change(baseUrl(), { target: { value: 'https://other.example' } });
+        fireEvent.change(screen.getByTestId(AM_CONFIG_PANEL_TEST_IDS.accessTokenInput), { target: { value: '   ' } });
+
+        expect(screen.getByTestId(AM_CONFIG_PANEL_TEST_IDS.tokenRequiredHint)).toBeTruthy();
+        expect(saveButton().disabled).toBe(true);
+    });
+
+    it('keeps the saved token when only the path changes on the same host', async () => {
+        renderPanel();
+        await waitFor(() => expect(baseUrl().value).toBe('https://am.example'));
+
+        fireEvent.change(baseUrl(), { target: { value: 'https://AM.example:443/am' } });
+
+        expect(screen.queryByTestId(AM_CONFIG_PANEL_TEST_IDS.tokenRequiredHint)).toBeNull();
+        expect(saveButton().disabled).toBe(false);
+    });
+
+    it.each(['', 'https:/'])('does not ask for the token while the base URL is %p', async value => {
+        renderPanel();
+        await waitFor(() => expect(baseUrl().value).toBe('https://am.example'));
+
+        fireEvent.change(baseUrl(), { target: { value } });
+
+        expect(screen.queryByTestId(AM_CONFIG_PANEL_TEST_IDS.tokenRequiredHint)).toBeNull();
+    });
+
+    it('trims the base URL before persisting on Save', async () => {
+        mockSaveAmConnection.mockResolvedValue({ ...STORED_CONNECTION });
+        renderPanel();
+        await waitFor(() => expect(baseUrl().value).toBe('https://am.example'));
+
+        fireEvent.change(baseUrl(), { target: { value: ' https://am.example/am ' } });
+        fireEvent.click(saveButton());
+
+        await waitFor(() => expect(mockSaveAmConnection).toHaveBeenCalled());
+        expect(mockSaveAmConnection.mock.calls[0][1]).toEqual(expect.objectContaining({ baseUrl: 'https://am.example/am' }));
     });
 });

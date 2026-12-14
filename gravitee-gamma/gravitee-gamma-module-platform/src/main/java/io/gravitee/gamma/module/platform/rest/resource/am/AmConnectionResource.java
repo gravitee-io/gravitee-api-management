@@ -15,6 +15,7 @@
  */
 package io.gravitee.gamma.module.platform.rest.resource.am;
 
+import io.gravitee.apim.plugin.gamma.api.audit.CurrentAuditInfo;
 import io.gravitee.gamma.module.platform.core.am.use_case.connection.GetAmConnectionUseCase;
 import io.gravitee.gamma.module.platform.core.am.use_case.connection.SaveAmConnectionUseCase;
 import io.gravitee.gamma.module.platform.core.am.use_case.connection.TestAmConnectionUseCase;
@@ -85,7 +86,8 @@ public class AmConnectionResource {
                 req.environmentId(),
                 req.defaultDomainId(),
                 req.defaultDomainHrid(),
-                req.gatewayUrl()
+                req.gatewayUrl(),
+                CurrentAuditInfo.of().actor()
             )
         );
         return new AmConnectionResponse(
@@ -109,7 +111,7 @@ public class AmConnectionResource {
             ),
         }
     )
-    public AmConnectionTestResultResponse test(@PathParam("orgId") String orgId, AmConnectionRequest req) {
+    public AmConnectionTestResultResponse test(@PathParam("orgId") String orgId, @Valid AmConnectionRequest req) {
         String inboundBaseUrl = req == null ? null : req.baseUrl();
         String inboundToken = req == null ? null : req.serviceAccountAccessToken();
         String inboundAmOrganizationId = req == null ? null : req.amOrganizationId();

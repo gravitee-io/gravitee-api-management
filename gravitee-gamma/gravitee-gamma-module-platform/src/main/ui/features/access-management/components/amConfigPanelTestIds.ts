@@ -18,6 +18,7 @@ export const AM_CONFIG_PANEL_TEST_IDS = {
     baseUrlInput: 'am-base-url-input',
     organizationInput: 'am-organization-input',
     accessTokenInput: 'am-access-token-input',
+    tokenRequiredHint: 'am-token-required-hint',
     verifyButton: 'am-verify-button',
     cancelVerifyButton: 'am-cancel-verify-button',
     saveButton: 'am-save-button',

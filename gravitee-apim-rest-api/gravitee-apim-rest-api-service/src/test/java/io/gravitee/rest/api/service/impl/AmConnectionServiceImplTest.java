@@ -22,6 +22,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.gravitee.apim.core.am_connection.exception.AmConnectionTokenRequiredException;
 import io.gravitee.common.util.DataEncryptor;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.AmConnectionRepository;
@@ -30,16 +31,21 @@ import io.gravitee.rest.api.model.AmConnectionEntity;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import java.security.GeneralSecurityException;
 import java.util.Optional;
-import org.junit.Before;
-import org.junit.Test;
-import org.junit.runner.RunWith;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.Mockito;
-import org.mockito.junit.MockitoJUnitRunner;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
 import org.springframework.mock.env.MockEnvironment;
 
-@RunWith(MockitoJUnitRunner.class)
+@ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.WARN)
 public class AmConnectionServiceImplTest {
 
     @Mock
@@ -48,7 +54,7 @@ public class AmConnectionServiceImplTest {
     private DataEncryptor dataEncryptor;
     private AmConnectionServiceImpl service;
 
-    @Before
+    @BeforeEach
     public void setUp() {
         dataEncryptor = new DataEncryptor(new MockEnvironment(), "test.secret", "vvLJ4Q8Khvv9tm2tIPdkGEdmgKUruAL6");
         service = new AmConnectionServiceImpl(amConnectionRepository, dataEncryptor);
@@ -79,11 +85,8 @@ public class AmConnectionServiceImplTest {
 
     @Test
     public void save_with_null_token_preserves_existing_ciphertext() throws Exception {
-        String existingCipher = dataEncryptor.encrypt("existing-token");
-        AmConnection existing = new AmConnection();
-        existing.setOrganizationId("org-1");
-        existing.setBaseUrl("https://old.example.com");
-        existing.setServiceAccountAccessTokenEncrypted(existingCipher);
+        AmConnection existing = existingWithToken("https://am.example.com");
+        String existingCipher = existing.getServiceAccountAccessTokenEncrypted();
         when(amConnectionRepository.findByOrganizationId("org-1")).thenReturn(Optional.of(existing));
         when(amConnectionRepository.update(any())).thenAnswer(i -> i.getArgument(0));
 
@@ -92,6 +95,73 @@ public class AmConnectionServiceImplTest {
         ArgumentCaptor<AmConnection> captor = ArgumentCaptor.forClass(AmConnection.class);
         verify(amConnectionRepository).update(captor.capture());
         assertThat(captor.getValue().getServiceAccountAccessTokenEncrypted()).isEqualTo(existingCipher);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "https://other.example.net", "http://am.example.com" })
+    public void save_refuses_a_new_origin_without_a_token(String baseUrl) throws Exception {
+        when(amConnectionRepository.findByOrganizationId("org-1")).thenReturn(Optional.of(existingWithToken("https://am.example.com")));
+
+        assertThatThrownBy(() -> service.save("org-1", entity(baseUrl, null))).isInstanceOf(AmConnectionTokenRequiredException.class);
+        verify(amConnectionRepository, never()).update(any());
+    }
+
+    @Test
+    public void save_accepts_a_new_origin_with_a_new_token() throws Exception {
+        when(amConnectionRepository.findByOrganizationId("org-1")).thenReturn(Optional.of(existingWithToken("https://am.example.com")));
+        when(amConnectionRepository.update(any())).thenAnswer(i -> i.getArgument(0));
+
+        AmConnectionEntity result = service.save("org-1", entity("https://other.example.net", "new-token"));
+
+        assertThat(result.getBaseUrl()).isEqualTo("https://other.example.net");
+        assertThat(result.getServiceAccountAccessToken()).isEqualTo("new-token");
+    }
+
+    @Test
+    public void save_clears_the_token_when_a_blank_token_moves_to_a_new_origin() throws Exception {
+        when(amConnectionRepository.findByOrganizationId("org-1")).thenReturn(Optional.of(existingWithToken("https://am.example.com")));
+        when(amConnectionRepository.update(any())).thenAnswer(i -> i.getArgument(0));
+
+        service.save("org-1", entity("https://other.example.net", ""));
+
+        ArgumentCaptor<AmConnection> captor = ArgumentCaptor.forClass(AmConnection.class);
+        verify(amConnectionRepository).update(captor.capture());
+        assertThat(captor.getValue().getBaseUrl()).isEqualTo("https://other.example.net");
+        assertThat(captor.getValue().getServiceAccountAccessTokenEncrypted()).isNull();
+    }
+
+    @Test
+    public void save_accepts_a_new_origin_without_a_token_when_none_is_stored() throws Exception {
+        AmConnection existing = existingWithToken("https://am.example.com");
+        existing.setServiceAccountAccessTokenEncrypted(null);
+        when(amConnectionRepository.findByOrganizationId("org-1")).thenReturn(Optional.of(existing));
+        when(amConnectionRepository.update(any())).thenAnswer(i -> i.getArgument(0));
+
+        AmConnectionEntity result = service.save("org-1", entity("https://other.example.net", null));
+
+        assertThat(result.getBaseUrl()).isEqualTo("https://other.example.net");
+        assertThat(result.getServiceAccountAccessToken()).isNull();
+    }
+
+    @Test
+    public void save_keeps_the_token_when_only_the_path_or_default_port_changes() throws Exception {
+        AmConnection existing = existingWithToken("https://am.example.com");
+        when(amConnectionRepository.findByOrganizationId("org-1")).thenReturn(Optional.of(existing));
+        when(amConnectionRepository.update(any())).thenAnswer(i -> i.getArgument(0));
+
+        service.save("org-1", entity("https://AM.example.com:443/am", null));
+
+        ArgumentCaptor<AmConnection> captor = ArgumentCaptor.forClass(AmConnection.class);
+        verify(amConnectionRepository).update(captor.capture());
+        assertThat(captor.getValue().getServiceAccountAccessTokenEncrypted()).isEqualTo(existing.getServiceAccountAccessTokenEncrypted());
+    }
+
+    private AmConnection existingWithToken(String baseUrl) throws Exception {
+        AmConnection existing = new AmConnection();
+        existing.setOrganizationId("org-1");
+        existing.setBaseUrl(baseUrl);
+        existing.setServiceAccountAccessTokenEncrypted(dataEncryptor.encrypt("existing-token"));
+        return existing;
     }
 
     @Test
@@ -234,6 +304,37 @@ public class AmConnectionServiceImplTest {
             .isInstanceOf(TechnicalManagementException.class)
             .hasMessageContaining("api.properties.encryption.secret")
             .hasMessageContaining("Invalid AES key length");
+    }
+
+    @Test
+    public void save_without_a_token_succeeds_when_the_stored_token_cannot_be_decrypted() throws Exception {
+        DataEncryptor brokenEncryptor = Mockito.mock(DataEncryptor.class);
+        when(brokenEncryptor.decrypt(any())).thenThrow(new GeneralSecurityException("corrupted"));
+        AmConnectionServiceImpl broken = new AmConnectionServiceImpl(amConnectionRepository, brokenEncryptor);
+        AmConnection stored = existingWithToken("https://am.example.com");
+        when(amConnectionRepository.findByOrganizationId("org-1")).thenReturn(Optional.of(stored));
+        when(amConnectionRepository.update(any())).thenAnswer(i -> i.getArgument(0));
+
+        AmConnectionEntity result = broken.save("org-1", entity("https://am.example.com", null));
+
+        assertThat(result.getBaseUrl()).isEqualTo("https://am.example.com");
+        assertThat(result.getServiceAccountAccessToken()).isNull();
+    }
+
+    @Test
+    public void find_without_token_reads_the_settings_when_the_token_cannot_be_decrypted() throws Exception {
+        DataEncryptor brokenEncryptor = Mockito.mock(DataEncryptor.class);
+        when(brokenEncryptor.decrypt(any())).thenThrow(new GeneralSecurityException("corrupted"));
+        AmConnectionServiceImpl broken = new AmConnectionServiceImpl(amConnectionRepository, brokenEncryptor);
+        AmConnection stored = existingWithToken("https://am.example.com");
+        stored.setAmOrganizationId("am-org");
+        when(amConnectionRepository.findByOrganizationId("org-1")).thenReturn(Optional.of(stored));
+
+        AmConnectionEntity found = broken.findByOrganizationIdWithoutToken("org-1").orElseThrow();
+
+        assertThat(found.getBaseUrl()).isEqualTo("https://am.example.com");
+        assertThat(found.getAmOrganizationId()).isEqualTo("am-org");
+        assertThat(found.getServiceAccountAccessToken()).isNull();
     }
 
     @Test

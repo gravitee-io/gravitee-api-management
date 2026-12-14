@@ -70,6 +70,22 @@ class ApimAmConnectionRepositoryTest {
     }
 
     @Test
+    void findByOrgWithoutToken_maps_the_entity_read_without_its_token() {
+        AmConnectionEntity entity = new AmConnectionEntity();
+        entity.setBaseUrl("https://am.example.com");
+        entity.setAmOrganizationId("am-org-1");
+        when(amConnectionService.findByOrganizationIdWithoutToken("org-1")).thenReturn(Optional.of(entity));
+
+        Optional<AmConnection> result = repository().findByOrgWithoutToken("org-1");
+
+        assertThat(result).hasValueSatisfying(model -> {
+            assertThat(model.baseUrl()).isEqualTo("https://am.example.com");
+            assertThat(model.amOrganizationId()).isEqualTo("am-org-1");
+            assertThat(model.serviceAccountAccessToken()).isNull();
+        });
+    }
+
+    @Test
     void hasTokenForOrg_delegates_to_service() {
         when(amConnectionService.hasToken("org-1")).thenReturn(true);
         assertThat(repository().hasTokenForOrg("org-1")).isTrue();
