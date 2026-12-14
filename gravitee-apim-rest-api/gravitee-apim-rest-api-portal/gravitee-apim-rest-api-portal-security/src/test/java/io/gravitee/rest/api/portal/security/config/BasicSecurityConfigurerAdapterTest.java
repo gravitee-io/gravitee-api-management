@@ -15,10 +15,12 @@
  */
 package io.gravitee.rest.api.portal.security.config;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.gravitee.rest.api.model.EnvironmentEntity;
@@ -27,9 +29,11 @@ import io.gravitee.rest.api.service.EnvironmentService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -68,6 +72,33 @@ class BasicSecurityConfigurerAdapterTest extends AbstractSecurityConfigurerAdapt
     @Test
     void should_refuse_to_start_with_a_weak_jwt_secret() {
         assertStartupRefusedWithJwtSecret(BasicSecurityConfigurerAdapter.class, "too-short-jwt-secret");
+    }
+
+    /**
+     * A path let through reaches the dispatcher, which has no handler for it (404); any other is challenged (401).
+     */
+    @ParameterizedTest(name = "{0} {1} -> {2}")
+    @CsvSource(
+        {
+            "GET, /environments/DEFAULT/apis/my-api/pages/my-page, 404",
+            "POST, /environments/DEFAULT/apis/_search, 404",
+            "GET, /environments/DEFAULT/portal/my-portal/apis/my-api/pages, 404",
+            "POST, /environments/DEFAULT/portal/my-portal/apis/_search, 404",
+            "GET, /environments/DEFAULT/pages/my-page/content, 404",
+            "GET, /environments/DEFAULT/configuration/applications/types, 404",
+            "GET, /environments/DEFAULT/media/my-media, 404",
+            "GET, /environments/DEFAULT/theme/content, 404",
+            "GET, /environments/DEFAULT/categories/my-category, 404",
+            "GET, /environments/DEFAULT/portal-menu-links, 404",
+            "GET, /environments/DEFAULT/applications, 401",
+            "POST, /environments/DEFAULT/applications, 401",
+            "GET, /environments/DEFAULT/user, 401",
+            "POST, /environments/DEFAULT/apis/my-api/ratings, 401",
+            "PUT, /environments/DEFAULT/pages/my-page, 401",
+        }
+    )
+    void should_apply_the_access_rules_to_anonymous_requests(String method, String path, int expectedStatus) throws Exception {
+        assertEquals(expectedStatus, mockMvc.perform(request(HttpMethod.valueOf(method), path)).andReturn().getResponse().getStatus());
     }
 
     @ParameterizedTest
