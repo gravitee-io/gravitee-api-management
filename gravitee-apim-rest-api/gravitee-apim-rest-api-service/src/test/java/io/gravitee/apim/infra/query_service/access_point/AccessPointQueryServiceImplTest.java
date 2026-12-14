@@ -91,6 +91,22 @@ public class AccessPointQueryServiceImplTest {
         }
     }
 
+    @Test
+    void should_query_only_the_two_ui_targets_and_propagate_lookup_failures() throws TechnicalException {
+        var host = "portal.acme.io";
+        when(accessPointRepository.findByTargetAndHost(AccessPointTarget.PORTAL, host)).thenReturn(
+            List.of(AccessPoint.builder().id("shared").target(AccessPointTarget.PORTAL).build())
+        );
+        when(accessPointRepository.findByTargetAndHost(AccessPointTarget.PORTAL_INSTANCE, host))
+            .thenReturn(List.of(AccessPoint.builder().id("dedicated").target(AccessPointTarget.PORTAL_INSTANCE).build()))
+            .thenThrow(new TechnicalException("unavailable"));
+
+        Assertions.assertThat(service.findPortalUiByHost(host))
+            .extracting(io.gravitee.apim.core.access_point.model.AccessPoint::getId)
+            .containsExactlyInAnyOrder("shared", "dedicated");
+        Assertions.assertThatThrownBy(() -> service.findPortalUiByHost(host)).isInstanceOf(TechnicalManagementException.class);
+    }
+
     @Nested
     class FindByHost {
 

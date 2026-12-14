@@ -78,7 +78,7 @@ describe('AuthService', () => {
 
   it('should redirect for SSO', () => {
     const idp = { id: 'google', name: 'Google' };
-    const redirectUrl = 'redirectUrl';
+    const redirectUrl = '/catalog?tag=a%2Fb#details';
 
     const storeProviderId = jest.spyOn(service, 'storeProviderId').mockReturnValue();
     const initCodeFlow = jest.spyOn(TestBed.inject(OAuthService) as unknown as OAuthServiceStub, 'initCodeFlow').mockReturnValue();
@@ -162,5 +162,30 @@ describe('AuthService', () => {
       expect(tryLoginCodeFlow).toHaveBeenCalled();
       done();
     });
+  });
+});
+
+describe('OIDC return addresses', () => {
+  afterEach(() => window.history.replaceState({}, '', '/'));
+
+  it.each(['/', '/next/', '/apim-portal/', '/apim-portal/next/'])('keeps login and logout under %s', base => {
+    TestBed.configureTestingModule({
+      imports: [AppTestingModule],
+      providers: [{ provide: APP_BASE_HREF, useValue: base }],
+    });
+    const service = TestBed.inject(AuthService);
+    const oauth = TestBed.inject(OAuthService) as unknown as OAuthServiceStub;
+    const configure = jest.spyOn(oauth, 'configure').mockReturnValue();
+    const start = jest.spyOn(oauth, 'initCodeFlow').mockReturnValue();
+    jest.spyOn(service, 'storeProviderId').mockReturnValue();
+    window.history.replaceState({}, '', base + 'log-out');
+    service.authenticateSSO({ id: 'test', name: 'Test' }, '//other.example/path');
+    expect(configure).toHaveBeenCalledWith(
+      expect.objectContaining({
+        redirectUri: window.location.origin + base + 'log-in',
+        postLogoutRedirectUri: window.location.origin + base,
+      }),
+    );
+    expect(start).toHaveBeenCalledWith('/');
   });
 });

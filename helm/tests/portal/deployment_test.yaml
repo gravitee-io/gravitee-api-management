@@ -243,6 +243,166 @@ tests:
           path: spec.template.spec.serviceAccountName
           value: "apim-portal"
 
+  - it: Should resolve the UI through the internal API service
+    template: portal/portal-deployment.yaml
+    set:
+      fullnameOverride: example
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PORTAL_API_INTERNAL_URL
+            value: http://example-api:83/portal
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: config
+            mountPath: /usr/share/nginx/html/classic/assets/config.json
+            subPath: config.json
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: config
+            mountPath: /usr/share/nginx/html/next/assets/config.json
+            subPath: config-next.json
+
+  - it: Should use the API service TLS setting, service port and internal entrypoint
+    template: portal/portal-deployment.yaml
+    set:
+      fullnameOverride: example
+      api:
+        ssl:
+          enabled: true
+        service:
+          externalPort: 8443
+        http:
+          api:
+            entrypoint: /internal/
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PORTAL_API_INTERNAL_URL
+            value: https://example-api:8443/internal/portal
+
+  - it: Should use the same enforced environment for routing and bootstrap
+    template: portal/portal-deployment.yaml
+    set:
+      portal:
+        enforceEnvironmentId: TEST
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PORTAL_ENVIRONMENT_ID
+            value: TEST
+
+  - it: Should derive routing scope from an environment-specific Portal API URL
+    template: portal/portal-deployment.yaml
+    set:
+      portal:
+        baseURL: https://api.example.org/portal/environments/TEST/
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PORTAL_ENVIRONMENT_ID
+            value: TEST
+
+  - it: Should respect a custom upstream without adding a second variable
+    template: portal/portal-deployment.yaml
+    set:
+      portal:
+        env:
+          - name: PORTAL_API_INTERNAL_URL
+            value: https://api.example.org/portal
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[3].value
+          value: https://api.example.org/portal
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 4
+
+  - it: Should leave the upstream to the operator when the API service is disabled
+    template: portal/portal-deployment.yaml
+    set:
+      api:
+        enabled: false
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 3
+
+  - it: Should use the configured external API URL for Nginx when no API service is deployed
+    template: portal/portal-deployment.yaml
+    set:
+      api.enabled: false
+      portal.baseURL: https://external.example.org/gateway/portal/environments/TEST
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PORTAL_API_URL
+            value: https://external.example.org/gateway/portal/environments/TEST/
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PORTAL_ENVIRONMENT_ID
+            value: TEST
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 4
+
+  - it: Should use an enforced environment before the one in the browser URL
+    template: portal/portal-deployment.yaml
+    set:
+      portal.baseURL: https://external.example.org/portal/environments/OTHER/
+      portal.enforceEnvironmentId: TEST
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PORTAL_ENVIRONMENT_ID
+            value: TEST
+
+  - it: Should reject a second environment supplied through extraEnvs
+    template: portal/portal-deployment.yaml
+    set:
+      portal:
+        enforceEnvironmentId: TEST
+        deployment:
+          extraEnvs:
+            - name: PORTAL_ENVIRONMENT_ID
+              value: OTHER
+    asserts:
+      - failedTemplate:
+          errorMessage: Set portal.enforceEnvironmentId instead of supplying PORTAL_ENVIRONMENT_ID twice
+
+  - it: Should keep the upstream override from extraEnvs and the browser URL separate
+    template: portal/portal-deployment.yaml
+    set:
+      portal:
+        baseURL: /portal
+        deployment:
+          extraEnvs:
+            - name: PORTAL_API_INTERNAL_URL
+              value: http://private-api:8083/custom/portal
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PORTAL_API_URL
+            value: /portal/
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PORTAL_API_INTERNAL_URL
+            value: http://private-api:8083/custom/portal
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 4
+
   - it: Should set DEFAULT_PORTAL environment variable with classic value by default
     template: portal/portal-deployment.yaml
     asserts:

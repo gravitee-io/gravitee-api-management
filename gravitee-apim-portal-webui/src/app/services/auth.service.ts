@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { LocationStrategy } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Injectable, Injector, inject } from '@angular/core';
 import { OAuthService } from 'angular-oauth2-oidc';
@@ -21,6 +22,7 @@ import { Router } from '@angular/router';
 import { AuthenticationService, IdentityProvider, PortalService } from '../../../projects/portal-webclient-sdk/src/lib';
 
 import { CurrentUserService } from './current-user.service';
+import { loginRedirect } from './login-redirect';
 import { NotificationService } from './notification.service';
 import { ConfigurationService } from './configuration.service';
 
@@ -51,6 +53,7 @@ export class AuthService {
   private currentUserService = inject(CurrentUserService);
   private notificationService = inject(NotificationService);
   private injector = inject(Injector);
+  private locationStrategy = inject(LocationStrategy);
 
   private authenticationService: AuthenticationService;
   private portalService: PortalService;
@@ -100,7 +103,7 @@ export class AuthService {
       return this.authenticationService.login({ authorization }).subscribe(
         () => {
           this.currentUserService.load().then(() => {
-            this.router.navigate([redirectUrl]);
+            this.router.navigateByUrl(loginRedirect(redirectUrl));
           });
         },
         () => {
@@ -128,7 +131,7 @@ export class AuthService {
       this.storeProviderId(provider.id);
       this._configure(provider);
       // 📝 Save `redirectUrl` into OAuth state to retrieve it after redirect
-      this.oauthService.initCodeFlow(redirectUrl);
+      this.oauthService.initCodeFlow(redirectUrl ? loginRedirect(redirectUrl) : '');
     }
   }
 
@@ -171,8 +174,11 @@ export class AuthService {
   }
 
   private _configure(provider) {
-    const redirectUri =
-      window.location.origin + (window.location.pathname === '/' ? '' : window.location.pathname.replace('/user/logout', '/'));
+    const redirectUri = new URL(this.locationStrategy.prepareExternalUrl('user/login'), window.location.origin).href;
+    const postLogoutRedirectUri =
+      window.location.pathname === this.locationStrategy.prepareExternalUrl('user/logout')
+        ? new URL(this.locationStrategy.prepareExternalUrl(''), window.location.origin).href
+        : window.location.origin + window.location.pathname;
     this.oauthService.configure({
       clientId: provider.client_id,
       loginUrl: provider.authorizationEndpoint,
@@ -180,7 +186,7 @@ export class AuthService {
       requireHttps: false,
       issuer: provider.tokenIntrospectionEndpoint,
       logoutUrl: provider.userLogoutEndpoint,
-      postLogoutRedirectUri: redirectUri,
+      postLogoutRedirectUri,
       scope: provider.scopes.join(' '),
       responseType: 'code',
       redirectUri,

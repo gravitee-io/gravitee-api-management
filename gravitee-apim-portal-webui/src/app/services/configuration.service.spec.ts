@@ -51,12 +51,60 @@ describe('ConfigurationService', () => {
       document.body.innerHTML = '';
     });
 
+    it('should stop and offer a retry when the runtime configuration is unavailable', async () => {
+      const loaded = spectator.service.load();
+      spectator.expectOne('./assets/config.json', HttpMethod.GET).flush(null, { status: 404, statusText: 'Not found' });
+
+      await expect(loaded).resolves.toEqual(false);
+      expect(spectator.service.hasBootstrapFailed()).toBe(true);
+      expect(errorElement.style.display).toBe('flex');
+      spectator.controller.verify();
+    });
+
+    it.each([{ environmentId: 'TEST', baseURL: '/portal' }, { baseURL: '/portal/environments/TEST' }])(
+      'should load the theme and configuration for the enforced environment from %j',
+      async config => {
+        const loaded = spectator.service.load();
+        spectator.expectOne('./assets/config.json', HttpMethod.GET).flush(config);
+        spectator
+          .expectOne('/portal/ui/bootstrap?environmentId=TEST', HttpMethod.GET)
+          .flush({ baseURL: '/portal/', environmentId: 'TEST' });
+        await flushPromises();
+        spectator.controller.expectOne('/portal/environments/TEST/theme?type=PORTAL').flush({ definition: { data: [] } });
+        spectator.controller.expectOne('/portal/environments/TEST/configuration').flush({});
+        await expect(loaded).resolves.toBe(true);
+        spectator.controller.verify();
+      },
+    );
+
+    it.each(['DEFAULT', '', null, '..'])('should stop before loading data for an unexpected environment %s', async environmentId => {
+      const loaded = spectator.service.load();
+      spectator.expectOne('./assets/config.json', HttpMethod.GET).flush({ baseURL: '/portal', environmentId: 'TEST' });
+      spectator.expectOne('/portal/ui/bootstrap?environmentId=TEST', HttpMethod.GET).flush({ baseURL: '/portal', environmentId });
+      await flushPromises();
+      spectator.controller.verify();
+      await expect(loaded).resolves.toBe(false);
+      expect(spectator.service.hasBootstrapFailed()).toBe(true);
+    });
+
+    it('should identify the public UI host when the API has a different origin', async () => {
+      const loaded = spectator.service.load();
+      spectator.expectOne('./assets/config.json', HttpMethod.GET).flush({ baseURL: 'https://api.example.com/portal' });
+      spectator.controller
+        .expectOne('https://api.example.com/portal/ui/bootstrap?host=localhost')
+        .flush({ baseURL: '/portal', environmentId: 'TEST' });
+      await flushPromises();
+      spectator.controller.expectOne('/portal/environments/TEST/theme?type=PORTAL').flush({ definition: { data: [] } });
+      spectator.controller.expectOne('/portal/environments/TEST/configuration').flush({});
+      await expect(loaded).resolves.toBe(true);
+    });
+
     it('should show the bootstrap error and flag the failure when the bootstrap call fails', async () => {
       const loaded = spectator.service.load();
 
       spectator.expectOne('./assets/config.json', HttpMethod.GET).flush({ baseURL: 'https://apim.example.com/portal' });
       spectator
-        .expectOne('https://apim.example.com/portal/ui/bootstrap', HttpMethod.GET)
+        .expectOne('https://apim.example.com/portal/ui/bootstrap?host=localhost', HttpMethod.GET)
         .flush(null, { status: 400, statusText: 'Bad Request' });
 
       await expect(loaded).resolves.toEqual(false);
@@ -70,7 +118,7 @@ describe('ConfigurationService', () => {
 
       spectator.expectOne('./assets/config.json', HttpMethod.GET).flush({ baseURL: 'https://apim.example.com/portal' });
       spectator
-        .expectOne('https://apim.example.com/portal/ui/bootstrap', HttpMethod.GET)
+        .expectOne('https://apim.example.com/portal/ui/bootstrap?host=localhost', HttpMethod.GET)
         .flush(
           { errors: [{ code: 'errors.maintenance.mode', message: 'Portal is under maintenance', status: '503' }] },
           { status: 503, statusText: 'Service Unavailable' },
@@ -85,13 +133,13 @@ describe('ConfigurationService', () => {
       const reload = jest.fn();
       // The real DOM holds the error elements; only the page reload goes through the fake location
       Object.assign(spectator.service, {
-        document: { getElementById: (id: string) => document.getElementById(id), location: { reload } },
+        document: { getElementById: (id: string) => document.getElementById(id), location: { reload, host: 'localhost' } },
       });
 
       const loaded = spectator.service.load();
       spectator.expectOne('./assets/config.json', HttpMethod.GET).flush({ baseURL: 'https://apim.example.com/portal' });
       spectator
-        .expectOne('https://apim.example.com/portal/ui/bootstrap', HttpMethod.GET)
+        .expectOne('https://apim.example.com/portal/ui/bootstrap?host=localhost', HttpMethod.GET)
         .flush(null, { status: 400, statusText: 'Bad Request' });
       await loaded;
 
@@ -105,10 +153,12 @@ describe('ConfigurationService', () => {
 
       spectator.expectOne('./assets/config.json', HttpMethod.GET).flush({ baseURL: 'https://apim.example.com/portal' });
       spectator
-        .expectOne('https://apim.example.com/portal/ui/bootstrap', HttpMethod.GET)
+        .expectOne('https://apim.example.com/portal/ui/bootstrap?host=localhost', HttpMethod.GET)
         .flush({ baseURL: 'https://apim.example.com/portal', environmentId: 'DEFAULT' });
       await flushPromises();
-      spectator.controller.expectOne('https://apim.example.com/portal/environments/DEFAULT/theme?type=PORTAL').flush({});
+      spectator.controller
+        .expectOne('https://apim.example.com/portal/environments/DEFAULT/theme?type=PORTAL')
+        .flush({ definition: { data: [] } });
       spectator.controller.expectOne('https://apim.example.com/portal/environments/DEFAULT/configuration').flush({});
 
       await expect(loaded).resolves.toEqual(true);

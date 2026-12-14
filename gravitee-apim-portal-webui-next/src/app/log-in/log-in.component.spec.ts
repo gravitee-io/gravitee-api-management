@@ -20,7 +20,8 @@ import { HttpTestingController } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatButtonHarness } from '@angular/material/button/testing';
 import { MatInputHarness } from '@angular/material/input/testing';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
+import { of } from 'rxjs';
 
 import { LogInComponent } from './log-in.component';
 import { IdentityProvider } from '../../entities/configuration/identity-provider';
@@ -35,6 +36,7 @@ import {
   AppTestingModule,
   ConfigServiceStub,
   IdentityProviderServiceStub,
+  TESTING_ACTIVATED_ROUTE,
   TESTING_BASE_URL,
   TESTING_PORTAL_BASE_URL,
 } from '../../testing/app-testing.module';
@@ -47,6 +49,7 @@ describe('LogInComponent', () => {
 
   const init = async (
     params: Partial<{
+      redirectUrl: string;
       enableLocalLogin: boolean;
       enableRegistration: boolean;
       ssoProviders: IdentityProvider[];
@@ -59,6 +62,7 @@ describe('LogInComponent', () => {
     await TestBed.configureTestingModule({
       imports: [LogInComponent, AppTestingModule],
       providers: [
+        { provide: ActivatedRoute, useValue: { ...TESTING_ACTIVATED_ROUTE, queryParams: of({ redirectUrl: params.redirectUrl }) } },
         {
           provide: ConfigService,
           useFactory: () => {
@@ -147,9 +151,31 @@ describe('LogInComponent', () => {
     httpTestingController.expectOne(`${TESTING_PORTAL_BASE_URL}/portal-navigation-items?area=TOP_NAVBAR&loadChildren=false`).flush({});
   });
 
+  it.each([
+    ['/catalog/api/123?tag=a%2Fb&tag=c#details', '/catalog/api/123?tag=a%2Fb&tag=c#details'],
+    ['https://other.example/path', '/'],
+    ['//other.example/path', '/'],
+    ['/\\other.example', '/'],
+    ['/%2e%2e/next', '/'],
+    ['/bad%ZZ', '/'],
+    ['/%2fother.example', '/'],
+    ['/%09/other.example', '/'],
+    ['/catalog?value=bad%ZZ', '/'],
+    ['/catalog#bad%GG', '/'],
+  ])('returns to a local router URL after login with %s', async (redirectUrl, expected) => {
+    await init({ enableLocalLogin: true, ssoProviders: [], redirectUrl });
+    const navigate = jest.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    fixture.componentInstance.logInForm.setValue({ username: 'synthetic-user', password: 'synthetic-password' });
+    fixture.componentInstance.logIn();
+    httpTestingController.expectOne(`${TESTING_BASE_URL}/auth/login`).flush({});
+    httpTestingController.expectOne(`${TESTING_BASE_URL}/user`).flush(fakeUser());
+    httpTestingController.expectOne(`${TESTING_PORTAL_BASE_URL}/portal-navigation-items?area=TOP_NAVBAR&loadChildren=false`).flush([]);
+    expect(navigate).toHaveBeenCalledWith(expected);
+  });
+
   it.each([401, 404, 500])('should complete login and clear stale navigation when navbar reload fails with %p', async status => {
     await init();
-    const navigate = jest.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const navigate = jest.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     const navigation = TestBed.inject(PortalNavigationItemsService);
     navigation.topNavbarItems.set([fakePortalNavigationLink()]);
     const user = fakeUser();
@@ -164,14 +190,14 @@ describe('LogInComponent', () => {
 
     expect(TestBed.inject(CurrentUserService).user()).toEqual(user);
     expect(navigation.topNavbarItems()).toEqual([]);
-    expect(navigate).toHaveBeenCalledWith(['']);
+    expect(navigate).toHaveBeenCalledWith('/');
     const form = await harnessLoader.getHarness(DivHarness.with({ selector: '.log-in__form' }));
     expect(await form.getText({ childSelector: '.log-in__form__error' })).toBeNull();
   });
 
   it('should display invalid credentials without requesting navigation or redirecting', async () => {
     await init();
-    const navigate = jest.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const navigate = jest.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     fixture.componentInstance.logInForm.setValue({ username: 'synthetic-user', password: 'synthetic-password' });
     fixture.componentInstance.logIn();
     httpTestingController.expectOne(`${TESTING_BASE_URL}/auth/login`).flush({}, { status: 401, statusText: 'Unauthorized' });

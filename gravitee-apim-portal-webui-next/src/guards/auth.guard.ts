@@ -16,9 +16,9 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router, RouterStateSnapshot, UrlTree } from '@angular/router';
 import { OAuthService } from 'angular-oauth2-oidc';
-import { isEmpty } from 'lodash';
 import { NEVER, of, switchMap } from 'rxjs';
 
+import { oauthRedirect } from './login-redirect';
 import { ConfigService } from '../services/config.service';
 import { CurrentUserService } from '../services/current-user.service';
 import { SignInService } from '../services/sign-in.service';
@@ -33,17 +33,12 @@ export const authGuard: CanActivateFn = (route, state) => {
 function checkUserAuthenticated() {
   if (inject(CurrentUserService).isAuthenticated()) {
     inject(SignInService).allowAutomaticRedirect();
-    const redirectPath = getOAuthRedirectPath();
-    return isEmpty(redirectPath) || inject(Router).parseUrl(redirectPath);
+    const oauthService = inject(OAuthService);
+    const state = oauthService.state;
+    oauthService.state = '';
+    return state ? inject(Router).parseUrl(oauthRedirect(state)) : true;
   }
   return false;
-}
-
-function getOAuthRedirectPath() {
-  const oAuthService = inject(OAuthService);
-  const redirectPath = decodeURIComponent(oAuthService.state ?? '');
-  oAuthService.state = '';
-  return redirectPath;
 }
 
 function forceLogin(state: RouterStateSnapshot) {

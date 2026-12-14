@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+import { portalSettingsPayload } from '../entities/portal/portalSettings';
+
 class PortalSettingsService {
   constructor(
     private $http,
@@ -21,7 +23,7 @@ class PortalSettingsService {
   ) {}
 
   save(config) {
-    return this.$http.post(`${this.Constants.env.baseURL}/settings/`, config);
+    return this.$http.post(`${this.Constants.env.baseURL}/settings/`, portalSettingsPayload(config));
   }
 
   get() {

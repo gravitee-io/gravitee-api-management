@@ -68,11 +68,24 @@ describe('authGuard', () => {
     expect(createUrlTree).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [encodeURIComponent('/catalog?tag=a%2Fb&tag=c#details'), '/catalog?tag=a%2Fb&tag=c#details'],
+    [encodeURIComponent('//other.example'), '/'],
+    ['%ZZ', '/'],
+  ])('consumes OAuth state %s once and only follows local routes', (state, expected) => {
+    currentUserService.user.set(fakeUser());
+    oauthService.state = state;
+    const snapshot = { url: '/', root: activatedRoute.snapshot };
+    expect(executeGuard(activatedRoute.snapshot, snapshot)?.toString()).toBe(expected);
+    expect(oauthService.state).toBe('');
+    expect(executeGuard(activatedRoute.snapshot, snapshot)).toBe(true);
+  });
+
   it('should redirect unauthenticated user to login', async () => {
     const parseUrl = jest.spyOn(router, 'parseUrl');
     const createUrlTree = jest.spyOn(router, 'createUrlTree');
     configService.configuration.authentication!.forceLogin!.enabled = true;
-    const url = '/test';
+    const url = '/catalog/api/123?tag=a%2Fb&tag=c#details';
 
     await firstValueFrom(executeGuard(activatedRoute.snapshot, { url, root: activatedRoute.snapshot }) as Observable<unknown>);
 

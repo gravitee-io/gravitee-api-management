@@ -22,9 +22,11 @@ import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
 
 import inmemory.AccessPointQueryServiceInMemory;
+import inmemory.EnvironmentCrudServiceInMemory;
 import inmemory.InstallationTypeDomainServiceInMemory;
 import inmemory.PortalCrudServiceInMemory;
 import io.gravitee.apim.core.access_point.model.AccessPoint;
+import io.gravitee.apim.core.environment.model.Environment;
 import io.gravitee.apim.core.installation.model.InstallationType;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
 import io.gravitee.apim.core.portal.model.Portal;
@@ -32,8 +34,10 @@ import io.gravitee.apim.core.portal.model.PortalHost;
 import io.gravitee.apim.core.portal.model.PortalId;
 import io.gravitee.apim.core.portal.model.PortalNavigationStructure;
 import io.gravitee.rest.api.model.EnvironmentEntity;
+import io.gravitee.rest.api.security.filter.GraviteeContextFilter;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.ws.rs.client.WebTarget;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ContainerRequestFilter;
@@ -58,12 +62,17 @@ class PortalUIBootstrapResourceTest extends AbstractResourceTest {
     private static final String ENVIRONMENT = "DEFAULT";
     private static final String OTHER_ENV_ID = "env-2";
     private static final String OTHER_ORG_ID = "org-2";
+    private static final String PUBLIC_HOST = "X-Test-Portal-Host";
+    private static final String OTHER_HOST = "portal-b.acme.io:8443";
     private static final String NO_ENVIRONMENT_HEADER = "X-Test-No-Environment";
     private static final String PORTAL_API_URL = "https://api.acme.io/portal";
     private static final PortalId DEFAULT_ENV_PORTAL_ID = PortalId.of("11111111-1111-1111-1111-111111111111");
     private static final String REQUEST_URL = "https://apim.acme.io/portal/ui/bootstrap";
     private static final PortalId OTHER_ENV_PORTAL_ID = PortalId.of("22222222-2222-2222-2222-222222222222");
     private static final PortalId PARTNERS_PORTAL_ID = PortalId.of("33333333-3333-3333-3333-333333333333");
+
+    @Autowired
+    private EnvironmentCrudServiceInMemory environments;
 
     @Autowired
     private PortalCrudServiceInMemory portalCrudService;
@@ -105,7 +114,25 @@ class PortalUIBootstrapResourceTest extends AbstractResourceTest {
         resourceConfig.register(
             new ContainerRequestFilter() {
                 @Override
+                @SneakyThrows
                 public void filter(ContainerRequestContext requestContext) {
+                    var host = requestContext.getHeaderString(PUBLIC_HOST);
+                    if (host != null) {
+                        // Exercise the real servlet filter before Jersey handles a request on a public UI host.
+                        requestContext.getHeaders().putSingle("Host", host);
+                        var incoming = mock(HttpServletRequest.class);
+                        var uri = URI.create("https://" + host);
+                        when(incoming.getServerName()).thenReturn(uri.getHost());
+                        when(incoming.getServerPort()).thenReturn(uri.getPort());
+                        when(incoming.getPathInfo()).thenReturn("/ui/bootstrap");
+                        new GraviteeContextFilter(installationTypeDomainService, accessPointQueryService, environmentService).doFilter(
+                            incoming,
+                            mock(HttpServletResponse.class),
+                            (req, res) -> {}
+                        );
+                        return;
+                    }
+                    GraviteeContext.setCurrentOrganization(ORG_ID);
                     GraviteeContext.setCurrentEnvironment(
                         requestContext.getHeaderString(NO_ENVIRONMENT_HEADER) != null ? null : ENVIRONMENT
                     );
@@ -131,7 +158,124 @@ class PortalUIBootstrapResourceTest extends AbstractResourceTest {
     void tearDown() {
         portalCrudService.reset();
         accessPointQueryService.reset();
+        environments.reset();
         givenAccessPoints.clear();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void should_bootstrap_the_environment_of_the_ui_host_without_an_environment_query(boolean multiTenant) {
+        registerSecondEnvironment(multiTenant);
+        var response = bootstrap().request().header(PUBLIC_HOST, OTHER_HOST).get();
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        var body = response.readEntity(Map.class);
+        assertThat(body.get("environmentId")).isEqualTo(OTHER_ENV_ID);
+        assertThat(body.get("organizationId")).isEqualTo(ORG_ID);
+        assertThat(body.get("portalId")).isEqualTo(OTHER_ENV_PORTAL_ID.toString());
+        assertThat(response.getHeaderString("Cache-Control")).contains("private", "no-store");
+    }
+
+    @Test
+    void should_reject_an_environment_conflicting_with_the_registered_ui_address() {
+        registerSecondEnvironment(true);
+        var response = bootstrap().queryParam("environmentId", ENVIRONMENT).request().header(PUBLIC_HOST, OTHER_HOST).get();
+        assertThat(response.getStatus()).isEqualTo(404);
+        assertThat(response.getHeaderString("Cache-Control")).contains("no-store");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "api.acme.io", "api.acme.io:443", "api.acme.io:80", "API.ACME.IO.:443" })
+    void should_never_override_the_environment_of_a_portal_api_access_point(String host) {
+        installationTypeDomainService.set(InstallationType.MULTI_TENANT);
+        var requestedEnvironment = new EnvironmentEntity();
+        requestedEnvironment.setId(ENVIRONMENT);
+        requestedEnvironment.setOrganizationId(ORG_ID);
+        when(environmentService.findById(ENVIRONMENT)).thenReturn(requestedEnvironment);
+        accessPointQueryService.initWith(
+            List.of(
+                AccessPoint.builder()
+                    .host("api.acme.io")
+                    .target(AccessPoint.Target.PORTAL_API)
+                    .referenceType(AccessPoint.ReferenceType.ENVIRONMENT)
+                    .referenceId(OTHER_ENV_ID)
+                    .build()
+            )
+        );
+        var matching = bootstrap().queryParam("environmentId", OTHER_ENV_ID).request().header(PUBLIC_HOST, host).get();
+        assertThat(matching.getStatus()).isEqualTo(OK_200);
+        assertThat(matching.readEntity(Map.class).get("environmentId")).isEqualTo(OTHER_ENV_ID);
+
+        var response = bootstrap().queryParam("environmentId", ENVIRONMENT).request().header(PUBLIC_HOST, host).get();
+        assertThat(response.getStatus()).isEqualTo(404);
+        assertThat(response.getHeaderString("Cache-Control")).contains("no-store");
+    }
+
+    @Test
+    void should_bootstrap_the_enforced_standalone_environment_on_a_shared_portal_address() {
+        var host = "portal.acme.io";
+        environments.initWith(
+            List.of(
+                Environment.builder().id(ENVIRONMENT).organizationId(ORG_ID).build(),
+                Environment.builder().id(OTHER_ENV_ID).organizationId(ORG_ID).build()
+            )
+        );
+        portalCrudService.initWith(
+            List.of(aDefaultPortal(DEFAULT_ENV_PORTAL_ID, ENVIRONMENT), aDefaultPortal(OTHER_ENV_PORTAL_ID, OTHER_ENV_ID))
+        );
+        when(installationAccessQueryService.getPortalUrlOfAnyEnvironment(ENVIRONMENT)).thenReturn("https://" + host);
+        when(installationAccessQueryService.getPortalUrlOfAnyEnvironment(OTHER_ENV_ID)).thenReturn("https://" + host);
+
+        assertThat(bootstrap().request().header(PUBLIC_HOST, host).get().getStatus()).isEqualTo(404);
+        var response = bootstrap().queryParam("environmentId", OTHER_ENV_ID).request().header(PUBLIC_HOST, host).get();
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        var body = response.readEntity(Map.class);
+        assertThat(body.get("environmentId")).isEqualTo(OTHER_ENV_ID);
+        assertThat(body.get("portalId")).isEqualTo(OTHER_ENV_PORTAL_ID.toString());
+    }
+
+    @Test
+    void should_preserve_the_standalone_ui_environment_when_the_api_has_its_own_host() {
+        registerSecondEnvironment(false);
+        var response = bootstrap().queryParam("host", OTHER_HOST).request().header(PUBLIC_HOST, "api.acme.io").get();
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        var body = response.readEntity(Map.class);
+        assertThat(body.get("environmentId")).isEqualTo(OTHER_ENV_ID);
+        assertThat(body.get("portalId")).isEqualTo(OTHER_ENV_PORTAL_ID.toString());
+    }
+
+    @Test
+    void should_prefer_the_registered_instance_over_a_forged_browser_hint() {
+        installationTypeDomainService.set(InstallationType.MULTI_TENANT);
+        environments.initWith(List.of(Environment.builder().id(OTHER_ENV_ID).organizationId(ORG_ID).build()));
+        portalCrudService.initWith(
+            List.of(
+                aDefaultPortal(OTHER_ENV_PORTAL_ID, OTHER_ENV_ID),
+                aPortalOn(PARTNERS_PORTAL_ID, OTHER_ENV_ID, ORG_ID, "https://" + OTHER_HOST)
+            )
+        );
+        var response = bootstrap().queryParam("host", "portal.acme.io").request().header(PUBLIC_HOST, OTHER_HOST).get();
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        assertThat(response.readEntity(Map.class).get("portalId")).isEqualTo(PARTNERS_PORTAL_ID.toString());
+    }
+
+    private void registerSecondEnvironment(boolean multiTenant) {
+        environments.initWith(List.of(Environment.builder().id(OTHER_ENV_ID).organizationId(ORG_ID).build()));
+        portalCrudService.initWith(List.of(aDefaultPortal(OTHER_ENV_PORTAL_ID, OTHER_ENV_ID)));
+        if (multiTenant) {
+            installationTypeDomainService.set(InstallationType.MULTI_TENANT);
+            accessPointQueryService.initWith(
+                List.of(
+                    AccessPoint.builder()
+                        .host(OTHER_HOST)
+                        .target(AccessPoint.Target.PORTAL)
+                        .referenceType(AccessPoint.ReferenceType.ENVIRONMENT)
+                        .referenceId(OTHER_ENV_ID)
+                        .build()
+                )
+            );
+        } else {
+            when(installationAccessQueryService.getPortalUrlOfAnyEnvironment(OTHER_ENV_ID)).thenReturn("https://" + OTHER_HOST);
+        }
     }
 
     @Test
@@ -312,10 +456,8 @@ class PortalUIBootstrapResourceTest extends AbstractResourceTest {
 
         var response = bootstrap().queryParam("host", "partners.localhost:4100").request().header(NO_ENVIRONMENT_HEADER, "true").get();
 
-        assertThat(response.getStatus()).isEqualTo(OK_200);
-        var bootstrap = response.readEntity(Map.class);
-        assertThat(bootstrap.get("portalId")).isEqualTo(DEFAULT_ENV_PORTAL_ID.toString());
-        assertThat(bootstrap.get("organizationId")).isEqualTo(ORG_ID);
+        assertThat(response.getStatus()).isEqualTo(404);
+        assertThat(response.hasEntity()).isFalse();
     }
 
     @Test

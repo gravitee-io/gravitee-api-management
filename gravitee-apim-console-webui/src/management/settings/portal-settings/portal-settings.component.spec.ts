@@ -457,6 +457,180 @@ describe('PortalSettingsComponent', () => {
     });
   });
 
+  describe('main portal URL', () => {
+    const url = `${CONSTANTS_TESTING.env.baseURL}/settings`;
+    const resetUrl = `${url}/portal-next/default-at-root/reset`;
+    const rootToggle = () => loader.getHarness(MatSlideToggleHarness.with({ selector: '[data-testid="portal-next-default-at-root"]' }));
+    const resetButton = () => loader.getHarnessOrNull(MatButtonHarness.with({ text: 'Reset to deployment default' }));
+    const submit = async () => (await loader.getHarness(GioSaveBarHarness)).clickSubmit();
+    const settings = (value: boolean | null) =>
+      fakePortalSettings({
+        portalNext: { access: { enabled: true } },
+        portalNextDefaultAtRoot: value,
+        portalNextDefaultAtRootInherited: value === null,
+      });
+
+    it('shows inheritance until a preference is selected and can choose Classic directly', async () => {
+      await init();
+      expectPortalSettingsGetRequest(settings(null));
+      expect(await componentHarness.getRootPreferenceHint()).toContain('Inherited from deployment');
+      expect(await resetButton()).toBeNull();
+      await (await loader.getHarness(MatButtonHarness.with({ text: 'Use Classic' }))).click();
+      await submit();
+      const req = httpTestingController.expectOne({ method: 'POST', url });
+      expect(req.request.body.portalNextDefaultAtRoot).toBe(false);
+      expect(req.request.body).not.toHaveProperty('portalNextDefaultAtRootInherited');
+    });
+
+    it('sends the existing writable settings unchanged when only Next is selected', async () => {
+      await init();
+      const initial = settings(null);
+      delete initial.portalNextDefaultAtRoot;
+      expectPortalSettingsGetRequest(initial);
+      await (await rootToggle()).check();
+      await submit();
+      const req = httpTestingController.expectOne({ method: 'POST', url });
+      const expected = { ...initial, portalNextDefaultAtRoot: true };
+      delete expected.portalNextDefaultAtRootInherited;
+      expect(req.request.body).toEqual(expected);
+    });
+
+    it('keeps the preference untouched when editing other fields after undoing a toggle', async () => {
+      await init();
+      expectPortalSettingsGetRequest(settings(false));
+      const toggle = await rootToggle();
+      await toggle.check();
+      await toggle.uncheck();
+      await (await loader.getHarness(MatInputHarness.with({ selector: '[formControlName="apikeyHeader"]' }))).setValue('Changed header');
+      await submit();
+      const req = httpTestingController.expectOne({ method: 'POST', url });
+      expect(req.request.body).not.toHaveProperty('portalNextDefaultAtRoot');
+      expect(req.request.body.portal.apikeyHeader).toBe('Changed header');
+    });
+
+    it('allows enabling access and selecting Next in one save', async () => {
+      await init();
+      const initial = settings(null);
+      initial.portalNext.access.enabled = false;
+      expectPortalSettingsGetRequest(initial);
+      expect(await (await rootToggle()).isDisabled()).toBe(true);
+      await (await loader.getHarness(MatSlideToggleHarness.with({ selector: '#enable-portal-next' }))).check();
+      await (await rootToggle()).check();
+      await submit();
+      const req = httpTestingController.expectOne({ method: 'POST', url });
+      expect(req.request.body.portalNext.access.enabled).toBe(true);
+      expect(req.request.body.portalNextDefaultAtRoot).toBe(true);
+    });
+
+    it('shows inheritance and reports a refresh error when the reset succeeded but the environment cache failed', async () => {
+      await init();
+      expectPortalSettingsGetRequest(settings(true));
+      const snackBar = TestBed.inject(SnackBarService);
+      const error = jest.spyOn(snackBar, 'error');
+      const success = jest.spyOn(snackBar, 'success');
+
+      await (await resetButton()).click();
+      httpTestingController.expectOne({ method: 'POST', url: resetUrl }).flush(settings(null));
+      httpTestingController.expectOne(`${CONSTANTS_TESTING.env.baseURL}/portal`).flush({}, { status: 500, statusText: 'Server error' });
+      expectPortalSettingsGetRequest(settings(null));
+
+      expect(await componentHarness.getRootPreferenceHint()).toContain('Inherited from deployment');
+      expect(await resetButton()).toBeNull();
+      expect(error).toHaveBeenCalledWith('Main portal URL reset. Reload this page to refresh the environment configuration.');
+      expect(success).not.toHaveBeenCalled();
+      httpTestingController.expectNone(resetUrl);
+    });
+
+    it('keeps the explicit choice when resetting fails', async () => {
+      await init();
+      expectPortalSettingsGetRequest(settings(true));
+      const error = jest.spyOn(TestBed.inject(SnackBarService), 'error');
+      await (await resetButton()).click();
+      httpTestingController
+        .expectOne({ method: 'POST', url: resetUrl })
+        .flush({ message: 'Reset denied' }, { status: 403, statusText: 'Forbidden' });
+      expect(error).toHaveBeenCalledWith('Reset denied');
+      expect(await (await rootToggle()).isChecked()).toBe(true);
+      expect(await resetButton()).not.toBeNull();
+    });
+
+    it('saves Next with access locked on, then reloads the current environment', async () => {
+      await init();
+      const initial = settings(null);
+      initial.metadata.readonly.push('portal.next.access.enabled');
+      expectPortalSettingsGetRequest(initial);
+      const toggle = await rootToggle();
+      expect(await toggle.isDisabled()).toBe(false);
+      await toggle.check();
+      await submit();
+      const req = httpTestingController.expectOne({ method: 'POST', url });
+      expect(req.request.body.portalNextDefaultAtRoot).toBe(true);
+      expect(req.request.body.portalNext.access.enabled).toBe(true);
+      req.flush(settings(true));
+      httpTestingController.expectOne(`${CONSTANTS_TESTING.env.baseURL}/portal`).flush({});
+      expectPortalSettingsGetRequest(settings(true));
+      expect(await (await rootToggle()).isChecked()).toBe(true);
+      expect(await resetButton()).not.toBeNull();
+      expect(await (await loader.getHarness(GioSaveBarHarness)).isVisible()).toBe(false);
+    });
+
+    it('keeps edits after a rejected save and blocks submission while saving', async () => {
+      await init();
+      expectPortalSettingsGetRequest(settings(true));
+      const error = jest.spyOn(TestBed.inject(SnackBarService), 'error');
+      await (await rootToggle()).uncheck();
+      await submit();
+      const req = httpTestingController.expectOne({ method: 'POST', url });
+      expect(req.request.body.portalNextDefaultAtRoot).toBe(false);
+      expect(await (await loader.getHarness(GioSaveBarHarness)).isSubmitButtonInvalid()).toBe(true);
+      req.flush({ message: 'Update denied' }, { status: 403, statusText: 'Forbidden' });
+      expect(error).toHaveBeenCalledWith('Update denied');
+      expect(await (await rootToggle()).isChecked()).toBe(false);
+      expect(await (await loader.getHarness(GioSaveBarHarness)).isVisible()).toBe(true);
+    });
+
+    it('disables the preference with access off and preserves the stored choice', async () => {
+      await init();
+      expectPortalSettingsGetRequest(settings(true));
+      const access = await loader.getHarness(MatSlideToggleHarness.with({ selector: '#enable-portal-next' }));
+      await access.uncheck();
+      expect(await (await rootToggle()).isDisabled()).toBe(true);
+      expect(await resetButton()).toBeNull();
+      await submit();
+      const req = httpTestingController.expectOne({ method: 'POST', url });
+      expect(req.request.body).not.toHaveProperty('portalNextDefaultAtRoot');
+      expect(req.request.body.portalNext.access.enabled).toBe(false);
+    });
+
+    it('keeps the preference read-only without update permission', async () => {
+      await init(['environment-settings-r']);
+      expectPortalSettingsGetRequest(settings(false));
+      expect(await (await rootToggle()).isDisabled()).toBe(true);
+      expect(await resetButton()).toBeNull();
+    });
+
+    it('confirms discarding unsaved edits and resets to inherited without a full settings POST', async () => {
+      await init();
+      expectPortalSettingsGetRequest(settings(false));
+      const input = await loader.getHarness(MatInputHarness.with({ selector: '[formControlName="apikeyHeader"]' }));
+      await input.setValue('Unrelated edit');
+      await (await resetButton()).click();
+      const dialogs = TestbedHarnessEnvironment.documentRootLoader(fixture);
+      await (await dialogs.getHarness(GioConfirmDialogHarness)).cancel();
+      httpTestingController.expectNone(resetUrl);
+      expect(await input.getValue()).toBe('Unrelated edit');
+      await (await resetButton()).click();
+      await (await dialogs.getHarness(GioConfirmDialogHarness)).confirm();
+      const reset = httpTestingController.expectOne({ method: 'POST', url: resetUrl });
+      expect(reset.request.body).toBeNull();
+      reset.flush(settings(null));
+      httpTestingController.expectOne(`${CONSTANTS_TESTING.env.baseURL}/portal`).flush({});
+      expectPortalSettingsGetRequest(settings(null));
+      expect(await componentHarness.getRootPreferenceHint()).toContain('Inherited from deployment');
+      expect(await resetButton()).toBeNull();
+    });
+  });
+
   describe('branded senders', () => {
     beforeEach(async () => {
       await init();

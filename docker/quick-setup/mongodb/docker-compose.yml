@@ -159,8 +159,10 @@ services:
         depends_on:
             - management_api
         environment:
+            # Browsers use the published port. Nginx reaches the same API over the Compose network.
             - PORTAL_API_URL=http://localhost:8083/portal
-            #- DEFAULT_PORTAL=next # Uncomment to set the portal-next as default portal
+            - PORTAL_API_INTERNAL_URL=http://management_api:8083/portal
+            #- DEFAULT_PORTAL=next # Used when the environment inherits the deployment default.
         volumes:
             - apim-portal-ui-logs:/var/log/nginx
         networks:

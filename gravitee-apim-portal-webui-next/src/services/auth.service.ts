@@ -24,6 +24,7 @@ import { of } from 'rxjs/internal/observable/of';
 import { ConfigService } from './config.service';
 import { IdentityProviderService } from './identity-provider.service';
 import { IdentityProvider } from '../entities/configuration/identity-provider';
+import { loginRedirect } from '../guards/login-redirect';
 
 interface Token {
   token_type: string;
@@ -72,7 +73,7 @@ export class AuthService {
     if (provider) {
       this.storeProviderId(provider.id!);
       this._configure(provider);
-      this.oauthService.initCodeFlow(redirectUrl);
+      this.oauthService.initCodeFlow(redirectUrl ? loginRedirect(redirectUrl) : '');
     }
   }
 
@@ -129,7 +130,9 @@ export class AuthService {
 
   private _configure(provider: IdentityProvider) {
     const postLogoutRedirectUri =
-      window.location.origin + (window.location.pathname === '/' ? '' : window.location.pathname.replace('/user/logout', '/'));
+      window.location.pathname === this.locationStrategy.prepareExternalUrl('log-out')
+        ? new URL(this.locationStrategy.prepareExternalUrl(''), window.location.origin).href
+        : window.location.origin + window.location.pathname;
     this.oauthService.configure({
       clientId: provider.client_id,
       loginUrl: provider.authorizationEndpoint,

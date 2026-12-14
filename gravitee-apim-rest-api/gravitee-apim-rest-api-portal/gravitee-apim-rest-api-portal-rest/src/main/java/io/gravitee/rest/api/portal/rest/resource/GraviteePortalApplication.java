@@ -59,6 +59,7 @@ public class GraviteePortalApplication extends ResourceConfig {
         this.authenticationProviderManager = authenticationProviderManager;
 
         //Main resource
+        register(PortalUiRoutingResource.class);
         register(PortalUIBootstrapResource.class);
         register(EnvironmentsResource.class);
         register(OpenApiResource.class);

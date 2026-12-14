@@ -16,8 +16,12 @@
 package io.gravitee.apim.core.environment.crud_service;
 
 import io.gravitee.apim.core.environment.model.Environment;
+import java.util.List;
 
 public interface EnvironmentCrudService {
+    /** Reads existing environments without initializing a default environment. */
+    List<Environment> findAll();
+
     Environment get(String environmentId);
     Environment getByCockpitId(String cockpitId);
 }

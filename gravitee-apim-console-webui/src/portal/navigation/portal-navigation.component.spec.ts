@@ -55,10 +55,10 @@ describe('PortalNavigationComponent', () => {
   const portalRedirectUrl = `${CONSTANTS_TESTING.env.baseURL}/portal/redirect`;
 
   describe('Open Website link', () => {
-    it('should open the portal root when the New Developer Portal is the default portal', async () => {
+    it('should explicitly open Next even when the deployment defaults to Next', async () => {
       await init('next');
 
-      expect(openWebsiteHref()).toEqual(portalRedirectUrl);
+      expect(openWebsiteHref()).toEqual(`${portalRedirectUrl}?version=next`);
     });
 
     it('should open the New Developer Portal at /next when the Classic portal is the default portal', async () => {

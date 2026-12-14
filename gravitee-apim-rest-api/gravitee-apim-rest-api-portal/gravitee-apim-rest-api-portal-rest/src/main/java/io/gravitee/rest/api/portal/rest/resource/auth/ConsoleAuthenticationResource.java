@@ -34,6 +34,7 @@ import jakarta.ws.rs.GET;
 import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.UriBuilder;
 import java.net.URI;
 import java.util.Set;
 import javax.inject.Singleton;
@@ -48,7 +49,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
 public class ConsoleAuthenticationResource extends AbstractAuthenticationResource {
 
     private static final String PORTAL_NEXT_VERSION = "next";
-    private static final String PORTAL_NEXT_PATH = "/next";
 
     @Autowired
     private InstallationAccessQueryService installationAccessQueryService;
@@ -90,11 +90,11 @@ public class ConsoleAuthenticationResource extends AbstractAuthenticationResourc
 
             // connect the user
             super.connectUser(jwt.getSubject(), httpResponse);
-            String url = installationAccessQueryService.getPortalUrl(environmentId);
-            var versionQueryParam = version != null && version.equals(PORTAL_NEXT_VERSION) ? PORTAL_NEXT_PATH : "";
-            url += versionQueryParam;
-            // Redirect the user.
-            return Response.temporaryRedirect(new URI(url)).build();
+            URI portal = new URI(installationAccessQueryService.getPortalUrl(environmentId));
+            if (PORTAL_NEXT_VERSION.equals(version)) {
+                portal = UriBuilder.fromUri(portal).path(PORTAL_NEXT_VERSION).build();
+            }
+            return Response.temporaryRedirect(portal).build();
         } catch (JWTDecodeException e) {
             log.warn("Console authentication rejected: the token is missing or is not a valid JWT");
             return Response.status(Response.Status.BAD_REQUEST).build();

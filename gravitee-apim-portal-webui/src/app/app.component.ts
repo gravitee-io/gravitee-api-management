@@ -324,17 +324,17 @@ export class AppComponent implements AfterViewInit, OnInit, OnDestroy {
           break;
         case Link.ResourceTypeEnum.Page:
           if (element.folder) {
-            path = '/documentation';
+            path = 'documentation';
             if (element.resourceRef) {
               path += '/' + element.resourceRef;
             }
           } else {
-            path = '/pages/' + element.resourceRef;
+            path = 'pages/' + element.resourceRef;
           }
           target = '_self';
           break;
         case Link.ResourceTypeEnum.Category:
-          path = '/catalog/categories/' + element.resourceRef;
+          path = 'catalog/categories/' + element.resourceRef;
           target = '_self';
           break;
       }

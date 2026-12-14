@@ -47,6 +47,114 @@ security:
     - CookieAuth: []
 
 paths:
+    /ui/bootstrap:
+        servers:
+            - url: /portal
+        get:
+            tags:
+                - Portal
+            summary: Get the portal bootstrap
+            operationId: getPortalUiBootstrap
+            x-gravitee-portal: both
+            security: []
+            parameters:
+                - name: environmentId
+                  in: query
+                  description: Environment configured by the deployment. Must agree with the registered UI or environment-specific API address.
+                  schema:
+                      type: string
+                - name: host
+                  in: query
+                  description: Browser host for selecting a portal instance or a configured standalone portal address. Never establishes a tenant in a multi-tenant installation.
+                  schema:
+                      type: string
+            responses:
+                "200":
+                    description: Portal API base URL and resolved portal context.
+                    headers:
+                        Cache-Control:
+                            schema:
+                                type: string
+                                example: private, no-store
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    baseURL:
+                                        type: string
+                                    organizationId:
+                                        type: string
+                                    environmentId:
+                                        type: string
+                                    portalId:
+                                        type: string
+                                        nullable: true
+                "404":
+                    description: Missing or inconsistent portal context.
+                "500":
+                    description: Internal server error.
+    /ui/_routing:
+        servers:
+            - url: /portal
+        parameters:
+            - name: Host
+              in: header
+              required: true
+              description: Public portal host, including the port when nonstandard. Determines the environment.
+              schema:
+                  type: string
+                  maxLength: 256
+            - name: X-Portal-Environment-Id
+              in: header
+              description: Optional deployment environment. Can disambiguate a shared self-hosted portal address but cannot override a host binding.
+              schema:
+                  type: string
+            - name: X-Portal-Original-Path
+              in: header
+              required: true
+              description: Normalized UI path relative to the deployment root, starting with a slash, without query or fragment.
+              schema:
+                  type: string
+                  example: /catalog/api/123
+        get:
+            tags:
+                - Portal
+            summary: Resolve the internal portal UI destination
+            description: Selects a fixed Nginx target for a UI entry, runtime configuration, build metadata or Swagger callback. No credentials are required.
+            operationId: resolvePortalUi
+            x-gravitee-portal: both
+            security: []
+            responses:
+                "204":
+                    $ref: "#/components/responses/portalUiDestination"
+                "400":
+                    description: Invalid host or original path.
+                "404":
+                    description: Unknown or ambiguous portal address, unavailable UI or unsupported resource.
+                "405":
+                    description: Method not allowed.
+                "503":
+                    description: Portal routing dependency unavailable.
+        head:
+            tags:
+                - Portal
+            summary: Resolve the internal portal UI destination
+            description: Selects a fixed Nginx target for a UI entry, runtime configuration, build metadata or Swagger callback. No credentials are required.
+            operationId: resolvePortalUiHead
+            x-gravitee-portal: both
+            security: []
+            responses:
+                "204":
+                    $ref: "#/components/responses/portalUiDestination"
+                "400":
+                    description: Invalid host or original path.
+                "404":
+                    description: Unknown or ambiguous portal address, unavailable UI or unsupported resource.
+                "405":
+                    description: Method not allowed.
+                "503":
+                    description: Portal routing dependency unavailable.
     /ai-workspaces:
         get:
             tags:
@@ -9884,6 +9992,21 @@ components:
                     $ref: "#/components/schemas/Links"
 
     responses:
+        portalUiDestination:
+            description: Internal Nginx destination. No response body or browser redirect.
+            headers:
+                X-Accel-Redirect:
+                    required: true
+                    description: Internal Nginx location selected by the server for this UI resource.
+                    schema:
+                        type: string
+                        example: /_portal-internal/next/index.html
+                Cache-Control:
+                    required: true
+                    description: Prevent reuse across environments and preference changes.
+                    schema:
+                        type: string
+                        example: "private, no-store"
         BadRequestError:
             description: Bad Request
             content:

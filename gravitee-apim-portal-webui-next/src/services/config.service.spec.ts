@@ -37,6 +37,36 @@ describe('ConfigService', () => {
   afterEach(() => httpTestingController.verify());
 
   describe('initBaseURL', () => {
+    it('should keep the addressed portal under the environment returned by same-origin bootstrap', async () => {
+      const loaded = firstValueFrom(service.initBaseURL());
+      httpTestingController.expectOne('./assets/config.json').flush({ baseURL: '/portal' });
+      httpTestingController.expectOne('/portal/ui/bootstrap?host=localhost').flush({
+        baseURL: '/portal/',
+        environmentId: 'TEST',
+        portalId: 'partners',
+      });
+
+      await expect(loaded).resolves.toBe('/portal/environments/TEST');
+      expect(service.portalBaseURL).toBe('/portal/environments/TEST/portal/partners');
+    });
+
+    it.each(['DEFAULT', '', null, '..'])(
+      'should reject an unexpected bootstrap environment %s before setting portalId',
+      async environmentId => {
+        const loaded = firstValueFrom(service.initBaseURL());
+        httpTestingController.expectOne('./assets/config.json').flush({ baseURL: '/portal/environments/TEST', portalId: 'partners' });
+        httpTestingController.expectOne('/portal/ui/bootstrap?environmentId=TEST&host=localhost').flush({
+          baseURL: '/portal',
+          environmentId,
+          portalId: 'other',
+        });
+
+        await expect(loaded).rejects.toThrow();
+        expect(service.baseURL).toBe('');
+        expect(service.portalId).toBe('');
+      },
+    );
+
     it('should call base url without enforced env id', done => {
       const configJson = {
         baseURL: 'http://localhost:8083/portal',

@@ -95,7 +95,7 @@ describe('FilteredCatalogComponent', () => {
   });
 
   it('should load the apis and the promoted api', async () => {
-    expect.assertions(4);
+    expect.assertions(5);
 
     spectator.component.currentCategory = category;
     const apiServiceSpy = jest.spyOn(spectator.inject(ApiService), 'getApis').mockReturnValue(of(apisResponse) as any);
@@ -103,6 +103,8 @@ describe('FilteredCatalogComponent', () => {
     await spectator.component._load();
 
     expect(apiServiceSpy).toHaveBeenCalledTimes(3);
+    await spectator.component.promotedApi;
+    expect(spectator.component.promotedApiPath).toBe('catalog/api/api%231');
 
     // should load all others apis
     expect(apiServiceSpy).toHaveBeenCalledWith({

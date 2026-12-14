@@ -71,7 +71,7 @@ same files, each on its own host, leave it unset.
 
 With the Helm chart, set `portal.portalId`. The chart writes it only to
 `config-next.json`, mounted at
-`/usr/share/nginx/html/next/browser/assets/config.json`; Classic Portal is
+`/usr/share/nginx/html/next/assets/config.json`; Classic Portal is
 unaffected. When supplying an external volume named `config` through
 `portal.extraVolumes`, provide both `config.json` and `config-next.json` yourself:
 the chart does not generate or merge those files.
@@ -134,10 +134,10 @@ Classic and Next can be built in either order. Each packaging step replaces only
 Deploy the same build at the deployment root or at its explicit `next/` route. The proxy
 strips the deployment prefix before forwarding requests to the Portal UI. With
 `PORTAL_BASE_HREF=/apim-portal/`, both entries load bundles and generated media from
-`/apim-portal/static-next/`. Copied assets use the relative path `assets/`. When Next is the default,
-`/apim-portal/assets/gio-icons.svg` and `/apim-portal/next/assets/gio-icons.svg` both
-serve the sprite from `dist/next/assets/`. When Classic is the default, `/apim-portal/assets/`
-serves Classic and `/apim-portal/next/assets/` continues to serve Next. Missing assets return 404.
+`/apim-portal/static-next/`. Copied assets use the relative path `assets/`. Both
+`/apim-portal/assets/gio-icons.svg` and `/apim-portal/next/assets/gio-icons.svg` serve
+the sprite from `dist/next/assets/` regardless of the default UI. Only `assets/config.json`
+can have the same relative path in both applications. Missing assets return 404.
 The runtime config (`assets/config.json`) and Swagger callback also resolve against the application entry base.
 
 ## Testing & Quality

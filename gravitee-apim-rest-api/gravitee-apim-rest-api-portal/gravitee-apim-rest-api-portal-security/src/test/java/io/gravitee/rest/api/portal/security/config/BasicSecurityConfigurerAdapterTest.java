@@ -18,6 +18,7 @@ package io.gravitee.rest.api.portal.security.config;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -66,6 +67,14 @@ class BasicSecurityConfigurerAdapterTest extends AbstractSecurityConfigurerAdapt
     }
 
     @Test
+    void should_allow_anonymous_routing_only_at_the_exact_endpoint() throws Exception {
+        mockMvc.perform(get("/ui/_routing")).andExpect(status().isOk());
+        mockMvc.perform(head("/ui/_routing")).andExpect(status().isOk());
+        mockMvc.perform(post("/ui/_routing")).andExpect(status().isMethodNotAllowed());
+        mockMvc.perform(get("/ui/_routing/other")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void should_refuse_to_start_with_a_weak_jwt_secret() {
         assertStartupRefusedWithJwtSecret(BasicSecurityConfigurerAdapter.class, "too-short-jwt-secret");
     }
@@ -110,7 +119,7 @@ class BasicSecurityConfigurerAdapterTest extends AbstractSecurityConfigurerAdapt
     @RestController
     static class DummyController {
 
-        @GetMapping(path = { "/openapi" })
+        @GetMapping(path = { "/openapi", "/ui/_routing" })
         public void handle() {}
     }
 }

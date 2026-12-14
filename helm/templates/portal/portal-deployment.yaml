@@ -1,5 +1,6 @@
 {{- if and (.Values.portal.enabled) (not .Values.apim.dbLess) -}}
 {{- $base_href_defined := include "portal.base_href.defined" . -}}
+{{- $portalApiUrl := .Values.portal.baseURL | default (include "api.portal.route.url" .) -}}
 {{- $serviceAccount := include "apim.serviceAccount" . -}}
 apiVersion: apps/v1
 kind: Deployment
@@ -123,16 +124,33 @@ spec:
           securityContext: {{ include "gravitee.adaptContainerSecurityContext" (dict "context" . "securityContext" .Values.portal.deployment.securityContext) | nindent 12 }}
           env:
             - name: PORTAL_API_URL
-              value: "{{ trimSuffix "/" (include "api.portal.route.url" .) }}/"
+              value: {{ printf "%s/" (trimSuffix "/" $portalApiUrl) | quote }}
             {{- if not (eq $base_href_defined "true") }}
             - name: PORTAL_BASE_HREF
               value: {{ include "portal.route.baseHref" . }}
             {{- end }}
             - name: DEFAULT_PORTAL
               value: {{ .Values.portal.defaultPortal }}
-{{- if .Values.portal.env | default .Values.portal.deployment.extraEnvs }}
-{{ toYaml ( .Values.portal.env | default .Values.portal.deployment.extraEnvs ) | indent 12 }}
-{{- end }}
+            {{- $portalEnv := .Values.portal.env | default .Values.portal.deployment.extraEnvs | default list }}
+            {{- $environmentId := .Values.portal.enforceEnvironmentId | default (trimPrefix "/environments/" (regexFind "/environments/[^/]+" $portalApiUrl)) }}
+            {{- if $environmentId }}
+            - name: PORTAL_ENVIRONMENT_ID
+              value: {{ $environmentId | quote }}
+            {{- end }}
+            {{- $upstreamDefined := false }}
+            {{- range $portalEnv }}
+              {{- if and $environmentId (eq .name "PORTAL_ENVIRONMENT_ID") }}
+                {{- fail "Set portal.enforceEnvironmentId instead of supplying PORTAL_ENVIRONMENT_ID twice" }}
+              {{- end }}
+              {{- if eq .name "PORTAL_API_INTERNAL_URL" }}{{ $upstreamDefined = true }}{{ end }}
+            {{- end }}
+            {{- with $portalEnv }}
+{{ toYaml . | indent 12 }}
+            {{- end }}
+            {{- if and .Values.api.enabled (not $upstreamDefined) }}
+            - name: PORTAL_API_INTERNAL_URL
+              value: {{ printf "%s://%s:%v%s/portal" (ternary "https" "http" .Values.api.ssl.enabled) (include "gravitee.api.fullname" .) .Values.api.service.externalPort (trimSuffix "/" (default "/" ((.Values.api.http).api).entrypoint)) | quote }}
+            {{- end }}
           envFrom: {{ toYaml .Values.portal.deployment.envFrom | nindent 12 }}
           ports:
             - name: {{ .Values.portal.service.internalPortName }}
@@ -168,10 +186,10 @@ spec:
           resources: {{ toYaml .Values.portal.resources | nindent 12 }}
           volumeMounts:
             - name: config
-              mountPath: /usr/share/nginx/html/assets/config.json
+              mountPath: /usr/share/nginx/html/classic/assets/config.json
               subPath: config.json
             - name: config
-              mountPath: /usr/share/nginx/html/next/browser/assets/config.json
+              mountPath: /usr/share/nginx/html/next/assets/config.json
               subPath: config-next.json
             {{- with .Values.portal.extraVolumeMounts }}
             {{- tpl . $ | nindent 12 }}

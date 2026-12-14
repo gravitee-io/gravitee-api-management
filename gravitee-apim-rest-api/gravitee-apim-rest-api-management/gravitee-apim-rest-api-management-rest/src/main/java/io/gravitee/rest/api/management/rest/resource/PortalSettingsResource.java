@@ -24,7 +24,9 @@ import io.gravitee.rest.api.rest.annotation.Permission;
 import io.gravitee.rest.api.rest.annotation.Permissions;
 import io.gravitee.rest.api.service.ConfigService;
 import io.gravitee.rest.api.service.EnvironmentService;
+import io.gravitee.rest.api.service.PermissionService;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -58,6 +60,9 @@ public class PortalSettingsResource {
     @Inject
     private EnvironmentService environmentService;
 
+    @Inject
+    private PermissionService permissionService;
+
     @Context
     private ResourceContext resourceContext;
 
@@ -85,6 +90,8 @@ public class PortalSettingsResource {
         content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = PortalSettingsEntity.class))
     )
     @ApiResponse(responseCode = "500", description = "Internal server error")
+    @ApiResponse(responseCode = "400", description = "Invalid portal settings or Next access is disabled")
+    @ApiResponse(responseCode = "403", description = "Changing the root preference requires environment settings update permission")
     @Permissions({ @Permission(value = RolePermission.ENVIRONMENT_SETTINGS, acls = { CREATE, UPDATE, DELETE }) })
     public Response savePortalSettings(
         @Parameter(name = "config", required = true) @Valid @NotNull PortalSettingsEntity portalSettingsEntity
@@ -92,8 +99,51 @@ public class PortalSettingsResource {
         // check that environment exists
         environmentService.findById(GraviteeContext.getCurrentEnvironment());
 
-        configService.save(GraviteeContext.getExecutionContext(), portalSettingsEntity);
+        var context = GraviteeContext.getExecutionContext();
+        var preference = portalSettingsEntity.getPortalNextDefaultAtRoot();
+        if (
+            preference != null &&
+            !permissionService.hasPermission(context, RolePermission.ENVIRONMENT_SETTINGS, context.getEnvironmentId(), UPDATE)
+        ) {
+            if (
+                !permissionService.hasPermission(context, RolePermission.ENVIRONMENT_SETTINGS, context.getEnvironmentId(), READ) ||
+                !preference.equals(configService.getPortalNextDefaultAtRoot(context))
+            ) {
+                throw new ForbiddenAccessException();
+            }
+            // A client echoing the full settings cannot overwrite a concurrent preference change.
+            portalSettingsEntity.setPortalNextDefaultAtRoot(null);
+        }
+        configService.save(context, portalSettingsEntity);
+        if (
+            portalSettingsEntity.getPortalNextDefaultAtRoot() == null &&
+            permissionService.hasPermission(context, RolePermission.ENVIRONMENT_SETTINGS, context.getEnvironmentId(), READ)
+        ) {
+            portalSettingsEntity.setPortalNextDefaultAtRoot(configService.getPortalNextDefaultAtRoot(context));
+        }
         return Response.ok().entity(portalSettingsEntity).build();
+    }
+
+    @POST
+    @Path("portal-next/default-at-root/reset")
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Remove the environment preference for the portal UI at the main URL")
+    @ApiResponse(
+        responseCode = "200",
+        description = "Updated portal settings",
+        content = @Content(mediaType = "application/json", schema = @Schema(implementation = PortalSettingsEntity.class))
+    )
+    @ApiResponse(responseCode = "403", description = "Reset requires both READ and UPDATE permissions on environment settings")
+    @ApiResponse(responseCode = "404", description = "Environment not found")
+    @Permissions({ @Permission(value = RolePermission.ENVIRONMENT_SETTINGS, acls = UPDATE) })
+    public PortalSettingsEntity resetPortalNextDefaultAtRoot() {
+        var context = GraviteeContext.getExecutionContext();
+        // UPDATE guards the mutation. The response also contains the full settings, so check READ before deleting.
+        if (!permissionService.hasPermission(context, RolePermission.ENVIRONMENT_SETTINGS, context.getEnvironmentId(), READ)) {
+            throw new ForbiddenAccessException();
+        }
+        environmentService.findById(context.getEnvironmentId());
+        return configService.resetPortalNextDefaultAtRoot(context);
     }
 
     @POST

@@ -132,6 +132,14 @@ public class AccessPointQueryServiceInMemory implements AccessPointQueryService,
     }
 
     @Override
+    public List<AccessPoint> findPortalUiByHost(String host) {
+        return findByHost(host)
+            .stream()
+            .filter(point -> point.getTarget() == AccessPoint.Target.PORTAL || point.getTarget() == AccessPoint.Target.PORTAL_INSTANCE)
+            .toList();
+    }
+
+    @Override
     public List<AccessPoint> findByHost(final String host) {
         return storage
             .stream()

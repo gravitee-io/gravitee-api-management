@@ -15,10 +15,17 @@
  */
 import { DOCUMENT } from '@angular/common';
 import { Injectable, inject } from '@angular/core';
-import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { applyTheme } from '@gravitee/ui-components/src/lib/theme';
+import { firstValueFrom, map, switchMap } from 'rxjs';
 
 import { FeatureEnum } from '../model/feature.enum';
+
+interface RuntimeConfig {
+  baseURL: string;
+  environmentId?: string;
+  loaderURL?: string;
+}
 
 @Injectable({
   providedIn: 'root',
@@ -38,63 +45,74 @@ export class ConfigurationService {
     return value;
   }
 
-  public load() {
-    return new Promise(resolve => {
-      this.http.get('./assets/config.json').subscribe((configJson: any) => {
-        document.documentElement.style.setProperty('--gv-theme-loader', `url('${configJson.loaderURL}')`);
-
-        const baseURL = this._sanitizeBaseURLs(configJson);
-        const enforcedEnvironmentId = this._getEnforcedEnvironmentId(configJson);
-        let bootstrapUrl: string;
-        if (enforcedEnvironmentId) {
-          bootstrapUrl = `${baseURL}/ui/bootstrap?environmentId=${enforcedEnvironmentId}`;
-        } else {
-          bootstrapUrl = `${baseURL}/ui/bootstrap`;
-        }
-        this.http
-          .get(`${bootstrapUrl}`)
-          .toPromise()
-          .then((bootstrapResponse: any) => {
-            this.bootstrapFailed = false;
-            const environmentBaseUrl = `${bootstrapResponse.baseURL}/environments/${bootstrapResponse.environmentId}`;
-            this.config = {};
-            this.config.baseURL = environmentBaseUrl;
-            this.http
-              .get(`${this.config.baseURL}/theme?type=PORTAL`)
-              .toPromise()
-              .then(theme => {
-                applyTheme(theme);
-              });
-
-            this.http.get(`${this.config.baseURL}/configuration`).subscribe(
-              configPortal => {
-                this.config = this._deepMerge(configJson, configPortal);
-                this.config.baseURL = environmentBaseUrl;
-                resolve(true);
-              },
-              () => resolve(false),
+  public async load(): Promise<boolean> {
+    try {
+      const { configJson, environmentBaseUrl } = await firstValueFrom(
+        this.http.get<RuntimeConfig>('./assets/config.json').pipe(
+          switchMap(configJson => {
+            const baseURL = this._sanitizeBaseURLs(configJson);
+            if (!baseURL) {
+              throw new Error('Portal API URL is required');
+            }
+            if (configJson.loaderURL) {
+              document.documentElement.style.setProperty('--gv-theme-loader', `url('${configJson.loaderURL}')`);
+            }
+            const enforced = this._getEnforcedEnvironmentId(configJson);
+            // A separate API origin cannot infer which standalone portal address the browser opened.
+            const params = enforced
+              ? new HttpParams().set('environmentId', enforced)
+              : new HttpParams().set('host', this.document.location.host);
+            return this.http.get<RuntimeConfig>(`${baseURL}/ui/bootstrap`, { params }).pipe(
+              map(({ baseURL, environmentId }) => {
+                if (
+                  typeof baseURL !== 'string' ||
+                  !baseURL.trim() ||
+                  typeof environmentId !== 'string' ||
+                  !environmentId.trim() ||
+                  environmentId === '.' ||
+                  environmentId === '..' ||
+                  (enforced && environmentId !== enforced)
+                ) {
+                  throw new Error('Invalid portal bootstrap context');
+                }
+                return {
+                  configJson,
+                  environmentBaseUrl: `${baseURL.replace(/\/$/, '')}/environments/${encodeURIComponent(environmentId)}`,
+                };
+              }),
             );
-          })
-          .catch(error => {
-            // Without the bootstrap response there is no API to talk to: show an error instead of running on defaults
-            this.bootstrapFailed = true;
-            this.showBootstrapError(error);
-            resolve(false);
-          });
-      });
-    });
+          }),
+        ),
+      );
+
+      this.bootstrapFailed = false;
+      this.config = { baseURL: environmentBaseUrl };
+      this.http.get(`${environmentBaseUrl}/theme?type=PORTAL`).subscribe(theme => applyTheme(theme));
+      try {
+        const configPortal = await firstValueFrom(this.http.get(`${environmentBaseUrl}/configuration`));
+        this.config = this._deepMerge(configJson, configPortal);
+        this.config.baseURL = environmentBaseUrl;
+        return true;
+      } catch {
+        return false;
+      }
+    } catch (error) {
+      this.bootstrapFailed = true;
+      this.showBootstrapError(error);
+      return false;
+    }
   }
 
   public hasBootstrapFailed(): boolean {
     return this.bootstrapFailed;
   }
 
-  private showBootstrapError(error: HttpErrorResponse) {
+  private showBootstrapError(error: unknown) {
     const errorElement = this.document.getElementById('gravitee-bootstrap-error');
     if (errorElement) {
       errorElement.style.display = 'flex';
     }
-    const maintenanceError = error?.error?.errors?.find(e => e.code === 'errors.maintenance.mode');
+    const maintenanceError = error instanceof HttpErrorResponse && error.error?.errors?.find(e => e.code === 'errors.maintenance.mode');
     const messageElement = this.document.getElementById('gravitee-bootstrap-error-message');
     if (maintenanceError && messageElement) {
       messageElement.textContent = maintenanceError.message;
@@ -110,7 +128,7 @@ export class ConfigurationService {
     }
   }
 
-  _sanitizeBaseURLs(config: any): string {
+  _sanitizeBaseURLs(config: RuntimeConfig): string {
     let baseURL = config.baseURL;
     if (config.baseURL.endsWith('/')) {
       baseURL = config.baseURL.slice(0, -1);
@@ -122,7 +140,7 @@ export class ConfigurationService {
     return baseURL;
   }
 
-  _getEnforcedEnvironmentId(config: any): string | undefined {
+  _getEnforcedEnvironmentId(config: RuntimeConfig): string | undefined {
     let environmentId;
     if (config.environmentId) {
       environmentId = config.environmentId;

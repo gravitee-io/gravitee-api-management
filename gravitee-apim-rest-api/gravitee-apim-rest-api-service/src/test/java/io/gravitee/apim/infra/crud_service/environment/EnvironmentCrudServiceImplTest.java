@@ -23,9 +23,12 @@ import static org.mockito.Mockito.when;
 import io.gravitee.apim.core.environment.crud_service.EnvironmentCrudService;
 import io.gravitee.apim.core.environment.model.Environment;
 import io.gravitee.apim.infra.adapter.EnvironmentAdapter;
+import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.EnvironmentRepository;
 import io.gravitee.rest.api.service.exceptions.EnvironmentNotFoundException;
+import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import java.util.Optional;
+import java.util.Set;
 import lombok.SneakyThrows;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -40,6 +43,17 @@ class EnvironmentCrudServiceImplTest {
     void setUp() {
         environmentRepository = mock(EnvironmentRepository.class);
         service = new EnvironmentCrudServiceImpl(environmentRepository);
+    }
+
+    @Test
+    void should_read_existing_environments_without_initializing_an_installation() throws TechnicalException {
+        var environment = anEnvironment();
+        when(environmentRepository.findAll())
+            .thenReturn(Set.of(EnvironmentAdapter.INSTANCE.toRepository(environment)))
+            .thenThrow(new TechnicalException("unavailable"));
+
+        assertThat(service.findAll()).containsExactly(environment);
+        assertThat(catchThrowable(service::findAll)).isInstanceOf(TechnicalManagementException.class);
     }
 
     @Nested

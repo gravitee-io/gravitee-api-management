@@ -30,25 +30,21 @@ ENV DEFAULT_PORTAL="classic"
 # the file setup below, then drop back to nginx at the end.
 USER root
 
-# Keep operator volume mounts at their historical paths in the image.
-COPY ./dist/classic/ /usr/share/nginx/html/
+COPY ./dist/classic/ /usr/share/nginx/html/classic/
 COPY ./dist/next/ /usr/share/nginx/html/next/
 
-COPY docker/config/config.json /usr/share/nginx/html/assets/config.json
-COPY docker/config/config-next.json /usr/share/nginx/html/next/browser/assets/config.json
-COPY docker/config/classic-locations.conf /etc/nginx/classic-locations.conf
-COPY docker/config/next-locations.conf /etc/nginx/next-locations.conf
-COPY docker/config/default.conf /etc/nginx/conf.d/default.conf
-COPY docker/config/default.no-ipv6.conf /etc/nginx/conf.d/default.no-ipv6.conf
-COPY docker/config/default-next.conf /etc/nginx/conf.d/default-next.conf
-COPY docker/config/default-next.no-ipv6.conf /etc/nginx/conf.d/default-next.no-ipv6.conf
+COPY docker/config/config.json /usr/share/nginx/html/classic/assets/config.json
+COPY docker/config/config-next.json /usr/share/nginx/html/next/assets/config.json
+COPY docker/config/*.conf /etc/nginx/portal/
+COPY docker/config/portal-run.sh /portal-run.sh
 
-RUN rm -f /usr/share/nginx/html/next/assets/config.json \
-    && chown -R nginx:root /usr/share/nginx /etc/nginx \
-    && chmod -R g=u /usr/share/nginx /etc/nginx
-
-COPY --chown=nginx:root docker/config/portal-next-run.sh /
-COPY --chown=nginx:root docker/config/check_ip_config.sh /
+# Both UIs share /assets/. Only the runtime configuration is selected per request.
+RUN cd /usr/share/nginx/html && \
+    rm -f index.html 50x.html && \
+    find classic/assets -type f ! -path classic/assets/config.json > /tmp/portal-assets && \
+    while IFS= read -r file; do \
+        if [ -f "next/${file#classic/}" ]; then echo "Conflicting portal asset: ${file#classic/}" >&2; exit 1; fi; \
+    done < /tmp/portal-assets && rm /tmp/portal-assets
 
 USER nginx
-CMD ["/bin/sh", "-c", "sh /portal-next-run.sh; sh /check_ip_config.sh; sh /run.sh"]
+CMD ["/bin/sh", "/portal-run.sh"]

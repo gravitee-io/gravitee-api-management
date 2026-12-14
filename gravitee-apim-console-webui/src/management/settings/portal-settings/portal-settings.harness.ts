@@ -21,6 +21,10 @@ export class PortalSettingsHarness extends ComponentHarness {
   private badgeWarningLocator = this.locatorFor('[data-testid="badge-warning"]');
   private badgeIconLocator = this.locatorFor('[data-testid="badge-icon"]');
 
+  async getRootPreferenceHint(): Promise<string> {
+    return (await this.locatorFor('[data-testid="portal-root-preference-hint"]')()).text();
+  }
+
   async getBadgeWarningText(): Promise<string> {
     const badge = await this.badgeWarningLocator();
     return badge.text();

@@ -120,7 +120,8 @@ export class NavRouteService {
           .map(async child => {
             const hasAuth = await canActivateBasedOnAuth(child, this.currentUserService, this.router, this.oauthService);
             if (hasAuth === true) {
-              let path = `${_parentPath}/${child.path}`;
+              // gv-link uses this value as a native href as well as an Angular route.
+              let path = _parentPath ? `${_parentPath}/${child.path}` : child.path;
               // remove trailing slash to allow empty path
               if (path.endsWith('/')) {
                 path = path.substring(0, path.length - 1);

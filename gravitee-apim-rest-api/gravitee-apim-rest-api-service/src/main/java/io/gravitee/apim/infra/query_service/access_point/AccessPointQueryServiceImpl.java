@@ -204,9 +204,18 @@ public class AccessPointQueryServiceImpl implements AccessPointQueryService {
 
     @Override
     public List<AccessPoint> findByHost(final String host) {
+        return findByTargetsAndHost(host, AccessPointTarget.values());
+    }
+
+    @Override
+    public List<AccessPoint> findPortalUiByHost(String host) {
+        return findByTargetsAndHost(host, AccessPointTarget.PORTAL, AccessPointTarget.PORTAL_INSTANCE);
+    }
+
+    private List<AccessPoint> findByTargetsAndHost(String host, AccessPointTarget... targets) {
         try {
             var accessPoints = new ArrayList<AccessPoint>();
-            for (var target : AccessPointTarget.values()) {
+            for (var target : targets) {
                 accessPointRepository
                     .findByTargetAndHost(target, host)
                     .stream()

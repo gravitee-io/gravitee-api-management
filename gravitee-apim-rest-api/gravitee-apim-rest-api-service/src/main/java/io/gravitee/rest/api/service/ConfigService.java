@@ -39,6 +39,11 @@ public interface ConfigService {
      */
     PortalSettingsEntity resetPortalBrandedSenders(ExecutionContext executionContext);
 
+    /** Returns null when the environment inherits the deployment's portal UI. */
+    Boolean getPortalNextDefaultAtRoot(ExecutionContext executionContext);
+
+    PortalSettingsEntity resetPortalNextDefaultAtRoot(ExecutionContext executionContext);
+
     ConsoleSettingsEntity getConsoleSettings(ExecutionContext executionContext);
 
     void save(ExecutionContext executionContext, ConsoleSettingsEntity consoleSettingsEntity);

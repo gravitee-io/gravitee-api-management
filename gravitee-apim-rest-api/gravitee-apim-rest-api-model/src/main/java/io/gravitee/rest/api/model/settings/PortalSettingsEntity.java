@@ -16,9 +16,17 @@
 package io.gravitee.rest.api.model.settings;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.databind.DeserializationContext;
+import com.fasterxml.jackson.databind.JsonDeserializer;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import io.gravitee.rest.api.model.annotations.ParameterKey;
 import io.gravitee.rest.api.model.parameters.Key;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
+import java.io.IOException;
 import java.util.List;
 import lombok.Getter;
 import lombok.Setter;
@@ -51,6 +59,31 @@ public class PortalSettingsEntity extends AbstractCommonSettingsEntity {
 
     @Valid
     private PortalNext portalNext;
+
+    @Schema(description = "Select Next (true) or Classic (false) at the main URL. Omit or send null to keep the saved preference.")
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonDeserialize(using = RootPreferenceDeserializer.class)
+    private Boolean portalNextDefaultAtRoot;
+
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    @Schema(
+        description = "No environment preference is stored. The deployment default applies when Next access is enabled.",
+        accessMode = Schema.AccessMode.READ_ONLY
+    )
+    public boolean getPortalNextDefaultAtRootInherited() {
+        return portalNextDefaultAtRoot == null;
+    }
+
+    public static class RootPreferenceDeserializer extends JsonDeserializer<Boolean> {
+
+        @Override
+        public Boolean deserialize(JsonParser parser, DeserializationContext context) throws IOException {
+            if (parser.currentToken().isBoolean()) {
+                return parser.getBooleanValue();
+            }
+            return context.reportInputMismatch(Boolean.class, "portalNextDefaultAtRoot must be a boolean or null");
+        }
+    }
 
     private PortalReCaptcha reCaptcha;
     private PortalScheduler scheduler;

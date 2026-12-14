@@ -39,6 +39,9 @@ public interface AccessPointQueryService {
 
     List<AccessPoint> getPortalInstanceAccessPoints(final String environmentId);
 
+    /** Returns only portal UI and portal instance access points. Propagates lookup failures. */
+    List<AccessPoint> findPortalUiByHost(String host);
+
     /** @return the portal access points on this host, in every environment: stored data may hold several */
     List<AccessPoint> findPortalInstancesByHost(final String host);
 

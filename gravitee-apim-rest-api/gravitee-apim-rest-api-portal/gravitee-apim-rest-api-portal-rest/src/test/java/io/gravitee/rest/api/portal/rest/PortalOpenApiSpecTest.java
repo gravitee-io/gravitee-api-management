@@ -40,6 +40,8 @@ class PortalOpenApiSpecTest {
     private static final Set<String> HTTP_METHODS = Set.of("get", "put", "post", "delete", "patch", "head", "options");
 
     private static List<Operation> operations;
+    private static Map<String, Object> destination;
+    private static Map<String, Object> routing;
 
     record Operation(String method, String path, Map<String, Object> definition) {
         Object portal() {
@@ -59,6 +61,10 @@ class PortalOpenApiSpecTest {
         try (InputStream spec = Files.newInputStream(Path.of("src/main/resources/portal-openapi.yaml"))) {
             Map<String, Object> root = new Yaml().load(spec);
             var paths = (Map<String, Map<String, Object>>) root.get("paths");
+            var components = (Map<String, Object>) root.get("components");
+            var responses = (Map<String, Map<String, Object>>) components.get("responses");
+            destination = responses.get("portalUiDestination");
+            routing = paths.get("/ui/_routing");
             operations = new ArrayList<>();
             paths.forEach((path, item) ->
                 item.forEach((key, value) -> {
@@ -68,6 +74,45 @@ class PortalOpenApiSpecTest {
                 })
             );
         }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void should_publish_anonymous_routing_outside_the_environment_path() {
+        assertThat(routing.get("servers")).isEqualTo(List.of(Map.of("url", "/portal")));
+        var headers = (List<Map<String, Object>>) routing.get("parameters");
+        assertThat(headers)
+            .allMatch(h -> "header".equals(h.get("in")))
+            .filteredOn(h -> Boolean.TRUE.equals(h.get("required")))
+            .extracting(h -> h.get("name"))
+            .containsExactlyInAnyOrder("Host", "X-Portal-Original-Path");
+        assertThat(headers)
+            .filteredOn(h -> !Boolean.TRUE.equals(h.get("required")))
+            .extracting(h -> h.get("name"))
+            .containsExactly("X-Portal-Environment-Id");
+        var routes = operations
+            .stream()
+            .filter(o -> "/ui/_routing".equals(o.path()))
+            .toList();
+        assertThat(routes).extracting(Operation::method).containsExactlyInAnyOrder("get", "head");
+        for (var route : routes) {
+            assertThat(route.definition().get("security")).isEqualTo(List.of());
+            assertThat(route.portal()).isEqualTo("both");
+            var responses = (Map<String, Object>) route.definition().get("responses");
+            assertThat(responses).containsKeys("204", "400", "404", "405", "503");
+            assertThat(responses.get("204")).isEqualTo(Map.of("$ref", "#/components/responses/portalUiDestination"));
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void should_keep_the_internal_destination_extensible_for_new_ui_resources() {
+        var headers = (Map<String, Map<String, Object>>) destination.get("headers");
+        var redirect = headers.get("X-Accel-Redirect");
+        assertThat(redirect.get("required")).isEqualTo(true);
+        var schema = (Map<String, Object>) redirect.get("schema");
+        assertThat(schema).containsEntry("type", "string").doesNotContainKey("enum");
+        assertThat(destination).doesNotContainKey("content");
     }
 
     @Test

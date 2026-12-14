@@ -20,7 +20,7 @@ import { HttpClientTestingModule } from '@angular/common/http/testing';
 import { Router } from '@angular/router';
 import { TestBed } from '@angular/core/testing';
 
-import { FilterApiQuery } from '../../projects/portal-webclient-sdk/src/lib';
+import { FilterApiQuery, Link } from '../../projects/portal-webclient-sdk/src/lib';
 
 import { AppComponent } from './app.component';
 import { SearchQueryParam } from './utils/search-query-param.enum';
@@ -43,11 +43,28 @@ describe('AppComponent', () => {
     expect(app).toBeTruthy();
   });
 
-  it('should preserve navigation context but not documentation page when changing route', () => {
+  it('resolves generated links against the Classic entry and preserves configured external links', () => {
+    const links = spectator.component._buildLinks([
+      { resourceType: Link.ResourceTypeEnum.Page, resourceRef: 'guide' },
+      { resourceType: Link.ResourceTypeEnum.Page, folder: true, resourceRef: 'docs' },
+      { resourceType: Link.ResourceTypeEnum.Category, resourceRef: 'public' },
+      { resourceType: Link.ResourceTypeEnum.External, resourceRef: 'https://docs.example/guide' },
+    ]);
+    const base = 'https://portal.example/apim-portal/classic/';
+    expect(links.map(link => new URL(link.path, base).href)).toEqual([
+      base + 'pages/guide',
+      base + 'documentation/docs',
+      base + 'catalog/categories/public',
+      'https://docs.example/guide',
+    ]);
+    expect(links.map(link => link.target)).toEqual(['_self', '_self', '_self', '_blank']);
+  });
+
+  it.each(['/applications', 'applications'])('preserves navigation context without the documentation page for %s', path => {
     const router = TestBed.inject(Router);
     jest.spyOn(router, 'navigate').mockResolvedValue(true);
     jest.spyOn(router, 'parseUrl').mockImplementation(url => {
-      if (url === '/applications') {
+      if (url === path) {
         return {
           root: { children: { primary: { segments: [{ toString: () => 'applications' }] } } },
           queryParams: {},
@@ -65,7 +82,7 @@ describe('AppComponent', () => {
       get: () => '/catalog/api/123/doc?page=documentation-page-id&aq=ALL',
     });
 
-    spectator.component.onNavChange({ path: '/applications', title: 'Applications' });
+    spectator.component.onNavChange({ path, title: 'Applications' });
 
     expect(router.navigate).toHaveBeenCalledWith(['applications'], { queryParams: { [SearchQueryParam.API_QUERY]: FilterApiQuery.ALL } });
   });
