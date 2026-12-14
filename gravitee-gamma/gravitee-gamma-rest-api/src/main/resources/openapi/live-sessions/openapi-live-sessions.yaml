@@ -609,7 +609,10 @@ components:
                     example: 600000
                 includeBodies:
                     type: boolean
-                    description: Whether the session captures the bodies of the calls.
+                    description: |
+                        Whether the session captures the bodies of the calls. A body is skipped when the memory the gateway
+                        sets aside for capturing bodies, shared by all its live sessions, is used up: its event is then marked
+                        `http.body.not_captured` with the reason `budget`.
                 filters:
                     $ref: "#/components/schemas/LiveSessionFilters"
 
