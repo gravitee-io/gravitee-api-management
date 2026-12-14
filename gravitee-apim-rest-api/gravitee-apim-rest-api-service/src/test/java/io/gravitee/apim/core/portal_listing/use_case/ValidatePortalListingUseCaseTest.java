@@ -73,9 +73,6 @@ class ValidatePortalListingUseCaseTest {
     private static final PortalListingId LISTING_ID = PortalListingId.of(
         HRIDToUUID.portalListing().context(AUDIT_INFO).portal(PORTAL_HRID).hrid(LISTING_HRID).id()
     );
-    private static final PortalListingId OTHER_LISTING_ID = PortalListingId.of(
-        HRIDToUUID.portalListing().context(AUDIT_INFO).portal(PORTAL_HRID).hrid("other-listing").id()
-    );
 
     private final ApiCrudServiceInMemory apiCrud = new ApiCrudServiceInMemory();
     private final ValidatePortalListingDomainService validator = new ValidatePortalListingDomainService(
@@ -136,13 +133,11 @@ class ValidatePortalListingUseCaseTest {
         }
 
         @Test
-        void should_report_an_api_another_listing_already_puts_in_the_navigation() {
-            write.execute(aListing(OTHER_LISTING_ID, new PortalListingApiEntry("pets-api", "/projects/alpha", 1)));
+        void should_report_an_api_whose_listing_folder_is_missing_on_re_apply() {
+            var listing = aListing(LISTING_ID, new PortalListingApiEntry("pets-api", "/projects/alpha", 1));
+            write.execute(listing);
 
-            assertReportsTheWriteRefusal(
-                aListing(LISTING_ID, new PortalListingApiEntry("pets-api", "/projects/alpha", 1)),
-                "Parent item with provided id does not exist"
-            );
+            assertReportsTheWriteRefusal(listing, "Parent item with provided id does not exist");
         }
 
         private void assertReportsTheWriteRefusal(CreateOrUpdatePortalListingUseCase.Input input, String expectedInMessage) {
