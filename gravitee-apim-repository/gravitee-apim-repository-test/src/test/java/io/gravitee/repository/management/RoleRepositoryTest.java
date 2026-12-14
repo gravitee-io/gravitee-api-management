@@ -115,6 +115,26 @@ public class RoleRepositoryTest extends AbstractManagementRepositoryTest {
     }
 
     @Test
+    public void should_store_and_read_back_an_ai_hub_role() throws Exception {
+        // Given
+        final Role role = new Role();
+        role.setId("AI_HUB_to_create");
+        role.setName("ai hub to create");
+        role.setScope(RoleScope.AI_HUB);
+        role.setReferenceId(REFERENCE_ID);
+        role.setReferenceType(REFERENCE_TYPE);
+        role.setPermissions(new int[] { 3 });
+
+        // When
+        roleRepository.create(role);
+
+        // Then
+        Optional<Role> found = roleRepository.findById("AI_HUB_to_create");
+        assertTrue(found.isPresent(), "must exist after creation");
+        assertEquals(RoleScope.AI_HUB, found.get().getScope(), "Invalid scope");
+    }
+
+    @Test
     public void shouldUpdate() throws Exception {
         final Role role = new Role();
         role.setId("ENVIRONMENT_to_update");
