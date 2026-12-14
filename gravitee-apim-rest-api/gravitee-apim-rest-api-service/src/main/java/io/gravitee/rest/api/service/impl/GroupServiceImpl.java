@@ -40,6 +40,7 @@ import io.gravitee.repository.management.api.search.PageCriteria;
 import io.gravitee.repository.management.api.search.builder.PageableBuilder;
 import io.gravitee.repository.management.model.AccessControl;
 import io.gravitee.repository.management.model.Api;
+import io.gravitee.repository.management.model.Application;
 import io.gravitee.repository.management.model.ApplicationStatus;
 import io.gravitee.repository.management.model.Group;
 import io.gravitee.repository.management.model.GroupEvent;
@@ -114,6 +115,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.CustomLog;
@@ -623,7 +625,11 @@ public class GroupServiceImpl extends AbstractService implements GroupService {
                         .findAllByEnvironment(executionContext.getEnvironmentId())
                         .stream()
                         .filter(application -> application.addGroup(groupId))
-                        .forEach(application -> runAndManageTechnicalException(() -> applicationRepository.update(application)));
+                        .forEach(application ->
+                            runAndManageTechnicalException(() ->
+                                updateStoredApplication(application.getId(), stored -> stored.addGroup(groupId))
+                            )
+                        );
 
                     eventManager.publishEvent(
                         ApplicationAlertEventType.APPLICATION_MEMBERSHIP_UPDATE,
@@ -643,6 +649,18 @@ public class GroupServiceImpl extends AbstractService implements GroupService {
             }
         } catch (TechnicalException ex) {
             throw new TechnicalManagementException("An error occurs while trying to associate group to all " + associationType, ex);
+        }
+    }
+
+    /**
+     * Listings may leave out fields such as the picture, and updating from them would erase those fields.
+     */
+    private void updateStoredApplication(String applicationId, Consumer<Application> change) throws TechnicalException {
+        Optional<Application> storedApplication = applicationRepository.findById(applicationId);
+        if (storedApplication.isPresent()) {
+            Application application = storedApplication.get();
+            change.accept(application);
+            applicationRepository.update(application);
         }
     }
 
@@ -867,10 +885,11 @@ public class GroupServiceImpl extends AbstractService implements GroupService {
             applicationRepository
                 .findByGroups(Collections.singletonList(groupId))
                 .forEach(application -> {
-                    application.removeGroup(groupId);
-                    application.setUpdatedAt(updatedDate);
                     try {
-                        applicationRepository.update(application);
+                        updateStoredApplication(application.getId(), stored -> {
+                            stored.removeGroup(groupId);
+                            stored.setUpdatedAt(updatedDate);
+                        });
                         applicationIds.add(application.getId());
                     } catch (TechnicalException ex) {
                         throw new TechnicalManagementException("An error occurs while trying to delete a group", ex);
