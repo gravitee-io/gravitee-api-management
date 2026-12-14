@@ -16,17 +16,20 @@
 package io.gravitee.gamma.rest.core.tracing.inmemory;
 
 import io.gravitee.common.data.domain.Page;
+import io.gravitee.gamma.rest.core.tracing.TraceScopeFilters;
 import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCall;
 import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCallAnchor;
+import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCallLocation;
 import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCallPage;
 import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCallScope;
 import io.gravitee.gamma.rest.core.tracing.model.Span;
+import io.gravitee.gamma.rest.core.tracing.model.SpanKind;
 import io.gravitee.gamma.rest.core.tracing.model.Trace;
 import io.gravitee.gamma.rest.core.tracing.port.service_provider.TracingPort;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -35,8 +38,10 @@ import lombok.Getter;
 
 /**
  * In-memory {@link TracingPort} for domain tests. Seed with {@link #givenTrace(String, String, Map, Trace, List)}
- * — the seeded traces are filtered on org / env / resource-attribute scope just like the real adapter
- * would scope ES queries, so the use case's filter envelope is exercised end-to-end rather than mocked.
+ * or {@link #givenSpans} — the seeded traces are filtered on org / env / resource-attribute scope just like the real
+ * adapter would scope ES queries, so the use case's filter envelope is exercised end-to-end rather than mocked. The
+ * summaries of the traces answer {@link #searchTraces}; their spans, like the ones given with {@link #givenSpans}, all
+ * go to one store, which {@link #getTraceSpans} and {@link #findLiveSessionCall} read.
  * Captured invocation args are exposed as getters so tests can assert plumbing (default lookback,
  * pagination) without a separate mock framework.
  */
@@ -47,8 +52,8 @@ public class InMemoryTracingPort implements TracingPort {
         .reversed();
 
     private final List<TraceFixture> traces = new ArrayList<>();
-    private final Map<String, List<Span>> spansByTraceId = new HashMap<>();
     private final List<SessionCallFixture> sessionCalls = new ArrayList<>();
+    private final List<StoredSpan> storedSpans = new ArrayList<>();
 
     @Getter
     private Map<String, String> lastResourceAttributeFilters;
@@ -97,10 +102,40 @@ public class InMemoryTracingPort implements TracingPort {
         }
     }
 
+    /**
+     * A span as the traces store it: with its trace, and the resource of the tracer that recorded it, which each span
+     * carries in its own document.
+     */
+    public record StoredSpan(String orgId, String envId, String traceId, Map<String, String> resource, Span span) {
+        boolean matches(String orgId, String envId, Map<String, String> resourceAttributeFilters) {
+            return (
+                Objects.equals(this.orgId, orgId) &&
+                Objects.equals(this.envId, envId) &&
+                resourceAttributeFilters
+                    .entrySet()
+                    .stream()
+                    .allMatch(e -> Objects.equals(resource.get(e.getKey()), e.getValue()))
+            );
+        }
+
+        /** A span without start stands for one whose start the traces cannot read: Elasticsearch scopes it on its own reading. */
+        boolean isServerSpanOf(String envId, LiveSessionCallScope scope, String spanId) {
+            return (
+                span.kind() == SpanKind.SERVER &&
+                span.spanId().equals(spanId) &&
+                scope.sessionId().equals(resource.get(TraceScopeFilters.LIVE_SESSION_ID_KEY)) &&
+                scope.apiId().equals(resource.get(TraceScopeFilters.API_ID_KEY)) &&
+                envId.equals(resource.get(TraceScopeFilters.ENV_ID_KEY)) &&
+                (span.startTime() == null || scope.includes(span.startTime()))
+            );
+        }
+    }
+
+    /** A trace for the search, and its spans, which carry the scope of the trace as their resource. */
     public void givenTrace(String orgId, String envId, Map<String, String> scope, Trace trace, List<Span> spans) {
         traces.add(new TraceFixture(orgId, envId, scope, trace));
         if (spans != null) {
-            spansByTraceId.put(trace.traceId(), spans);
+            givenSpans(orgId, envId, trace.traceId(), scope, spans);
         }
     }
 
@@ -108,10 +143,18 @@ public class InMemoryTracingPort implements TracingPort {
         sessionCalls.add(new SessionCallFixture(orgId, envId, sessionId, apiId, call));
     }
 
+    /**
+     * Spans of a trace that one tracer recorded: {@link #getTraceSpans} filters each on its resource, and
+     * {@link #findLiveSessionCall} reads the gateway on it, as Elasticsearch does.
+     */
+    public void givenSpans(String orgId, String envId, String traceId, Map<String, String> resource, List<Span> spans) {
+        spans.forEach(span -> storedSpans.add(new StoredSpan(orgId, envId, traceId, resource, span)));
+    }
+
     public void reset() {
         traces.clear();
-        spansByTraceId.clear();
         sessionCalls.clear();
+        storedSpans.clear();
         lastResourceAttributeFilters = null;
         lastAttributeFilters = null;
         lastStart = null;
@@ -152,13 +195,74 @@ public class InMemoryTracingPort implements TracingPort {
         return new Page<>(pageContent, page, pageContent.size(), matching.size());
     }
 
+    /**
+     * The spans of the trace whose resource matches every filter, in the order they were given; empty when none does.
+     * Elasticsearch sorts them on a start time at the millisecond and leaves the spans of one millisecond in any order: a
+     * test stands for that by giving them out of order.
+     */
     @Override
     public Optional<List<Span>> getTraceSpans(String orgId, String envId, String traceId, Map<String, String> resourceAttributeFilters) {
         this.lastResourceAttributeFilters = resourceAttributeFilters;
-        boolean inScope = traces
+        List<Span> spans = storedSpans
             .stream()
-            .anyMatch(t -> t.trace().traceId().equals(traceId) && t.matches(orgId, envId, resourceAttributeFilters));
-        return inScope ? Optional.ofNullable(spansByTraceId.get(traceId)) : Optional.empty();
+            .filter(s -> s.traceId().equals(traceId) && s.matches(orgId, envId, resourceAttributeFilters))
+            .map(StoredSpan::span)
+            .toList();
+        return spans.isEmpty() ? Optional.empty() : Optional.of(spans);
+    }
+
+    /**
+     * The spans of the trace whose resource matches every filter and that start in the window, in the order they were
+     * given; empty when none does. Like Elasticsearch, the window covers whole milliseconds, rounded outward, and leaves
+     * out the spans without start.
+     */
+    @Override
+    public Optional<List<Span>> getTraceSpans(
+        String orgId,
+        String envId,
+        String traceId,
+        Map<String, String> resourceAttributeFilters,
+        Instant from,
+        Instant to
+    ) {
+        this.lastResourceAttributeFilters = resourceAttributeFilters;
+        List<Span> spans = storedSpans
+            .stream()
+            .filter(s -> s.traceId().equals(traceId) && s.matches(orgId, envId, resourceAttributeFilters))
+            .map(StoredSpan::span)
+            .filter(span -> startsIn(span, from, to))
+            .toList();
+        return spans.isEmpty() ? Optional.empty() : Optional.of(spans);
+    }
+
+    private static boolean startsIn(Span span, Instant from, Instant to) {
+        if (from == null && to == null) {
+            return true;
+        }
+        Instant start = span.startTime();
+        return (
+            start != null &&
+            (from == null || !start.isBefore(from.truncatedTo(ChronoUnit.MILLIS))) &&
+            (to == null || start.isBefore(to.truncatedTo(ChronoUnit.MILLIS).plusMillis(1)))
+        );
+    }
+
+    /** Like Elasticsearch: a server span of the session, of its API and of its environment, started within the window. */
+    @Override
+    public Optional<LiveSessionCallLocation> findLiveSessionCall(String orgId, String envId, LiveSessionCallScope scope, String callId) {
+        return storedSpans
+            .stream()
+            .filter(s -> Objects.equals(s.orgId(), orgId) && Objects.equals(s.envId(), envId))
+            .filter(s -> s.isServerSpanOf(envId, scope, callId))
+            .findFirst()
+            .map(s ->
+                new LiveSessionCallLocation(
+                    s.traceId(),
+                    new LiveSessionCallLocation.Gateway(s.resource().get("service.instance.id"), s.resource().get("hostname")),
+                    s.span().startTime(),
+                    s.span().durationNanos()
+                )
+            );
     }
 
     /**

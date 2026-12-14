@@ -18,17 +18,24 @@ package io.gravitee.gamma.rest.core.tracing.inmemory;
 import io.gravitee.gamma.rest.core.tracing.model.PayloadLog;
 import io.gravitee.gamma.rest.core.tracing.model.SpanEvent;
 import io.gravitee.gamma.rest.core.tracing.port.service_provider.OtelLogPort;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Stream;
 
 /**
  * In-memory {@link OtelLogPort} for domain tests. Seed events / payload logs per traceId; the use case
- * fetches them with {@link #findLogs(String, String, String, Map)} and stitches them onto matching
+ * fetches them with {@link #findLogs(String, String, String, Map, Instant)} and stitches them onto matching
  * spans by spanId. Unknown trace ids return empty lists (matching the prod adapter's degraded mode).
  */
 public class InMemoryOtelLogPort implements OtelLogPort {
+
+    /** As many records of a trace as one Elasticsearch search reads, the oldest first. */
+    private static final int MAX_RECORDS_PER_TRACE = 5000;
 
     private final Map<String, List<SpanEvent>> eventsByTraceId = new HashMap<>();
     private final Map<String, List<PayloadLog>> payloadsByTraceId = new HashMap<>();
@@ -53,9 +60,29 @@ public class InMemoryOtelLogPort implements OtelLogPort {
         lastAttributeFilters = null;
     }
 
+    /** Like Elasticsearch: the records stamped from {@code start} on, events and payload logs in one search, oldest first. */
     @Override
-    public TraceLogs findLogs(String orgId, String envId, String traceId, Map<String, String> attributeFilters) {
+    public TraceLogs findLogs(String orgId, String envId, String traceId, Map<String, String> attributeFilters, Instant start) {
         this.lastAttributeFilters = attributeFilters;
-        return new TraceLogs(eventsByTraceId.getOrDefault(traceId, List.of()), payloadsByTraceId.getOrDefault(traceId, List.of()));
+        List<StoredLog> read = Stream.concat(
+            eventsByTraceId
+                .getOrDefault(traceId, List.of())
+                .stream()
+                .map(event -> new StoredLog(event.timestamp(), event, null)),
+            payloadsByTraceId
+                .getOrDefault(traceId, List.of())
+                .stream()
+                .map(payloadLog -> new StoredLog(payloadLog.timestamp(), null, payloadLog))
+        )
+            .filter(log -> start == null || (log.timestamp() != null && !log.timestamp().isBefore(start)))
+            .sorted(Comparator.comparing(StoredLog::timestamp, Comparator.nullsLast(Comparator.naturalOrder())))
+            .limit(MAX_RECORDS_PER_TRACE)
+            .toList();
+        return new TraceLogs(
+            read.stream().map(StoredLog::event).filter(Objects::nonNull).toList(),
+            read.stream().map(StoredLog::payloadLog).filter(Objects::nonNull).toList()
+        );
     }
+
+    private record StoredLog(Instant timestamp, SpanEvent event, PayloadLog payloadLog) {}
 }

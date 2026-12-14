@@ -18,6 +18,7 @@ package io.gravitee.gamma.rest.infra.adapter;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCall;
 import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCallAnchor;
+import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCallLocation;
 import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCallPage;
 import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCallScope;
 import io.gravitee.gamma.rest.core.tracing.model.Span;
@@ -29,6 +30,7 @@ import io.gravitee.repository.common.query.QueryContext;
 import io.gravitee.repository.tracing.api.TracingRepository;
 import io.gravitee.repository.tracing.model.SessionCall;
 import io.gravitee.repository.tracing.model.SessionCallAnchor;
+import io.gravitee.repository.tracing.model.SessionCallLocation;
 import io.gravitee.repository.tracing.model.SessionCallPage;
 import io.gravitee.repository.tracing.model.SessionCallScope;
 import io.gravitee.repository.tracing.model.SessionCallSearchCriteria;
@@ -100,6 +102,20 @@ public class TracingPortAdapter implements TracingPort {
     }
 
     @Override
+    public Optional<List<Span>> getTraceSpans(
+        String orgId,
+        String envId,
+        String traceId,
+        Map<String, String> resourceAttributeFilters,
+        Instant from,
+        Instant to
+    ) {
+        return Optional.ofNullable(
+            tracingRepository.getTrace(new QueryContext(orgId, envId), traceId, resourceAttributeFilters, from, to).blockingGet()
+        ).map(trace -> trace.spans().stream().map(TracingPortAdapter::toCoreSpan).toList());
+    }
+
+    @Override
     public LiveSessionCallPage searchLiveSessionCalls(
         String orgId,
         String envId,
@@ -108,12 +124,33 @@ public class TracingPortAdapter implements TracingPort {
         int limit
     ) {
         var criteria = new SessionCallSearchCriteria(
-            new SessionCallScope(scope.sessionId(), scope.apiId(), envId, scope.from(), scope.to()),
+            toSessionCallScope(scope, envId),
             anchor == null ? null : toSessionCallAnchor(anchor),
             limit
         );
         SessionCallPage page = tracingRepository.searchSessionCalls(new QueryContext(orgId, envId), criteria).blockingGet();
         return new LiveSessionCallPage(page.calls().stream().map(TracingPortAdapter::toCoreCall).toList(), page.total(), page.hasNewer());
+    }
+
+    @Override
+    public Optional<LiveSessionCallLocation> findLiveSessionCall(String orgId, String envId, LiveSessionCallScope scope, String callId) {
+        return Optional.ofNullable(
+            tracingRepository.findSessionCall(new QueryContext(orgId, envId), toSessionCallScope(scope, envId), callId).blockingGet()
+        ).map(TracingPortAdapter::toCoreLocation);
+    }
+
+    private static SessionCallScope toSessionCallScope(LiveSessionCallScope scope, String envId) {
+        return new SessionCallScope(scope.sessionId(), scope.apiId(), envId, scope.from(), scope.to());
+    }
+
+    private static LiveSessionCallLocation toCoreLocation(SessionCallLocation source) {
+        var gateway = source.gateway();
+        return new LiveSessionCallLocation(
+            source.traceId(),
+            new LiveSessionCallLocation.Gateway(gateway.instanceId(), gateway.hostname()),
+            source.startTime(),
+            source.durationNanos()
+        );
     }
 
     private static SessionCallAnchor toSessionCallAnchor(LiveSessionCallAnchor anchor) {

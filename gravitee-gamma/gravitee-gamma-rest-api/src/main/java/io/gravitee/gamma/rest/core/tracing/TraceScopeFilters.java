@@ -44,6 +44,9 @@ public final class TraceScopeFilters {
     /** OTel attribute key for the producing API id. See {@code TracerResourceAttributes}. */
     public static final String API_ID_KEY = "gravitee.api.id";
 
+    /** OTel resource attribute key of the live session whose tracer recorded the span. */
+    public static final String LIVE_SESSION_ID_KEY = "gravitee.live_session.id";
+
     private TraceScopeFilters() {}
 
     /**
