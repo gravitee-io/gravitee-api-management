@@ -16,9 +16,13 @@
 package io.gravitee.rest.api.service.v4.impl;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.notNull;
 import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -26,12 +30,14 @@ import static org.mockito.Mockito.when;
 
 import io.gravitee.apim.core.flow.crud_service.FlowCrudService;
 import io.gravitee.apim.core.subscription.domain_service.FederatedSubscriptionsClosureDomainService;
+import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.KafkaPortRangeRepository;
 import io.gravitee.repository.management.api.PlanRepository;
 import io.gravitee.repository.management.model.Plan;
 import io.gravitee.rest.api.model.SubscriptionEntity;
+import io.gravitee.rest.api.model.SubscriptionStatus;
 import io.gravitee.rest.api.service.AuditService;
 import io.gravitee.rest.api.service.SubscriptionService;
 import io.gravitee.rest.api.service.common.GraviteeContext;
@@ -40,10 +46,13 @@ import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.v4.FlowService;
 import io.gravitee.rest.api.service.v4.PlanService;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -91,6 +100,89 @@ public class PlanService_DeleteTest {
 
     @Mock
     private FederatedSubscriptionsClosureDomainService federatedSubscriptionsClosureDomainService;
+
+    private static final String MARKED_DEFINITION = "{\"id\":\"my-plan\",\"providerId\":\"p1\",\"notFoundSince\":1700000000000}";
+    private static final String UNMARKED_DEFINITION = "{\"id\":\"my-plan\",\"providerId\":\"p1\"}";
+
+    @Test
+    public void should_delete_a_federated_plan_not_found_in_provider_with_its_closed_and_rejected_subscriptions()
+        throws TechnicalException {
+        givenFederatedPlan(MARKED_DEFINITION);
+        givenSubscriptions(aSubscription("closed", SubscriptionStatus.CLOSED), aSubscription("rejected", SubscriptionStatus.REJECTED));
+
+        planService.delete(GraviteeContext.getExecutionContext(), PLAN_ID, true);
+
+        var inOrder = inOrder(federatedSubscriptionsClosureDomainService, subscriptionService, planRepository);
+        inOrder.verify(federatedSubscriptionsClosureDomainService).checkLeftoversAcknowledged(List.of("closed", "rejected"), true);
+        inOrder.verify(federatedSubscriptionsClosureDomainService).endWatchedLeftovers(eq(List.of("closed", "rejected")), any());
+        inOrder.verify(federatedSubscriptionsClosureDomainService).releaseClosedByProvider(eq(List.of("closed", "rejected")), any());
+        inOrder.verify(subscriptionService).delete(GraviteeContext.getExecutionContext(), "closed");
+        inOrder.verify(subscriptionService).delete(GraviteeContext.getExecutionContext(), "rejected");
+        inOrder.verify(planRepository).delete(PLAN_ID);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = SubscriptionStatus.class, names = { "PENDING", "ACCEPTED", "PAUSED" })
+    public void should_refuse_to_delete_a_federated_plan_not_found_in_provider_while_a_subscription_is_not_closed(SubscriptionStatus status)
+        throws TechnicalException {
+        givenFederatedPlan(MARKED_DEFINITION);
+        givenSubscriptions(aSubscription("closed", SubscriptionStatus.CLOSED), aSubscription("open", status));
+
+        assertThrows(PlanWithSubscriptionsException.class, () -> planService.delete(GraviteeContext.getExecutionContext(), PLAN_ID, true));
+
+        verify(subscriptionService, never()).delete(any(), anyString());
+        verify(planRepository, never()).delete(anyString());
+        verify(federatedSubscriptionsClosureDomainService, never()).releaseClosedByProvider(any(), any());
+    }
+
+    @Test
+    public void should_delete_nothing_when_leftover_access_is_not_acknowledged() throws TechnicalException {
+        givenFederatedPlan(MARKED_DEFINITION);
+        givenSubscriptions(aSubscription("closed-in-gravitee-only", SubscriptionStatus.CLOSED));
+        doThrow(new IllegalStateException("leftovers"))
+            .when(federatedSubscriptionsClosureDomainService)
+            .checkLeftoversAcknowledged(List.of("closed-in-gravitee-only"), false);
+
+        assertThrows(IllegalStateException.class, () -> planService.delete(GraviteeContext.getExecutionContext(), PLAN_ID));
+
+        verify(subscriptionService, never()).delete(any(), anyString());
+        verify(planRepository, never()).delete(anyString());
+    }
+
+    @Test
+    public void should_still_refuse_to_delete_a_published_federated_plan_the_provider_sends_while_it_has_subscriptions()
+        throws TechnicalException {
+        givenFederatedPlan(UNMARKED_DEFINITION);
+        givenSubscriptions(aSubscription("closed", SubscriptionStatus.CLOSED));
+
+        assertThrows(PlanWithSubscriptionsException.class, () -> planService.delete(GraviteeContext.getExecutionContext(), PLAN_ID, true));
+
+        verify(subscriptionService, never()).delete(any(), anyString());
+        verify(federatedSubscriptionsClosureDomainService, never()).checkLeftoversAcknowledged(any(), anyBoolean());
+    }
+
+    private void givenFederatedPlan(String definition) throws TechnicalException {
+        when(planRepository.findById(PLAN_ID)).thenReturn(Optional.of(plan));
+        when(plan.getDefinitionVersion()).thenReturn(DefinitionVersion.FEDERATED);
+        when(plan.getDefinition()).thenReturn(definition);
+        when(plan.getStatus()).thenReturn(Plan.Status.PUBLISHED);
+        when(plan.getSecurity()).thenReturn(Plan.PlanSecurityType.OAUTH2);
+        when(plan.getReferenceId()).thenReturn(API_ID);
+        when(planRepository.findByApi(any())).thenReturn(Collections.emptySet());
+    }
+
+    private void givenSubscriptions(SubscriptionEntity... subscriptions) {
+        when(subscriptionService.findByPlan(GraviteeContext.getExecutionContext(), PLAN_ID)).thenReturn(
+            new LinkedHashSet<>(List.of(subscriptions))
+        );
+    }
+
+    private static SubscriptionEntity aSubscription(String id, SubscriptionStatus status) {
+        var subscription = new SubscriptionEntity();
+        subscription.setId(id);
+        subscription.setStatus(status);
+        return subscription;
+    }
 
     @Test
     public void shouldNotDeleteBecauseSubscriptionsExist() throws TechnicalException {
