@@ -111,6 +111,7 @@ class TracingRuntimeOverlayContributorTest {
             "my-key-param",
             null,
             null,
+            null,
             () -> false
         );
     }
@@ -169,6 +170,56 @@ class TracingRuntimeOverlayContributorTest {
 
             // Then
             assertThat(settings.memoryPressureGuardActive().getAsBoolean()).isTrue();
+        }
+
+        @Test
+        void should_contribute_a_budget_of_25_megabytes_by_default() {
+            // Given
+            var contributor = contributor(null);
+
+            // When
+            var contribution = contributor.contribute(SESSION_WITH_BODIES, api(true)).orElseThrow();
+
+            // Then
+            assertThat(bodyCaptureSettings(contribution).budget().limit()).isEqualTo(25L * 1_048_576);
+        }
+
+        @Test
+        void should_contribute_a_budget_of_the_configured_size() {
+            // Given
+            var contributor = contributor("1KB", "5MB");
+
+            // When
+            var contribution = contributor.contribute(SESSION_WITH_BODIES, api(true)).orElseThrow();
+
+            // Then
+            assertThat(bodyCaptureSettings(contribution).budget().limit()).isEqualTo(5L * 1_048_576);
+        }
+
+        @Test
+        void should_share_one_budget_between_all_the_sessions() {
+            // Given
+            var contributor = contributor(null);
+
+            // When
+            var first = contributor.contribute(SESSION_WITH_BODIES, api(true)).orElseThrow();
+            var second = contributor.contribute(SESSION_WITH_BODIES, api(true)).orElseThrow();
+
+            // Then
+            assertThat(bodyCaptureSettings(second).budget()).isSameAs(bodyCaptureSettings(first).budget());
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = { "0", "-5MB", "ten", "10%" })
+        void should_contribute_the_default_budget_when_the_configured_one_is_invalid(final String maxMemory) {
+            // Given
+            var contributor = contributor(null, maxMemory);
+
+            // When
+            var contribution = contributor.contribute(SESSION_WITH_BODIES, api(true)).orElseThrow();
+
+            // Then
+            assertThat(bodyCaptureSettings(contribution).budget().limit()).isEqualTo(25L * 1_048_576);
         }
 
         @Test
@@ -233,9 +284,22 @@ class TracingRuntimeOverlayContributorTest {
             return contributor(reportersLoggingMaxSize, null, () -> false);
         }
 
+        private TracingRuntimeOverlayContributor contributor(final String reportersLoggingMaxSize, final String maxMemory) {
+            return contributor(reportersLoggingMaxSize, null, maxMemory, () -> false);
+        }
+
         private TracingRuntimeOverlayContributor contributor(
             final String reportersLoggingMaxSize,
             final String reportersLoggingExcludedResponseTypes,
+            final BooleanSupplier memoryPressureGuardActive
+        ) {
+            return contributor(reportersLoggingMaxSize, reportersLoggingExcludedResponseTypes, null, memoryPressureGuardActive);
+        }
+
+        private TracingRuntimeOverlayContributor contributor(
+            final String reportersLoggingMaxSize,
+            final String reportersLoggingExcludedResponseTypes,
+            final String maxMemory,
             final BooleanSupplier memoryPressureGuardActive
         ) {
             return new TracingRuntimeOverlayContributor(
@@ -247,6 +311,7 @@ class TracingRuntimeOverlayContributorTest {
                 "my-key-param",
                 reportersLoggingMaxSize,
                 reportersLoggingExcludedResponseTypes,
+                maxMemory,
                 memoryPressureGuardActive
             );
         }
@@ -700,6 +765,7 @@ class TracingRuntimeOverlayContributorTest {
                 openTelemetryConfiguration,
                 "X-My-Key",
                 "my-key-param",
+                null,
                 null,
                 null,
                 () -> true
