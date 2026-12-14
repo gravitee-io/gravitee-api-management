@@ -32,6 +32,7 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import fixtures.core.model.ApiCRDFixtures;
 import fixtures.core.model.ApiFixtures;
+import fixtures.core.model.AuditInfoFixtures;
 import inmemory.ApiCrudServiceInMemory;
 import inmemory.ApiQueryServiceInMemory;
 import inmemory.CRDMembersDomainServiceInMemory;
@@ -218,33 +219,28 @@ class ValidateApiCRDDomainServiceTest {
     @Test
     void should_check_the_paths_on_behalf_of_the_actor() {
         givenEveryValidatorAccepts();
+        var withActor = AuditInfoFixtures.anAuditInfo(ORG_ID, ENV_ID, "user-id");
 
-        cut.validateAndSanitize(new ValidateApiCRDDomainService.Input(AUDIT_INFO, aProxySpec()));
+        cut.validateAndSanitize(new ValidateApiCRDDomainService.Input(withActor, anApiToCreate()));
 
         verify(pathValidator).validateAndSanitize(
-            argThat(input -> new VerifyApiPathDomainService.Caller(ORG_ID, USER_ID).equals(input.caller()))
+            argThat(input -> new VerifyApiPathDomainService.Caller(ORG_ID, "user-id").equals(input.caller()))
         );
     }
 
     @Test
     void should_check_the_paths_without_a_caller_when_there_is_no_actor() {
         givenEveryValidatorAccepts();
-        var noActor = AuditInfo.builder().organizationId(ORG_ID).environmentId(ENV_ID).build();
 
-        cut.validateAndSanitize(new ValidateApiCRDDomainService.Input(noActor, aProxySpec()));
+        cut.validateAndSanitize(new ValidateApiCRDDomainService.Input(AUDIT_INFO, anApiToCreate()));
 
         verify(pathValidator).validateAndSanitize(argThat(input -> input.caller() == null));
     }
 
-    private ApiCRDSpec aProxySpec() {
+    private ApiCRDSpec anApiToCreate() {
         return ApiCRDFixtures.newBaseSpec()
             .id("api-to-create")
             .crossId("api-to-create-cross-id")
-            .type("PROXY")
-            .lifecycleState("CREATED")
-            .visibility("PRIVATE")
-            .definitionContext(DefinitionContext.builder().origin("KUBERNETES").syncFrom("KUBERNETES").build())
-            .properties(List.of())
             .consoleNotificationConfiguration(consoleNotificationConfiguration)
             .build();
     }
