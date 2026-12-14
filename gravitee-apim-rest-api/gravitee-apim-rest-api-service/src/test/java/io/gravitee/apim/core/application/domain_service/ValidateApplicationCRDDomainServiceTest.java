@@ -157,6 +157,10 @@ class ValidateApplicationCRDDomainServiceTest {
         }
 
         private void givenStoredMetadata(String name) {
+            var application = new BaseApplicationEntity();
+            application.setId(APP_ID);
+            application.setEnvironmentId(ENV_ID);
+            applicationCrudService.initWith(List.of(application));
             var stored = new ApplicationMetadataEntity();
             stored.setApplicationId(APP_ID);
             stored.setKey(name);
