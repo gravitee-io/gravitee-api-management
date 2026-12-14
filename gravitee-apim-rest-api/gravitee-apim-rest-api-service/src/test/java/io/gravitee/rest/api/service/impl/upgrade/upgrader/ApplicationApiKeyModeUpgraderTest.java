@@ -28,6 +28,7 @@ import io.gravitee.repository.management.model.ApiKeyMode;
 import io.gravitee.repository.management.model.Application;
 import io.gravitee.repository.management.model.Plan;
 import io.gravitee.repository.management.model.Subscription;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.Assert;
 import org.junit.Test;
@@ -104,6 +105,8 @@ public class ApplicationApiKeyModeUpgraderTest {
             )
         );
 
+        when(applicationRepository.findById(any())).thenAnswer(invocation -> Optional.of(buildTestApplication(invocation.getArgument(0))));
+
         upgrader.upgrade();
 
         // all applications have been searched
@@ -115,8 +118,35 @@ public class ApplicationApiKeyModeUpgraderTest {
         verify(applicationRepository, times(1)).update(argThat(a -> a.getId().equals("application-1") && a.getApiKeyMode() == UNSPECIFIED));
         verify(applicationRepository, times(1)).update(argThat(a -> a.getId().equals("application-3") && a.getApiKeyMode() == UNSPECIFIED));
         verify(applicationRepository, times(1)).update(argThat(a -> a.getId().equals("application-5") && a.getApiKeyMode() == UNSPECIFIED));
-        // nothing more has been done
-        verifyNoMoreInteractions(applicationRepository);
+        // nothing more has been updated
+        verify(applicationRepository, times(5)).update(any());
+    }
+
+    @Test
+    public void upgrade_should_keep_the_fields_left_out_by_the_listing() throws Exception {
+        when(applicationRepository.findAll()).thenReturn(Set.of(buildTestApplication("application-1")));
+        when(applicationRepository.findById("application-1")).thenReturn(
+            Optional.of(
+                Application.builder()
+                    .id("application-1")
+                    .domain("https://app.example.com")
+                    .picture("picture")
+                    .background("background")
+                    .build()
+            )
+        );
+
+        upgrader.upgrade();
+
+        verify(applicationRepository).update(
+            argThat(
+                a ->
+                    a.getApiKeyMode() == UNSPECIFIED &&
+                    "https://app.example.com".equals(a.getDomain()) &&
+                    "picture".equals(a.getPicture()) &&
+                    "background".equals(a.getBackground())
+            )
+        );
     }
 
     @Test
