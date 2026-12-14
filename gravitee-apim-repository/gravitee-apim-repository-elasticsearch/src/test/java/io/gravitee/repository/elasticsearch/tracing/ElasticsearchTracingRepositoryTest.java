@@ -279,6 +279,26 @@ class ElasticsearchTracingRepositoryTest {
     }
 
     @Test
+    void getTrace_should_read_the_kind_of_each_span() {
+        ObjectNode source = (ObjectNode) buildSpanSource();
+        source.put("kind", "Server");
+        stubBackends(spanResponse(source));
+
+        Trace trace = repository.getTrace(QUERY_CONTEXT, "a1b2c3d4", Map.of()).blockingGet();
+
+        assertThat(trace.spans()).extracting(TraceSpan::kind).containsExactly("Server");
+    }
+
+    @Test
+    void getTrace_should_leave_the_kind_empty_when_the_span_has_none() {
+        stubBackends(spanResponse(buildSpanSource()));
+
+        Trace trace = repository.getTrace(QUERY_CONTEXT, "a1b2c3d4", Map.of()).blockingGet();
+
+        assertThat(trace.spans()).extracting(TraceSpan::kind).containsOnlyNulls();
+    }
+
+    @Test
     void parseInstant_should_handle_otel_epoch_millis_decimal_string() {
         // OTel ES exporter (otel mapping mode) writes @timestamp as "<epoch-ms>.<sub-ms-digits>" — a decimal-shaped
         // string of epoch ms with sub-millisecond precision. The parser must extract both pieces to produce a
@@ -987,6 +1007,16 @@ class ElasticsearchTracingRepositoryTest {
     private static SearchHit withResource(SearchHit hit, Map<String, Object> resourceAttributes) {
         ((ObjectNode) hit.getSource()).set("resource", MAPPER.valueToTree(Map.of("attributes", resourceAttributes)));
         return hit;
+    }
+
+    private static SearchResponse spanResponse(JsonNode source) {
+        SearchHit hit = new SearchHit();
+        hit.setSource(source);
+        SearchHits hits = new SearchHits();
+        hits.setHits(List.of(hit));
+        SearchResponse response = new SearchResponse();
+        response.setSearchHits(hits);
+        return response;
     }
 
     private static SearchResponse sessionCallResponse(long total, SearchHit... hits) {

@@ -664,6 +664,7 @@ public class ElasticsearchTracingRepository implements TracingRepository {
         String spanId = textOrNull(source.get("span_id"));
         String parentSpanId = textOrNull(source.get("parent_span_id"));
         String operationName = textOrNull(source.get("name"));
+        String kind = textOrNull(source.get("kind"));
         String serviceName = readResourceServiceName(source);
         Instant startTime = parseInstant(source.path("@timestamp"));
         long durationNanos = source.path("duration").asLong(0L);
@@ -677,7 +678,7 @@ public class ElasticsearchTracingRepository implements TracingRepository {
             attributes.put(OTEL_STATUS_CODE_ATTR, statusCode);
         }
         List<TraceSpanEvent> events = parseEvents(source.path("events"));
-        return TraceSpan.of(traceId, spanId, parentSpanId, operationName, serviceName, startTime, durationNanos, attributes, events);
+        return TraceSpan.of(traceId, spanId, parentSpanId, operationName, kind, serviceName, startTime, durationNanos, attributes, events);
     }
 
     /**
