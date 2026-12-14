@@ -133,7 +133,6 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.Spy;
-import org.mockito.invocation.Invocation;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.env.ConfigurableEnvironment;
@@ -716,13 +715,7 @@ class ConfigServiceTest {
     void should_keep_the_stored_value_when_a_save_leaves_the_setting_out() {
         configService.save(GraviteeContext.getExecutionContext(), new PortalSettingsEntity());
 
-        verify(mockParameterService, never()).save(
-            any(),
-            eq(APPLICATION_DEFAULT_APPLICATION_ENABLED),
-            nullable(String.class),
-            any(),
-            any()
-        );
+        verifyDefaultApplicationSettingNotSaved();
     }
 
     @Test
@@ -758,8 +751,7 @@ class ConfigServiceTest {
         assertThatThrownBy(() -> configService.save(GraviteeContext.getExecutionContext(), settings))
             .isInstanceOf(DefaultApplicationCreationLockedException.class)
             .hasMessage("Default application creation is disabled for this installation, so it cannot be turned on for this environment.");
-        assertThat(saveCalls()).isEmpty();
-        verifyNoInteractions(portalAddressDomainService, defaultPortalDomainService);
+        verifyNoInteractions(mockParameterService, portalAddressDomainService, defaultPortalDomainService);
     }
 
     @Test
@@ -771,13 +763,7 @@ class ConfigServiceTest {
 
         configService.save(GraviteeContext.getExecutionContext(), settings);
 
-        verify(mockParameterService, never()).save(
-            any(),
-            eq(APPLICATION_DEFAULT_APPLICATION_ENABLED),
-            nullable(String.class),
-            any(),
-            any()
-        );
+        verifyDefaultApplicationSettingNotSaved();
         verify(mockParameterService).save(
             GraviteeContext.getExecutionContext(),
             APPLICATION_TYPE_SIMPLE_ENABLED,
@@ -795,13 +781,7 @@ class ConfigServiceTest {
 
         configService.save(GraviteeContext.getExecutionContext(), settings);
 
-        verify(mockParameterService, never()).save(
-            any(),
-            eq(APPLICATION_DEFAULT_APPLICATION_ENABLED),
-            nullable(String.class),
-            any(),
-            any()
-        );
+        verifyDefaultApplicationSettingNotSaved();
         verify(mockParameterService).save(
             GraviteeContext.getExecutionContext(),
             APPLICATION_TYPE_SIMPLE_ENABLED,
@@ -815,12 +795,14 @@ class ConfigServiceTest {
         when(defaultApplicationCreationPolicy.isLockedByInstallation()).thenReturn(true);
     }
 
-    private List<Invocation> saveCalls() {
-        return mockingDetails(mockParameterService)
-            .getInvocations()
-            .stream()
-            .filter(invocation -> invocation.getMethod().getName().equals("save"))
-            .toList();
+    private void verifyDefaultApplicationSettingNotSaved() {
+        verify(mockParameterService, never()).save(
+            any(),
+            eq(APPLICATION_DEFAULT_APPLICATION_ENABLED),
+            nullable(String.class),
+            any(),
+            any()
+        );
     }
 
     private void givenStoredEnvironmentSettings(Map<String, List<String>> storedValues) {

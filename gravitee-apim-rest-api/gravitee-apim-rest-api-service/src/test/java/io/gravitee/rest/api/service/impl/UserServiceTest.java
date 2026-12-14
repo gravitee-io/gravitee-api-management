@@ -1025,6 +1025,19 @@ public class UserServiceTest {
             })
             .toList();
         when(environmentService.findByUser(eq(ORGANIZATION), any())).thenReturn(environments);
+        givenNoEnvironmentSavedTheDefaultApplicationSetting();
+    }
+
+    private void givenNoEnvironmentSavedTheDefaultApplicationSetting() {
+        when(
+            mockParameterService.findAll(
+                any(ExecutionContext.class),
+                eq(Key.APPLICATION_DEFAULT_APPLICATION_ENABLED),
+                any(Function.class),
+                anyString(),
+                eq(ParameterReferenceType.ENVIRONMENT)
+            )
+        ).thenReturn(List.of(Boolean.valueOf(Key.APPLICATION_DEFAULT_APPLICATION_ENABLED.defaultValue())));
     }
 
     @Test
