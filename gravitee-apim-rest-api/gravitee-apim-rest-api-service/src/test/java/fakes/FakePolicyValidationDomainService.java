@@ -15,6 +15,7 @@
  */
 package fakes;
 
+import io.gravitee.apim.core.plugin.model.ApiProtocolType;
 import io.gravitee.apim.core.plugin.model.FlowPhase;
 import io.gravitee.apim.core.plugin.model.PolicyPlugin;
 import io.gravitee.apim.core.policy.domain_service.PolicyValidationDomainService;
@@ -44,6 +45,16 @@ public class FakePolicyValidationDomainService implements PolicyValidationDomain
         policyIds.forEach(policyId -> {
             if (policyId != null && policyId.contains("throw_unexpected_policy_exception")) {
                 throw new UnexpectedPoliciesException(List.of(policyId), apiType.name(), phase.name());
+            }
+        });
+    }
+
+    @Override
+    public void validatePoliciesFlowPhase(List<String> policyIds, ApiProtocolType protocol, FlowPhase phase)
+        throws UnexpectedPoliciesException {
+        policyIds.forEach(policyId -> {
+            if (policyId != null && policyId.contains("throw_unexpected_policy_exception")) {
+                throw UnexpectedPoliciesException.forProtocol(List.of(policyId), protocol.name(), phase.name());
             }
         });
     }

@@ -166,7 +166,7 @@ public class PolicyPluginServiceImplTest {
                 "native_kafka",
                 "PUBLISH, SUBSCRIBE",
                 "native_mqtt",
-                "ENTRYPOINT_CONNECT,INTERACT,PUBLISH,SUBSCRIBE",
+                "ENTRYPOINT_CONNECT,AUTHENTICATED_CONNECT,INTERACT,PUBLISH,SUBSCRIBE",
                 "mcp_proxy",
                 "REQUEST,RESPONSE",
                 "llm_proxy",
@@ -185,7 +185,13 @@ public class PolicyPluginServiceImplTest {
         assertEquals(Set.of(FlowPhase.PUBLISH), policyPlugin.getFlowPhaseCompatibility(ApiProtocolType.HTTP_MESSAGE));
         assertEquals(Set.of(FlowPhase.PUBLISH, FlowPhase.SUBSCRIBE), policyPlugin.getFlowPhaseCompatibility(ApiProtocolType.NATIVE_KAFKA));
         assertEquals(
-            Set.of(FlowPhase.ENTRYPOINT_CONNECT, FlowPhase.INTERACT, FlowPhase.PUBLISH, FlowPhase.SUBSCRIBE),
+            Set.of(
+                FlowPhase.ENTRYPOINT_CONNECT,
+                FlowPhase.AUTHENTICATED_CONNECT,
+                FlowPhase.INTERACT,
+                FlowPhase.PUBLISH,
+                FlowPhase.SUBSCRIBE
+            ),
             policyPlugin.getFlowPhaseCompatibility(ApiProtocolType.NATIVE_MQTT)
         );
         assertEquals(Set.of(FlowPhase.REQUEST, FlowPhase.RESPONSE), policyPlugin.getFlowPhaseCompatibility(ApiProtocolType.MCP_PROXY));

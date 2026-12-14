@@ -439,7 +439,7 @@ class ValidateApiDomainServiceLegacyWrapperTest {
 
             doAnswer(invocation -> List.of(FlowFixtures.aNativeFlowV4()))
                 .when(flowValidationDomainService)
-                .validateAndSanitizeNativeV4(any());
+                .validateAndSanitizeNativeV4(any(), any(), any());
 
             var sanitizedResources = List.of(Resource.builder().name("sanitized").build());
             when(apiValidationService.validateAndSanitize(any())).thenReturn(sanitizedResources);
@@ -510,7 +510,11 @@ class ValidateApiDomainServiceLegacyWrapperTest {
 
             doThrow(new NativeApiWithMultipleFlowsException())
                 .when(flowValidationDomainService)
-                .validateAndSanitizeNativeV4(eq(nativeApi.getApiDefinitionNativeV4().getFlows()));
+                .validateAndSanitizeNativeV4(
+                    eq(nativeApi.getApiDefinitionNativeV4().getFlows()),
+                    eq(nativeApi.getApiDefinitionNativeV4()),
+                    eq(FlowValidationDomainService.NativeFlowLevel.API)
+                );
 
             var throwable = Assertions.catchThrowable(() ->
                 service.validateAndSanitizeForCreation(nativeApi, PRIMARY_OWNER, ENVIRONMENT_ID, ORGANIZATION_ID)
@@ -687,7 +691,7 @@ class ValidateApiDomainServiceLegacyWrapperTest {
 
             doAnswer(invocation -> List.of(FlowFixtures.aNativeFlowV4()))
                 .when(flowValidationDomainService)
-                .validateAndSanitizeNativeV4(any());
+                .validateAndSanitizeNativeV4(any(), any(), any());
 
             when(apiLifecycleStateDomainService.validateAndSanitizeForUpdate(any(), any(), any())).thenReturn(
                 Api.ApiLifecycleState.PUBLISHED
@@ -762,7 +766,11 @@ class ValidateApiDomainServiceLegacyWrapperTest {
 
             doThrow(new NativeApiWithMultipleFlowsException())
                 .when(flowValidationDomainService)
-                .validateAndSanitizeNativeV4(eq(nativeApi.getApiDefinitionNativeV4().getFlows()));
+                .validateAndSanitizeNativeV4(
+                    eq(nativeApi.getApiDefinitionNativeV4().getFlows()),
+                    eq(nativeApi.getApiDefinitionNativeV4()),
+                    eq(FlowValidationDomainService.NativeFlowLevel.API)
+                );
 
             var throwable = Assertions.catchThrowable(() ->
                 service.validateAndSanitizeForUpdate(ApiFixtures.aNativeApi(), nativeApi, PRIMARY_OWNER, ENVIRONMENT_ID, ORGANIZATION_ID)

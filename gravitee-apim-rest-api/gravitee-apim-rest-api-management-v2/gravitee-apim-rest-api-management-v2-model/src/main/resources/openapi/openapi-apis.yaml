@@ -5924,6 +5924,11 @@ components:
                     description: Flow step used for NATIVE APIs entrypoint connect phase
                     items:
                         $ref: "#/components/schemas/StepV4"
+                authenticatedConnect:
+                    type: array
+                    description: Flow step used for NATIVE MQTT APIs, once the client is authenticated by the plan security
+                    items:
+                        $ref: "#/components/schemas/StepV4"
                 interact:
                     type: array
                     description: Flow step used for NATIVE APIs

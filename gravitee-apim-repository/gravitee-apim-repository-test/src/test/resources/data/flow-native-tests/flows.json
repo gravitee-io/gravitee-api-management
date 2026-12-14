@@ -21,6 +21,17 @@
         "order": 1
       }
     ],
+    "authenticatedConnect": [
+      {
+        "name": "ACL",
+        "description": "ACL",
+        "enabled": true,
+        "condition": "{#context.attributes['user'] != null}",
+        "policy": "mqtt-acl",
+        "configuration": "{}",
+        "order": 1
+      }
+    ],
     "interact": [
       {
         "name": "Debug Log",

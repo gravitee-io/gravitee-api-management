@@ -49,6 +49,12 @@ public class NativeFlow extends AbstractFlow {
     @Valid
     private List<Step> entrypointConnect;
 
+    /**
+     * Steps run once the client is authenticated by the plan security, before the connection to the backend.
+     */
+    @Valid
+    private List<Step> authenticatedConnect;
+
     @Valid
     private List<Step> interact;
 
@@ -63,6 +69,7 @@ public class NativeFlow extends AbstractFlow {
     public List<Plugin> getPlugins() {
         return Stream.of(
             computePlugins(this.entrypointConnect),
+            computePlugins(this.authenticatedConnect),
             computePlugins(this.interact),
             computePlugins(this.publish),
             computePlugins(this.subscribe)
