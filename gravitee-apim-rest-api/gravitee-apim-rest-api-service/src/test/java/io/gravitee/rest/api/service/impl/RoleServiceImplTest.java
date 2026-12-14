@@ -19,9 +19,11 @@ import static io.gravitee.repository.management.model.Audit.AuditProperties.ROLE
 import static io.gravitee.repository.management.model.Role.AuditEvent.ROLE_DELETED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -31,6 +33,11 @@ import io.gravitee.repository.management.model.Role;
 import io.gravitee.repository.management.model.RoleReferenceType;
 import io.gravitee.repository.management.model.RoleScope;
 import io.gravitee.rest.api.model.RoleEntity;
+import io.gravitee.rest.api.model.permissions.AiHubPermission;
+import io.gravitee.rest.api.model.permissions.RolePermissionAction;
+import io.gravitee.rest.api.model.settings.ConsoleConfigEntity;
+import io.gravitee.rest.api.model.settings.Enabled;
+import io.gravitee.rest.api.model.settings.Management;
 import io.gravitee.rest.api.service.AuditService;
 import io.gravitee.rest.api.service.ConfigService;
 import io.gravitee.rest.api.service.MembershipService;
@@ -40,6 +47,7 @@ import io.gravitee.rest.api.service.exceptions.DefaultRoleNotFoundException;
 import io.gravitee.rest.api.service.exceptions.RoleDeletionForbiddenException;
 import io.gravitee.rest.api.service.exceptions.RoleNotFoundException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -52,6 +60,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -420,6 +429,70 @@ class RoleServiceImplTest {
             assertThat(result).hasSize(1);
             assertThat(result).containsKey("role1");
             assertThat(result).doesNotContainKey("role2");
+        }
+    }
+
+    @Nested
+    class Initialize {
+
+        private static final Set<AiHubPermission> USER_READS = Set.of(
+            AiHubPermission.DEFINITION,
+            AiHubPermission.MEMBER,
+            AiHubPermission.MODEL,
+            AiHubPermission.ROUTING,
+            AiHubPermission.TOOL,
+            AiHubPermission.ACCESS,
+            AiHubPermission.BUDGET
+        );
+
+        @Test
+        @SneakyThrows
+        void should_give_a_new_organization_the_ai_hub_owner_and_the_default_ai_hub_user() {
+            // Given
+            ExecutionContext ctx = new ExecutionContext("orgId");
+            var management = new Management();
+            management.setSystemRoleEdition(new Enabled(false));
+            var consoleConfig = new ConsoleConfigEntity();
+            consoleConfig.setManagement(management);
+            when(configService.getConsoleConfig(any())).thenReturn(consoleConfig);
+            when(roleRepository.findByScopeAndNameAndReferenceIdAndReferenceType(any(), any(), any(), any())).thenReturn(Optional.empty());
+            when(roleRepository.create(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+            // When
+            sut.initialize(ctx, "orgId");
+
+            // Then
+            var created = ArgumentCaptor.forClass(Role.class);
+            verify(roleRepository, atLeastOnce()).create(created.capture());
+            var hubRoles = created
+                .getAllValues()
+                .stream()
+                .filter(role -> role.getScope() == RoleScope.AI_HUB)
+                .toList();
+            assertThat(hubRoles)
+                .extracting(Role::getName, Role::isDefaultRole, Role::isSystem)
+                .containsExactlyInAnyOrder(tuple("OWNER", false, false), tuple("USER", true, false));
+            assertThat(hubRoles)
+                .filteredOn(role -> role.getName().equals("OWNER"))
+                .singleElement()
+                .satisfies(role -> assertThat(role.getPermissions()).containsExactlyInAnyOrder(hubPermissions(15)));
+            assertThat(hubRoles)
+                .filteredOn(role -> role.getName().equals("USER"))
+                .singleElement()
+                .satisfies(role ->
+                    assertThat(role.getPermissions()).containsExactlyInAnyOrder(
+                        Arrays.stream(AiHubPermission.values())
+                            .filter(USER_READS::contains)
+                            .mapToInt(permission -> permission.getMask() + RolePermissionAction.READ.getMask())
+                            .toArray()
+                    )
+                );
+        }
+
+        private static int[] hubPermissions(int actions) {
+            return Arrays.stream(AiHubPermission.values())
+                .mapToInt(permission -> permission.getMask() + actions)
+                .toArray();
         }
     }
 }
