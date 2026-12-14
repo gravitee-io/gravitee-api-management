@@ -32960,6 +32960,49 @@ __metadata:
   languageName: node
   linkType: hard
 
+"swagger-ui@patch:swagger-ui@npm%3A5.32.15#~/.yarn/patches/swagger-ui-npm-5.32.15-5ddeac0e90.patch":
+  version: 5.32.15
+  resolution: "swagger-ui@patch:swagger-ui@npm%3A5.32.15#~/.yarn/patches/swagger-ui-npm-5.32.15-5ddeac0e90.patch::version=5.32.15&hash=8c6768"
+  dependencies:
+    "@babel/runtime-corejs3": "npm:^7.27.1"
+    "@scarf/scarf": "npm:=1.4.0"
+    base64-js: "npm:^1.5.1"
+    buffer: "npm:^6.0.3"
+    classnames: "npm:^2.5.1"
+    css.escape: "npm:1.5.1"
+    deep-extend: "npm:0.6.0"
+    dompurify: "npm:^3.4.13"
+    ieee754: "npm:^1.2.1"
+    immutable: "npm:^5.1.9"
+    js-file-download: "npm:^0.4.12"
+    js-yaml: "npm:=4.3.1"
+    lodash: "npm:^4.18.1"
+    prop-types: "npm:^15.8.1"
+    randexp: "npm:^0.5.3"
+    randombytes: "npm:^2.1.0"
+    react: "npm:>=16.8.0 <20"
+    react-copy-to-clipboard: "npm:5.1.1"
+    react-debounce-input: "npm:=3.3.0"
+    react-dom: "npm:>=16.8.0 <20"
+    react-immutable-proptypes: "npm:2.2.0"
+    react-immutable-pure-component: "npm:^2.2.0"
+    react-inspector: "npm:^6.0.1"
+    react-redux: "npm:^9.3.0"
+    react-syntax-highlighter: "npm:^16.0.0"
+    redux: "npm:^5.0.1"
+    remarkable: "npm:^2.0.1"
+    reselect: "npm:^5.1.1"
+    serialize-error: "npm:^8.1.0"
+    sha.js: "npm:^2.4.12"
+    swagger-client: "npm:^3.38.0"
+    url-parse: "npm:^1.5.10"
+    xml: "npm:=1.0.1"
+    xml-but-prettier: "npm:^1.0.1"
+    zenscroll: "npm:^4.0.2"
+  checksum: 10c0/931d4d3857a47711c9acb277ac4111f028eebf459351015dd35dedd61b52a6bf9bf904102f380f76d855427693ae78996a58ae3a370d205756c4b49583c188cb
+  languageName: node
+  linkType: hard
+
 "swagger2openapi@npm:^7.0.8":
   version: 7.0.8
   resolution: "swagger2openapi@npm:7.0.8"
