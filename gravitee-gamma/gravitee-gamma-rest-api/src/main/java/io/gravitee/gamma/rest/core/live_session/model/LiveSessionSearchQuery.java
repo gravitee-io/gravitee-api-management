@@ -28,7 +28,7 @@ import lombok.Builder;
  * @param now the instant the statuses are decided at, required as soon as a status is asked: the store reads no clock
  * @param q literal text the name contains, ignoring case
  * @param createdBy the id of the user who started the session
- * @param stoppedBy the id of the user who stopped the session
+ * @param stoppedBy the id of the user who stopped the session, or who stopped its API
  */
 @Builder
 public record LiveSessionSearchQuery(

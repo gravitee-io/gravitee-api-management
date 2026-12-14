@@ -54,7 +54,7 @@ public class LiveSessionCriteria {
     public enum Status {
         /** Not stopped, and within its duration. */
         RUNNING,
-        /** Stopped by a user. */
+        /** Stopped before its end, by a user or because its API was stopped. */
         STOPPED,
         /** Not stopped, and no longer within its duration. */
         EXPIRED,

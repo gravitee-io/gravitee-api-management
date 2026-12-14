@@ -60,9 +60,10 @@ public class LiveSession {
     /** {@code null} means no filter, and so does, for one criterion, a set that is null or empty. */
     private Filters filters;
 
-    /** Empty until a manual stop, like {@link #stoppedBy}. */
+    /** Empty until the session is stopped, by a user or because its API was stopped. */
     private Date stoppedAt;
 
+    /** Id of the user who stopped the session or its API. Empty until a stop, and when that stop has no user. */
     private String stoppedBy;
 
     @Builder(toBuilder = true)
