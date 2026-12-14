@@ -1,6 +1,6 @@
 <#-- @ftlvariable name="metrics" type="io.gravitee.reporter.api.v4.metric.event.TopicEventMetrics" -->
 <#if metrics.getTopic()??>
-    ,"topic": "${metrics.getTopic()}"
+    ,"topic": "${metrics.getTopic()?json_string}"
 </#if>
 <#if metrics.getDownstreamPublishMessagesCountIncrement()??>
     ,"downstream-publish-messages-count-increment": ${metrics.getDownstreamPublishMessagesCountIncrement()}
