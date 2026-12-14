@@ -18,9 +18,9 @@ package io.gravitee.gateway.services.sync.process.repository.spring;
 import static io.gravitee.gateway.services.sync.SyncConfiguration.DEFAULT_BULK_ITEMS;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.gravitee.gateway.api.service.ApiKeyService;
 import io.gravitee.gateway.env.GatewayConfiguration;
 import io.gravitee.gateway.handlers.api.manager.ApiManager;
+import io.gravitee.gateway.handlers.api.services.ApiKeyCacheService;
 import io.gravitee.gateway.handlers.api.services.SubscriptionCacheService;
 import io.gravitee.gateway.services.sync.process.common.deployer.ApiProductSubscriptionRefresher;
 import io.gravitee.gateway.services.sync.process.common.deployer.DeployerFactory;
@@ -348,7 +348,7 @@ public class RepositorySyncConfiguration {
         SubscriptionMapper subscriptionMapper,
         ApiKeyMapper apiKeyMapper,
         SubscriptionCacheService subscriptionService,
-        ApiKeyService apiKeyService,
+        ApiKeyCacheService apiKeyService,
         @Value(
             "${services.sync.apikey.bulk_items:" + io.gravitee.gateway.services.sync.SyncConfiguration.DEFAULT_APIKEY_BULK_ITEMS + "}"
         ) int bulkItems,

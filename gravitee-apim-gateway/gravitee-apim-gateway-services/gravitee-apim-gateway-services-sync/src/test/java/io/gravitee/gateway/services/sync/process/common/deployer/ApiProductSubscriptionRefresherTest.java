@@ -19,14 +19,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.gravitee.gateway.api.service.ApiKey;
-import io.gravitee.gateway.api.service.ApiKeyService;
 import io.gravitee.gateway.api.service.Subscription;
+import io.gravitee.gateway.handlers.api.services.ApiKeyCacheService;
 import io.gravitee.gateway.handlers.api.services.SubscriptionCacheService;
 import io.gravitee.gateway.services.sync.process.common.mapper.SubscriptionMapper;
 import io.gravitee.gateway.services.sync.process.common.model.SyncException;
@@ -35,6 +37,7 @@ import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.ApiKeyRepository;
 import io.gravitee.repository.management.api.SubscriptionRepository;
 import io.gravitee.repository.management.model.SubscriptionReferenceType;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.IntStream;
@@ -81,7 +84,7 @@ class ApiProductSubscriptionRefresherTest {
     private SubscriptionCacheService subscriptionService;
 
     @Mock
-    private ApiKeyService apiKeyService;
+    private ApiKeyCacheService apiKeyService;
 
     private ApiProductSubscriptionRefresher cut;
 
@@ -359,6 +362,54 @@ class ApiProductSubscriptionRefresherTest {
 
             verify(subscriptionService).unregister(subForRemoved);
             verify(apiKeyService).unregister(gatewayKey);
+        }
+    }
+
+    @Nested
+    class UnregisterRemovedPlansTest {
+
+        @Test
+        void returns_complete_when_no_plan_or_no_api_is_given() {
+            cut.unregisterRemovedPlans(Set.of(API_1), Set.of()).test().assertComplete();
+            cut.unregisterRemovedPlans(Set.of(), Set.of(PLAN_1)).test().assertComplete();
+
+            verifyNoInteractions(subscriptionService, apiKeyService);
+        }
+
+        @Test
+        void evicts_subscriptions_and_api_keys_of_the_removed_plans_from_every_member_api_without_hitting_the_repository()
+            throws TechnicalException {
+            cut.unregisterRemovedPlans(Set.of(API_1, API_2), Set.of(PLAN_1)).test().assertComplete();
+
+            verify(subscriptionService).unregisterByApiPlans(API_1, Set.of(PLAN_1));
+            verify(subscriptionService).unregisterByApiPlans(API_2, Set.of(PLAN_1));
+            verify(apiKeyService).unregisterByApiPlans(API_1, Set.of(PLAN_1));
+            verify(apiKeyService).unregisterByApiPlans(API_2, Set.of(PLAN_1));
+            verify(subscriptionRepository, never()).search(any(), any());
+            verify(apiKeyRepository, never()).searchAfter(any(), any(), any(), any(int.class));
+        }
+
+        @Test
+        void keeps_evicting_the_other_cache_and_member_apis_when_one_eviction_fails() {
+            doThrow(new IllegalStateException("subscription cache unavailable"))
+                .when(subscriptionService)
+                .unregisterByApiPlans(API_1, Set.of(PLAN_1));
+
+            cut.unregisterRemovedPlans(new LinkedHashSet<>(List.of(API_1, API_2)), Set.of(PLAN_1)).test().assertComplete();
+
+            verify(apiKeyService).unregisterByApiPlans(API_1, Set.of(PLAN_1));
+            verify(subscriptionService).unregisterByApiPlans(API_2, Set.of(PLAN_1));
+            verify(apiKeyService).unregisterByApiPlans(API_2, Set.of(PLAN_1));
+        }
+
+        @Test
+        void keeps_evicting_the_other_member_apis_when_the_api_key_eviction_fails() {
+            doThrow(new IllegalStateException("api key cache unavailable")).when(apiKeyService).unregisterByApiPlans(API_1, Set.of(PLAN_1));
+
+            cut.unregisterRemovedPlans(new LinkedHashSet<>(List.of(API_1, API_2)), Set.of(PLAN_1)).test().assertComplete();
+
+            verify(subscriptionService).unregisterByApiPlans(API_2, Set.of(PLAN_1));
+            verify(apiKeyService).unregisterByApiPlans(API_2, Set.of(PLAN_1));
         }
     }
 
