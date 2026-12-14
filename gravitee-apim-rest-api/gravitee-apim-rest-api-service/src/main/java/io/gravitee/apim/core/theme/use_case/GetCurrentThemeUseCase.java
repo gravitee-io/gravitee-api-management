@@ -40,7 +40,7 @@ public class GetCurrentThemeUseCase {
             .findFirst()
             .orElseGet(() -> this.defaultThemeDomainService.createAndEnableDefaultTheme(input.type(), input.executionContext()));
 
-        return new Output(currentTheme);
+        return new Output(defaultThemeDomainService.completeWithDefaults(currentTheme, input.executionContext()));
     }
 
     @Builder

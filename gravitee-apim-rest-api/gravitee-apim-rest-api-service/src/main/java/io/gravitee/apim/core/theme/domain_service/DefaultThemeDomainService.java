@@ -27,6 +27,7 @@ import io.gravitee.rest.api.service.common.ExecutionContext;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 
 @DomainService
@@ -57,6 +58,66 @@ public class DefaultThemeDomainService {
         throw new ThemeTypeNotSupportedException(themeType.name());
     }
 
+    /**
+     * Fills the font and colors a PORTAL_NEXT theme omits with the environment defaults.
+     * The result is meant for display: persisting it would make an automation-managed theme drift from its source.
+     */
+    public Theme completeWithDefaults(Theme theme, ExecutionContext executionContext) {
+        if (theme.getType() != ThemeType.PORTAL_NEXT) {
+            return theme;
+        }
+
+        var definition = Objects.requireNonNullElseGet(theme.getDefinitionPortalNext(), ThemeDefinition::new);
+        var color = Objects.requireNonNullElseGet(definition.getColor(), ThemeDefinition.Color::new);
+        var background = Objects.requireNonNullElseGet(color.getBackground(), ThemeDefinition.Background::new);
+        var font = Objects.requireNonNullElseGet(definition.getFont(), ThemeDefinition.Font::new);
+
+        var isComplete = Stream.of(
+            color.getPrimary(),
+            color.getSecondary(),
+            color.getTertiary(),
+            color.getError(),
+            background.getPage(),
+            background.getCard(),
+            font.getFontFamily()
+        ).noneMatch(DefaultThemeDomainService::isOmitted);
+        if (isComplete) {
+            return theme;
+        }
+
+        var defaults = getPortalNextDefaultDefinition(executionContext);
+        var defaultColor = defaults.getColor();
+        var defaultBackground = defaultColor.getBackground();
+
+        return theme
+            .toBuilder()
+            .definitionPortalNext(
+                ThemeDefinition.builder()
+                    .color(
+                        ThemeDefinition.Color.builder()
+                            .primary(valueOrDefault(color.getPrimary(), defaultColor.getPrimary()))
+                            .secondary(valueOrDefault(color.getSecondary(), defaultColor.getSecondary()))
+                            .tertiary(valueOrDefault(color.getTertiary(), defaultColor.getTertiary()))
+                            .error(valueOrDefault(color.getError(), defaultColor.getError()))
+                            .background(
+                                ThemeDefinition.Background.builder()
+                                    .page(valueOrDefault(background.getPage(), defaultBackground.getPage()))
+                                    .card(valueOrDefault(background.getCard(), defaultBackground.getCard()))
+                                    .build()
+                            )
+                            .build()
+                    )
+                    .customCss(definition.getCustomCss())
+                    .font(
+                        ThemeDefinition.Font.builder()
+                            .fontFamily(valueOrDefault(font.getFontFamily(), defaults.getFont().getFontFamily()))
+                            .build()
+                    )
+                    .build()
+            )
+            .build();
+    }
+
     public Theme createAndEnableDefaultTheme(ThemeType themeType, ExecutionContext executionContext) {
         if (ThemeType.PORTAL_NEXT.equals(themeType)) {
             var defaultTheme = this.getDefaultTheme(themeType, executionContext);
@@ -80,8 +141,6 @@ public class DefaultThemeDomainService {
     }
 
     private Theme getPortalNextDefaultTheme(ExecutionContext executionContext) {
-        Map<Key, String> parameters = parametersDomainService.getEnvironmentParameters(executionContext, PORTAL_NEXT_THEME_KEYS);
-
         return Theme.builder()
             .type(ThemeType.PORTAL_NEXT)
             .name("Default Portal Next Theme")
@@ -89,26 +148,38 @@ public class DefaultThemeDomainService {
             .referenceType(Theme.ReferenceType.ENVIRONMENT)
             .logo(themePortalNextAssetsDomainService.getPortalNextLogo())
             .favicon(themePortalNextAssetsDomainService.getPortalNextFavicon())
-            .definitionPortalNext(
-                ThemeDefinition.builder()
-                    .color(
-                        ThemeDefinition.Color.builder()
-                            .primary(parameters.get(Key.PORTAL_NEXT_THEME_COLOR_PRIMARY))
-                            .secondary(parameters.get(Key.PORTAL_NEXT_THEME_COLOR_SECONDARY))
-                            .tertiary(parameters.get(Key.PORTAL_NEXT_THEME_COLOR_TERTIARY))
-                            .error(parameters.get(Key.PORTAL_NEXT_THEME_COLOR_ERROR))
-                            .background(
-                                ThemeDefinition.Background.builder()
-                                    .card(parameters.get(Key.PORTAL_NEXT_THEME_COLOR_BACKGROUND_CARD))
-                                    .page(parameters.get(Key.PORTAL_NEXT_THEME_COLOR_BACKGROUND_PAGE))
-                                    .build()
-                            )
+            .definitionPortalNext(getPortalNextDefaultDefinition(executionContext))
+            .build();
+    }
+
+    private ThemeDefinition getPortalNextDefaultDefinition(ExecutionContext executionContext) {
+        Map<Key, String> parameters = parametersDomainService.getEnvironmentParameters(executionContext, PORTAL_NEXT_THEME_KEYS);
+
+        return ThemeDefinition.builder()
+            .color(
+                ThemeDefinition.Color.builder()
+                    .primary(parameters.get(Key.PORTAL_NEXT_THEME_COLOR_PRIMARY))
+                    .secondary(parameters.get(Key.PORTAL_NEXT_THEME_COLOR_SECONDARY))
+                    .tertiary(parameters.get(Key.PORTAL_NEXT_THEME_COLOR_TERTIARY))
+                    .error(parameters.get(Key.PORTAL_NEXT_THEME_COLOR_ERROR))
+                    .background(
+                        ThemeDefinition.Background.builder()
+                            .card(parameters.get(Key.PORTAL_NEXT_THEME_COLOR_BACKGROUND_CARD))
+                            .page(parameters.get(Key.PORTAL_NEXT_THEME_COLOR_BACKGROUND_PAGE))
                             .build()
                     )
-                    .customCss(parameters.get(Key.PORTAL_NEXT_THEME_CUSTOM_CSS))
-                    .font(ThemeDefinition.Font.builder().fontFamily(parameters.get(Key.PORTAL_NEXT_THEME_FONT_FAMILY)).build())
                     .build()
             )
+            .customCss(parameters.get(Key.PORTAL_NEXT_THEME_CUSTOM_CSS))
+            .font(ThemeDefinition.Font.builder().fontFamily(parameters.get(Key.PORTAL_NEXT_THEME_FONT_FAMILY)).build())
             .build();
+    }
+
+    private static boolean isOmitted(String value) {
+        return value == null || value.isBlank();
+    }
+
+    private static String valueOrDefault(String value, String defaultValue) {
+        return isOmitted(value) ? defaultValue : value;
     }
 }
