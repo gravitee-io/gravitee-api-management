@@ -94,7 +94,8 @@ public class CertificateOnlyAccessDomainService implements FederatedMtlsApproval
         return holdReason(plan);
     }
 
-    private Optional<String> productIdOf(Api api) {
+    /** The provider product the agent recorded on this API, empty when none. */
+    public Optional<String> productIdOf(Api api) {
         return metadataCrudService
             .findByApiId(api.getId())
             .stream()

@@ -1,0 +1,22 @@
+<html>
+	<body style="text-align: center;">
+		<header>
+			<#include "header.html" />
+		</header>
+		<#assign issues = (certificateOnlyHoldIssues!"")?split(",")>
+		<div style="margin-top: 50px; color: #424e5a;">
+			<h3>Hi,</h3>
+			<p>New subscriptions to the mTLS plans of API <code>${api.name}</code> are held, as are their approvals and "Recreate in Solace": ${certificateOnlyHoldReason?html}.</p>
+			<#if issues?seq_contains("BASIC_AUTH_ENABLED")>
+			<p>Disable basic authentication on each Message VPN named above.</p>
+			</#if>
+			<#if issues?seq_contains("NOT_READ")>
+			<p>Check that the integration's agent can read these brokers in Solace Cloud, with the Mission Control permissions the setup guide lists.</p>
+			</#if>
+			<#if issues?seq_contains("NOT_RESOLVED")>
+			<p>Check that the product still exists in Event Portal and that each of its messaging services is a Solace Cloud service that still exists.</p>
+			</#if>
+			<p>The next status sync that confirms certificate-only access on every broker of the product releases the holds. Existing subscriptions and OAuth2 plans are unchanged.</p>
+		</div>
+	</body>
+</html>

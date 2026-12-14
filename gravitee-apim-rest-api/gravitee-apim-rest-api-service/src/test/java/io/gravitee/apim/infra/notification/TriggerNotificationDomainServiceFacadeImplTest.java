@@ -594,6 +594,36 @@ public class TriggerNotificationDomainServiceFacadeImplTest {
         }
 
         @Test
+        public void should_give_the_certificate_only_hold_reason_to_the_api_notification() {
+            givenExistingApi(anApi().withId(API_ID), PrimaryOwnerEntity.builder().id(USER_ID).build());
+
+            service.triggerApiNotification(
+                ORGANIZATION_ID,
+                ENVIRONMENT_ID,
+                new SimpleApiHookContextForTest(
+                    API_ID,
+                    Map.of(
+                        HookContextEntry.CERTIFICATE_ONLY_HOLD_REASON,
+                        "certificate-only access is not confirmed",
+                        HookContextEntry.CERTIFICATE_ONLY_HOLD_ISSUES,
+                        "NOT_RESOLVED"
+                    ),
+                    ApiHook.FEDERATED_CERTIFICATE_ONLY_NOT_CONFIRMED
+                )
+            );
+
+            verify(notifierService).trigger(
+                eq(new ExecutionContext(ORGANIZATION_ID, ENVIRONMENT_ID)),
+                eq(ApiHook.FEDERATED_CERTIFICATE_ONLY_NOT_CONFIRMED),
+                eq(API_ID),
+                paramsCaptor.capture()
+            );
+            assertThat(paramsCaptor.getValue())
+                .containsEntry("certificateOnlyHoldReason", "certificate-only access is not confirmed")
+                .containsEntry("certificateOnlyHoldIssues", "NOT_RESOLVED");
+        }
+
+        @Test
         public void should_notify_the_api_and_its_primary_owner_on_the_portal_and_by_email() {
             givenExistingApi(anApi().withId(API_ID), PrimaryOwnerEntity.builder().id(USER_ID).build());
 

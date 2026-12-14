@@ -18,6 +18,7 @@ package io.gravitee.apim.core.integration.model;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 /**
  * Whether a provider product only lets clients in with a certificate: every broker behind it is a Solace Cloud broker read
@@ -113,6 +114,11 @@ public record CertificateOnlyAccess(String product, List<BrokerIssue> issues) {
             return "";
         }
         return "certificate-only access is not confirmed: " + String.join("; ", messages());
+    }
+
+    /** The kinds of issue that hold the product, each once, in declaration order and comma-separated. */
+    public String issueKinds() {
+        return issues.stream().map(BrokerIssue::issue).distinct().sorted().map(Issue::name).collect(Collectors.joining(","));
     }
 
     public String message(BrokerIssue issue) {
