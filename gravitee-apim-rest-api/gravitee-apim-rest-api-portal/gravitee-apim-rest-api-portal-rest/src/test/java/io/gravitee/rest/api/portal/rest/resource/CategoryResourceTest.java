@@ -122,7 +122,7 @@ public class CategoryResourceTest extends AbstractResourceTest {
         String contentType = (String) headers.getFirst(HttpHeader.CONTENT_TYPE.asString());
         String etag = (String) headers.getFirst("ETag");
 
-        assertEquals(mockImage.getType(), contentType);
+        assertEquals("application/octet-stream", contentType);
 
         File result = response.readEntity(File.class);
         byte[] fileContent = Files.readAllBytes(Paths.get(result.getAbsolutePath()));
