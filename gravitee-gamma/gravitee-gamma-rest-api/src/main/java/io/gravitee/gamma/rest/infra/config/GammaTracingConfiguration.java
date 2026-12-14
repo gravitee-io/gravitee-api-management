@@ -15,6 +15,7 @@
  */
 package io.gravitee.gamma.rest.infra.config;
 
+import io.gravitee.apim.core.DomainService;
 import io.gravitee.apim.core.UseCase;
 import io.gravitee.gamma.rest.core.tracing.port.service_provider.OtelLogPort;
 import io.gravitee.gamma.rest.core.tracing.port.service_provider.TraceFilterRegistry;
@@ -33,9 +34,10 @@ import org.springframework.context.annotation.Lazy;
 /**
  * Spring wiring for the gamma trace explorer domain.
  * <p>
- * Use cases are picked up by {@link ComponentScan} filtered on {@link UseCase} — the apim-side
- * {@code UsecaseSpringConfiguration} only scans {@code io.gravitee.apim.core}, so per-domain configs
- * in this module have to opt their own package in. Adapters are wired via explicit {@code @Bean}s
+ * Use cases and domain services are picked up by {@link ComponentScan} filtered on {@link UseCase} and
+ * {@link DomainService} — the apim-side {@code UsecaseSpringConfiguration} only scans
+ * {@code io.gravitee.apim.core}, so per-domain configs in this module have to opt their own package in. The
+ * live sessions use the domain services of this package too. Adapters are wired via explicit {@code @Bean}s
  * because they're plain POJOs (no Spring stereotype).
  * <p>
  * The {@code TracingRepository} / {@code OtelLogRepository} SPI beans are loaded by the platform's
@@ -56,7 +58,10 @@ import org.springframework.context.annotation.Lazy;
 @Configuration
 @ComponentScan(
     basePackages = "io.gravitee.gamma.rest.core.tracing",
-    includeFilters = @ComponentScan.Filter(type = FilterType.ANNOTATION, value = UseCase.class)
+    includeFilters = {
+        @ComponentScan.Filter(type = FilterType.ANNOTATION, value = DomainService.class),
+        @ComponentScan.Filter(type = FilterType.ANNOTATION, value = UseCase.class),
+    }
 )
 public class GammaTracingConfiguration {
 
