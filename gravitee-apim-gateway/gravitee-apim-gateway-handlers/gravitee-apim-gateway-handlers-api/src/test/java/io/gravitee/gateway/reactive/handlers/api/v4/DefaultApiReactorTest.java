@@ -110,6 +110,7 @@ import io.gravitee.gateway.reactive.core.context.interruption.InterruptionExcept
 import io.gravitee.gateway.reactive.core.context.interruption.InterruptionFailureException;
 import io.gravitee.gateway.reactive.core.processor.ProcessorChain;
 import io.gravitee.gateway.reactive.core.tracing.InvokerTracingHook;
+import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyBudget;
 import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture;
 import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCaptureSettings;
 import io.gravitee.gateway.reactive.core.tracing.TracingHook;
@@ -2189,7 +2190,12 @@ class DefaultApiReactorTest {
             requestContext = new DefaultExecutionContext(sentRequest, null);
             requestContext.setInternalAttribute(
                 ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE,
-                new LiveSessionBodyCaptureSettings(1024, new LoggableContentType(), () -> false)
+                new LiveSessionBodyCaptureSettings(
+                    1024,
+                    new LoggableContentType(),
+                    () -> false,
+                    new LiveSessionBodyBudget(Long.MAX_VALUE / 2)
+                )
             );
             sentRequest.withBody("application/json", REQUEST_BODY);
         }
@@ -2313,7 +2319,12 @@ class DefaultApiReactorTest {
             requestContext.setInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED, true);
             requestContext.setInternalAttribute(
                 ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE,
-                new LiveSessionBodyCaptureSettings(16, new LoggableContentType(), () -> false)
+                new LiveSessionBodyCaptureSettings(
+                    16,
+                    new LoggableContentType(),
+                    () -> false,
+                    new LiveSessionBodyBudget(Long.MAX_VALUE / 2)
+                )
             );
             backendResponse.withBody("application/json", BACKEND_RESPONSE);
         }

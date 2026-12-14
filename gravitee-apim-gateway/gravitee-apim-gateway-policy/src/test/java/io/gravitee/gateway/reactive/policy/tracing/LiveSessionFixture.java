@@ -31,6 +31,7 @@ import io.gravitee.gateway.reactive.api.tracing.Tracer;
 import io.gravitee.gateway.reactive.core.context.AbstractRequest;
 import io.gravitee.gateway.reactive.core.context.AbstractResponse;
 import io.gravitee.gateway.reactive.core.context.DefaultExecutionContext;
+import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyBudget;
 import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCaptureSettings;
 import io.gravitee.node.api.Node;
 import io.gravitee.node.api.opentelemetry.Span;
@@ -75,7 +76,14 @@ final class LiveSessionFixture {
     }
 
     LiveSessionFixture withBodyCapture(final int maxSize) {
-        return withBodyCapture(new LiveSessionBodyCaptureSettings(maxSize, new LoggableContentType(), () -> false));
+        return withBodyCapture(new LiveSessionBodyCaptureSettings(maxSize, new LoggableContentType(), () -> false, unlimitedBudget()));
+    }
+
+    /**
+     * A budget no test body reaches.
+     */
+    static LiveSessionBodyBudget unlimitedBudget() {
+        return new LiveSessionBodyBudget(Long.MAX_VALUE / 2);
     }
 
     LiveSessionFixture withBodyCapture(final LiveSessionBodyCaptureSettings settings) {

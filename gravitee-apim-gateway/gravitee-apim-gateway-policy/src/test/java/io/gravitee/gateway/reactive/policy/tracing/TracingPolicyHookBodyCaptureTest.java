@@ -17,6 +17,7 @@ package io.gravitee.gateway.reactive.policy.tracing;
 
 import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_HTTP_BODY_BINARY;
 import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_HTTP_BODY_NOT_CAPTURED;
+import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_HTTP_BODY_NOT_CAPTURED_REASON;
 import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_HTTP_BODY_SIZE_DECLARED;
 import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_HTTP_BODY_TRUNCATED;
 import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_HTTP_BODY_UNCHANGED;
@@ -79,6 +80,7 @@ class TracingPolicyHookBodyCaptureTest {
         ATTR_HTTP_BODY_UNCHANGED,
         ATTR_HTTP_BODY_BINARY,
         ATTR_HTTP_BODY_NOT_CAPTURED,
+        ATTR_HTTP_BODY_NOT_CAPTURED_REASON,
         ATTR_HTTP_REQUEST_BODY_SIZE,
         ATTR_HTTP_RESPONSE_BODY_SIZE,
         ATTR_HTTP_BODY_SIZE_DECLARED
@@ -473,6 +475,7 @@ class TracingPolicyHookBodyCaptureTest {
             assertThat(fixture.events).allSatisfy(event ->
                 assertThat(event.attributes())
                     .containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED, "true")
+                    .containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED_REASON, "max_size")
                     .containsEntry(ATTR_HTTP_BODY_SIZE_DECLARED, 11L)
                     .doesNotContainKeys(ATTR_HTTP_REQUEST_BODY, ATTR_HTTP_REQUEST_BODY_SIZE)
             );
@@ -493,6 +496,7 @@ class TracingPolicyHookBodyCaptureTest {
             assertThat(fixture.events).allSatisfy(event ->
                 assertThat(event.attributes())
                     .containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED, "true")
+                    .containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED_REASON, "size_unknown")
                     .doesNotContainKeys(ATTR_HTTP_REQUEST_BODY, ATTR_HTTP_REQUEST_BODY_SIZE, ATTR_HTTP_BODY_SIZE_DECLARED)
             );
             fixture.request.chunks().map(Buffer::toString).test().assertValues("chunk-1", "chunk-2");
@@ -520,6 +524,7 @@ class TracingPolicyHookBodyCaptureTest {
             // Then
             assertThat(fixture.event(0).attributes())
                 .containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED, "true")
+                .containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED_REASON, "size_unknown")
                 .doesNotContainKey(ATTR_HTTP_RESPONSE_BODY);
             assertThat(BufferedBodyReader.forResponse(fixture.response).cachedBody()).isNull();
         }
@@ -569,6 +574,7 @@ class TracingPolicyHookBodyCaptureTest {
             // Then
             assertThat(fixture.event(0).attributes())
                 .containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED, "true")
+                .containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED_REASON, "max_size")
                 .containsEntry(ATTR_HTTP_BODY_SIZE_DECLARED, 16L)
                 .doesNotContainKeys(ATTR_HTTP_RESPONSE_BODY, ATTR_HTTP_RESPONSE_BODY_SIZE, ATTR_HTTP_REQUEST_BODY_SIZE);
         }
@@ -633,7 +639,10 @@ class TracingPolicyHookBodyCaptureTest {
 
             // Then
             assertThat(fixture.events).allSatisfy(event ->
-                assertThat(event.attributes()).containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED, "true").doesNotContainKey(ATTR_HTTP_REQUEST_BODY)
+                assertThat(event.attributes())
+                    .containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED, "true")
+                    .containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED_REASON, "size_unknown")
+                    .doesNotContainKey(ATTR_HTTP_REQUEST_BODY)
             );
             assertThat(BufferedBodyReader.forRequest(fixture.request).cachedBody()).isNull();
             fixture.request.chunks().map(Buffer::toString).test().assertValues("body");
@@ -826,7 +835,14 @@ class TracingPolicyHookBodyCaptureTest {
         @Test
         void should_mark_a_content_type_excluded_by_the_gateway_binary() {
             // Given
-            fixture.withBodyCapture(new LiveSessionBodyCaptureSettings(MAX_SIZE, excluding("application/xml"), () -> false));
+            fixture.withBodyCapture(
+                new LiveSessionBodyCaptureSettings(
+                    MAX_SIZE,
+                    excluding("application/xml"),
+                    () -> false,
+                    LiveSessionFixture.unlimitedBudget()
+                )
+            );
             fixture.request.withBody("application/xml", chunks("<a/>"), 4);
 
             // When
@@ -841,7 +857,14 @@ class TracingPolicyHookBodyCaptureTest {
         @Test
         void should_capture_a_content_type_the_gateway_list_no_longer_excludes() {
             // Given
-            fixture.withBodyCapture(new LiveSessionBodyCaptureSettings(MAX_SIZE, excluding("application/xml"), () -> false));
+            fixture.withBodyCapture(
+                new LiveSessionBodyCaptureSettings(
+                    MAX_SIZE,
+                    excluding("application/xml"),
+                    () -> false,
+                    LiveSessionFixture.unlimitedBudget()
+                )
+            );
             fixture.request.withBody("application/pdf", chunks("pdf"), 3);
 
             // When
@@ -854,7 +877,9 @@ class TracingPolicyHookBodyCaptureTest {
         @Test
         void should_not_buffer_a_body_while_the_memory_pressure_guard_is_active() {
             // Given
-            fixture.withBodyCapture(new LiveSessionBodyCaptureSettings(MAX_SIZE, new LoggableContentType(), () -> true));
+            fixture.withBodyCapture(
+                new LiveSessionBodyCaptureSettings(MAX_SIZE, new LoggableContentType(), () -> true, LiveSessionFixture.unlimitedBudget())
+            );
             fixture.request.withBody(JSON, chunks("{}"), 2);
 
             // When
@@ -864,6 +889,7 @@ class TracingPolicyHookBodyCaptureTest {
             assertThat(fixture.events).allSatisfy(event ->
                 assertThat(event.attributes())
                     .containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED, "true")
+                    .containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED_REASON, "memory_pressure")
                     .containsEntry(ATTR_HTTP_BODY_SIZE_DECLARED, 2L)
                     .doesNotContainKeys(ATTR_HTTP_REQUEST_BODY, ATTR_HTTP_REQUEST_BODY_SIZE)
             );
@@ -873,7 +899,9 @@ class TracingPolicyHookBodyCaptureTest {
         @Test
         void should_not_capture_an_already_buffered_body_while_the_memory_pressure_guard_is_active() {
             // Given
-            fixture.withBodyCapture(new LiveSessionBodyCaptureSettings(MAX_SIZE, new LoggableContentType(), () -> true));
+            fixture.withBodyCapture(
+                new LiveSessionBodyCaptureSettings(MAX_SIZE, new LoggableContentType(), () -> true, LiveSessionFixture.unlimitedBudget())
+            );
             fixture.request.withBody(JSON, chunks("{}"), 2);
             fixture.request.body().test().assertComplete();
 
@@ -882,7 +910,10 @@ class TracingPolicyHookBodyCaptureTest {
 
             // Then
             assertThat(fixture.events).allSatisfy(event ->
-                assertThat(event.attributes()).containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED, "true").doesNotContainKey(ATTR_HTTP_REQUEST_BODY)
+                assertThat(event.attributes())
+                    .containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED, "true")
+                    .containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED_REASON, "memory_pressure")
+                    .doesNotContainKey(ATTR_HTTP_REQUEST_BODY)
             );
             fixture.request.body().map(Buffer::toString).test().assertValue("{}");
         }
@@ -890,7 +921,9 @@ class TracingPolicyHookBodyCaptureTest {
         @Test
         void should_add_nothing_for_a_request_without_body_while_the_memory_pressure_guard_is_active() {
             // Given
-            fixture.withBodyCapture(new LiveSessionBodyCaptureSettings(MAX_SIZE, new LoggableContentType(), () -> true));
+            fixture.withBodyCapture(
+                new LiveSessionBodyCaptureSettings(MAX_SIZE, new LoggableContentType(), () -> true, LiveSessionFixture.unlimitedBudget())
+            );
 
             // When
             fixture.runPolicy(hook, "policy", ExecutionPhase.REQUEST);

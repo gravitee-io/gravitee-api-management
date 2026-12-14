@@ -25,11 +25,13 @@ import java.util.function.BooleanSupplier;
  * @param loggableContentType the content types captured as text; the others are marked binary
  * @param memoryPressureGuardActive whether the payload logging memory pressure guard is active: no body is buffered
  * nor captured while it is
+ * @param budget the memory all the live sessions of the gateway may hold to capture bodies, shared by every capture
  */
 public record LiveSessionBodyCaptureSettings(
     int maxSize,
     LoggableContentType loggableContentType,
-    BooleanSupplier memoryPressureGuardActive
+    BooleanSupplier memoryPressureGuardActive,
+    LiveSessionBodyBudget budget
 ) {
     /**
      * {@link LiveSessionBodyCaptureSettings}: adds the request or response body to the verbose events. Only a live session
