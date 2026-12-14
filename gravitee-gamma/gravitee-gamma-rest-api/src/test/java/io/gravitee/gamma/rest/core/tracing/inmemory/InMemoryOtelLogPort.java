@@ -41,12 +41,13 @@ public class InMemoryOtelLogPort implements OtelLogPort {
     private final Map<String, List<PayloadLog>> payloadsByTraceId = new HashMap<>();
     private Map<String, String> lastAttributeFilters;
 
+    /** Added to the events already given for the trace, such as the ones of another call of it. */
     public void givenEvents(String traceId, List<SpanEvent> events) {
-        eventsByTraceId.put(traceId, new ArrayList<>(events));
+        eventsByTraceId.computeIfAbsent(traceId, id -> new ArrayList<>()).addAll(events);
     }
 
     public void givenPayloadLogs(String traceId, List<PayloadLog> payloadLogs) {
-        payloadsByTraceId.put(traceId, new ArrayList<>(payloadLogs));
+        payloadsByTraceId.computeIfAbsent(traceId, id -> new ArrayList<>()).addAll(payloadLogs);
     }
 
     /** Last attributeFilters map passed to {@link #findLogs} — for asserting the use case sends the right scope. */

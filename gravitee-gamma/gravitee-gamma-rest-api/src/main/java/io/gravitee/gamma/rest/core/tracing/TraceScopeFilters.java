@@ -69,4 +69,11 @@ public final class TraceScopeFilters {
         }
         return filters;
     }
+
+    /** The spans a live session recorded on an API: the gateway puts the session on the resource of the tracer it opens for it. */
+    public static Map<String, String> forLiveSession(String envId, String apiId, String sessionId) {
+        Map<String, String> filters = forApi(envId, apiId);
+        filters.put(LIVE_SESSION_ID_KEY, sessionId);
+        return filters;
+    }
 }
