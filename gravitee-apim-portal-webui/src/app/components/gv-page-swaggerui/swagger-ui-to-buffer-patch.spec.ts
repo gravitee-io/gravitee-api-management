@@ -19,7 +19,7 @@ import * as path from 'path';
 // swagger-ui's ES core bundle hands sha.js the to-buffer module namespace instead of the function, so computing the
 // PKCE code challenge throws. A yarn patch makes the bundle read to-buffer's default export, as the upstream fix
 // https://github.com/swagger-api/swagger-ui/pull/11181 does. These checks tell when the patch needs a decision.
-const PATCHED_SWAGGER_UI_VERSION = '5.36.0';
+const PATCHED_SWAGGER_UI_VERSION = '5.32.15';
 
 const swaggerUiRoot = path.dirname(path.dirname(require.resolve('swagger-ui')));
 
