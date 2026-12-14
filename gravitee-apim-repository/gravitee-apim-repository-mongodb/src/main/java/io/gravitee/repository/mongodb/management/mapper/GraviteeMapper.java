@@ -299,6 +299,8 @@ public interface GraviteeMapper {
                         broker.setServiceState(stored.getServiceState());
                         broker.setBasicAuth(stored.getBasicAuth());
                         broker.setManagementPort(stored.getManagementPort());
+                        broker.setIssueSince(stored.getIssueSince());
+                        broker.setMsgVpnName(stored.getMsgVpnName());
                         return broker;
                     })
             )
@@ -319,7 +321,9 @@ public interface GraviteeMapper {
                         broker.getCloudServiceId(),
                         broker.getServiceState(),
                         broker.getBasicAuth(),
-                        broker.getManagementPort()
+                        broker.getManagementPort(),
+                        broker.getIssueSince(),
+                        broker.getMsgVpnName()
                     )
                 )
         );

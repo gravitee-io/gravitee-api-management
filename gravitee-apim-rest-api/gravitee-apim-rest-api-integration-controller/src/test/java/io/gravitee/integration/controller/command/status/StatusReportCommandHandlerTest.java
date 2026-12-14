@@ -87,7 +87,8 @@ class StatusReportCommandHandlerTest {
                         BrokerStatus.ServiceState.EXISTS,
                         BrokerStatus.BasicAuth.ENABLED,
                         BrokerStatus.ManagementPort.REACHABLE,
-                        List.of("user")
+                        List.of("user"),
+                        "vpn-1"
                     ),
                     new BrokerStatus(
                         "product-1",
@@ -130,7 +131,7 @@ class StatusReportCommandHandlerTest {
                 Map.of(
                     "product-1",
                     List.of(
-                        new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", "REACHABLE"),
+                        new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", "REACHABLE", null, "vpn-1"),
                         new IntegrationAgentState.Broker("ms-2", "cs-2", "EXISTS", "DISABLED", null),
                         new IntegrationAgentState.Broker("ms-3", null, null, null, null)
                     )

@@ -84,6 +84,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class HandleStatusReportUseCaseTest {
 
@@ -1213,8 +1214,46 @@ class HandleStatusReportUseCaseTest {
                 )
             );
 
-            assertThat(agentState().brokers()).containsOnly(entry("product-3", List.of(valid)));
+            // An unresolved broker starts its certificate-only issue at this report
+            assertThat(agentState().brokers()).containsOnly(
+                entry("product-3", List.of(new IntegrationAgentState.Broker("m".repeat(128), null, "EXISTS", null, null, NOW)))
+            );
             assertThat(agentState().productPlanSettings()).containsOnlyKeys("product-1");
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = { "vpn-\u0007a", "vpn-a\nnext line" })
+        void should_drop_a_message_vpn_name_with_control_characters_and_keep_the_broker(String msgVpnName) {
+            useCase.execute(new Input(INTEGRATION_ID, ORGANIZATION_1, List.of(), brokerNamed(msgVpnName), null, null, 0, AGENT_USER));
+
+            assertThat(agentState().brokersOf("product-1"))
+                .extracting(IntegrationAgentState.Broker::messagingServiceId, IntegrationAgentState.Broker::msgVpnName)
+                .containsExactly(tuple("ms-1", null));
+        }
+
+        @Test
+        void should_drop_a_too_long_message_vpn_name_and_keep_the_broker() {
+            useCase.execute(new Input(INTEGRATION_ID, ORGANIZATION_1, List.of(), brokerNamed("v".repeat(129)), null, null, 0, AGENT_USER));
+
+            assertThat(agentState().brokersOf("product-1"))
+                .extracting(IntegrationAgentState.Broker::messagingServiceId, IntegrationAgentState.Broker::msgVpnName)
+                .containsExactly(tuple("ms-1", null));
+        }
+
+        @Test
+        void should_store_a_valid_message_vpn_name() {
+            var longest = "v".repeat(128);
+
+            useCase.execute(new Input(INTEGRATION_ID, ORGANIZATION_1, List.of(), brokerNamed(longest), null, null, 0, AGENT_USER));
+
+            assertThat(agentState().brokersOf("product-1")).extracting(IntegrationAgentState.Broker::msgVpnName).containsExactly(longest);
+        }
+
+        private static Map<String, List<IntegrationAgentState.Broker>> brokerNamed(String msgVpnName) {
+            return Map.of(
+                "product-1",
+                List.of(new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", null, null, msgVpnName))
+            );
         }
 
         @Test

@@ -170,11 +170,19 @@ public class IntegrationRepositoryTest extends AbstractManagementRepositoryTest 
                         Map.of(
                             "evtapiprod-7qx2l",
                             List.of(
-                                new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", "REACHABLE"),
-                                new IntegrationAgentState.Broker("ms-2", null, null, null, null)
+                                new IntegrationAgentState.Broker(
+                                    "ms-1",
+                                    "cs-1",
+                                    "EXISTS",
+                                    "ENABLED",
+                                    "REACHABLE",
+                                    new Date(1700000000000L),
+                                    "vpn-1"
+                                ),
+                                new IntegrationAgentState.Broker("ms-2", null, null, null, null, new Date(1700000060000L), null)
                             ),
                             "evtapiprod-9mwk4",
-                            List.of(new IntegrationAgentState.Broker("ms-3", "cs-3", "EXISTS", "DISABLED", null))
+                            List.of(new IntegrationAgentState.Broker("ms-3", "cs-3", "EXISTS", "DISABLED", null, null, null))
                         )
                     )
                     .statusSyncFailure("Status sync not started: not supported by this agent")

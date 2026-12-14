@@ -117,6 +117,19 @@ class CertificateOnlyAccessDomainServiceTest {
     }
 
     @Test
+    void should_mark_only_an_mtls_plan_whose_product_has_a_broker_gravitee_does_not_check() {
+        var unresolved = new IntegrationAgentState.Broker("ms-2", null, null, null, null);
+        givenBrokers(Map.of(PRODUCT_ID, List.of(ENABLED, unresolved)));
+
+        assertThat(service.notCheckedOnAllBrokers(MTLS_PLAN)).contains("Gravitee does not check certificate-only access on all brokers");
+        assertThat(service.notCheckedOnAllBrokers(OAUTH_PLAN)).isEmpty();
+
+        givenBrokers(Map.of(PRODUCT_ID, List.of(ENABLED)));
+
+        assertThat(service.notCheckedOnAllBrokers(MTLS_PLAN)).isEmpty();
+    }
+
+    @Test
     void should_hold_an_mtls_plan_whose_product_the_agent_never_reported() {
         givenBrokers(Map.of("another-product", List.of(DISABLED)));
 
@@ -183,6 +196,7 @@ class CertificateOnlyAccessDomainServiceTest {
     }
 
     private void givenBrokers(Map<String, List<IntegrationAgentState.Broker>> brokers) {
+        integrationCrudService.reset();
         integrationCrudService.initWith(
             List.of(
                 IntegrationFixture.anApiIntegration()

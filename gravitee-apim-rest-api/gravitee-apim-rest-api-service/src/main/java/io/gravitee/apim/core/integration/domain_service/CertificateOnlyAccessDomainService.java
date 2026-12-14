@@ -80,6 +80,15 @@ public class CertificateOnlyAccessDomainService implements FederatedMtlsApproval
         return planCrudService.findById(planId).flatMap(this::holdReason);
     }
 
+    /** The mark of a federated mTLS plan whose product has a broker Gravitee does not check, empty otherwise. */
+    public Optional<String> notCheckedOnAllBrokers(String planId) {
+        return planCrudService
+            .findById(planId)
+            .flatMap(this::of)
+            .filter(access -> !access.allBrokersChecked())
+            .map(access -> CertificateOnlyAccess.NOT_CHECKED_ON_ALL_BROKERS_MESSAGE);
+    }
+
     @Override
     public Optional<String> holdReason(SubscriptionEntity subscription, Plan plan) {
         return holdReason(plan);

@@ -23,6 +23,7 @@ import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.apim.core.integration.model.ProductPlanSetting;
 import io.gravitee.integration.api.model.PlanSecurityType;
 import java.util.Arrays;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -109,7 +110,9 @@ public interface IntegrationAdapter {
                     broker.cloudServiceId(),
                     broker.serviceState(),
                     broker.basicAuth(),
-                    broker.managementPort()
+                    broker.managementPort(),
+                    broker.issueSince() != null ? Date.from(broker.issueSince()) : null,
+                    broker.msgVpnName()
                 )
             );
         }
@@ -123,7 +126,9 @@ public interface IntegrationAdapter {
                     broker.getCloudServiceId(),
                     broker.getServiceState(),
                     broker.getBasicAuth(),
-                    broker.getManagementPort()
+                    broker.getManagementPort(),
+                    broker.getIssueSince() != null ? broker.getIssueSince().toInstant() : null,
+                    broker.getMsgVpnName()
                 )
             );
         }

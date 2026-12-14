@@ -16,6 +16,7 @@
 package io.gravitee.rest.api.management.v2.rest.resource.api;
 
 import static assertions.MAPIAssertions.assertThat;
+import static assertions.MAPIAssertions.tuple;
 import static fixtures.core.model.ApiFixtures.aNativeApi;
 import static fixtures.core.model.ApiFixtures.aProxyApiV4;
 import static fixtures.core.model.PlanFixtures.aFederatedPlan;
@@ -36,6 +37,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import fixtures.PlanFixtures;
+import fixtures.core.model.ApiFixtures;
 import inmemory.ApiCrudServiceInMemory;
 import inmemory.PlanCrudServiceInMemory;
 import inmemory.SubscriptionQueryServiceInMemory;
@@ -96,6 +98,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -163,6 +167,8 @@ public class ApiPlansResourceTest extends AbstractResourceTest {
             updateFederatedPlanUseCase,
             createPlanUseCase
         );
+        planCrudServiceInMemory.reset();
+        apiCrudServiceInMemory.reset();
     }
 
     private void denyGatewayDefinitionRead() {
@@ -319,6 +325,40 @@ public class ApiPlansResourceTest extends AbstractResourceTest {
             var plans = response.readEntity(PlansResponse.class).getData();
             Assertions.assertThat(plans).hasSize(1);
             assertIsV4PlanSummary(plans.get(0).getPlanV4());
+        }
+
+        @Test
+        public void should_mark_a_federated_mtls_plan_whose_product_has_a_broker_gravitee_does_not_check() {
+            var mtls = federatedPlanEntity("plan-mtls", "mtls");
+            var oauth2 = federatedPlanEntity("plan-oauth2", "oauth2");
+            // The API records no provider product: its broker cannot be resolved.
+            apiCrudServiceInMemory.initWith(List.of(ApiFixtures.aFederatedApi().toBuilder().id(API).build()));
+            planCrudServiceInMemory.initWith(List.of(federatedPlan("plan-mtls", "mtls"), federatedPlan("plan-oauth2", "oauth2")));
+            var planQuery = PlanQuery.builder()
+                .referenceId(API)
+                .referenceType(GenericPlanEntity.ReferenceType.API)
+                .securityType(new ArrayList<>())
+                .status(List.of(PlanStatus.PUBLISHED))
+                .build();
+            when(
+                planSearchService.search(eq(GraviteeContext.getExecutionContext()), eq(planQuery), eq(USER_NAME), eq(true), eq(true))
+            ).thenReturn(List.of(mtls, oauth2));
+
+            final Response response = target.request().get();
+
+            assertThat(response)
+                .hasStatus(OK_200)
+                .asEntity(PlansResponse.class)
+                .extracting(PlansResponse::getData)
+                .satisfies(plans ->
+                    assertThat(plans)
+                        .extracting(Plan::getActualInstance)
+                        .extracting(plan -> ((PlanFederated) plan).getId(), plan -> ((PlanFederated) plan).getCertificateOnlyAccess())
+                        .containsExactly(
+                            tuple("plan-mtls", "Gravitee does not check certificate-only access on all brokers"),
+                            tuple("plan-oauth2", null)
+                        )
+                );
         }
 
         @Test
@@ -828,6 +868,36 @@ public class ApiPlansResourceTest extends AbstractResourceTest {
                 .asError()
                 .hasHttpStatus(NOT_FOUND_404)
                 .hasMessage("Plan [" + PLAN + "] cannot be found.");
+        }
+
+        @ParameterizedTest
+        @CsvSource(
+            value = { "plan-mtls, mtls, Gravitee does not check certificate-only access on all brokers", "plan-oauth2, oauth2, null" },
+            nullValues = "null"
+        )
+        public void should_mark_only_a_federated_mtls_plan_whose_product_has_a_broker_gravitee_does_not_check(
+            String planId,
+            String security,
+            String expectedMark
+        ) {
+            // The API records no provider product: its broker cannot be resolved.
+            apiCrudServiceInMemory.initWith(List.of(ApiFixtures.aFederatedApi().toBuilder().id(API).build()));
+            planCrudServiceInMemory.initWith(List.of(federatedPlan(planId, security)));
+            when(planSearchService.findById(GraviteeContext.getExecutionContext(), planId)).thenReturn(
+                federatedPlanEntity(planId, security)
+                    .toBuilder()
+                    .referenceId(API)
+                    .referenceType(GenericPlanEntity.ReferenceType.API)
+                    .build()
+            );
+
+            final Response response = rootTarget(planId).request().get();
+
+            assertThat(response)
+                .hasStatus(OK_200)
+                .asEntity(Plan.class)
+                .extracting(plan -> ((PlanFederated) plan.getActualInstance()).getCertificateOnlyAccess())
+                .isEqualTo(expectedMark);
         }
 
         @Test
@@ -2264,5 +2334,30 @@ public class ApiPlansResourceTest extends AbstractResourceTest {
                 .hasMessage("Plan [" + PLAN + "] cannot be found.");
             verifyNoInteractions(planServiceV4, planServiceV2);
         }
+    }
+
+    private static PlanEntity federatedPlanEntity(String id, String securityType) {
+        return PlanFixtures.aPlanEntityV4()
+            .toBuilder()
+            .id(id)
+            .order("plan-mtls".equals(id) ? 1 : 2)
+            .definitionVersion(io.gravitee.definition.model.DefinitionVersion.FEDERATED)
+            .security(new io.gravitee.definition.model.v4.plan.PlanSecurity(securityType, "{}"))
+            .build();
+    }
+
+    private static io.gravitee.apim.core.plan.model.Plan federatedPlan(String id, String securityType) {
+        return io.gravitee.apim.core.plan.model.Plan.builder()
+            .id(id)
+            .referenceId(API)
+            .referenceType(GenericPlanEntity.ReferenceType.API)
+            .definitionVersion(io.gravitee.definition.model.DefinitionVersion.FEDERATED)
+            .federatedPlanDefinition(
+                io.gravitee.definition.model.federation.FederatedPlan.builder()
+                    .id(id)
+                    .security(io.gravitee.definition.model.v4.plan.PlanSecurity.builder().type(securityType).build())
+                    .build()
+            )
+            .build();
     }
 }

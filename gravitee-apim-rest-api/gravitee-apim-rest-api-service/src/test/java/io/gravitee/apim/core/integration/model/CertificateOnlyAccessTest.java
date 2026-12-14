@@ -115,4 +115,36 @@ class CertificateOnlyAccessTest {
             "Broker of Orders could not be resolved"
         );
     }
+
+    @Test
+    void should_name_each_broker_by_its_message_vpn_when_the_agent_read_it() {
+        var access = CertificateOnlyAccess.of(
+            "Orders",
+            List.of(
+                new IntegrationAgentState.Broker("ms-1", "cloud-1", "EXISTS", "ENABLED", "REACHABLE", null, "vpn-orders"),
+                new IntegrationAgentState.Broker("ms-2", "cloud-2", "READ_FAILED", null, null, null, "vpn-billing")
+            )
+        );
+
+        assertThat(access.issues()).containsExactly(
+            new BrokerIssue("ms-1", Issue.BASIC_AUTH_ENABLED, null, "vpn-orders"),
+            new BrokerIssue("ms-2", Issue.NOT_READ, null, "vpn-billing")
+        );
+        assertThat(access.holdReason()).isEqualTo(
+            "certificate-only access is not confirmed: " +
+                "Certificate-only not enforced: basic authentication enabled on Message VPN vpn-orders; " +
+                "Certificate-only not checked: the basic authentication setting of Message VPN vpn-billing could not be read"
+        );
+    }
+
+    @ParameterizedTest
+    @CsvSource(nullValues = "null", value = { "null", "''", "'  '" })
+    void should_name_a_broker_by_its_messaging_service_when_no_message_vpn_was_read(String msgVpnName) {
+        var access = CertificateOnlyAccess.of(
+            "Orders",
+            List.of(new IntegrationAgentState.Broker("ms-1", "cloud-1", "EXISTS", "ENABLED", "REACHABLE", null, msgVpnName))
+        );
+
+        assertThat(access.messages()).containsExactly("Certificate-only not enforced: basic authentication enabled on Message VPN ms-1");
+    }
 }

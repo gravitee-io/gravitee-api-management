@@ -50,6 +50,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
 
@@ -69,6 +70,7 @@ public class HandleStatusReportUseCase {
     static final int MAX_OUTCOMES = 1_000;
     static final int MAX_ID_LENGTH = 128;
     static final int MAX_MESSAGE_LENGTH = 500;
+    private static final Pattern CONTROL_CHARACTER = Pattern.compile("\\p{Cntrl}");
     static final String TOO_LARGE_MESSAGE = "Status report too large";
     static final String NO_INTEGRATION_MESSAGE = "Status report refused: the agent is not connected to an API integration";
     static final String STOPPED_MESSAGE = "Status sync stopped: %s";
@@ -149,7 +151,10 @@ public class HandleStatusReportUseCase {
         return state.withBrokers(validBrokers(input.brokers())).withProductPlanSettings(validSettings(input.productPlanSettings()));
     }
 
-    /** A broker whose product or service id is longer than {@link #MAX_ID_LENGTH} is not stored. */
+    /**
+     * A broker whose product or service id is longer than {@link #MAX_ID_LENGTH} is not stored. A Message VPN name that is
+     * longer, or holds control characters, is dropped and the broker kept.
+     */
     private static Map<String, List<IntegrationAgentState.Broker>> validBrokers(Map<String, List<IntegrationAgentState.Broker>> brokers) {
         if (brokers == null) {
             return null;
@@ -157,7 +162,11 @@ public class HandleStatusReportUseCase {
         var valid = new HashMap<String, List<IntegrationAgentState.Broker>>();
         brokers.forEach((productId, productBrokers) -> {
             var validProductBrokers = validId(productId) && productBrokers != null
-                ? productBrokers.stream().filter(HandleStatusReportUseCase::validBroker).toList()
+                ? productBrokers
+                    .stream()
+                    .filter(HandleStatusReportUseCase::validBroker)
+                    .map(HandleStatusReportUseCase::withValidVpnName)
+                    .toList()
                 : List.<IntegrationAgentState.Broker>of();
             if (!validProductBrokers.isEmpty()) {
                 valid.put(productId, validProductBrokers);
@@ -168,6 +177,22 @@ public class HandleStatusReportUseCase {
 
     private static boolean validBroker(IntegrationAgentState.Broker broker) {
         return broker != null && optionalId(broker.messagingServiceId()) && optionalId(broker.cloudServiceId());
+    }
+
+    private static IntegrationAgentState.Broker withValidVpnName(IntegrationAgentState.Broker broker) {
+        var name = broker.msgVpnName();
+        if (name == null || (name.length() <= MAX_ID_LENGTH && !CONTROL_CHARACTER.matcher(name).find())) {
+            return broker;
+        }
+        return new IntegrationAgentState.Broker(
+            broker.messagingServiceId(),
+            broker.cloudServiceId(),
+            broker.serviceState(),
+            broker.basicAuth(),
+            broker.managementPort(),
+            broker.issueSince(),
+            null
+        );
     }
 
     private static Map<String, ProductPlanSetting> validSettings(Map<String, ProductPlanSetting> settings) {

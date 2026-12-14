@@ -15,6 +15,7 @@
  */
 package io.gravitee.apim.core.integration.model;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 
@@ -32,14 +33,29 @@ public record CertificateOnlyAccess(String product, List<BrokerIssue> issues) {
     static final String ENABLED = "ENABLED";
     static final String DISABLED = "DISABLED";
 
+    public static final String NOT_CHECKED_ON_ALL_BROKERS_MESSAGE = "Gravitee does not check certificate-only access on all brokers";
+
     public enum Issue {
         BASIC_AUTH_ENABLED,
         NOT_READ,
         NOT_RESOLVED,
     }
 
-    /** @param broker the broker named in the message: its Message VPN, else its messaging service id; null when none was read */
-    public record BrokerIssue(String broker, Issue issue) {}
+    /**
+     * @param broker the messaging service id of the broker, null when none was read
+     * @param since when the broker entered this issue, null when not recorded
+     * @param msgVpnName the Message VPN of the broker, null when no read returned it
+     */
+    public record BrokerIssue(String broker, Issue issue, Instant since, String msgVpnName) {
+        public BrokerIssue(String broker, Issue issue) {
+            this(broker, issue, null, null);
+        }
+
+        /** The broker as the messages name it: its Message VPN, else its messaging service id. */
+        public String name() {
+            return msgVpnName != null && !msgVpnName.isBlank() ? msgVpnName : broker;
+        }
+    }
 
     public static CertificateOnlyAccess of(String product, List<IntegrationAgentState.Broker> brokers) {
         if (brokers == null || brokers.isEmpty()) {
@@ -49,14 +65,15 @@ public record CertificateOnlyAccess(String product, List<BrokerIssue> issues) {
             .stream()
             .map(broker -> {
                 var issue = issueOf(broker);
-                return issue != null ? new BrokerIssue(broker.messagingServiceId(), issue) : null;
+                return issue != null ? new BrokerIssue(broker.messagingServiceId(), issue, broker.issueSince(), broker.msgVpnName()) : null;
             })
             .filter(Objects::nonNull)
             .toList();
         return new CertificateOnlyAccess(product, issues);
     }
 
-    private static Issue issueOf(IntegrationAgentState.Broker broker) {
+    /** Why this broker is not confirmed, null when it is. */
+    static Issue issueOf(IntegrationAgentState.Broker broker) {
         if (broker == null || isBlank(broker.cloudServiceId()) || broker.serviceState() == null) {
             return Issue.NOT_RESOLVED;
         }
@@ -80,6 +97,11 @@ public record CertificateOnlyAccess(String product, List<BrokerIssue> issues) {
         return issues.isEmpty();
     }
 
+    /** Whether Gravitee checks every broker of the product: none is unresolved. */
+    public boolean allBrokersChecked() {
+        return issues.stream().noneMatch(issue -> issue.issue() == Issue.NOT_RESOLVED);
+    }
+
     /** One message per broker that is not confirmed. */
     public List<String> messages() {
         return issues.stream().map(this::message).toList();
@@ -93,11 +115,11 @@ public record CertificateOnlyAccess(String product, List<BrokerIssue> issues) {
         return "certificate-only access is not confirmed: " + String.join("; ", messages());
     }
 
-    private String message(BrokerIssue issue) {
+    public String message(BrokerIssue issue) {
         return switch (issue.issue()) {
-            case BASIC_AUTH_ENABLED -> "Certificate-only not enforced: basic authentication enabled on Message VPN " + issue.broker();
+            case BASIC_AUTH_ENABLED -> "Certificate-only not enforced: basic authentication enabled on Message VPN " + issue.name();
             case NOT_READ -> "Certificate-only not checked: the basic authentication setting of Message VPN " +
-            issue.broker() +
+            issue.name() +
             " could not be read";
             case NOT_RESOLVED -> "Broker of " + product + " could not be resolved";
         };
