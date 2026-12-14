@@ -201,6 +201,53 @@ class VerifyPlanPortRangesDomainServiceTest {
     }
 
     @Nested
+    class ConflictWithPlansNotStoredYet {
+
+        @Test
+        void should_reject_broker_range_overlap() {
+            var other = existing("sibling", 9092, 9100, 9105);
+
+            assertThatThrownBy(() -> cut.verifyAgainst(List.of(other), 9192, 9103, 9108))
+                .isInstanceOf(PortRangeConflictException.class)
+                .hasMessageContaining("plan 'sibling'");
+        }
+
+        @Test
+        void should_reject_new_bootstrap_inside_other_range() {
+            var other = existing("sibling", 9092, 9100, 9110);
+
+            assertThatThrownBy(() -> cut.verifyAgainst(List.of(other), 9105, 9200, 9202))
+                .isInstanceOf(PortRangeConflictException.class)
+                .hasMessageContaining("plan 'sibling'");
+        }
+
+        @Test
+        void should_reject_other_bootstrap_inside_new_range() {
+            var other = existing("sibling", 9205, 9300, 9302);
+
+            assertThatThrownBy(() -> cut.verifyAgainst(List.of(other), 9092, 9200, 9210))
+                .isInstanceOf(PortRangeConflictException.class)
+                .hasMessageContaining("plan 'sibling'");
+        }
+
+        @Test
+        void should_reject_bootstrap_port_collision() {
+            var other = existing("sibling", 9092, 9300, 9302);
+
+            assertThatThrownBy(() -> cut.verifyAgainst(List.of(other), 9092, 9400, 9402))
+                .isInstanceOf(PortRangeConflictException.class)
+                .hasMessageContaining("plan 'sibling'");
+        }
+
+        @Test
+        void should_accept_non_overlapping_allocation() {
+            var other = existing("sibling", 9092, 9100, 9102);
+
+            assertThatCode(() -> cut.verifyAgainst(List.of(other), 9192, 9200, 9202)).doesNotThrowAnyException();
+        }
+    }
+
+    @Nested
     class ConcurrentSaveLocking {
 
         @Test
