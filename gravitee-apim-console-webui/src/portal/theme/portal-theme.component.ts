@@ -208,8 +208,8 @@ export class PortalThemeComponent implements OnInit {
   private convertThemeToThemeVM(theme: ThemePortalNext): ThemeVM {
     const { font, color, customCss } = theme.definition;
     return {
-      logo: theme.logo ? [theme.logo] : undefined,
-      favicon: theme.favicon ? [theme.favicon] : undefined,
+      logo: theme.logo ? [theme.logo] : null,
+      favicon: theme.favicon ? [theme.favicon] : null,
       font: font?.fontFamily,
       primaryColor: color?.primary,
       secondaryColor: color?.secondary,
