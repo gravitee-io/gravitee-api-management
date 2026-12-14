@@ -269,6 +269,7 @@ import io.gravitee.apim.infra.adapter.SubscriptionAdapterImpl;
 import io.gravitee.apim.infra.domain_service.analytics_engine.definition.AnalyticsDefinitionYAMLQueryService;
 import io.gravitee.apim.infra.domain_service.analytics_engine.processors.UnitEnrichmentPostProcessorImpl;
 import io.gravitee.apim.infra.domain_service.api.FetchApiDefinitionFromUrlDomainServiceImpl;
+import io.gravitee.apim.infra.domain_service.application.ValidateApplicationImagesDomainServiceImpl;
 import io.gravitee.apim.infra.domain_service.application.ValidateApplicationMetadataDomainServiceImpl;
 import io.gravitee.apim.infra.domain_service.application.ValidateApplicationSettingsDomainServiceImpl;
 import io.gravitee.apim.infra.domain_service.documentation.ValidatePageSourceDomainServiceImpl;
@@ -933,6 +934,7 @@ public class ResourceContextConfiguration {
                 new ValidateCRDMembersDomainService(userDomainService, roleQueryService),
                 validateApplicationSettingsDomainService,
                 validateApplicationMetadataDomainService,
+                new ValidateApplicationImagesDomainServiceImpl(),
                 applicationCrudService,
                 crdMembersDomainService
             )
