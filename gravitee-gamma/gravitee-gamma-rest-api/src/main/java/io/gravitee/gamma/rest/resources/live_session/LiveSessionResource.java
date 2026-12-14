@@ -21,10 +21,12 @@ import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.gamma.rest.core.live_session.model.UpdateLiveSessionCommand;
 import io.gravitee.gamma.rest.core.live_session.use_case.DeleteLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.FindLiveSessionUseCase;
+import io.gravitee.gamma.rest.core.live_session.use_case.GetLiveSessionCallUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.GetLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.ListLiveSessionCallsUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.StopLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.UpdateLiveSessionUseCase;
+import io.gravitee.gamma.rest.resources.live_session.dto.LiveSessionCallDetailDto;
 import io.gravitee.gamma.rest.resources.live_session.dto.LiveSessionCallsResponseDto;
 import io.gravitee.gamma.rest.resources.live_session.dto.LiveSessionDto;
 import io.gravitee.gamma.rest.resources.live_session.dto.UpdateLiveSessionRequestDto;
@@ -73,6 +75,9 @@ public class LiveSessionResource {
     @Inject
     private ListLiveSessionCallsUseCase listLiveSessionCallsUseCase;
 
+    @Inject
+    private GetLiveSessionCallUseCase getLiveSessionCallUseCase;
+
     @GET
     public LiveSessionDto getLiveSession(@PathParam("sessionId") String sessionId) {
         var environmentId = CurrentAuditInfo.identifiedCaller().environmentId();
@@ -100,6 +105,18 @@ public class LiveSessionResource {
             new ListLiveSessionCallsUseCase.Input(caller.organizationId(), caller.environmentId(), sessionId, from, before, perPage)
         );
         return LiveSessionCallsResponseDto.from(page);
+    }
+
+    /** One call the session captured, read from the traces, with the permission of the list. The call is looked up after it. */
+    @GET
+    @Path("calls/{callId}")
+    public LiveSessionCallDetailDto getLiveSessionCall(@PathParam("sessionId") String sessionId, @PathParam("callId") String callId) {
+        var caller = CurrentAuditInfo.identifiedCaller();
+        checkPermission(caller.environmentId(), sessionId, RolePermissionAction.READ);
+        var call = getLiveSessionCallUseCase.execute(
+            new GetLiveSessionCallUseCase.Input(caller.organizationId(), caller.environmentId(), sessionId, callId)
+        );
+        return LiveSessionCallDetailDto.from(call);
     }
 
     /** A session already stopped or expired is left as it is, with the same answer. */
