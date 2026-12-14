@@ -35,6 +35,7 @@ import io.gravitee.apim.core.api_product.model.ApiProductComposition;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.flow.crud_service.FlowCrudService;
 import io.gravitee.apim.core.portal_page.domain_service.ApiDocumentationCleanupDomainService;
+import io.gravitee.apim.core.subscription.domain_service.FederatedSubscriptionsClosureDomainService;
 import io.gravitee.apim.core.subscription_form.domain_service.RemoveApiFromSubscriptionFormDomainService;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.definition.model.DefinitionContext;
@@ -139,6 +140,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.CustomLog;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 
@@ -152,6 +154,11 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
 
     private final ApiRepository apiRepository;
     private final ApiMapper apiMapper;
+
+    @Lazy
+    @Autowired
+    private FederatedSubscriptionsClosureDomainService federatedSubscriptionsClosureDomainService;
+
     private final GenericApiMapper genericApiMapper;
     private final PrimaryOwnerService primaryOwnerService;
     private final ApiValidationService apiValidationService;
@@ -659,6 +666,26 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
     }
 
     /**
+     * Refused as a whole, nothing closed, while the provider cannot confirm one of the closes, or while a subscription's
+     * access may remain in the provider without the caller's acknowledgement.
+     */
+    private void closeFederatedSubscriptions(
+        ExecutionContext executionContext,
+        Collection<SubscriptionEntity> subscriptions,
+        boolean acknowledged
+    ) {
+        var subscriptionIds = subscriptions.stream().map(SubscriptionEntity::getId).toList();
+        var auditInfo = AuditInfo.builder()
+            .organizationId(executionContext.getOrganizationId())
+            .environmentId(executionContext.getEnvironmentId())
+            .actor(getAuthenticatedUserAsAuditActor())
+            .build();
+        federatedSubscriptionsClosureDomainService.checkLeftoversAcknowledged(subscriptionIds, acknowledged);
+        federatedSubscriptionsClosureDomainService.closeAll(subscriptionIds, auditInfo);
+        federatedSubscriptionsClosureDomainService.endWatchedLeftovers(subscriptionIds, auditInfo);
+    }
+
+    /**
      * Delete an Api regardless of version
      *
      * @param executionContext
@@ -666,7 +693,7 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
      * @param closePlans
      */
     @Override
-    public void delete(ExecutionContext executionContext, String apiId, boolean closePlans) {
+    public void delete(ExecutionContext executionContext, String apiId, boolean closePlans, boolean acknowledged) {
         try {
             log.debug("Delete API {}", apiId);
 
@@ -681,12 +708,7 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
             final ApiEntity apiEntity = apiMapper.toEntity(executionContext, api, null, false, false, false);
 
             Set<GenericPlanEntity> plans = planSearchService.findByApi(executionContext, apiEntity, false);
-            if (closePlans) {
-                plans
-                    .stream()
-                    .filter(plan -> plan.getPlanStatus() != PlanStatus.CLOSED)
-                    .forEach(plan -> planService.close(executionContext, plan.getId()));
-            } else {
+            if (!closePlans) {
                 Set<String> plansNotClosed = plans
                     .stream()
                     .filter(plan -> plan.getPlanStatus() == PlanStatus.PUBLISHED)
@@ -699,6 +721,15 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
             }
 
             Collection<SubscriptionEntity> subscriptions = subscriptionService.findByApi(executionContext, apiId);
+            if (api.getDefinitionVersion() == DefinitionVersion.FEDERATED) {
+                closeFederatedSubscriptions(executionContext, subscriptions, acknowledged);
+            }
+            if (closePlans) {
+                plans
+                    .stream()
+                    .filter(plan -> plan.getPlanStatus() != PlanStatus.CLOSED)
+                    .forEach(plan -> planService.close(executionContext, plan.getId()));
+            }
             subscriptions.forEach(sub -> subscriptionService.delete(executionContext, sub.getId()));
 
             // Delete plans

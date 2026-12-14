@@ -58,20 +58,24 @@ import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
 import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.definition.model.DefinitionVersion;
+import io.gravitee.definition.model.federation.FederatedApi;
 import io.gravitee.definition.model.federation.FederatedPlan;
 import io.gravitee.definition.model.federation.SubscriptionParameter;
 import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import io.gravitee.definition.model.v4.plan.PlanStatus;
+import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.gravitee.rest.api.model.PrimaryOwnerEntity;
 import io.gravitee.rest.api.model.context.OriginContext;
 import io.gravitee.rest.api.service.common.UuidString;
 import io.gravitee.rest.api.service.exceptions.ApplicationPrimaryOwnerSuspendedException;
+import io.reactivex.rxjava3.core.Single;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -143,6 +147,7 @@ class AcceptSubscriptionDomainServiceTest {
     }
 
     private final FakeFederatedMtlsApproval federatedMtlsApproval = new FakeFederatedMtlsApproval();
+    private final List<SubscriptionEntity> watchedAfterSubscribe = new ArrayList<>();
     private AuditDomainService auditDomainService;
     private GenerateApiKeyDomainService generateApiKeyDomainService;
     private ApplicationPrimaryOwnerDomainService applicationPrimaryOwnerDomainService;
@@ -181,6 +186,7 @@ class AcceptSubscriptionDomainServiceTest {
             integrationCrudService
         );
         cut.setFederatedMtlsApprovalDomainService(federatedMtlsApproval);
+        cut.setFederatedSubscribeLeftoverWatch(watchedAfterSubscribe::add);
 
         planCrudService.initWith(List.of(PLAN_CLOSED, PLAN_PUBLISHED, PUSH_PLAN));
 
@@ -794,6 +800,72 @@ class AcceptSubscriptionDomainServiceTest {
         }
 
         @Test
+        void should_not_take_the_marks_only_apim_writes_from_the_agent() {
+            // Given
+            Plan plan = PlanFixtures.HttpV4.anApiKey()
+                .toBuilder()
+                .definitionVersion(DefinitionVersion.FEDERATED)
+                .id("plan-published")
+                .federatedPlanDefinition(FederatedPlan.builder().security(PlanSecurity.builder().type("oauth2").build()).build())
+                .build()
+                .setPlanStatus(PlanStatus.PUBLISHED);
+            SubscriptionEntity subscription = givenExistingSubscription(
+                SubscriptionFixtures.aSubscription().toBuilder().planId(plan.getId()).status(SubscriptionEntity.Status.PENDING).build()
+            );
+            apiCrudService.create(
+                Api.builder().id(subscription.getApiId()).originContext(new OriginContext.Integration("integration-id")).build()
+            );
+            integrationCrudService.initWith(List.of(IntegrationFixture.anApiIntegration()));
+            integrationAgent.configureSubscriptionMetadataFor(
+                "integration-id",
+                Map.of("closeRequestedAt", "1", "closedInGraviteeOnly", "true", "subscribeCommandSentAt", "1")
+            );
+
+            // When
+            accept(subscription, plan);
+
+            // Then
+            assertThat(subscriptionCrudService.get(subscription.getId())).satisfies(accepted -> {
+                assertThat(accepted.getStatus()).isEqualTo(SubscriptionEntity.Status.ACCEPTED);
+                assertThat(accepted.getMetadata()).containsExactlyInAnyOrderEntriesOf(Map.of("metadata1", "value1", "key", "value"));
+            });
+        }
+
+        @Test
+        void should_store_no_metadata_when_the_agent_replies_without_any() {
+            // Given
+            Plan plan = PlanFixtures.HttpV4.anApiKey()
+                .toBuilder()
+                .definitionVersion(DefinitionVersion.FEDERATED)
+                .id("plan-published")
+                .federatedPlanDefinition(FederatedPlan.builder().security(PlanSecurity.builder().type("oauth2").build()).build())
+                .build()
+                .setPlanStatus(PlanStatus.PUBLISHED);
+            SubscriptionEntity subscription = givenExistingSubscription(
+                SubscriptionFixtures.aSubscription()
+                    .toBuilder()
+                    .planId(plan.getId())
+                    .status(SubscriptionEntity.Status.PENDING)
+                    .metadata(null)
+                    .build()
+            );
+            apiCrudService.create(
+                Api.builder().id(subscription.getApiId()).originContext(new OriginContext.Integration("integration-id")).build()
+            );
+            integrationCrudService.initWith(List.of(IntegrationFixture.anApiIntegration()));
+            integrationAgent.configureReplyWithoutMetadataFor("integration-id");
+
+            // When
+            accept(subscription, plan);
+
+            // Then
+            assertThat(subscriptionCrudService.get(subscription.getId())).satisfies(accepted -> {
+                assertThat(accepted.getStatus()).isEqualTo(SubscriptionEntity.Status.ACCEPTED);
+                assertThat(accepted.getMetadata()).isNull();
+            });
+        }
+
+        @Test
         void should_trigger_rejection_notifications_for_subscriber_when_the_integration_fails() {
             // Given
             Plan plan = PlanFixtures.HttpV4.anApiKey()
@@ -927,7 +999,7 @@ class AcceptSubscriptionDomainServiceTest {
             accept(subscription, plan);
 
             assertThat(federatedMtlsApproval.prepared).containsExactly(subscription.getId());
-            assertThat(federatedMtlsApproval.finished).containsExactly("reservation-id");
+            assertThat(federatedMtlsApproval.finished).containsExactly("reservation-id sent");
             assertThat(integrationAgent.sentSubscriptionParameters()).containsExactly(
                 SubscriptionParameter.mtls("prepared-cn", plan.getFederatedPlanDefinition())
             );
@@ -935,8 +1007,10 @@ class AcceptSubscriptionDomainServiceTest {
                 assertThat(accepted.getStatus()).isEqualTo(SubscriptionEntity.Status.ACCEPTED);
                 assertThat(accepted.getMetadata())
                     .containsEntry("registrationId", "gravitee-mtls-application-id")
-                    .containsEntry("identityConfirmed", "true");
+                    .containsEntry("identityConfirmed", "true")
+                    .doesNotContainKeys("subscribeCommandSentAt", "subscribeCommandOrganizationId");
             });
+            assertThat(watchedAfterSubscribe).isEmpty();
             assertThat(auditCrudServiceInMemory.storage())
                 .extracting(audit -> audit.getReferenceType().name() + ":" + audit.getEvent())
                 .containsExactlyInAnyOrder("API:SUBSCRIPTION_UPDATED", "APPLICATION:SUBSCRIPTION_UPDATED");
@@ -964,7 +1038,26 @@ class AcceptSubscriptionDomainServiceTest {
             var result = accept(subscription, plan);
 
             assertThat(result.getStatus()).isEqualTo(SubscriptionEntity.Status.REJECTED);
-            assertThat(federatedMtlsApproval.finished).containsExactly("reservation-id");
+            assertThat(federatedMtlsApproval.finished).containsExactly("reservation-id sent");
+        }
+
+        @Test
+        void should_end_the_approval_as_not_sent_and_leave_no_leftover_to_watch_when_the_agent_is_offline() {
+            givenAgentCapabilities(Set.of(IntegrationAgentState.IDENTITY, IntegrationAgentState.MTLS));
+            integrationAgent.configureSubscriptionFailureFor(
+                "integration-id",
+                new IntegrationAgentRefusedException("integration-id", "the agent is not connected")
+            );
+
+            var result = accept(subscription, plan);
+
+            assertThat(result.getStatus()).isEqualTo(SubscriptionEntity.Status.REJECTED);
+            assertThat(federatedMtlsApproval.finished).containsExactly("reservation-id not sent");
+            assertThat(subscriptionCrudService.get(subscription.getId()).getMetadata()).doesNotContainKeys(
+                "subscribeCommandSentAt",
+                "subscribeCommandOrganizationId"
+            );
+            assertThat(watchedAfterSubscribe).isEmpty();
         }
 
         @Test
@@ -984,18 +1077,24 @@ class AcceptSubscriptionDomainServiceTest {
                 }
             };
             storeFailingOnAccept.initWith(List.of(subscription));
-            var service = serviceWith(storeFailingOnAccept, auditDomainService, triggerNotificationDomainService);
+            var service = serviceWith(storeFailingOnAccept, auditDomainService, triggerNotificationDomainService, integrationAgent);
 
             var throwable = catchThrowable(() ->
                 service.acceptAndReport(subscription, plan, STARTING_AT, ENDING_AT, REASON, "", AUDIT_INFO)
             );
 
             assertThat(throwable).isInstanceOf(IllegalStateException.class).hasMessage("storage unavailable");
-            assertThat(storeFailingOnAccept.get(subscription.getId()).getStatus()).isEqualTo(SubscriptionEntity.Status.PENDING);
+            assertThat(storeFailingOnAccept.get(subscription.getId())).satisfies(pending -> {
+                assertThat(pending.getStatus()).isEqualTo(SubscriptionEntity.Status.PENDING);
+                // What the subscribe created may be in the provider: a later withdrawal finds it through this record
+                assertThat(pending.getMetadata())
+                    .containsEntry("subscribeCommandOrganizationId", "organization-id")
+                    .containsKey("subscribeCommandSentAt");
+            });
             assertThat(auditCrudServiceInMemory.storage()).isEmpty();
             assertThat(triggerNotificationDomainService.getHookNotifications()).isEmpty();
             assertThat(triggerNotificationDomainService.getApplicationNotifications()).isEmpty();
-            assertThat(federatedMtlsApproval.finished).containsExactly("reservation-id");
+            assertThat(federatedMtlsApproval.finished).containsExactly("reservation-id sent");
         }
 
         @ParameterizedTest
@@ -1054,7 +1153,8 @@ class AcceptSubscriptionDomainServiceTest {
             var service = serviceWith(
                 subscriptionCrudService,
                 new AuditDomainService(audits, userCrudService, new JacksonJsonDiffProcessor()),
-                notifications
+                notifications,
+                integrationAgent
             );
 
             var throwable = catchThrowable(() ->
@@ -1073,7 +1173,7 @@ class AcceptSubscriptionDomainServiceTest {
             assertThat(notifications.getApplicationNotifications()).noneMatch(notification ->
                 notification.context() instanceof SubscriptionRejectedApplicationHookContext
             );
-            assertThat(federatedMtlsApproval.finished).containsExactly("reservation-id");
+            assertThat(federatedMtlsApproval.finished).containsExactly("reservation-id sent");
         }
 
         @Test
@@ -1125,6 +1225,218 @@ class AcceptSubscriptionDomainServiceTest {
         }
 
         @Test
+        void should_record_on_the_pending_subscription_that_its_subscribe_is_sent_before_sending_it() {
+            givenAgentCapabilities(Set.of(IntegrationAgentState.IDENTITY, IntegrationAgentState.MTLS));
+            var storedAtSend = new ArrayList<SubscriptionEntity>();
+            var agent = new IntegrationAgentInMemory() {
+                @Override
+                public Single<IntegrationSubscription> subscribe(
+                    String integrationId,
+                    FederatedApi api,
+                    SubscriptionParameter subscriptionParameter,
+                    SubscriptionEntity subscription,
+                    BaseApplicationEntity application,
+                    Map<String, String> providerMetadata
+                ) {
+                    storedAtSend.add(subscriptionCrudService.get(subscription.getId()));
+                    return super.subscribe(integrationId, api, subscriptionParameter, subscription, application, providerMetadata);
+                }
+            };
+
+            serviceWith(subscriptionCrudService, auditDomainService, triggerNotificationDomainService, agent).accept(
+                subscription,
+                plan,
+                STARTING_AT,
+                ENDING_AT,
+                REASON,
+                "",
+                AUDIT_INFO
+            );
+
+            assertThat(storedAtSend)
+                .singleElement()
+                .satisfies(pending -> {
+                    assertThat(pending.getStatus()).isEqualTo(SubscriptionEntity.Status.PENDING);
+                    assertThat(pending.getMetadata())
+                        .containsEntry("subscribeCommandSentAt", String.valueOf(INSTANT_NOW.toEpochMilli()))
+                        .containsEntry("subscribeCommandOrganizationId", "organization-id");
+                });
+        }
+
+        @Test
+        void should_keep_the_record_of_the_sent_subscribe_on_a_rejection_by_the_agent_and_hand_it_to_the_watch() {
+            givenAgentCapabilities(Set.of(IntegrationAgentState.IDENTITY, IntegrationAgentState.MTLS));
+            integrationAgent.configureSubscriptionFailureFor("integration-id", new RuntimeException("agent is down"));
+
+            accept(subscription, plan);
+
+            var rejected = subscriptionCrudService.get(subscription.getId());
+            assertThat(rejected.getStatus()).isEqualTo(SubscriptionEntity.Status.REJECTED);
+            assertThat(rejected.getMetadata()).containsKeys("subscribeCommandSentAt", "subscribeCommandOrganizationId");
+            assertThat(watchedAfterSubscribe).extracting(SubscriptionEntity::getId).containsExactly(subscription.getId());
+        }
+
+        @Test
+        void should_put_back_the_record_of_an_earlier_sent_subscribe_and_watch_it_when_a_retry_is_refused_by_an_offline_agent() {
+            givenAgentCapabilities(Set.of(IntegrationAgentState.IDENTITY, IntegrationAgentState.MTLS));
+            integrationAgent.configureSubscriptionIdentityFor(
+                "integration-id",
+                new IntegrationSubscription.Identity("gravitee-mtls-application-id", "subscription-id", "organization-id")
+            );
+            var storeFailingOnAccept = new SubscriptionCrudServiceInMemory() {
+                @Override
+                public SubscriptionEntity update(SubscriptionEntity subscriptionEntity) {
+                    if (subscriptionEntity.getStatus() == SubscriptionEntity.Status.ACCEPTED) {
+                        throw new IllegalStateException("storage unavailable");
+                    }
+                    return super.update(subscriptionEntity);
+                }
+            };
+            storeFailingOnAccept.initWith(List.of(subscription));
+            var service = serviceWith(storeFailingOnAccept, auditDomainService, triggerNotificationDomainService, integrationAgent);
+            service.setFederatedSubscribeLeftoverWatch(watchedAfterSubscribe::add);
+            // The agent created the access, but storing the acceptance failed: the subscription stays pending
+            assertThat(
+                catchThrowable(() -> service.acceptAndReport(subscription, plan, STARTING_AT, ENDING_AT, REASON, "", AUDIT_INFO))
+            ).isInstanceOf(IllegalStateException.class);
+
+            integrationAgent.configureSubscriptionFailureFor(
+                "integration-id",
+                new IntegrationAgentRefusedException("integration-id", "the agent is not connected")
+            );
+            federatedMtlsApproval.organizationId = "other-organization-id";
+            TimeProvider.overrideClock(Clock.fixed(INSTANT_NOW.plusSeconds(3600), ZoneId.systemDefault()));
+            try {
+                service.acceptAndReport(
+                    storeFailingOnAccept.get(subscription.getId()),
+                    plan,
+                    STARTING_AT,
+                    ENDING_AT,
+                    REASON,
+                    "",
+                    AUDIT_INFO
+                );
+            } finally {
+                TimeProvider.overrideClock(Clock.fixed(INSTANT_NOW, ZoneId.systemDefault()));
+            }
+
+            var rejected = storeFailingOnAccept.get(subscription.getId());
+            assertThat(rejected.getStatus()).isEqualTo(SubscriptionEntity.Status.REJECTED);
+            assertThat(rejected.getMetadata())
+                .containsEntry("subscribeCommandSentAt", String.valueOf(INSTANT_NOW.toEpochMilli()))
+                .containsEntry("subscribeCommandOrganizationId", "organization-id");
+            assertThat(watchedAfterSubscribe).containsExactly(rejected);
+            assertThat(federatedMtlsApproval.finished).containsExactly("reservation-id sent", "reservation-id not sent");
+        }
+
+        @Test
+        void should_watch_the_record_of_an_earlier_sent_subscribe_when_the_agent_no_longer_supports_mtls() {
+            givenAgentCapabilities(Set.of(IntegrationAgentState.IDENTITY));
+            var sentEarlier = givenExistingSubscription(
+                subscription
+                    .toBuilder()
+                    .metadata(Map.of("subscribeCommandSentAt", "1000", "subscribeCommandOrganizationId", "organization-id"))
+                    .build()
+            );
+
+            accept(sentEarlier, plan);
+
+            var rejected = subscriptionCrudService.get(subscription.getId());
+            assertThat(rejected.getStatus()).isEqualTo(SubscriptionEntity.Status.REJECTED);
+            assertThat(rejected.getMetadata())
+                .containsEntry("subscribeCommandSentAt", "1000")
+                .containsEntry("subscribeCommandOrganizationId", "organization-id");
+            assertThat(watchedAfterSubscribe).containsExactly(rejected);
+        }
+
+        @Test
+        void should_send_nothing_when_the_subscription_was_withdrawn_before_the_approval_recorded_its_send() {
+            givenAgentCapabilities(Set.of(IntegrationAgentState.IDENTITY, IntegrationAgentState.MTLS));
+            subscriptionCrudService.update(subscription.rejectBy("consumer", "withdrawn"));
+
+            var throwable = catchThrowable(() -> accept(subscription, plan));
+
+            assertThat(throwable)
+                .isInstanceOf(ValidationDomainException.class)
+                .hasMessage("Approving the federated mTLS subscription is refused: it was withdrawn or rejected meanwhile");
+            assertThat(integrationAgent.sentSubscriptionParameters()).isEmpty();
+            assertThat(federatedMtlsApproval.finished).containsExactly("reservation-id not sent");
+            assertThat(subscriptionCrudService.get(subscription.getId()).getMetadata()).doesNotContainKey("subscribeCommandSentAt");
+        }
+
+        @Test
+        void should_send_nothing_when_the_subscription_is_withdrawn_while_the_approval_records_its_send() {
+            givenAgentCapabilities(Set.of(IntegrationAgentState.IDENTITY, IntegrationAgentState.MTLS));
+            var withdrawnRightAfterTheRecord = new SubscriptionCrudServiceInMemory() {
+                @Override
+                public SubscriptionEntity update(SubscriptionEntity subscriptionEntity) {
+                    var updated = super.update(subscriptionEntity);
+                    if (subscriptionEntity.isPending() && subscriptionEntity.getMetadata().containsKey("subscribeCommandSentAt")) {
+                        super.update(updated.rejectBy("consumer", "withdrawn"));
+                    }
+                    return updated;
+                }
+            };
+            withdrawnRightAfterTheRecord.initWith(List.of(subscription));
+
+            var throwable = catchThrowable(() ->
+                serviceWith(withdrawnRightAfterTheRecord, auditDomainService, triggerNotificationDomainService, integrationAgent).accept(
+                    subscription,
+                    plan,
+                    STARTING_AT,
+                    ENDING_AT,
+                    REASON,
+                    "",
+                    AUDIT_INFO
+                )
+            );
+
+            assertThat(throwable)
+                .isInstanceOf(ValidationDomainException.class)
+                .hasMessageEndingWith("it was withdrawn or rejected meanwhile");
+            assertThat(integrationAgent.sentSubscriptionParameters()).isEmpty();
+            assertThat(federatedMtlsApproval.finished).containsExactly("reservation-id not sent");
+        }
+
+        @Test
+        void should_send_nothing_when_another_approval_records_its_send_on_the_same_subscription_meanwhile() {
+            givenAgentCapabilities(Set.of(IntegrationAgentState.IDENTITY, IntegrationAgentState.MTLS));
+            var approvedTwice = new SubscriptionCrudServiceInMemory() {
+                @Override
+                public SubscriptionEntity update(SubscriptionEntity subscriptionEntity) {
+                    var updated = super.update(subscriptionEntity);
+                    var sentAt = subscriptionEntity.getMetadata() == null
+                        ? null
+                        : subscriptionEntity.getMetadata().get("subscribeCommandSentAt");
+                    if (subscriptionEntity.isPending() && sentAt != null && !sentAt.equals("1")) {
+                        var other = new HashMap<>(updated.getMetadata());
+                        other.put("subscribeCommandSentAt", "1");
+                        super.update(updated.toBuilder().metadata(other).build());
+                    }
+                    return updated;
+                }
+            };
+            approvedTwice.initWith(List.of(subscription));
+
+            var throwable = catchThrowable(() ->
+                serviceWith(approvedTwice, auditDomainService, triggerNotificationDomainService, integrationAgent).accept(
+                    subscription,
+                    plan,
+                    STARTING_AT,
+                    ENDING_AT,
+                    REASON,
+                    "",
+                    AUDIT_INFO
+                )
+            );
+
+            assertThat(throwable)
+                .isInstanceOf(ValidationDomainException.class)
+                .hasMessageEndingWith("it was withdrawn or rejected meanwhile");
+            assertThat(integrationAgent.sentSubscriptionParameters()).isEmpty();
+        }
+
+        @Test
         void should_refuse_the_approval_when_no_federated_mtls_approval_is_wired() {
             givenAgentCapabilities(Set.of(IntegrationAgentState.IDENTITY, IntegrationAgentState.MTLS));
             var withoutApprovals = new AcceptSubscriptionDomainService(
@@ -1166,7 +1478,8 @@ class AcceptSubscriptionDomainServiceTest {
         private AcceptSubscriptionDomainService serviceWith(
             SubscriptionCrudServiceInMemory subscriptions,
             AuditDomainService audits,
-            TriggerNotificationDomainServiceInMemory notifications
+            TriggerNotificationDomainServiceInMemory notifications,
+            IntegrationAgentInMemory agent
         ) {
             var service = new AcceptSubscriptionDomainService(
                 subscriptions,
@@ -1175,7 +1488,7 @@ class AcceptSubscriptionDomainServiceTest {
                 applicationCrudService,
                 planCrudService,
                 generateApiKeyDomainService,
-                integrationAgent,
+                agent,
                 notifications,
                 userCrudService,
                 applicationPrimaryOwnerDomainService,
@@ -1215,6 +1528,7 @@ class AcceptSubscriptionDomainServiceTest {
         private final List<String> prepared = new ArrayList<>();
         private final List<String> finished = new ArrayList<>();
         private RuntimeException failure;
+        private String organizationId = "organization-id";
 
         @Override
         public Approval prepare(SubscriptionEntity subscription, Plan plan, AuditInfo auditInfo) {
@@ -1222,12 +1536,12 @@ class AcceptSubscriptionDomainServiceTest {
                 throw failure;
             }
             prepared.add(subscription.getId());
-            return new Approval("organization-id", "prepared-cn", "reservation-id", new Date(0));
+            return new Approval(organizationId, "prepared-cn", "reservation-id", new Date(0), true, new Date(0));
         }
 
         @Override
-        public void finish(Approval approval) {
-            finished.add(approval.reservationId());
+        public void finish(Approval approval, boolean sent) {
+            finished.add(approval.reservationId() + (sent ? " sent" : " not sent"));
         }
     }
 

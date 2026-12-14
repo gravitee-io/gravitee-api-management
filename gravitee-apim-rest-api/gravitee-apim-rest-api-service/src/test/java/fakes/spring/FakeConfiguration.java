@@ -20,6 +20,10 @@ import fakes.FakeApiHealthQueryService;
 import fakes.FakeApiImagesService;
 import io.gravitee.apim.core.api.service_provider.ApiImagesServiceProvider;
 import io.gravitee.apim.core.subscription.domain_service.FederatedMtlsApprovalDomainService;
+import io.gravitee.apim.core.subscription.domain_service.FederatedMtlsWithdrawalDomainService;
+import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
+import io.gravitee.apim.core.subscription.query_service.SolaceNotFoundQueryService;
+import io.gravitee.apim.core.subscription.service_provider.FederatedSubscribeLeftoverWatch;
 import io.gravitee.common.event.EventManager;
 import io.gravitee.common.event.impl.EventManagerImpl;
 import org.mockito.Mockito;
@@ -52,5 +56,30 @@ public class FakeConfiguration {
     @Bean
     public FederatedMtlsApprovalDomainService federatedMtlsApprovalDomainService() {
         return Mockito.mock(FederatedMtlsApprovalDomainService.class);
+    }
+
+    @Bean
+    public FederatedMtlsWithdrawalDomainService federatedMtlsWithdrawalDomainService() {
+        return new FederatedMtlsWithdrawalDomainService() {
+            @Override
+            public void checkWithdrawalAllowed(SubscriptionEntity pending) {
+                // nothing is in flight
+            }
+
+            @Override
+            public SubscriptionEntity afterWithdrawal(SubscriptionEntity rejected) {
+                return rejected;
+            }
+        };
+    }
+
+    @Bean
+    public FederatedSubscribeLeftoverWatch federatedSubscribeLeftoverWatch() {
+        return rejected -> {};
+    }
+
+    @Bean
+    public SolaceNotFoundQueryService solaceNotFoundQueryService() {
+        return subscription -> false;
     }
 }

@@ -55,6 +55,7 @@ import io.gravitee.rest.api.rest.annotation.Permissions;
 import io.gravitee.rest.api.service.ApplicationService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -70,6 +71,7 @@ import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.container.AsyncResponse;
 import jakarta.ws.rs.container.ResourceContext;
 import jakarta.ws.rs.container.Suspended;
@@ -263,10 +265,22 @@ public class IntegrationResource extends AbstractResource {
             @Permission(value = RolePermission.ENVIRONMENT_INTEGRATION, acls = { RolePermissionAction.DELETE }),
         }
     )
-    public DeletedIngestedApisResponse deleteIngestedApis(@PathParam("integrationId") String integrationId) {
+    public DeletedIngestedApisResponse deleteIngestedApis(
+        @PathParam("integrationId") String integrationId,
+        @QueryParam("closeInGraviteeOnly") boolean closeInGraviteeOnly,
+        @QueryParam("acknowledged") boolean acknowledged
+    ) {
+        if (closeInGraviteeOnly && !isEnvironmentAdmin()) {
+            throw new ForbiddenAccessException();
+        }
         AuditInfo audit = getAuditInfo();
 
-        var input = DeleteIngestedApisUseCase.Input.builder().integrationId(integrationId).auditInfo(audit).build();
+        var input = DeleteIngestedApisUseCase.Input.builder()
+            .integrationId(integrationId)
+            .auditInfo(audit)
+            .closeInGraviteeOnly(closeInGraviteeOnly)
+            .acknowledged(acknowledged)
+            .build();
         var output = deleteIngestedApisUseCase.execute(input);
 
         return new DeletedIngestedApisResponse().deleted(output.deleted()).skipped(output.skipped()).errors(output.errors());

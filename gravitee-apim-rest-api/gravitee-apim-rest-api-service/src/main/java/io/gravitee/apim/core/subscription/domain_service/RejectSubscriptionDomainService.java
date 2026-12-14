@@ -32,6 +32,7 @@ import io.gravitee.apim.core.subscription.crud_service.SubscriptionCrudService;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
 import io.gravitee.apim.core.user.crud_service.UserCrudService;
+import jakarta.inject.Inject;
 import java.util.Collections;
 import java.util.Map;
 import lombok.CustomLog;
@@ -47,6 +48,28 @@ public class RejectSubscriptionDomainService {
     private final TriggerNotificationDomainService triggerNotificationDomainService;
     private final UserCrudService userCrudService;
     private final ApplicationPrimaryOwnerDomainService applicationPrimaryOwnerDomainService;
+    private FederatedMtlsWithdrawalDomainService federatedMtlsWithdrawalDomainService = new FederatedMtlsWithdrawalUnsupported();
+
+    /** Without it, rejecting a pending federated mTLS subscription is refused. */
+    @Inject
+    public void setFederatedMtlsWithdrawalDomainService(FederatedMtlsWithdrawalDomainService federatedMtlsWithdrawalDomainService) {
+        this.federatedMtlsWithdrawalDomainService = federatedMtlsWithdrawalDomainService;
+    }
+
+    private static final class FederatedMtlsWithdrawalUnsupported implements FederatedMtlsWithdrawalDomainService {
+
+        @Override
+        public void checkWithdrawalAllowed(SubscriptionEntity pending) {
+            if (pending.getFederatedMtlsCommonName() != null) {
+                throw new IllegalStateException("Rejecting a federated mTLS subscription is not supported");
+            }
+        }
+
+        @Override
+        public SubscriptionEntity afterWithdrawal(SubscriptionEntity rejected) {
+            return rejected;
+        }
+    }
 
     public SubscriptionEntity reject(String subscriptionId, String reason, AuditInfo auditInfo) {
         log.debug("Close subscription {}", subscriptionId);
@@ -59,9 +82,11 @@ public class RejectSubscriptionDomainService {
         if (subscriptionEntity == null) {
             throw new IllegalArgumentException("Subscription should not be null");
         }
+        federatedMtlsWithdrawalDomainService.checkWithdrawalAllowed(subscriptionEntity);
         var rejectedSubscriptionEntity = subscriptionEntity.rejectBy(auditInfo.actor().userId(), reason);
 
         subscriptionRepository.update(rejectedSubscriptionEntity);
+        rejectedSubscriptionEntity = federatedMtlsWithdrawalDomainService.afterWithdrawal(rejectedSubscriptionEntity);
         triggerNotifications(auditInfo.organizationId(), auditInfo.environmentId(), rejectedSubscriptionEntity);
         createAudit(subscriptionEntity, rejectedSubscriptionEntity, auditInfo);
 

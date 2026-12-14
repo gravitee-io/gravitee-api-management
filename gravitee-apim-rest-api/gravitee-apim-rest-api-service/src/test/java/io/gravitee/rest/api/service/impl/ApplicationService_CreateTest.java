@@ -34,6 +34,7 @@ import io.gravitee.apim.core.application_certificate.crud_service.ClientCertific
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService.CertificateInfo;
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.subscription.domain_service.FederatedSubscriptionsClosureDomainService;
 import io.gravitee.apim.infra.domain_service.application.ValidateApplicationImagesDomainServiceImpl;
 import io.gravitee.definition.model.Origin;
 import io.gravitee.repository.exceptions.DuplicateKeyException;
@@ -179,6 +180,9 @@ public class ApplicationService_CreateTest {
 
     @Mock
     private ClientCertificateRequestCrudService clientCertificateRequestCrudService;
+
+    @Mock
+    private FederatedSubscriptionsClosureDomainService federatedSubscriptionsClosureDomainService;
 
     @Mock
     private ClientCertificateValidationDomainService clientCertificateValidationDomainService;

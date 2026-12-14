@@ -22,8 +22,10 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.common.http.HttpStatusCode;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.service.common.GraviteeContext;
@@ -42,15 +44,38 @@ public class ApiResource_DeleteTest extends ApiResourceTest {
 
     @Test
     public void shouldDeleteApi() {
-        doNothing().when(apiServiceV4).delete(GraviteeContext.getExecutionContext(), API, false);
+        doNothing().when(apiServiceV4).delete(GraviteeContext.getExecutionContext(), API, false, false);
         final Response response = rootTarget(API).request().delete();
 
         assertEquals(NO_CONTENT_204, response.getStatus());
     }
 
     @Test
+    public void should_pass_the_acknowledgement_of_federated_leftovers() {
+        final Response response = rootTarget(API).queryParam("closePlans", true).queryParam("acknowledged", true).request().delete();
+
+        assertEquals(NO_CONTENT_204, response.getStatus());
+        verify(apiServiceV4).delete(GraviteeContext.getExecutionContext(), API, true, true);
+    }
+
+    @Test
+    public void should_refuse_deleting_a_federated_api_while_a_close_cannot_be_confirmed() {
+        doThrow(new ValidationDomainException("The provider could not remove the access: the subscription is still active"))
+            .when(apiServiceV4)
+            .delete(GraviteeContext.getExecutionContext(), API, true, false);
+
+        final Response response = rootTarget(API).queryParam("closePlans", true).request().delete();
+
+        assertEquals(HttpStatusCode.BAD_REQUEST_400, response.getStatus());
+        assertEquals(
+            "The provider could not remove the access: the subscription is still active",
+            response.readEntity(io.gravitee.rest.api.management.v2.rest.model.Error.class).getMessage()
+        );
+    }
+
+    @Test
     public void shouldNotDeleteApiBecauseNotfound() {
-        doThrow(ApiNotFoundException.class).when(apiServiceV4).delete(GraviteeContext.getExecutionContext(), UNKNOWN_API, false);
+        doThrow(ApiNotFoundException.class).when(apiServiceV4).delete(GraviteeContext.getExecutionContext(), UNKNOWN_API, false, false);
 
         final Response response = rootTarget(UNKNOWN_API).request().delete();
         assertEquals(NOT_FOUND_404, response.getStatus());

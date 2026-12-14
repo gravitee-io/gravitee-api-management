@@ -49,9 +49,15 @@ public class IntegrationAgentInMemory implements IntegrationAgent, InMemoryAlter
     private final List<SubscriptionParameter> sentSubscriptionParameters = new ArrayList<>();
     Set<String> integrationsWithOldAgent = new HashSet<>();
     Map<String, Throwable> unsubscribeFailures = new HashMap<>();
+    private final Map<String, Map<String, String>> subscriptionMetadata = new HashMap<>();
+    private final Set<String> unansweredStatuses = new HashSet<>();
+    private final Set<String> repliesWithoutMetadata = new HashSet<>();
 
     @Override
     public Single<Status> getAgentStatusFor(String integrationId) {
+        if (unansweredStatuses.contains(integrationId)) {
+            return Single.never();
+        }
         return Single.just(statuses.getOrDefault(integrationId, Status.CONNECTED));
     }
 
@@ -100,6 +106,7 @@ public class IntegrationAgentInMemory implements IntegrationAgent, InMemoryAlter
         if (!providerMetadata.isEmpty()) {
             metadata.putAll(providerMetadata);
         }
+        metadata.putAll(subscriptionMetadata.getOrDefault(integrationId, Map.of()));
         return Single.just(
             new IntegrationSubscription(
                 integrationId,
@@ -108,7 +115,7 @@ public class IntegrationAgentInMemory implements IntegrationAgent, InMemoryAlter
                 type == IntegrationSubscription.Type.MTLS
                     ? null
                     : String.join("-", type.name(), subscription.getId(), application.getId(), application.getName()),
-                metadata,
+                repliesWithoutMetadata.contains(integrationId) ? null : metadata,
                 subscriptionIdentities.get(integrationId)
             )
         );
@@ -154,6 +161,9 @@ public class IntegrationAgentInMemory implements IntegrationAgent, InMemoryAlter
         this.sentSubscriptionParameters.clear();
         this.integrationsWithOldAgent.clear();
         this.unsubscribeFailures.clear();
+        this.subscriptionMetadata.clear();
+        this.unansweredStatuses.clear();
+        this.repliesWithoutMetadata.clear();
     }
 
     @Override
@@ -191,6 +201,18 @@ public class IntegrationAgentInMemory implements IntegrationAgent, InMemoryAlter
 
     public void configureSubscriptionIdentityFor(String integrationId, IntegrationSubscription.Identity identity) {
         subscriptionIdentities.put(integrationId, identity);
+    }
+
+    public void configureSubscriptionMetadataFor(String integrationId, Map<String, String> metadata) {
+        subscriptionMetadata.put(integrationId, metadata);
+    }
+
+    public void configureReplyWithoutMetadataFor(String integrationId) {
+        repliesWithoutMetadata.add(integrationId);
+    }
+
+    public void configureUnansweredStatusFor(String integrationId) {
+        unansweredStatuses.add(integrationId);
     }
 
     public void configureSubscriptionFailureFor(String integrationId, Throwable failure) {

@@ -1,0 +1,246 @@
+/*
+ * Copyright © 2015 The Gravitee team (http://gravitee.io)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.gravitee.apim.core.subscription.domain_service;
+
+import io.gravitee.apim.core.DomainService;
+import io.gravitee.apim.core.api.crud_service.ApiCrudService;
+import io.gravitee.apim.core.api.model.Api;
+import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
+import io.gravitee.apim.core.integration.exception.IntegrationAgentRefusedException;
+import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
+import io.gravitee.apim.core.subscription.crud_service.SubscriptionCrudService;
+import io.gravitee.apim.core.subscription.exception.FederatedCloseRefusedException;
+import io.gravitee.apim.core.subscription.model.FederatedAccessRequest;
+import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
+import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
+import io.gravitee.apim.core.subscription.service_provider.FederatedSubscribeLeftoverWatch;
+import io.gravitee.definition.model.federation.FederatedApi;
+import io.gravitee.rest.api.model.context.OriginContext;
+import io.reactivex.rxjava3.core.Single;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
+
+/**
+ * Closes the subscriptions of an action that ends many at once (archiving an application, deleting federated APIs), so
+ * that a federated access is never left in the provider unnoticed.
+ */
+@DomainService
+@RequiredArgsConstructor
+public class FederatedSubscriptionsClosureDomainService {
+
+    private static final String SUBSCRIPTIONS_PARAMETER = "subscriptions";
+
+    static final String LEFTOVERS_WARNING =
+        "Access at the provider may remain for subscriptions closed in Gravitee only or rejected after their subscribe was sent: " +
+        "remove it there, then acknowledge";
+
+    private final SubscriptionCrudService subscriptionCrudService;
+    private final ApiCrudService apiCrudService;
+    private final IntegrationCrudService integrationCrudService;
+    private final IntegrationAgent integrationAgent;
+    private final CloseSubscriptionDomainService closeSubscriptionDomainService;
+    private final FederatedSubscribeLeftoverWatch federatedSubscribeLeftoverWatch;
+
+    /** Why the provider cannot confirm the close of this subscription now, if it cannot. */
+    public Optional<String> closeBlocker(SubscriptionEntity subscription, String integrationId) {
+        // An unknown reading is not a blocker: the close command's own time-out decides.
+        var status = integrationAgent
+            .getAgentStatusFor(integrationId)
+            .timeout(IntegrationAgent.STATUS_READ_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS, Single.just(IntegrationAgent.Status.CONNECTED))
+            .blockingGet();
+        if (status != IntegrationAgent.Status.CONNECTED) {
+            return Optional.of("the agent is not connected");
+        }
+        try {
+            integrationCrudService
+                .findApiIntegrationById(integrationId)
+                .ifPresent(integration -> {
+                    if (subscription.getFederatedMtlsCommonName() != null) {
+                        integration.checkFederatedMtlsCloseAllowed();
+                    } else {
+                        integration.checkFederatedCloseAllowed();
+                    }
+                });
+            return Optional.empty();
+        } catch (IntegrationAgentRefusedException e) {
+            return Optional.of(e.getMessage());
+        }
+    }
+
+    /** The integration a federated API was ingested from, if it was. */
+    public static Optional<String> integrationIdOf(Api api) {
+        if (
+            api != null &&
+            api.getApiDefinitionValue() instanceof FederatedApi &&
+            api.getOriginContext() instanceof
+                OriginContext.Integration(Object ignored, String integrationId, Object ignored1, Object ignored2)
+        ) {
+            return Optional.of(integrationId);
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Closes the subscriptions one by one. Refused as a whole, nothing closed, while the provider cannot confirm the close
+     * of one of the federated ones; a close refused midway keeps the closes done and reports the rest, and running the
+     * action again resumes, the closed ones being skipped.
+     */
+    public void closeAll(Collection<String> subscriptionIds, AuditInfo auditInfo) {
+        var subscriptions = subscriptionIds.stream().map(subscriptionCrudService::get).toList();
+        var blocked = new ArrayList<String>();
+        String reason = null;
+        for (var subscription : subscriptions) {
+            var blocker = bulkCloseBlocker(subscription);
+            if (blocker.isPresent()) {
+                blocked.add(subscription.getId());
+                reason = reason == null ? blocker.get() : reason;
+            }
+        }
+        if (!blocked.isEmpty()) {
+            throw new ValidationDomainException(
+                FederatedCloseRefusedException.MESSAGE + ". Reason: " + reason + ". Nothing was closed; subscriptions involved: " + blocked,
+                Map.of(SUBSCRIPTIONS_PARAMETER, String.join(",", blocked))
+            );
+        }
+        for (int i = 0; i < subscriptions.size(); i++) {
+            try {
+                // Read again: an earlier close may run long, and the subscription may change meanwhile.
+                closeSubscriptionDomainService.closeSubscription(subscriptions.get(i).getId(), auditInfo);
+            } catch (FederatedCloseRefusedException e) {
+                var notClosed = subscriptions.subList(i, subscriptions.size()).stream().map(SubscriptionEntity::getId).toList();
+                throw new ValidationDomainException(
+                    e.getMessage() + ". Not closed: " + notClosed,
+                    Map.of(SUBSCRIPTIONS_PARAMETER, String.join(",", notClosed))
+                );
+            }
+        }
+    }
+
+    /**
+     * Closes in Gravitee only the federated subscriptions whose close the provider cannot confirm, once the caller
+     * acknowledged that their access may remain; the others are closed as {@link #closeAll} does. Without the
+     * acknowledgement nothing is closed and the refusal lists the access requests that may remain.
+     */
+    public void closeAllOrInGraviteeOnly(Collection<String> subscriptionIds, boolean acknowledged, AuditInfo auditInfo) {
+        var unconfirmable = subscriptionIds
+            .stream()
+            .map(subscriptionCrudService::get)
+            .filter(subscription -> bulkCloseBlocker(subscription).isPresent())
+            .toList();
+        if (!unconfirmable.isEmpty() && !acknowledged) {
+            throw new ValidationDomainException(
+                CloseSubscriptionDomainService.CLOSED_IN_GRAVITEE_ONLY_WARNING +
+                    ". Access requests: " +
+                    describe(unconfirmable.stream().map(FederatedAccessRequest::of).toList()),
+                Map.of(SUBSCRIPTIONS_PARAMETER, unconfirmable.stream().map(SubscriptionEntity::getId).collect(Collectors.joining(",")))
+            );
+        }
+        unconfirmable.forEach(subscription -> {
+            var closed = closeSubscriptionDomainService.closeInGraviteeOnly(
+                subscription,
+                List.of(FederatedAccessRequest.of(subscription)),
+                auditInfo
+            );
+            federatedSubscribeLeftoverWatch.watchClosedInGraviteeOnly(closed);
+        });
+        closeAll(subscriptionIds, auditInfo);
+    }
+
+    /**
+     * Refuses an action that deletes subscriptions whose access may remain in the provider (closed in Gravitee only, or
+     * rejected or pending after their subscribe was sent) unless the caller acknowledged it: the refusal lists their access requests.
+     */
+    public void checkLeftoversAcknowledged(Collection<String> subscriptionIds, boolean acknowledged) {
+        if (acknowledged) {
+            return;
+        }
+        var leftovers = leftovers(subscriptionIds);
+        if (!leftovers.isEmpty()) {
+            throw new ValidationDomainException(
+                LEFTOVERS_WARNING + ". Access requests: " + describe(leftovers.stream().map(FederatedAccessRequest::of).toList()),
+                Map.of(SUBSCRIPTIONS_PARAMETER, leftovers.stream().map(SubscriptionEntity::getId).collect(Collectors.joining(",")))
+            );
+        }
+    }
+
+    /** Before the subscriptions are deleted, with the acknowledgement: their leftovers are audited and no longer watched. */
+    public void endWatchedLeftovers(Collection<String> subscriptionIds, AuditInfo auditInfo) {
+        leftovers(subscriptionIds).forEach(leftover -> {
+            closeSubscriptionDomainService.auditLeftoverAcknowledged(leftover, FederatedAccessRequest.of(leftover), auditInfo);
+            federatedSubscribeLeftoverWatch.endWatch(leftover);
+        });
+    }
+
+    private List<SubscriptionEntity> leftovers(Collection<String> subscriptionIds) {
+        return subscriptionIds
+            .stream()
+            .map(subscriptionCrudService::get)
+            .filter(FederatedSubscriptionsClosureDomainService::isLeftover)
+            .toList();
+    }
+
+    private static boolean isLeftover(SubscriptionEntity subscription) {
+        return (
+            FederatedSubscriptionMetadata.has(subscription, FederatedSubscriptionMetadata.CLOSED_IN_GRAVITEE_ONLY) ||
+            // A pending one is rejected by the action that deletes it.
+            ((subscription.getStatus() == SubscriptionEntity.Status.REJECTED ||
+                    subscription.getStatus() == SubscriptionEntity.Status.PENDING) &&
+                FederatedSubscriptionMetadata.has(subscription, FederatedSubscriptionMetadata.SUBSCRIBE_COMMAND_SENT_AT))
+        );
+    }
+
+    private static String describe(List<FederatedAccessRequest> accessRequests) {
+        return accessRequests
+            .stream()
+            .map(accessRequest ->
+                accessRequest.identityConfirmed()
+                    ? accessRequest.subscriptionId() +
+                    " (registration " +
+                    accessRequest.registrationId() +
+                    ", access request " +
+                    accessRequest.accessRequestId() +
+                    ")"
+                    : accessRequest.subscriptionId() + " (search the provider for this subscription id)"
+            )
+            .collect(Collectors.joining(", "));
+    }
+
+    private Optional<String> bulkCloseBlocker(SubscriptionEntity subscription) {
+        return federatedIntegrationIdOf(subscription).flatMap(integrationId ->
+            closeBlocker(subscription, integrationId).or(() -> closeSubscriptionDomainService.notFoundRefusal(subscription))
+        );
+    }
+
+    private Optional<String> federatedIntegrationIdOf(SubscriptionEntity subscription) {
+        if (
+            subscription.getStatus() != SubscriptionEntity.Status.ACCEPTED && subscription.getStatus() != SubscriptionEntity.Status.PAUSED
+        ) {
+            return Optional.empty();
+        }
+        var apiId = subscription.referenceIdOrApiId();
+        return apiId == null
+            ? Optional.empty()
+            : apiCrudService.findById(apiId).flatMap(FederatedSubscriptionsClosureDomainService::integrationIdOf);
+    }
+}

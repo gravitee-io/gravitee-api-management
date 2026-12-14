@@ -22,6 +22,7 @@ import io.gravitee.apim.core.audit.model.ApiProductAuditLogEntity;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.audit.model.AuditProperties;
 import io.gravitee.apim.core.audit.model.event.PlanAuditEvent;
+import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomainService;
@@ -58,6 +59,10 @@ public class ClosePlanDomainService {
             .forEach(subscription -> {
                 try {
                     closeSubscriptionDomainService.closeSubscription(subscription.getId(), auditInfo);
+                } catch (ValidationDomainException e) {
+                    // The provider still grants the access, or an approval in flight may grant it: closing the plan
+                    // would hide a live subscription.
+                    throw e;
                 } catch (Exception e) {
                     log.warn("Could not close subscription {} while closing plan {}", subscription.getId(), planId, e);
                 }

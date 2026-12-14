@@ -20,6 +20,7 @@ import static io.gravitee.apim.core.integration.model.IntegrationSubscription.oA
 
 import io.gravitee.apim.core.exception.TechnicalDomainException;
 import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
+import io.gravitee.apim.core.integration.exception.IntegrationAgentRefusedException;
 import io.gravitee.apim.core.integration.exception.IntegrationDiscoveryException;
 import io.gravitee.apim.core.integration.exception.IntegrationIngestionException;
 import io.gravitee.apim.core.integration.exception.IntegrationSubscriptionException;
@@ -29,6 +30,7 @@ import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.apim.core.integration.model.IntegrationSubscription;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
+import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.infra.adapter.IntegrationAdapter;
 import io.gravitee.common.utils.TimeProvider;
@@ -58,6 +60,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import lombok.CustomLog;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
@@ -71,6 +74,8 @@ public class IntegrationAgentImpl implements IntegrationAgent {
 
     /** Providers whose agent restricts the access it grants with the subscription values. */
     private static final Set<String> PROVIDERS_RESTRICTING_ACCESS_WITH_VALUES = Set.of("solace");
+
+    static final String AGENT_OFFLINE_MESSAGE = "the agent is not connected";
 
     private final Optional<ExchangeController> exchangeController;
     private final IntegrationAgentCapabilities agentCapabilities;
@@ -119,7 +124,7 @@ public class IntegrationAgentImpl implements IntegrationAgent {
         BaseApplicationEntity application,
         Map<String, String> providerMetadata
     ) {
-        return Single.defer(() -> {
+        var send = Single.defer(() -> {
             var subscriptionValues = subscriptionValues(subscription);
             if (!subscriptionValues.isEmpty() && !agentCapabilities.supports(integrationId, HelloCommand.CAPABILITY_SUBSCRIPTION_VALUES)) {
                 // An agent that does not know subscription values would subscribe without them: the values are only
@@ -139,6 +144,8 @@ public class IntegrationAgentImpl implements IntegrationAgent {
                 subscriptionValues
             );
         });
+        // An mTLS approval holds the CN until the agent answers: an offline agent is refused before anything is sent.
+        return subscriptionParameter instanceof SubscriptionParameter.Mtls ? connected(integrationId).andThen(send) : send;
     }
 
     private Single<IntegrationSubscription> sendSubscription(
@@ -244,6 +251,7 @@ public class IntegrationAgentImpl implements IntegrationAgent {
         if (subscription.getMetadata() != null) {
             metadata.putAll(subscription.getMetadata());
         }
+        metadata.keySet().removeAll(FederatedSubscriptionMetadata.MARK_KEYS);
         var payload = new UnsubscribeCommand.Payload(
             api.getProviderId(),
             Subscription.builder().graviteeSubscriptionId(subscription.getId()).metadata(metadata).build()
@@ -260,6 +268,7 @@ public class IntegrationAgentImpl implements IntegrationAgent {
                     }
                 })
         )
+            .andThen(connected(integrationId))
             .andThen(Single.defer(() -> sendUnsubscribeCommand(new UnsubscribeCommand(payload), integrationId)))
             .flatMapCompletable(reply ->
                 reply.getCommandStatus() == CommandStatus.ERROR
@@ -285,6 +294,8 @@ public class IntegrationAgentImpl implements IntegrationAgent {
      * A subscription restored after being closed also holds the keys the provider returned at its first acceptance. They
      * are only sent to an agent that declared the subscription values capability, which ignores the keys it does not use;
      * the Solace agent returns no key when it accepts a subscription.
+     * The keys only APIM reads (the provider identity and the marks), which an accepted subscription carries when its
+     * access is created again, are never sent.
      */
     private Map<String, String> subscriptionValues(SubscriptionEntity subscription) {
         if (subscription.getMetadata() == null) {
@@ -294,7 +305,7 @@ public class IntegrationAgentImpl implements IntegrationAgent {
         subscription
             .getMetadata()
             .forEach((key, value) -> {
-                if (value != null) {
+                if (value != null && !FederatedSubscriptionMetadata.APIM_ONLY_KEYS.contains(key)) {
                     values.put(key, value);
                 }
             });
@@ -345,6 +356,17 @@ public class IntegrationAgentImpl implements IntegrationAgent {
                     .onErrorReturn(throwable -> new StartIngestReply(startIngestCommand.getId(), throwable.getMessage()))
             )
             .orElse(Single.error(new TechnicalDomainException("Federation feature not enabled")));
+    }
+
+    private Completable connected(String integrationId) {
+        // A status read that times out sends the command anyway: the command's own time-out decides.
+        return Single.defer(() -> getAgentStatusFor(integrationId))
+            .timeout(STATUS_READ_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS, Single.just(Status.CONNECTED))
+            .flatMapCompletable(status ->
+                status == Status.CONNECTED || exchangeController.isEmpty()
+                    ? Completable.complete()
+                    : Completable.error(new IntegrationAgentRefusedException(integrationId, AGENT_OFFLINE_MESSAGE))
+            );
     }
 
     private Single<SubscribeReply> sendSubscribeCommand(SubscribeCommand subscribeCommand, String integrationId) {

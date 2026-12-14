@@ -58,6 +58,7 @@ import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.event.model.DeploymentNumber;
 import io.gravitee.apim.core.flow.domain_service.XmlValidationPolicyChecker;
 import io.gravitee.apim.core.portal_page.domain_service.ApiDocumentationCleanupDomainService;
+import io.gravitee.apim.core.subscription.domain_service.FederatedSubscriptionsClosureDomainService;
 import io.gravitee.apim.core.subscription_form.domain_service.RemoveApiFromSubscriptionFormDomainService;
 import io.gravitee.apim.core.utils.CollectionUtils;
 import io.gravitee.common.data.domain.Page;
@@ -281,6 +282,10 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
     private static final String ENDPOINTS_DELIMITER = "\n";
     private ObjectMapper objectMapper;
     private ApiConverter apiConverter;
+
+    @Lazy
+    @Autowired
+    private FederatedSubscriptionsClosureDomainService federatedSubscriptionsClosureDomainService;
 
     @Lazy
     @Autowired
@@ -1676,22 +1681,40 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
             }
 
             Set<PlanEntity> plans = planService.findByApi(executionContext, apiId);
+            if (!closePlans) {
+                Set<String> plansNotClosed = plans
+                    .stream()
+                    .filter(plan -> plan.getStatus() == PlanStatus.PUBLISHED)
+                    .map(PlanEntity::getName)
+                    .collect(toSet());
+
+                if (!plansNotClosed.isEmpty()) {
+                    throw new ApiNotDeletableException(plansNotClosed);
+                }
+            }
+
+            if (api.getDefinitionVersion() == DefinitionVersion.FEDERATED) {
+                // No acknowledgement on this API: deleting a subscription whose access may remain is refused here.
+                var subscriptionIds = subscriptionService
+                    .findByApi(executionContext, apiId)
+                    .stream()
+                    .map(SubscriptionEntity::getId)
+                    .toList();
+                var auditInfo = AuditInfo.builder()
+                    .organizationId(executionContext.getOrganizationId())
+                    .environmentId(executionContext.getEnvironmentId())
+                    .actor(getAuthenticatedUserAsAuditActor())
+                    .build();
+                federatedSubscriptionsClosureDomainService.checkLeftoversAcknowledged(subscriptionIds, false);
+                federatedSubscriptionsClosureDomainService.closeAll(subscriptionIds, auditInfo);
+            }
+
             if (closePlans) {
                 plans = plans
                     .stream()
                     .filter(plan -> plan.getStatus() != PlanStatus.CLOSED)
                     .map(plan -> planService.close(executionContext, plan.getId()))
                     .collect(Collectors.toSet());
-            }
-
-            Set<String> plansNotClosed = plans
-                .stream()
-                .filter(plan -> plan.getStatus() == PlanStatus.PUBLISHED)
-                .map(PlanEntity::getName)
-                .collect(toSet());
-
-            if (!plansNotClosed.isEmpty()) {
-                throw new ApiNotDeletableException(plansNotClosed);
             }
 
             Collection<SubscriptionEntity> subscriptions = subscriptionService.findByApi(executionContext, apiId);
