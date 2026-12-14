@@ -24,9 +24,12 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import io.gravitee.common.event.EventManager;
 import io.gravitee.gateway.reactive.reactor.v4.reactor.ReactorFactoryManager;
 import io.gravitee.gateway.reactor.Reactable;
 import io.gravitee.gateway.reactor.ReactableApi;
+import io.gravitee.gateway.reactor.accesspoint.ReactableAccessPoint;
+import io.gravitee.gateway.reactor.handler.http.AccessPointHttpAcceptor;
 import io.gravitee.gateway.reactor.handler.impl.DefaultReactorHandlerRegistry;
 import java.util.Arrays;
 import java.util.List;
@@ -144,6 +147,52 @@ class ReactorHandlerRegistryHostCoverageTest {
         deploy(api("host-b"), createReactorHandler("b.example.com", "/echo"));
 
         assertThat(warnings()).isEmpty();
+    }
+
+    @Test
+    void should_warn_when_a_host_scoped_acceptor_covers_a_hostless_acceptor_served_on_its_access_point() {
+        deploy(api("victim"), createReactorHandler(accessPointAcceptor("/echo", "gw.example.com")));
+
+        deploy(api("cover"), createReactorHandler("gw.example.com", "/"));
+
+        assertThat(warnings())
+            .singleElement()
+            .satisfies(message -> assertThat(message).contains("cover", "victim"));
+    }
+
+    @Test
+    void should_warn_when_a_hostless_acceptor_is_served_on_the_host_of_a_host_scoped_acceptor_of_another_api() {
+        deploy(api("cover"), createReactorHandler("gw.example.com", "/"));
+
+        deploy(api("victim"), createReactorHandler(accessPointAcceptor("/echo", "other.example.com", "gw.example.com")));
+
+        assertThat(warnings())
+            .singleElement()
+            .satisfies(message -> assertThat(message).contains("cover", "victim"));
+    }
+
+    @Test
+    void should_not_warn_when_the_hostless_acceptor_is_served_on_other_access_points_only() {
+        deploy(api("victim"), createReactorHandler(accessPointAcceptor("/echo", "gw.example.com")));
+
+        deploy(api("cover"), createReactorHandler("partner.example.com", "/"));
+
+        assertThat(warnings()).isEmpty();
+    }
+
+    private AccessPointHttpAcceptor accessPointAcceptor(String path, String... accessPointHosts) {
+        var accessPoints = Arrays.stream(accessPointHosts)
+            .map(host -> ReactableAccessPoint.builder().host(host).target(ReactableAccessPoint.Target.GATEWAY).build())
+            .toList();
+        return new AccessPointHttpAcceptor(
+            mock(EventManager.class),
+            new HttpAcceptorFactory(false),
+            "environment-id",
+            accessPoints,
+            path,
+            mock(ReactorHandler.class),
+            null
+        );
     }
 
     private void deploy(Reactable reactable, ReactorHandler handler) {
