@@ -21956,7 +21956,7 @@ __metadata:
     stylelint-config-prettier-scss: "npm:1.0.0"
     stylelint-config-standard-scss: "npm:14.0.0"
     stylelint-order: "npm:6.0.4"
-    swagger-ui: "patch:swagger-ui@npm%3A5.36.0#~/.yarn/patches/swagger-ui-npm-5.36.0-b380c22668.patch"
+    swagger-ui: "npm:5.36.0"
     tinycolor2: "npm:1.6.0"
     ts-node: "npm:10.9.2"
     tslib: "npm:2.8.1"

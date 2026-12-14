@@ -29,8 +29,9 @@ function findSwaggerUiBumpAdvice(installedVersion: string): string | undefined {
   }
   return (
     `swagger-ui moved from ${PATCHED_SWAGGER_UI_VERSION} to ${installedVersion}. If its dist/swagger-ui-es-bundle-core.js ` +
-    'already reads to-buffer through its default export (swagger-api/swagger-ui#11181), delete the swagger-ui yarn patch ' +
-    'and this spec; otherwise regenerate the patch for the new version and update PATCHED_SWAGGER_UI_VERSION.'
+    'already reads to-buffer through its default export (swagger-api/swagger-ui#11181), delete the swagger-ui yarn patch, ' +
+    'its package.json resolution and this spec; otherwise regenerate the patch and its resolution for the new version, and update ' +
+    'PATCHED_SWAGGER_UI_VERSION.'
   );
 }
 
