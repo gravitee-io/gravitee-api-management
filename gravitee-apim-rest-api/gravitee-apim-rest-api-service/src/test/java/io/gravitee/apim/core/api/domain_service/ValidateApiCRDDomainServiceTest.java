@@ -21,9 +21,11 @@ import static io.gravitee.apim.core.group.model.Group.GroupEvent.API_CREATE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatNoException;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -163,6 +165,40 @@ class ValidateApiCRDDomainServiceTest {
             .build();
 
         assertThatNoException().isThrownBy(() -> cut.validateAndSanitize(new ValidateApiCRDDomainService.Input(AUDIT_INFO, spec)));
+    }
+
+    @Test
+    void should_check_the_paths_on_behalf_of_the_actor() {
+        givenEveryValidatorAccepts();
+
+        cut.validateAndSanitize(new ValidateApiCRDDomainService.Input(AUDIT_INFO, aProxySpec()));
+
+        verify(pathValidator).validateAndSanitize(
+            argThat(input -> new VerifyApiPathDomainService.Caller(ORG_ID, USER_ID).equals(input.caller()))
+        );
+    }
+
+    @Test
+    void should_check_the_paths_without_a_caller_when_there_is_no_actor() {
+        givenEveryValidatorAccepts();
+        var noActor = AuditInfo.builder().organizationId(ORG_ID).environmentId(ENV_ID).build();
+
+        cut.validateAndSanitize(new ValidateApiCRDDomainService.Input(noActor, aProxySpec()));
+
+        verify(pathValidator).validateAndSanitize(argThat(input -> input.caller() == null));
+    }
+
+    private ApiCRDSpec aProxySpec() {
+        return ApiCRDFixtures.newBaseSpec()
+            .id("api-to-create")
+            .crossId("api-to-create-cross-id")
+            .type("PROXY")
+            .lifecycleState("CREATED")
+            .visibility("PRIVATE")
+            .definitionContext(DefinitionContext.builder().origin("KUBERNETES").syncFrom("KUBERNETES").build())
+            .properties(List.of())
+            .consoleNotificationConfiguration(consoleNotificationConfiguration)
+            .build();
     }
 
     @Test

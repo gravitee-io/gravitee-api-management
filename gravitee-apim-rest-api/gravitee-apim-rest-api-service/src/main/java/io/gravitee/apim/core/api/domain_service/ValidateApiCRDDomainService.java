@@ -184,11 +184,23 @@ public class ValidateApiCRDDomainService implements Validator<ValidateApiCRDDoma
     private void validateAndSanitizeHttpV4ForCreation(Input input, ApiCRDSpec.ApiCRDSpecBuilder sanitizedBuilder, ArrayList<Error> errors) {
         apiPathValidator
             .validateAndSanitize(
-                new VerifyApiPathDomainService.Input(input.auditInfo.environmentId(), input.spec.getId(), input.spec.getPaths())
+                new VerifyApiPathDomainService.Input(
+                    input.auditInfo.environmentId(),
+                    input.spec.getId(),
+                    input.spec.getPaths(),
+                    pathCaller(input.auditInfo)
+                )
             )
             .peek(sanitized -> sanitizedBuilder.paths(sanitized.paths()), errors::addAll);
 
         checkApiFlowsPathOperator(input.spec.getFlows());
+    }
+
+    // No actor, as for a system call: no overlap across host is allowed
+    private static VerifyApiPathDomainService.Caller pathCaller(AuditInfo auditInfo) {
+        return auditInfo.actor() == null
+            ? null
+            : new VerifyApiPathDomainService.Caller(auditInfo.organizationId(), auditInfo.actor().userId());
     }
 
     private void checkApiFlowsPathOperator(List<? extends AbstractFlow> flows) {
