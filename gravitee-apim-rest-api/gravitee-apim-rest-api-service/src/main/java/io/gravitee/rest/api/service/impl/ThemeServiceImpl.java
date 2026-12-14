@@ -29,6 +29,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.apim.core.theme.domain_service.ThemeImageWriteValidator;
+import io.gravitee.apim.core.theme.domain_service.ThemePortalNextAssetsDomainService;
 import io.gravitee.apim.core.theme.exception.ThemeImageInvalidException;
 import io.gravitee.apim.core.theme.model.ThemeImageDataUri;
 import io.gravitee.repository.exceptions.TechnicalException;
@@ -62,6 +63,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import lombok.CustomLog;
 import org.apache.commons.lang3.StringUtils;
@@ -90,6 +92,9 @@ public class ThemeServiceImpl extends AbstractService implements ThemeService {
 
     @Autowired
     private ThemeImageWriteValidator themeImageWriteValidator;
+
+    @Autowired
+    private ThemePortalNextAssetsDomainService themePortalNextAssetsDomainService;
 
     @Value("${portal.themes.path:${gravitee.home}/themes}")
     private String themesPath;
@@ -419,7 +424,12 @@ public class ThemeServiceImpl extends AbstractService implements ThemeService {
     @Override
     public PictureEntity getFavicon(final ExecutionContext executionContext, String themeId) {
         try {
-            final String favicon = findByIdWithoutConvert(executionContext, themeId).getFavicon();
+            final Theme theme = findByIdWithoutConvert(executionContext, themeId);
+            final String favicon = storedOrPortalNextImage(
+                theme,
+                theme.getFavicon(),
+                themePortalNextAssetsDomainService::getPortalNextFavicon
+            );
             if (favicon != null) {
                 return convertToPicture(favicon);
             }
@@ -520,7 +530,8 @@ public class ThemeServiceImpl extends AbstractService implements ThemeService {
     @Override
     public PictureEntity getLogo(final ExecutionContext executionContext, String themeId) {
         try {
-            final String logo = findByIdWithoutConvert(executionContext, themeId).getLogo();
+            final Theme theme = findByIdWithoutConvert(executionContext, themeId);
+            final String logo = storedOrPortalNextImage(theme, theme.getLogo(), themePortalNextAssetsDomainService::getPortalNextLogo);
             if (logo != null) {
                 return convertToPicture(logo);
             }
@@ -554,6 +565,10 @@ public class ThemeServiceImpl extends AbstractService implements ThemeService {
             log.debug("Theme {} not found, using default background image", themeId);
         }
         return convertToPicture(this.getDefaultBackgroundImage());
+    }
+
+    private String storedOrPortalNextImage(Theme theme, String storedImage, Supplier<String> portalNextImage) {
+        return storedImage == null && theme.getType() == ThemeType.PORTAL_NEXT ? portalNextImage.get() : storedImage;
     }
 
     private PictureEntity convertToPicture(String picture) {

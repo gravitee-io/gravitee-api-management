@@ -45,7 +45,7 @@ public class GetCurrentThemeUseCase {
         var theme = resolveByPortal(input.portalId(), environmentId).orElseGet(() ->
             resolveEnabledOrCreate(input.type(), environmentId, input.executionContext())
         );
-        return new Output(theme);
+        return new Output(defaultThemeDomainService.completeWithDefaults(theme, input.executionContext()));
     }
 
     private Optional<Theme> resolveByPortal(PortalId portalId, String environmentId) {
