@@ -1,0 +1,64 @@
+{
+    "id": "my-endpoint-body-capture-failover-api-v4",
+    "name": "my-endpoint-body-capture-failover-api-v4",
+    "gravitee": "4.0.0",
+    "type": "proxy",
+    "listeners": [
+        {
+            "type": "http",
+            "paths": [
+                {
+                    "path": "/endpoint-body-capture-failover"
+                }
+            ],
+            "entrypoints": [
+                {
+                    "type": "http-proxy"
+                }
+            ]
+        }
+    ],
+    "endpointGroups": [
+        {
+            "name": "default-group",
+            "type": "http-proxy",
+            "endpoints": [
+                {
+                    "name": "default",
+                    "type": "http-proxy",
+                    "weight": 1,
+                    "inheritConfiguration": false,
+                    "configuration": {
+                        "target": "http://localhost:8080/endpoint-failover"
+                    }
+                }
+            ]
+        }
+    ],
+    "plans": [
+        {
+            "id": "keyless-plan",
+            "name": "Keyless",
+            "security": {
+                "type": "key-less"
+            },
+            "mode": "STANDARD",
+            "status": "PUBLISHED",
+            "flows": []
+        }
+    ],
+    "flows": [],
+    "failover": {
+        "enabled": true,
+        "maxRetries": 2,
+        "slowCallDuration": 500,
+        "perSubscription": false
+    },
+    "analytics": {
+        "enabled": true,
+        "tracing": {
+            "enabled": true,
+            "verbose": true
+        }
+    }
+}

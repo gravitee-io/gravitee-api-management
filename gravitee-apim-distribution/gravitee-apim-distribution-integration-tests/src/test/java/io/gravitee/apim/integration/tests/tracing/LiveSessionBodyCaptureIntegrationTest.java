@@ -93,6 +93,10 @@ class LiveSessionBodyCaptureIntegrationTest extends AbstractGatewayTest {
     private static final String RESPONSE_LATENCY_SPAN = "RESPONSE policy-latency";
     private static final String EVENT_PRE = "gravitee.policy.pre";
     private static final String EVENT_POST = "gravitee.policy.post";
+    private static final String INVOKER_SPAN = "endpoint-invoker";
+    private static final String RESPONSE_PHASE_SPAN = "Response phase";
+    private static final String EVENT_ENDPOINT_REQUEST = "gravitee.endpoint.request";
+    private static final String EVENT_ENDPOINT_RESPONSE = "gravitee.endpoint.response";
     private static final String REQUEST_BODY = "http.request.body";
     private static final String RESPONSE_BODY = "http.response.body";
     private static final String UNCHANGED = "http.body.unchanged";
@@ -181,6 +185,7 @@ class LiveSessionBodyCaptureIntegrationTest extends AbstractGatewayTest {
                 assertThat(spans(trace)).allSatisfy(span ->
                     assertThat(logs(span)).allSatisfy(log -> assertThat(fields(log)).doesNotContainKeys(bodyAttributes()))
                 );
+                assertNoEndpointEvent(trace);
             });
     }
 
@@ -205,6 +210,7 @@ class LiveSessionBodyCaptureIntegrationTest extends AbstractGatewayTest {
                     assertThat(spans(trace)).allSatisfy(span ->
                         assertThat(logs(span)).allSatisfy(log -> assertThat(fields(log)).doesNotContainKeys(bodyAttributes()))
                     );
+                    assertNoEndpointEvent(trace);
                 });
         } finally {
             undeployGenericEvent(session);
@@ -236,8 +242,10 @@ class LiveSessionBodyCaptureIntegrationTest extends AbstractGatewayTest {
                     assertUnchanged(event(trace, REQUEST_REWRITE_SPAN, EVENT_PRE));
                     assertThat(event(trace, REQUEST_REWRITE_SPAN, EVENT_POST)).containsEntry(REQUEST_BODY, "rewritten request");
                     assertUnchanged(event(trace, REQUEST_LATENCY_SPAN, EVENT_PRE));
+                    assertUnchanged(event(trace, INVOKER_SPAN, EVENT_ENDPOINT_REQUEST));
 
-                    assertThat(event(trace, RESPONSE_REWRITE_SPAN, EVENT_PRE)).containsEntry(RESPONSE_BODY, BACKEND_RESPONSE);
+                    assertThat(event(trace, RESPONSE_PHASE_SPAN, EVENT_ENDPOINT_RESPONSE)).containsEntry(RESPONSE_BODY, BACKEND_RESPONSE);
+                    assertUnchanged(event(trace, RESPONSE_REWRITE_SPAN, EVENT_PRE));
                     assertThat(event(trace, RESPONSE_REWRITE_SPAN, EVENT_POST)).containsEntry(RESPONSE_BODY, "rewritten response");
                     assertUnchanged(event(trace, RESPONSE_LATENCY_SPAN, EVENT_PRE));
                 });
@@ -381,6 +389,14 @@ class LiveSessionBodyCaptureIntegrationTest extends AbstractGatewayTest {
 
     private static void assertUnchanged(Map<String, String> event) {
         assertThat(event).containsEntry(UNCHANGED, "true").doesNotContainKeys(REQUEST_BODY, RESPONSE_BODY);
+    }
+
+    private static void assertNoEndpointEvent(JsonObject trace) {
+        assertThat(spans(trace)).allSatisfy(span ->
+            assertThat(logs(span)).allSatisfy(log ->
+                assertThat(fields(log).get("event")).isNotIn(EVENT_ENDPOINT_REQUEST, EVENT_ENDPOINT_RESPONSE)
+            )
+        );
     }
 
     private static GenericEvent session(String id, String apiId) {
