@@ -16,6 +16,7 @@
 package io.gravitee.apim.core.application_certificate.domain_service;
 
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
+import io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificate;
 import io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificateFlag;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import java.util.Collection;
@@ -65,6 +66,9 @@ public interface FederatedMtlsCertificateRulesDomainService {
      * every certificate of the application itself, so nothing is sent to Solace for it at approval.
      */
     boolean hasValidCertificate(String applicationId);
+
+    /** The application's certificates with this CN that are active or scheduled in Gravitee, as a federated mTLS subscription shows them. */
+    List<FederatedMtlsCertificate> certificatesOf(String applicationId, String commonName);
 
     /** Keeps the X.509 expiry of written certificates on the application's CN reservations with the same CN. */
     void recordCertificates(String applicationId, Collection<ClientCertificate> written);

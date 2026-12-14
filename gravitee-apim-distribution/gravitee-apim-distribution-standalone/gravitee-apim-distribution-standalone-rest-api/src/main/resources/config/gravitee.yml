@@ -998,6 +998,11 @@ integration:
   controller:
     ws:
       port: 8072
+#  providerAccess:
+#    # Minutes a federated access may stay approved in the provider without going live before it is shown overdue
+#    approvalWaitBoundMinutes: 15
+#    # Minutes after a close request during which a status report showing the access still present changes nothing
+#    closeRequestWindowMinutes: 5
 
 api:
   v2:

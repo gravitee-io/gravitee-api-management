@@ -37,6 +37,7 @@ public class TriggerNotificationDomainServiceInMemory implements TriggerNotifica
     private final List<HookContext> hookNotifications = new ArrayList<>();
     private final List<ApplicationNotification> applicationNotifications = new ArrayList<>();
     private final List<PortalHookContext> portalNotifications = new ArrayList<>();
+    private final List<ApiHookContext> primaryOwnerNotifications = new ArrayList<>();
 
     @Override
     public void triggerApiNotification(String organizationId, String environmentId, ApiHookContext hookContext) {
@@ -51,6 +52,12 @@ public class TriggerNotificationDomainServiceInMemory implements TriggerNotifica
         ApiHookContext context
     ) {
         hookNotifications.add(context);
+    }
+
+    @Override
+    public void triggerApiNotificationToPrimaryOwner(String organizationId, String environmentId, ApiHookContext context) {
+        hookNotifications.add(context);
+        primaryOwnerNotifications.add(context);
     }
 
     @Override
@@ -91,9 +98,15 @@ public class TriggerNotificationDomainServiceInMemory implements TriggerNotifica
         return Collections.unmodifiableList(portalNotifications);
     }
 
+    /** The API notifications also sent to the API's primary owner. */
+    public List<ApiHookContext> getPrimaryOwnerNotifications() {
+        return Collections.unmodifiableList(primaryOwnerNotifications);
+    }
+
     public void reset() {
         hookNotifications.clear();
         applicationNotifications.clear();
         portalNotifications.clear();
+        primaryOwnerNotifications.clear();
     }
 }

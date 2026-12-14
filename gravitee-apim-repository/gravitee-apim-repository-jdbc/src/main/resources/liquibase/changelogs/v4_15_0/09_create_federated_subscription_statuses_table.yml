@@ -1,0 +1,50 @@
+databaseChangeLog:
+  - changeSet:
+      id: 4.15.0_09_create_federated_subscription_statuses_table
+      author: GraviteeSource Team
+      changes:
+        - createTable:
+            tableName: ${gravitee_prefix}federated_subscription_statuses
+            columns:
+              - column: {name: id, type: nvarchar(64), constraints: { nullable: false, primaryKey: true, primaryKeyName: "pk_${gravitee_prefix}federated_subscription_statuses" } }
+              - column: {name: integration_id, type: nvarchar(64), constraints: { nullable: false } }
+              - column: {name: environment_id, type: nvarchar(64), constraints: { nullable: false } }
+              - column: {name: api_id, type: nvarchar(64), constraints: { nullable: false } }
+              - column: {name: organization_id, type: nvarchar(128), constraints: { nullable: true } }
+              - column: {name: common_name, type: nvarchar(256), constraints: { nullable: true } }
+              - column: {name: status, type: nvarchar(32), constraints: { nullable: true } }
+              - column: {name: message, type: nvarchar(512), constraints: { nullable: true } }
+              - column: {name: status_since, type: timestamp(6), constraints: { nullable: true } }
+              - column: {name: last_read_at, type: timestamp(6), constraints: { nullable: true } }
+              - column: {name: unreadable_since, type: timestamp(6), constraints: { nullable: true } }
+              - column: {name: consecutive_read_failures, type: integer, constraints: { nullable: false } }
+              - column: {name: notified_status, type: nvarchar(32), constraints: { nullable: true } }
+              - column: {name: closed_by_provider, type: nvarchar(32), constraints: { nullable: true } }
+              - column: {name: live_access_on_closed_since, type: timestamp(6), constraints: { nullable: true } }
+              - column: {name: released_at, type: timestamp(6), constraints: { nullable: true } }
+              - column: {name: deletion_state, type: nvarchar(32), constraints: { nullable: true } }
+              - column: {name: deletion_listed_at, type: timestamp(6), constraints: { nullable: true } }
+              - column: {name: deletion_last_outcome, type: nvarchar(32), constraints: { nullable: true } }
+              - column: {name: updated_at, type: timestamp(6), constraints: { nullable: false } }
+        - createIndex:
+            indexName: idx_${gravitee_prefix}federated_subscription_statuses_integration_id
+            columns:
+              - column:
+                  name: integration_id
+              - column:
+                  name: consecutive_read_failures
+            tableName: ${gravitee_prefix}federated_subscription_statuses
+        - createIndex:
+            indexName: idx_${gravitee_prefix}federated_subscription_statuses_organization_cn
+            columns:
+              - column:
+                  name: organization_id
+              - column:
+                  name: common_name
+            tableName: ${gravitee_prefix}federated_subscription_statuses
+        - createIndex:
+            indexName: idx_${gravitee_prefix}federated_subscription_statuses_environment_id
+            columns:
+              - column:
+                  name: environment_id
+            tableName: ${gravitee_prefix}federated_subscription_statuses

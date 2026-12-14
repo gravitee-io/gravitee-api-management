@@ -16,12 +16,16 @@
 package io.gravitee.rest.api.service.v4.impl;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.notNull;
 import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.gravitee.apim.core.flow.crud_service.FlowCrudService;
+import io.gravitee.apim.core.subscription.domain_service.FederatedSubscriptionsClosureDomainService;
 import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.KafkaPortRangeRepository;
@@ -36,6 +40,7 @@ import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.v4.FlowService;
 import io.gravitee.rest.api.service.v4.PlanService;
 import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -83,6 +88,9 @@ public class PlanService_DeleteTest {
 
     @Mock
     private KafkaPortRangeRepository kafkaPortRangeRepository;
+
+    @Mock
+    private FederatedSubscriptionsClosureDomainService federatedSubscriptionsClosureDomainService;
 
     @Test
     public void shouldNotDeleteBecauseSubscriptionsExist() throws TechnicalException {
@@ -146,6 +154,36 @@ public class PlanService_DeleteTest {
 
         verify(planRepository, times(1)).delete(PLAN_ID);
         verify(flowCrudService, times(1)).savePlanFlows(PLAN_ID, null);
+    }
+
+    @Test
+    public void should_release_the_accesses_the_provider_closed_of_the_deleted_plan_subscriptions() throws TechnicalException {
+        when(plan.getStatus()).thenReturn(Plan.Status.CLOSED);
+        when(planRepository.findById(PLAN_ID)).thenReturn(Optional.of(plan));
+        when(subscription.getId()).thenReturn("subscription-1");
+        when(subscriptionService.findByPlan(GraviteeContext.getExecutionContext(), PLAN_ID)).thenReturn(
+            Collections.singleton(subscription)
+        );
+        when(plan.getReferenceId()).thenReturn(API_ID);
+        when(planRepository.findByApi(any())).thenReturn(Collections.emptySet());
+
+        planService.delete(GraviteeContext.getExecutionContext(), PLAN_ID);
+
+        verify(federatedSubscriptionsClosureDomainService).releaseClosedByProvider(eq(List.of("subscription-1")), notNull());
+        verify(planRepository).delete(PLAN_ID);
+    }
+
+    @Test
+    public void should_release_nothing_for_a_plan_that_cannot_be_deleted() throws TechnicalException {
+        when(plan.getStatus()).thenReturn(Plan.Status.PUBLISHED);
+        when(planRepository.findById(PLAN_ID)).thenReturn(Optional.of(plan));
+        when(subscriptionService.findByPlan(GraviteeContext.getExecutionContext(), PLAN_ID)).thenReturn(
+            Collections.singleton(subscription)
+        );
+
+        assertThrows(PlanWithSubscriptionsException.class, () -> planService.delete(GraviteeContext.getExecutionContext(), PLAN_ID));
+
+        verify(federatedSubscriptionsClosureDomainService, never()).releaseClosedByProvider(any(), any());
     }
 
     @Test

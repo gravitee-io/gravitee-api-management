@@ -1,0 +1,7 @@
+title: |
+  [${api.name}] Federated access needs action
+message: |
+  <#if providerAccessStatus == "ERROR">Solace reports the access of application "${application.name}" to the plan "${plan.name}" in Error. The subscription stays accepted.
+  <#if providerAccessMessage??>Solace's message: ${providerAccessMessage}.<#else>Solace gives no reason for this state: open access request ${accessRequestId} of application registration ${registrationId} in Event Portal to see it.</#if>
+  Fix the access request in Event Portal; the next status sync shows its new state. Or close the subscription.<#else>Solace no longer shows the access of application "${application.name}" to the plan "${plan.name}". The subscription stays accepted and Gravitee will not close it on its own.
+  An environment admin can close it in Gravitee only.</#if>

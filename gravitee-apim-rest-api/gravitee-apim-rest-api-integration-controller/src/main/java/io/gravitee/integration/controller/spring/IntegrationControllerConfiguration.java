@@ -21,6 +21,9 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import io.gravitee.apim.core.federated_subscription_status.use_case.HandleStatusReportUseCase;
+import io.gravitee.apim.core.federated_subscription_status.use_case.ListAccessDeletionsUseCase;
+import io.gravitee.apim.core.federated_subscription_status.use_case.SendWatchedListUseCase;
 import io.gravitee.apim.core.integration.use_case.CheckIntegrationUseCase;
 import io.gravitee.apim.core.integration.use_case.IngestFederatedApisUseCase;
 import io.gravitee.apim.core.integration.use_case.RecordIntegrationAgentConnectionUseCase;
@@ -43,6 +46,7 @@ import io.gravitee.node.api.certificate.TrustStoreLoaderOptions;
 import io.gravitee.node.api.cluster.ClusterManager;
 import io.gravitee.node.management.http.endpoint.ManagementEndpointManager;
 import io.gravitee.rest.api.service.TokenService;
+import io.reactivex.rxjava3.schedulers.Schedulers;
 import io.vertx.rxjava3.core.Vertx;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
@@ -79,13 +83,20 @@ public class IntegrationControllerConfiguration {
         final CheckIntegrationUseCase checkIntegrationUseCase,
         final @Lazy IngestFederatedApisUseCase ingestFederatedApisUseCase,
         final IntegrationAgentCapabilities agentCapabilities,
-        final @Lazy RecordIntegrationAgentConnectionUseCase recordIntegrationAgentConnectionUseCase
+        final @Lazy RecordIntegrationAgentConnectionUseCase recordIntegrationAgentConnectionUseCase,
+        final @Lazy HandleStatusReportUseCase handleStatusReportUseCase,
+        final @Lazy SendWatchedListUseCase sendWatchedListUseCase,
+        final @Lazy ListAccessDeletionsUseCase listAccessDeletionsUseCase
     ) {
         return new IntegrationControllerCommandHandlerFactory(
             checkIntegrationUseCase,
             ingestFederatedApisUseCase,
             agentCapabilities,
-            recordIntegrationAgentConnectionUseCase
+            recordIntegrationAgentConnectionUseCase,
+            handleStatusReportUseCase,
+            sendWatchedListUseCase,
+            listAccessDeletionsUseCase,
+            Schedulers.io()
         );
     }
 

@@ -29,6 +29,7 @@ import io.gravitee.apim.core.integration.model.IngestStarted;
 import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.apim.core.integration.model.IntegrationSubscription;
+import io.gravitee.apim.core.integration.model.WatchedEntry;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
@@ -36,6 +37,7 @@ import io.gravitee.apim.infra.adapter.IntegrationAdapter;
 import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.definition.model.federation.FederatedApi;
 import io.gravitee.definition.model.federation.SubscriptionParameter;
+import io.gravitee.exchange.api.channel.exception.ChannelNoReplyException;
 import io.gravitee.exchange.api.command.CommandStatus;
 import io.gravitee.exchange.api.controller.ExchangeController;
 import io.gravitee.exchange.api.controller.metrics.ChannelMetric;
@@ -48,6 +50,7 @@ import io.gravitee.integration.api.command.subscribe.SubscribeCommand;
 import io.gravitee.integration.api.command.subscribe.SubscribeReply;
 import io.gravitee.integration.api.command.unsubscribe.UnsubscribeCommand;
 import io.gravitee.integration.api.command.unsubscribe.UnsubscribeReply;
+import io.gravitee.integration.api.command.watch.WatchCommand;
 import io.gravitee.integration.api.model.ProviderIdentity;
 import io.gravitee.integration.api.model.Subscription;
 import io.gravitee.integration.api.model.SubscriptionType;
@@ -352,6 +355,44 @@ public class IntegrationAgentImpl implements IntegrationAgent {
             );
             return Single.just(new DiscoveredApis(integrationApis, isPartialDiscovery));
         });
+    }
+
+    @Override
+    public Single<WatchResult> watch(String integrationId, List<WatchedEntry> entries) {
+        var command = new WatchCommand(
+            new WatchCommand.Payload(
+                entries
+                    .stream()
+                    .map(entry ->
+                        new io.gravitee.integration.api.model.WatchedEntry(
+                            entry.subscriptionId(),
+                            entry.registrationId(),
+                            entry.accessRequestId(),
+                            entry.identityConfirmed(),
+                            entry.closedInGraviteeOnly()
+                        )
+                    )
+                    .toList()
+            )
+        );
+        return exchangeController
+            .map(controller ->
+                controller
+                    .sendCommand(command, integrationId)
+                    .map(reply -> reply.getCommandStatus() == CommandStatus.SUCCEEDED ? WatchResult.DELIVERED : WatchResult.FAILED)
+                    .onErrorReturn(IntegrationAgentImpl::watchFailure)
+            )
+            .orElse(Single.just(WatchResult.FAILED));
+    }
+
+    /** An agent without a handler for the command answers that it has none: it will never take one on this connection. */
+    private static WatchResult watchFailure(Throwable error) {
+        for (var cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ChannelNoReplyException) {
+                return WatchResult.NOT_SUPPORTED;
+            }
+        }
+        return WatchResult.FAILED;
     }
 
     private Single<StartIngestReply> sendStartIngestCommand(StartIngestCommand startIngestCommand, String integrationId) {

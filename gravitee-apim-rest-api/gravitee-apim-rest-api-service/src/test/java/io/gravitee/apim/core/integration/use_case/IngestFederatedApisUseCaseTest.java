@@ -49,6 +49,7 @@ import inmemory.AsyncJobCrudServiceInMemory;
 import inmemory.AuditCrudServiceInMemory;
 import inmemory.CreateCategoryApiDomainServiceInMemory;
 import inmemory.EntrypointPluginQueryServiceInMemory;
+import inmemory.FederatedSubscriptionStatusCrudServiceInMemory;
 import inmemory.FlowCrudServiceInMemory;
 import inmemory.GroupQueryServiceInMemory;
 import inmemory.InMemoryAlternative;
@@ -399,7 +400,11 @@ class IngestFederatedApisUseCaseTest {
             apiCrudService,
             new IntegrationAgentInMemory()
         );
-        var deleteSubscriptionDomainService = new DeleteSubscriptionDomainService(subscriptionCrudService, auditDomainService);
+        var deleteSubscriptionDomainService = new DeleteSubscriptionDomainService(
+            subscriptionCrudService,
+            auditDomainService,
+            new FederatedSubscriptionStatusCrudServiceInMemory()
+        );
 
         var homepageDomainService = new HomepageDomainService(pageQueryServiceInMemory, pageCrudService);
 

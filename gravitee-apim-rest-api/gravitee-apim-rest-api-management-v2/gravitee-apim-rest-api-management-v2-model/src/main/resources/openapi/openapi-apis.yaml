@@ -2434,6 +2434,31 @@ paths:
                                 $ref: "#/components/schemas/Subscription"
                 default:
                     $ref: "#/components/responses/Error"
+    /environments/{envId}/apis/{apiId}/subscriptions/{subscriptionId}/_release:
+        parameters:
+            - $ref: "#/components/parameters/envIdParam"
+            - $ref: "#/components/parameters/apiIdParam"
+            - $ref: "#/components/parameters/subscriptionIdParam"
+        post:
+            tags:
+                - API Subscriptions
+            summary: Release the access of a federated API subscription closed by the provider
+            description: |-
+                Release the access of a subscription the provider rejected or revoked. The access is no longer watched, and
+                the agent deletes it from the provider at its next status sync. Refused with a 400 for any other
+                subscription, or one already released.
+
+                User must have the API_SUBSCRIPTION[UPDATE] permission.
+            operationId: releaseApiSubscriptionAccess
+            responses:
+                "200":
+                    description: Access released
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Subscription"
+                default:
+                    $ref: "#/components/responses/Error"
     /environments/{envId}/apis/{apiId}/subscriptions/{subscriptionId}/_close-in-gravitee-only:
         parameters:
             - $ref: "#/components/parameters/envIdParam"
@@ -6236,6 +6261,12 @@ components:
                 agentDowngraded:
                     type: boolean
                     description: Whether an agent that once reported recorded identities connected without them
+                statusSyncError:
+                    type: boolean
+                    description: Whether a watched federated subscription failed its last three status reads in a row (single integration read only)
+                statusSyncFailure:
+                    type: string
+                    description: Why the status sync of the current agent connection could not start, absent when it started
 
         IntegrationWellKnownUrl:
             type: object
@@ -7231,6 +7262,105 @@ components:
                           description: |-
                               Set on a paused federated mTLS subscription: pausing changes nothing in the provider, so the broker
                               still accepts the application's certificate. Read-only.
+                      federatedMtlsCommonName:
+                          type: string
+                          description: |-
+                              The certificate CN of a federated mTLS subscription: the one it was created with, which is the
+                              Solace client username once Solace confirmed it. Read-only.
+                      providerAccess:
+                          $ref: "#/components/schemas/SubscriptionFederatedAccess"
+                      federatedCertificates:
+                          type: array
+                          description: |-
+                              On a federated mTLS subscription, the application's certificates with its CN that are active or
+                              scheduled in Gravitee. Read-only.
+                          items:
+                              $ref: "#/components/schemas/SubscriptionFederatedCertificate"
+        FederatedAccessStatus:
+            type: string
+            description: |-
+                The status of a federated subscription's access as Solace reports it. UNKNOWN when its last read failed or
+                nothing was read yet.
+            enum:
+                - PENDING_APPROVAL
+                - APPROVED
+                - GRANTED
+                - ERROR
+                - NOT_FOUND
+                - REJECTED
+                - REVOKED
+                - UNKNOWN
+        SubscriptionFederatedAccess:
+            type: object
+            description: What Solace last reported on the access of a federated subscription. Read-only.
+            properties:
+                status:
+                    $ref: "#/components/schemas/FederatedAccessStatus"
+                lastKnownStatus:
+                    $ref: "#/components/schemas/FederatedAccessStatus"
+                message:
+                    type: string
+                    description: Solace's message with the status, such as the reason of an error.
+                statusSince:
+                    type: string
+                    format: date-time
+                    description: Since when the access has the last known status.
+                lastReadAt:
+                    type: string
+                    format: date-time
+                    description: When the access was last read successfully.
+                unreadableSince:
+                    type: string
+                    format: date-time
+                    description: Since when the reads of the access fail, for an UNKNOWN status.
+                approvalOverdue:
+                    type: boolean
+                    description: True when the access has been approved in Solace for more than 15 minutes without going live.
+                closedBySolace:
+                    type: string
+                    description: Set when Solace rejected or revoked the access and the subscription was closed for it.
+                    enum:
+                        - REJECTED
+                        - REVOKED
+                liveAccessOnClosedSince:
+                    type: string
+                    format: date-time
+                    description: Since when Solace reports live again the access of this subscription, which Solace closed.
+                releasedAt:
+                    type: string
+                    format: date-time
+                    description: When the access closed by Solace was released, so that the agent deletes it.
+                deletionState:
+                    type: string
+                    description: Where the deletion of a released access stands.
+                    enum:
+                        - PENDING
+                        - LISTED
+                        - DONE
+                deletionLastOutcome:
+                    type: string
+                    description: The agent's last answer to the deletion of a released access.
+                    enum:
+                        - DELETED
+                        - SKIPPED
+                        - FAILED
+        SubscriptionFederatedCertificate:
+            type: object
+            description: A certificate of the application of a federated mTLS subscription. Read-only.
+            properties:
+                subject:
+                    type: string
+                issuer:
+                    type: string
+                notBefore:
+                    type: string
+                    format: date-time
+                    description: Start of the certificate's X.509 validity; absent when the certificate cannot be read.
+                notAfter:
+                    type: string
+                    format: date-time
+                    description: End of the certificate's X.509 validity.
+
         SubscriptionStatus:
             type: string
             description: The status of the subscription manageable by the api publisher.

@@ -599,6 +599,7 @@ class CreateHttpApiUseCaseTest {
                         "API_STOPPED",
                         "API_UPDATED",
                         "ASK_FOR_REVIEW",
+                        "FEDERATED_SUBSCRIPTION_ACCESS_ISSUE",
                         "MESSAGE",
                         "NEW_RATING",
                         "NEW_RATING_ANSWER",

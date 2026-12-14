@@ -563,10 +563,19 @@ public class PlanServiceImpl extends AbstractService implements PlanService {
             Plan plan = planRepository.findById(planId).orElseThrow(() -> new PlanNotFoundException(planId));
 
             if (plan.getSecurity() != Plan.PlanSecurityType.KEY_LESS) {
-                int subscriptions = subscriptionService.findByPlan(executionContext, planId).size();
-                if ((plan.getStatus() == Plan.Status.PUBLISHED || plan.getStatus() == Plan.Status.DEPRECATED) && subscriptions > 0) {
+                var subscriptions = subscriptionService.findByPlan(executionContext, planId);
+                if ((plan.getStatus() == Plan.Status.PUBLISHED || plan.getStatus() == Plan.Status.DEPRECATED) && !subscriptions.isEmpty()) {
                     throw new PlanWithSubscriptionsException(planId);
                 }
+                // The accesses the provider closed are no longer watched once their plan is gone: deleted in the provider.
+                federatedSubscriptionsClosureDomainService.releaseClosedByProvider(
+                    subscriptions.stream().map(SubscriptionEntity::getId).toList(),
+                    AuditInfo.builder()
+                        .organizationId(executionContext.getOrganizationId())
+                        .environmentId(executionContext.getEnvironmentId())
+                        .actor(getAuthenticatedUserAsAuditActor())
+                        .build()
+                );
             }
 
             // Delete plan and his flows

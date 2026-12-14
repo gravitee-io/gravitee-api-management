@@ -1,0 +1,23 @@
+<html>
+	<body style="text-align: center;">
+		<header>
+			<#include "header.html" />
+		</header>
+		<div style="margin-top: 50px; color: #424e5a;">
+			<h3>Hi,</h3>
+			<#if providerAccessStatus == "ERROR">
+			<p>Solace reports the access of application <code>${application.name}</code> to API <code>${api.name}</code> (plan "${plan.name}") in Error. The subscription stays accepted.</p>
+			<#if providerAccessMessage??>
+			Solace's message
+			<p style="border: 1px solid grey; margin: 0 32px; padding: 16px; font-style: italic;">${providerAccessMessage?html}</p>
+			<#else>
+			<p>Solace gives no reason for this state: open access request <code>${accessRequestId?html}</code> of application registration <code>${registrationId?html}</code> in Event Portal to see it.</p>
+			</#if>
+			<p>Fix the access request in Event Portal; the next status sync shows its new state. Or close the subscription.</p>
+			<#else>
+			<p>Solace no longer shows the access of application <code>${application.name}</code> to API <code>${api.name}</code> (plan "${plan.name}"). The subscription stays accepted and Gravitee will not close it on its own.</p>
+			<p>An environment admin can close it in Gravitee only.</p>
+			</#if>
+		</div>
+	</body>
+</html>

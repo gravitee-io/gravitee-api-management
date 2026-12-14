@@ -39,6 +39,7 @@ import static org.mockito.Mockito.argThat;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -57,6 +58,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.federated_subscription_status.crud_service.FederatedSubscriptionStatusCrudService;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
 import io.gravitee.apim.core.notification.model.UserNotificationTemplateData;
 import io.gravitee.apim.core.subscription.domain_service.AcceptSubscriptionDomainService;
@@ -182,6 +184,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -218,6 +221,9 @@ public class SubscriptionServiceTest {
 
     @InjectMocks
     private SubscriptionServiceImpl subscriptionService = new SubscriptionServiceImpl();
+
+    @Mock
+    private FederatedSubscriptionStatusCrudService federatedSubscriptionStatusCrudService;
 
     @Mock
     private PlanSearchService planSearchService;
@@ -1227,6 +1233,17 @@ public class SubscriptionServiceTest {
         assertThat(caller.getValue().environmentId()).isEqualTo(GraviteeContext.getExecutionContext().getEnvironmentId());
         assertThat(caller.getValue().actor()).isNotNull();
         verify(subscriptionRepository, never()).delete(any());
+    }
+
+    @Test
+    public void should_delete_the_provider_status_with_the_subscription() throws Exception {
+        when(subscriptionRepository.findById(SUBSCRIPTION_ID)).thenReturn(Optional.of(subscription));
+
+        subscriptionService.delete(GraviteeContext.getExecutionContext(), SUBSCRIPTION_ID);
+
+        InOrder inOrder = inOrder(subscriptionRepository, federatedSubscriptionStatusCrudService);
+        inOrder.verify(subscriptionRepository).delete(SUBSCRIPTION_ID);
+        inOrder.verify(federatedSubscriptionStatusCrudService).delete(SUBSCRIPTION_ID);
     }
 
     @Test

@@ -32,10 +32,14 @@ import fixtures.ApplicationFixtures;
 import fixtures.PlanFixtures;
 import fixtures.SubscriptionFixtures;
 import fixtures.UserFixtures;
+import inmemory.FederatedSubscriptionStatusCrudServiceInMemory;
 import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
+import io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificate;
 import io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificateFlag;
+import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
 import io.gravitee.repository.management.model.ApplicationType;
 import io.gravitee.rest.api.management.v2.rest.model.Error;
+import io.gravitee.rest.api.management.v2.rest.model.FederatedAccessStatus;
 import io.gravitee.rest.api.management.v2.rest.model.PlanSecurityType;
 import io.gravitee.rest.api.management.v2.rest.model.Subscription;
 import io.gravitee.rest.api.management.v2.rest.model.SubscriptionCertificateFlag;
@@ -55,6 +59,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -63,6 +68,14 @@ public class ApiSubscriptionsResource_GetTest extends AbstractApiSubscriptionsRe
 
     @Autowired
     private FederatedMtlsCertificateRulesDomainService federatedMtlsCertificateRulesDomainService;
+
+    @Autowired
+    private FederatedSubscriptionStatusCrudServiceInMemory federatedSubscriptionStatusCrudService;
+
+    @AfterEach
+    void resetFederatedStatuses() {
+        federatedSubscriptionStatusCrudService.reset();
+    }
 
     @Override
     protected String contextPath() {
@@ -136,6 +149,104 @@ public class ApiSubscriptionsResource_GetTest extends AbstractApiSubscriptionsRe
 
         var subscription = response.readEntity(Subscription.class);
         assertEquals(subscriptionEntity.getId(), subscription.getId());
+    }
+
+    @Test
+    public void should_return_the_solace_access_and_certificates_of_a_federated_mtls_subscription() {
+        Mockito.reset(federatedMtlsCertificateRulesDomainService);
+        var readAt = Date.from(Instant.parse("2026-07-15T12:00:00Z"));
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(
+            SubscriptionFixtures.aSubscriptionEntity()
+                .toBuilder()
+                .id(SUBSCRIPTION)
+                .api(API)
+                .plan(PLAN)
+                .application(APPLICATION)
+                .status(SubscriptionStatus.PENDING)
+                .federatedMtlsCommonName("consumer_alpha")
+                .build()
+        );
+        federatedSubscriptionStatusCrudService.initWith(
+            List.of(
+                FederatedSubscriptionStatus.builder()
+                    .subscriptionId(SUBSCRIPTION)
+                    .status(FederatedSubscriptionStatus.Status.PENDING_APPROVAL)
+                    .lastReadAt(readAt)
+                    .build()
+            )
+        );
+        when(federatedMtlsCertificateRulesDomainService.certificatesOf(APPLICATION, "consumer_alpha")).thenReturn(
+            List.of(new FederatedMtlsCertificate("CN=consumer_alpha", "CN=Example CA", readAt, readAt))
+        );
+
+        final Response response = rootTarget().request().get();
+        assertEquals(OK_200, response.getStatus());
+
+        var subscription = response.readEntity(Subscription.class);
+        assertEquals("consumer_alpha", subscription.getFederatedMtlsCommonName());
+        assertNotNull(subscription.getProviderAccess());
+        assertEquals(FederatedAccessStatus.PENDING_APPROVAL, subscription.getProviderAccess().getStatus());
+        assertEquals(readAt.toInstant(), subscription.getProviderAccess().getLastReadAt().toInstant());
+        assertEquals("CN=Example CA", subscription.getFederatedCertificates().getFirst().getIssuer());
+        assertEquals(readAt.toInstant(), subscription.getFederatedCertificates().getFirst().getNotAfter().toInstant());
+    }
+
+    @Test
+    public void should_return_an_unknown_provider_access_for_an_accepted_mtls_subscription_not_read_yet() {
+        Mockito.reset(federatedMtlsCertificateRulesDomainService);
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(
+            SubscriptionFixtures.aSubscriptionEntity()
+                .toBuilder()
+                .id(SUBSCRIPTION)
+                .api(API)
+                .plan(PLAN)
+                .application(APPLICATION)
+                .status(SubscriptionStatus.ACCEPTED)
+                .federatedMtlsCommonName("consumer_alpha")
+                .build()
+        );
+        federatedSubscriptionStatusCrudService.initWith(List.of());
+
+        final Response response = rootTarget().request().get();
+        assertEquals(OK_200, response.getStatus());
+
+        var subscription = response.readEntity(Subscription.class);
+        assertEquals(FederatedAccessStatus.UNKNOWN, subscription.getProviderAccess().getStatus());
+        assertNull(subscription.getProviderAccess().getLastKnownStatus());
+    }
+
+    @Test
+    public void should_return_the_subscription_without_its_federated_access_when_it_cannot_be_read() {
+        Mockito.reset(federatedMtlsCertificateRulesDomainService);
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(
+            SubscriptionFixtures.aSubscriptionEntity()
+                .toBuilder()
+                .id(SUBSCRIPTION)
+                .api(API)
+                .plan(PLAN)
+                .application(APPLICATION)
+                .status(SubscriptionStatus.ACCEPTED)
+                .federatedMtlsCommonName("consumer_alpha")
+                .build()
+        );
+        federatedSubscriptionStatusCrudService.initWith(
+            List.of(
+                FederatedSubscriptionStatus.builder()
+                    .subscriptionId(SUBSCRIPTION)
+                    .status(FederatedSubscriptionStatus.Status.GRANTED)
+                    .build()
+            )
+        );
+        when(federatedMtlsCertificateRulesDomainService.certificatesOf(APPLICATION, "consumer_alpha")).thenThrow(
+            new IllegalStateException("certificates unavailable")
+        );
+
+        final Response response = rootTarget().request().get();
+        assertEquals(OK_200, response.getStatus());
+
+        var subscription = response.readEntity(Subscription.class);
+        assertEquals(SUBSCRIPTION, subscription.getId());
+        assertNull(subscription.getProviderAccess());
     }
 
     @Test

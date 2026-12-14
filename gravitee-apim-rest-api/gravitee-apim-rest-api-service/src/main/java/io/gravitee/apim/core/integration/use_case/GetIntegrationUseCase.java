@@ -20,6 +20,7 @@ import static io.gravitee.apim.core.exception.NotAllowedDomainException.noLicens
 import io.gravitee.apim.core.UseCase;
 import io.gravitee.apim.core.application.query_service.ApplicationQueryService;
 import io.gravitee.apim.core.async_job.query_service.AsyncJobQueryService;
+import io.gravitee.apim.core.federated_subscription_status.crud_service.FederatedSubscriptionStatusCrudService;
 import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
 import io.gravitee.apim.core.integration.exception.IntegrationNotFoundException;
 import io.gravitee.apim.core.integration.model.Integration;
@@ -45,6 +46,7 @@ public class GetIntegrationUseCase {
     private final IntegrationAgent integrationAgent;
     private final IntegrationPrimaryOwnerDomainService integrationPrimaryOwnerDomainService;
     private final ApplicationQueryService applicationQueryService;
+    private final FederatedSubscriptionStatusCrudService federatedSubscriptionStatusCrudService;
 
     public Output execute(Input input) {
         var integrationId = input.integrationId();
@@ -72,6 +74,7 @@ public class GetIntegrationUseCase {
                 var pendingJob = asyncJobQueryService.findPendingJobFor(integrationId);
 
                 var view = new IntegrationView(apiIntegration, agentStatus, pendingJob.orElse(null), primaryOwner);
+                view.setStatusSyncError(federatedSubscriptionStatusCrudService.hasStatusSyncError(integrationId));
                 if (apiIntegration.hasMtlsRegistrations()) {
                     var reserved = applicationQueryService.findByClientIdPrefix(
                         input.environmentId(),

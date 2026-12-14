@@ -24,6 +24,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -33,6 +34,8 @@ import static org.mockito.Mockito.when;
 import fixtures.core.model.IntegrationFixture;
 import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationAgentState;
+import io.gravitee.apim.core.integration.model.IntegrationApi;
+import io.gravitee.apim.core.integration.model.ProductPlanSetting;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.IntegrationRepository;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
@@ -285,8 +288,98 @@ class IntegrationCrudServiceImplTest {
                 true
             );
 
-            assertThatThrownBy(() -> service.updateAgentState(INTEGRATION_ID, state -> state)).isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() ->
+                service.updateAgentState(INTEGRATION_ID, state -> state.withStatusSyncFailure("Status sync not started"))
+            ).isInstanceOf(IllegalStateException.class);
             verify(integrationRepository, times(5)).updateAgentState(any(), anyLong(), any(), any());
+        }
+
+        @Test
+        @SneakyThrows
+        void should_write_nothing_when_the_change_returns_an_equal_state() {
+            when(integrationRepository.findByIntegrationId(INTEGRATION_ID)).thenReturn(Optional.of(stored(storedState(1, null))));
+            lenient().when(integrationRepository.updateAgentState(any(), anyLong(), any(), any())).thenReturn(true);
+
+            var result = service.updateAgentState(INTEGRATION_ID, state -> state.withBrokers(null));
+
+            assertThat(result).isPresent();
+            verify(integrationRepository, never()).updateAgentState(any(), anyLong(), any(), any());
+        }
+
+        @Test
+        @SneakyThrows
+        void should_write_nothing_when_a_report_repeats_the_stored_brokers_and_settings() {
+            var stored = storedState(
+                1,
+                Map.of(
+                    PRODUCT_P,
+                    new io.gravitee.repository.management.model.integration.IntegrationAgentState.ProductPlanSetting(
+                        List.of("MTLS"),
+                        "ATTRIBUTE"
+                    )
+                )
+            )
+                .toBuilder()
+                .brokers(
+                    Map.of(
+                        PRODUCT_P,
+                        new io.gravitee.repository.management.model.integration.IntegrationAgentState.Broker(
+                            "ms-1",
+                            "cs-1",
+                            "EXISTS",
+                            "ENABLED",
+                            "REACHABLE"
+                        )
+                    )
+                )
+                .statusSyncFailure("Status sync not started")
+                .build();
+            when(integrationRepository.findByIntegrationId(INTEGRATION_ID)).thenReturn(Optional.of(stored(stored)));
+            lenient().when(integrationRepository.updateAgentState(any(), anyLong(), any(), any())).thenReturn(true);
+
+            service.updateAgentState(INTEGRATION_ID, state ->
+                state
+                    .organizationRead("org-1")
+                    .withBrokers(Map.of(PRODUCT_P, new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", "REACHABLE")))
+                    .withProductPlanSettings(
+                        Map.of(
+                            PRODUCT_P,
+                            new ProductPlanSetting(List.of(IntegrationApi.PlanType.MTLS), ProductPlanSetting.Source.ATTRIBUTE)
+                        )
+                    )
+                    .withStatusSyncFailure("Status sync not started")
+            );
+
+            verify(integrationRepository, never()).updateAgentState(any(), anyLong(), any(), any());
+        }
+
+        @Test
+        @SneakyThrows
+        void should_write_the_brokers_and_the_status_sync_failure() {
+            when(integrationRepository.findByIntegrationId(INTEGRATION_ID)).thenReturn(Optional.of(stored(storedState(1, null))));
+            when(integrationRepository.updateAgentState(any(), anyLong(), any(), any())).thenReturn(true);
+
+            service.updateAgentState(INTEGRATION_ID, state ->
+                state
+                    .withBrokers(Map.of(PRODUCT_P, new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", "REACHABLE")))
+                    .withStatusSyncFailure("Status sync not started")
+            );
+
+            var captor = ArgumentCaptor.forClass(io.gravitee.repository.management.model.integration.IntegrationAgentState.class);
+            verify(integrationRepository).updateAgentState(eq(INTEGRATION_ID), eq(1L), eq("org-1"), captor.capture());
+            assertThat(captor.getValue().getBrokers()).containsExactly(
+                Map.entry(
+                    PRODUCT_P,
+                    new io.gravitee.repository.management.model.integration.IntegrationAgentState.Broker(
+                        "ms-1",
+                        "cs-1",
+                        "EXISTS",
+                        "ENABLED",
+                        "REACHABLE"
+                    )
+                )
+            );
+            assertThat(captor.getValue().getStatusSyncFailure()).isEqualTo("Status sync not started");
         }
 
         @Test
