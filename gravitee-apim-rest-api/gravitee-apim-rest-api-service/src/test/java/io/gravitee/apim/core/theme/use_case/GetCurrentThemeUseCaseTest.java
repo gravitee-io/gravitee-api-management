@@ -192,6 +192,138 @@ public class GetCurrentThemeUseCaseTest {
             });
     }
 
+<<<<<<< HEAD
+=======
+    @Test
+    void should_return_portal_referenced_theme_when_portal_id_provided() {
+        var portalTheme = aPortalNextTheme(false).toBuilder().id("portal-attached-theme").build();
+        var envWideTheme = aPortalNextTheme(true).toBuilder().id("env-enabled-theme").build();
+        themeCrudService.initWith(List.of(portalTheme, envWideTheme));
+        var portal = aPortalIn(EXECUTION_CONTEXT.getEnvironmentId()).withActiveThemeId("portal-attached-theme");
+        portalCrudService.initWith(List.of(portal));
+
+        var result = cut.execute(
+            GetCurrentThemeUseCase.Input.builder()
+                .type(ThemeType.PORTAL_NEXT)
+                .executionContext(EXECUTION_CONTEXT)
+                .portalId(portal.getId())
+                .build()
+        );
+
+        assertThat(result.result().getId()).isEqualTo("portal-attached-theme");
+    }
+
+    @Test
+    void should_fall_back_to_enabled_theme_when_portal_has_no_active_theme() {
+        var envWideTheme = aPortalNextTheme(true);
+        themeCrudService.initWith(List.of(envWideTheme));
+        var portal = aPortalIn(EXECUTION_CONTEXT.getEnvironmentId());
+        portalCrudService.initWith(List.of(portal));
+
+        var result = cut.execute(
+            GetCurrentThemeUseCase.Input.builder()
+                .type(ThemeType.PORTAL_NEXT)
+                .executionContext(EXECUTION_CONTEXT)
+                .portalId(portal.getId())
+                .build()
+        );
+
+        assertThat(result.result()).isEqualTo(envWideTheme);
+    }
+
+    @Test
+    void should_fall_back_to_enabled_theme_when_portal_id_unknown() {
+        var envWideTheme = aPortalNextTheme(true);
+        themeCrudService.initWith(List.of(envWideTheme));
+
+        var result = cut.execute(
+            GetCurrentThemeUseCase.Input.builder()
+                .type(ThemeType.PORTAL_NEXT)
+                .executionContext(EXECUTION_CONTEXT)
+                .portalId(PortalId.of("00000000-0000-0000-0000-0000000000ff"))
+                .build()
+        );
+
+        assertThat(result.result()).isEqualTo(envWideTheme);
+    }
+
+    @Test
+    void should_complete_omitted_values_with_defaults_for_portal_next_theme() {
+        themeCrudService.initWith(List.of(aPortalNextThemeWithOnlyPrimaryColor("#ee000a")));
+
+        var result = cut.execute(new GetCurrentThemeUseCase.Input(ThemeType.PORTAL_NEXT, EXECUTION_CONTEXT));
+
+        assertThat(result.result().getDefinitionPortalNext()).isEqualTo(defaultDefinitionWithPrimaryColor("#ee000a"));
+    }
+
+    @Test
+    void should_complete_omitted_values_of_the_theme_attached_to_the_portal() {
+        themeCrudService.initWith(List.of(aPortalNextThemeWithOnlyPrimaryColor("#ee000a")));
+        var portal = aPortalIn(EXECUTION_CONTEXT.getEnvironmentId()).withActiveThemeId("portal-next-theme");
+        portalCrudService.initWith(List.of(portal));
+
+        var result = cut.execute(
+            GetCurrentThemeUseCase.Input.builder()
+                .type(ThemeType.PORTAL_NEXT)
+                .executionContext(EXECUTION_CONTEXT)
+                .portalId(portal.getId())
+                .build()
+        );
+
+        assertThat(result.result().getDefinitionPortalNext()).isEqualTo(defaultDefinitionWithPrimaryColor("#ee000a"));
+    }
+
+    @Test
+    void should_treat_blank_values_as_omitted() {
+        var blankDefinition = ThemeDefinition.builder()
+            .color(
+                ThemeDefinition.Color.builder()
+                    .primary("#ee000a")
+                    .secondary("")
+                    .tertiary(" ")
+                    .error("")
+                    .background(ThemeDefinition.Background.builder().page("").card(" ").build())
+                    .build()
+            )
+            .font(ThemeDefinition.Font.builder().fontFamily("").build())
+            .build();
+        themeCrudService.initWith(List.of(aPortalNextTheme(true).toBuilder().definitionPortalNext(blankDefinition).build()));
+
+        var result = cut.execute(new GetCurrentThemeUseCase.Input(ThemeType.PORTAL_NEXT, EXECUTION_CONTEXT));
+
+        assertThat(result.result().getDefinitionPortalNext()).isEqualTo(defaultDefinitionWithPrimaryColor("#ee000a"));
+    }
+
+    @Test
+    void should_complete_a_portal_next_theme_without_definition() {
+        themeCrudService.initWith(List.of(aPortalNextTheme(true).toBuilder().definitionPortalNext(null).build()));
+
+        var result = cut.execute(new GetCurrentThemeUseCase.Input(ThemeType.PORTAL_NEXT, EXECUTION_CONTEXT));
+
+        assertThat(result.result().getDefinitionPortalNext()).isEqualTo(
+            defaultDefinitionWithPrimaryColor(EXPECTED_PORTAL_NEXT_THEME_DEFINITION.getColor().getPrimary())
+        );
+    }
+
+    @Test
+    void should_not_persist_completed_values() {
+        themeCrudService.initWith(List.of(aPortalNextThemeWithOnlyPrimaryColor("#ee000a")));
+
+        cut.execute(new GetCurrentThemeUseCase.Input(ThemeType.PORTAL_NEXT, EXECUTION_CONTEXT));
+
+        assertThat(themeCrudService.storage()).containsExactly(aPortalNextThemeWithOnlyPrimaryColor("#ee000a"));
+    }
+
+    private Portal aPortalIn(String environmentId) {
+        return PortalFixtures.aPortal(
+            PortalId.of("00000000-0000-0000-0000-0000000000a1"),
+            environmentId,
+            "organization-id",
+            "Default Portal"
+        );
+    }
+
+>>>>>>> 40f7b93 (fix(portal): complete partial themes with the defaults (PORTAL-389) (#24305))
     private Theme aPortalTheme(boolean enabled) {
         var portalDefinition = new io.gravitee.rest.api.model.theme.portal.ThemeDefinition();
         portalDefinition.setData(List.of());
@@ -214,8 +346,44 @@ public class GetCurrentThemeUseCaseTest {
             .type(ThemeType.PORTAL_NEXT)
             .referenceId(EXECUTION_CONTEXT.getEnvironmentId())
             .referenceType(Theme.ReferenceType.ENVIRONMENT)
-            .definitionPortalNext(ThemeDefinition.builder().color(ThemeDefinition.Color.builder().primary("#fff").build()).build())
+            .definitionPortalNext(
+                ThemeDefinition.builder()
+                    .color(
+                        ThemeDefinition.Color.builder()
+                            .primary("#aaa")
+                            .secondary("#bbb")
+                            .tertiary("#ccc")
+                            .error("#ddd")
+                            .background(ThemeDefinition.Background.builder().page("#eee").card("#fafafa").build())
+                            .build()
+                    )
+                    .font(ThemeDefinition.Font.builder().fontFamily("Arial").build())
+                    .build()
+            )
             .enabled(enabled)
+            .build();
+    }
+
+    private Theme aPortalNextThemeWithOnlyPrimaryColor(String primaryColor) {
+        return aPortalNextTheme(true)
+            .toBuilder()
+            .definitionPortalNext(ThemeDefinition.builder().color(ThemeDefinition.Color.builder().primary(primaryColor).build()).build())
+            .build();
+    }
+
+    private ThemeDefinition defaultDefinitionWithPrimaryColor(String primaryColor) {
+        var defaultColor = EXPECTED_PORTAL_NEXT_THEME_DEFINITION.getColor();
+        return ThemeDefinition.builder()
+            .color(
+                ThemeDefinition.Color.builder()
+                    .primary(primaryColor)
+                    .secondary(defaultColor.getSecondary())
+                    .tertiary(defaultColor.getTertiary())
+                    .error(defaultColor.getError())
+                    .background(defaultColor.getBackground())
+                    .build()
+            )
+            .font(EXPECTED_PORTAL_NEXT_THEME_DEFINITION.getFont())
             .build();
     }
 }
