@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.gravitee.gateway.reactive.policy.tracing;
+package io.gravitee.gateway.reactive.core.tracing;
 
 import io.gravitee.gateway.core.logging.LoggableContentType;
 import java.util.function.BooleanSupplier;
@@ -30,4 +30,10 @@ public record LiveSessionBodyCaptureSettings(
     int maxSize,
     LoggableContentType loggableContentType,
     BooleanSupplier memoryPressureGuardActive
-) {}
+) {
+    /**
+     * {@link LiveSessionBodyCaptureSettings}: adds the request or response body to the verbose events. Only a live session
+     * that includes the bodies sets it.
+     */
+    public static final String ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE = "live-session.body.capture";
+}

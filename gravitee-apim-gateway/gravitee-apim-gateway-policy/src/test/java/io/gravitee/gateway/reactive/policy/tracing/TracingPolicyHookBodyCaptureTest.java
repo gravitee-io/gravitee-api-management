@@ -15,15 +15,15 @@
  */
 package io.gravitee.gateway.reactive.policy.tracing;
 
-import static io.gravitee.gateway.reactive.policy.tracing.LiveSessionBodyCapture.ATTR_HTTP_BODY_BINARY;
-import static io.gravitee.gateway.reactive.policy.tracing.LiveSessionBodyCapture.ATTR_HTTP_BODY_NOT_CAPTURED;
-import static io.gravitee.gateway.reactive.policy.tracing.LiveSessionBodyCapture.ATTR_HTTP_BODY_SIZE_DECLARED;
-import static io.gravitee.gateway.reactive.policy.tracing.LiveSessionBodyCapture.ATTR_HTTP_BODY_TRUNCATED;
-import static io.gravitee.gateway.reactive.policy.tracing.LiveSessionBodyCapture.ATTR_HTTP_BODY_UNCHANGED;
-import static io.gravitee.gateway.reactive.policy.tracing.LiveSessionBodyCapture.ATTR_HTTP_REQUEST_BODY;
-import static io.gravitee.gateway.reactive.policy.tracing.LiveSessionBodyCapture.ATTR_HTTP_REQUEST_BODY_SIZE;
-import static io.gravitee.gateway.reactive.policy.tracing.LiveSessionBodyCapture.ATTR_HTTP_RESPONSE_BODY;
-import static io.gravitee.gateway.reactive.policy.tracing.LiveSessionBodyCapture.ATTR_HTTP_RESPONSE_BODY_SIZE;
+import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_HTTP_BODY_BINARY;
+import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_HTTP_BODY_NOT_CAPTURED;
+import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_HTTP_BODY_SIZE_DECLARED;
+import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_HTTP_BODY_TRUNCATED;
+import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_HTTP_BODY_UNCHANGED;
+import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_HTTP_REQUEST_BODY;
+import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_HTTP_REQUEST_BODY_SIZE;
+import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_HTTP_RESPONSE_BODY;
+import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_HTTP_RESPONSE_BODY_SIZE;
 import static io.gravitee.gateway.reactive.policy.tracing.LiveSessionFixture.chunks;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -42,6 +42,7 @@ import io.gravitee.gateway.opentelemetry.TracingContext;
 import io.gravitee.gateway.reactive.api.ExecutionPhase;
 import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
 import io.gravitee.gateway.reactive.core.context.BufferedBodyReader;
+import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCaptureSettings;
 import io.gravitee.gateway.reactive.core.v4.analytics.AnalyticsContext;
 import io.gravitee.gateway.reactive.core.v4.analytics.LoggingContext;
 import io.gravitee.node.api.opentelemetry.internal.InternalRequest;
@@ -115,7 +116,7 @@ class TracingPolicyHookBodyCaptureTest {
         @Test
         void should_capture_no_body_when_the_capture_attribute_holds_no_settings() {
             // Given
-            fixture.ctx.putInternalAttribute(TracingPolicyHook.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE, true);
+            fixture.ctx.putInternalAttribute(LiveSessionBodyCaptureSettings.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE, true);
             fixture.request.withBody(JSON, chunks("{}"), 2);
 
             // When
