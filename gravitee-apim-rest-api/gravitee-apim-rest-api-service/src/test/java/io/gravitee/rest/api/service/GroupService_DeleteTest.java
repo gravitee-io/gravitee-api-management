@@ -397,6 +397,17 @@ public class GroupService_DeleteTest {
         when(applicationRepository.findByGroups(Collections.singletonList(GROUP_ID))).thenReturn(
             new HashSet<>(Collections.singletonList(application))
         );
+        when(applicationRepository.findById("APP_ID")).thenReturn(
+            Optional.of(
+                Application.builder()
+                    .id("APP_ID")
+                    .groups(new HashSet<>(Set.of(GROUP_ID, ANOTHER_GROUP_ID)))
+                    .domain("https://app.example.com")
+                    .picture("picture")
+                    .background("background")
+                    .build()
+            )
+        );
         when(apiProductsRepository.findByEnvironmentId(GraviteeContext.getExecutionContext().getEnvironmentId())).thenReturn(
             Collections.emptySet()
         );
@@ -430,6 +441,14 @@ public class GroupService_DeleteTest {
         verify(applicationRepository, times(1)).update(argThat(applicationArg -> !applicationArg.getGroups().contains(GROUP_ID)));
         verify(applicationRepository).update(
             argThat(app -> app.getGroups().size() == 1 && !app.getGroups().contains(GROUP_ID) && app.getGroups().contains(ANOTHER_GROUP_ID))
+        );
+        verify(applicationRepository).update(
+            argThat(
+                app ->
+                    "https://app.example.com".equals(app.getDomain()) &&
+                    "picture".equals(app.getPicture()) &&
+                    "background".equals(app.getBackground())
+            )
         );
     }
 
