@@ -43,7 +43,7 @@ class GetAmConnectionUseCaseTest {
 
     @Test
     void should_return_empty_baseUrl_and_no_token_when_nothing_saved() {
-        when(repository.findByOrg("ORG")).thenReturn(Optional.empty());
+        when(repository.findByOrgWithoutToken("ORG")).thenReturn(Optional.empty());
         when(repository.hasTokenForOrg("ORG")).thenReturn(false);
 
         var output = useCase.execute(new GetAmConnectionUseCase.Input("ORG"));
@@ -54,7 +54,7 @@ class GetAmConnectionUseCaseTest {
 
     @Test
     void should_report_token_present_even_when_decrypt_failed() {
-        when(repository.findByOrg("ORG")).thenReturn(
+        when(repository.findByOrgWithoutToken("ORG")).thenReturn(
             Optional.of(new AmConnection("https://am.example", null, null, null, null, null, null))
         );
         when(repository.hasTokenForOrg("ORG")).thenReturn(true);
