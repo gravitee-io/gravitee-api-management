@@ -136,7 +136,10 @@ class ValidatePortalListingUseCaseTest {
         void should_report_an_api_another_listing_already_puts_in_the_navigation() {
             write.execute(aListing(OTHER_LISTING_ID, new PortalListingApiEntry("pets-api", "/projects/alpha", 1)));
 
-            assertReportsTheWriteRefusal(aListing(LISTING_ID, new PortalListingApiEntry("pets-api", "/projects/alpha", 1)), "");
+            assertReportsTheWriteRefusal(
+                aListing(LISTING_ID, new PortalListingApiEntry("pets-api", "/projects/alpha", 1)),
+                "Parent item with provided id does not exist"
+            );
         }
 
         private void assertReportsTheWriteRefusal(CreateOrUpdatePortalListingUseCase.Input input, String expectedInMessage) {

@@ -190,7 +190,7 @@ class ValidatePortalDocumentationUseCaseTest {
         void should_report_a_second_homepage() {
             syncDomainService.materialize(AUDIT_INFO, homepageContent("home-1", "Home"), PortalArea.HOMEPAGE, null);
 
-            assertReportsTheWriteRefusal(writeValidator, homepageInput("home-2", "Home 2"), "");
+            assertReportsTheWriteRefusal(writeValidator, homepageInput("home-2", "Home 2"), "Homepage already exists");
         }
     }
 
@@ -307,25 +307,30 @@ class ValidatePortalDocumentationUseCaseTest {
         );
         var storageBefore = List.copyOf(navCrudService.storage());
 
-        var output = useCase.execute(
-            new CreateOrUpdatePortalDocumentationUseCase.Input(
-                AUDIT_INFO,
-                DOC_ID,
-                PORTAL_ID,
-                "Getting Started",
-                PortalPageContentType.GRAVITEE_MARKDOWN,
-                "# New content",
-                null,
-                0,
-                PortalArea.HOMEPAGE,
-                null
-            )
+        var input = new CreateOrUpdatePortalDocumentationUseCase.Input(
+            AUDIT_INFO,
+            DOC_ID,
+            PORTAL_ID,
+            "Getting Started",
+            PortalPageContentType.GRAVITEE_MARKDOWN,
+            "# New content",
+            null,
+            0,
+            PortalArea.HOMEPAGE,
+            null
         );
 
+        var output = useCase.execute(input);
+
+        assertThat(navCrudService.storage()).containsExactlyInAnyOrderElementsOf(storageBefore);
+        var refusal = catchThrowable(() -> write.execute(input));
+        assertThat(refusal).isInstanceOf(HomepageAlreadyExistsException.class);
         assertThat(output.errors())
             .singleElement()
-            .satisfies(error -> assertThat(error.isSevere()).isTrue());
-        assertThat(navCrudService.storage()).containsExactlyInAnyOrderElementsOf(storageBefore);
+            .satisfies(error -> {
+                assertThat(error.isSevere()).isTrue();
+                assertThat(error.getMessage()).isEqualTo(refusal.getMessage());
+            });
     }
 
     private static CreateOrUpdatePortalDocumentationUseCase.Input homepageInput(String hrid, String name) {
