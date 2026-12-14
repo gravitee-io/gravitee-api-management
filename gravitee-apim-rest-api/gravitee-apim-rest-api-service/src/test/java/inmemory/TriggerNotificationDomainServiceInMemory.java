@@ -38,6 +38,7 @@ public class TriggerNotificationDomainServiceInMemory implements TriggerNotifica
     private final List<ApplicationNotification> applicationNotifications = new ArrayList<>();
     private final List<PortalHookContext> portalNotifications = new ArrayList<>();
     private final List<ApiHookContext> primaryOwnerNotifications = new ArrayList<>();
+    private RuntimeException primaryOwnerNotificationFailure;
 
     @Override
     public void triggerApiNotification(String organizationId, String environmentId, ApiHookContext hookContext) {
@@ -56,6 +57,9 @@ public class TriggerNotificationDomainServiceInMemory implements TriggerNotifica
 
     @Override
     public void triggerApiNotificationToPrimaryOwner(String organizationId, String environmentId, ApiHookContext context) {
+        if (primaryOwnerNotificationFailure != null) {
+            throw primaryOwnerNotificationFailure;
+        }
         hookNotifications.add(context);
         primaryOwnerNotifications.add(context);
     }
@@ -103,7 +107,13 @@ public class TriggerNotificationDomainServiceInMemory implements TriggerNotifica
         return Collections.unmodifiableList(primaryOwnerNotifications);
     }
 
+    /** Every later notification to an API primary owner throws this failure. */
+    public void failPrimaryOwnerNotifications(RuntimeException failure) {
+        primaryOwnerNotificationFailure = failure;
+    }
+
     public void reset() {
+        primaryOwnerNotificationFailure = null;
         hookNotifications.clear();
         applicationNotifications.clear();
         portalNotifications.clear();

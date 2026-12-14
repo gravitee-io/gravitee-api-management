@@ -60,6 +60,7 @@ public class FederatedSubscriptionsClosureDomainService {
 
     static final String LEFTOVERS_WARNING =
         "Access at the provider may remain for subscriptions closed in Gravitee only, closed by the provider and not released, " +
+        "whose deletion in the provider is not done yet, " +
         "or rejected after their subscribe was sent: " +
         "remove it there, then acknowledge";
 
@@ -178,8 +179,9 @@ public class FederatedSubscriptionsClosureDomainService {
     }
 
     /**
-     * Refuses an action that deletes subscriptions whose access may remain in the provider (closed in Gravitee only, or
-     * rejected or pending after their subscribe was sent) unless the caller acknowledged it: the refusal lists their access requests.
+     * Refuses an action that deletes subscriptions whose access may remain in the provider (closed in Gravitee only, closed
+     * by the provider and not released, with a deletion in the provider not done yet, or rejected or pending after their
+     * subscribe was sent) unless the caller acknowledged it: the refusal lists their access requests.
      */
     public void checkLeftoversAcknowledged(Collection<String> subscriptionIds, boolean acknowledged) {
         if (acknowledged) {
@@ -221,7 +223,7 @@ public class FederatedSubscriptionsClosureDomainService {
     /** The subscriptions whose access may remain in the provider, read before they are deleted. */
     public List<SubscriptionEntity> leftovers(Collection<String> subscriptionIds) {
         var subscriptions = subscriptionIds.stream().map(subscriptionCrudService::get).toList();
-        var closedByProvider = closedByProviderAccessDomainService.unreleased(subscriptions);
+        var closedByProvider = closedByProviderAccessDomainService.notDeleted(subscriptions);
         return subscriptions
             .stream()
             .filter(subscription -> isLeftover(subscription) || closedByProvider.contains(subscription.getId()))

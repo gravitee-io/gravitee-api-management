@@ -30,6 +30,7 @@ import io.gravitee.apim.core.flow.crud_service.FlowCrudService;
 import io.gravitee.apim.core.flow.domain_service.ApiResourceNames;
 import io.gravitee.apim.core.flow.domain_service.FlowValidationDomainService;
 import io.gravitee.apim.core.subscription.domain_service.FederatedSubscriptionsClosureDomainService;
+import io.gravitee.apim.infra.adapter.PlanAdapter;
 import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.definition.model.v4.flow.Flow;
 import io.gravitee.definition.model.v4.plan.PlanMode;
@@ -47,6 +48,7 @@ import io.gravitee.rest.api.model.PageEntity;
 import io.gravitee.rest.api.model.PlanSecurityEntity;
 import io.gravitee.rest.api.model.PlansConfigurationEntity;
 import io.gravitee.rest.api.model.SubscriptionEntity;
+import io.gravitee.rest.api.model.SubscriptionStatus;
 import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import io.gravitee.rest.api.model.v4.nativeapi.NativePlanEntity;
@@ -116,6 +118,10 @@ import org.springframework.stereotype.Component;
 @Component("PlanServiceImplV4")
 public class PlanServiceImpl extends AbstractService implements PlanService {
 
+    private static final Set<SubscriptionStatus> ENDED_SUBSCRIPTION_STATUSES = Set.of(
+        SubscriptionStatus.CLOSED,
+        SubscriptionStatus.REJECTED
+    );
     private static final List<PlanSecurityEntity> DEFAULT_SECURITY_LIST = Collections.unmodifiableList(
         Arrays.asList(
             new PlanSecurityEntity("mtls", "mTLS", "mtls"),
@@ -507,16 +513,11 @@ public class PlanServiceImpl extends AbstractService implements PlanService {
 
             // Close subscriptions
             if (plan.getSecurity() != Plan.PlanSecurityType.KEY_LESS) {
-                var auditInfo = AuditInfo.builder()
-                    .organizationId(executionContext.getOrganizationId())
-                    .environmentId(executionContext.getEnvironmentId())
-                    .actor(getAuthenticatedUserAsAuditActor())
-                    .build();
                 // No close-in-Gravitee-only path here: a consumer whose provider cannot confirm the close is closed one
                 // by one on the subscription, where the caller acknowledges the access left at the provider.
                 federatedSubscriptionsClosureDomainService.closeAll(
                     subscriptionService.findByPlan(executionContext, planId).stream().map(SubscriptionEntity::getId).toList(),
-                    auditInfo
+                    auditInfo(executionContext)
                 );
             }
 
@@ -559,12 +560,19 @@ public class PlanServiceImpl extends AbstractService implements PlanService {
 
     @Override
     public void delete(ExecutionContext executionContext, String planId) {
+        delete(executionContext, planId, false);
+    }
+
+    @Override
+    public void delete(ExecutionContext executionContext, String planId, boolean acknowledged) {
         try {
             log.debug("Delete plan {}", planId);
 
             Plan plan = planRepository.findById(planId).orElseThrow(() -> new PlanNotFoundException(planId));
 
-            if (plan.getSecurity() != Plan.PlanSecurityType.KEY_LESS) {
+            if (isNotFoundAtProvider(plan)) {
+                deleteEndedSubscriptions(executionContext, planId, acknowledged);
+            } else if (plan.getSecurity() != Plan.PlanSecurityType.KEY_LESS) {
                 var subscriptions = subscriptionService.findByPlan(executionContext, planId);
                 if ((plan.getStatus() == Plan.Status.PUBLISHED || plan.getStatus() == Plan.Status.DEPRECATED) && !subscriptions.isEmpty()) {
                     throw new PlanWithSubscriptionsException(planId);
@@ -572,11 +580,7 @@ public class PlanServiceImpl extends AbstractService implements PlanService {
                 // The accesses the provider closed are no longer watched once their plan is gone: deleted in the provider.
                 federatedSubscriptionsClosureDomainService.releaseClosedByProvider(
                     subscriptions.stream().map(SubscriptionEntity::getId).toList(),
-                    AuditInfo.builder()
-                        .organizationId(executionContext.getOrganizationId())
-                        .environmentId(executionContext.getEnvironmentId())
-                        .actor(getAuthenticatedUserAsAuditActor())
-                        .build()
+                    auditInfo(executionContext)
                 );
             }
 
@@ -610,6 +614,39 @@ public class PlanServiceImpl extends AbstractService implements PlanService {
             log.error("An error occurs while trying to delete plan: {}", planId, ex);
             throw new TechnicalManagementException(String.format("An error occurs while trying to delete plan: %s", planId), ex);
         }
+    }
+
+    private static boolean isNotFoundAtProvider(Plan plan) {
+        // null for any plan that is not federated
+        var federatedPlan = PlanAdapter.INSTANCE.deserializeDefinitionFederated(plan);
+        return federatedPlan != null && federatedPlan.isNotFoundAtProvider();
+    }
+
+    /**
+     * A federated plan the provider no longer sends is deleted once every subscription on it has ended (closed or rejected):
+     * those are deleted with it. Subscriptions whose access may remain in the provider, including the accesses the provider
+     * closed, need the caller's acknowledgement: their status is deleted with them, so the agent would never delete them.
+     */
+    private void deleteEndedSubscriptions(ExecutionContext executionContext, String planId, boolean acknowledged) {
+        var subscriptions = subscriptionService.findByPlan(executionContext, planId);
+        if (subscriptions.stream().anyMatch(subscription -> !ENDED_SUBSCRIPTION_STATUSES.contains(subscription.getStatus()))) {
+            throw new PlanWithSubscriptionsException(planId);
+        }
+        var subscriptionIds = subscriptions.stream().map(SubscriptionEntity::getId).toList();
+        federatedSubscriptionsClosureDomainService.checkLeftoversAcknowledged(subscriptionIds, acknowledged);
+        federatedSubscriptionsClosureDomainService.endWatchedLeftovers(
+            federatedSubscriptionsClosureDomainService.leftovers(subscriptionIds),
+            auditInfo(executionContext)
+        );
+        subscriptionIds.forEach(subscriptionId -> subscriptionService.delete(executionContext, subscriptionId));
+    }
+
+    private AuditInfo auditInfo(ExecutionContext executionContext) {
+        return AuditInfo.builder()
+            .organizationId(executionContext.getOrganizationId())
+            .environmentId(executionContext.getEnvironmentId())
+            .actor(getAuthenticatedUserAsAuditActor())
+            .build();
     }
 
     @Override
