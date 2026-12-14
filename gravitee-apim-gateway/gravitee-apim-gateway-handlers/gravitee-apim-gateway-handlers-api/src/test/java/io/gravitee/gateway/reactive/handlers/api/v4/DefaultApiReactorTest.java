@@ -25,6 +25,7 @@ import static io.gravitee.gateway.reactive.core.tracing.InvokerTracingHook.ATTR_
 import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_HTTP_BODY_UNCHANGED;
 import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_HTTP_REQUEST_BODY;
 import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_HTTP_RESPONSE_BODY;
+import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_INTERNAL_LIVE_SESSION_BODY_RESERVATION;
 import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCaptureSettings.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE;
 import static io.gravitee.gateway.reactive.core.v4.entrypoint.DefaultEntrypointConnectorResolver.ATTR_INTERNAL_ENTRYPOINT_CONNECTOR_RESOLVER;
 import static io.gravitee.gateway.reactive.handlers.api.v4.DefaultApiReactor.PENDING_REQUESTS_TIMEOUT_PROPERTY;
@@ -1670,6 +1671,76 @@ class DefaultApiReactorTest {
             Subscription subscription = new Subscription();
             subscription.setApiProductId(apiProductId);
             lenient().when(ctx.getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_SUBSCRIPTION)).thenReturn(subscription);
+        }
+    }
+
+    /**
+     * The bytes a request reserved to capture its bodies for a live session go back to the gateway budget whichever way
+     * the request ends.
+     */
+    @Nested
+    class LiveSessionBodyBudgetRelease {
+
+        private static final long RESERVED = 30;
+
+        private final LiveSessionBodyBudget budget = new LiveSessionBodyBudget(100);
+        private final AtomicReference<Long> reservation = new AtomicReference<>();
+
+        @BeforeEach
+        void givenARequestHoldingAReservation() {
+            budget.tryReserve(RESERVED);
+            reservation.set(RESERVED);
+            lenient()
+                .when(ctx.getInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE))
+                .thenReturn(new LiveSessionBodyCaptureSettings(1024, new LoggableContentType(), () -> false, budget));
+            lenient()
+                .when(ctx.getInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODY_RESERVATION))
+                .thenAnswer(invocation -> reservation.get());
+            lenient()
+                .doAnswer(invocation -> {
+                    reservation.set(null);
+                    return null;
+                })
+                .when(ctx)
+                .removeInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODY_RESERVATION);
+        }
+
+        @Test
+        void should_give_back_the_reservation_when_the_request_completes() {
+            // When
+            cut.handle(ctx).test().assertComplete();
+
+            // Then
+            assertThat(budget.reserved()).isZero();
+            assertThat(reservation.get()).isNull();
+        }
+
+        @Test
+        void should_give_back_the_reservation_when_the_request_fails() {
+            // Given
+            when(apiFlowChain.execute(ctx, ExecutionPhase.REQUEST)).thenReturn(
+                Completable.error(new IllegalStateException("policy failed"))
+            );
+
+            // When
+            cut.handle(ctx).test().assertComplete();
+
+            // Then
+            assertThat(budget.reserved()).isZero();
+        }
+
+        @Test
+        void should_give_back_the_reservation_when_the_client_aborts_the_request() {
+            // Given
+            when(apiFlowChain.execute(ctx, ExecutionPhase.REQUEST)).thenReturn(Completable.never());
+            TestObserver<Void> obs = cut.handle(ctx).test();
+            assertThat(budget.reserved()).isEqualTo(RESERVED);
+
+            // When
+            obs.dispose();
+
+            // Then
+            assertThat(budget.reserved()).isZero();
         }
     }
 
