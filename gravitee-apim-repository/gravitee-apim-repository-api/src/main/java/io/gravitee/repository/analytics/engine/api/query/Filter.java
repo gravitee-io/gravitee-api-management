@@ -41,6 +41,7 @@ public record Filter(FilterName name, Operator operator, Object value) {
         CONSUMER_IP,
         USER,
         HTTP_USER_AGENT_OS_NAME,
+        HTTP_USER_AGENT_NAME,
         HTTP_USER_AGENT_DEVICE,
         MESSAGE_CONNECTOR_TYPE,
         MESSAGE_CONNECTOR_ID,

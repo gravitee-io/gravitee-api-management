@@ -196,6 +196,7 @@ public class FilterValuesQueryServiceImpl implements FilterValuesQueryService {
             case CONSUMER_IP -> "remote-address";
             case USER -> "user";
             case HTTP_USER_AGENT_OS_NAME -> "user_agent.os_name";
+            case HTTP_USER_AGENT_NAME -> "user_agent.name";
             case HTTP_USER_AGENT_DEVICE -> "user_agent.device.name";
             case LLM_PROXY_MODEL -> "additional-metrics.keyword_llm-proxy_model";
             case LLM_PROXY_PROVIDER -> "additional-metrics.keyword_llm-proxy_provider";

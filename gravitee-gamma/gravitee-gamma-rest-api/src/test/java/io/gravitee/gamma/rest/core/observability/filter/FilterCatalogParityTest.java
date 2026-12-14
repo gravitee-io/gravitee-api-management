@@ -75,6 +75,7 @@ class FilterCatalogParityTest {
             "GEO_IP_REGION",
             "CONSUMER_IP",
             "HTTP_USER_AGENT_DEVICE",
+            "HTTP_USER_AGENT_NAME",
             "HTTP_USER_AGENT_OS_NAME",
         }
     )

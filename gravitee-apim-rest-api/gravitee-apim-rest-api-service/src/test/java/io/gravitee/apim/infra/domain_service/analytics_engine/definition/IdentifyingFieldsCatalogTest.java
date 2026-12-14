@@ -67,6 +67,7 @@ class IdentifyingFieldsCatalogTest {
         HTTP_REQUEST_CONTENT_LENGTH,
         HTTP_RESPONSE_CONTENT_LENGTH,
         HTTP_USER_AGENT_OS_NAME,
+        HTTP_USER_AGENT_NAME,
         HTTP_USER_AGENT_DEVICE,
         GEO_IP_COUNTRY,
         GEO_IP_REGION,

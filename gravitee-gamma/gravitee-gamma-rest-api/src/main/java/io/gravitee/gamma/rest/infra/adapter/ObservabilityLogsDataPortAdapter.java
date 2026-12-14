@@ -131,6 +131,7 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
         "GEO_IP_CITY",
         "GEO_IP_CONTINENT",
         "HTTP_USER_AGENT_OS_NAME",
+        "HTTP_USER_AGENT_NAME",
         "HTTP_USER_AGENT_DEVICE",
         "GATEWAY"
     );
@@ -490,7 +491,11 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
                     if (values.isEmpty() || values.stream().allMatch(value -> value == null || value.isBlank())) {
                         throw UnsupportedObservabilityFilterException.blankValue("ENDPOINT");
                     }
-                    endpoint = values.getFirst();
+                    endpoint = values
+                        .stream()
+                        .filter(value -> value != null && !value.isBlank())
+                        .findFirst()
+                        .orElse(null);
                 }
                 case "HTTP_GATEWAY_RESPONSE_TIME" -> {
                     if (!values.isEmpty()) {

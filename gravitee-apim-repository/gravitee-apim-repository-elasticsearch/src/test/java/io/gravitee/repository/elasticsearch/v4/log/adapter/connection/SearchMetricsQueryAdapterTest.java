@@ -330,6 +330,7 @@ class SearchMetricsQueryAdapterTest {
             Arguments.of("GEO_IP_CITY", Operator.EQ, List.of("Paris"), "geoip.city_name"),
             Arguments.of("GEO_IP_CONTINENT", Operator.EQ, List.of("EU"), "geoip.continent_name"),
             Arguments.of("HTTP_USER_AGENT_OS_NAME", Operator.EQ, List.of("Linux"), "user_agent.os_name"),
+            Arguments.of("HTTP_USER_AGENT_NAME", Operator.EQ, List.of("Chrome"), "user_agent.name"),
             Arguments.of("HTTP_USER_AGENT_DEVICE", Operator.EQ, List.of("Other"), "user_agent.device.name"),
             Arguments.of("GATEWAY", Operator.EQ, List.of("gw-1"), "gateway")
         );

@@ -22,6 +22,7 @@ export type HttpFacetName =
   | 'HTTP_PATH'
   | 'HTTP_PATH_MAPPING'
   | 'HTTP_USER_AGENT_OS_NAME'
+  | 'HTTP_USER_AGENT_NAME'
   | 'HTTP_USER_AGENT_DEVICE';
 
 export type GeoIpFacetName = 'GEO_IP_COUNTRY' | 'GEO_IP_REGION' | 'GEO_IP_CITY' | 'GEO_IP_CONTINENT';

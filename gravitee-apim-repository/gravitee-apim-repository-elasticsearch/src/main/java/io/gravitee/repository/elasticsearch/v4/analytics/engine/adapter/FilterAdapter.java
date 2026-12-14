@@ -64,6 +64,7 @@ public class FilterAdapter {
         Filter.Name.CONSUMER_IP,
         Filter.Name.USER,
         Filter.Name.HTTP_USER_AGENT_OS_NAME,
+        Filter.Name.HTTP_USER_AGENT_NAME,
         Filter.Name.HTTP_USER_AGENT_DEVICE,
         Filter.Name.HTTP_ENDPOINT_RESPONSE_TIME,
         Filter.Name.HTTP_GATEWAY_LATENCY,
