@@ -48,22 +48,22 @@ export interface PortalCssDefinition {
 }
 
 export interface PortalNextDefinition {
-  color: PortalNextDefinitionColor;
-  font: PortalNextDefinitionFont;
+  color?: PortalNextDefinitionColor;
+  font?: PortalNextDefinitionFont;
   customCss?: string;
 }
 
 export interface PortalNextDefinitionColor {
-  primary: string;
-  secondary: string;
-  tertiary: string;
-  error: string;
-  pageBackground: string;
-  cardBackground: string;
+  primary?: string;
+  secondary?: string;
+  tertiary?: string;
+  error?: string;
+  pageBackground?: string;
+  cardBackground?: string;
 }
 
 export interface PortalNextDefinitionFont {
-  fontFamily: string;
+  fontFamily?: string;
 }
 
 export interface ThemePortalNext extends GenericTheme {
