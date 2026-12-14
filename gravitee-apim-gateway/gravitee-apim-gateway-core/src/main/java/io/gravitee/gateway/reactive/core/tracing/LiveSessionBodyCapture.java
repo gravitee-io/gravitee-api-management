@@ -43,7 +43,7 @@ import lombok.CustomLog;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Adds the request or response body to the verbose policy events of a request captured by a live session.
+ * Adds the request or response body to the verbose policy and endpoint events of a request captured by a live session.
  * <p>
  * It only buffers a body whose size is known and within the max size, never a binary one, and it never changes what
  * the rest of the execution sees: the buffer interceptors (e.g. the endpoint request log) stay in place, and an error
