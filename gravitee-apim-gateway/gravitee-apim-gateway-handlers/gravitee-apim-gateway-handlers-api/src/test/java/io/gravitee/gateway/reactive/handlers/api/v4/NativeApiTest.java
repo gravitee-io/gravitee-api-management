@@ -63,6 +63,7 @@ class NativeApiTest {
                         NativeFlow.builder()
                             .enabled(true)
                             .entrypointConnect(List.of(Step.builder().enabled(true).policy("ip-filtering").configuration("{}").build()))
+                            .authenticatedConnect(List.of(Step.builder().enabled(true).policy("mqtt-acl").configuration("{}").build()))
                             .interact(List.of(Step.builder().enabled(true).policy("transform-headers").configuration("{}").build()))
                             .publish(List.of(Step.builder().enabled(true).policy("json-validation").configuration("{}").build()))
                             .subscribe(List.of(Step.builder().enabled(true).policy("message-filtering").configuration("{}").build()))
@@ -75,9 +76,9 @@ class NativeApiTest {
         Set<Policy> dependencies = nativeApi.dependencies(Policy.class);
 
         assertThat(dependencies)
-            .hasSize(4)
+            .hasSize(5)
             .extracting(Policy::getName)
-            .containsExactlyInAnyOrder("ip-filtering", "transform-headers", "json-validation", "message-filtering");
+            .containsExactlyInAnyOrder("ip-filtering", "mqtt-acl", "transform-headers", "json-validation", "message-filtering");
     }
 
     @Test

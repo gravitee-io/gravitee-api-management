@@ -62,6 +62,13 @@ public class InvalidFlowException extends ValidationDomainException {
         );
     }
 
+    public static InvalidFlowException phaseNotAvailable(String flowName, String phase, String where) {
+        return new InvalidFlowException(
+            "The flow [" + flowName + "] has " + phase + " steps, a phase not available on " + where,
+            withFlowName(flowName, Map.of("phase", phase))
+        );
+    }
+
     private static Map<String, String> withFlowName(String flowName, Map<String, String> parameters) {
         if (flowName == null) {
             return parameters;

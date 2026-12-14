@@ -223,7 +223,11 @@ public class UpdatePlanDomainService {
     ) {
         validatePortRoutingIfConfigured(updatePlan, api, auditInfo);
 
-        var sanitizedNativeFlows = flowValidationDomainService.validateAndSanitizeNativeV4(flows);
+        var sanitizedNativeFlows = flowValidationDomainService.validateAndSanitizeNativeV4(
+            flows,
+            api.getApiDefinitionNativeV4(),
+            FlowValidationDomainService.NativeFlowLevel.PLAN
+        );
 
         if (!planSynchronizationService.checkNativePlanSynchronized(existingPlan, List.of(), updatePlan, sanitizedNativeFlows)) {
             updatePlan.setNeedRedeployAt(Date.from(updatePlan.getUpdatedAt().toInstant()));

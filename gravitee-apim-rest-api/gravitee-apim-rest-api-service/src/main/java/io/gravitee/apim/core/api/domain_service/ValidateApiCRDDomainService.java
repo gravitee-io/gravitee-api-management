@@ -413,7 +413,11 @@ public class ValidateApiCRDDomainService implements Validator<ValidateApiCRDDoma
                 CreatePlanDomainService.assertApiAcceptsNewPlans(api);
             }
             if (api.isNative()) {
-                flowValidator.validateAndSanitizeNativeV4(nativeFlows(planCRD.getFlows()));
+                flowValidator.validateAndSanitizeNativeV4(
+                    nativeFlows(planCRD.getFlows()),
+                    api.getApiDefinitionNativeV4(),
+                    FlowValidationDomainService.NativeFlowLevel.PLAN
+                );
             } else {
                 flowValidator.validateAndSanitizeHttpV4PlanFlows(api, httpFlows(planCRD.getFlows()));
             }

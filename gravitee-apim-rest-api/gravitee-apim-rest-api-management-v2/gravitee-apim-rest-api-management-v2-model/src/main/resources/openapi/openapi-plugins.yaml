@@ -656,6 +656,7 @@ components:
                 - REQUEST
                 - RESPONSE
                 - ENTRYPOINT_CONNECT
+                - AUTHENTICATED_CONNECT
                 - INTERACT
                 - PUBLISH
                 - SUBSCRIBE

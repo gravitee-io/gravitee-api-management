@@ -197,4 +197,66 @@ class PolicyValidationDomainServiceTest {
                 .hasMessage("Unexpected policies [HTTP Only Policy, Native Policy] for API type NATIVE and phase ENTRYPOINT_CONNECT");
         }
     }
+
+    @Nested
+    class ValidatePoliciesFlowPhaseOfProtocol {
+
+        @Test
+        void should_accept_the_policies_declaring_the_phase_and_leave_out_the_unknown_ones() {
+            when(policyPluginService.findAll()).thenReturn(
+                Set.of(
+                    PolicyPluginEntity.builder()
+                        .id("mqtt-acl")
+                        .name("MQTT ACL")
+                        .flowPhaseCompatibility(Map.of(ApiProtocolType.NATIVE_MQTT, Set.of(FlowPhase.AUTHENTICATED_CONNECT)))
+                        .build()
+                )
+            );
+
+            Assertions.assertThatNoException().isThrownBy(() ->
+                service.validatePoliciesFlowPhase(
+                    List.of("mqtt-acl", "not-installed"),
+                    io.gravitee.apim.core.plugin.model.ApiProtocolType.NATIVE_MQTT,
+                    io.gravitee.apim.core.plugin.model.FlowPhase.AUTHENTICATED_CONNECT
+                )
+            );
+        }
+
+        @Test
+        void should_refuse_the_policies_not_declaring_the_phase_for_the_protocol() {
+            when(policyPluginService.findAll()).thenReturn(
+                Set.of(
+                    PolicyPluginEntity.builder()
+                        .id("ip-filtering")
+                        .name("IP Filtering")
+                        .flowPhaseCompatibility(
+                            Map.of(
+                                ApiProtocolType.NATIVE_KAFKA,
+                                Set.of(FlowPhase.ENTRYPOINT_CONNECT),
+                                ApiProtocolType.NATIVE_MQTT,
+                                Set.of(FlowPhase.ENTRYPOINT_CONNECT)
+                            )
+                        )
+                        .build(),
+                    PolicyPluginEntity.builder()
+                        .id("kafka-acl")
+                        .name("Kafka ACL")
+                        .flowPhaseCompatibility(Map.of(ApiProtocolType.NATIVE_KAFKA, Set.of(FlowPhase.INTERACT)))
+                        .build()
+                )
+            );
+
+            var throwable = Assertions.catchThrowable(() ->
+                service.validatePoliciesFlowPhase(
+                    List.of("ip-filtering", "kafka-acl"),
+                    io.gravitee.apim.core.plugin.model.ApiProtocolType.NATIVE_MQTT,
+                    io.gravitee.apim.core.plugin.model.FlowPhase.AUTHENTICATED_CONNECT
+                )
+            );
+
+            Assertions.assertThat(throwable)
+                .isInstanceOf(UnexpectedPoliciesException.class)
+                .hasMessage("Unexpected policies [IP Filtering, Kafka ACL] for protocol NATIVE_MQTT and phase AUTHENTICATED_CONNECT");
+        }
+    }
 }

@@ -15,6 +15,7 @@
  */
 package io.gravitee.gamma.rest.core.gravitee_plugin.inmemory;
 
+import io.gravitee.apim.core.plugin.model.ApiProtocolType;
 import io.gravitee.apim.core.plugin.model.FlowPhase;
 import io.gravitee.apim.core.policy.domain_service.PolicyValidationDomainService;
 import io.gravitee.definition.model.v4.ApiType;
@@ -91,6 +92,11 @@ public final class InMemoryPolicyValidation implements PolicyValidationDomainSer
 
     @Override
     public void validatePoliciesFlowPhase(List<String> policyIds, ApiType apiType, FlowPhase phase) {
+        throw new UnsupportedOperationException("The Guardrail domain reads the declared flows of a plugin itself.");
+    }
+
+    @Override
+    public void validatePoliciesFlowPhase(List<String> policyIds, ApiProtocolType protocol, FlowPhase phase) {
         throw new UnsupportedOperationException("The Guardrail domain reads the declared flows of a plugin itself.");
     }
 

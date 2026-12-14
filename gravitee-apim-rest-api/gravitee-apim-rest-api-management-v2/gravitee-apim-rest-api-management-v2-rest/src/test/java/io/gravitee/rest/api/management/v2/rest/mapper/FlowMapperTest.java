@@ -174,6 +174,23 @@ public class FlowMapperTest {
         assertStepsV4Equals(flowEntityV4.getSubscribe(), flowV4.getSubscribe());
     }
 
+    @Test
+    void should_map_the_authenticated_connect_steps_of_a_native_flow_both_ways() {
+        var flow = NativeFlow.builder()
+            .name("mqtt")
+            .enabled(true)
+            .authenticatedConnect(List.of(io.gravitee.definition.model.v4.flow.step.Step.builder().name("acl").policy("mqtt-acl").build()))
+            .build();
+
+        var flowV4 = flowMapper.map(flow);
+        var back = flowMapper.mapToNativeV4(flowV4);
+
+        assertThat(flowV4.getAuthenticatedConnect()).extracting(StepV4::getPolicy).containsExactly("mqtt-acl");
+        assertThat(back.getAuthenticatedConnect())
+            .extracting(io.gravitee.definition.model.v4.flow.step.Step::getPolicy)
+            .containsExactly("mqtt-acl");
+    }
+
     private void assertNativeFlowV4Equals(NativeFlow flowEntityV4, FlowV4 flowV4) throws JsonProcessingException {
         assertEquals(flowEntityV4.getName(), flowV4.getName());
 

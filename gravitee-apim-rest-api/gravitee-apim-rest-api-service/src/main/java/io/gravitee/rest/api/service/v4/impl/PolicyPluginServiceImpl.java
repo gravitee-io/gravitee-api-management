@@ -49,6 +49,7 @@ public class PolicyPluginServiceImpl extends AbstractPluginService<PolicyPlugin<
 
     private enum POLICY_FLOW_PHASE {
         ENTRYPOINT_CONNECT,
+        AUTHENTICATED_CONNECT,
         INTERACT,
         PUBLISH,
         SUBSCRIBE,
@@ -241,6 +242,7 @@ public class PolicyPluginServiceImpl extends AbstractPluginService<PolicyPlugin<
                 .map(p ->
                     switch (p) {
                         case ENTRYPOINT_CONNECT -> FlowPhase.ENTRYPOINT_CONNECT;
+                        case AUTHENTICATED_CONNECT -> FlowPhase.AUTHENTICATED_CONNECT;
                         case INTERACT -> FlowPhase.INTERACT;
                         case PUBLISH, MESSAGE_REQUEST -> FlowPhase.PUBLISH;
                         case SUBSCRIBE, MESSAGE_RESPONSE -> FlowPhase.SUBSCRIBE;

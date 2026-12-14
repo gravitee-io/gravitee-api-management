@@ -966,6 +966,19 @@ class ApiProductResourceTest extends AbstractResourceTest {
         }
 
         @Test
+        void should_return_400_for_an_authenticated_connect_step() {
+            final Response response = rootTarget()
+                .path("flows")
+                .request()
+                .put(
+                    json(Map.of("flows", List.of(Map.of("name", "native", "authenticatedConnect", List.of(Map.of("policy", "mqtt-acl"))))))
+                );
+
+            assertThat(response.getStatus()).isEqualTo(BAD_REQUEST_400);
+            verify(updateApiProductFlowsUseCase, never()).execute(any());
+        }
+
+        @Test
         void should_return_400_when_the_use_case_refuses_the_flows() {
             when(updateApiProductFlowsUseCase.execute(any())).thenThrow(new ValidationDomainException("Flow 'x' has publish steps"));
 

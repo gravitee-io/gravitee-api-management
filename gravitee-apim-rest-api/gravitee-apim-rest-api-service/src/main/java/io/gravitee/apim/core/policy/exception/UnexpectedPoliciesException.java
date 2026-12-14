@@ -23,4 +23,14 @@ public class UnexpectedPoliciesException extends ValidationDomainException {
     public UnexpectedPoliciesException(List<String> policyNames, String apiType, String phase) {
         super(String.format("Unexpected policies [%s] for API type %s and phase %s", String.join(", ", policyNames), apiType, phase));
     }
+
+    private UnexpectedPoliciesException(String message) {
+        super(message);
+    }
+
+    public static UnexpectedPoliciesException forProtocol(List<String> policyNames, String protocol, String phase) {
+        return new UnexpectedPoliciesException(
+            String.format("Unexpected policies [%s] for protocol %s and phase %s", String.join(", ", policyNames), protocol, phase)
+        );
+    }
 }
