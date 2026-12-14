@@ -70,9 +70,10 @@ import java.util.stream.Stream;
  *     the session rules;</li>
  *     <li>other credentials stay in clear: an API key query parameter whose name is percent-encoded, API key headers
  *     declared by plans, other custom headers, and context attributes other than the policy credentials;</li>
- *     <li>the request and response bodies, captured around each policy when the session includes them, are not masked: credentials they carry (a login
- *     form, the {@code client_secret} sent to a proxied token endpoint) are exported in clear, unless a gateway or API
- *     redaction rule masks {@code http.request.body} or {@code http.response.body};</li>
+ *     <li>the request and response bodies, captured around each policy and at the endpoint invocation when the session
+ *     includes them, are not masked: credentials they carry (a login form, the {@code client_secret} sent to a proxied
+ *     token endpoint) are exported in clear, unless a gateway or API redaction rule masks {@code http.request.body} or
+ *     {@code http.response.body};</li>
  *     <li>the API processor chain spans are not added, as they are wired only for APIs deployed verbose;</li>
  *     <li>gravitee-node also applies the redaction rules to the resource attributes, so a rule with a short name such
  *     as {@code id} masks the session id, and the traces of the session can no longer be found by it.</li>
