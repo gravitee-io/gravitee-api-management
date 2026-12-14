@@ -235,10 +235,14 @@ class ValidateApiDocumentationUseCaseTest {
         var output = useCase.execute(input);
 
         assertThat(navCrudService.storage()).containsExactlyInAnyOrderElementsOf(storageBefore);
-        assertThat(catchThrowable(() -> write.execute(input))).isInstanceOf(ParentTypeMismatchException.class);
+        var refusal = catchThrowable(() -> write.execute(input));
+        assertThat(refusal).isInstanceOf(ParentTypeMismatchException.class);
         assertThat(output.errors())
             .singleElement()
-            .satisfies(error -> assertThat(error.isSevere()).isTrue());
+            .satisfies(error -> {
+                assertThat(error.isSevere()).isTrue();
+                assertThat(error.getMessage()).isEqualTo(refusal.getMessage());
+            });
     }
 
     private static CreateOrUpdateApiDocumentationUseCase.Input input(
