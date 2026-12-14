@@ -94,7 +94,7 @@ import { AccessTokenFilteringOAuthStorage } from './access-token-filtering-oauth
     MarkdownDescriptionPipe,
     LocalizedDatePipe,
     provideHttpClient(withInterceptorsFromDi()),
-    { provide: TRANSLATE_HTTP_LOADER_CONFIG, useValue: { resources: [{ prefix: './assets/i18n/', suffix: '.json' }], failOnError: true } },
+    { provide: TRANSLATE_HTTP_LOADER_CONFIG, useValue: { resources: [{ prefix: 'assets/i18n/', suffix: '.json' }], failOnError: true } },
     {
       provide: OAuthStorage,
       useFactory: (configurationService: ConfigurationService) => {

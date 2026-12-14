@@ -4,8 +4,8 @@
   "license": "Apache-2.0",
   "description": "Gravitee.io Portal",
   "scripts": {
-    "build": "NODE_OPTIONS=--max_old_space_size=8192 ng build",
-    "build:prod": "NODE_OPTIONS=--max_old_space_size=8192 ng build --configuration production",
+    "build": "NODE_OPTIONS=--max_old_space_size=8192 ng build \"$@\" && node scripts/package-classic.mjs",
+    "build:prod": "NODE_OPTIONS=--max_old_space_size=8192 ng build --configuration production \"$@\" && node scripts/package-classic.mjs --production",
     "lint": "ng lint && yarn prettier",
     "lint:fix": "ng lint --fix && yarn prettier:fix && yarn lint:license:fix",
     "lint:license": "license-check-and-add check -f license-check-config.json",
@@ -105,6 +105,7 @@
     "jest-environment-jsdom": "30.5.2",
     "jest-junit": "17.0.0",
     "jest-preset-angular": "17.0.3",
+    "jsdom": "^26.1.0",
     "license-check-and-add": "4.0.5",
     "ng-packagr": "20.3.2",
     "path": "0.12.7",

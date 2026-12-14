@@ -3913,6 +3913,7 @@ __metadata:
     jest-junit: "npm:17.0.0"
     jest-preset-angular: "npm:17.0.3"
     js-yaml: "npm:5.4.1"
+    jsdom: "npm:^26.1.0"
     license-check-and-add: "npm:4.0.5"
     marked: "npm:15.0.12"
     marked-alert: "npm:2.1.2"

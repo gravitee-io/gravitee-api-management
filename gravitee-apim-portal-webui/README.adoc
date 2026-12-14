@@ -27,10 +27,18 @@ You can also use `ng generate directive|pipe|service|class|guard|interface|enum|
 
 == Build
 
-Run `npm run build` to build the project.
-The build artifacts will be stored in the `dist/` directory.
-Use the `npm run build:prod` for a production build.
-Use the `npm run serve:prod` flag for a production build.
+Run `yarn build` or `yarn build:prod` in this directory.
+Angular compiles to `dist/angular/browser/`. Packaging retains the compiler output and replaces only `dist/classic/`.
+Run `yarn serve:prod` to preview `dist/classic/` at `http://localhost:4100/`.
+Use the Docker image with Nginx to verify `/classic/`, deployment prefixes, 404 responses for missing assets and cache headers for `assets/config.json`.
+
+CI passes the entire `dist/` directory to downstream jobs. The Portal UI directory in the release ZIP contains `angular/` (Classic compiler output) alongside the packaged portals in `classic/` and `next/`.
+In the Docker image Classic retains its historical document root and configuration mount.
+Both Classic entries load generated bundles, fonts and media under `<deployment-prefix>/static-classic/`.
+Copied resources resolve against the selected entry: behind a prefix-stripping proxy with
+`PORTAL_BASE_HREF=/apim-portal/`, the same sprite is available at `/apim-portal/icons/action.svg`
+and `/apim-portal/classic/icons/action.svg`. The runtime configuration and Swagger OAuth callback
+also resolve against the entry base.
 
 == Running unit tests
 

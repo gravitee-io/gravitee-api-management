@@ -85,7 +85,7 @@ import { ApplicationsComponent } from './applications.component';
         useClass: TranslateMessageFormatCompiler,
       },
     }),
-    { provide: TRANSLATE_HTTP_LOADER_CONFIG, useValue: { resources: [{ prefix: '/assets/i18n/', suffix: '.json' }], failOnError: true } },
+    { provide: TRANSLATE_HTTP_LOADER_CONFIG, useValue: { resources: [{ prefix: 'assets/i18n/', suffix: '.json' }], failOnError: true } },
   ],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
 })

@@ -24,10 +24,13 @@ ENV PORTAL_BASE_HREF="/"
 ENV PORTAL_API_URL="http://localhost:8083/portal"
 ENV DEFAULT_PORTAL="classic"
 
-COPY ./dist /usr/share/nginx/html/
+# Keep operator volume mounts at their historical paths in the image.
+COPY ./dist/classic/ /usr/share/nginx/html/
+COPY ./dist/next/ /usr/share/nginx/html/next/
 
 COPY docker/config/config.json /usr/share/nginx/html/assets/config.json
 COPY docker/config/config-next.json /usr/share/nginx/html/next/browser/assets/config.json
+COPY docker/config/classic-locations.conf /etc/nginx/classic-locations.conf
 COPY docker/config/next-locations.conf /etc/nginx/next-locations.conf
 COPY docker/config/default.conf /etc/nginx/conf.d/default.conf
 COPY docker/config/default.no-ipv6.conf /etc/nginx/conf.d/default.no-ipv6.conf
