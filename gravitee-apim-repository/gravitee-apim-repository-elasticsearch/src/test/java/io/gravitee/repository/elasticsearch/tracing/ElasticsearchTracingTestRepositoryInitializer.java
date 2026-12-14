@@ -28,6 +28,7 @@ import io.gravitee.repository.tracing.model.SessionCallScope;
 import io.gravitee.repository.tracing.model.SessionCallSearchCriteria;
 import io.gravitee.repository.tracing.model.Trace;
 import io.gravitee.repository.tracing.model.TraceSearchCriteria;
+import io.gravitee.repository.tracing.model.TraceSpan;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.SpanContext;
@@ -48,6 +49,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -176,7 +178,8 @@ public class ElasticsearchTracingTestRepositoryInitializer implements TestReposi
         try (LiveSessionGateway gateway = new LiveSessionGateway(Fixtures.ENV_ID, Fixtures.LIVE_SESSION_ID, Fixtures.LIVE_SESSION_API_ID)) {
             gateway.call(Fixtures.OUT_OF_WINDOW_CALL, 0L);
             gateway.call(Fixtures.CALL_1, 250_000L);
-            gateway.childSpan(Fixtures.CALL_1, Fixtures.CHILD_SPAN_ID);
+            gateway.childSpan(Fixtures.CALL_1, Fixtures.CHILD_SPAN_ID, "policy", SpanKind.INTERNAL);
+            gateway.childSpan(Fixtures.CALL_1, Fixtures.CLIENT_SPAN_ID, "endpoint", SpanKind.CLIENT);
             gateway.call(Fixtures.CALL_2, 0L);
             // The gateway continues the client's trace: both server spans have a remote parent and share its trace id.
             gateway.callUnderRemoteParent(Fixtures.CALL_3, "a1a1a1a1a1a1a1a1");
@@ -244,7 +247,7 @@ public class ElasticsearchTracingTestRepositoryInitializer implements TestReposi
                     isIndexed(queryContext, otherApi, Fixtures.OTHER_API_CALL) &&
                     isIndexed(queryContext, otherEnvironment, Fixtures.OTHER_ENVIRONMENT_CALL) &&
                     isIndexed(queryContext, windowUpToTheOutOfWindowCall, Fixtures.OUT_OF_WINDOW_CALL) &&
-                    isChildSpanIndexed(queryContext)
+                    areChildSpansIndexed(queryContext)
             );
     }
 
@@ -258,14 +261,11 @@ public class ElasticsearchTracingTestRepositoryInitializer implements TestReposi
             .anyMatch(newest -> newest.spanId().equals(call.spanId()));
     }
 
-    private boolean isChildSpanIndexed(QueryContext queryContext) {
+    private boolean areChildSpansIndexed(QueryContext queryContext) {
         Trace trace = tracingRepository.getTrace(queryContext, Fixtures.CALL_1.traceId(), Map.of()).blockingGet();
         return (
             trace != null &&
-            trace
-                .spans()
-                .stream()
-                .anyMatch(span -> Fixtures.CHILD_SPAN_ID.equals(span.spanId()))
+            trace.spans().stream().map(TraceSpan::spanId).toList().containsAll(List.of(Fixtures.CHILD_SPAN_ID, Fixtures.CLIENT_SPAN_ID))
         );
     }
 
@@ -370,13 +370,14 @@ public class ElasticsearchTracingTestRepositoryInitializer implements TestReposi
             recordServerSpan(call, 0L, Context.root().with(Span.wrap(remoteParent)));
         }
 
-        /** Records an internal span under the call's server span, one millisecond after the call started. */
-        void childSpan(SessionCall call, String spanId) {
+        /** Records a span under the call's server span, one millisecond after the call started. */
+        void childSpan(SessionCall call, String spanId, String name, SpanKind kind) {
             ids.nextSpanId(spanId);
             SpanContext parent = SpanContext.create(call.traceId(), call.spanId(), TraceFlags.getSampled(), TraceState.getDefault());
             long startNanos = nanos(call.startedAt()) + Duration.ofMillis(1).toNanos();
             tracer
-                .spanBuilder("policy")
+                .spanBuilder(name)
+                .setSpanKind(kind)
                 .setParent(Context.root().with(Span.wrap(parent)))
                 .setStartTimestamp(startNanos, TimeUnit.NANOSECONDS)
                 .startSpan()

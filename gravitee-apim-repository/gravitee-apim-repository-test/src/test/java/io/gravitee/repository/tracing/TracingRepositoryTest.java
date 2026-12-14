@@ -16,6 +16,7 @@
 package io.gravitee.repository.tracing;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import io.gravitee.repository.common.query.QueryContext;
 import io.gravitee.repository.config.AbstractRepositoryTest;
@@ -29,6 +30,7 @@ import io.gravitee.repository.tracing.model.SessionCallScope;
 import io.gravitee.repository.tracing.model.SessionCallSearchCriteria;
 import io.gravitee.repository.tracing.model.Trace;
 import io.gravitee.repository.tracing.model.TraceSearchCriteria;
+import io.gravitee.repository.tracing.model.TraceSpan;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -138,6 +140,19 @@ public abstract class TracingRepositoryTest extends AbstractRepositoryTest {
         assertThat(trace.rootOperation()).isEqualTo(Fixtures.TRACE_OK_ROOT_OPERATION);
         assertThat(trace.spans()).hasSize(1);
         assertThat(trace.spans().get(0).attributes()).containsEntry("http.status_code", "200");
+    }
+
+    @Test
+    public void should_get_the_kind_of_each_span_of_a_trace() {
+        Trace trace = tracingRepository.getTrace(QUERY_CONTEXT, Fixtures.CALL_1.traceId(), Map.of()).blockingGet();
+
+        assertThat(trace.spans())
+            .extracting(TraceSpan::spanId, TraceSpan::kind)
+            .containsExactlyInAnyOrder(
+                tuple(Fixtures.CALL_1.spanId(), "Server"),
+                tuple(Fixtures.CHILD_SPAN_ID, "Internal"),
+                tuple(Fixtures.CLIENT_SPAN_ID, "Client")
+            );
     }
 
     @Test
@@ -534,6 +549,8 @@ public abstract class TracingRepositoryTest extends AbstractRepositoryTest {
 
         /** An internal span of {@link #CALL_1}, carrying the session id like every span of a captured call. */
         public static final String CHILD_SPAN_ID = "c0ffee00000000c1";
+        /** A client span of {@link #CALL_1}: the gateway calling the endpoint. */
+        public static final String CLIENT_SPAN_ID = "c0ffee00000000c2";
         /** Valid-shape span id (16-hex) that no fixture seeds. */
         public static final String UNKNOWN_SPAN_ID = "deadbeef0000beef";
         /** Server spans the session's calls leave out. */
