@@ -15,6 +15,9 @@
  */
 package io.gravitee.rest.api.service.impl;
 
+import static io.gravitee.apim.core.utils.UrlOrigins.sameOrigin;
+
+import io.gravitee.apim.core.am_connection.exception.AmConnectionTokenRequiredException;
 import io.gravitee.common.util.DataEncryptor;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.AmConnectionRepository;
@@ -25,6 +28,7 @@ import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import java.security.GeneralSecurityException;
 import java.util.Date;
 import java.util.Optional;
+import java.util.function.Function;
 import lombok.CustomLog;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Lazy;
@@ -51,8 +55,17 @@ public class AmConnectionServiceImpl implements AmConnectionService {
 
     @Override
     public Optional<AmConnectionEntity> findByOrganizationId(String organizationId) {
+        return find(organizationId, this::toEntity);
+    }
+
+    @Override
+    public Optional<AmConnectionEntity> findByOrganizationIdWithoutToken(String organizationId) {
+        return find(organizationId, model -> toEntity(model, null));
+    }
+
+    private Optional<AmConnectionEntity> find(String organizationId, Function<AmConnection, AmConnectionEntity> toEntity) {
         try {
-            return amConnectionRepository.findByOrganizationId(organizationId).map(this::toEntity);
+            return amConnectionRepository.findByOrganizationId(organizationId).map(toEntity);
         } catch (TechnicalException e) {
             throw new TechnicalManagementException("Failed to find am connection for organization " + organizationId, e);
         }
@@ -77,6 +90,7 @@ public class AmConnectionServiceImpl implements AmConnectionService {
             // find-then-create/update is not atomic; two concurrent first saves for the same org can
             // both take the create path and hit a PK violation. Acceptable for this rare admin endpoint.
             Optional<AmConnection> existing = amConnectionRepository.findByOrganizationId(organizationId);
+            requireTokenForNewOrigin(entity, existing.orElse(null));
 
             AmConnection model = new AmConnection();
             model.setOrganizationId(organizationId);
@@ -90,7 +104,8 @@ public class AmConnectionServiceImpl implements AmConnectionService {
             model.setUpdatedAt(new Date());
 
             AmConnection saved = existing.isPresent() ? amConnectionRepository.update(model) : amConnectionRepository.create(model);
-            return toEntity(saved);
+            String token = entity.getServiceAccountAccessToken();
+            return toEntity(saved, StringUtils.hasText(token) ? token : null);
         } catch (TechnicalException e) {
             throw new TechnicalManagementException("Failed to save am connection for organization " + organizationId, e);
         }
@@ -102,6 +117,17 @@ public class AmConnectionServiceImpl implements AmConnectionService {
             amConnectionRepository.delete(organizationId);
         } catch (TechnicalException e) {
             throw new TechnicalManagementException("Failed to delete am connection for organization " + organizationId, e);
+        }
+    }
+
+    private static void requireTokenForNewOrigin(AmConnectionEntity entity, AmConnection existing) {
+        if (
+            entity.getServiceAccountAccessToken() == null &&
+            existing != null &&
+            StringUtils.hasText(existing.getServiceAccountAccessTokenEncrypted()) &&
+            !sameOrigin(existing.getBaseUrl(), entity.getBaseUrl())
+        ) {
+            throw new AmConnectionTokenRequiredException();
         }
     }
 
@@ -129,10 +155,14 @@ public class AmConnectionServiceImpl implements AmConnectionService {
     }
 
     private AmConnectionEntity toEntity(AmConnection model) {
+        return toEntity(model, decryptOrNull(model.getServiceAccountAccessTokenEncrypted()));
+    }
+
+    private static AmConnectionEntity toEntity(AmConnection model, String token) {
         AmConnectionEntity entity = new AmConnectionEntity();
         entity.setOrganizationId(model.getOrganizationId());
         entity.setBaseUrl(model.getBaseUrl());
-        entity.setServiceAccountAccessToken(decryptOrNull(model.getServiceAccountAccessTokenEncrypted()));
+        entity.setServiceAccountAccessToken(token);
         entity.setAmOrganizationId(model.getAmOrganizationId());
         entity.setEnvironmentId(model.getEnvironmentId());
         entity.setDefaultDomainId(model.getDefaultDomainId());

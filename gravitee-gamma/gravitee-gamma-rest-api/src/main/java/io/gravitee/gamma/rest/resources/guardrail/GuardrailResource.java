@@ -15,6 +15,7 @@
  */
 package io.gravitee.gamma.rest.resources.guardrail;
 
+import io.gravitee.apim.plugin.gamma.api.audit.CurrentAuditInfo;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.gamma.rest.core.guardrail.use_case.DeleteGuardrailUseCase;
 import io.gravitee.gamma.rest.core.guardrail.use_case.DeployGuardrailUseCase;
@@ -25,7 +26,6 @@ import io.gravitee.gamma.rest.core.guardrail.use_case.ListGuardrailDeploymentsUs
 import io.gravitee.gamma.rest.core.guardrail.use_case.RollbackGuardrailUseCase;
 import io.gravitee.gamma.rest.core.guardrail.use_case.UndeployGuardrailUseCase;
 import io.gravitee.gamma.rest.core.guardrail.use_case.UpdateGuardrailUseCase;
-import io.gravitee.gamma.rest.resources.CurrentAuditInfo;
 import io.gravitee.gamma.rest.resources.dto.PaginatedResponseDto;
 import io.gravitee.gamma.rest.resources.guardrail.dto.ApiReferenceDto;
 import io.gravitee.gamma.rest.resources.guardrail.dto.DeployGuardrailRequestDto;

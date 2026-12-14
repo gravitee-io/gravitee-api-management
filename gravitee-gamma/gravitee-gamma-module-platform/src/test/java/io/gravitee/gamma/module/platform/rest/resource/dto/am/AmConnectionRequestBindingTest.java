@@ -28,11 +28,11 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 // Guards the serialization + bean-validation layers the AmConnectionResource @InjectMocks wiring test
-// can't reach: the original /_test drop-bug lived in Jackson binding, and @NotBlank baseUrl is only
-// enforced on the save DTO. /_test deliberately takes the unannotated body (partial-body tolerance),
-// so it has no DTO constraint to assert here.
+// can't reach: the original /_test drop-bug lived in Jackson binding.
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class AmConnectionRequestBindingTest {
 
@@ -94,12 +94,47 @@ class AmConnectionRequestBindingTest {
     }
 
     @Test
-    void rejects_a_blank_base_url() {
-        var req = new AmConnectionRequest("  ", "token", "am-org", null, null, null, null);
+    void accepts_a_request_without_a_base_url_so_test_can_fall_back_to_the_stored_one() {
+        var req = new AmConnectionRequest(null, null, null, null, null, null, null);
+
+        assertThat(validator.validate(req)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+            "https://am.example:8093", "http://localhost:8093/am", "HTTPS://am.example/", "http://[::1]:8093", "http://am_management:8093",
+        }
+    )
+    void accepts_an_absolute_http_base_url(String baseUrl) {
+        var req = new AmConnectionRequest(baseUrl, "token", "am-org", null, null, null, null);
+
+        assertThat(validator.validate(req)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+            "",
+            "  ",
+            "ftp://am.example",
+            "https://user:pw@am.example",
+            "am.example",
+            "/management",
+            "https://am.example?x=1",
+            "https://am.example#frag",
+            "https:///path-only",
+            "https://am.example:notaport",
+            "https://:443",
+        }
+    )
+    void rejects_a_base_url_that_is_not_a_plain_http_origin(String baseUrl) {
+        var req = new AmConnectionRequest(baseUrl, "token", "am-org", null, null, null, null);
 
         var violations = validator.validate(req);
 
-        assertThat(violations).hasSize(1);
-        assertThat(violations.iterator().next().getPropertyPath()).hasToString("baseUrl");
+        assertThat(violations)
+            .isNotEmpty()
+            .allSatisfy(v -> assertThat(v.getPropertyPath()).hasToString("baseUrl"));
     }
 }
