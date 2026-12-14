@@ -46,6 +46,7 @@ import io.gravitee.rest.api.model.TaskEntity;
 import io.gravitee.rest.api.model.UpdateUserEntity;
 import io.gravitee.rest.api.model.UrlPictureEntity;
 import io.gravitee.rest.api.model.UserEntity;
+import io.gravitee.rest.api.rest.security.StoredImageResponse;
 import io.gravitee.rest.api.security.cookies.CookieGenerator;
 import io.gravitee.rest.api.security.filter.TokenAuthenticationFilter;
 import io.gravitee.rest.api.security.utils.ImageUtils;
@@ -346,7 +347,7 @@ public class CurrentUserResource extends AbstractResource {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         baos.write(image.getContent(), 0, image.getContent().length);
 
-        return ok().entity(baos).tag(etag).type(image.getType()).build();
+        return StoredImageResponse.withContentType(ok().entity(baos).tag(etag), image.getType()).build();
     }
 
     @POST

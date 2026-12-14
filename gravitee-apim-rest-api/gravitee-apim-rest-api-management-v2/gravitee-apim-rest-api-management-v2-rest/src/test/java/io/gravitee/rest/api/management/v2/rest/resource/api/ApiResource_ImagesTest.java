@@ -28,6 +28,7 @@ import io.gravitee.common.http.HttpStatusCode;
 import io.gravitee.rest.api.model.InlinePictureEntity;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
+import io.gravitee.rest.api.rest.security.StoredImageResponse;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.Response;
@@ -83,6 +84,21 @@ public class ApiResource_ImagesTest extends ApiResourceTest {
 
         byte[] responseBody = response.readEntity(byte[].class);
         assertThat(responseBody).isEqualTo(PICTURE.getBytes());
+    }
+
+    @Test
+    public void should_serve_a_stored_picture_of_another_type_as_an_attachment() {
+        InlinePictureEntity inlinePictureEntity = new InlinePictureEntity();
+        inlinePictureEntity.setContent("content".getBytes());
+        inlinePictureEntity.setType("image/svg+xml");
+        when(apiImagesService.getApiPicture(any(), any())).thenReturn(inlinePictureEntity);
+
+        final Response response = rootTarget("picture").request().get();
+
+        assertEquals(HttpStatusCode.OK_200, response.getStatus());
+        assertThat(response.getHeaderString("Content-Type")).isEqualTo("application/octet-stream");
+        assertThat(response.getHeaderString("Content-Disposition")).isEqualTo("attachment");
+        assertThat(response.getHeaderString("Content-Security-Policy")).isEqualTo(StoredImageResponse.CONTENT_SECURITY_POLICY);
     }
 
     @Test
