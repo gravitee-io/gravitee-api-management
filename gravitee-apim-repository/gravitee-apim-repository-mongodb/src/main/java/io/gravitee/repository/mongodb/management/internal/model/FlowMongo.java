@@ -96,6 +96,10 @@ public class FlowMongo extends DeprecatedAuditable {
      */
     private List<FlowStep> entrypointConnect = new ArrayList<>();
     /**
+     * Flow authenticated connect steps (Native APIs)
+     */
+    private List<FlowStep> authenticatedConnect = new ArrayList<>();
+    /**
      * Flow state
      */
     private boolean enabled;
@@ -166,6 +170,11 @@ public class FlowMongo extends DeprecatedAuditable {
 
     public FlowMongo setEntrypointConnect(final List<FlowStep> entrypointConnect) {
         this.entrypointConnect = entrypointConnect;
+        return this;
+    }
+
+    public FlowMongo setAuthenticatedConnect(final List<FlowStep> authenticatedConnect) {
+        this.authenticatedConnect = authenticatedConnect;
         return this;
     }
 

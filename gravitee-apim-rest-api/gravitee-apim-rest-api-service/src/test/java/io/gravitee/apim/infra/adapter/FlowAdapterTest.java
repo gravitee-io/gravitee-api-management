@@ -842,4 +842,26 @@ class FlowAdapterTest {
                 );
         });
     }
+
+    @Test
+    void should_keep_the_authenticated_connect_steps_of_a_native_flow_both_ways() {
+        var step = Step.builder().name("acl").policy("mqtt-acl").condition("my-step-condition").configuration("{}").build();
+        var model = io.gravitee.definition.model.v4.nativeapi.NativeFlow.builder()
+            .name("my-mqtt-flow")
+            .enabled(true)
+            .authenticatedConnect(List.of(step))
+            .build();
+
+        var repository = FlowAdapter.INSTANCE.toRepository(model, FlowReferenceType.PLAN, "plan-id", 0);
+        var back = FlowAdapter.INSTANCE.toNativeFlow(repository);
+
+        SoftAssertions.assertSoftly(soft -> {
+            soft
+                .assertThat(repository.getAuthenticatedConnect())
+                .containsExactly(
+                    FlowStep.builder().name("acl").policy("mqtt-acl").condition("my-step-condition").configuration("{}").build()
+                );
+            soft.assertThat(back.getAuthenticatedConnect()).containsExactly(step);
+        });
+    }
 }

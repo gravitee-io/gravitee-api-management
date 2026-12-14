@@ -569,6 +569,24 @@ class ValidateApiCRDDomainServiceTest {
     }
 
     @Test
+    void should_validate_the_flows_of_a_native_plan_at_the_plan_level_against_the_definition_of_the_api() {
+        givenAClusterTheUserIsNotAMemberOf();
+        givenTheClusterIsDeployed();
+        givenEveryValidatorAccepts();
+        givenAStoredNativeApi(Api.LifecycleState.STARTED);
+        var storedDefinition = apiQueryService.findByEnvironmentIdAndCrossId(ENV_ID, API_CROSS_ID).orElseThrow().getApiDefinitionNativeV4();
+        var member = aClusterMember();
+
+        assertThat(severeErrorsOf(member, aNativeSpecBoundTo("plain"))).isEmpty();
+
+        verify(flowValidator).validateAndSanitizeNativeV4(
+            any(),
+            eq(storedDefinition),
+            eq(FlowValidationDomainService.NativeFlowLevel.PLAN)
+        );
+    }
+
+    @Test
     void should_report_a_started_message_api_bound_to_an_undeployed_cluster_whose_last_deployment_remains() {
         givenTheClusterIsUndeployed();
         givenTheClusterIsDeployed();
