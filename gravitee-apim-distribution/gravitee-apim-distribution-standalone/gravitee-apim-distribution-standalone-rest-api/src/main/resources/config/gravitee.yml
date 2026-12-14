@@ -1003,6 +1003,8 @@ integration:
 #    approvalWaitBoundMinutes: 15
 #    # Minutes after a close request during which a status report showing the access still present changes nothing
 #    closeRequestWindowMinutes: 5
+#    # Hours a federated mTLS approval may stay held before the API and application owners are told
+#    heldApprovalNoticeHours: 24
 
 api:
   v2:

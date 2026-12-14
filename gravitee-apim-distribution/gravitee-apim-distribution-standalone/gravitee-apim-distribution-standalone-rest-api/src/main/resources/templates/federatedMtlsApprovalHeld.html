@@ -1,0 +1,12 @@
+<html>
+	<body style="text-align: center;">
+		<header>
+			<#include "header.html" />
+		</header>
+		<div style="margin-top: 50px; color: #424e5a;">
+			<h3>Hi,</h3>
+			<p>The approval of the subscription of application <code>${application.name}</code> to the mTLS plan <code>${plan.name}</code> of API <code>${api.name}</code> is still held: ${certificateOnlyHoldReason?html}.</p>
+			<p>Nothing is sent to Solace while it is held. Gravitee makes the approval again at each status sync, until it is sent, rejected or closed.</p>
+		</div>
+	</body>
+</html>

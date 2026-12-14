@@ -45,6 +45,7 @@ import io.gravitee.apim.core.notification.model.hook.SubscriptionRejectedApplica
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.subscription.crud_service.SubscriptionCrudService;
+import io.gravitee.apim.core.subscription.exception.FederatedMtlsApprovalHeldException;
 import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
@@ -245,7 +246,12 @@ public class AcceptSubscriptionDomainService {
                     null
                 );
             }
-            approval = federatedMtlsApprovalDomainService.prepare(subscription, plan, auditInfo);
+            try {
+                approval = federatedMtlsApprovalDomainService.prepare(subscription, plan, auditInfo);
+            } catch (FederatedMtlsApprovalHeldException held) {
+                recordHeld(subscription.getId(), held.getReason(), auditInfo);
+                throw held;
+            }
             subscriptionParams = SubscriptionParameter.mtls(approval.commonName(), federatedPlan);
         }
         var mtls = approval != null;
@@ -295,7 +301,7 @@ public class AcceptSubscriptionDomainService {
         var sentAt = String.valueOf(TimeProvider.instantNow().toEpochMilli());
         subscriptionCrudService.update(
             FederatedSubscriptionMetadata.with(
-                pending,
+                pending.toBuilder().metadata(FederatedSubscriptionMetadata.withoutHold(pending.getMetadata())).build(),
                 Map.of(
                     FederatedSubscriptionMetadata.SUBSCRIBE_COMMAND_SENT_AT,
                     sentAt,
@@ -308,6 +314,18 @@ public class AcceptSubscriptionDomainService {
         if (!recorded.isPending() || !sentAt.equals(recorded.getMetadata().get(FederatedSubscriptionMetadata.SUBSCRIBE_COMMAND_SENT_AT))) {
             throw subscriptionNoLongerPending(subscriptionId);
         }
+    }
+
+    /** The approval waits with its reason, and is made again at each status sync until it is sent, rejected or closed. */
+    private void recordHeld(String subscriptionId, String reason, AuditInfo auditInfo) {
+        var pending = subscriptionCrudService.get(subscriptionId);
+        if (pending.isPending()) {
+            subscriptionCrudService.update(FederatedSubscriptionMetadata.held(pending, reason, userIdOf(auditInfo)));
+        }
+    }
+
+    public static String userIdOf(AuditInfo auditInfo) {
+        return auditInfo.actor() != null ? auditInfo.actor().userId() : null;
     }
 
     private static ValidationDomainException subscriptionNoLongerPending(String subscriptionId) {

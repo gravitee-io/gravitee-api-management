@@ -42,6 +42,7 @@ import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.apim.core.integration.model.IntegrationSubscription;
 import io.gravitee.apim.core.integration.model.WatchedEntry;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
+import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.definition.model.federation.SubscriptionParameter;
@@ -697,6 +698,34 @@ class IntegrationAgentImplTest {
                 });
 
             verify(controller, never()).sendCommand(any(), any());
+        }
+
+        @Test
+        void should_not_send_apim_only_metadata_as_subscription_values() {
+            givenIntegrationOfProvider("solace");
+            agentCapabilities.register(INTEGRATION_ID, Set.of(HelloCommand.CAPABILITY_MTLS));
+
+            agent
+                .subscribe(
+                    INTEGRATION_ID,
+                    ApiDefinitionFixtures.aFederatedApi().toBuilder().id(API_ID).build(),
+                    PlanFixtures.subscriptionParameter(),
+                    subscriptionWithMetadata(
+                        Map.of(
+                            FederatedSubscriptionMetadata.HELD_REASON,
+                            "basic authentication enabled",
+                            FederatedSubscriptionMetadata.HELD_SINCE,
+                            "2026-12-17T10:00:00Z"
+                        )
+                    ),
+                    APPLICATION,
+                    Map.of()
+                )
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertComplete();
+
+            assertThat(subscribeCommandCaptor.getValue().getPayload().subscriptionValues()).isNull();
         }
 
         @Test

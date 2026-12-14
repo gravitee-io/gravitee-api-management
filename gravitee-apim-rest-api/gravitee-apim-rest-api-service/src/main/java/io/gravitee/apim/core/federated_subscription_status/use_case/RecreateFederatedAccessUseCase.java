@@ -37,6 +37,7 @@ import io.gravitee.apim.core.metadata.crud_service.MetadataCrudService;
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
 import io.gravitee.apim.core.subscription.crud_service.SubscriptionCrudService;
 import io.gravitee.apim.core.subscription.domain_service.AcceptSubscriptionDomainService;
+import io.gravitee.apim.core.subscription.exception.FederatedMtlsApprovalHeldException;
 import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
@@ -108,7 +109,14 @@ public class RecreateFederatedAccessUseCase {
             certificateOnlyAccessDomainService
                 .holdReason(plan)
                 .ifPresent(reason -> {
-                    throw refused(HELD_MESSAGE + reason, subscription);
+                    subscriptionCrudService.update(
+                        FederatedSubscriptionMetadata.held(
+                            subscriptionCrudService.get(subscription.getId()),
+                            reason,
+                            AcceptSubscriptionDomainService.userIdOf(input.auditInfo())
+                        )
+                    );
+                    throw new FederatedMtlsApprovalHeldException(HELD_MESSAGE, reason, subscription.getId());
                 });
         } else {
             integration.checkFederatedCloseAllowed();
@@ -198,7 +206,7 @@ public class RecreateFederatedAccessUseCase {
         // The agent's answer replaces the identity; the marks only APIM writes are kept.
         Optional.ofNullable(current.getMetadata()).ifPresent(stored ->
             FederatedSubscriptionMetadata.MARK_KEYS.stream()
-                .filter(stored::containsKey)
+                .filter(key -> stored.containsKey(key) && !FederatedSubscriptionMetadata.HOLD_KEYS.contains(key))
                 .forEach(key -> metadata.put(key, stored.get(key)))
         );
         return subscriptionCrudService.update(current.toBuilder().metadata(metadata).updatedAt(TimeProvider.now()).build());

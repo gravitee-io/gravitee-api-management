@@ -69,6 +69,27 @@ class FederatedSubscriptionMetadataTest {
     }
 
     @Test
+    void should_not_let_a_caller_hold_an_approval() {
+        var metadata = FederatedSubscriptionMetadata.withStoredApimOnlyKeys(
+            Map.of("heldReason", "r", "heldSince", "1", "heldBy", "admin", "heldNoticeSentAt", "1", "own", "value"),
+            Map.of()
+        );
+
+        assertThat(metadata).hasValueSatisfying(value -> assertThat(value).containsOnly(Map.entry("own", "value")));
+    }
+
+    @Test
+    void should_keep_when_it_was_first_held_and_the_notice_sent_when_held_again() {
+        var subscription = SubscriptionEntity.builder().metadata(Map.of("heldSince", "1", "heldNoticeSentAt", "2", "own", "v")).build();
+
+        var held = FederatedSubscriptionMetadata.held(subscription, "again", null);
+
+        assertThat(held.getMetadata()).containsExactlyInAnyOrderEntriesOf(
+            Map.of("heldReason", "again", "heldSince", "1", "heldNoticeSentAt", "2", "own", "v")
+        );
+    }
+
+    @Test
     void should_give_no_metadata_without_marks_when_there_is_none() {
         assertThat(FederatedSubscriptionMetadata.withoutMarks(null)).isEmpty();
     }

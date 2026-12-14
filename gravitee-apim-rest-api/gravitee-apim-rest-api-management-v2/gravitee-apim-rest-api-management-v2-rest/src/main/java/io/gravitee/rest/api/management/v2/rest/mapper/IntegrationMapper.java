@@ -142,21 +142,24 @@ public interface IntegrationMapper {
                     .productId(productId)
                     .confirmed(access.confirmed())
                     .notCheckedOnAllBrokers(access.allBrokersChecked() ? null : CertificateOnlyAccess.NOT_CHECKED_ON_ALL_BROKERS_MESSAGE)
-                    .brokers(
-                        access
-                            .issues()
-                            .stream()
-                            .map(issue ->
-                                new IntegrationBrokerCertificateOnlyIssue()
-                                    .messagingServiceId(issue.broker())
-                                    .msgVpnName(issue.msgVpnName())
-                                    .issue(IntegrationBrokerCertificateOnlyIssue.IssueEnum.fromValue(issue.issue().name()))
-                                    .message(access.message(issue))
-                                    .since(issue.since() != null ? issue.since().atOffset(ZoneOffset.UTC) : null)
-                            )
-                            .toList()
-                    );
+                    .brokers(mapBrokerIssues(access));
             })
+            .toList();
+    }
+
+    /** One entry per broker of the product that is not confirmed. */
+    static List<IntegrationBrokerCertificateOnlyIssue> mapBrokerIssues(CertificateOnlyAccess access) {
+        return access
+            .issues()
+            .stream()
+            .map(issue ->
+                new IntegrationBrokerCertificateOnlyIssue()
+                    .messagingServiceId(issue.broker())
+                    .msgVpnName(issue.msgVpnName())
+                    .issue(IntegrationBrokerCertificateOnlyIssue.IssueEnum.fromValue(issue.issue().name()))
+                    .message(access.message(issue))
+                    .since(issue.since() != null ? issue.since().atOffset(ZoneOffset.UTC) : null)
+            )
             .toList();
     }
 

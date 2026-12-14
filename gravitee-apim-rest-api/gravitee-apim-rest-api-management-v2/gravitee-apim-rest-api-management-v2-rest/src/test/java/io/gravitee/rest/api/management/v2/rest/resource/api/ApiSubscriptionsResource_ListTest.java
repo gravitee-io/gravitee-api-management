@@ -47,6 +47,7 @@ import io.gravitee.rest.api.service.common.GraviteeContext;
 import jakarta.ws.rs.core.Response;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.AfterEach;
@@ -96,6 +97,31 @@ public class ApiSubscriptionsResource_ListTest extends AbstractApiSubscriptionsR
         // Check links
         Links links = subscriptionsResponse.getLinks();
         MAPIAssertions.assertThat(links).isEqualTo(new Links().self(rootTarget().getUri().toString()));
+    }
+
+    @Test
+    public void should_show_why_a_listed_approval_is_held() {
+        when(subscriptionService.search(eq(GraviteeContext.getExecutionContext()), any(), any(), eq(false), eq(false))).thenReturn(
+            new Page<>(
+                List.of(
+                    SubscriptionFixtures.aSubscriptionEntity()
+                        .toBuilder()
+                        .id("held")
+                        .status(SubscriptionStatus.PENDING)
+                        .metadata(Map.of("heldReason", "certificate-only access is not confirmed", "heldSince", "1000"))
+                        .build(),
+                    SubscriptionFixtures.aSubscriptionEntity().toBuilder().id("not-held").status(SubscriptionStatus.PENDING).build()
+                ),
+                1,
+                10,
+                2
+            )
+        );
+
+        var subscriptions = rootTarget().request().get().readEntity(SubscriptionsResponse.class).getData();
+
+        assertEquals("certificate-only access is not confirmed", subscriptions.get(0).getApprovalHold().getReason());
+        assertNull(subscriptions.get(1).getApprovalHold());
     }
 
     @Test

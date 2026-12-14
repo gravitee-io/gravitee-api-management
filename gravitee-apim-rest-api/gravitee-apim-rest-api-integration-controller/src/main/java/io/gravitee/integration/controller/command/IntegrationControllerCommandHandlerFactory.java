@@ -17,6 +17,7 @@ package io.gravitee.integration.controller.command;
 
 import io.gravitee.apim.core.federated_subscription_status.use_case.HandleStatusReportUseCase;
 import io.gravitee.apim.core.federated_subscription_status.use_case.ListAccessDeletionsUseCase;
+import io.gravitee.apim.core.federated_subscription_status.use_case.RetryHeldApprovalsUseCase;
 import io.gravitee.apim.core.federated_subscription_status.use_case.SendWatchedListUseCase;
 import io.gravitee.apim.core.integration.use_case.CheckIntegrationUseCase;
 import io.gravitee.apim.core.integration.use_case.IngestFederatedApisUseCase;
@@ -45,6 +46,7 @@ public class IntegrationControllerCommandHandlerFactory implements ControllerCom
     private final HandleStatusReportUseCase handleStatusReportUseCase;
     private final SendWatchedListUseCase sendWatchedListUseCase;
     private final ListAccessDeletionsUseCase listAccessDeletionsUseCase;
+    private final RetryHeldApprovalsUseCase retryHeldApprovalsUseCase;
     /** Runs the status work off the event loop: it reads and writes the database. */
     private final Scheduler scheduler;
 
@@ -63,7 +65,14 @@ public class IntegrationControllerCommandHandlerFactory implements ControllerCom
                 context
             ),
             new IngestCommandHandler(ingestFederatedApisUseCase, context),
-            new StatusReportCommandHandler(handleStatusReportUseCase, listAccessDeletionsUseCase, watchedListSender, context, scheduler)
+            new StatusReportCommandHandler(
+                handleStatusReportUseCase,
+                listAccessDeletionsUseCase,
+                watchedListSender,
+                retryHeldApprovalsUseCase,
+                context,
+                scheduler
+            )
         );
     }
 }

@@ -21,6 +21,7 @@ import static io.gravitee.common.http.HttpStatusCode.OK_200;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.any;
@@ -28,15 +29,27 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import fixtures.ApplicationFixtures;
 import fixtures.PlanFixtures;
 import fixtures.SubscriptionFixtures;
 import fixtures.UserFixtures;
+import fixtures.core.model.IntegrationFixture;
+import inmemory.ApiCrudServiceInMemory;
 import inmemory.FederatedSubscriptionStatusCrudServiceInMemory;
+import inmemory.IntegrationCrudServiceInMemory;
+import inmemory.MetadataCrudServiceInMemory;
+import inmemory.PlanCrudServiceInMemory;
 import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificate;
 import io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificateFlag;
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
+import io.gravitee.apim.core.integration.domain_service.CertificateOnlyAccessDomainService;
+import io.gravitee.apim.core.integration.model.IntegrationAgentState;
+import io.gravitee.apim.core.metadata.model.Metadata;
+import io.gravitee.definition.model.DefinitionVersion;
+import io.gravitee.definition.model.federation.FederatedPlan;
+import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import io.gravitee.repository.management.model.ApplicationType;
 import io.gravitee.rest.api.management.v2.rest.model.Error;
 import io.gravitee.rest.api.management.v2.rest.model.FederatedAccessStatus;
@@ -48,8 +61,10 @@ import io.gravitee.rest.api.model.SubscriptionStatus;
 import io.gravitee.rest.api.model.application.ApplicationSettings;
 import io.gravitee.rest.api.model.application.OAuthClientSettings;
 import io.gravitee.rest.api.model.application.SimpleApplicationSettings;
+import io.gravitee.rest.api.model.context.OriginContext;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
+import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotFoundException;
 import jakarta.ws.rs.core.Response;
@@ -57,6 +72,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
@@ -72,9 +88,25 @@ public class ApiSubscriptionsResource_GetTest extends AbstractApiSubscriptionsRe
     @Autowired
     private FederatedSubscriptionStatusCrudServiceInMemory federatedSubscriptionStatusCrudService;
 
+    @Autowired
+    private PlanCrudServiceInMemory planCrudService;
+
+    @Autowired
+    private ApiCrudServiceInMemory apiCrudService;
+
+    @Autowired
+    private MetadataCrudServiceInMemory metadataCrudService;
+
+    @Autowired
+    private IntegrationCrudServiceInMemory integrationCrudService;
+
     @AfterEach
     void resetFederatedStatuses() {
         federatedSubscriptionStatusCrudService.reset();
+        planCrudService.reset();
+        apiCrudService.reset();
+        metadataCrudService.reset();
+        integrationCrudService.reset();
     }
 
     @Override
@@ -149,6 +181,104 @@ public class ApiSubscriptionsResource_GetTest extends AbstractApiSubscriptionsRe
 
         var subscription = response.readEntity(Subscription.class);
         assertEquals(subscriptionEntity.getId(), subscription.getId());
+    }
+
+    @Test
+    public void should_show_why_the_approval_is_held_with_each_message_vpn_concerned() {
+        givenHeldProduct();
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(heldSubscription(SubscriptionStatus.PENDING));
+
+        var subscription = rootTarget().request().get().readEntity(Subscription.class);
+
+        var hold = subscription.getApprovalHold();
+        assertNotNull(hold);
+        assertEquals("certificate-only access is not confirmed", hold.getReason());
+        assertEquals(Instant.ofEpochMilli(1000).atOffset(ZoneOffset.UTC), hold.getSince());
+        assertEquals(1, hold.getBrokers().size());
+        assertEquals("ms-1", hold.getBrokers().getFirst().getMessagingServiceId());
+        assertEquals(
+            "Certificate-only not enforced: basic authentication enabled on Message VPN ms-1",
+            hold.getBrokers().getFirst().getMessage()
+        );
+    }
+
+    @Test
+    public void should_show_no_hold_once_the_subscription_is_rejected() {
+        givenHeldProduct();
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(heldSubscription(SubscriptionStatus.REJECTED));
+
+        assertNull(rootTarget().request().get().readEntity(Subscription.class).getApprovalHold());
+    }
+
+    @Test
+    public void should_show_no_message_vpn_for_a_held_approval_whose_plan_is_gone() throws Exception {
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(heldSubscription(SubscriptionStatus.PENDING));
+
+        var response = rootTarget().request().get();
+
+        assertEquals(OK_200, response.getStatus());
+        var brokers = new ObjectMapper().readTree(response.readEntity(String.class)).at("/approvalHold/brokers");
+        assertTrue(brokers.isArray());
+        assertTrue(brokers.isEmpty());
+    }
+
+    private SubscriptionEntity heldSubscription(SubscriptionStatus status) {
+        return SubscriptionFixtures.aSubscriptionEntity()
+            .toBuilder()
+            .id(SUBSCRIPTION)
+            .api(API)
+            .plan(PLAN)
+            .application(APPLICATION)
+            .status(status)
+            .metadata(Map.of("heldReason", "certificate-only access is not confirmed", "heldSince", "1000", "heldBy", "approver"))
+            .build();
+    }
+
+    private void givenHeldProduct() {
+        apiCrudService.initWith(
+            List.of(
+                fixtures.core.model.ApiFixtures.aFederatedApi()
+                    .toBuilder()
+                    .id(API)
+                    .originContext(new OriginContext.Integration("integration-id"))
+                    .build()
+            )
+        );
+        planCrudService.initWith(
+            List.of(
+                io.gravitee.apim.core.plan.model.Plan.builder()
+                    .id(PLAN)
+                    .referenceId(API)
+                    .referenceType(GenericPlanEntity.ReferenceType.API)
+                    .definitionVersion(DefinitionVersion.FEDERATED)
+                    .federatedPlanDefinition(FederatedPlan.builder().id(PLAN).security(PlanSecurity.builder().type("mtls").build()).build())
+                    .build()
+            )
+        );
+        metadataCrudService.initWith(
+            List.of(
+                Metadata.builder()
+                    .key(CertificateOnlyAccessDomainService.EVENT_PRODUCT_METADATA_KEY)
+                    .referenceType(Metadata.ReferenceType.API)
+                    .referenceId(API)
+                    .value("product-1")
+                    .build()
+            )
+        );
+        integrationCrudService.initWith(
+            List.of(
+                IntegrationFixture.anApiIntegration()
+                    .withId("integration-id")
+                    .withAgentState(
+                        IntegrationAgentState.initial().withBrokers(
+                            Map.of(
+                                "product-1",
+                                List.of(new IntegrationAgentState.Broker("ms-1", "cloud-1", "EXISTS", "ENABLED", "REACHABLE"))
+                            )
+                        )
+                    )
+            )
+        );
     }
 
     @Test

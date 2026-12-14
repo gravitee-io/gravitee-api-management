@@ -47,6 +47,8 @@ import io.gravitee.apim.core.integration.model.IntegrationSubscription;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.metadata.model.Metadata;
 import io.gravitee.apim.core.plan.model.Plan;
+import io.gravitee.apim.core.subscription.exception.FederatedMtlsApprovalHeldException;
+import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
 import io.gravitee.definition.model.DefinitionVersion;
@@ -313,11 +315,27 @@ class RecreateFederatedAccessUseCaseTest {
     @Test
     void should_hold_an_mtls_recreate_while_a_broker_of_the_product_has_basic_auth_enabled() {
         givenBasicAuth("ENABLED");
+        var reason =
+            "certificate-only access is not confirmed: Certificate-only not enforced: basic authentication enabled on Message VPN ms-1";
 
-        assertRefused(
-            RecreateFederatedAccessUseCase.HELD_MESSAGE +
-                "certificate-only access is not confirmed: Certificate-only not enforced: basic authentication enabled on Message VPN ms-1"
+        assertRefused(RecreateFederatedAccessUseCase.HELD_MESSAGE + reason + FederatedMtlsApprovalHeldException.RETRIED);
+        assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getMetadata())
+            .containsEntry("heldReason", reason)
+            .containsEntry("heldBy", "user-id")
+            .containsKey("heldSince");
+    }
+
+    @Test
+    void should_end_the_hold_of_a_recreate_once_sent() {
+        subscriptionCrudService.initWith(
+            List.of(FederatedSubscriptionMetadata.held(subscription(CN, "registration-1"), "held", "user-id"))
         );
+
+        useCase.execute(input());
+
+        assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getMetadata())
+            .doesNotContainKeys("heldReason", "heldSince", "heldBy")
+            .containsEntry("subscribeCommandSentAt", "1");
     }
 
     @Test

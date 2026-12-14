@@ -138,7 +138,7 @@ class HandleStatusReportUseCaseTest {
         statusCrudService,
         auditDomainService
     );
-    private final HandleStatusReportUseCase useCase = useCaseWith(new FederatedAccessPropertiesImpl(15, 5));
+    private final HandleStatusReportUseCase useCase = useCaseWith(new FederatedAccessPropertiesImpl(15, 5, 24));
 
     private HandleStatusReportUseCase useCaseWith(FederatedAccessProperties properties) {
         return new HandleStatusReportUseCase(
@@ -723,7 +723,7 @@ class HandleStatusReportUseCaseTest {
         void should_keep_a_close_request_within_a_configured_window() {
             givenCloseRequested(NOW.minus(Duration.ofMinutes(7)));
 
-            useCaseWith(new FederatedAccessPropertiesImpl(1, 10)).execute(report(item(SUBSCRIPTION_ID, ProviderState.LIVE, null)));
+            useCaseWith(new FederatedAccessPropertiesImpl(1, 10, 24)).execute(report(item(SUBSCRIPTION_ID, ProviderState.LIVE, null)));
 
             assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getMetadata()).containsKey(CLOSE_REQUESTED_AT);
             assertThat(accessIssues()).isEmpty();
@@ -779,7 +779,7 @@ class HandleStatusReportUseCaseTest {
                 closeSubscriptionDomainService(),
                 notificationService,
                 closedByProviderAccessDomainService,
-                new FederatedAccessPropertiesImpl(15, 5),
+                new FederatedAccessPropertiesImpl(15, 5, 24),
                 certificateOnlyAccessNotification()
             );
 

@@ -19,6 +19,7 @@ import io.gravitee.apim.core.federated_subscription_status.domain_service.Closed
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
 import io.gravitee.apim.core.federated_subscription_status.use_case.HandleStatusReportUseCase;
 import io.gravitee.apim.core.federated_subscription_status.use_case.ListAccessDeletionsUseCase;
+import io.gravitee.apim.core.federated_subscription_status.use_case.RetryHeldApprovalsUseCase;
 import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.model.ProductPlanSetting;
 import io.gravitee.apim.infra.adapter.IntegrationAdapter;
@@ -58,6 +59,7 @@ public class StatusReportCommandHandler implements CommandHandler<StatusReportCo
     private final HandleStatusReportUseCase handleStatusReportUseCase;
     private final ListAccessDeletionsUseCase listAccessDeletionsUseCase;
     private final WatchedListSender watchedListSender;
+    private final RetryHeldApprovalsUseCase retryHeldApprovalsUseCase;
     private final IntegrationCommandContext integrationCommandContext;
     private final Scheduler scheduler;
 
@@ -72,7 +74,11 @@ public class StatusReportCommandHandler implements CommandHandler<StatusReportCo
         return Single.fromCallable(() -> handleStatusReportUseCase.execute(toInput(integrationId, agentUser(), command.getPayload())))
             .flatMap(output ->
                 (integrationId != null ? watchedListSender.onReport(integrationId, output.deletionsDue()) : Single.just(false)).map(
-                    listCurrent -> reply(command, integrationId, output, listCurrent)
+                    listCurrent -> {
+                        var reply = reply(command, integrationId, output, listCurrent);
+                        retryHeldApprovalsAfter(integrationId, output);
+                        return reply;
+                    }
                 )
             )
             .subscribeOn(scheduler)
@@ -81,6 +87,21 @@ public class StatusReportCommandHandler implements CommandHandler<StatusReportCo
                 log.error("Unable to apply the status report of integration [{}]", integrationId, error);
                 return new StatusReportReply(command.getId(), FAILED_MESSAGE);
             });
+    }
+
+    /** Off the reply's time-out: each retry waits for the agent's answer to its own subscribe command. */
+    private void retryHeldApprovalsAfter(String integrationId, HandleStatusReportUseCase.Output output) {
+        if (integrationId == null || output.refusal() != null) {
+            return;
+        }
+        var input = new RetryHeldApprovalsUseCase.Input(integrationId, integrationCommandContext.getOrganizationId());
+        scheduler.scheduleDirect(() -> {
+            try {
+                retryHeldApprovalsUseCase.execute(input);
+            } catch (RuntimeException e) {
+                log.warn("Failed to make the held federated mTLS approvals of integration [{}] again", integrationId, e);
+            }
+        });
     }
 
     /** Deletions are listed only once the agent holds the watched list without them: it skips deleting an access it still watches. */
