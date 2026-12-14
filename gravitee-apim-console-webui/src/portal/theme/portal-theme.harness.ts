@@ -45,7 +45,7 @@ export class PortalThemeHarness extends ComponentHarness {
   }
 
   public async getFont() {
-    return this.getFontSelect().then(select => select.getValueText());
+    return this.getFontSelect().then((select) => select.getValueText());
   }
 
   public async submit() {

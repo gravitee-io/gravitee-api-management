@@ -53,18 +53,8 @@ import jakarta.activation.MimetypesFileTypeMap;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
-<<<<<<< HEAD
 import java.util.*;
-=======
-import java.util.Base64;
-import java.util.Collections;
-import java.util.Date;
-import java.util.List;
-import java.util.Optional;
-import java.util.Set;
-import java.util.UUID;
 import java.util.function.Supplier;
->>>>>>> 40f7b93 (fix(portal): complete partial themes with the defaults (PORTAL-389) (#24305))
 import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
