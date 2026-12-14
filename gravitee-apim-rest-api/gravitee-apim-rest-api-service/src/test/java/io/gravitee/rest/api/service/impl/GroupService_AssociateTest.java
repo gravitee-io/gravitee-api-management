@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.service.impl;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
@@ -49,6 +50,7 @@ import java.util.stream.Stream;
 import junit.framework.TestCase;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
@@ -139,10 +141,25 @@ public class GroupService_AssociateTest extends TestCase {
         app2.setGroups(Set.of(GROUP_ID));
 
         when(applicationRepository.findAllByEnvironment(executionContext.getEnvironmentId())).thenReturn(Set.of(app1, app2));
+        when(applicationRepository.findById("api1")).thenReturn(
+            Optional.of(
+                Application.builder().id("api1").domain("https://app.example.com").picture("picture").background("background").build()
+            )
+        );
 
         groupService.associate(executionContext, GROUP_ID, "application");
 
-        verify(applicationRepository, times(1)).update(app1);
+        var updated = ArgumentCaptor.forClass(Application.class);
+        verify(applicationRepository, times(1)).update(updated.capture());
+        assertThat(updated.getValue())
+            .extracting(
+                Application::getId,
+                Application::getGroups,
+                Application::getDomain,
+                Application::getPicture,
+                Application::getBackground
+            )
+            .containsExactly("api1", Set.of(GROUP_ID), "https://app.example.com", "picture", "background");
         verify(eventManager, times(1)).publishEvent(eq(ApplicationAlertEventType.APPLICATION_MEMBERSHIP_UPDATE), any());
     }
 
