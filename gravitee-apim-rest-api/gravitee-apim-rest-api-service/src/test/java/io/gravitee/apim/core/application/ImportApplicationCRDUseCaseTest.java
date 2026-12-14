@@ -17,6 +17,7 @@ package io.gravitee.apim.core.application;
 
 import static io.gravitee.apim.core.member.model.SystemRole.PRIMARY_OWNER;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
@@ -40,6 +41,7 @@ import io.gravitee.apim.core.application.domain_service.ValidateApplicationCRDDo
 import io.gravitee.apim.core.application.model.crd.ApplicationCRDSpec;
 import io.gravitee.apim.core.application.model.crd.ApplicationMetadataCRD;
 import io.gravitee.apim.core.application.use_case.ImportApplicationCRDUseCase;
+import io.gravitee.apim.core.application.use_case.ValidateApplicationCRDUseCase;
 import io.gravitee.apim.core.application_certificate.domain_service.MtlsSubscriptionSyncDomainService;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.ValidationDomainException;
@@ -50,6 +52,7 @@ import io.gravitee.apim.core.member.model.crd.MemberCRD;
 import io.gravitee.apim.core.membership.model.Role;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.apim.core.validation.Validator;
+import io.gravitee.apim.infra.domain_service.application.ValidateApplicationImagesDomainServiceImpl;
 import io.gravitee.apim.infra.domain_service.application.ValidateApplicationMetadataDomainServiceImpl;
 import io.gravitee.apim.infra.domain_service.application.ValidateApplicationSettingsDomainServiceImpl;
 import io.gravitee.common.utils.TimeProvider;
@@ -148,6 +151,7 @@ class ImportApplicationCRDUseCaseTest {
             applicationService
         ),
         new ValidateApplicationMetadataDomainServiceImpl(new MetadataServiceImpl(), applicationMetadataQueryService),
+        new ValidateApplicationImagesDomainServiceImpl(),
         applicationCrudService,
         membersDomainService
     );
@@ -535,6 +539,40 @@ class ImportApplicationCRDUseCaseTest {
 
             assertThat(dryRunErrors).containsExactly(refusal);
             assertThat(importError).isInstanceOf(ValidationDomainException.class).hasMessageContaining(refusal);
+        }
+    }
+
+    @Nested
+    class Images {
+
+        private static final String UNSUPPORTED_IMAGE = "data:image/svg+xml;base64,Y29udGVudA==";
+        private static final String ERROR = "Invalid application picture: unsupported image media type";
+
+        private final ValidateApplicationCRDUseCase dryRun = new ValidateApplicationCRDUseCase(crdValidator);
+
+        @Test
+        void should_refuse_the_same_image_with_the_same_error_with_and_without_dry_run() {
+            var crd = anApplicationCRD();
+            crd.setDescription("new_app_description");
+            crd.setPicture(UNSUPPORTED_IMAGE);
+            var input = new ImportApplicationCRDUseCase.Input(AUDIT_INFO, crd);
+
+            assertThat(dryRun.execute(input).status().getErrors().severe()).containsExactly(ERROR);
+            assertThatThrownBy(() -> useCase.execute(input))
+                .isInstanceOf(ValidationDomainException.class)
+                .hasMessage("Unable to import because of errors [" + ERROR + "]");
+            assertThat(importApplicationCRDDomainService.storage()).extracting("description").containsExactly(APP_DESCRIPTION);
+        }
+
+        @Test
+        void should_accept_http_urls_with_and_without_dry_run() {
+            var crd = anApplicationCRD();
+            crd.setPicture("https://example.test/picture.png");
+            crd.setBackground("http://example.test/background.png");
+            var input = new ImportApplicationCRDUseCase.Input(AUDIT_INFO, crd);
+
+            assertThat(dryRun.execute(input).status().getErrors()).isNull();
+            assertThatNoException().isThrownBy(() -> useCase.execute(input));
         }
     }
 
