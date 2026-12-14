@@ -25,6 +25,7 @@ import io.gravitee.apim.core.membership.model.Role;
 import io.gravitee.repository.management.model.Application;
 import io.gravitee.repository.management.model.ApplicationStatus;
 import io.gravitee.rest.api.management.v2.rest.resource.AbstractResourceTest;
+import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.gravitee.rest.api.model.EnvironmentEntity;
 import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
@@ -199,6 +200,11 @@ public class ApplicationsResourceTest extends AbstractResourceTest {
             when(applicationRepository.findAllByEnvironment(ENVIRONMENT, ApplicationStatus.ACTIVE)).thenReturn(
                 Set.of(Application.builder().id("app-id").metadata(Map.of("client_id", "test-client-id")).build())
             );
+            var stored = new BaseApplicationEntity();
+            stored.setId("app-id");
+            stored.setEnvironmentId(ENVIRONMENT);
+            stored.setDescription("stored");
+            applicationCrudService.initWith(List.of(stored));
 
             var crdStatus = doImport("/crd/application/simple-app-with-client-id.json", true);
 
@@ -207,7 +213,10 @@ public class ApplicationsResourceTest extends AbstractResourceTest {
                     .assertThat(crdStatus)
                     .isEqualTo(ApplicationCRDStatus.builder().id("app-id").organizationId(ORGANIZATION).environmentId(ENVIRONMENT).build());
 
-                soft.assertThat(applicationCrudService.storage()).isEmpty();
+                soft
+                    .assertThat(applicationCrudService.storage())
+                    .extracting(BaseApplicationEntity::getDescription)
+                    .containsExactly("stored");
             });
         }
 
