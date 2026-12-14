@@ -122,7 +122,8 @@
     "protobufjs": "7.6.6",
     "react": "18.3.1",
     "react-dom": "18.3.1",
-    "sha.js": "2.4.12"
+    "sha.js": "2.4.12",
+    "swagger-ui@npm:5.32.15": "patch:swagger-ui@npm%3A5.32.15#~/.yarn/patches/swagger-ui-npm-5.32.15-5ddeac0e90.patch"
   },
   "scarfSettings": {
     "enabled": false
