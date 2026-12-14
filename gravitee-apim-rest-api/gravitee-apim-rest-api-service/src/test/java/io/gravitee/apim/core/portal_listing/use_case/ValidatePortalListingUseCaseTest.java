@@ -16,9 +16,12 @@
 package io.gravitee.apim.core.portal_listing.use_case;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
@@ -30,7 +33,9 @@ import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.portal.domain_service.PortalAutomationScopeDomainService;
+import io.gravitee.apim.core.portal.exception.PathConflictException;
 import io.gravitee.apim.core.portal.model.PortalId;
+import io.gravitee.apim.core.portal_listing.domain_service.PortalListingSyncDomainService;
 import io.gravitee.apim.core.portal_listing.domain_service.ValidatePortalListingDomainService;
 import io.gravitee.apim.core.portal_listing.model.PortalListingApiEntry;
 import io.gravitee.apim.core.portal_listing.model.PortalListingId;
@@ -61,12 +66,13 @@ class ValidatePortalListingUseCaseTest {
         new PortalAutomationScopeDomainService(new PortalCrudServiceInMemory(), () -> false),
         apiCrud
     );
+    private final PortalListingSyncDomainService syncDomainService = mock(PortalListingSyncDomainService.class);
     private ValidatePortalListingUseCase useCase;
 
     @BeforeEach
     void setUp() {
         apiCrud.initWith(List.of(anApi("pets-api"), anApi("shop-api")));
-        useCase = new ValidatePortalListingUseCase(validator);
+        useCase = new ValidatePortalListingUseCase(validator, syncDomainService);
     }
 
     @Test
@@ -82,6 +88,19 @@ class ValidatePortalListingUseCaseTest {
 
         assertThat(output.id()).isEqualTo(LISTING_ID);
         assertThat(output.errors()).isEmpty();
+    }
+
+    @Test
+    void should_refuse_a_path_the_write_would_refuse() {
+        doThrow(PathConflictException.listingEntry("/projects/alpha")).when(syncDomainService).validateForConflicts(any(), any(), any());
+        var input = new CreateOrUpdatePortalListingUseCase.Input(
+            AUDIT_INFO,
+            LISTING_ID,
+            PORTAL_ID,
+            List.of(new PortalListingApiEntry("pets-api", "/projects/alpha", 1))
+        );
+
+        assertThatThrownBy(() -> useCase.execute(input)).isInstanceOf(PathConflictException.class);
     }
 
     @Test
@@ -158,7 +177,8 @@ class ValidatePortalListingUseCaseTest {
             new ValidatePortalListingDomainService(
                 new PortalAutomationScopeDomainService(new PortalCrudServiceInMemory(), () -> false),
                 apiCrudSpy
-            )
+            ),
+            syncDomainService
         );
 
         spiedUseCase.execute(

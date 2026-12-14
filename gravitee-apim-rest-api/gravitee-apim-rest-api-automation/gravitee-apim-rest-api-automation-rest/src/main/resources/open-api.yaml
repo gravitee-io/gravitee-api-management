@@ -842,6 +842,7 @@ paths:
         - $ref: "#/components/parameters/orgIdParam"
         - $ref: "#/components/parameters/envIdParam"
         - $ref: "#/components/parameters/apiHridParam"
+        - $ref: "#/components/parameters/hridContainsApiUUIDQueryParam"
         - $ref: "#/components/parameters/dryRunQueryParam"
       requestBody:
         description: Documentation specification
@@ -871,6 +872,7 @@ paths:
       - $ref: "#/components/parameters/envIdParam"
       - $ref: "#/components/parameters/apiHridParam"
       - $ref: "#/components/parameters/hridParam"
+      - $ref: "#/components/parameters/hridContainsApiUUIDQueryParam"
     get:
       operationId: getApiDocumentation
       tags:
@@ -3331,6 +3333,12 @@ components:
           description: Human-readable ID of the API to publish
           examples:
             - pets-api
+        apiHridContainsUUID:
+          type: boolean
+          description: |
+            When true, apiHrid is treated as the existing UUID of an API rather than a human-readable identifier,
+            and the API's navigation item takes its path from the API's name. This is to support APIs created
+            before migration to the automation API and should not be used for new APIs.
         location:
           type: string
           description: |
@@ -3536,8 +3544,8 @@ components:
       name: hridContainsApiUUID
       in: query
       description: |
-        When true, the apiHrid path value (and, on create or update, the spec's planHrid) is treated as an
-        existing UUID rather than a human-readable identifier. This is to support backward compatibility for
+        When true, the apiHrid path value (and, on a subscription's create or update, the spec's planHrid) is
+        treated as an existing UUID rather than a human-readable identifier. This is to support backward compatibility for
         resources created before migration to the automation API and should not be used for new resources.
       schema:
         type: boolean

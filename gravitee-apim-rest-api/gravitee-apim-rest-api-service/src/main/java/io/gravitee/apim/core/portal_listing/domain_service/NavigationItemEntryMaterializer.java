@@ -17,6 +17,7 @@ package io.gravitee.apim.core.portal_listing.domain_service;
 
 import io.gravitee.apim.core.DomainService;
 import io.gravitee.apim.core.api.crud_service.ApiCrudService;
+import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.portal.exception.PathConflictException;
 import io.gravitee.apim.core.portal.model.PortalId;
@@ -34,7 +35,11 @@ import io.gravitee.apim.core.portal_page.model.PortalNavigationItemType;
 import io.gravitee.apim.core.portal_page.model.PortalVisibility;
 import io.gravitee.apim.core.portal_page.model.Slug;
 import io.gravitee.apim.core.portal_page.query_service.PortalNavigationItemsQueryService;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 
 /** Owns the {@link PortalNavigationApi} row lifecycle (upsert at the deterministic id, cascade-dematerialize). */
@@ -49,21 +54,21 @@ class NavigationItemEntryMaterializer {
     private final ApiDocumentationSyncDomainService apiDocumentationSyncDomainService;
     private final ApiCrudService apiCrudService;
 
-    PortalNavigationApi upsert(AuditInfo auditInfo, PortalId portalId, String apiId, PortalListingApiEntry entry) {
+    PortalNavigationApi upsert(AuditInfo auditInfo, PortalId portalId, String apiId, PortalListingApiEntry entry, String segment) {
         var navApiId = rowId(auditInfo, portalId, apiId);
         var parent = resolveParent(auditInfo, portalId.toString(), entry.location());
         var title = apiCrudService.get(apiId).getName();
 
         var existing = navigationItemsQueryService.findByIdAndEnvironmentId(auditInfo.environmentId(), navApiId);
         if (existing instanceof PortalNavigationApi navApi) {
-            applyUpdate(navApi, apiId, entry, parent, title);
+            applyUpdate(navApi, apiId, entry, parent, title, segment);
             return (PortalNavigationApi) navigationItemCrudService.update(navApi);
         }
-        rejectIfSegmentTakenByForeignItem(auditInfo, parent, Slug.from(entry.apiHrid()).value(), navApiId, entry.location());
+        rejectIfSegmentTakenByForeignItem(auditInfo, parent, segment, navApiId, entry.location());
         var create = CreatePortalNavigationItem.builder()
             .id(navApiId)
             .title(title)
-            .segment(Slug.from(entry.apiHrid()).value())
+            .segment(segment)
             .area(AREA)
             .type(PortalNavigationItemType.API)
             .order(entry.order() != null ? entry.order() : 0)
@@ -88,10 +93,68 @@ class NavigationItemEntryMaterializer {
         return navigationItemsQueryService.findByIdAndEnvironmentId(auditInfo.environmentId(), navApiId);
     }
 
-    void validateUpsertConflict(AuditInfo auditInfo, PortalId portalId, String apiId, PortalListingApiEntry entry) {
+    void validateUpsertConflict(AuditInfo auditInfo, PortalId portalId, String apiId, PortalListingApiEntry entry, String segment) {
         var navApiId = rowId(auditInfo, portalId, apiId);
         var parent = resolveParent(auditInfo, portalId.toString(), entry.location());
-        rejectIfSegmentTakenByForeignItem(auditInfo, parent, Slug.from(entry.apiHrid()).value(), navApiId, entry.location());
+        if (isTakenByForeignItem(auditInfo, parent, segment, navApiId)) {
+            throw PathConflictException.listingEntry(entry.location());
+        }
+    }
+
+    /**
+     * The path segment of each entry of a listing, chosen on the stored items as they are before the write. An entry
+     * addressed by HRID takes the slug of its HRID. An entry that holds the id of an API created before the Automation API
+     * keeps the segment of its stored item; a new one takes the slug of the API's name, or the API id when that slug is
+     * empty or claimed at its location, by another entry of the listing or by another stored item (GKO-3517).
+     */
+    Map<PortalListingApiEntry, String> segments(AuditInfo auditInfo, PortalId portalId, List<PortalListingApiEntry> entries) {
+        Map<PortalListingApiEntry, String> claimed = entries
+            .stream()
+            .collect(Collectors.toMap(Function.identity(), entry -> claimedSegment(auditInfo, portalId, entry), (first, second) -> first));
+        Map<SegmentAt, Long> claims = claimed
+            .entrySet()
+            .stream()
+            .collect(Collectors.groupingBy(claim -> new SegmentAt(claim.getKey().location(), claim.getValue()), Collectors.counting()));
+        return claimed
+            .entrySet()
+            .stream()
+            .collect(Collectors.toMap(Map.Entry::getKey, claim -> segment(auditInfo, portalId, claim.getKey(), claim.getValue(), claims)));
+    }
+
+    private record SegmentAt(String location, String segment) {}
+
+    // The segment an entry claims: its HRID's slug, the stored segment of an id entry, or the slug of a new id entry's API name
+    private String claimedSegment(AuditInfo auditInfo, PortalId portalId, PortalListingApiEntry entry) {
+        if (!entry.apiHridContainsUUID()) {
+            return Slug.from(entry.apiHrid()).value();
+        }
+        if (findExistingRow(auditInfo, rowId(auditInfo, portalId, entry.apiId(auditInfo))) instanceof PortalNavigationApi stored) {
+            return stored.getSegment();
+        }
+        return Slug.from(apiName(entry.apiHrid())).value();
+    }
+
+    private String segment(
+        AuditInfo auditInfo,
+        PortalId portalId,
+        PortalListingApiEntry entry,
+        String claimed,
+        Map<SegmentAt, Long> claims
+    ) {
+        var rowId = rowId(auditInfo, portalId, entry.apiId(auditInfo));
+        if (!entry.apiHridContainsUUID() || findExistingRow(auditInfo, rowId) instanceof PortalNavigationApi) {
+            return claimed;
+        }
+        var parent = resolveParent(auditInfo, portalId.toString(), entry.location());
+        boolean unavailable =
+            claimed.isEmpty() ||
+            claims.get(new SegmentAt(entry.location(), claimed)) > 1 ||
+            isTakenByForeignItem(auditInfo, parent, claimed, rowId);
+        return unavailable ? Slug.from(entry.apiHrid()).value() : claimed;
+    }
+
+    private String apiName(String apiId) {
+        return apiCrudService.findById(apiId).map(Api::getName).orElse(apiId);
     }
 
     private void rejectIfSegmentTakenByForeignItem(
@@ -101,13 +164,22 @@ class NavigationItemEntryMaterializer {
         PortalNavigationItemId expectedId,
         String location
     ) {
+        if (isTakenByForeignItem(auditInfo, parent, segment, expectedId)) {
+            throw PathConflictException.listingEntry(location);
+        }
+    }
+
+    private boolean isTakenByForeignItem(
+        AuditInfo auditInfo,
+        PortalNavigationItemContainer parent,
+        String segment,
+        PortalNavigationItemId expectedId
+    ) {
         var parentId = Optional.ofNullable(parent).map(PortalNavigationItemContainer::getId).orElse(null);
-        navigationItemsQueryService
+        return navigationItemsQueryService
             .findByParentIdAndSegment(auditInfo.environmentId(), parentId, segment)
             .filter(sibling -> !sibling.getId().equals(expectedId))
-            .ifPresent(squatter -> {
-                throw PathConflictException.listingEntry(location);
-            });
+            .isPresent();
     }
 
     private static void applyUpdate(
@@ -115,12 +187,13 @@ class NavigationItemEntryMaterializer {
         String apiId,
         PortalListingApiEntry entry,
         PortalNavigationItemContainer parent,
-        String title
+        String title,
+        String segment
     ) {
         navApi.setApiId(apiId);
         navApi.setOrder(entry.order() != null ? entry.order() : 0);
         navApi.setTitle(title);
-        navApi.setSegment(Slug.from(entry.apiHrid()).value());
+        navApi.setSegment(segment);
         navApi.setVisibility(PortalVisibility.PUBLIC);
         navApi.setPublished(true);
         if (parent == null) {

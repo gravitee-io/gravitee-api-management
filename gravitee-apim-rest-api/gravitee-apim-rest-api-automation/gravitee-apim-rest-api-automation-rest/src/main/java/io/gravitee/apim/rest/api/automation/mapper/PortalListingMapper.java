@@ -88,6 +88,7 @@ public interface PortalListingMapper {
     default io.gravitee.apim.rest.api.automation.model.PortalListingApiEntry toWire(PortalListingApiEntry entry) {
         var wire = new io.gravitee.apim.rest.api.automation.model.PortalListingApiEntry();
         wire.setApiHrid(entry.apiHrid());
+        wire.setApiHridContainsUUID(entry.apiHridContainsUUID() ? true : null);
         wire.setLocation(entry.location());
         wire.setOrder(entry.order());
         return wire;
@@ -101,6 +102,11 @@ public interface PortalListingMapper {
     }
 
     default PortalListingApiEntry toDomain(io.gravitee.apim.rest.api.automation.model.PortalListingApiEntry entry) {
-        return new PortalListingApiEntry(entry.getApiHrid(), entry.getLocation(), entry.getOrder());
+        return new PortalListingApiEntry(
+            entry.getApiHrid(),
+            entry.getLocation(),
+            entry.getOrder(),
+            Boolean.TRUE.equals(entry.getApiHridContainsUUID())
+        );
     }
 }

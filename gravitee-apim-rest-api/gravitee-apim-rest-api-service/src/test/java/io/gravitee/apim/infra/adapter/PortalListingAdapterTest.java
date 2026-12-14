@@ -69,6 +69,19 @@ class PortalListingAdapterTest {
     }
 
     @Test
+    void should_store_an_entry_that_holds_an_api_id_with_its_flag() {
+        var apis = List.of(new PortalListingApiEntry("4210cd97-0d6b-4a3e-8f4c-5c6f0c1d2e3f", "/projects/alpha", 1, true));
+        var listing = PortalListing.of(LISTING_ID, "environment-id", "organization-id", PORTAL_ID, apis);
+
+        var repo = PortalListingAdapter.INSTANCE.toRepository(listing);
+
+        assertThat(repo.getApis()).isEqualTo(
+            "[{\"apiHrid\":\"4210cd97-0d6b-4a3e-8f4c-5c6f0c1d2e3f\",\"location\":\"/projects/alpha\",\"order\":1,\"apiHridContainsUUID\":true}]"
+        );
+        assertThat(PortalListingAdapter.INSTANCE.toEntity(repo).getApis()).isEqualTo(apis);
+    }
+
+    @Test
     void should_return_empty_list_when_apis_field_is_null() {
         var repo = io.gravitee.repository.management.model.PortalListing.builder()
             .id(LISTING_ID.toString())
