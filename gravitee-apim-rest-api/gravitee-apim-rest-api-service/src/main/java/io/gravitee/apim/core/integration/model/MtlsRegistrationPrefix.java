@@ -17,7 +17,7 @@ package io.gravitee.apim.core.integration.model;
 
 /**
  * The prefix of the provider app registration the agent keeps for each application with a federated mTLS
- * subscription: the prefix followed by the Gravitee application id without dashes. The OAuth2 registration of an
+ * subscription: the prefix followed by the Gravitee application id. The OAuth2 registration of an
  * application is keyed by its client id, so a client id starting with the prefix could collide with an mTLS
  * registration and is refused.
  */
@@ -26,6 +26,15 @@ public final class MtlsRegistrationPrefix {
     public static final String RESERVED_PREFIX = "gravitee-mtls-";
 
     private MtlsRegistrationPrefix() {}
+
+    /** The id of the application's mTLS registration, as the agent keys it. */
+    public static String registrationIdOf(String applicationId) {
+        return RESERVED_PREFIX + applicationId;
+    }
+
+    public static boolean isMtlsRegistration(String registrationId) {
+        return registrationId != null && registrationId.startsWith(RESERVED_PREFIX);
+    }
 
     /** Case-insensitive, so that a provider comparing ids without case still sees no collision. */
     public static boolean isReserved(String clientId) {

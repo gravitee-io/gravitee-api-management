@@ -60,6 +60,7 @@ public class JdbcFederatedSubscriptionStatusRepository
             .addColumn("live_access_on_closed_since", Types.TIMESTAMP, Date.class)
             .addColumn("released_at", Types.TIMESTAMP, Date.class)
             .addColumn("deletion_state", Types.NVARCHAR, String.class)
+            .addColumn("deletion_kind", Types.NVARCHAR, String.class)
             .addColumn("deletion_listed_at", Types.TIMESTAMP, Date.class)
             .addColumn("deletion_last_outcome", Types.NVARCHAR, String.class)
             .addColumn("updated_at", Types.TIMESTAMP, Date.class)

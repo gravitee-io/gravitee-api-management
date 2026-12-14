@@ -52,6 +52,7 @@ public class FederatedSubscriptionStatusMongo {
     private Date liveAccessOnClosedSince;
     private Date releasedAt;
     private String deletionState;
+    private String deletionKind;
     private Date deletionListedAt;
     private String deletionLastOutcome;
     private Date updatedAt;

@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -26,9 +27,11 @@ import io.gravitee.apim.core.exception.TechnicalDomainException;
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.FederatedSubscriptionStatusRepository;
+import java.util.Collection;
 import java.util.Date;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.IntStream;
 import lombok.SneakyThrows;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -57,6 +60,7 @@ class FederatedSubscriptionStatusCrudServiceImplTest {
         new Date(5_000),
         new Date(6_000),
         FederatedSubscriptionStatus.DeletionState.LISTED,
+        FederatedSubscriptionStatus.DeletionKind.REGISTRATION,
         new Date(7_000),
         FederatedSubscriptionStatus.DeletionOutcome.SKIPPED,
         new Date(4_000)
@@ -80,6 +84,7 @@ class FederatedSubscriptionStatusCrudServiceImplTest {
             new Date(5_000),
             new Date(6_000),
             "LISTED",
+            "REGISTRATION",
             new Date(7_000),
             "SKIPPED",
             new Date(4_000)
@@ -132,6 +137,38 @@ class FederatedSubscriptionStatusCrudServiceImplTest {
 
         assertThat(service().findBySubscriptionIds(List.of("subscription-1"))).containsExactly(STATUS);
         assertThat(service().findClosedByProviderNotDeleted("integration-1")).containsExactly(STATUS);
+    }
+
+    @SneakyThrows
+    @Test
+    void should_read_a_deletion_stored_without_kind_as_the_deletion_of_an_access_request() {
+        when(repository.findById("subscription-1")).thenReturn(Optional.of(STORED.toBuilder().deletionKind(null).build()));
+
+        assertThat(service().findBySubscriptionId("subscription-1"))
+            .map(FederatedSubscriptionStatus::deletionKind)
+            .contains(FederatedSubscriptionStatus.DeletionKind.ACCESS_REQUEST);
+    }
+
+    @SneakyThrows
+    @Test
+    void should_find_the_statuses_of_many_subscriptions_in_queries_of_bounded_size() {
+        var ids = IntStream.range(0, 2 * FederatedSubscriptionStatusCrudServiceImpl.IDS_PER_QUERY + 1)
+            .mapToObj(i -> "subscription-" + i)
+            .toList();
+        when(repository.findAllByIds(any())).thenAnswer(invocation -> {
+            Collection<String> queried = invocation.getArgument(0);
+            return queried
+                .stream()
+                .map(id -> STORED.toBuilder().id(id).build())
+                .toList();
+        });
+
+        var found = service().findBySubscriptionIds(ids);
+
+        assertThat(found).extracting(FederatedSubscriptionStatus::subscriptionId).containsExactlyElementsOf(ids);
+        var captor = ArgumentCaptor.forClass(Collection.class);
+        verify(repository, times(3)).findAllByIds(captor.capture());
+        assertThat(captor.getAllValues()).extracting(Collection::size).containsExactly(500, 500, 1);
     }
 
     @SneakyThrows

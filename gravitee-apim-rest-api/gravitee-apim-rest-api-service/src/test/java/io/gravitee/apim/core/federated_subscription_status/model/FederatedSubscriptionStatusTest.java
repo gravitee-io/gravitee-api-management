@@ -42,6 +42,20 @@ class FederatedSubscriptionStatusTest {
         assertThat(CLOSED_BY_PROVIDER.toBuilder().closedByProvider(null).build().closedByProviderAndWatched()).isFalse();
         assertThat(CLOSED_BY_PROVIDER.release(Date.from(NOW)).closedByProviderAndWatched()).isFalse();
         assertThat(CLOSED_BY_PROVIDER.toBuilder().deletionState(DeletionState.DONE).build().closedByProviderAndWatched()).isFalse();
+        var registrationAsked = CLOSED_BY_PROVIDER.toBuilder()
+            .deletionState(DeletionState.DONE)
+            .build()
+            .deletionAsked(FederatedSubscriptionStatus.DeletionKind.REGISTRATION, Date.from(NOW));
+        assertThat(registrationAsked.closedByProviderAndWatched()).isFalse();
+    }
+
+    @Test
+    void should_read_a_deletion_stored_without_kind_as_the_deletion_of_an_access_request() {
+        var stored = CLOSED_BY_PROVIDER.toBuilder().deletionState(DeletionState.LISTED).build();
+
+        assertThat(stored.deletionKind()).isEqualTo(FederatedSubscriptionStatus.DeletionKind.ACCESS_REQUEST);
+        assertThat(stored.deletionAskedNotDone(FederatedSubscriptionStatus.DeletionKind.ACCESS_REQUEST)).isTrue();
+        assertThat(CLOSED_BY_PROVIDER.deletionKind()).isNull();
     }
 
     @Test
@@ -54,6 +68,7 @@ class FederatedSubscriptionStatusTest {
         assertThat(released.deletionListedAt()).isNull();
         assertThat(released.deletionLastOutcome()).isNull();
         assertThat(released.releasedAt()).isEqualTo(Date.from(NOW));
+        assertThat(released.deletionKind()).isEqualTo(FederatedSubscriptionStatus.DeletionKind.ACCESS_REQUEST);
         assertThat(released.deletionDue(NOW)).isTrue();
     }
 
@@ -139,6 +154,28 @@ class FederatedSubscriptionStatusTest {
             assertThat(unwatched.unreadableSince()).isEqualTo(Date.from(NOW));
             assertThat(unwatched.unknown()).isTrue();
         }
+    }
+
+    @Test
+    void should_tell_a_deletion_of_one_kind_asked_then_done() {
+        var registration = FederatedSubscriptionStatus.DeletionKind.REGISTRATION;
+        var accessRequest = FederatedSubscriptionStatus.DeletionKind.ACCESS_REQUEST;
+        var asked = CLOSED_BY_PROVIDER.deletionListed(Date.from(NOW))
+            .deletionAnswered(DeletionOutcome.SKIPPED, Date.from(NOW))
+            .deletionAsked(registration, Date.from(NOW));
+
+        assertThat(asked.deletionState()).isEqualTo(DeletionState.PENDING);
+        assertThat(asked.deletionListedAt()).isNull();
+        assertThat(asked.deletionLastOutcome()).isNull();
+        assertThat(asked.deletionAskedNotDone(registration)).isTrue();
+        assertThat(asked.deletionAskedNotDone(accessRequest)).isFalse();
+        assertThat(asked.deletionDone(registration)).isFalse();
+
+        var done = asked.deletionListed(Date.from(NOW)).deletionAnswered(DeletionOutcome.DELETED, Date.from(NOW));
+        assertThat(done.deletionAskedNotDone(registration)).isFalse();
+        assertThat(done.deletionDone(registration)).isTrue();
+        assertThat(done.deletionDone(accessRequest)).isFalse();
+        assertThat(CLOSED_BY_PROVIDER.deletionAskedNotDone(registration)).isFalse();
     }
 
     private static FederatedSubscriptionStatus listedAt(Instant at) {

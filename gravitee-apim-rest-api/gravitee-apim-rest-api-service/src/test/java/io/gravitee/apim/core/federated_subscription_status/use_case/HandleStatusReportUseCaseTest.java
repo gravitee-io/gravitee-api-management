@@ -22,6 +22,10 @@ import static org.assertj.core.api.Assertions.entry;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.Mockito.mock;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import fixtures.ApplicationModelFixtures;
 import fixtures.core.model.ApiFixtures;
 import fixtures.core.model.IntegrationFixture;
@@ -65,6 +69,7 @@ import io.gravitee.apim.core.notification.model.hook.CertificateOnlyAccessHeldAp
 import io.gravitee.apim.core.notification.model.hook.FederatedSubscriptionAccessIssueApiHookContext;
 import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomainService;
 import io.gravitee.apim.core.subscription.domain_service.RejectSubscriptionDomainService;
+import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.infra.domain_service.federated_subscription_status.FederatedAccessPropertiesImpl;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
@@ -93,6 +98,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 
 class HandleStatusReportUseCaseTest {
 
@@ -138,7 +144,8 @@ class HandleStatusReportUseCaseTest {
         statusCrudService,
         auditDomainService
     );
-    private final HandleStatusReportUseCase useCase = useCaseWith(new FederatedAccessPropertiesImpl(15, 5, 24));
+    private final PlanCrudServiceInMemory planCrudService = new PlanCrudServiceInMemory();
+    private final HandleStatusReportUseCase useCase = useCaseWith(new FederatedAccessPropertiesImpl(15, 5, 24, 10));
 
     private HandleStatusReportUseCase useCaseWith(FederatedAccessProperties properties) {
         return new HandleStatusReportUseCase(
@@ -150,7 +157,14 @@ class HandleStatusReportUseCaseTest {
             notificationService,
             closedByProviderAccessDomainService,
             properties,
-            certificateOnlyAccessNotification()
+            certificateOnlyAccessNotification(),
+            LeftoverFixtures.leftoverAccessDomainService(
+                apiCrudService,
+                subscriptionCrudService,
+                planCrudService,
+                statusCrudService,
+                properties
+            )
         );
     }
 
@@ -215,7 +229,8 @@ class HandleStatusReportUseCaseTest {
             apiCrudService,
             statusCrudService,
             auditCrudService,
-            applicationCrudService
+            applicationCrudService,
+            planCrudService
         ).forEach(InMemoryAlternative::reset);
         notificationService.reset();
     }
@@ -260,6 +275,7 @@ class HandleStatusReportUseCaseTest {
                     0,
                     notified,
                     closedByProvider,
+                    null,
                     null,
                     null,
                     null,
@@ -412,6 +428,43 @@ class HandleStatusReportUseCaseTest {
             useCase.execute(report(item(SUBSCRIPTION_ID, ProviderState.LIVE, null)));
 
             assertThat(statusCrudService.storage()).isEmpty();
+        }
+
+        @Test
+        void should_warn_of_an_item_not_of_a_subscription_of_the_integration() {
+            var logs = logsDuring(() ->
+                useCase.execute(report(item("unknown", ProviderState.LIVE, null), item(SUBSCRIPTION_ID, ProviderState.LIVE, null)))
+            );
+
+            assertThat(statusCrudService.storage())
+                .extracting(FederatedSubscriptionStatus::subscriptionId)
+                .containsExactly(SUBSCRIPTION_ID);
+            assertThat(warnings(logs)).containsExactly(
+                "Status report of integration integration-id: 1 of 2 items refused, invalid, repeated or not of a subscription of this integration"
+            );
+        }
+
+        @Test
+        void should_only_log_at_debug_the_read_of_a_subscription_no_longer_watched() {
+            subscriptionCrudService.initWith(
+                new ArrayList<>(
+                    List.of(
+                        confirmed(SUBSCRIPTION_ID, "api-1", ACCESS_REQUEST_ID).toBuilder().status(SubscriptionEntity.Status.CLOSED).build()
+                    )
+                )
+            );
+
+            var logs = logsDuring(() -> useCase.execute(report(item(SUBSCRIPTION_ID, ProviderState.LIVE, null))));
+
+            assertThat(warnings(logs)).isEmpty();
+            assertThat(logs)
+                .filteredOn(event -> event.getLevel() == Level.DEBUG)
+                .extracting(ILoggingEvent::getFormattedMessage)
+                .containsExactly(
+                    "Status report of integration integration-id: read of subscription " +
+                        SUBSCRIPTION_ID +
+                        " ignored, its access is no longer watched"
+                );
         }
 
         @Test
@@ -723,7 +776,7 @@ class HandleStatusReportUseCaseTest {
         void should_keep_a_close_request_within_a_configured_window() {
             givenCloseRequested(NOW.minus(Duration.ofMinutes(7)));
 
-            useCaseWith(new FederatedAccessPropertiesImpl(1, 10, 24)).execute(report(item(SUBSCRIPTION_ID, ProviderState.LIVE, null)));
+            useCaseWith(new FederatedAccessPropertiesImpl(1, 10, 24, 10)).execute(report(item(SUBSCRIPTION_ID, ProviderState.LIVE, null)));
 
             assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getMetadata()).containsKey(CLOSE_REQUESTED_AT);
             assertThat(accessIssues()).isEmpty();
@@ -779,8 +832,15 @@ class HandleStatusReportUseCaseTest {
                 closeSubscriptionDomainService(),
                 notificationService,
                 closedByProviderAccessDomainService,
-                new FederatedAccessPropertiesImpl(15, 5, 24),
-                certificateOnlyAccessNotification()
+                new FederatedAccessPropertiesImpl(15, 5, 24, 10),
+                certificateOnlyAccessNotification(),
+                LeftoverFixtures.leftoverAccessDomainService(
+                    apiCrudService,
+                    subscriptionCrudService,
+                    planCrudService,
+                    statusCrudService,
+                    new FederatedAccessPropertiesImpl(15, 5, 24, 10)
+                )
             );
 
             reading.execute(report(item(SUBSCRIPTION_ID, ProviderState.LIVE, null)));
@@ -965,6 +1025,15 @@ class HandleStatusReportUseCaseTest {
         }
 
         @Test
+        void should_not_warn_of_the_read_of_an_access_released_since_the_agent_got_its_list() {
+            statusCrudService.update(statusCrudService.findBySubscriptionId(SUBSCRIPTION_ID).orElseThrow().release(Date.from(NOW)));
+
+            var logs = logsDuring(() -> useCase.execute(report(item(SUBSCRIPTION_ID, ProviderState.REVOKED, null))));
+
+            assertThat(warnings(logs)).isEmpty();
+        }
+
+        @Test
         void should_ignore_a_closed_subscription_the_provider_did_not_close() {
             statusCrudService.update(
                 statusCrudService.findBySubscriptionId(SUBSCRIPTION_ID).orElseThrow().toBuilder().closedByProvider(null).build()
@@ -1120,6 +1189,416 @@ class HandleStatusReportUseCaseTest {
         private void givenListed(Instant at) {
             release();
             statusCrudService.update(statusCrudService.findBySubscriptionId(SUBSCRIPTION_ID).orElseThrow().deletionListed(Date.from(at)));
+        }
+
+        private Input reportOutcomes(DeletionOutcome... outcomes) {
+            return new Input(INTEGRATION_ID, ORGANIZATION_1, List.of(), null, null, Arrays.asList(outcomes), 0, AGENT_USER);
+        }
+    }
+
+    @Nested
+    class FailedApprovals {
+
+        private static final String FAILED = "failed";
+        private static final Instant RECENT = NOW.minus(Duration.ofMinutes(1));
+        /** Longer ago than the subscribe reply bound plus the margin. */
+        private static final Instant OLD = NOW.minus(Duration.ofMinutes(16));
+
+        @BeforeEach
+        void setUp() {
+            planCrudService.initWith(List.of(LeftoverFixtures.mtlsPlan()));
+        }
+
+        @Test
+        void should_ask_the_deletion_of_the_access_request_a_failed_approval_left() {
+            givenFailedApproval(RECENT);
+
+            var output = useCase.execute(report(failedItem(ProviderState.LIVE, FAILED)));
+
+            var status = statusCrudService.findBySubscriptionId(FAILED).orElseThrow();
+            assertThat(status.status()).isEqualTo(FederatedSubscriptionStatus.Status.GRANTED);
+            assertThat(status.organizationId()).isEqualTo("org-sent");
+            assertThat(status.deletionKind()).isEqualTo(FederatedSubscriptionStatus.DeletionKind.ACCESS_REQUEST);
+            assertThat(status.deletionState()).isEqualTo(FederatedSubscriptionStatus.DeletionState.PENDING);
+            assertThat(output.deletionsDue()).isTrue();
+            assertThat(watched()).isTrue();
+            assertThat(subscriptionCrudService.get(FAILED).getStatus()).isEqualTo(SubscriptionEntity.Status.REJECTED);
+            assertThat(accessIssues()).isEmpty();
+        }
+
+        @Test
+        void should_ask_the_deletion_of_the_registration_once_the_access_request_is_gone() {
+            givenFailedApproval(OLD);
+
+            useCase.execute(report(failedItem(ProviderState.NOT_FOUND, FAILED)));
+
+            var status = statusCrudService.findBySubscriptionId(FAILED).orElseThrow();
+            assertThat(status.deletionKind()).isEqualTo(FederatedSubscriptionStatus.DeletionKind.REGISTRATION);
+            assertThat(status.deletionState()).isEqualTo(FederatedSubscriptionStatus.DeletionState.PENDING);
+            assertThat(watched()).isTrue();
+        }
+
+        @Test
+        void should_not_ask_the_deletion_of_a_registration_an_active_mtls_subscription_may_use() {
+            givenFailedApproval(RECENT);
+            givenActiveMtlsSubscription();
+
+            var output = useCase.execute(report(failedItem(ProviderState.NOT_FOUND, FAILED)));
+
+            assertThat(statusCrudService.findBySubscriptionId(FAILED).orElseThrow().deletionKind()).isNull();
+            assertThat(output.deletionsDue()).isFalse();
+            assertThat(watched()).isTrue();
+        }
+
+        @Test
+        void should_end_the_watch_once_the_subscribe_is_over_and_an_accepted_subscription_holds_the_registration() {
+            givenFailedApproval(OLD);
+            givenMtlsSubscription(
+                LeftoverFixtures.mtlsSubscription(
+                    "holder",
+                    SubscriptionEntity.Status.ACCEPTED,
+                    Map.of("registrationId", LeftoverFixtures.MTLS_REGISTRATION_ID, "identityConfirmed", "true")
+                )
+            );
+
+            useCase.execute(report(failedItem(ProviderState.NOT_FOUND, FAILED)));
+
+            assertThat(watched()).isFalse();
+            assertThat(subscriptionCrudService.get(FAILED).getMetadata()).containsEntry(
+                FederatedSubscriptionMetadata.SUBSCRIBE_COMMAND_ORGANIZATION_ID,
+                "org-sent"
+            );
+            assertThat(statusCrudService.findBySubscriptionId(FAILED).orElseThrow().status()).isEqualTo(
+                FederatedSubscriptionStatus.Status.NOT_FOUND
+            );
+        }
+
+        @Test
+        void should_keep_watching_while_only_a_pending_subscription_uses_the_registration() {
+            givenFailedApproval(OLD);
+            givenMtlsSubscription(LeftoverFixtures.mtlsSubscription("pending", SubscriptionEntity.Status.PENDING, Map.of()));
+
+            var output = useCase.execute(report(failedItem(ProviderState.NOT_FOUND, FAILED)));
+
+            assertThat(watched()).isTrue();
+            assertThat(statusCrudService.findBySubscriptionId(FAILED).orElseThrow().deletionKind()).isNull();
+            assertThat(output.deletionsDue()).isFalse();
+        }
+
+        @Test
+        void should_keep_watching_while_a_pending_subscription_uses_a_registration_a_closed_subscription_may_hold_an_access_on() {
+            givenFailedApproval(OLD);
+            givenMtlsSubscription(LeftoverFixtures.mtlsSubscription("pending", SubscriptionEntity.Status.PENDING, Map.of()));
+            givenClosedSubscriptionInGraviteeOnly();
+
+            var output = useCase.execute(report(failedItem(ProviderState.NOT_FOUND, FAILED)));
+
+            assertThat(watched()).isTrue();
+            assertThat(statusCrudService.findBySubscriptionId(FAILED).orElseThrow().deletionKind()).isNull();
+            assertThat(output.deletionsDue()).isFalse();
+        }
+
+        @Test
+        void should_not_tell_deletions_are_due_for_a_registration_deletion_a_pending_subscription_blocks() {
+            givenMtlsSubscription(LeftoverFixtures.closedMtls("closed", EARLIER));
+            givenMtlsSubscription(LeftoverFixtures.mtlsSubscription("pending", SubscriptionEntity.Status.PENDING, Map.of()));
+            givenStatus(
+                FederatedSubscriptionStatus.builder()
+                    .subscriptionId("closed")
+                    .integrationId(INTEGRATION_ID)
+                    .environmentId(ENVIRONMENT_ID)
+                    .apiId(LeftoverFixtures.API_ID)
+                    .organizationId("org-1")
+                    .status(FederatedSubscriptionStatus.Status.REVOKED)
+                    .closedByProvider(FederatedSubscriptionStatus.Status.REVOKED)
+                    .build()
+                    .release(Date.from(EARLIER))
+                    .deletionAsked(FederatedSubscriptionStatus.DeletionKind.REGISTRATION, Date.from(EARLIER))
+            );
+
+            assertThat(useCase.execute(report()).deletionsDue()).isFalse();
+        }
+
+        @Test
+        void should_keep_watching_while_an_accepted_subscription_on_another_registration_is_active() {
+            givenFailedApproval(OLD);
+            givenActiveMtlsSubscription();
+
+            useCase.execute(report(failedItem(ProviderState.NOT_FOUND, FAILED)));
+
+            assertThat(watched()).isTrue();
+        }
+
+        @Test
+        void should_not_ask_the_deletion_of_a_registration_a_closed_subscription_may_still_hold_an_access_on() {
+            givenFailedApproval(RECENT);
+            givenClosedSubscriptionInGraviteeOnly();
+
+            var output = useCase.execute(report(failedItem(ProviderState.NOT_FOUND, FAILED)));
+
+            assertThat(statusCrudService.findBySubscriptionId(FAILED).orElseThrow().deletionKind()).isNull();
+            assertThat(output.deletionsDue()).isFalse();
+            assertThat(watched()).isTrue();
+        }
+
+        @Test
+        void should_end_the_watch_once_the_subscribe_is_over_and_a_closed_subscription_may_still_hold_an_access_on_the_registration() {
+            givenFailedApproval(OLD);
+            givenClosedSubscriptionInGraviteeOnly();
+
+            useCase.execute(report(failedItem(ProviderState.NOT_FOUND, FAILED)));
+
+            assertThat(statusCrudService.findBySubscriptionId(FAILED).orElseThrow().deletionKind()).isNull();
+            assertThat(watched()).isFalse();
+        }
+
+        @Test
+        void should_end_the_watch_once_the_registration_is_deleted_and_the_subscribe_is_over() {
+            givenFailedApproval(OLD);
+            givenStatus(registrationDeletion(FederatedSubscriptionStatus.DeletionState.DONE));
+
+            useCase.execute(report(failedItem(ProviderState.NOT_FOUND, FAILED)));
+
+            assertThat(watched()).isFalse();
+        }
+
+        @Test
+        void should_not_warn_of_a_read_once_the_watch_ended() {
+            givenFailedApproval(OLD);
+            givenStatus(registrationDeletion(FederatedSubscriptionStatus.DeletionState.DONE));
+            useCase.execute(report(failedItem(ProviderState.NOT_FOUND, FAILED)));
+
+            var logs = logsDuring(() -> useCase.execute(report(failedItem(ProviderState.NOT_FOUND, FAILED))));
+
+            assertThat(warnings(logs)).isEmpty();
+        }
+
+        @Test
+        void should_keep_watching_while_the_registration_deletion_is_not_done() {
+            givenFailedApproval(OLD);
+            givenStatus(registrationDeletion(FederatedSubscriptionStatus.DeletionState.LISTED));
+
+            useCase.execute(report(failedItem(ProviderState.NOT_FOUND, FAILED)));
+
+            assertThat(watched()).isTrue();
+            assertThat(statusCrudService.findBySubscriptionId(FAILED).orElseThrow().deletionState()).isEqualTo(
+                FederatedSubscriptionStatus.DeletionState.LISTED
+            );
+        }
+
+        @Test
+        void should_keep_watching_until_the_reply_bound_plus_the_margin_have_passed_even_when_nothing_is_left() {
+            givenFailedApproval(NOW.minus(Duration.ofMinutes(14)));
+            givenStatus(registrationDeletion(FederatedSubscriptionStatus.DeletionState.DONE));
+
+            useCase.execute(report(failedItem(ProviderState.NOT_FOUND, FAILED)));
+
+            assertThat(watched()).isTrue();
+        }
+
+        @Test
+        void should_end_the_watch_after_the_configured_margin() {
+            givenFailedApproval(NOW.minus(Duration.ofMinutes(7)));
+            givenStatus(registrationDeletion(FederatedSubscriptionStatus.DeletionState.DONE));
+
+            useCaseWith(new FederatedAccessPropertiesImpl(15, 5, 24, 1)).execute(report(failedItem(ProviderState.NOT_FOUND, FAILED)));
+
+            assertThat(watched()).isFalse();
+        }
+
+        @Test
+        void should_count_an_unreadable_subscribe_time_as_an_old_one() {
+            givenMtlsSubscription(
+                LeftoverFixtures.mtlsSubscription(
+                    FAILED,
+                    SubscriptionEntity.Status.REJECTED,
+                    Map.of(FederatedSubscriptionMetadata.SUBSCRIBE_COMMAND_SENT_AT, "unreadable")
+                )
+            );
+            givenStatus(registrationDeletion(FederatedSubscriptionStatus.DeletionState.DONE));
+
+            useCase.execute(report(failedItem(ProviderState.NOT_FOUND, FAILED)));
+
+            assertThat(watched()).isFalse();
+        }
+
+        @Test
+        void should_record_the_integration_organization_when_the_subscribe_recorded_none() {
+            givenMtlsSubscription(
+                LeftoverFixtures.mtlsSubscription(
+                    FAILED,
+                    SubscriptionEntity.Status.REJECTED,
+                    Map.of(FederatedSubscriptionMetadata.SUBSCRIBE_COMMAND_SENT_AT, String.valueOf(RECENT.toEpochMilli()))
+                )
+            );
+
+            useCase.execute(report(failedItem(ProviderState.LIVE, FAILED)));
+
+            assertThat(statusCrudService.findBySubscriptionId(FAILED).orElseThrow().organizationId()).isEqualTo("org-1");
+        }
+
+        @Test
+        void should_keep_a_listed_deletion_of_the_access_request_still_read() {
+            givenFailedApproval(RECENT);
+            givenStatus(
+                failedStatus()
+                    .deletionAsked(FederatedSubscriptionStatus.DeletionKind.ACCESS_REQUEST, Date.from(EARLIER))
+                    .deletionListed(Date.from(NOW.minusSeconds(30)))
+            );
+
+            useCase.execute(report(failedItem(ProviderState.LIVE, FAILED)));
+
+            var status = statusCrudService.findBySubscriptionId(FAILED).orElseThrow();
+            assertThat(status.deletionState()).isEqualTo(FederatedSubscriptionStatus.DeletionState.LISTED);
+            assertThat(status.deletionListedAt()).isEqualTo(Date.from(NOW.minusSeconds(30)));
+        }
+
+        @Test
+        void should_ask_again_the_deletion_of_an_access_request_read_after_it_was_deleted() {
+            givenFailedApproval(OLD);
+            givenStatus(
+                failedStatus()
+                    .deletionAsked(FederatedSubscriptionStatus.DeletionKind.ACCESS_REQUEST, Date.from(EARLIER))
+                    .deletionAnswered(FederatedSubscriptionStatus.DeletionOutcome.DELETED, Date.from(EARLIER))
+            );
+
+            useCase.execute(report(failedItem(ProviderState.PENDING_APPROVAL, FAILED)));
+
+            var status = statusCrudService.findBySubscriptionId(FAILED).orElseThrow();
+            assertThat(status.deletionKind()).isEqualTo(FederatedSubscriptionStatus.DeletionKind.ACCESS_REQUEST);
+            assertThat(status.deletionState()).isEqualTo(FederatedSubscriptionStatus.DeletionState.PENDING);
+            assertThat(watched()).isTrue();
+        }
+
+        @Test
+        void should_count_a_failed_read_and_keep_watching() {
+            givenFailedApproval(OLD);
+
+            useCase.execute(report(failedItem(ProviderState.READ_FAILED, FAILED)));
+
+            assertThat(statusCrudService.findBySubscriptionId(FAILED).orElseThrow().consecutiveReadFailures()).isOne();
+            assertThat(watched()).isTrue();
+        }
+
+        @Test
+        void should_ignore_a_read_of_another_access_request() {
+            givenFailedApproval(OLD);
+
+            useCase.execute(report(failedItem(ProviderState.NOT_FOUND, "other")));
+
+            assertThat(statusCrudService.findBySubscriptionId(FAILED)).isEmpty();
+            assertThat(watched()).isTrue();
+        }
+
+        @Test
+        void should_end_a_registration_deletion_the_agent_did_and_audit_it() {
+            givenFailedApproval(RECENT);
+            givenStatus(registrationDeletion(FederatedSubscriptionStatus.DeletionState.LISTED));
+
+            useCase.execute(
+                reportOutcomes(
+                    new DeletionOutcome(
+                        new ClosedByProviderAccessDomainService.Deletion(
+                            FederatedSubscriptionStatus.DeletionKind.REGISTRATION,
+                            LeftoverFixtures.MTLS_REGISTRATION_ID,
+                            null,
+                            "org-sent",
+                            FAILED
+                        ),
+                        FederatedSubscriptionStatus.DeletionOutcome.DELETED
+                    )
+                )
+            );
+
+            assertThat(statusCrudService.findBySubscriptionId(FAILED).orElseThrow().deletionState()).isEqualTo(
+                FederatedSubscriptionStatus.DeletionState.DONE
+            );
+            assertThat(auditCrudService.storage()).extracting(AuditEntity::getEvent).containsExactly("SUBSCRIPTION_ACCESS_DELETED");
+        }
+
+        @Test
+        void should_apply_the_deletion_outcome_before_the_read_that_no_longer_finds_the_access_request() {
+            givenFailedApproval(RECENT);
+            givenStatus(
+                failedStatus()
+                    .deletionAsked(FederatedSubscriptionStatus.DeletionKind.ACCESS_REQUEST, Date.from(EARLIER))
+                    .deletionListed(Date.from(EARLIER))
+            );
+            var deleted = new DeletionOutcome(
+                new ClosedByProviderAccessDomainService.Deletion(LeftoverFixtures.MTLS_REGISTRATION_ID, FAILED, "org-sent", FAILED),
+                FederatedSubscriptionStatus.DeletionOutcome.DELETED
+            );
+
+            useCase.execute(
+                new Input(
+                    INTEGRATION_ID,
+                    ORGANIZATION_1,
+                    List.of(failedItem(ProviderState.NOT_FOUND, FAILED)),
+                    null,
+                    null,
+                    List.of(deleted),
+                    0,
+                    AGENT_USER
+                )
+            );
+
+            assertThat(auditCrudService.storage()).extracting(AuditEntity::getEvent).containsExactly("SUBSCRIPTION_ACCESS_DELETED");
+            var status = statusCrudService.findBySubscriptionId(FAILED).orElseThrow();
+            assertThat(status.deletionKind()).isEqualTo(FederatedSubscriptionStatus.DeletionKind.REGISTRATION);
+            assertThat(status.deletionState()).isEqualTo(FederatedSubscriptionStatus.DeletionState.PENDING);
+        }
+
+        private void givenFailedApproval(Instant sentAt) {
+            var subscriptions = new ArrayList<>(subscriptionCrudService.storage());
+            subscriptions.add(LeftoverFixtures.failedApproval(FAILED, sentAt));
+            subscriptionCrudService.initWith(subscriptions);
+        }
+
+        private void givenActiveMtlsSubscription() {
+            givenMtlsSubscription(LeftoverFixtures.mtlsSubscription("active", SubscriptionEntity.Status.ACCEPTED, Map.of()));
+        }
+
+        private void givenClosedSubscriptionInGraviteeOnly() {
+            var closed = LeftoverFixtures.closedMtls("closed", EARLIER);
+            var metadata = new HashMap<>(closed.getMetadata());
+            metadata.put(FederatedSubscriptionMetadata.CLOSED_IN_GRAVITEE_ONLY, "true");
+            givenMtlsSubscription(closed.toBuilder().metadata(metadata).build());
+        }
+
+        private void givenMtlsSubscription(SubscriptionEntity subscription) {
+            var subscriptions = new ArrayList<>(subscriptionCrudService.storage());
+            subscriptions.add(subscription);
+            subscriptionCrudService.initWith(subscriptions);
+        }
+
+        private boolean watched() {
+            return FederatedSubscriptionMetadata.has(
+                subscriptionCrudService.get(FAILED),
+                FederatedSubscriptionMetadata.SUBSCRIBE_COMMAND_SENT_AT
+            );
+        }
+
+        private Item failedItem(ProviderState state, String accessRequestId) {
+            return new Item(FAILED, LeftoverFixtures.MTLS_REGISTRATION_ID, accessRequestId, state, null);
+        }
+
+        private FederatedSubscriptionStatus failedStatus() {
+            return FederatedSubscriptionStatus.builder()
+                .subscriptionId(FAILED)
+                .integrationId(INTEGRATION_ID)
+                .environmentId(ENVIRONMENT_ID)
+                .apiId("api-1")
+                .organizationId("org-sent")
+                .status(FederatedSubscriptionStatus.Status.NOT_FOUND)
+                .build();
+        }
+
+        private FederatedSubscriptionStatus registrationDeletion(FederatedSubscriptionStatus.DeletionState state) {
+            return failedStatus()
+                .deletionAsked(FederatedSubscriptionStatus.DeletionKind.REGISTRATION, Date.from(EARLIER))
+                .toBuilder()
+                .deletionState(state)
+                .build();
         }
 
         private Input reportOutcomes(DeletionOutcome... outcomes) {
@@ -1359,6 +1838,7 @@ class HandleStatusReportUseCaseTest {
             null,
             null,
             null,
+            null,
             Date.from(EARLIER)
         );
     }
@@ -1369,6 +1849,30 @@ class HandleStatusReportUseCaseTest {
             .stream()
             .filter(FederatedSubscriptionAccessIssueApiHookContext.class::isInstance)
             .map(FederatedSubscriptionAccessIssueApiHookContext.class::cast)
+            .toList();
+    }
+
+    private static List<ILoggingEvent> logsDuring(Runnable action) {
+        var appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        var logger = (Logger) LoggerFactory.getLogger(HandleStatusReportUseCase.class);
+        var level = logger.getLevel();
+        logger.setLevel(Level.DEBUG);
+        logger.addAppender(appender);
+        try {
+            action.run();
+        } finally {
+            logger.detachAppender(appender);
+            logger.setLevel(level);
+        }
+        return appender.list;
+    }
+
+    private static List<String> warnings(List<ILoggingEvent> logs) {
+        return logs
+            .stream()
+            .filter(event -> event.getLevel() == Level.WARN)
+            .map(ILoggingEvent::getFormattedMessage)
             .toList();
     }
 

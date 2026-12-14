@@ -36,7 +36,8 @@ import lombok.Builder;
  * @param liveAccessOnClosedSince when the access was first read live or approved again after the provider closed the
  *     subscription, null otherwise
  * @param releasedAt when an API owner released the access of a subscription the provider closed
- * @param deletionState where the deletion of a released access stands, null when none is asked
+ * @param deletionState where the deletion asked stands, null when none is asked
+ * @param deletionKind what the deletion asked removes, null when none is asked
  * @param deletionListedAt when the deletion was last listed to the agent
  * @param deletionLastOutcome the agent's last outcome for the deletion, null since it was last listed
  */
@@ -59,10 +60,18 @@ public record FederatedSubscriptionStatus(
     Date liveAccessOnClosedSince,
     Date releasedAt,
     DeletionState deletionState,
+    DeletionKind deletionKind,
     Date deletionListedAt,
     DeletionOutcome deletionLastOutcome,
     Date updatedAt
 ) {
+    public FederatedSubscriptionStatus {
+        // A deletion stored before deletions had a kind removes an access request.
+        if (deletionState != null && deletionKind == null) {
+            deletionKind = DeletionKind.ACCESS_REQUEST;
+        }
+    }
+
     /** Failed reads in a row after which an access puts its integration in status sync error. */
     public static final int READ_FAILURES_FOR_SYNC_ERROR = 3;
     /** A deletion the agent skipped or failed is listed again once the sync that answered has ended. */
@@ -74,6 +83,11 @@ public record FederatedSubscriptionStatus(
         PENDING,
         LISTED,
         DONE,
+    }
+
+    public enum DeletionKind {
+        ACCESS_REQUEST,
+        REGISTRATION,
     }
 
     public enum DeletionOutcome {
@@ -130,21 +144,43 @@ public record FederatedSubscriptionStatus(
         return toBuilder().consecutiveReadFailures(0).updatedAt(now).build();
     }
 
-    /** Whether the provider closed the subscription and its access is still watched: neither released nor gone. */
+    /**
+     * Whether the provider closed the subscription and its access is still watched: neither released nor gone. A registration
+     * deletion is asked only once the access is gone.
+     */
     public boolean closedByProviderAndWatched() {
-        return closedByProvider != null && releasedAt == null && deletionState != DeletionState.DONE;
+        return (
+            closedByProvider != null &&
+            releasedAt == null &&
+            deletionState != DeletionState.DONE &&
+            deletionKind != DeletionKind.REGISTRATION
+        );
     }
 
     /** Released: no longer watched, and its deletion is listed to the agent. */
     public FederatedSubscriptionStatus release(Date now) {
-        return unwatched(now)
-            .toBuilder()
-            .releasedAt(now)
+        return unwatched(now).toBuilder().releasedAt(now).build().deletionAsked(DeletionKind.ACCESS_REQUEST, now);
+    }
+
+    /** A deletion of this kind is to be listed to the agent. */
+    public FederatedSubscriptionStatus deletionAsked(DeletionKind kind, Date now) {
+        return toBuilder()
+            .deletionKind(kind)
             .deletionState(DeletionState.PENDING)
             .deletionListedAt(null)
             .deletionLastOutcome(null)
             .updatedAt(now)
             .build();
+    }
+
+    /** Whether a deletion of this kind is asked and not done yet. */
+    public boolean deletionAskedNotDone(DeletionKind kind) {
+        return deletionKind == kind && deletionState != null && deletionState != DeletionState.DONE;
+    }
+
+    /** Whether the agent deleted what a deletion of this kind removes. */
+    public boolean deletionDone(DeletionKind kind) {
+        return deletionKind == kind && deletionState == DeletionState.DONE;
     }
 
     /** Whether the deletion is to be listed in the next reply to the agent. */

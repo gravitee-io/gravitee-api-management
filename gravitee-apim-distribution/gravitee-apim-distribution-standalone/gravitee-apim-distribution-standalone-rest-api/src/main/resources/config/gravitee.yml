@@ -1005,6 +1005,8 @@ integration:
 #    closeRequestWindowMinutes: 5
 #    # Hours a federated mTLS approval may stay held before the API and application owners are told
 #    heldApprovalNoticeHours: 24
+#    # Minutes a subscription rejected after a failed approval stays watched at least, after the 5 minutes its subscribe may run
+#    failedApprovalMarginMinutes: 10
 
 api:
   v2:

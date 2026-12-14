@@ -36,7 +36,7 @@ public final class FederatedSubscriptionAccessMapper {
 
     public static void fill(Subscription subscription, GetFederatedSubscriptionAccessUseCase.Output output) {
         var status = output.statuses().get(subscription.getId());
-        if (status != null) {
+        if (status != null && (status.status() != null || !registrationDeletion(status))) {
             subscription.setProviderAccess(access(status, output.readAt(), output.approvalWaitBound()));
         } else if (subscription.getStatus() == SubscriptionStatus.ACCEPTED && subscription.getFederatedMtlsCommonName() != null) {
             // An accepted mTLS access with nothing read yet
@@ -66,15 +66,20 @@ public final class FederatedSubscriptionAccessMapper {
             .liveAccessOnClosedSince(dateTime(status.liveAccessOnClosedSince()))
             .releasedAt(dateTime(status.releasedAt()))
             .deletionState(
-                status.deletionState() != null
+                status.deletionState() != null && !registrationDeletion(status)
                     ? SubscriptionFederatedAccess.DeletionStateEnum.fromValue(status.deletionState().name())
                     : null
             )
             .deletionLastOutcome(
-                status.deletionLastOutcome() != null
+                status.deletionLastOutcome() != null && !registrationDeletion(status)
                     ? SubscriptionFederatedAccess.DeletionLastOutcomeEnum.fromValue(status.deletionLastOutcome().name())
                     : null
             );
+    }
+
+    /** The deletion shown is the access's: the deletion of the application's registration is not. */
+    private static boolean registrationDeletion(FederatedSubscriptionStatus status) {
+        return status.deletionKind() == FederatedSubscriptionStatus.DeletionKind.REGISTRATION;
     }
 
     static SubscriptionFederatedCertificate certificate(FederatedMtlsCertificate certificate) {

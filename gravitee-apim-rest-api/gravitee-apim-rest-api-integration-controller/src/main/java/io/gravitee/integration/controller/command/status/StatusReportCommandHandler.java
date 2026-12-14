@@ -127,7 +127,9 @@ public class StatusReportCommandHandler implements CommandHandler<StatusReportCo
 
     private static Deletion toDeletion(ClosedByProviderAccessDomainService.Deletion deletion) {
         return new Deletion(
-            Deletion.Kind.ACCESS_REQUEST,
+            deletion.kind() == FederatedSubscriptionStatus.DeletionKind.REGISTRATION
+                ? Deletion.Kind.REGISTRATION
+                : Deletion.Kind.ACCESS_REQUEST,
             deletion.registrationId(),
             deletion.accessRequestId(),
             deletion.organizationId(),
@@ -135,9 +137,17 @@ public class StatusReportCommandHandler implements CommandHandler<StatusReportCo
         );
     }
 
-    /** Only the outcomes of access request deletions are this story's; any other is ignored. */
+    /** An outcome of a deletion of an unknown kind is ignored. */
     private static HandleStatusReportUseCase.DeletionOutcome toOutcome(DeletionOutcome outcome) {
-        if (outcome == null || outcome.deletion() == null || outcome.deletion().kind() != Deletion.Kind.ACCESS_REQUEST) {
+        if (outcome == null || outcome.deletion() == null) {
+            return null;
+        }
+        var kind = switch (outcome.deletion().kind() != null ? outcome.deletion().kind() : Deletion.Kind.UNKNOWN) {
+            case ACCESS_REQUEST -> FederatedSubscriptionStatus.DeletionKind.ACCESS_REQUEST;
+            case REGISTRATION -> FederatedSubscriptionStatus.DeletionKind.REGISTRATION;
+            case UNKNOWN -> null;
+        };
+        if (kind == null) {
             return null;
         }
         var deletion = outcome.deletion();
@@ -149,6 +159,7 @@ public class StatusReportCommandHandler implements CommandHandler<StatusReportCo
         };
         return new HandleStatusReportUseCase.DeletionOutcome(
             new ClosedByProviderAccessDomainService.Deletion(
+                kind,
                 deletion.registrationId(),
                 deletion.accessRequestId(),
                 deletion.organizationId(),

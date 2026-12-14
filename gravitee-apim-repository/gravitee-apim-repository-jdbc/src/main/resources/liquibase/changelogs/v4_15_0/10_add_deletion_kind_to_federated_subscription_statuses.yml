@@ -1,0 +1,9 @@
+databaseChangeLog:
+  - changeSet:
+      id: 4.15.0_10_add_deletion_kind_to_federated_subscription_statuses
+      author: GraviteeSource Team
+      changes:
+        - addColumn:
+            tableName: ${gravitee_prefix}federated_subscription_statuses
+            columns:
+              - column: {name: deletion_kind, type: nvarchar(32), constraints: { nullable: true } }

@@ -99,6 +99,15 @@ public class ClosedByProviderAccessDomainService {
         SubscriptionAuditEvent event,
         AuditInfo auditInfo
     ) {
+        audit(subscription, AuditedAccess.of(subscription, status), event, auditInfo);
+    }
+
+    /** An audit of a deletion asked to the agent, with its ids only. */
+    public void audit(SubscriptionEntity subscription, Deletion deletion, SubscriptionAuditEvent event, AuditInfo auditInfo) {
+        audit(subscription, (Object) deletion, event, auditInfo);
+    }
+
+    private void audit(SubscriptionEntity subscription, Object audited, SubscriptionAuditEvent event, AuditInfo auditInfo) {
         auditDomainService.createApiAuditLog(
             ApiAuditLogEntity.builder()
                 .actor(auditInfo.actor())
@@ -107,7 +116,7 @@ public class ClosedByProviderAccessDomainService {
                 .apiId(subscription.getApiId())
                 .event(event)
                 .oldValue(null)
-                .newValue(AuditedAccess.of(subscription, status))
+                .newValue(audited)
                 .createdAt(TimeProvider.now())
                 .properties(Map.of(AuditProperties.APPLICATION, subscription.getApplicationId()))
                 .build()
@@ -123,8 +132,22 @@ public class ClosedByProviderAccessDomainService {
         audit(subscription, released, SubscriptionAuditEvent.SUBSCRIPTION_ACCESS_RELEASED, auditInfo);
     }
 
-    /** The deletion of a released access as listed to the agent: its access request in the provider organization recorded on it. */
-    public record Deletion(String registrationId, String accessRequestId, String organizationId, String subscriptionId) {}
+    /**
+     * A deletion as listed to the agent: an access request, or an mTLS registration with its credential, in the provider
+     * organization recorded on the subscription.
+     */
+    public record Deletion(
+        FederatedSubscriptionStatus.DeletionKind kind,
+        String registrationId,
+        String accessRequestId,
+        String organizationId,
+        String subscriptionId
+    ) {
+        /** The deletion of an access request. */
+        public Deletion(String registrationId, String accessRequestId, String organizationId, String subscriptionId) {
+            this(FederatedSubscriptionStatus.DeletionKind.ACCESS_REQUEST, registrationId, accessRequestId, organizationId, subscriptionId);
+        }
+    }
 
     public static Deletion deletionOf(SubscriptionEntity subscription, FederatedSubscriptionStatus status) {
         var access = AuditedAccess.of(subscription, status);
