@@ -204,6 +204,34 @@ class GroupsResourceTest extends AbstractResourceTest {
         }
 
         @Test
+        void should_leave_out_a_member_whose_user_no_longer_exists() {
+            givenTheImportStores(GroupCRDStatus.builder().id("group-id").members(2).build());
+            var member = MemberEntity.builder()
+                .id("user-1")
+                .type(MembershipMemberType.USER)
+                .referenceType(MembershipReferenceType.GROUP)
+                .referenceId("group-id")
+                .roles(List.of(RoleEntity.builder().scope(io.gravitee.rest.api.model.permissions.RoleScope.API).name("USER").build()))
+                .build();
+            var orphan = member.toBuilder().id("user-gone").build();
+            when(membershipService.getMembersByReference(any(), eq(MembershipReferenceType.GROUP), eq("group-id"))).thenReturn(
+                Set.of(member, orphan)
+            );
+            var user = new UserEntity();
+            user.setId("user-1");
+            user.setSource("gravitee");
+            user.setSourceId("user@example.com");
+            when(userService.findByIds(any(), any())).thenReturn(Set.of(user));
+
+            var state = expectEntity("group-with-members.json");
+
+            SoftAssertions.assertSoftly(soft -> {
+                soft.assertThat(state.getMembers()).hasSize(1);
+                soft.assertThat(state.getMembers().getFirst().getSourceId()).isEqualTo("user@example.com");
+            });
+        }
+
+        @Test
         void should_use_name_as_id_when_hrid_contains_uuid() {
             when(importGroupCRDUseCase.execute(any(ImportGroupCRDUseCase.Input.class))).thenAnswer(call -> {
                 ImportGroupCRDUseCase.Input input = call.getArgument(0, ImportGroupCRDUseCase.Input.class);
