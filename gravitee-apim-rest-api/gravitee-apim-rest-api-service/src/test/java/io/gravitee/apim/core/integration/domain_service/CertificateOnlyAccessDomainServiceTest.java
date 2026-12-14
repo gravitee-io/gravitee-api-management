@@ -164,6 +164,20 @@ class CertificateOnlyAccessDomainServiceTest {
     }
 
     @Test
+    void should_list_no_product_for_an_mtls_plan_with_a_blank_stable_id() {
+        givenMtlsPlanStableId(" ");
+
+        assertThat(service.openFederatedMtlsProductsOf(apiCrudService.get(API_ID))).isEmpty();
+    }
+
+    @Test
+    void should_list_no_product_for_a_federated_plan_stored_without_its_definition() {
+        planCrudService.update(planCrudService.getById(MTLS_PLAN).toBuilder().federatedPlanDefinition(null).build());
+
+        assertThat(service.openFederatedMtlsProductsOf(apiCrudService.get(API_ID))).isEmpty();
+    }
+
+    @Test
     void should_read_the_product_from_the_plan_stable_id_only() {
         // The agent also records the product in the API metadata: a value there that differs from the stable id is ignored.
         givenBrokers(Map.of(PRODUCT_ID, List.of(ENABLED), "product-in-api-metadata", List.of(DISABLED)));
