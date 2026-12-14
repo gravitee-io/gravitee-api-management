@@ -710,6 +710,30 @@ class IntegrationAgentImplTest {
         }
 
         @Test
+        void should_revoke_the_consumer_key_the_provider_stored_rather_than_the_current_client_id() {
+            agent
+                .unsubscribe(
+                    INTEGRATION_ID,
+                    ApiDefinitionFixtures.aFederatedApi().toBuilder().id("gravitee-api-id").providerId("api-provider-id").build(),
+                    SubscriptionEntity.builder()
+                        .id("subscription-id")
+                        .clientId("new-client-id")
+                        .metadata(Map.of(Subscription.METADATA_CONSUMER_KEY, "granted-client-id"))
+                        .build()
+                )
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertComplete();
+
+            var captor = ArgumentCaptor.forClass(Command.class);
+            Mockito.verify(controller).sendCommand(captor.capture(), eq(INTEGRATION_ID));
+            assertThat(((UnsubscribeCommand) captor.getValue()).getPayload().subscription().metadata()).containsEntry(
+                Subscription.METADATA_CONSUMER_KEY,
+                "granted-client-id"
+            );
+        }
+
+        @Test
         void should_throw_when_command_fails() {
             when(controller.sendCommand(any(), any())).thenReturn(Single.just(new UnsubscribeReply("command-id", "Fail to unsubscribe")));
 
