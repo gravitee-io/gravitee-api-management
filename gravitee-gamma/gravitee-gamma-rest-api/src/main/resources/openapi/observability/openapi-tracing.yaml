@@ -663,9 +663,8 @@ components:
         SpanKind:
             type: string
             description: |
-                OTel-aligned span kind. The tracing repository SPI doesn't surface `kind` natively
-                yet, so the gamma adapter currently looks for an `attributes['span.kind']` value
-                and defaults to `internal` when absent (the OTel-documented default).
+                OTel-aligned span kind, read from the kind the tracing backend stores on each span;
+                `internal` when the span carries none (the OTel-documented default).
             enum:
                 - internal
                 - server

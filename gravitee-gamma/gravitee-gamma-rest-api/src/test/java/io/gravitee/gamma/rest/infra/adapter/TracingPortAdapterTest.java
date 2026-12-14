@@ -25,6 +25,8 @@ import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCall;
 import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCallAnchor;
 import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCallPage;
 import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCallScope;
+import io.gravitee.gamma.rest.core.tracing.model.Span;
+import io.gravitee.gamma.rest.core.tracing.model.SpanKind;
 import io.gravitee.repository.common.query.QueryContext;
 import io.gravitee.repository.tracing.api.TracingRepository;
 import io.gravitee.repository.tracing.model.SessionCall;
@@ -32,9 +34,13 @@ import io.gravitee.repository.tracing.model.SessionCallAnchor;
 import io.gravitee.repository.tracing.model.SessionCallPage;
 import io.gravitee.repository.tracing.model.SessionCallScope;
 import io.gravitee.repository.tracing.model.SessionCallSearchCriteria;
+import io.gravitee.repository.tracing.model.Trace;
+import io.gravitee.repository.tracing.model.TraceSpan;
+import io.reactivex.rxjava3.core.Maybe;
 import io.reactivex.rxjava3.core.Single;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -53,6 +59,55 @@ class TracingPortAdapterTest {
 
     private final TracingRepository tracingRepository = mock(TracingRepository.class);
     private final TracingPortAdapter adapter = new TracingPortAdapter(tracingRepository);
+
+    @Nested
+    class TraceSpans {
+
+        private static final String TRACE_ID = "538a538a538a538a538a538a538a538a";
+
+        private void givenATraceWithASpanOfKind(String kind) {
+            var span = TraceSpan.of(
+                TRACE_ID,
+                "333f741d5866c4a4",
+                null,
+                "GET /pets",
+                kind,
+                "gateway",
+                CREATED_AT,
+                1_000L,
+                Map.of(),
+                List.of()
+            );
+            when(tracingRepository.getTrace(any(), any(), any())).thenReturn(
+                Maybe.just(new Trace(TRACE_ID, CREATED_AT, 1_000L, "gateway", "GET /pets", "OK", 1, List.of(span)))
+            );
+        }
+
+        @ParameterizedTest
+        @CsvSource({ "Server, SERVER", "Client, CLIENT", "Internal, INTERNAL" })
+        void should_read_the_kind_of_each_span(String kind, SpanKind expected) {
+            // Given
+            givenATraceWithASpanOfKind(kind);
+
+            // When
+            var spans = adapter.getTraceSpans("organization-id", "environment-id", TRACE_ID, Map.of());
+
+            // Then
+            assertThat(spans).hasValueSatisfying(read -> assertThat(read).extracting(Span::kind).containsExactly(expected));
+        }
+
+        @Test
+        void should_read_a_span_without_kind_as_internal() {
+            // Given
+            givenATraceWithASpanOfKind(null);
+
+            // When
+            var spans = adapter.getTraceSpans("organization-id", "environment-id", TRACE_ID, Map.of());
+
+            // Then
+            assertThat(spans).hasValueSatisfying(read -> assertThat(read).extracting(Span::kind).containsExactly(SpanKind.INTERNAL));
+        }
+    }
 
     @Nested
     class LiveSessionCalls {

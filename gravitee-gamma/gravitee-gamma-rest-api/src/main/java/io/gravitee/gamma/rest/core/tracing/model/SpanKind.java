@@ -16,9 +16,8 @@
 package io.gravitee.gamma.rest.core.tracing.model;
 
 /**
- * OTel-aligned span kind. The tracing repository SPI doesn't expose this as a first-class field yet
- * (tracked separately) — the gamma adapter currently looks for {@code attributes['span.kind']} and
- * defaults to {@link #INTERNAL} when absent, which is the OTel-documented default.
+ * OTel-aligned span kind, read from the kind the tracing repository returns on each span; {@link #INTERNAL}, the
+ * OTel-documented default, when the span carries none.
  *
  * @author GraviteeSource Team
  */
@@ -30,12 +29,12 @@ public enum SpanKind {
     CONSUMER;
 
     /**
-     * Maps a span-kind attribute value to the enum. Accepts the proto-enum form
+     * Maps a span kind, as the tracing backend writes it, to the enum. Accepts the proto-enum form
      * ({@code SPAN_KIND_SERVER}), short form ({@code Server}), and uppercase short form
      * ({@code SERVER}). Falls back to {@link #INTERNAL} for missing / unknown values rather than
      * throwing — same degradation policy as {@link SpanStatus#fromAttribute(String)}.
      */
-    public static SpanKind fromAttribute(String raw) {
+    public static SpanKind fromValue(String raw) {
         if (raw == null) {
             return INTERNAL;
         }

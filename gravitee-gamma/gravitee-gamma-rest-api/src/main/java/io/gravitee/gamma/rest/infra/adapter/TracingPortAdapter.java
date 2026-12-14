@@ -163,10 +163,7 @@ public class TracingPortAdapter implements TracingPort {
             // attribute map — see ElasticsearchTracingRepository.normalizeStatusCode. The promotion to
             // a first-class field happens here so consumers don't need to know the attribute key.
             SpanStatus.fromAttribute(attrs.get("otel.status_code")),
-            // span.kind is not yet surfaced by the tracing repository SPI (TraceSpan record has no
-            // `kind` field). Until that's threaded through, look for an optional `span.kind` attribute
-            // — the OTel default is INTERNAL when missing, which fromAttribute returns for null.
-            SpanKind.fromAttribute(attrs.get("span.kind")),
+            SpanKind.fromValue(source.kind()),
             attrs,
             // Span events on the spans returned by the SPI are usually empty in the OTel-collector path
             // (events get extracted into the logs data stream — fetched separately via OtelLogPort).
