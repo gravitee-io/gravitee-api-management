@@ -49,6 +49,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.SequencedSet;
 import java.util.Set;
@@ -138,6 +139,8 @@ public class GroupResource extends AbstractResource {
             .keySet()
             .stream()
             .map(usersByIds::get)
+            // A membership can outlive its user: that member is left out rather than failing the read.
+            .filter(Objects::nonNull)
             .map(List::getFirst)
             .map(user ->
                 GroupCRDSpec.Member.builder()
