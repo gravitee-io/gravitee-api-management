@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.management.rest.resource;
 
+import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.management.rest.model.Subscription;
 import io.gravitee.rest.api.model.ApplicationEntity;
@@ -100,7 +101,8 @@ public class SubscriptionsResource extends AbstractResource {
         subscription.setProcessedBy(subscriptionEntity.getProcessedBy());
         subscription.setReason(subscriptionEntity.getReason());
         subscription.setStatus(subscriptionEntity.getStatus());
-        subscription.setMetadata(subscriptionEntity.getMetadata());
+        // Why an approval is held names the provider's brokers: it stays with the API owners
+        subscription.setMetadata(FederatedSubscriptionMetadata.withoutHold(subscriptionEntity.getMetadata()));
         subscription.setReferenceId(subscriptionEntity.getReferenceId());
         subscription.setReferenceType(subscriptionEntity.getReferenceType());
 

@@ -19,6 +19,7 @@ import io.gravitee.apim.core.api_product.domain_service.ApiProductAccessibleIdsD
 import io.gravitee.apim.core.api_product.use_case.GetApiProductsUseCase;
 import io.gravitee.apim.core.portal_page.domain_service.PortalApiProductAccessDomainService;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationItemViewerContext;
+import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.definition.model.v4.plan.PlanMode;
@@ -219,6 +220,10 @@ public class ApplicationSubscriptionsResource extends AbstractResource {
             expandApiKeys,
             expandPlanSecurity
         );
+        // Why an approval is held names the provider's brokers: it stays with the API owners
+        subscriptions
+            .getContent()
+            .forEach(subscription -> subscription.setMetadata(FederatedSubscriptionMetadata.withoutHold(subscription.getMetadata())));
 
         SubscriptionEntityPageResult result = new SubscriptionEntityPageResult(subscriptions, pageable.getSize());
         SubscriptionMetadataQuery subscriptionMetadataQuery = new SubscriptionMetadataQuery(

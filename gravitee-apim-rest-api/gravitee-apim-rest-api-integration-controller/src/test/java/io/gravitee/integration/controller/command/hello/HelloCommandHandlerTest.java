@@ -115,6 +115,7 @@ class HelloCommandHandlerTest {
             null,
             sendWatchedListUseCase,
             null,
+            null,
             Schedulers.trampoline()
         );
 

@@ -209,6 +209,42 @@ class CnReservationRepositoryTest extends AbstractManagementRepositoryTest {
     }
 
     @Nested
+    class MarkUnsentIfUnchanged {
+
+        @Test
+        void should_mark_a_reservation_unchanged_since_it_was_read_as_not_sent() throws Exception {
+            var read = cnReservationRepository.findById(ALPHA_ID).orElseThrow();
+
+            var markedAt = new Date(1764720600000L);
+
+            assertThat(cnReservationRepository.markUnsentIfUnchanged(ALPHA_ID, read.getUpdatedAt(), markedAt)).isTrue();
+
+            var marked = cnReservationRepository.findById(ALPHA_ID).orElseThrow();
+            assertThat(marked.isSent()).isFalse();
+            assertThat(marked.getUpdatedAt()).isEqualTo(markedAt);
+        }
+
+        @Test
+        void should_make_a_conditional_write_read_before_the_mark_fail() throws Exception {
+            var read = cnReservationRepository.findById(ALPHA_ID).orElseThrow();
+            cnReservationRepository.markUnsentIfUnchanged(ALPHA_ID, read.getUpdatedAt(), new Date(1764720600000L));
+
+            assertThat(cnReservationRepository.deleteIfUnchanged(ALPHA_ID, read.getUpdatedAt())).isFalse();
+            assertThat(cnReservationRepository.findById(ALPHA_ID)).isPresent();
+        }
+
+        @Test
+        void should_leave_a_reservation_updated_since_it_was_read_sent() throws Exception {
+            var read = cnReservationRepository.findById(ALPHA_ID).orElseThrow();
+            cnReservationRepository.markApprovalInFlight(ALPHA_ID, new Date(1764720300000L), new Date(1764720000000L));
+
+            assertThat(cnReservationRepository.markUnsentIfUnchanged(ALPHA_ID, read.getUpdatedAt(), new Date(1764720600000L))).isFalse();
+
+            assertThat(cnReservationRepository.findById(ALPHA_ID).orElseThrow().isSent()).isTrue();
+        }
+    }
+
+    @Nested
     class DeleteIfUnchanged {
 
         @Test

@@ -45,6 +45,7 @@ class NoOpCnReservationRepositoryTest extends AbstractNoOpRepositoryTest {
         var now = new Date();
         assertThat(cut.extendCertificateExpiry("reservation-1", now, now)).isFalse();
         assertThat(cut.markSent("reservation-1", now)).isFalse();
+        assertThat(cut.markUnsentIfUnchanged("reservation-1", now, now)).isFalse();
         assertThat(cut.deleteIfUnchanged("reservation-1", now)).isFalse();
         assertThat(cut.deleteIfUnsent("reservation-1")).isFalse();
         assertThat(cut.markApprovalInFlight("reservation-1", new Date(), new Date())).isFalse();

@@ -178,6 +178,18 @@ public class MongoCnReservationRepository implements CnReservationRepository {
     }
 
     @Override
+    public boolean markUnsentIfUnchanged(String id, Date unchangedSince, Date updatedAt) throws TechnicalException {
+        log.debug("MongoCnReservationRepository.markUnsentIfUnchanged({})", id);
+        try {
+            var query = Query.query(Criteria.where(ID).is(id).and(UPDATED_AT).is(unchangedSince));
+            var update = new Update().set(SENT, false).set(UPDATED_AT, updatedAt);
+            return mongoTemplate.updateFirst(query, update, CnReservationMongo.class).getModifiedCount() > 0;
+        } catch (Exception e) {
+            throw new TechnicalException("Failed to mark CN reservation " + id + " as not sent", e);
+        }
+    }
+
+    @Override
     public boolean markApprovalInFlight(String id, Date until, Date updatedAt) throws TechnicalException {
         log.debug("MongoCnReservationRepository.markApprovalInFlight({})", id);
         try {

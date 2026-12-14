@@ -46,6 +46,7 @@ import io.gravitee.apim.core.notification.model.hook.SubscriptionRejectedApplica
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.subscription.crud_service.SubscriptionCrudService;
+import io.gravitee.apim.core.subscription.exception.FederatedMtlsApprovalHeldException;
 import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
@@ -95,10 +96,16 @@ public class AcceptSubscriptionDomainService {
     private final IntegrationCrudService integrationCrudService;
     private FederatedMtlsApprovalDomainService federatedMtlsApprovalDomainService = new FederatedMtlsApprovalUnsupported();
     private FederatedSubscribeLeftoverWatch federatedSubscribeLeftoverWatch = rejected -> {};
+    private FederatedMtlsWithdrawalDomainService federatedMtlsWithdrawalDomainService;
 
     @Inject
     public void setFederatedSubscribeLeftoverWatch(FederatedSubscribeLeftoverWatch federatedSubscribeLeftoverWatch) {
         this.federatedSubscribeLeftoverWatch = federatedSubscribeLeftoverWatch;
+    }
+
+    @Inject
+    public void setFederatedMtlsWithdrawalDomainService(FederatedMtlsWithdrawalDomainService federatedMtlsWithdrawalDomainService) {
+        this.federatedMtlsWithdrawalDomainService = federatedMtlsWithdrawalDomainService;
     }
 
     /** Without it, approving a federated mTLS subscription is refused. */
@@ -144,6 +151,11 @@ public class AcceptSubscriptionDomainService {
         var subscription = subscriptionCrudService.get(subscriptionId);
         var plan = planCrudService.getById(subscription.getPlanId());
         return accept(subscription, plan, startingAt, endingAt, reason, customKey, auditInfo);
+    }
+
+    /** Accepts with no start or end date, reason or custom key. */
+    public SubscriptionEntity accept(SubscriptionEntity subscription, Plan plan, AuditInfo auditInfo) {
+        return accept(subscription, plan, null, null, null, null, auditInfo);
     }
 
     /**
@@ -250,7 +262,12 @@ public class AcceptSubscriptionDomainService {
                     null
                 );
             }
-            approval = federatedMtlsApprovalDomainService.prepare(subscription, plan, auditInfo);
+            try {
+                approval = federatedMtlsApprovalDomainService.prepare(subscription, plan, auditInfo);
+            } catch (FederatedMtlsApprovalHeldException held) {
+                recordHeld(subscription.getId(), held.getReason(), auditInfo);
+                throw held;
+            }
             subscriptionParams = SubscriptionParameter.mtls(approval.commonName(), federatedPlan);
         }
         var mtls = approval != null;
@@ -287,7 +304,25 @@ public class AcceptSubscriptionDomainService {
         } finally {
             if (approval != null) {
                 federatedMtlsApprovalDomainService.finish(approval, sent);
+                if (!sent && approval.reservationHeldBefore()) {
+                    endHoldIfNoLongerPending(subscription.getId());
+                }
             }
+        }
+    }
+
+    /**
+     * The approval took the reservation of a held approval and sent nothing: once the subscription is rejected or closed,
+     * that hold has ended, and so does its reservation, put back as not sent.
+     */
+    private void endHoldIfNoLongerPending(String subscriptionId) {
+        try {
+            var current = subscriptionCrudService.get(subscriptionId);
+            if (!current.isPending() && federatedMtlsWithdrawalDomainService != null) {
+                federatedMtlsWithdrawalDomainService.endHold(current);
+            }
+        } catch (RuntimeException e) {
+            log.warn("Failed to end the CN hold of subscription {}, after an approval that sent nothing", subscriptionId, e);
         }
     }
 
@@ -307,7 +342,7 @@ public class AcceptSubscriptionDomainService {
         var sentAt = String.valueOf(TimeProvider.instantNow().toEpochMilli());
         subscriptionCrudService.update(
             FederatedSubscriptionMetadata.with(
-                pending,
+                pending.toBuilder().metadata(FederatedSubscriptionMetadata.withoutHold(pending.getMetadata())).build(),
                 Map.of(
                     FederatedSubscriptionMetadata.SUBSCRIBE_COMMAND_SENT_AT,
                     sentAt,
@@ -342,6 +377,18 @@ public class AcceptSubscriptionDomainService {
             FederatedSubscriptionMetadata.SUBSCRIBE_COMMAND_ORGANIZATION_ID
         );
         return FederatedSubscriptionMetadata.with(withoutMarks, marks);
+    }
+
+    /** The approval waits with its reason, and is made again at each status sync until it is sent, rejected or closed. */
+    private void recordHeld(String subscriptionId, String reason, AuditInfo auditInfo) {
+        var pending = subscriptionCrudService.get(subscriptionId);
+        if (pending.isPending()) {
+            subscriptionCrudService.update(FederatedSubscriptionMetadata.held(pending, reason, userIdOf(auditInfo)));
+        }
+    }
+
+    public static String userIdOf(AuditInfo auditInfo) {
+        return auditInfo.actor() != null ? auditInfo.actor().userId() : null;
     }
 
     private static ValidationDomainException subscriptionNoLongerPending(String subscriptionId) {

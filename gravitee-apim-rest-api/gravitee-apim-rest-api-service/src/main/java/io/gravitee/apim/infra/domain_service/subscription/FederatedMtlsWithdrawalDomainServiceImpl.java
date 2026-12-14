@@ -16,7 +16,6 @@
 package io.gravitee.apim.infra.domain_service.subscription;
 
 import io.gravitee.apim.core.cn_reservation.domain_service.CnReservationDomainService;
-import io.gravitee.apim.core.cn_reservation.model.CnReservation;
 import io.gravitee.apim.core.cn_reservation.query_service.CnApprovalInFlightQueryService;
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
 import io.gravitee.apim.core.subscription.crud_service.SubscriptionCrudService;
@@ -26,8 +25,6 @@ import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.query_service.SubscriptionQueryService;
 import io.gravitee.apim.core.subscription.service_provider.FederatedSubscribeLeftoverWatch;
 import io.gravitee.common.utils.TimeProvider;
-import io.gravitee.rest.api.model.v4.plan.PlanSecurityType;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -81,10 +78,31 @@ public class FederatedMtlsWithdrawalDomainServiceImpl implements FederatedMtlsWi
             federatedSubscribeLeftoverWatch.watchRejectedAfterSubscribe(stored);
             return stored;
         }
-        organizationId
-            .filter(organization -> !hasOtherPendingSubscriptionWithCommonName(rejected, organization))
-            .ifPresent(organization -> cnReservationDomainService.endHeld(organization, rejected.getApplicationId(), commonName));
+        endHeldReservation(rejected, commonName, organizationId);
         return stored;
+    }
+
+    @Override
+    public void endHold(SubscriptionEntity subscription) {
+        var commonName = subscription.getFederatedMtlsCommonName();
+        if (commonName != null) {
+            endHeldReservation(subscription, commonName, organizationOf(subscription));
+        }
+    }
+
+    private void endHeldReservation(SubscriptionEntity subscription, String commonName, Optional<String> organizationId) {
+        organizationId
+            .filter(organization ->
+                !PendingFederatedMtlsSubscriptions.hasOtherWithCommonName(
+                    subscriptionQueryService,
+                    planCrudService,
+                    cnReservationDomainService,
+                    subscription,
+                    commonName,
+                    organization
+                )
+            )
+            .ifPresent(organization -> cnReservationDomainService.endHeld(organization, subscription.getApplicationId(), commonName));
     }
 
     private SubscriptionEntity markSubscribeCommandMaybeSent(String subscriptionId, String organizationId) {
@@ -105,21 +123,11 @@ public class FederatedMtlsWithdrawalDomainServiceImpl implements FederatedMtlsWi
         );
     }
 
-    /** The reservation of a held approval is shared by the application's pending subscriptions with that CN there. */
-    private boolean hasOtherPendingSubscriptionWithCommonName(SubscriptionEntity rejected, String organizationId) {
-        return subscriptionQueryService
-            .findActiveByApplicationIdAndPlanSecurityTypes(rejected.getApplicationId(), List.of(PlanSecurityType.MTLS.name()))
-            .stream()
-            .filter(other -> !other.getId().equals(rejected.getId()))
-            .filter(SubscriptionEntity::isPending)
-            .filter(other -> CnReservation.collide(rejected.getFederatedMtlsCommonName(), other.getFederatedMtlsCommonName()))
-            .anyMatch(other -> organizationOf(other).filter(organizationId::equals).isPresent());
-    }
-
     private Optional<String> organizationOf(SubscriptionEntity subscription) {
-        return planCrudService
-            .findById(subscription.getPlanId())
-            .filter(plan -> plan.isFederated() && plan.getFederatedPlanDefinition().isMtls())
-            .flatMap(cnReservationDomainService::organizationOf);
+        return PendingFederatedMtlsSubscriptions.federatedMtlsOrganizationOf(
+            planCrudService,
+            cnReservationDomainService,
+            subscription.getPlanId()
+        );
     }
 }

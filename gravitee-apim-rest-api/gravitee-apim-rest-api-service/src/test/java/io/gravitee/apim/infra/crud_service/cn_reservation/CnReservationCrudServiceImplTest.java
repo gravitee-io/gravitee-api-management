@@ -76,6 +76,7 @@ class CnReservationCrudServiceImplTest {
         void should_forward_the_conditional_writes() throws TechnicalException {
             when(repository.extendCertificateExpiry("reservation-1", EXPIRY, UPDATED_AT)).thenReturn(true);
             when(repository.markSent("reservation-1", UPDATED_AT)).thenReturn(true);
+            when(repository.markUnsentIfUnchanged("reservation-1", UPDATED_AT, EXPIRY)).thenReturn(true);
             when(repository.deleteIfUnchanged("reservation-1", UPDATED_AT)).thenReturn(true);
             when(repository.deleteIfUnsent("reservation-1")).thenReturn(true);
             when(repository.markApprovalInFlight("reservation-1", EXPIRY, UPDATED_AT)).thenReturn(true);
@@ -83,6 +84,7 @@ class CnReservationCrudServiceImplTest {
 
             assertThat(service.extendCertificateExpiry("reservation-1", EXPIRY, UPDATED_AT)).isTrue();
             assertThat(service.markSent("reservation-1", UPDATED_AT)).isTrue();
+            assertThat(service.markUnsentIfUnchanged("reservation-1", UPDATED_AT, EXPIRY)).isTrue();
             assertThat(service.deleteIfUnchanged("reservation-1", UPDATED_AT)).isTrue();
             assertThat(service.deleteIfUnsent("reservation-1")).isTrue();
             assertThat(service.markApprovalInFlight("reservation-1", EXPIRY, UPDATED_AT)).isTrue();
@@ -101,6 +103,7 @@ class CnReservationCrudServiceImplTest {
             when(repository.create(any())).thenThrow(failure);
             when(repository.extendCertificateExpiry(any(), any(), any())).thenThrow(failure);
             when(repository.markSent(any(), any())).thenThrow(failure);
+            when(repository.markUnsentIfUnchanged(any(), any(), any())).thenThrow(failure);
             when(repository.deleteIfUnchanged(any(), any())).thenThrow(failure);
             when(repository.deleteIfUnsent(any())).thenThrow(failure);
             when(repository.markApprovalInFlight(any(), any(), any())).thenThrow(failure);
@@ -118,6 +121,9 @@ class CnReservationCrudServiceImplTest {
                 TechnicalDomainException.class
             );
             assertThatThrownBy(() -> service.markSent("reservation-1", UPDATED_AT)).isInstanceOf(TechnicalDomainException.class);
+            assertThatThrownBy(() -> service.markUnsentIfUnchanged("reservation-1", UPDATED_AT, EXPIRY)).isInstanceOf(
+                TechnicalDomainException.class
+            );
             assertThatThrownBy(() -> service.deleteIfUnchanged("reservation-1", UPDATED_AT)).isInstanceOf(TechnicalDomainException.class);
             assertThatThrownBy(() -> service.deleteIfUnsent("reservation-1")).isInstanceOf(TechnicalDomainException.class);
             assertThatThrownBy(() -> service.markApprovalInFlight("reservation-1", EXPIRY, UPDATED_AT)).isInstanceOf(

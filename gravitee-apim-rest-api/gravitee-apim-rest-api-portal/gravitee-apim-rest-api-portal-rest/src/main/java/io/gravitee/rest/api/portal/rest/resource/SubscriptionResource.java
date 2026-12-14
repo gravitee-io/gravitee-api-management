@@ -20,6 +20,7 @@ import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE
 
 import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationItemViewerContext;
+import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
 import io.gravitee.apim.core.subscription.use_case.CloseSubscriptionUseCase;
 import io.gravitee.apim.core.subscription.use_case.GetPortalApiProductSubscriptionDetailsUseCase;
@@ -213,7 +214,7 @@ public class SubscriptionResource extends AbstractResource {
         }
 
         SubscriptionEntity updatedSubscription = subscriptionService.update(executionContext, updateSubscriptionConfigurationEntity);
-        return Response.ok(updatedSubscription).build();
+        return Response.ok(withoutHold(updatedSubscription)).build();
     }
 
     @POST
@@ -246,11 +247,11 @@ public class SubscriptionResource extends AbstractResource {
         return switch (subscriptionConsumerStatus) {
             case STARTED -> {
                 SubscriptionEntity updatedSubscriptionEntity = subscriptionService.resumeConsumer(executionContext, subscriptionId);
-                yield Response.ok(updatedSubscriptionEntity).build();
+                yield Response.ok(withoutHold(updatedSubscriptionEntity)).build();
             }
             case STOPPED -> {
                 SubscriptionEntity updatedSubscriptionEntity = subscriptionService.pauseConsumer(executionContext, subscriptionId);
-                yield Response.ok(updatedSubscriptionEntity).build();
+                yield Response.ok(withoutHold(updatedSubscriptionEntity)).build();
             }
             default -> Response.status(Response.Status.BAD_REQUEST).build();
         };
@@ -274,7 +275,7 @@ public class SubscriptionResource extends AbstractResource {
         }
 
         SubscriptionEntity updatedSubscriptionEntity = subscriptionService.resumeFailed(executionContext, subscriptionId);
-        return Response.ok(updatedSubscriptionEntity).build();
+        return Response.ok(withoutHold(updatedSubscriptionEntity)).build();
     }
 
     @Path("keys")
@@ -294,5 +295,11 @@ public class SubscriptionResource extends AbstractResource {
         if (apiProductSubscription && !Objects.equals(executionContext.getEnvironmentId(), subscription.getEnvironmentId())) {
             throw new SubscriptionNotFoundException(subscription.getId());
         }
+    }
+
+    /** The hold metadata tells why an approval waits: for the API's owners, not the application's users. */
+    private static SubscriptionEntity withoutHold(SubscriptionEntity subscription) {
+        subscription.setMetadata(FederatedSubscriptionMetadata.withoutHold(subscription.getMetadata()));
+        return subscription;
     }
 }

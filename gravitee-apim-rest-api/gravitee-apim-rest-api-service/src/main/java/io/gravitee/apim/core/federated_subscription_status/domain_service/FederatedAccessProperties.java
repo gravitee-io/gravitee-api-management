@@ -21,10 +21,14 @@ import java.time.Duration;
 public interface FederatedAccessProperties {
     Duration DEFAULT_APPROVAL_WAIT_BOUND = Duration.ofMinutes(15);
     Duration DEFAULT_CLOSE_REQUEST_WINDOW = Duration.ofMinutes(5);
+    Duration DEFAULT_HELD_APPROVAL_NOTICE = Duration.ofHours(24);
 
     /** How long an access may stay approved in the provider without going live before it is shown overdue. */
     Duration approvalWaitBound();
 
     /** How long after a close request a report showing the access still present changes nothing. */
     Duration closeRequestWindow();
+
+    /** How long a federated mTLS approval may stay held before the API and application owners are told. */
+    Duration heldApprovalNotice();
 }

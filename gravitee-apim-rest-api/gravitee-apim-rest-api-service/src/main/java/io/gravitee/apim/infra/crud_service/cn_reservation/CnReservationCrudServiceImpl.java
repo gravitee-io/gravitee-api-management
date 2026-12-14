@@ -96,6 +96,15 @@ public class CnReservationCrudServiceImpl implements CnReservationCrudService {
     }
 
     @Override
+    public boolean markUnsentIfUnchanged(String id, Date unchangedSince, Date updatedAt) {
+        try {
+            return cnReservationRepository.markUnsentIfUnchanged(id, unchangedSince, updatedAt);
+        } catch (TechnicalException e) {
+            throw new TechnicalDomainException("An error occurred while marking CN reservation " + id + " as not sent", e);
+        }
+    }
+
+    @Override
     public boolean markApprovalInFlight(String id, Date until, Date updatedAt) {
         try {
             return cnReservationRepository.markApprovalInFlight(id, until, updatedAt);

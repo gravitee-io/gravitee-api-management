@@ -72,6 +72,11 @@ public class FakeConfiguration {
             public SubscriptionEntity afterWithdrawal(SubscriptionEntity rejected) {
                 return rejected;
             }
+
+            @Override
+            public void endHold(SubscriptionEntity subscription) {
+                // no reservation is held
+            }
         };
     }
 

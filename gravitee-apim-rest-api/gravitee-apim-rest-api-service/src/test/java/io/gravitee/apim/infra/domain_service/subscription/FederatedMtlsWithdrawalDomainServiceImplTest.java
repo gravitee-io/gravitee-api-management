@@ -69,6 +69,7 @@ class FederatedMtlsWithdrawalDomainServiceImplTest {
     private static final String OTHER_ORGANIZATION = "organization-2";
     private static final String PLAN_ID = "federated-mtls";
     private static final String OTHER_ORGANIZATION_PLAN_ID = "federated-mtls-other-organization";
+    private static final String GATEWAY_MTLS_PLAN_ID = "gateway-mtls";
     private static final String APPLICATION_ID = "application-id";
     private static final String CN = "consumer-alpha";
     private static final Instant NOW = Instant.parse("2026-12-14T12:00:00Z");
@@ -91,7 +92,13 @@ class FederatedMtlsWithdrawalDomainServiceImplTest {
     @BeforeEach
     void setUp() {
         TimeProvider.overrideClock(Clock.fixed(NOW, ZoneOffset.UTC));
-        planCrudService.initWith(List.of(federatedPlan(PLAN_ID, "mtls"), federatedPlan(OTHER_ORGANIZATION_PLAN_ID, "mtls")));
+        planCrudService.initWith(
+            List.of(
+                federatedPlan(PLAN_ID, "mtls"),
+                federatedPlan(OTHER_ORGANIZATION_PLAN_ID, "mtls"),
+                PlanFixtures.HttpV4.anMtlsPlan().toBuilder().id(GATEWAY_MTLS_PLAN_ID).build()
+            )
+        );
         lenient()
             .when(cnReservationDomainService.organizationOf(any()))
             .thenAnswer(invocation ->
@@ -161,6 +168,16 @@ class FederatedMtlsWithdrawalDomainServiceImplTest {
     void should_end_the_reservation_of_a_held_approval_when_the_other_pending_subscription_is_in_another_organization() {
         var pending = givenPendingSubscription("subscription-id", PLAN_ID, CN, Map.of());
         givenActiveMtlsSubscriptions(pending, givenPendingSubscription("other-id", OTHER_ORGANIZATION_PLAN_ID, CN, Map.of()));
+
+        rejectSubscriptionDomainService.reject(pending, "withdrawn", AUDIT_INFO);
+
+        verify(cnReservationDomainService).endHeld(ORGANIZATION, APPLICATION_ID, CN);
+    }
+
+    @Test
+    void should_end_the_reservation_of_a_held_approval_when_the_other_pending_subscription_is_on_a_gateway_mtls_plan() {
+        var pending = givenPendingSubscription("subscription-id", PLAN_ID, CN, Map.of());
+        givenActiveMtlsSubscriptions(pending, givenPendingSubscription("other-id", GATEWAY_MTLS_PLAN_ID, CN, Map.of()));
 
         rejectSubscriptionDomainService.reject(pending, "withdrawn", AUDIT_INFO);
 
@@ -253,6 +270,37 @@ class FederatedMtlsWithdrawalDomainServiceImplTest {
         assertThat(rejected.getStatus()).isEqualTo(SubscriptionEntity.Status.REJECTED);
         verify(inFlight, never()).isInFlight(any(), any());
         verify(cnReservationDomainService, never()).endHeld(any(), any(), any());
+    }
+
+    @Test
+    void should_end_the_reservation_of_a_hold_that_ends_without_a_send() {
+        var pending = givenPendingSubscription("subscription-id", PLAN_ID, CN, Map.of());
+        givenActiveMtlsSubscriptions(pending);
+
+        withdrawalService().endHold(pending);
+
+        verify(cnReservationDomainService).endHeld(ORGANIZATION, APPLICATION_ID, CN);
+    }
+
+    @Test
+    void should_keep_the_reservation_of_an_ended_hold_while_another_pending_subscription_has_the_same_common_name() {
+        var pending = givenPendingSubscription("subscription-id", PLAN_ID, CN, Map.of());
+        givenActiveMtlsSubscriptions(pending, givenPendingSubscription("other-id", PLAN_ID, CN, Map.of()));
+
+        withdrawalService().endHold(pending);
+
+        verify(cnReservationDomainService, never()).endHeld(anyString(), anyString(), anyString());
+    }
+
+    private FederatedMtlsWithdrawalDomainServiceImpl withdrawalService() {
+        return new FederatedMtlsWithdrawalDomainServiceImpl(
+            cnReservationDomainService,
+            new CnApprovalInFlightQueryServiceImpl(cnReservationCrudService),
+            planCrudService,
+            subscriptionCrudService,
+            subscriptionQueryService,
+            watched::add
+        );
     }
 
     private RejectSubscriptionDomainService rejectWith(CnApprovalInFlightQueryService inFlight) {

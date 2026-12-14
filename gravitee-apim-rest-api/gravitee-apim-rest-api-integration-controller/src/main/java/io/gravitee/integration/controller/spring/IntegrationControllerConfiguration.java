@@ -23,6 +23,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import io.gravitee.apim.core.federated_subscription_status.use_case.HandleStatusReportUseCase;
 import io.gravitee.apim.core.federated_subscription_status.use_case.ListAccessDeletionsUseCase;
+import io.gravitee.apim.core.federated_subscription_status.use_case.RetryHeldApprovalsUseCase;
 import io.gravitee.apim.core.federated_subscription_status.use_case.SendWatchedListUseCase;
 import io.gravitee.apim.core.integration.use_case.CheckIntegrationUseCase;
 import io.gravitee.apim.core.integration.use_case.IngestFederatedApisUseCase;
@@ -86,7 +87,8 @@ public class IntegrationControllerConfiguration {
         final @Lazy RecordIntegrationAgentConnectionUseCase recordIntegrationAgentConnectionUseCase,
         final @Lazy HandleStatusReportUseCase handleStatusReportUseCase,
         final @Lazy SendWatchedListUseCase sendWatchedListUseCase,
-        final @Lazy ListAccessDeletionsUseCase listAccessDeletionsUseCase
+        final @Lazy ListAccessDeletionsUseCase listAccessDeletionsUseCase,
+        final @Lazy RetryHeldApprovalsUseCase retryHeldApprovalsUseCase
     ) {
         return new IntegrationControllerCommandHandlerFactory(
             checkIntegrationUseCase,
@@ -96,6 +98,7 @@ public class IntegrationControllerConfiguration {
             handleStatusReportUseCase,
             sendWatchedListUseCase,
             listAccessDeletionsUseCase,
+            retryHeldApprovalsUseCase,
             Schedulers.io()
         );
     }

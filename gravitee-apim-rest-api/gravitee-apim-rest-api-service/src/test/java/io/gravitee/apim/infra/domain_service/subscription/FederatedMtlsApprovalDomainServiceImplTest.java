@@ -19,12 +19,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import fixtures.core.model.ApiFixtures;
@@ -36,6 +36,7 @@ import inmemory.ClientCertificateCrudServiceInMemory;
 import inmemory.CnReservationCrudServiceInMemory;
 import inmemory.IntegrationCrudServiceInMemory;
 import inmemory.PlanCrudServiceInMemory;
+import inmemory.SubscriptionCrudServiceInMemory;
 import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.audit.model.AuditInfo;
@@ -51,6 +52,7 @@ import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.subscription.domain_service.FederatedMtlsApprovalDomainService.Approval;
 import io.gravitee.apim.core.subscription.domain_service.FederatedMtlsApprovalRule;
+import io.gravitee.apim.core.subscription.exception.FederatedMtlsApprovalHeldException;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.query_service.SubscriptionQueryService;
 import io.gravitee.apim.infra.domain_service.cn_reservation.CnReservationDomainServiceImpl;
@@ -104,6 +106,7 @@ class FederatedMtlsApprovalDomainServiceImplTest {
 
     private final PlanCrudServiceInMemory planCrudService = new PlanCrudServiceInMemory();
     private final CnReservationCrudServiceInMemory cnReservationCrudService = new CnReservationCrudServiceInMemory();
+    private final SubscriptionCrudServiceInMemory subscriptionCrudService = new SubscriptionCrudServiceInMemory();
     private final List<FederatedMtlsApprovalRule> approvalRules = new ArrayList<>();
 
     @Mock
@@ -126,11 +129,13 @@ class FederatedMtlsApprovalDomainServiceImplTest {
         planCrudService.initWith(List.of(plan, federatedPlan(OTHER_ORGANIZATION_PLAN_ID, "mtls")));
         cnReservationCrudService.initWith(List.of(RESERVATION));
         subscription = subscription("subscription-id", PLAN_ID, CN);
+        subscriptionCrudService.initWith(List.of(subscription));
         service = new FederatedMtlsApprovalDomainServiceImpl(
             certificateRulesDomainService,
             cnReservationDomainService,
             cnReservationCrudService,
             subscriptionQueryService,
+            subscriptionCrudService,
             planCrudService,
             approvalRules
         );
@@ -143,7 +148,7 @@ class FederatedMtlsApprovalDomainServiceImplTest {
         lenient().when(certificateRulesDomainService.hasValidCertificate(APPLICATION_ID)).thenReturn(true);
         lenient()
             .when(cnReservationDomainService.reserve(ORGANIZATION, APPLICATION_ID, ENVIRONMENT_ID, CN))
-            .thenReturn(new Reserved(RESERVATION, false));
+            .thenReturn(new Reserved(RESERVATION, false, false));
     }
 
     @AfterEach
@@ -151,6 +156,7 @@ class FederatedMtlsApprovalDomainServiceImplTest {
         TimeProvider.overrideClock(Clock.systemDefaultZone());
         planCrudService.reset();
         cnReservationCrudService.reset();
+        subscriptionCrudService.reset();
     }
 
     @Test
@@ -164,7 +170,7 @@ class FederatedMtlsApprovalDomainServiceImplTest {
     void should_reserve_the_recorded_common_name_and_record_the_approval_in_flight() {
         var approval = service.prepare(subscription, plan, CALLER);
 
-        assertThat(approval).isEqualTo(new Approval(ORGANIZATION, CN, "reservation-id", IN_FLIGHT_UNTIL, false, Date.from(NOW)));
+        assertThat(approval).isEqualTo(new Approval(ORGANIZATION, CN, "reservation-id", IN_FLIGHT_UNTIL, false, Date.from(NOW), false));
         assertThat(cnReservationCrudService.storage())
             .singleElement()
             .satisfies(reservation -> {
@@ -228,25 +234,50 @@ class FederatedMtlsApprovalDomainServiceImplTest {
             cnReservationDomainService,
             failingStore,
             subscriptionQueryService,
+            subscriptionCrudService,
             planCrudService,
             approvalRules
         );
 
         assertThatCode(() ->
-            failing.finish(new Approval(ORGANIZATION, CN, "reservation-id", IN_FLIGHT_UNTIL, false, Date.from(NOW)), false)
+            failing.finish(new Approval(ORGANIZATION, CN, "reservation-id", IN_FLIGHT_UNTIL, false, Date.from(NOW), false), false)
         ).doesNotThrowAnyException();
         verify(failingStore).clearApprovalInFlight("reservation-id");
     }
 
     @Test
-    void should_hold_the_approval_with_the_reason_of_a_gate_rule_before_any_check() {
+    void should_still_end_the_approval_in_flight_when_putting_back_the_held_reservation_fails() {
+        var failingStore = mock(CnReservationCrudService.class);
+        when(failingStore.markUnsentIfUnchanged(eq("reservation-id"), any(), any())).thenThrow(new TechnicalDomainException("down"));
+        var failing = new FederatedMtlsApprovalDomainServiceImpl(
+            certificateRulesDomainService,
+            cnReservationDomainService,
+            failingStore,
+            subscriptionQueryService,
+            subscriptionCrudService,
+            planCrudService,
+            approvalRules
+        );
+
+        assertThatCode(() ->
+            failing.finish(new Approval(ORGANIZATION, CN, "reservation-id", IN_FLIGHT_UNTIL, false, Date.from(NOW), true), false)
+        ).doesNotThrowAnyException();
+        verify(failingStore).clearApprovalInFlight("reservation-id");
+    }
+
+    @Test
+    void should_hold_the_approval_with_the_reason_of_a_gate_rule_once_every_check_passed() {
         approvalRules.add((subscriptionToApprove, planToApprove) -> Optional.empty());
         approvalRules.add((subscriptionToApprove, planToApprove) -> Optional.of("held by the gate"));
 
         assertThatThrownBy(() -> service.prepare(subscription, plan, CALLER))
-            .isInstanceOf(ValidationDomainException.class)
-            .hasMessage("Approving the federated mTLS subscription is refused: held by the gate");
-        verifyNoInteractions(certificateRulesDomainService, cnReservationDomainService);
+            .isInstanceOfSatisfying(FederatedMtlsApprovalHeldException.class, held ->
+                assertThat(held.getReason()).isEqualTo("held by the gate")
+            )
+            .hasMessage("Approving the federated mTLS subscription is held: held by the gate, retried automatically at each status sync");
+        verify(certificateRulesDomainService).hasValidCertificate(APPLICATION_ID);
+        verify(cnReservationDomainService).reserveHeld(ORGANIZATION, APPLICATION_ID, ENVIRONMENT_ID, CN);
+        verify(cnReservationDomainService, never()).reserve(any(), any(), any(), any());
     }
 
     @Test
@@ -254,14 +285,25 @@ class FederatedMtlsApprovalDomainServiceImplTest {
         approvalRules.add(certificateOnlyAccessWith("ENABLED"));
 
         assertThatThrownBy(() -> service.prepare(subscription, plan, CALLER))
-            .isInstanceOf(ValidationDomainException.class)
+            .isInstanceOf(FederatedMtlsApprovalHeldException.class)
             .hasMessage(
-                "Approving the federated mTLS subscription is refused: certificate-only access is not confirmed: Certificate-only not enforced: basic authentication enabled on Message VPN ms-1"
+                "Approving the federated mTLS subscription is held: certificate-only access is not confirmed: Certificate-only not enforced: basic authentication enabled on Message VPN ms-1, retried automatically at each status sync"
             );
-        verifyNoInteractions(certificateRulesDomainService, cnReservationDomainService);
+        verify(cnReservationDomainService).reserveHeld(ORGANIZATION, APPLICATION_ID, ENVIRONMENT_ID, CN);
         assertThat(cnReservationCrudService.storage())
             .singleElement()
             .satisfies(reservation -> assertThat(reservation.approvalInFlightUntil()).isNull());
+    }
+
+    @Test
+    void should_refuse_without_holding_when_a_check_fails_on_a_held_product() {
+        approvalRules.add((subscriptionToApprove, planToApprove) -> Optional.of("held by the gate"));
+        when(certificateRulesDomainService.hasValidCertificate(APPLICATION_ID)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.prepare(subscription, plan, CALLER))
+            .isNotInstanceOf(FederatedMtlsApprovalHeldException.class)
+            .hasMessageContaining("no certificate of the application is within its validity");
+        verify(cnReservationDomainService, never()).reserveHeld(any(), any(), any(), any());
     }
 
     @Test
@@ -423,6 +465,49 @@ class FederatedMtlsApprovalDomainServiceImplTest {
         assertThatThrownBy(() -> service.prepare(subscription, plan, CALLER)).isSameAs(reserved);
     }
 
+    @Test
+    void should_end_the_held_reservation_when_the_other_pending_subscription_with_the_common_name_is_in_another_organization() {
+        givenOtherSubscriptions(subscription("other-subscription", OTHER_ORGANIZATION_PLAN_ID, CN));
+        approvalRules.add(rejectedMeanwhile());
+
+        assertThatThrownBy(() -> service.prepare(subscription, plan, CALLER)).hasMessageEndingWith(
+            "it was withdrawn or rejected meanwhile"
+        );
+        verify(cnReservationDomainService).endHeld(ORGANIZATION, APPLICATION_ID, CN);
+    }
+
+    @Test
+    void should_keep_the_held_reservation_of_another_pending_subscription_with_the_common_name_in_the_same_organization() {
+        givenOtherSubscriptions(subscription("other-subscription", PLAN_ID, CN));
+        approvalRules.add(rejectedMeanwhile());
+
+        assertThatThrownBy(() -> service.prepare(subscription, plan, CALLER)).hasMessageEndingWith(
+            "it was withdrawn or rejected meanwhile"
+        );
+        verify(cnReservationDomainService, never()).endHeld(any(), any(), any());
+    }
+
+    @Test
+    void should_end_the_held_reservation_when_the_other_subscription_with_the_common_name_is_no_longer_pending() {
+        givenOtherSubscriptions(
+            subscription("other-subscription", PLAN_ID, CN).toBuilder().status(SubscriptionEntity.Status.ACCEPTED).build()
+        );
+        approvalRules.add(rejectedMeanwhile());
+
+        assertThatThrownBy(() -> service.prepare(subscription, plan, CALLER)).hasMessageEndingWith(
+            "it was withdrawn or rejected meanwhile"
+        );
+        verify(cnReservationDomainService).endHeld(ORGANIZATION, APPLICATION_ID, CN);
+    }
+
+    /** A hold rule during which a reject of the subscription runs, before its CN is reserved. */
+    private FederatedMtlsApprovalRule rejectedMeanwhile() {
+        return (subscriptionToApprove, planToApprove) -> {
+            subscriptionCrudService.update(subscription.toBuilder().status(SubscriptionEntity.Status.REJECTED).build());
+            return Optional.of("held");
+        };
+    }
+
     private void givenOtherSubscriptions(SubscriptionEntity... subscriptions) {
         when(subscriptionQueryService.findActiveByApplicationIdAndPlanSecurityTypes(APPLICATION_ID, List.of("MTLS"))).thenReturn(
             List.of(subscriptions)
@@ -447,6 +532,7 @@ class FederatedMtlsApprovalDomainServiceImplTest {
         private final ApiCrudServiceInMemory apiCrudService = new ApiCrudServiceInMemory();
         private final IntegrationCrudServiceInMemory integrationCrudService = new IntegrationCrudServiceInMemory();
         private FederatedMtlsApprovalDomainServiceImpl approvals;
+        private CnReservationDomainServiceImpl reservations;
 
         @BeforeEach
         void setUpReservationService() {
@@ -458,7 +544,7 @@ class FederatedMtlsApprovalDomainServiceImplTest {
                     )
                 )
             );
-            var reservations = new CnReservationDomainServiceImpl(
+            reservations = new CnReservationDomainServiceImpl(
                 cnReservationCrudService,
                 new ClientCertificateCrudServiceInMemory(),
                 subscriptionQueryService,
@@ -472,6 +558,7 @@ class FederatedMtlsApprovalDomainServiceImplTest {
                 reservations,
                 cnReservationCrudService,
                 subscriptionQueryService,
+                subscriptionCrudService,
                 planCrudService,
                 approvalRules
             );
@@ -516,8 +603,56 @@ class FederatedMtlsApprovalDomainServiceImplTest {
                 .singleElement()
                 .satisfies(reservation -> {
                     assertThat(reservation.id()).isEqualTo("reservation-id");
+                    assertThat(reservation.sent()).isTrue();
                     assertThat(reservation.approvalInFlightUntil()).isNull();
                 });
+        }
+
+        @Test
+        void should_put_back_the_held_reservation_it_took_when_nothing_was_sent() {
+            cnReservationCrudService.initWith(List.of(RESERVATION.toBuilder().sent(false).build()));
+            var approval = approvals.prepare(subscription, plan, CALLER);
+            assertThat(cnReservationCrudService.storage()).singleElement().extracting(CnReservation::sent).isEqualTo(true);
+
+            approvals.finish(approval, false);
+
+            assertThat(cnReservationCrudService.storage()).singleElement().extracting(CnReservation::sent).isEqualTo(false);
+        }
+
+        @Test
+        void should_make_a_conditional_write_read_before_the_put_back_fail() {
+            cnReservationCrudService.initWith(List.of(RESERVATION.toBuilder().sent(false).build()));
+            var approval = approvals.prepare(subscription, plan, CALLER);
+            TimeProvider.overrideClock(Clock.fixed(NOW.plusSeconds(5), ZoneOffset.UTC));
+
+            approvals.finish(approval, false);
+
+            assertThat(cnReservationCrudService.storage())
+                .singleElement()
+                .extracting(CnReservation::updatedAt)
+                .isEqualTo(Date.from(NOW.plusSeconds(5)));
+            assertThat(cnReservationCrudService.deleteIfUnchanged(approval.reservationId(), approval.reservationUpdatedAt())).isFalse();
+        }
+
+        @Test
+        void should_keep_the_held_reservation_it_took_sent_once_sent() {
+            cnReservationCrudService.initWith(List.of(RESERVATION.toBuilder().sent(false).build()));
+
+            approvals.finish(approvals.prepare(subscription, plan, CALLER), true);
+
+            assertThat(cnReservationCrudService.storage()).singleElement().extracting(CnReservation::sent).isEqualTo(true);
+        }
+
+        @Test
+        void should_leave_the_held_reservation_it_took_sent_when_a_concurrent_approval_reused_it_since() {
+            cnReservationCrudService.initWith(List.of(RESERVATION.toBuilder().sent(false).build()));
+            var taking = approvals.prepare(subscription, plan, CALLER);
+            TimeProvider.overrideClock(Clock.fixed(NOW.plusSeconds(1), ZoneOffset.UTC));
+            approvals.prepare(subscription("other-subscription-id", PLAN_ID, CN), plan, CALLER);
+
+            approvals.finish(taking, false);
+
+            assertThat(cnReservationCrudService.storage()).singleElement().extracting(CnReservation::sent).isEqualTo(true);
         }
 
         @Test
@@ -554,6 +689,53 @@ class FederatedMtlsApprovalDomainServiceImplTest {
             approvals.finish(approval, false);
 
             assertThat(cnReservationCrudService.storage()).extracting(CnReservation::id).containsExactly(reservationId);
+        }
+
+        @Test
+        void should_end_the_held_reservation_when_a_reject_ran_before_it_existed() {
+            cnReservationCrudService.reset();
+            approvalRules.add(rejectedMeanwhile());
+
+            assertThatThrownBy(() -> approvals.prepare(subscription, plan, CALLER))
+                .isNotInstanceOf(FederatedMtlsApprovalHeldException.class)
+                .hasMessageEndingWith("it was withdrawn or rejected meanwhile");
+            assertThat(cnReservationCrudService.storage()).isEmpty();
+        }
+
+        @Test
+        void should_keep_the_held_reservation_of_another_pending_subscription_when_a_reject_ran_before_it_existed() {
+            cnReservationCrudService.reset();
+            givenOtherSubscriptions(subscription("other-subscription", PLAN_ID, CN));
+            approvalRules.add(rejectedMeanwhile());
+
+            assertThatThrownBy(() -> approvals.prepare(subscription, plan, CALLER)).hasMessageEndingWith(
+                "it was withdrawn or rejected meanwhile"
+            );
+            assertThat(cnReservationCrudService.storage()).singleElement().extracting(CnReservation::commonName).isEqualTo(CN);
+        }
+
+        @Test
+        void should_keep_the_common_name_of_a_held_approval_from_another_application_until_it_ends() {
+            cnReservationCrudService.reset();
+            approvalRules.add((subscriptionToApprove, planToApprove) ->
+                APPLICATION_ID.equals(subscriptionToApprove.getApplicationId()) ? Optional.of("held") : Optional.empty()
+            );
+            var other = subscription("other-subscription-id", PLAN_ID, CN).toBuilder().applicationId("other-app").build();
+            when(certificateRulesDomainService.checkSubscribe(PLAN_ID, "other-app", CALLER)).thenReturn(Optional.of(CN));
+            when(certificateRulesDomainService.hasValidCertificate("other-app")).thenReturn(true);
+
+            assertThatThrownBy(() -> approvals.prepare(subscription, plan, CALLER)).isInstanceOf(FederatedMtlsApprovalHeldException.class);
+            assertThat(cnReservationCrudService.storage())
+                .singleElement()
+                .satisfies(reservation -> {
+                    assertThat(reservation.applicationId()).isEqualTo(APPLICATION_ID);
+                    assertThat(reservation.sent()).isFalse();
+                });
+            assertThatThrownBy(() -> approvals.prepare(other, plan, CALLER)).isInstanceOf(CnReservedException.class);
+
+            reservations.endHeld(ORGANIZATION, APPLICATION_ID, CN);
+
+            assertThat(approvals.prepare(other, plan, CALLER).commonName()).isEqualTo(CN);
         }
     }
 

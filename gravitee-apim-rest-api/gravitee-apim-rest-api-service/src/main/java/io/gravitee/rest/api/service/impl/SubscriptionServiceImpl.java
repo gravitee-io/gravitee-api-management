@@ -48,7 +48,9 @@ import io.gravitee.apim.core.integration.domain_service.CertificateOnlyAccessDom
 import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
 import io.gravitee.apim.core.plan.domain_service.PlanExcludedGroupsDomainService;
 import io.gravitee.apim.core.subscription.domain_service.AcceptSubscriptionDomainService;
+import io.gravitee.apim.core.subscription.domain_service.FederatedMtlsWithdrawalDomainService;
 import io.gravitee.apim.core.subscription.domain_service.RejectSubscriptionDomainService;
+import io.gravitee.apim.core.subscription.exception.FederatedMtlsApprovalHeldException;
 import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.infra.adapter.SubscriptionAdapter;
 import io.gravitee.common.data.domain.Page;
@@ -269,6 +271,10 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
 
     @Autowired
     private SubscriptionAdapter subscriptionAdapter;
+
+    @Lazy
+    @Autowired
+    private FederatedMtlsWithdrawalDomainService federatedMtlsWithdrawalDomainService;
 
     @Lazy
     @Autowired
@@ -1319,6 +1325,10 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
                     !stored.get().getMetadata().containsKey(FederatedSubscriptionMetadata.SUBSCRIBE_COMMAND_SENT_AT))
             ) {
                 subscriptionRepository.delete(subscriptionId);
+                if (refusal instanceof FederatedMtlsApprovalHeldException) {
+                    // Nothing retries a deleted subscription: the CN its hold reserved ends with it
+                    federatedMtlsWithdrawalDomainService.endHold(subscriptionAdapter.toEntity(stored.get()));
+                }
             }
         } catch (TechnicalException | RuntimeException e) {
             refusal.addSuppressed(e);

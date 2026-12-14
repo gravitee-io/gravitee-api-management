@@ -135,6 +135,25 @@ public class JdbcCnReservationRepository extends JdbcAbstractCrudRepository<CnRe
     }
 
     @Override
+    public boolean markUnsentIfUnchanged(String id, Date unchangedSince, Date updatedAt) throws TechnicalException {
+        log.debug("JdbcCnReservationRepository.markUnsentIfUnchanged({})", id);
+        try {
+            return (
+                jdbcTemplate.update(
+                    UPDATE + this.tableName + " set sent = ?, updated_at = ? where id = ? and updated_at = ?",
+                    false,
+                    updatedAt,
+                    id,
+                    unchangedSince
+                ) >
+                0
+            );
+        } catch (Exception ex) {
+            throw new TechnicalException("Failed to mark CN reservation " + id + " as not sent", ex);
+        }
+    }
+
+    @Override
     public boolean markApprovalInFlight(String id, Date until, Date updatedAt) throws TechnicalException {
         log.debug("JdbcCnReservationRepository.markApprovalInFlight({})", id);
         try {
