@@ -17,19 +17,14 @@ package io.gravitee.gamma.rest.core.tracing.use_case;
 
 import io.gravitee.apim.core.UseCase;
 import io.gravitee.gamma.rest.core.tracing.TraceScopeFilters;
-import io.gravitee.gamma.rest.core.tracing.model.PayloadLog;
+import io.gravitee.gamma.rest.core.tracing.domain_service.AssembleTraceDetailDomainService;
 import io.gravitee.gamma.rest.core.tracing.model.Span;
-import io.gravitee.gamma.rest.core.tracing.model.SpanEvent;
-import io.gravitee.gamma.rest.core.tracing.model.SpanStatus;
 import io.gravitee.gamma.rest.core.tracing.model.TraceDetail;
 import io.gravitee.gamma.rest.core.tracing.port.service_provider.OtelLogPort;
 import io.gravitee.gamma.rest.core.tracing.port.service_provider.TracingPort;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.stream.Collectors;
 import lombok.AllArgsConstructor;
 
 /**
@@ -45,6 +40,7 @@ public class GetTraceDetailUseCase {
 
     private final TracingPort tracingPort;
     private final OtelLogPort otelLogPort;
+    private final AssembleTraceDetailDomainService assembleTraceDetail;
 
     public record Input(
         String organizationId,
@@ -77,68 +73,6 @@ public class GetTraceDetailUseCase {
             return new Output(Optional.empty());
         }
         OtelLogPort.TraceLogs logs = otelLogPort.findLogs(input.organizationId, input.environmentId, input.traceId, logAttributeFilters);
-
-        // Group by spanId once, then look up per span — O(events + spans) instead of nested-loop O(n*m).
-        Map<String, List<SpanEvent>> eventsBySpan = logs.events().stream().collect(Collectors.groupingBy(SpanEvent::spanId));
-        Map<String, List<PayloadLog>> payloadsBySpan = logs.payloadLogs().stream().collect(Collectors.groupingBy(PayloadLog::spanId));
-
-        List<Span> stitchedSpans = new ArrayList<>(spansOpt.get().size());
-        for (Span span : spansOpt.get()) {
-            stitchedSpans.add(
-                new Span(
-                    span.spanId(),
-                    span.parentSpanId(),
-                    span.operationName(),
-                    span.serviceName(),
-                    span.startTime(),
-                    span.durationNanos(),
-                    span.status(),
-                    span.kind(),
-                    span.attributes(),
-                    sortByTimestamp(eventsBySpan.getOrDefault(span.spanId(), List.of()), SpanEvent::timestamp),
-                    sortByTimestamp(payloadsBySpan.getOrDefault(span.spanId(), List.of()), PayloadLog::timestamp)
-                )
-            );
-        }
-
-        Span rootSpan = pickRootSpan(stitchedSpans);
-        // Trace-level status uses the same UNSET/OK/ERROR vocabulary as a span: any ERROR wins; else fall back to
-        // the root span's own status. Keeps the wire status field useful for "is this trace healthy?" filtering
-        // without forcing the consumer to walk every span.
-        SpanStatus traceStatus;
-        if (stitchedSpans.stream().anyMatch(s -> s.status() == SpanStatus.ERROR)) {
-            traceStatus = SpanStatus.ERROR;
-        } else {
-            traceStatus = rootSpan != null ? rootSpan.status() : SpanStatus.UNSET;
-        }
-        TraceDetail detail = new TraceDetail(
-            input.traceId,
-            rootSpan != null ? rootSpan.startTime() : null,
-            rootSpan != null ? rootSpan.durationNanos() : 0L,
-            rootSpan != null ? rootSpan.serviceName() : null,
-            rootSpan != null ? rootSpan.operationName() : null,
-            traceStatus,
-            stitchedSpans.size(),
-            stitchedSpans
-        );
-        return new Output(Optional.of(detail));
-    }
-
-    /**
-     * Root span = the one without a parent. Falls back to the earliest-starting span if no clear root
-     * exists (e.g. the trace's root span wasn't ingested) so the summary fields still resolve.
-     */
-    private static Span pickRootSpan(List<Span> spans) {
-        return spans
-            .stream()
-            .filter(s -> s.parentSpanId() == null || s.parentSpanId().isEmpty())
-            .findFirst()
-            .orElseGet(() ->
-                spans.stream().min(Comparator.comparing(Span::startTime, Comparator.nullsLast(Comparator.naturalOrder()))).orElse(null)
-            );
-    }
-
-    private static <T> List<T> sortByTimestamp(List<T> items, java.util.function.Function<T, java.time.Instant> timestampOf) {
-        return items.stream().sorted(Comparator.comparing(timestampOf, Comparator.nullsLast(Comparator.naturalOrder()))).toList();
+        return new Output(Optional.of(assembleTraceDetail.assemble(input.traceId, spansOpt.get(), logs)));
     }
 }

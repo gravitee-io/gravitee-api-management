@@ -18,6 +18,7 @@ package io.gravitee.gamma.rest.core.tracing.use_case;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.gravitee.gamma.rest.core.tracing.TraceScopeFilters;
+import io.gravitee.gamma.rest.core.tracing.domain_service.AssembleTraceDetailDomainService;
 import io.gravitee.gamma.rest.core.tracing.inmemory.InMemoryOtelLogPort;
 import io.gravitee.gamma.rest.core.tracing.inmemory.InMemoryTracingPort;
 import io.gravitee.gamma.rest.core.tracing.model.PayloadLog;
@@ -46,7 +47,11 @@ class GetTraceDetailUseCaseTest {
 
     private final InMemoryTracingPort tracingPort = new InMemoryTracingPort();
     private final InMemoryOtelLogPort otelLogPort = new InMemoryOtelLogPort();
-    private final GetTraceDetailUseCase useCase = new GetTraceDetailUseCase(tracingPort, otelLogPort);
+    private final GetTraceDetailUseCase useCase = new GetTraceDetailUseCase(
+        tracingPort,
+        otelLogPort,
+        new AssembleTraceDetailDomainService()
+    );
 
     @BeforeEach
     void reset() {
