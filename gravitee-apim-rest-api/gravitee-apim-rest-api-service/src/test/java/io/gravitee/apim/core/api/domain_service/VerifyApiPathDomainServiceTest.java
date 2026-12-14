@@ -927,6 +927,47 @@ class VerifyApiPathDomainServiceTest {
         }
 
         @Test
+        void should_accept_removing_a_path_from_an_api_that_already_overlaps() {
+            givenExistingRestrictedDomains(ENVIRONMENT_ID, null);
+            givenExistingApis(
+                ENVIRONMENT_ID,
+                Stream.of(
+                    buildApiHttpV4WithPaths(ENVIRONMENT_ID, "other", List.of(Pair.of(null, "/echo"))),
+                    buildApiHttpV4WithPaths(ENVIRONMENT_ID, API_ID, List.of(Pair.of(GATEWAY_HOST, "/echo"), Pair.of(GATEWAY_HOST, "/old")))
+                )
+            );
+
+            var errors = service.validateAndSanitize(input(Path.builder().host(GATEWAY_HOST).path("/echo").build())).severe();
+
+            assertThat(errors).isEmpty();
+        }
+
+        @Test
+        void should_reject_only_the_new_overlapping_path_of_an_api_that_already_overlaps() {
+            givenExistingRestrictedDomains(ENVIRONMENT_ID, null);
+            givenExistingApis(
+                ENVIRONMENT_ID,
+                Stream.of(
+                    buildApiHttpV4WithPaths(ENVIRONMENT_ID, "other", List.of(Pair.of(null, "/echo"), Pair.of(null, "/orders"))),
+                    buildApiHttpV4WithPaths(ENVIRONMENT_ID, API_ID, List.of(Pair.of(GATEWAY_HOST, "/echo")))
+                )
+            );
+
+            var errors = service
+                .validateAndSanitize(
+                    input(
+                        Path.builder().host(GATEWAY_HOST).path("/echo").build(),
+                        Path.builder().host(GATEWAY_HOST).path("/orders").build()
+                    )
+                )
+                .severe();
+
+            assertThat(errors).hasValue(
+                List.of(Validator.Error.severe("Path [gw.example.com/orders/] would take requests to path [/orders/] of another API"))
+            );
+        }
+
+        @Test
         void should_reject_the_overlap_without_checking_permissions_when_the_caller_is_unknown() {
             givenExistingRestrictedDomains(ENVIRONMENT_ID, null);
             givenExistingApis(
