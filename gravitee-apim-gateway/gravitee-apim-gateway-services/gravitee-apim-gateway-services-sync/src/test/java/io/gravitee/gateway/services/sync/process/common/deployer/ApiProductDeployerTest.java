@@ -15,6 +15,7 @@
  */
 package io.gravitee.gateway.services.sync.process.common.deployer;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.ArgumentMatchers.eq;
@@ -32,7 +33,9 @@ import io.gravitee.gateway.services.sync.process.distributed.service.Distributed
 import io.gravitee.gateway.services.sync.process.repository.service.PlanService;
 import io.gravitee.gateway.services.sync.process.repository.synchronizer.apiproduct.ApiProductReactorDeployable;
 import io.reactivex.rxjava3.core.Completable;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -76,6 +79,7 @@ class ApiProductDeployerTest {
             .thenReturn(Completable.complete());
         lenient().when(subscriptionRefresher.refresh(anySet(), anySet())).thenReturn(Completable.complete());
         lenient().when(subscriptionRefresher.unregisterByApiProduct(any())).thenReturn(Completable.complete());
+        lenient().when(subscriptionRefresher.unregisterByApiProductPlans(any(), anySet())).thenReturn(Completable.complete());
         lenient()
             .when(apiProductManager.register(any(ReactableApiProduct.class), any(Completable.class)))
             .thenAnswer(invocation -> invocation.getArgument(1));
@@ -445,6 +449,112 @@ class ApiProductDeployerTest {
 
             verify(planService).register(deployable);
             verify(subscriptionRefresher).refresh(Set.of("plan-1"), Set.of("env-id"));
+        }
+    }
+
+    @Nested
+    class RemovedPlansTest {
+
+        private static final String PRODUCT_ID = "api-product-123";
+
+        @Test
+        void should_not_unregister_subscriptions_on_first_deployment() {
+            ApiProductReactorDeployable deployable = deployable(Set.of("api-1"), "plan-1");
+            when(planService.register(deployable)).thenReturn(Set.of());
+
+            cut.deploy(deployable).test().assertComplete();
+
+            verify(subscriptionRefresher, never()).unregisterByApiProductPlans(any(), anySet());
+        }
+
+        @Test
+        void should_not_unregister_subscriptions_when_a_redeployment_keeps_every_plan() {
+            ApiProductReactorDeployable deployable = deployable(Set.of("api-1"), "plan-1", "plan-2");
+            when(planService.register(deployable)).thenReturn(Set.of("plan-1"));
+
+            cut.deploy(deployable).test().assertComplete();
+
+            verify(subscriptionRefresher, never()).unregisterByApiProductPlans(any(), anySet());
+        }
+
+        @Test
+        void should_unregister_subscriptions_of_the_removed_plans_once_the_current_plans_are_loaded() {
+            ApiProductReactorDeployable deployable = deployable(Set.of("api-1"), "plan-2", "plan-3");
+            when(planService.register(deployable)).thenReturn(Set.of("plan-1", "plan-2"));
+            List<String> steps = new ArrayList<>();
+            when(subscriptionRefresher.refresh(Set.of("plan-2", "plan-3"), Set.of("env-id"))).thenReturn(
+                Completable.fromAction(() -> steps.add("load"))
+            );
+            when(subscriptionRefresher.unregisterByApiProductPlans(PRODUCT_ID, Set.of("plan-1"))).thenReturn(
+                Completable.fromAction(() -> steps.add("evict"))
+            );
+
+            cut.deploy(deployable).test().assertComplete();
+
+            assertThat(steps).containsExactly("load", "evict");
+            verify(planService, never()).restore(any(), anySet());
+        }
+
+        @Test
+        void should_unregister_subscriptions_of_every_plan_when_a_redeployment_removes_them_all() {
+            ApiProductReactorDeployable deployable = deployable(Set.of("api-1"));
+            when(planService.register(deployable)).thenReturn(Set.of("plan-1", "plan-2"));
+
+            cut.deploy(deployable).test().assertComplete();
+
+            verify(subscriptionRefresher).unregisterByApiProductPlans(PRODUCT_ID, Set.of("plan-1", "plan-2"));
+        }
+
+        @Test
+        void should_unregister_subscriptions_of_the_removed_plans_of_a_product_without_api() {
+            ApiProductReactorDeployable deployable = deployable(Set.of(), "plan-2");
+            when(planService.register(deployable)).thenReturn(Set.of("plan-1"));
+
+            cut.deploy(deployable).test().assertComplete();
+
+            verify(subscriptionRefresher, never()).refresh(anySet(), anySet());
+            verify(subscriptionRefresher).unregisterByApiProductPlans(PRODUCT_ID, Set.of("plan-1"));
+        }
+
+        @Test
+        void should_not_unregister_subscriptions_when_loading_the_current_plans_fails() {
+            ApiProductReactorDeployable deployable = deployable(Set.of("api-1"), "plan-2");
+            when(planService.register(deployable)).thenReturn(Set.of("plan-1"));
+            when(subscriptionRefresher.refresh(anySet(), anySet())).thenReturn(Completable.error(new SyncException("load failed")));
+
+            cut.deploy(deployable).test().assertError(SyncException.class);
+
+            verify(subscriptionRefresher, never()).unregisterByApiProductPlans(any(), anySet());
+            verify(planService).restore(deployable, Set.of("plan-1"));
+        }
+
+        @Test
+        void should_neither_register_plans_nor_unregister_subscriptions_when_the_manager_skips_the_deployment() {
+            // Same deployedAt as the deployed product: the manager does not run the callback.
+            when(apiProductManager.register(any(ReactableApiProduct.class), any(Completable.class))).thenReturn(Completable.complete());
+            ApiProductReactorDeployable deployable = deployable(Set.of("api-1"), "plan-2");
+
+            cut.deploy(deployable).test().assertComplete();
+
+            verify(planService, never()).register(any(ApiProductReactorDeployable.class));
+            verify(subscriptionRefresher, never()).unregisterByApiProductPlans(any(), anySet());
+        }
+
+        private ApiProductReactorDeployable deployable(Set<String> apiIds, String... plans) {
+            ReactableApiProduct product = ReactableApiProduct.builder()
+                .id(PRODUCT_ID)
+                .name("Test Product")
+                .version("1.0")
+                .apiIds(apiIds)
+                .environmentId("env-id")
+                .deployedAt(new Date())
+                .build();
+            return ApiProductReactorDeployable.builder()
+                .syncAction(SyncAction.DEPLOY)
+                .apiProductId(PRODUCT_ID)
+                .reactableApiProduct(product)
+                .subscribablePlans(Set.of(plans))
+                .build();
         }
     }
 }

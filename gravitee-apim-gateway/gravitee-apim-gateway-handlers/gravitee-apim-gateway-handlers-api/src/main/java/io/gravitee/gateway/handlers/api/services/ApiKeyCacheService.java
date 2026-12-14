@@ -168,14 +168,31 @@ public class ApiKeyCacheService implements ApiKeyService {
             return;
         }
         log.debug("Unload api-keys of plans {} of api [api_id: {}]", planIds, apiId);
-        keysByApi.forEach(key ->
+        evictPlansFromScope(apiId, keysByApi, planIds);
+    }
+
+    /**
+     * Unregisters the API keys mapped to subscriptions of the given plans of an API Product and keeps the keys of its other
+     * plans. Driven by an API Product redeploy that removes plans, together with the eviction of their subscriptions.
+     */
+    public void unregisterByApiProductPlans(final String apiProductId, final Set<String> planIds) {
+        Set<String> keysByProduct = cacheApiKeysByScope.get(apiProductId);
+        if (keysByProduct == null || planIds.isEmpty()) {
+            return;
+        }
+        log.debug("Unload api-keys of plans {} of api product [api_product_id: {}]", planIds, apiProductId);
+        evictPlansFromScope(apiProductId, keysByProduct, planIds);
+    }
+
+    private void evictPlansFromScope(final String scopeId, final Set<String> keysByScope, final Set<String> planIds) {
+        keysByScope.forEach(key ->
             // Checked and removed in one step, so a key registered again meanwhile on a kept plan stays cached
-            cacheApiKeys.computeIfPresent(buildCacheKey(apiId, key), (cacheKey, cached) -> {
+            cacheApiKeys.computeIfPresent(buildCacheKey(scopeId, key), (cacheKey, cached) -> {
                 if (cached.getPlan() == null || !planIds.contains(cached.getPlan())) {
                     return cached;
                 }
                 cacheMd5ApiKeys.remove(buildMd5CacheKey(cached));
-                evictKeyFromScope(apiId, key);
+                evictKeyFromScope(scopeId, key);
                 return null;
             })
         );
