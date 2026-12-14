@@ -15,23 +15,39 @@
  */
 package io.gravitee.apim.core.portal_listing.model;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.portal.model.PortalVisibility;
 import io.gravitee.rest.api.service.common.HRIDToUUID;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 
+/**
+ * @param apiHridContainsUUID whether {@code apiHrid} holds the id of an API created before the Automation API, which has
+ *     no HRID to derive its id from
+ */
 public record PortalListingApiEntry(
     @Nonnull String apiHrid,
     @Nonnull String location,
     @Nullable Integer order,
-    @Nullable PortalVisibility visibility
+    @Nullable PortalVisibility visibility,
+    // Stored entries written before the flag existed read as false, and entries without it are stored as before
+    @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean apiHridContainsUUID
 ) {
     public PortalListingApiEntry(@Nonnull String apiHrid, @Nonnull String location, @Nullable Integer order) {
         this(apiHrid, location, order, null);
     }
 
+    public PortalListingApiEntry(
+        @Nonnull String apiHrid,
+        @Nonnull String location,
+        @Nullable Integer order,
+        @Nullable PortalVisibility visibility
+    ) {
+        this(apiHrid, location, order, visibility, false);
+    }
+
     public String apiId(AuditInfo auditInfo) {
-        return HRIDToUUID.api().context(auditInfo).hrid(apiHrid).id();
+        return apiHridContainsUUID ? apiHrid : HRIDToUUID.api().context(auditInfo).hrid(apiHrid).id();
     }
 }
