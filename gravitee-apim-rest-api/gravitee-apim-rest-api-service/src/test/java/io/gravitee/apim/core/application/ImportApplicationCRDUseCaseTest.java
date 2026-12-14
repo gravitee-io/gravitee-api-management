@@ -404,6 +404,64 @@ class ImportApplicationCRDUseCaseTest {
             assertRefusedAsByTheImport(crd, "Can't update application because client_id is missing and it has subscriptions");
         }
 
+        @Test
+        void should_refuse_a_metadata_name_a_stored_one_takes_ignoring_case_as_the_import_does() {
+            applicationCrudService.initWith(List.of(anApplicationCRD()));
+            applicationMetadataQueryService.initWith(List.of(aStoredMetadata("a")));
+            var crd = anApplicationCRD();
+            crd.setMetadata(List.of(ApplicationMetadataCRD.builder().name("A").format(MetadataFormat.STRING).value("1").build()));
+
+            assertRefusedAsByTheImport(crd, "The metadata 'a' already exists.");
+        }
+
+        @Test
+        void should_not_check_the_metadata_names_stored_for_an_application_not_found_in_the_environment() {
+            applicationMetadataQueryService.initWith(List.of(aStoredMetadata("a")));
+            var crd = anApplicationCRD();
+            crd.setMetadata(List.of(ApplicationMetadataCRD.builder().name("A").format(MetadataFormat.STRING).value("1").build()));
+
+            assertAcceptedAsByTheImport(crd);
+        }
+
+        @Test
+        void should_not_check_the_subscriptions_of_an_application_not_found_in_the_environment() {
+            doThrow(new ApplicationClientIdException("Can't update application because client_id is missing and it has subscriptions"))
+                .when(applicationService)
+                .refuseClientIdRemovalWithSubscriptions(any(), eq(APP_ID));
+            var crd = anApplicationCRD();
+            crd.setSettings(new ApplicationSettings(new SimpleApplicationSettings(APP_TYPE, null), null));
+
+            assertAcceptedAsByTheImport(crd);
+        }
+
+        @Test
+        void should_accept_a_new_application_without_client_id_as_the_import_does() {
+            var crd = anApplicationCRD();
+            crd.setSettings(new ApplicationSettings(new SimpleApplicationSettings(APP_TYPE, null), null));
+
+            assertAcceptedAsByTheImport(crd);
+        }
+
+        private ApplicationMetadataEntity aStoredMetadata(String name) {
+            var metadata = new ApplicationMetadataEntity();
+            metadata.setApplicationId(APP_ID);
+            metadata.setName(name);
+            metadata.setFormat(MetadataFormat.STRING);
+            metadata.setValue("stored");
+            return metadata;
+        }
+
+        private void assertAcceptedAsByTheImport(ApplicationCRDSpec crd) {
+            var dryRunErrors = crdValidator
+                .validateAndSanitize(new ValidateApplicationCRDDomainService.Input(AUDIT_INFO, crd))
+                .severe()
+                .orElseGet(List::of);
+            var importError = catchThrowable(() -> useCase.execute(new ImportApplicationCRDUseCase.Input(AUDIT_INFO, crd)));
+
+            assertThat(dryRunErrors).isEmpty();
+            assertThat(importError).isNull();
+        }
+
         private void assertRefusedAsByTheImport(ApplicationCRDSpec crd, String refusal) {
             var dryRunErrors = crdValidator
                 .validateAndSanitize(new ValidateApplicationCRDDomainService.Input(AUDIT_INFO, crd))
