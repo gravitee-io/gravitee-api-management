@@ -238,6 +238,59 @@ describe('PortalThemeComponent', () => {
     });
   });
 
+  describe('with an incomplete current theme', () => {
+    it('should fill the form when the theme has no logo and no favicon', async () => {
+      const harness = await initWithCurrentTheme({ ...currentTheme, logo: undefined, favicon: undefined });
+
+      expect(await harness.getPrimaryColor()).toStrictEqual(currentTheme.definition.color.primary);
+      expect(await harness.getFont()).toStrictEqual(currentTheme.definition.font.fontFamily);
+    });
+
+    it('should fill the form when the theme sets only the primary color', async () => {
+      const harness = await initWithCurrentTheme({
+        ...currentTheme,
+        definition: { color: { primary: '#ee000a' } },
+      });
+
+      expect(await harness.getPrimaryColor()).toStrictEqual('#ee000a');
+    });
+
+    it('should disable publish once changes are discarded when the theme has no logo and no favicon', async () => {
+      const harness = await initWithCurrentTheme({ ...currentTheme, logo: undefined, favicon: undefined });
+
+      await harness.setPrimaryColor('#ffffff');
+      expect(await harness.isSubmitInvalid()).toEqual(false);
+
+      await harness.reset();
+
+      expect(await harness.isSubmitInvalid()).toEqual(true);
+    });
+
+    it('should disable publish once a theme without logo and favicon is published', async () => {
+      const themeWithoutImages = { ...currentTheme, logo: undefined, favicon: undefined };
+      const harness = await initWithCurrentTheme(themeWithoutImages);
+
+      await harness.setPrimaryColor('#ffffff');
+      await harness.submit();
+      httpTestingController.expectOne({ method: 'PUT', url: `${CONSTANTS_TESTING.env.v2BaseURL}/ui/themes/${currentTheme.id}` }).flush({
+        ...themeWithoutImages,
+        definition: { ...currentTheme.definition, color: { ...currentTheme.definition.color, primary: '#ffffff' } },
+      });
+
+      expect(await harness.getPrimaryColor()).toStrictEqual('#ffffff');
+      expect(await harness.isSubmitInvalid()).toEqual(true);
+    });
+
+    async function initWithCurrentTheme(theme: ThemePortalNext): Promise<PortalThemeHarness> {
+      const incompleteThemeFixture = TestBed.createComponent(PortalThemeComponent);
+      const harness = await TestbedHarnessEnvironment.harnessForFixture(incompleteThemeFixture, PortalThemeHarness);
+      incompleteThemeFixture.autoDetectChanges();
+      expectDefaultTheme(defaultTheme);
+      expectCurrentTheme(theme);
+      return harness;
+    }
+  });
+
   function expectDefaultTheme(theme: ThemePortalNext) {
     const req = httpTestingController.expectOne({
       method: 'GET',

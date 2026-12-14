@@ -33,7 +33,7 @@ export interface Theme {
         page?: string;
       };
     };
-    font: {
+    font?: {
       fontFamily?: string;
     };
     customCss?: string;
@@ -84,7 +84,7 @@ export class ThemeService {
         addHslToDocument('--gio-app-tertiary-main-color', definition.color?.tertiary);
         addHslToDocument('--gio-app-error-main-color', definition.color?.error);
 
-        addPropertyToDocument('--gio-app-font-family', definition.font.fontFamily);
+        addPropertyToDocument('--gio-app-font-family', definition.font?.fontFamily);
         if (definition.customCss) {
           const style = document.createElement('style');
           style.innerText = definition.customCss;
