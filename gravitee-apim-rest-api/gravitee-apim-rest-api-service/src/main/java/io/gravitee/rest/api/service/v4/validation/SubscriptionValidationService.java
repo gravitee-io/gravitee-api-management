@@ -19,6 +19,7 @@ import io.gravitee.rest.api.model.NewSubscriptionEntity;
 import io.gravitee.rest.api.model.UpdateSubscriptionConfigurationEntity;
 import io.gravitee.rest.api.model.UpdateSubscriptionEntity;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
+import java.util.Map;
 
 /**
  * @author Guillaume LAMIRAND (guillaume.lamirand at graviteesource.com)
@@ -32,5 +33,16 @@ public interface SubscriptionValidationService {
     void validateAndSanitize(
         final GenericPlanEntity genericPlanEntity,
         final UpdateSubscriptionConfigurationEntity subscriptionConfiguration
+    );
+
+    /**
+     * Computes the metadata of a federated subscription after an update: the requested keys replace the other keys, and
+     * the keys reserved for the federated API provider keep their stored value. Adding or changing a reserved key is
+     * rejected.
+     */
+    Map<String, String> mergeFederatedMetadata(
+        final GenericPlanEntity genericPlanEntity,
+        final Map<String, String> requestedMetadata,
+        final Map<String, String> storedMetadata
     );
 }
