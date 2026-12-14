@@ -38,7 +38,8 @@ import lombok.Builder;
  * @param duration in milliseconds
  * @param deploymentId the API event the gateways ran when the session started
  * @param filters never null, its sets sorted
- * @param stoppedAt null until a manual stop, like {@code stoppedBy}
+ * @param stoppedAt null until the session is stopped, by a user or because its API was stopped
+ * @param stoppedBy id of the user who stopped the session or its API; null until a stop, and when that stop has no user
  */
 @Builder(toBuilder = true)
 public record LiveSession(

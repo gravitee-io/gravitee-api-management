@@ -19,7 +19,7 @@ package io.gravitee.gamma.rest.core.live_session.model;
 public enum LiveSessionStatus {
     /** Not stopped, and within its duration. */
     RUNNING,
-    /** Stopped by a user. */
+    /** Stopped before its end, by a user or because its API was stopped. */
     STOPPED,
     /** Not stopped, and past its duration. */
     EXPIRED,

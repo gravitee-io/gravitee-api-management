@@ -22,6 +22,6 @@ import lombok.With;
  * A session and the users it names.
  *
  * @param createdBy holds an id and no name when the user is not found
- * @param stoppedBy null until a manual stop
+ * @param stoppedBy null until the session is stopped, and when that stop has no user
  */
 public record LiveSessionWithUsers(@With LiveSession session, BaseUserEntity createdBy, BaseUserEntity stoppedBy) {}
