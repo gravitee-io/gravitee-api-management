@@ -17,16 +17,22 @@ package io.gravitee.gateway.reactor.handler.impl;
 
 import io.gravitee.gateway.reactive.reactor.v4.reactor.ReactorFactoryManager;
 import io.gravitee.gateway.reactor.Reactable;
+import io.gravitee.gateway.reactor.ReactableApi;
 import io.gravitee.gateway.reactor.handler.Acceptor;
+import io.gravitee.gateway.reactor.handler.HttpAcceptor;
 import io.gravitee.gateway.reactor.handler.ReactorHandler;
 import io.gravitee.gateway.reactor.handler.ReactorHandlerRegistry;
+import io.gravitee.gateway.reactor.handler.http.AccessPointHttpAcceptor;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -42,6 +48,9 @@ public class DefaultReactorHandlerRegistry implements ReactorHandlerRegistry {
     private final Map<Reactable, List<ReactableAcceptors>> reactables = new ConcurrentHashMap<>();
     private final Map<Class<? extends Acceptor<?>>, List<Acceptor<?>>> acceptors = new ConcurrentHashMap<>();
     private final Map<Class<? extends Acceptor<?>>, Class<? extends Acceptor<?>>> acceptorsClassMapping = new ConcurrentHashMap<>();
+    private static final String ANY_HOST = "*";
+
+    private final Set<String> warnedOverlaps = ConcurrentHashMap.newKeySet();
 
     @Override
     public void create(Reactable reactable) {
@@ -81,7 +90,102 @@ public class DefaultReactorHandlerRegistry implements ReactorHandlerRegistry {
         reactableAcceptors.add(new ReactableAcceptors(handler, handlerAcceptors));
         reactables.put(reactable, reactableAcceptors);
 
+        warnOnHostCoverage(reactable, handlerAcceptors);
         registerAcceptors(handlerAcceptors);
+    }
+
+    /**
+     * Acceptors with a host are tried before host-less ones, so an overlap between the two across APIs sends part of
+     * one API's traffic to the other. Management refuses new overlaps; this surfaces those deployed before it did,
+     * once per pair so that redeployments of either API do not repeat it.
+     */
+    private void warnOnHostCoverage(Reactable reactable, List<Acceptor<?>> newAcceptors) {
+        var newHttpAcceptors = httpAcceptors(newAcceptors);
+        if (newHttpAcceptors.isEmpty()) {
+            return;
+        }
+        newHttpAcceptors.forEach(candidate -> {
+            var overlapped = new ArrayList<String>();
+            reactables.forEach((other, otherReactableAcceptors) -> {
+                if (other.equals(reactable)) {
+                    return;
+                }
+                otherReactableAcceptors
+                    .stream()
+                    .flatMap(reactableAcceptors -> httpAcceptors(reactableAcceptors.acceptors).stream())
+                    .filter(existing -> overlapAcrossHost(candidate, existing))
+                    .map(existing -> describe(other, existing))
+                    .filter(existing -> warnedOverlaps.add(pairKey(describe(reactable, candidate), existing)))
+                    .forEach(overlapped::add);
+            });
+            if (!overlapped.isEmpty()) {
+                logHostCoverage(reactable, candidate, overlapped);
+            }
+        });
+    }
+
+    private static String pairKey(String first, String second) {
+        return first.compareTo(second) < 0 ? first + " <> " + second : second + " <> " + first;
+    }
+
+    private static List<HttpAcceptor> httpAcceptors(List<? extends Acceptor<?>> acceptors) {
+        return acceptors.stream().filter(HttpAcceptor.class::isInstance).map(HttpAcceptor.class::cast).toList();
+    }
+
+    private static boolean overlapAcrossHost(HttpAcceptor first, HttpAcceptor second) {
+        boolean onlyOneHasHost = hasHost(first) != hasHost(second);
+        boolean pathsOverlap = first.path().startsWith(second.path()) || second.path().startsWith(first.path());
+        return onlyOneHasHost && pathsOverlap && servedOnACommonHost(first, second);
+    }
+
+    /** A host-less path is served on the access point hosts of its environment when there are any, else on every host. */
+    private static boolean servedOnACommonHost(HttpAcceptor first, HttpAcceptor second) {
+        var firstHosts = servedHosts(first);
+        var secondHosts = servedHosts(second);
+        if (firstHosts.contains(ANY_HOST) || secondHosts.contains(ANY_HOST)) {
+            return true;
+        }
+        return firstHosts.stream().anyMatch(secondHosts::contains);
+    }
+
+    private static Set<String> servedHosts(HttpAcceptor acceptor) {
+        var served = acceptor instanceof AccessPointHttpAcceptor accessPointAcceptor
+            ? accessPointAcceptor.innerHttpsAcceptors()
+            : List.of(acceptor);
+        return served
+            .stream()
+            .map(HttpAcceptor::host)
+            .map(host -> host == null || host.isEmpty() ? ANY_HOST : host.toLowerCase(Locale.ROOT))
+            .collect(Collectors.toSet());
+    }
+
+    /** An access point acceptor reports the host of its access point, but the path it serves was declared without one. */
+    private static boolean hasHost(HttpAcceptor acceptor) {
+        return !(acceptor instanceof AccessPointHttpAcceptor) && acceptor.host() != null && !acceptor.host().isEmpty();
+    }
+
+    private static void logHostCoverage(Reactable reactable, HttpAcceptor acceptor, List<String> overlapped) {
+        if (hasHost(acceptor)) {
+            log.warn(
+                "{} is matched before the host-less paths it overlaps, which lose the requests to host [{}] that match both: {}",
+                describe(reactable, acceptor),
+                acceptor.host(),
+                overlapped
+            );
+        } else {
+            log.warn(
+                "{} loses the requests that match both paths to the host-scoped paths it overlaps: {}",
+                describe(reactable, acceptor),
+                overlapped
+            );
+        }
+    }
+
+    private static String describe(Reactable reactable, HttpAcceptor acceptor) {
+        var api = reactable instanceof ReactableApi<?> reactableApi ? reactableApi.getId() : String.valueOf(reactable);
+        return hasHost(acceptor)
+            ? "API [" + api + "] host [" + acceptor.host() + "] path [" + acceptor.path() + "]"
+            : "API [" + api + "] path [" + acceptor.path() + "]";
     }
 
     @Override
