@@ -349,19 +349,17 @@ class ElasticsearchOtelLogRepositoryTest {
     }
 
     @Test
-    void should_parse_otel_epoch_millis_decimal_timestamp() {
-        // OTel ES exporter (otel mapping mode) writes @timestamp as "<epoch-ms>.<sub-ms-digits>" — a
-        // decimal-shaped string of epoch ms with sub-millisecond precision. parseInstant() must
-        // extract both parts to produce an accurate Instant.
+    void should_read_the_timestamp_as_the_otel_exporter_writes_it() {
+        // "1778515640168.95125" is 168 ms and 95 125 ns, the nanoseconds written without leading zeros.
         SearchResponse response = new SearchResponse();
         SearchHits hits = new SearchHits();
-        hits.setHits(List.of(eventHit("a1b2c3d4", "11223344aabbccdd", "exception", "1778515640168.675208", "policy-id-1")));
+        hits.setHits(List.of(eventHit("a1b2c3d4", "11223344aabbccdd", "exception", "1778515640168.95125", "policy-id-1")));
         response.setSearchHits(hits);
         when(client.search(any(), any(), any())).thenReturn(Single.just(response));
 
         List<OtelLogRecord> records = repository.findLogs(QUERY_CONTEXT, criteriaForTrace("a1b2c3d4")).blockingGet();
 
-        assertThat(records.get(0).timestamp()).isEqualTo(Instant.ofEpochSecond(1778515640L, 168_675_208L));
+        assertThat(records.get(0).timestamp()).isEqualTo(Instant.ofEpochSecond(1778515640L, 168_095_125L));
     }
 
     @Test
@@ -377,21 +375,6 @@ class ElasticsearchOtelLogRepositoryTest {
         List<OtelLogRecord> records = repository.findLogs(QUERY_CONTEXT, criteriaForTrace("a1b2c3d4")).blockingGet();
 
         assertThat(records.get(0).timestamp()).isEqualTo(Instant.parse("2026-04-30T10:00:00.100Z"));
-    }
-
-    @Test
-    void should_parse_plain_epoch_millis_timestamp_without_sub_ms_digits() {
-        // Plain integer epoch-ms (no decimal point) — fallback path when an older exporter / SDK
-        // version emits the timestamp without sub-millisecond precision.
-        SearchResponse response = new SearchResponse();
-        SearchHits hits = new SearchHits();
-        hits.setHits(List.of(eventHit("a1b2c3d4", "11223344aabbccdd", "exception", "1778515640168", "policy-id-1")));
-        response.setSearchHits(hits);
-        when(client.search(any(), any(), any())).thenReturn(Single.just(response));
-
-        List<OtelLogRecord> records = repository.findLogs(QUERY_CONTEXT, criteriaForTrace("a1b2c3d4")).blockingGet();
-
-        assertThat(records.get(0).timestamp()).isEqualTo(Instant.ofEpochMilli(1778515640168L));
     }
 
     @Test

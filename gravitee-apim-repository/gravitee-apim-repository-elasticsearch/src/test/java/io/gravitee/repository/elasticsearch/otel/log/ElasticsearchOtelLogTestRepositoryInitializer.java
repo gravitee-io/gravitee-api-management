@@ -128,7 +128,7 @@ public class ElasticsearchOtelLogTestRepositoryInitializer implements TestReposi
             span.addEvent(
                 Fixtures.EVENT_PRE_NAME,
                 Attributes.of(stringKey("gravitee.policy.id"), Fixtures.EVENT_PRE_POLICY_ID),
-                spanStartNanos + Duration.ofMillis(100).toNanos(),
+                epochNanos(Fixtures.EVENT_PRE_TIMESTAMP),
                 TimeUnit.NANOSECONDS
             );
             // Post event — no extra attributes; ordering by @timestamp is what matters.
