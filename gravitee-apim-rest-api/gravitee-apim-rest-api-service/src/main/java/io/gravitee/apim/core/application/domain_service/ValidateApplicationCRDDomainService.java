@@ -47,6 +47,8 @@ public class ValidateApplicationCRDDomainService implements Validator<ValidateAp
 
     private final ValidateApplicationSettingsDomainService settingsValidator;
 
+    private final ValidateApplicationImagesDomainService imagesValidator;
+
     private final ApplicationCrudService applicationCrudService;
 
     private final CRDMembersDomainService membersDomainService;
@@ -95,6 +97,11 @@ public class ValidateApplicationCRDDomainService implements Validator<ValidateAp
                 )
             )
             .peek(sanitized -> sanitizedBuilder.settings(sanitized.settings()), errors::addAll);
+
+        imagesValidator
+            .validateAndSanitize(new ValidateApplicationImagesDomainService.Input(input.spec().getPicture(), input.spec().getBackground()))
+            .errors()
+            .ifPresent(errors::addAll);
 
         var sanitizedSpec = sanitizedBuilder.build();
         // Checked here, after the members are sanitized, so a dry run refuses what the import would refuse

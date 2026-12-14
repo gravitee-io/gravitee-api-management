@@ -169,6 +169,7 @@ import io.gravitee.apim.core.user.use_case.GetUserGroupsUseCase;
 import io.gravitee.apim.infra.adapter.SubscriptionAdapter;
 import io.gravitee.apim.infra.adapter.SubscriptionAdapterImpl;
 import io.gravitee.apim.infra.domain_service.analytics_engine.definition.AnalyticsDefinitionYAMLQueryService;
+import io.gravitee.apim.infra.domain_service.application.ValidateApplicationImagesDomainServiceImpl;
 import io.gravitee.apim.infra.domain_service.application.ValidateApplicationSettingsDomainServiceImpl;
 import io.gravitee.apim.infra.domain_service.documentation.ValidatePageSourceDomainServiceImpl;
 import io.gravitee.apim.infra.domain_service.group.ValidateGroupCRDDomainServiceImpl;
@@ -618,6 +619,7 @@ public class ResourceContextConfiguration {
                 new ValidateGroupsDomainService(groupQueryService),
                 new ValidateCRDMembersDomainService(userDomainService, roleQueryService),
                 validateApplicationSettingsDomainService,
+                new ValidateApplicationImagesDomainServiceImpl(),
                 applicationCrudService,
                 crdMembersDomainService
             )

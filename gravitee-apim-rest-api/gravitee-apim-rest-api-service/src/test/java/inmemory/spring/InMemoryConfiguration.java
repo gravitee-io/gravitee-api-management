@@ -17,6 +17,7 @@ package inmemory.spring;
 
 import inmemory.*;
 import io.gravitee.apim.core.api.domain_service.NotificationCRDDomainService;
+import io.gravitee.apim.core.application.domain_service.ValidateApplicationImagesDomainService;
 import io.gravitee.apim.core.integration.service_provider.A2aAgentFetcher;
 import io.gravitee.apim.core.newtai.service_provider.NewtAIProvider;
 import io.gravitee.apim.core.portal_page.crud_service.PortalPageContentCrudService;
@@ -29,6 +30,7 @@ import io.gravitee.apim.core.specgen.service_provider.SpecGenNotificationProvide
 import io.gravitee.apim.core.specgen.service_provider.SpecGenProvider;
 import io.gravitee.apim.core.theme.domain_service.ThemeImageWriteValidator;
 import io.gravitee.apim.core.workflow.query_service.WorkflowQueryService;
+import io.gravitee.apim.infra.domain_service.application.ValidateApplicationImagesDomainServiceImpl;
 import io.gravitee.apim.infra.domain_service.theme.ThemeImageWriteValidatorImpl;
 import io.gravitee.apim.infra.query_service.audit.AuditEventQueryServiceImpl;
 import org.mockito.Mockito;
@@ -381,6 +383,11 @@ public class InMemoryConfiguration {
     @Bean
     public ThemeImageWriteValidator themeImageWriteValidator() {
         return new ThemeImageWriteValidatorImpl();
+    }
+
+    @Bean
+    public ValidateApplicationImagesDomainService validateApplicationImagesDomainService() {
+        return new ValidateApplicationImagesDomainServiceImpl();
     }
 
     @Bean
