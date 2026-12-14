@@ -17,12 +17,15 @@ package io.gravitee.repository.tracing.api;
 
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.repository.common.query.QueryContext;
+import io.gravitee.repository.tracing.model.SessionCallLocation;
 import io.gravitee.repository.tracing.model.SessionCallPage;
+import io.gravitee.repository.tracing.model.SessionCallScope;
 import io.gravitee.repository.tracing.model.SessionCallSearchCriteria;
 import io.gravitee.repository.tracing.model.Trace;
 import io.gravitee.repository.tracing.model.TraceSearchCriteria;
 import io.reactivex.rxjava3.core.Maybe;
 import io.reactivex.rxjava3.core.Single;
+import java.time.Instant;
 import java.util.Map;
 
 /**
@@ -68,7 +71,35 @@ public interface TracingRepository {
      * @return the trace; completes empty when the backend has no trace for that id, or when the trace exists
      *         but doesn't satisfy the resource filter
      */
-    Maybe<Trace> getTrace(QueryContext queryContext, String traceId, Map<String, String> resourceAttributeFilters);
+    default Maybe<Trace> getTrace(QueryContext queryContext, String traceId, Map<String, String> resourceAttributeFilters) {
+        return getTrace(queryContext, traceId, resourceAttributeFilters, null, null);
+    }
+
+    /**
+     * Fetch the spans of a trace that start in a time window. The trace's summary fields are computed on those spans.
+     * <p>
+     * The window applies to the start of each span; a {@code null} bound leaves the window open on that side. The window
+     * covers whole milliseconds, rounded outward: a span starting in the millisecond of {@code from} or of {@code to} is
+     * kept.
+     * <p>
+     * The window only narrows the read: when the trace holds several calls, the spans of another call that start in the
+     * window come back too. A caller that wants one call keeps the subtree of that call's server span.
+     *
+     * @param queryContext caller's org/env, used to resolve tenant-aware indices/headers
+     * @param traceId the trace identifier
+     * @param resourceAttributeFilters resource-attribute scope the spans must match, as for
+     *                                 {@link #getTrace(QueryContext, String, Map)}
+     * @param from the earliest start of a span, {@code null} for no lower bound
+     * @param to the latest start of a span, {@code null} for no upper bound
+     * @return the trace with the spans starting in the window; completes empty when none of its spans matches
+     */
+    Maybe<Trace> getTrace(
+        QueryContext queryContext,
+        String traceId,
+        Map<String, String> resourceAttributeFilters,
+        Instant from,
+        Instant to
+    );
 
     /**
      * List the calls a live session captured: the server spans in {@code criteria.scope()}, one call each. Child spans,
@@ -93,4 +124,15 @@ public interface TracingRepository {
      * @return the page of calls; no calls and a zero total when nothing matches
      */
     Single<SessionCallPage> searchSessionCalls(QueryContext queryContext, SessionCallSearchCriteria criteria);
+
+    /**
+     * Find a call of a live session by the span id of its server span: the trace holding it and the gateway that
+     * served it.
+     *
+     * @param queryContext caller's org/env, used to resolve tenant-aware indices/headers
+     * @param scope the calls of the session the call must belong to
+     * @param spanId the span id of the call's server span
+     * @return the call; completes empty when no server span with this span id is in the scope
+     */
+    Maybe<SessionCallLocation> findSessionCall(QueryContext queryContext, SessionCallScope scope, String spanId);
 }

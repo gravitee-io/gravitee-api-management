@@ -23,6 +23,7 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.elasticsearch.client.Client;
 import io.gravitee.elasticsearch.model.Aggregation;
@@ -35,6 +36,8 @@ import io.gravitee.repository.common.query.QueryContext;
 import io.gravitee.repository.tracing.model.SessionCall;
 import io.gravitee.repository.tracing.model.SessionCallAnchor;
 import io.gravitee.repository.tracing.model.SessionCallAnchor.Direction;
+import io.gravitee.repository.tracing.model.SessionCallLocation;
+import io.gravitee.repository.tracing.model.SessionCallLocation.Gateway;
 import io.gravitee.repository.tracing.model.SessionCallPage;
 import io.gravitee.repository.tracing.model.SessionCallScope;
 import io.gravitee.repository.tracing.model.SessionCallSearchCriteria;
@@ -113,6 +116,12 @@ class ElasticsearchTracingRepositoryTest {
 
     private void stubBackends(SearchResponse traceResponse) {
         when(client.search(any(), any(), any())).thenReturn(Single.just(traceResponse));
+    }
+
+    private JsonNode capturedSearchBody() throws Exception {
+        ArgumentCaptor<String> bodyCaptor = ArgumentCaptor.forClass(String.class);
+        Mockito.verify(client).search(any(), eq(null), bodyCaptor.capture());
+        return MAPPER.readTree(bodyCaptor.getValue());
     }
 
     @Test
@@ -384,6 +393,133 @@ class ElasticsearchTracingRepositoryTest {
         // Falls back to the simpler top-level term query — the bool wrapping is only added when resource filters
         // are present.
         assertThat(body.path("query").path("term").path("trace_id").asText()).isEqualTo("a1b2c3d4");
+    }
+
+    @Test
+    void getTrace_should_read_every_span_of_the_trace_in_start_order_without_a_window() throws Exception {
+        stubBackends(new SearchResponse());
+
+        repository.getTrace(QUERY_CONTEXT, "a1b2c3d4", Map.of("gravitee.env.id", "env-1")).blockingGet();
+
+        assertThat(capturedSearchBody()).isEqualTo(
+            MAPPER.readTree(
+                """
+                {
+                  "size": 1000,
+                  "query": {
+                    "bool": {
+                      "filter": [
+                        { "term": { "trace_id": "a1b2c3d4" } },
+                        { "term": { "resource.attributes.gravitee.env.id": "env-1" } }
+                      ]
+                    }
+                  },
+                  "sort": [ { "@timestamp": { "order": "asc" } } ]
+                }"""
+            )
+        );
+    }
+
+    @Test
+    void getTrace_should_read_the_spans_starting_in_the_window_rounded_outward_to_whole_milliseconds() throws Exception {
+        stubBackends(new SearchResponse());
+
+        repository
+            .getTrace(
+                QUERY_CONTEXT,
+                "a1b2c3d4",
+                Map.of("gravitee.env.id", "env-1"),
+                Instant.parse("2026-05-01T10:03:00.000250Z"),
+                Instant.parse("2026-05-01T10:03:00.005900Z")
+            )
+            .blockingGet();
+
+        assertThat(capturedSearchBody()).isEqualTo(
+            MAPPER.readTree(
+                """
+                {
+                  "size": 1000,
+                  "query": {
+                    "bool": {
+                      "filter": [
+                        { "term": { "trace_id": "a1b2c3d4" } },
+                        { "term": { "resource.attributes.gravitee.env.id": "env-1" } },
+                        { "range": { "@timestamp": { "gte": "2026-05-01T10:03:00Z", "lt": "2026-05-01T10:03:00.006Z" } } }
+                      ]
+                    }
+                  },
+                  "sort": [ { "@timestamp": { "order": "asc" } } ]
+                }"""
+            )
+        );
+    }
+
+    @Test
+    void getTrace_should_read_every_span_of_the_trace_when_the_window_has_no_bound() throws Exception {
+        stubBackends(new SearchResponse());
+
+        repository.getTrace(QUERY_CONTEXT, "a1b2c3d4", Map.of(), null, null).blockingGet();
+
+        assertThat(capturedSearchBody()).isEqualTo(
+            MAPPER.readTree(
+                """
+                {
+                  "size": 1000,
+                  "query": { "term": { "trace_id": "a1b2c3d4" } },
+                  "sort": [ { "@timestamp": { "order": "asc" } } ]
+                }"""
+            )
+        );
+    }
+
+    @Test
+    void getTrace_should_leave_the_window_open_after_its_start_when_the_end_is_missing() throws Exception {
+        stubBackends(new SearchResponse());
+
+        repository.getTrace(QUERY_CONTEXT, "a1b2c3d4", Map.of(), Instant.parse("2026-05-01T10:03:00.000250Z"), null).blockingGet();
+
+        assertThat(capturedSearchBody()).isEqualTo(
+            MAPPER.readTree(
+                """
+                {
+                  "size": 1000,
+                  "query": {
+                    "bool": {
+                      "filter": [
+                        { "term": { "trace_id": "a1b2c3d4" } },
+                        { "range": { "@timestamp": { "gte": "2026-05-01T10:03:00Z" } } }
+                      ]
+                    }
+                  },
+                  "sort": [ { "@timestamp": { "order": "asc" } } ]
+                }"""
+            )
+        );
+    }
+
+    @Test
+    void getTrace_should_leave_the_window_open_before_its_end_when_the_start_is_missing() throws Exception {
+        stubBackends(new SearchResponse());
+
+        repository.getTrace(QUERY_CONTEXT, "a1b2c3d4", Map.of(), null, Instant.parse("2026-05-01T10:03:00.005900Z")).blockingGet();
+
+        assertThat(capturedSearchBody()).isEqualTo(
+            MAPPER.readTree(
+                """
+                {
+                  "size": 1000,
+                  "query": {
+                    "bool": {
+                      "filter": [
+                        { "term": { "trace_id": "a1b2c3d4" } },
+                        { "range": { "@timestamp": { "lt": "2026-05-01T10:03:00.006Z" } } }
+                      ]
+                    }
+                  },
+                  "sort": [ { "@timestamp": { "order": "asc" } } ]
+                }"""
+            )
+        );
     }
 
     @Test
@@ -749,6 +885,108 @@ class ElasticsearchTracingRepositoryTest {
             .blockingGet();
 
         assertThat(page).isEqualTo(new SessionCallPage(List.of(), 7L, false));
+    }
+
+    @Test
+    void findSessionCall_should_query_the_server_span_of_the_session_with_the_span_id() throws Exception {
+        stubBackends(sessionCallResponse(0L));
+
+        repository.findSessionCall(QUERY_CONTEXT, SESSION_CALL_SCOPE, "c0ffee000000005b").blockingGet();
+
+        Mockito.verify(client).search(eq("traces-apim.otel-test-org"), eq(null), any());
+        assertThat(capturedSearchBody()).isEqualTo(
+            MAPPER.readTree(
+                """
+                {
+                  "size": 1,
+                  "query": {
+                    "bool": {
+                      "filter": [
+                        { "term": { "resource.attributes.gravitee.live_session.id": "session-1" } },
+                        { "term": { "resource.attributes.gravitee.api.id": "api-1" } },
+                        { "term": { "resource.attributes.gravitee.env.id": "env-1" } },
+                        { "term": { "kind": "Server" } },
+                        { "range": { "@timestamp": { "gte": "2026-05-01T10:00:00Z", "lte": "2026-05-01T10:10:00Z" } } },
+                        { "term": { "span_id": "c0ffee000000005b" } }
+                      ]
+                    }
+                  }
+                }"""
+            )
+        );
+    }
+
+    @Test
+    void findSessionCall_should_read_the_trace_the_gateway_the_start_and_the_duration_of_the_call() {
+        SearchHit hit = withResource(
+            sessionCallHit("c0ffee000000005b", "2026-05-01T10:05:00.123Z", Map.of()),
+            Map.of("service.instance.id", "gateway-instance-1", "hostname", "gateway-host-1")
+        );
+        ((ObjectNode) hit.getSource()).put("@timestamp", "1777629900123.900000").put("duration", 2_900_000L);
+        stubBackends(sessionCallResponse(1L, hit));
+
+        SessionCallLocation call = repository.findSessionCall(QUERY_CONTEXT, SESSION_CALL_SCOPE, "c0ffee000000005b").blockingGet();
+
+        assertThat(call).isEqualTo(
+            new SessionCallLocation(
+                "b0ba000000000000000000000000c0de",
+                new Gateway("gateway-instance-1", "gateway-host-1"),
+                Instant.parse("2026-05-01T10:05:00.123900Z"),
+                2_900_000L
+            )
+        );
+    }
+
+    @Test
+    void findSessionCall_should_leave_the_start_empty_when_the_timestamp_cannot_be_read() {
+        SearchHit hit = sessionCallHit("c0ffee000000005b", "2026-05-01T10:05:00.123Z", Map.of());
+        ((ObjectNode) hit.getSource()).put("@timestamp", "not-a-timestamp");
+        stubBackends(sessionCallResponse(1L, hit));
+
+        SessionCallLocation call = repository.findSessionCall(QUERY_CONTEXT, SESSION_CALL_SCOPE, "c0ffee000000005b").blockingGet();
+
+        assertThat(call.startTime()).isNull();
+    }
+
+    @Test
+    void findSessionCall_should_read_the_gateway_from_a_nested_resource() {
+        stubBackends(
+            sessionCallResponse(
+                1L,
+                withResource(
+                    sessionCallHit("c0ffee000000005b", "2026-05-01T10:05:00.123Z", Map.of()),
+                    Map.of("service", Map.of("instance", Map.of("id", "gateway-instance-1")), "hostname", "gateway-host-1")
+                )
+            )
+        );
+
+        SessionCallLocation call = repository.findSessionCall(QUERY_CONTEXT, SESSION_CALL_SCOPE, "c0ffee000000005b").blockingGet();
+
+        assertThat(call.gateway()).isEqualTo(new Gateway("gateway-instance-1", "gateway-host-1"));
+    }
+
+    @Test
+    void findSessionCall_should_leave_the_gateway_empty_when_the_span_has_no_resource() {
+        stubBackends(sessionCallResponse(1L, sessionCallHit("c0ffee000000005b", "2026-05-01T10:05:00.123Z", Map.of())));
+
+        SessionCallLocation call = repository.findSessionCall(QUERY_CONTEXT, SESSION_CALL_SCOPE, "c0ffee000000005b").blockingGet();
+
+        assertThat(call.gateway()).isEqualTo(new Gateway(null, null));
+    }
+
+    @Test
+    void findSessionCall_should_complete_empty_when_no_hits() {
+        stubBackends(sessionCallResponse(0L));
+
+        SessionCallLocation call = repository.findSessionCall(QUERY_CONTEXT, SESSION_CALL_SCOPE, "c0ffee000000005b").blockingGet();
+
+        assertThat(call).isNull();
+    }
+
+    /** Adds the resource attributes of the gateway that wrote the span. */
+    private static SearchHit withResource(SearchHit hit, Map<String, Object> resourceAttributes) {
+        ((ObjectNode) hit.getSource()).set("resource", MAPPER.valueToTree(Map.of("attributes", resourceAttributes)));
+        return hit;
     }
 
     private static SearchResponse sessionCallResponse(long total, SearchHit... hits) {

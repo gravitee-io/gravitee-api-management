@@ -59,6 +59,21 @@ public class NoOpTracingRepositoryTest {
     }
 
     @Test
+    public void getTrace_should_return_empty_maybe_for_a_window() {
+        Trace trace = repository
+            .getTrace(
+                new QueryContext("org#1", "env#1"),
+                "a1b2c3d4",
+                Map.of("gravitee.api.id", "api-1"),
+                Instant.parse("2026-05-01T10:01:00Z"),
+                Instant.parse("2026-05-01T10:01:01Z")
+            )
+            .blockingGet();
+
+        assertThat(trace).isNull();
+    }
+
+    @Test
     public void searchSessionCalls_should_return_empty_page() {
         var page = repository
             .searchSessionCalls(new QueryContext("org#1", "env#1"), new SessionCallSearchCriteria(SESSION_CALL_SCOPE, null, 100))
@@ -67,5 +82,12 @@ public class NoOpTracingRepositoryTest {
         assertThat(page.calls()).isEmpty();
         assertThat(page.total()).isZero();
         assertThat(page.hasNewer()).isFalse();
+    }
+
+    @Test
+    public void findSessionCall_should_return_empty_maybe() {
+        var call = repository.findSessionCall(new QueryContext("org#1", "env#1"), SESSION_CALL_SCOPE, "c0ffee0000000001").blockingGet();
+
+        assertThat(call).isNull();
     }
 }

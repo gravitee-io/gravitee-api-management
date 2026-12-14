@@ -43,6 +43,8 @@ import io.gravitee.repository.tracing.api.TracingRepository;
 import io.gravitee.repository.tracing.model.SessionCall;
 import io.gravitee.repository.tracing.model.SessionCallAnchor;
 import io.gravitee.repository.tracing.model.SessionCallAnchor.Direction;
+import io.gravitee.repository.tracing.model.SessionCallLocation;
+import io.gravitee.repository.tracing.model.SessionCallLocation.Gateway;
 import io.gravitee.repository.tracing.model.SessionCallPage;
 import io.gravitee.repository.tracing.model.SessionCallScope;
 import io.gravitee.repository.tracing.model.SessionCallSearchCriteria;
@@ -54,6 +56,7 @@ import io.reactivex.rxjava3.core.Maybe;
 import io.reactivex.rxjava3.core.Single;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -92,11 +95,17 @@ public class ElasticsearchTracingRepository implements TracingRepository {
     /** ES aggregation JSON key naming the field to aggregate on — shared by the terms, min and cardinality aggs. */
     private static final String AGG_FIELD_KEY = "field";
 
+    private static final String RESOURCE_FIELD = "resource";
+
     private static final String SESSION_ID_RESOURCE_ATTR = "gravitee.live_session.id";
 
     private static final String API_ID_RESOURCE_ATTR = "gravitee.api.id";
 
     private static final String ENVIRONMENT_ID_RESOURCE_ATTR = "gravitee.env.id";
+
+    private static final String GATEWAY_ID_RESOURCE_ATTR = "service.instance.id";
+
+    private static final String GATEWAY_HOSTNAME_RESOURCE_ATTR = "hostname";
 
     /** How the OTel exporter writes {@code SPAN_KIND_SERVER} in the {@code kind} field: one server span per call. */
     private static final String SERVER_SPAN_KIND = "Server";
@@ -135,10 +144,16 @@ public class ElasticsearchTracingRepository implements TracingRepository {
     }
 
     @Override
-    public Maybe<Trace> getTrace(QueryContext queryContext, String traceId, Map<String, String> resourceAttributeFilters) {
+    public Maybe<Trace> getTrace(
+        QueryContext queryContext,
+        String traceId,
+        Map<String, String> resourceAttributeFilters,
+        Instant from,
+        Instant to
+    ) {
         Map<String, String> safeFilters = resourceAttributeFilters == null ? Map.of() : resourceAttributeFilters;
         String index = resolveIndex(indexTemplate, queryContext);
-        String body = buildGetTraceBody(traceId, safeFilters);
+        String body = buildGetTraceBody(traceId, safeFilters, from, to);
         // Span events live in a separate OTel "logs" data stream (the collector elasticsearch exporter forces
         // {@code data_stream.type = logs} for events regardless of the pipeline they arrived on). Fetching and
         // stitching them is the LogsRepository's job — handled in a follow-up PR; this repo only returns spans.
@@ -155,6 +170,18 @@ public class ElasticsearchTracingRepository implements TracingRepository {
         String index = resolveIndex(indexTemplate, queryContext);
         String body = buildSearchSessionCallsBody(criteria);
         return client.search(index, null, body).map(response -> parseSessionCallPage(response, criteria));
+    }
+
+    @Override
+    public Maybe<SessionCallLocation> findSessionCall(QueryContext queryContext, SessionCallScope scope, String spanId) {
+        String index = resolveIndex(indexTemplate, queryContext);
+        String body = buildFindSessionCallBody(scope, spanId);
+        return client
+            .search(index, null, body)
+            .flatMapMaybe(response -> {
+                List<SearchHit> hits = ElasticsearchSearchResponses.hits(response);
+                return hits.isEmpty() ? Maybe.empty() : Maybe.just(parseSessionCallLocation(hits.get(0)));
+            });
     }
 
     private String resolveIndex(String template, QueryContext queryContext) {
@@ -211,10 +238,10 @@ public class ElasticsearchTracingRepository implements TracingRepository {
      * they know its id — defence in depth on top of the per-tenant index resolved upstream. An empty map means
      * "no resource scoping" (matches whatever document carries that trace id in the resolved index).
      */
-    static String buildGetTraceBody(String traceId, Map<String, String> resourceAttributeFilters) {
+    static String buildGetTraceBody(String traceId, Map<String, String> resourceAttributeFilters, Instant from, Instant to) {
         ObjectNode root = JSON.objectNode();
         root.put("size", MAX_SPANS_PER_TRACE);
-        root.set("query", buildGetTraceQuery(traceId, resourceAttributeFilters));
+        root.set("query", buildGetTraceQuery(traceId, resourceAttributeFilters, from, to));
 
         ArrayNode sort = JSON.arrayNode();
         ObjectNode sortField = JSON.objectNode();
@@ -226,8 +253,9 @@ public class ElasticsearchTracingRepository implements TracingRepository {
         return root.toString();
     }
 
-    private static ObjectNode buildGetTraceQuery(String traceId, Map<String, String> resourceAttributeFilters) {
-        if (resourceAttributeFilters.isEmpty()) {
+    private static ObjectNode buildGetTraceQuery(String traceId, Map<String, String> resourceAttributeFilters, Instant from, Instant to) {
+        boolean windowed = from != null || to != null;
+        if (resourceAttributeFilters.isEmpty() && !windowed) {
             ObjectNode query = JSON.objectNode();
             ObjectNode term = JSON.objectNode();
             term.put("trace_id", traceId);
@@ -243,11 +271,29 @@ public class ElasticsearchTracingRepository implements TracingRepository {
         for (Map.Entry<String, String> entry : resourceAttributeFilters.entrySet()) {
             filters.add(buildResourceTermFilter(entry.getKey(), entry.getValue()));
         }
+        if (windowed) {
+            filters.add(spanStartWindow(from, to));
+        }
         ObjectNode bool = JSON.objectNode();
         bool.set("filter", filters);
         ObjectNode query = JSON.objectNode();
         query.set("bool", bool);
         return query;
+    }
+
+    /**
+     * Bounds the start of the spans over whole milliseconds, rounded outward: the OTel mapping stores {@code @timestamp}
+     * in milliseconds, so a bound inside a millisecond would leave out a span starting earlier in that millisecond.
+     */
+    private static ObjectNode spanStartWindow(Instant from, Instant to) {
+        ObjectNode bounds = JSON.objectNode();
+        if (from != null) {
+            bounds.put(Query.GTE, from.truncatedTo(ChronoUnit.MILLIS).toString());
+        }
+        if (to != null) {
+            bounds.put(Query.LT, to.truncatedTo(ChronoUnit.MILLIS).plusMillis(1).toString());
+        }
+        return range(Keys.TIMESTAMP, bounds);
     }
 
     /**
@@ -291,6 +337,12 @@ public class ElasticsearchTracingRepository implements TracingRepository {
         );
         ObjectNode calls = obj(Aggs.VALUE_COUNT, JSON.objectNode().put(Tokens.FIELD, "span_id"));
         return obj(Keys.FILTER, newer, Keys.AGGS, obj(NEWER_CALLS_AGG, calls));
+    }
+
+    private static String buildFindSessionCallBody(SessionCallScope scope, String spanId) {
+        ObjectNode body = JSON.objectNode().put(Keys.SIZE, 1);
+        body.set(Keys.QUERY, boolFilter(sessionCallFilters(scope).add(term("span_id", spanId))));
+        return body.toString();
     }
 
     private static Direction directionOf(SessionCallSearchCriteria criteria) {
@@ -536,6 +588,17 @@ public class ElasticsearchTracingRepository implements TracingRepository {
         );
     }
 
+    private static SessionCallLocation parseSessionCallLocation(SearchHit hit) {
+        JsonNode source = hit.getSource();
+        Map<String, String> resource = flattenStringMap(source.path(RESOURCE_FIELD).path("attributes"), "");
+        return new SessionCallLocation(
+            textOrNull(source.get("trace_id")),
+            new Gateway(resource.get(GATEWAY_ID_RESOURCE_ATTR), resource.get(GATEWAY_HOSTNAME_RESOURCE_ATTR)),
+            parseInstant(source.path("@timestamp")),
+            source.path("duration").asLong(0L)
+        );
+    }
+
     private static Integer parseStatusCode(String statusCode, String spanId) {
         if (statusCode == null) {
             return null;
@@ -714,11 +777,11 @@ public class ElasticsearchTracingRepository implements TracingRepository {
      * are still around in some pipelines, so check both shapes.
      */
     private static String readResourceServiceName(JsonNode source) {
-        JsonNode flat = source.path("resource").path("attributes").get("service.name");
+        JsonNode flat = source.path(RESOURCE_FIELD).path("attributes").get("service.name");
         if (flat != null && !flat.isMissingNode() && !flat.isNull()) {
             return flat.asText();
         }
-        return textOrNull(source.path("resource").path("attributes").path("service").path("name"));
+        return textOrNull(source.path(RESOURCE_FIELD).path("attributes").path("service").path("name"));
     }
 
     private static String textOrNull(JsonNode node) {

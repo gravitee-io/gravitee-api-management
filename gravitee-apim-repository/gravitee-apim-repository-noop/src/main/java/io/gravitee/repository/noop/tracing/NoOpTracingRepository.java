@@ -18,12 +18,15 @@ package io.gravitee.repository.noop.tracing;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.repository.common.query.QueryContext;
 import io.gravitee.repository.tracing.api.TracingRepository;
+import io.gravitee.repository.tracing.model.SessionCallLocation;
 import io.gravitee.repository.tracing.model.SessionCallPage;
+import io.gravitee.repository.tracing.model.SessionCallScope;
 import io.gravitee.repository.tracing.model.SessionCallSearchCriteria;
 import io.gravitee.repository.tracing.model.Trace;
 import io.gravitee.repository.tracing.model.TraceSearchCriteria;
 import io.reactivex.rxjava3.core.Maybe;
 import io.reactivex.rxjava3.core.Single;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -44,12 +47,23 @@ public class NoOpTracingRepository implements TracingRepository {
     }
 
     @Override
-    public Maybe<Trace> getTrace(QueryContext queryContext, String traceId, Map<String, String> resourceAttributeFilters) {
+    public Maybe<Trace> getTrace(
+        QueryContext queryContext,
+        String traceId,
+        Map<String, String> resourceAttributeFilters,
+        Instant from,
+        Instant to
+    ) {
         return Maybe.empty();
     }
 
     @Override
     public Single<SessionCallPage> searchSessionCalls(QueryContext queryContext, SessionCallSearchCriteria criteria) {
         return Single.just(SessionCallPage.empty());
+    }
+
+    @Override
+    public Maybe<SessionCallLocation> findSessionCall(QueryContext queryContext, SessionCallScope scope, String spanId) {
+        return Maybe.empty();
     }
 }
