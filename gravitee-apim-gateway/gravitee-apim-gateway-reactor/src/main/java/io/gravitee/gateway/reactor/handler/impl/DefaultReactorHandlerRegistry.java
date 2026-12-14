@@ -22,13 +22,16 @@ import io.gravitee.gateway.reactor.handler.Acceptor;
 import io.gravitee.gateway.reactor.handler.HttpAcceptor;
 import io.gravitee.gateway.reactor.handler.ReactorHandler;
 import io.gravitee.gateway.reactor.handler.ReactorHandlerRegistry;
+import io.gravitee.gateway.reactor.handler.http.AccessPointHttpAcceptor;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
 
@@ -44,6 +47,8 @@ public class DefaultReactorHandlerRegistry implements ReactorHandlerRegistry {
     private final Map<Reactable, List<ReactableAcceptors>> reactables = new ConcurrentHashMap<>();
     private final Map<Class<? extends Acceptor<?>>, List<Acceptor<?>>> acceptors = new ConcurrentHashMap<>();
     private final Map<Class<? extends Acceptor<?>>, Class<? extends Acceptor<?>>> acceptorsClassMapping = new ConcurrentHashMap<>();
+    private static final String ANY_HOST = "*";
+
     private final Set<String> warnedOverlaps = ConcurrentHashMap.newKeySet();
 
     @Override
@@ -133,11 +138,33 @@ public class DefaultReactorHandlerRegistry implements ReactorHandlerRegistry {
     private static boolean overlapAcrossHost(HttpAcceptor first, HttpAcceptor second) {
         boolean onlyOneHasHost = hasHost(first) != hasHost(second);
         boolean pathsOverlap = first.path().startsWith(second.path()) || second.path().startsWith(first.path());
-        return onlyOneHasHost && pathsOverlap;
+        return onlyOneHasHost && pathsOverlap && servedOnACommonHost(first, second);
     }
 
+    /** A host-less path is served on the access point hosts of its environment when there are any, else on every host. */
+    private static boolean servedOnACommonHost(HttpAcceptor first, HttpAcceptor second) {
+        var firstHosts = servedHosts(first);
+        var secondHosts = servedHosts(second);
+        if (firstHosts.contains(ANY_HOST) || secondHosts.contains(ANY_HOST)) {
+            return true;
+        }
+        return firstHosts.stream().anyMatch(secondHosts::contains);
+    }
+
+    private static Set<String> servedHosts(HttpAcceptor acceptor) {
+        var served = acceptor instanceof AccessPointHttpAcceptor accessPointAcceptor
+            ? accessPointAcceptor.innerHttpsAcceptors()
+            : List.of(acceptor);
+        return served
+            .stream()
+            .map(HttpAcceptor::host)
+            .map(host -> host == null || host.isEmpty() ? ANY_HOST : host.toLowerCase(Locale.ROOT))
+            .collect(Collectors.toSet());
+    }
+
+    /** An access point acceptor reports the host of its access point, but the path it serves was declared without one. */
     private static boolean hasHost(HttpAcceptor acceptor) {
-        return acceptor.host() != null && !acceptor.host().isEmpty();
+        return !(acceptor instanceof AccessPointHttpAcceptor) && acceptor.host() != null && !acceptor.host().isEmpty();
     }
 
     private static void logHostCoverage(Reactable reactable, HttpAcceptor acceptor, List<String> overlapped) {
