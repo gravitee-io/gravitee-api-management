@@ -54,7 +54,6 @@ class ReactorHandlerRegistryHostCoverageTest {
     @Mock
     private ReactorFactoryManager reactorHandlerFactoryManager;
 
-
     private final Logger registryLogger = (Logger) LoggerFactory.getLogger(DefaultReactorHandlerRegistry.class);
     private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
 
