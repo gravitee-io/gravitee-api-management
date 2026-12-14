@@ -21,6 +21,7 @@ import io.gravitee.common.event.EventManager;
 import io.gravitee.common.event.impl.EventManagerImpl;
 import io.gravitee.gateway.reactor.accesspoint.AccessPointEvent;
 import io.gravitee.gateway.reactor.accesspoint.ReactableAccessPoint;
+import io.gravitee.gateway.reactor.handler.HttpAcceptor;
 import io.gravitee.gateway.reactor.handler.HttpAcceptorFactory;
 import io.gravitee.gateway.reactor.handler.ReactorHandler;
 import java.util.List;
@@ -402,6 +403,29 @@ class AccessPointHttpAcceptorTest {
                     .build()
             );
             assertThat(cut.innerHttpsAcceptors()).isEmpty();
+        }
+
+        @Test
+        void should_still_accept_the_host_when_its_access_point_is_replaced() {
+            eventManager.publishEvent(
+                AccessPointEvent.DEPLOY,
+                ReactableAccessPoint.builder()
+                    .id("id2")
+                    .host("host1")
+                    .environmentId(ENV_ID)
+                    .target(ReactableAccessPoint.Target.GATEWAY)
+                    .build()
+            );
+            eventManager.publishEvent(
+                AccessPointEvent.UNDEPLOY,
+                ReactableAccessPoint.builder()
+                    .id("id1")
+                    .host("host1")
+                    .environmentId(ENV_ID)
+                    .target(ReactableAccessPoint.Target.GATEWAY)
+                    .build()
+            );
+            assertThat(cut.innerHttpsAcceptors()).extracting(HttpAcceptor::host).containsExactly("host1");
         }
 
         @Test
