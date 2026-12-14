@@ -425,7 +425,8 @@ paths:
                   required: false
                   description: |-
                       Federated API only: the caller acknowledges that the access of some subscriptions may remain in the
-                      provider (closed in Gravitee only, or rejected after their subscribe was sent).
+                      provider (closed in Gravitee only, closed by the provider and not released, with a deletion in the provider not
+                      done yet, or rejected after their subscribe was sent).
                   schema:
                       type: boolean
                       default: false
@@ -1617,7 +1618,21 @@ paths:
                 Delete the API's plan.
 
                 User must have the API_PLAN[DELETE] permission.
+
+                A federated plan the provider no longer sends (`notFoundInProviderSince` set) is deleted only once every
+                subscription on it is closed or rejected; those subscriptions are deleted with it.
             operationId: deleteApiPlan
+            parameters:
+                - name: acknowledged
+                  in: query
+                  required: false
+                  description: |-
+                      Federated plan not found in the provider only: the caller acknowledges that the access of some of its
+                      subscriptions may remain in the provider (closed in Gravitee only, closed by the provider and not released,
+                      with a deletion in the provider not done yet, or rejected after their subscribe was sent).
+                  schema:
+                      type: boolean
+                      default: false
             responses:
                 "204":
                     description: API's plan successfully deleted
@@ -1991,7 +2006,8 @@ paths:
 
                 Federated subscriptions of the APIs are closed first: the call is refused, nothing closed, while the provider
                 cannot confirm one of their closes. When a subscription's access may remain in the provider (closed in
-                Gravitee only, or rejected after its subscribe was sent), the call is refused unless `acknowledged` is true.
+                Gravitee only, closed by the provider and not released, with a deletion in the provider not done yet, or
+                rejected after its subscribe was sent), the call is refused unless `acknowledged` is true.
 
                 With `closeInGraviteeOnly`, an environment admin closes in Gravitee only the federated subscriptions whose
                 close the provider cannot confirm, for example when the integration agent is offline; `acknowledged` must

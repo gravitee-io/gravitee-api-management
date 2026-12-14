@@ -47,6 +47,7 @@ import io.gravitee.apim.core.membership.domain_service.ApiPrimaryOwnerFactory;
 import io.gravitee.apim.core.membership.model.PrimaryOwnerEntity;
 import io.gravitee.apim.core.metadata.model.Metadata;
 import io.gravitee.apim.core.notification.domain_service.TriggerNotificationDomainService;
+import io.gravitee.apim.core.notification.model.hook.FederatedPlanNotFoundApiHookContext;
 import io.gravitee.apim.core.notification.model.hook.portal.FederatedApisIngestionCompleteHookContext;
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
 import io.gravitee.apim.core.plan.domain_service.CreatePlanDomainService;
@@ -366,10 +367,32 @@ public class IngestFederatedApisUseCase {
                         existing.getReferenceId()
                     );
                     updateNotFoundMark(existing, Date.from(TimeProvider.instantNow()), auditInfo);
+                    notifyApiOwner(existing, auditInfo);
                 }
             } catch (Exception e) {
                 log.warn("Updating the mark of plan {} of API {} failed", existing.getId(), existing.getReferenceId(), e);
             }
+        }
+    }
+
+    /**
+     * A federated API has no notification settings: the API primary owner is notified directly, each time the plan is marked.
+     * A failed notification is only logged, so that the rest of the ingest goes on.
+     */
+    private void notifyApiOwner(Plan plan, AuditInfo auditInfo) {
+        try {
+            triggerNotificationDomainService.triggerApiNotificationToPrimaryOwner(
+                auditInfo.organizationId(),
+                auditInfo.environmentId(),
+                new FederatedPlanNotFoundApiHookContext(plan.getReferenceId(), plan.getId())
+            );
+        } catch (RuntimeException e) {
+            log.warn(
+                "Failed to tell the owner of API {} that its plan {} is no longer found at the provider",
+                plan.getReferenceId(),
+                plan.getId(),
+                e
+            );
         }
     }
 

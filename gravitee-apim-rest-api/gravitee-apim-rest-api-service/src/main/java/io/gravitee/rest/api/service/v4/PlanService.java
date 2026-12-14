@@ -38,6 +38,9 @@ public interface PlanService {
 
     void delete(final ExecutionContext executionContext, final String plan);
 
+    /** {@code acknowledged}: the caller accepts deleting subscriptions whose access may remain in the provider. */
+    void delete(final ExecutionContext executionContext, final String plan, boolean acknowledged);
+
     GenericPlanEntity publish(final ExecutionContext executionContext, final String plan);
 
     GenericPlanEntity deprecate(final ExecutionContext executionContext, final String plan);

@@ -134,6 +134,11 @@ public class EmailNotificationBuilder {
         API_REQUEST_FOR_CHANGES(ApiHook.REQUEST_FOR_CHANGES, "requestForChanges.html", "Request for changes on API"),
         API_REVIEW_OK(ApiHook.REVIEW_OK, "reviewOk.html", "API review accepted"),
         API_API_DEPRECATED(ApiHook.API_DEPRECATED, "apiDeprecated.html", "API deprecated"),
+        API_FEDERATED_PLAN_NOT_FOUND(
+            ApiHook.FEDERATED_PLAN_NOT_FOUND,
+            "federatedPlanNotFound.html",
+            "Plan ${plan.name} not found in the latest product version"
+        ),
         API_PLANS_DATA_FIXED(ApiHook.MESSAGE, "apiPlansDataFixed.html", "API plans data have been fixed"),
         API_PRODUCT_APIKEY_REVOKED(
             ApiProductHook.APIKEY_REVOKED,

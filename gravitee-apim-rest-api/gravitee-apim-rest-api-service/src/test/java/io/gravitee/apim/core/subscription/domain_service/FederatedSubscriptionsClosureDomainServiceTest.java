@@ -22,6 +22,7 @@ import static io.gravitee.apim.core.subscription.model.SubscriptionEntity.Status
 import static io.gravitee.apim.core.subscription.model.SubscriptionEntity.Status.PENDING;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
@@ -139,6 +140,7 @@ class FederatedSubscriptionsClosureDomainServiceTest {
     private FederatedSubscriptionsClosureDomainService service;
 
     private final FederatedSubscriptionStatusCrudServiceInMemory statusCrudService = new FederatedSubscriptionStatusCrudServiceInMemory();
+    private ClosedByProviderAccessDomainService closedByProviderAccessDomainService;
 
     @BeforeEach
     void setUp() {
@@ -192,6 +194,7 @@ class FederatedSubscriptionsClosureDomainServiceTest {
             apiCrudService,
             integrationAgent
         );
+        closedByProviderAccessDomainService = new ClosedByProviderAccessDomainService(statusCrudService, auditDomainService);
         closeSubscriptionDomainService.setSolaceNotFoundQueryService(subscription -> notFoundInSolace.contains(subscription.getId()));
         service = new FederatedSubscriptionsClosureDomainService(
             subscriptionCrudService,
@@ -218,7 +221,7 @@ class FederatedSubscriptionsClosureDomainServiceTest {
                     watchEnded.add(leftover);
                 }
             },
-            new ClosedByProviderAccessDomainService(statusCrudService, auditDomainService)
+            closedByProviderAccessDomainService
         );
 
         membershipQueryService.initWith(List.of(anApplicationPrimaryOwnerUserMembership(APPLICATION_ID, USER_ID, ORGANIZATION_ID)));
@@ -666,26 +669,77 @@ class FederatedSubscriptionsClosureDomainServiceTest {
     }
 
     @Test
-    void should_count_an_access_closed_by_the_provider_and_not_released_as_a_leftover() {
+    void should_count_an_access_closed_by_the_provider_and_not_deleted_as_a_leftover() {
         givenSubscriptions(
             aSubscription("revoked", federatedApi.getId(), CLOSED, Map.of()),
-            aSubscription("revoked-released", federatedApi.getId(), CLOSED, Map.of()),
+            aSubscription("revoked-deleted", federatedApi.getId(), CLOSED, Map.of()),
             aSubscription("revoked-reopened", federatedApi.getId(), ACCEPTED, Map.of())
         );
+        var now = new Date();
         statusCrudService.initWith(
             List.of(
                 closedByProvider("revoked").build(),
-                closedByProvider("revoked-released").releasedAt(new Date()).build(),
+                closedByProvider("revoked-deleted")
+                    .build()
+                    .release(now)
+                    .deletionAnswered(FederatedSubscriptionStatus.DeletionOutcome.DELETED, now),
                 closedByProvider("revoked-reopened").build()
             )
         );
 
         var throwable = catchThrowable(() ->
-            service.checkLeftoversAcknowledged(List.of("revoked", "revoked-released", "revoked-reopened"), false)
+            service.checkLeftoversAcknowledged(List.of("revoked", "revoked-deleted", "revoked-reopened"), false)
         );
 
         assertThat(throwable).isInstanceOf(ValidationDomainException.class).hasMessageContaining("Access requests: revoked (");
-        assertThat(throwable).hasMessageNotContaining("revoked-released").hasMessageNotContaining("revoked-reopened");
+        assertThat(throwable).hasMessageNotContaining("revoked-deleted").hasMessageNotContaining("revoked-reopened");
+    }
+
+    @Test
+    void should_still_count_an_access_released_as_a_leftover_until_the_agent_deleted_it() {
+        var revoked = aSubscription("revoked", federatedApi.getId(), CLOSED, Map.of());
+        givenSubscriptions(revoked);
+        statusCrudService.initWith(List.of(closedByProvider("revoked").build()));
+        var subscriptionIds = List.of("revoked");
+
+        assertThatThrownBy(() -> service.checkLeftoversAcknowledged(subscriptionIds, false))
+            .isInstanceOf(ValidationDomainException.class)
+            .hasMessageContaining("Access requests: revoked (");
+
+        closedByProviderAccessDomainService.release(revoked, AUDIT_INFO);
+
+        assertThatThrownBy(() -> service.checkLeftoversAcknowledged(subscriptionIds, false))
+            .isInstanceOf(ValidationDomainException.class)
+            .hasMessageContaining("Access requests: revoked (");
+        service.endWatchedLeftovers(service.leftovers(subscriptionIds), AUDIT_INFO);
+        assertThat(auditCrudService.storage())
+            .extracting(AuditEntity::getEvent)
+            .containsSubsequence("SUBSCRIPTION_ACCESS_RELEASED", "SUBSCRIPTION_LEFTOVER_ACKNOWLEDGED");
+
+        var released = statusCrudService.findBySubscriptionId("revoked").orElseThrow();
+        statusCrudService.update(released.deletionAnswered(FederatedSubscriptionStatus.DeletionOutcome.DELETED, new Date()));
+
+        assertThatCode(() -> service.checkLeftoversAcknowledged(subscriptionIds, false)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void should_count_a_closed_subscription_as_a_leftover_until_the_agent_deleted_its_mtls_registration() {
+        givenSubscriptions(aSubscription("closed", federatedApi.getId(), CLOSED, Map.of("registrationId", "registration-1")));
+        var asked = FederatedSubscriptionStatus.builder()
+            .subscriptionId("closed")
+            .integrationId("integration-id")
+            .build()
+            .deletionAsked(FederatedSubscriptionStatus.DeletionKind.REGISTRATION, new Date());
+        statusCrudService.initWith(List.of(asked));
+        var subscriptionIds = List.of("closed");
+
+        assertThatThrownBy(() -> service.checkLeftoversAcknowledged(subscriptionIds, false))
+            .isInstanceOf(ValidationDomainException.class)
+            .hasMessageContaining("Access requests: closed (");
+
+        statusCrudService.update(asked.deletionAnswered(FederatedSubscriptionStatus.DeletionOutcome.DELETED, new Date()));
+
+        assertThatCode(() -> service.checkLeftoversAcknowledged(subscriptionIds, false)).doesNotThrowAnyException();
     }
 
     @Test

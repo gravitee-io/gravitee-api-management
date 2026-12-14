@@ -58,7 +58,13 @@ public enum ApiHook implements Hook {
     REVIEW_OK("Accept API review", "Triggered when an API's review has been accepted", "REVIEW"),
     REQUEST_FOR_CHANGES("Reject API review", "Triggered when an API's review has been rejected", "REVIEW"),
     API_DEPRECATED("API Deprecated", "Triggered when an API is deprecated", "LIFECYCLE"),
-    NEW_SPEC_GENERATED("New specification generated", "Triggered when an API has a new generated specification", "DOCUMENTATION", true);
+    NEW_SPEC_GENERATED("New specification generated", "Triggered when an API has a new generated specification", "DOCUMENTATION", true),
+    FEDERATED_PLAN_NOT_FOUND(
+        "Federated plan not found",
+        "Triggered when an ingest no longer finds a federated plan at its provider",
+        "LIFECYCLE",
+        true
+    );
 
     private String label;
     private String description;

@@ -81,13 +81,21 @@ public class ClosedByProviderAccessDomainService {
             .collect(Collectors.toSet());
     }
 
-    /** Among these subscriptions, the ids of those the provider closed whose access is not released: it may still exist there. */
-    public Set<String> unreleased(Collection<SubscriptionEntity> subscriptions) {
+    /**
+     * Among these subscriptions, the ids of those whose access may still exist in the provider: closed by it and not released,
+     * or with a deletion asked to the agent (access request or mTLS registration) not done yet.
+     */
+    public Set<String> notDeleted(Collection<SubscriptionEntity> subscriptions) {
         var byId = subscriptions.stream().collect(Collectors.toMap(SubscriptionEntity::getId, Function.identity(), (a, b) -> a));
         return statusCrudService
             .findBySubscriptionIds(byId.keySet())
             .stream()
-            .filter(status -> releasable(byId.get(status.subscriptionId()), status))
+            .filter(
+                status ->
+                    releasable(byId.get(status.subscriptionId()), status) ||
+                    status.deletionAskedNotDone(FederatedSubscriptionStatus.DeletionKind.ACCESS_REQUEST) ||
+                    status.deletionAskedNotDone(FederatedSubscriptionStatus.DeletionKind.REGISTRATION)
+            )
             .map(FederatedSubscriptionStatus::subscriptionId)
             .collect(Collectors.toSet());
     }
