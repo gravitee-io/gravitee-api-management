@@ -40,7 +40,8 @@ import lombok.ToString;
 @ToString
 public class ReactableAccessPoint implements Reactable, Serializable {
 
-    @EqualsAndHashCode.Exclude
+    // Part of the equality: a replaced access point and its replacement share the same host until the old one is undeployed,
+    // and the acceptors keep one entry per access point. Deduplicating by host would drop the host with the old one.
     private String id;
 
     private String environmentId;
