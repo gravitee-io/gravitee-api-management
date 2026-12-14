@@ -21,6 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -46,9 +47,11 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -85,8 +88,10 @@ class ApplicationClientCertificateMigrationUpgraderTest {
     private static final CertificateInfo VALID_CERT_INFO = new CertificateInfo(new Date(), "CN=unused", "CN=unused", "SHA256:abc");
 
     @BeforeEach
-    void setUp() {
-        // Reset any context that might be set
+    void setUp() throws Exception {
+        lenient()
+            .when(applicationRepository.findById(any()))
+            .thenAnswer(invocation -> Optional.of(storedApplication(invocation.getArgument(0))));
     }
 
     @Test
@@ -159,6 +164,32 @@ class ApplicationClientCertificateMigrationUpgraderTest {
         verify(applicationRepository).update(
             argThat(app -> app.getId().equals("app-1") && !app.getMetadata().containsKey(METADATA_CLIENT_CERTIFICATE))
         );
+    }
+
+    @Test
+    void should_keep_the_fields_left_out_by_the_search() throws Exception {
+        // Given
+        String base64Cert = Base64.getEncoder().encodeToString(VALID_PEM_CERTIFICATE.getBytes());
+        Application searchResult = Application.builder()
+            .id("app-1")
+            .name("App 1")
+            .environmentId("env-1")
+            .metadata(Map.of(METADATA_CLIENT_CERTIFICATE, base64Cert))
+            .build();
+        when(applicationRepository.search(any(ApplicationCriteria.class), any(Pageable.class))).thenReturn(
+            new Page<>(List.of(searchResult), 1, 100, 1)
+        );
+        when(clientCertificateValidationDomainService.validate(any())).thenReturn(VALID_CERT_INFO);
+
+        // When
+        upgrader.upgrade();
+
+        // Then
+        var updated = ArgumentCaptor.forClass(Application.class);
+        verify(applicationRepository).update(updated.capture());
+        assertThat(updated.getValue())
+            .extracting(Application::getDomain, Application::getPicture, Application::getBackground, Application::getMetadata)
+            .containsExactly("https://app-1.example.com", "picture", "background", Map.of("type", "web"));
     }
 
     @Test
@@ -286,5 +317,15 @@ class ApplicationClientCertificateMigrationUpgraderTest {
 
         // When / Then
         assertThatThrownBy(() -> upgrader.upgrade()).isInstanceOf(UpgraderException.class);
+    }
+
+    private static Application storedApplication(String id) {
+        return Application.builder()
+            .id(id)
+            .domain("https://" + id + ".example.com")
+            .picture("picture")
+            .background("background")
+            .metadata(Map.of("type", "web", METADATA_CLIENT_CERTIFICATE, "certificate"))
+            .build();
     }
 }
