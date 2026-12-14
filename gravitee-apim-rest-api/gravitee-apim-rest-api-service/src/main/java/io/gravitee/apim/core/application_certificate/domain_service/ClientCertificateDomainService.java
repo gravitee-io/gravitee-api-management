@@ -16,6 +16,7 @@
 package io.gravitee.apim.core.application_certificate.domain_service;
 
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
+import java.util.Date;
 
 /**
  * Domain service for managing client certificates and syncing mTLS subscriptions.
@@ -24,13 +25,19 @@ import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
  */
 public interface ClientCertificateDomainService {
     /**
-     * Creates a new client certificate for the given application and syncs active mTLS subscriptions.
+     * Creates a new client certificate and syncs active mTLS subscriptions once, after every write.
+     * <p>
+     * When {@code currentCertificateEndsAt} is given, every active certificate of the application ends on that date: the
+     * grace period during which they are accepted along with the new one. A certificate that already ends earlier keeps
+     * its end date. The date is checked before anything is written, and the active certificates are ended before the new
+     * one is created, so a creation that fails can be posted again. Without an active certificate the date is ignored.
      *
      * @param applicationId the application ID
      * @param certificate the certificate to create (pre-validated and enriched)
+     * @param currentCertificateEndsAt the end date of the active certificates, or null to leave them unchanged
      * @return the persisted certificate
      */
-    ClientCertificate create(String applicationId, ClientCertificate certificate);
+    ClientCertificate create(String applicationId, ClientCertificate certificate, Date currentCertificateEndsAt);
 
     /**
      * Updates an existing client certificate and syncs active mTLS subscriptions.
