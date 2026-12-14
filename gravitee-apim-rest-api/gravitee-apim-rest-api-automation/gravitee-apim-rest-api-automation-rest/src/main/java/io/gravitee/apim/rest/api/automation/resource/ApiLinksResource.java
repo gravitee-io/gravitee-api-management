@@ -23,13 +23,13 @@ import io.gravitee.apim.core.portal_page.query_service.PortalNavigationItemsQuer
 import io.gravitee.apim.core.portal_page.use_case.CreateOrUpdateApiLinkUseCase;
 import io.gravitee.apim.core.portal_page.use_case.ValidateApiLinkUseCase;
 import io.gravitee.apim.core.validation.Validator;
+import io.gravitee.apim.rest.api.automation.helpers.ApiIdResolver;
 import io.gravitee.apim.rest.api.automation.mapper.PortalLinkMapper;
 import io.gravitee.apim.rest.api.automation.model.PortalLinkSpec;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.rest.annotation.Permission;
 import io.gravitee.rest.api.rest.annotation.Permissions;
-import io.gravitee.rest.api.service.common.HRIDToUUID;
 import jakarta.inject.Inject;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -39,6 +39,7 @@ import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
+import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ResourceContext;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.Response;
@@ -72,10 +73,11 @@ public class ApiLinksResource extends AbstractResource {
     public Response createOrUpdate(
         @PathParam("apiHrid") String apiHrid,
         @Valid @NotNull PortalLinkSpec spec,
-        @QueryParam("dryRun") boolean dryRun
+        @QueryParam("dryRun") boolean dryRun,
+        @Context ContainerRequestContext requestContext
     ) {
         var auditInfo = getAuditInfo();
-        var apiId = HRIDToUUID.api().context(auditInfo).hrid(apiHrid).id();
+        var apiId = ApiIdResolver.authorizedApiId(requestContext);
         var linkId = PortalNavigationItemId.forApiLink(auditInfo, apiId, spec.getHrid());
         requireCreateOrUpdateOn(
             RolePermission.API_DOCUMENTATION,

@@ -59,6 +59,8 @@ public class PortalListingSyncDomainService {
             .stream()
             .filter(entry -> !newHrids.contains(entry.apiHrid()))
             .toList();
+        // Paths are chosen on the items as the validation saw them, before the dropped entries are removed
+        var segments = navigationItemEntryMaterializer.segments(auditInfo, portalId, listing.getApis());
         for (var entry : entriesToRemove) {
             navigationItemEntryMaterializer.dematerialize(auditInfo, portalId, entry.apiId(auditInfo));
         }
@@ -67,7 +69,7 @@ public class PortalListingSyncDomainService {
             var envFolders = apiFolderSubtreeReconciler.loadAllFoldersInEnv(auditInfo.environmentId());
             for (var entry : listing.getApis()) {
                 var apiId = entry.apiId(auditInfo);
-                navigationItemEntryMaterializer.upsert(auditInfo, portalId, apiId, entry);
+                navigationItemEntryMaterializer.upsert(auditInfo, portalId, apiId, entry, segments.get(entry));
                 var currentFolders = apiFolderSubtreeReconciler.collectFolderDescendantsFrom(envFolders, apiId);
                 apiFolderSubtreeReconciler.sync(auditInfo, apiId, List.of(), currentFolders);
                 materializeApiDocs(auditInfo, apiId);
@@ -94,8 +96,9 @@ public class PortalListingSyncDomainService {
         var envFolders = apiFolderSubtreeReconciler.loadAllFoldersInEnv(auditInfo.environmentId());
         List<CreatePortalNavigationItem> creates = new ArrayList<>();
         List<PendingUpdate> updates = new ArrayList<>();
+        var segments = navigationItemEntryMaterializer.segments(auditInfo, portalId, listing.getApis());
         for (var entry : listing.getApis()) {
-            var items = itemsForEntry(auditInfo, portalId, envFolders, entry);
+            var items = itemsForEntry(auditInfo, portalId, envFolders, entry, segments.get(entry));
             creates.addAll(items.creates());
             updates.addAll(items.updates());
         }
@@ -106,15 +109,16 @@ public class PortalListingSyncDomainService {
         AuditInfo auditInfo,
         PortalId portalId,
         List<PortalNavigationItem> envFolders,
-        PortalListingApiEntry entry
+        PortalListingApiEntry entry,
+        String segment
     ) {
         var apiId = entry.apiId(auditInfo);
         var currentFolders = apiFolderSubtreeReconciler.collectFolderDescendantsFrom(envFolders, apiId);
         var subtree = apiFolderSubtreeReconciler.itemsForValidation(auditInfo, apiId, currentFolders);
         var existing = findExistingRow(auditInfo, portalId, apiId);
         return switch (existing) {
-            case null -> validationItemsForNewRow(auditInfo, portalId, apiId, entry, subtree);
-            case PortalNavigationApi navApi -> validationItemsForExistingRow(auditInfo, portalId, entry, navApi, subtree);
+            case null -> validationItemsForNewRow(auditInfo, portalId, apiId, entry, segment, subtree);
+            case PortalNavigationApi navApi -> validationItemsForExistingRow(auditInfo, portalId, entry, segment, navApi, subtree);
             default -> throw PathConflictException.navigationIdTaken(PathConflictException.EntryKind.LISTING, entry.location());
         };
     }
@@ -131,9 +135,10 @@ public class PortalListingSyncDomainService {
         PortalId portalId,
         String apiId,
         PortalListingApiEntry entry,
+        String segment,
         ValidationItems subtree
     ) {
-        var rowCreate = navigationItemEntryMaterializer.itemForValidation(auditInfo, portalId, apiId, entry);
+        var rowCreate = navigationItemEntryMaterializer.itemForValidation(auditInfo, portalId, apiId, entry, segment);
         var creates = new ArrayList<CreatePortalNavigationItem>(subtree.creates().size() + 1);
         creates.add(rowCreate);
         creates.addAll(subtree.creates());
@@ -144,10 +149,11 @@ public class PortalListingSyncDomainService {
         AuditInfo auditInfo,
         PortalId portalId,
         PortalListingApiEntry entry,
+        String segment,
         PortalNavigationApi navApi,
         ValidationItems subtree
     ) {
-        var rowUpdate = navigationItemEntryMaterializer.updateForValidation(auditInfo, portalId, entry, navApi);
+        var rowUpdate = navigationItemEntryMaterializer.updateForValidation(auditInfo, portalId, entry, navApi, segment);
         var updates = new ArrayList<>(subtree.updates());
         updates.add(rowUpdate);
         return new ValidationItems(subtree.creates(), updates);
