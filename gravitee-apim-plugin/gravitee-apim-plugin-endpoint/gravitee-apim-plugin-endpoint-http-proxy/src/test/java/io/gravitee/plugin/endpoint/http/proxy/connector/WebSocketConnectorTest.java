@@ -26,6 +26,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.gravitee.common.http.HttpMethod;
+import io.gravitee.common.http.HttpStatusCode;
 import io.gravitee.common.util.LinkedMultiValueMap;
 import io.gravitee.gateway.api.http.HttpHeaders;
 import io.gravitee.gateway.reactive.api.ExecutionFailure;
@@ -108,6 +109,7 @@ class WebSocketConnectorTest {
     private CompletableFuture<String> backendReceivedProtocol;
     private volatile String backendSelectedProtocol;
     private final List<Map<String, String>> backendHandshakes = new CopyOnWriteArrayList<>();
+    private final List<String> backendRequestTargets = new CopyOnWriteArrayList<>();
     private HttpProxyEndpointConnectorSharedConfiguration sharedConfiguration;
     private HttpProxyEndpointConnectorConfiguration configuration;
 
@@ -127,6 +129,7 @@ class WebSocketConnectorTest {
         backendReceivedProtocol = new CompletableFuture<>();
         backendSelectedProtocol = null;
         backendHandshakes.clear();
+        backendRequestTargets.clear();
         backend = vertx.getDelegate().createNetServer().connectHandler(this::answerHandshakeLikeRfc7692Server);
         backend.listen(0).toCompletionStage().toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
 
@@ -265,8 +268,156 @@ class WebSocketConnectorTest {
         assertThat(responseHeaders.get("Sec-WebSocket-Protocol")).isEqualTo("USP");
     }
 
+<<<<<<< HEAD
     private void connect() {
         new WebSocketConnector(configuration, sharedConfiguration, new HttpClientFactory())
+=======
+    @Test
+    void should_close_caller_with_message_too_big_when_backend_frame_exceeds_limit() throws Exception {
+        // Header of an unmasked text frame announcing 65_537 bytes: the client rejects it from the length alone.
+        backendBytesAfterHandshake = Buffer.buffer(new byte[] { (byte) 0x81, 127, 0, 0, 0, 0, 0, 1, 0, 1 });
+
+        connect();
+
+        backendConnectionClosed.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        verify(callerServerWebSocket, timeout(TIMEOUT_SECONDS * 1000L)).close((short) 1009);
+        // Closing the backend connection raises a second error: it must not override the first close status.
+        verify(callerServerWebSocket, never()).close((short) 1011);
+    }
+
+    @Test
+    void should_close_caller_with_internal_error_when_backend_breaks_the_protocol() throws Exception {
+        // Unmasked frame with the reserved opcode 0x3.
+        backendBytesAfterHandshake = Buffer.buffer(new byte[] { (byte) 0x83, 0 });
+
+        connect();
+
+        backendConnectionClosed.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        verify(callerServerWebSocket, timeout(TIMEOUT_SECONDS * 1000L)).close((short) 1011);
+    }
+
+    @Test
+    void should_keep_the_query_values_out_of_the_backend_failure_log_lines() throws Exception {
+        final Logger logger = mock(Logger.class);
+        when(ctx.withLogger(any())).thenReturn(logger);
+        configuration.setTarget("http://localhost:" + backend.actualPort() + "/ws?ticket=secret");
+        backendBytesAfterHandshake = Buffer.buffer(new byte[] { (byte) 0x83, 0 });
+
+        connect();
+
+        backendConnectionClosed.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        verify(logger, timeout(TIMEOUT_SECONDS * 1000L)).warn(
+            eq("WebSocket to backend {} failed ({}), closing the client WebSocket with status {}"),
+            argThat((Object uri) -> uri.toString().equals("ws://localhost:" + backend.actualPort() + "/ws?ticket=***")),
+            any(),
+            any()
+        );
+        verify(logger, timeout(TIMEOUT_SECONDS * 1000L)).debug(
+            eq("WebSocket to backend {} failure"),
+            argThat((Object uri) -> !uri.toString().contains("secret")),
+            any(Throwable.class)
+        );
+    }
+
+    @Test
+    void should_reject_with_400_when_query_has_an_illegal_character() {
+        final Logger logger = mock(Logger.class);
+        when(ctx.withLogger(any())).thenReturn(logger);
+        final LinkedMultiValueMap<String, String> parameters = new LinkedMultiValueMap<>();
+        parameters.add("api-version", "<");
+        when(request.parameters()).thenReturn(parameters);
+
+        connect();
+
+        verify(ctx).interruptWith(
+            argThat(
+                (ExecutionFailure failure) ->
+                    failure.statusCode() == HttpStatusCode.BAD_REQUEST_400 &&
+                    "HTTP_PROXY_WEBSOCKET_INVALID_URI".equals(failure.key()) &&
+                    "Invalid WebSocket request URI".equals(failure.message())
+            )
+        );
+        verify(callerWebSocket, never()).upgrade();
+        assertThat(backendHandshakes).isEmpty();
+        // The reason names the violation; the raw query (a token, possibly) stays out of the log line.
+        verify(logger).debug(
+            eq("Rejecting WebSocket upgrade to {}: the request URI is not valid ({}, index {})"),
+            argThat((Object uri) -> uri.toString().contains("api-version=***") && !uri.toString().contains("<")),
+            eq("Illegal character in query"),
+            eq(16)
+        );
+    }
+
+    @Test
+    void should_not_exhaust_the_endpoint_pool_with_illegal_query_requests() {
+        sharedConfiguration.getHttpOptions().setMaxConcurrentConnections(1);
+        final LinkedMultiValueMap<String, String> parameters = new LinkedMultiValueMap<>();
+        parameters.add("api-version", "<");
+        when(request.parameters()).thenReturn(parameters);
+
+        final WebSocketConnector connector = newConnector();
+        for (int attempt = 0; attempt < 3; attempt++) {
+            connect(connector);
+        }
+        verify(callerWebSocket, never()).upgrade();
+        assertThat(backendHandshakes).isEmpty();
+
+        parameters.clear();
+        connect(connector);
+
+        verify(callerWebSocket).upgrade();
+        verify(ctx, never()).interruptWith(argThat((ExecutionFailure failure) -> failure.statusCode() != HttpStatusCode.BAD_REQUEST_400));
+    }
+
+    @Test
+    void should_reject_illegal_character_in_path() {
+        when(request.pathInfo()).thenReturn("/a<b");
+
+        connect();
+
+        verify(ctx).interruptWith(argThat((ExecutionFailure failure) -> failure.statusCode() == HttpStatusCode.BAD_REQUEST_400));
+        verify(callerWebSocket, never()).upgrade();
+        assertThat(backendHandshakes).isEmpty();
+    }
+
+    @Test
+    void should_forward_encoded_query_unchanged() throws Exception {
+        final LinkedMultiValueMap<String, String> parameters = new LinkedMultiValueMap<>();
+        parameters.add("api-version", "%3C");
+        when(request.parameters()).thenReturn(parameters);
+
+        connect();
+
+        verify(ctx, never()).interruptWith(any(ExecutionFailure.class));
+        verify(callerWebSocket).upgrade();
+        assertThat(backendRequestTargets).anyMatch(target -> target.contains("api-version=%3C") && !target.contains("api-version=<"));
+    }
+
+    @Test
+    void should_not_close_caller_again_when_already_closed() throws Exception {
+        when(callerServerWebSocket.isClosed()).thenReturn(true);
+        backendBytesAfterHandshake = Buffer.buffer(new byte[] { (byte) 0x83, 0 });
+
+        connect();
+
+        backendConnectionClosed.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        // The backend failure is handled on the event loop, possibly after the backend connection is seen closed:
+        // wait for the connector to check the caller state before asserting it took no action.
+        verify(callerServerWebSocket, timeout(TIMEOUT_SECONDS * 1000L).atLeastOnce()).isClosed();
+        verify(callerServerWebSocket, never()).close(anyShort());
+    }
+
+    private WebSocketConnector newConnector() {
+        return new WebSocketConnector(configuration, sharedConfiguration, new HttpClientFactory(), new WebSocketClientFactory());
+    }
+
+    private void connect() {
+        connect(newConnector());
+    }
+
+    private void connect(WebSocketConnector connector) {
+        connector
+>>>>>>> 91b6261 (fix(http-proxy): reject WebSocket upgrades with an invalid URI before opening the backend connection)
             .connect(ctx)
             .test()
             .awaitDone(TIMEOUT_SECONDS, TimeUnit.SECONDS)
@@ -290,6 +441,7 @@ class WebSocketConnectorTest {
                 return;
             }
             answered.set(true);
+            backendRequestTargets.add(head.lines().findFirst().orElse(""));
             final String key = header(head, "Sec-WebSocket-Key");
             final String offer = header(head, "Sec-WebSocket-Extensions");
             backendReceivedExtensions.complete(offer);
