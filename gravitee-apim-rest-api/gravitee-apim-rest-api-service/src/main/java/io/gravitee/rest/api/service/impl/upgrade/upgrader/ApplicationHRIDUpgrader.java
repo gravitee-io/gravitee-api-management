@@ -19,7 +19,9 @@ import io.gravitee.node.api.upgrader.Upgrader;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.ApplicationRepository;
 import io.gravitee.repository.management.api.EnvironmentRepository;
+import io.gravitee.repository.management.model.Application;
 import io.gravitee.rest.api.service.common.ExecutionContext;
+import java.util.Optional;
 import java.util.Set;
 import lombok.CustomLog;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -64,12 +66,21 @@ public class ApplicationHRIDUpgrader implements Upgrader {
         applicationRepository
             .findAllByEnvironment(executionContext.getEnvironmentId())
             .forEach(application -> {
-                application.setHrid(application.getId());
                 try {
-                    applicationRepository.update(application);
+                    setHRID(application.getId());
                 } catch (TechnicalException e) {
                     throw new RuntimeException(e);
                 }
             });
+    }
+
+    private void setHRID(String applicationId) throws TechnicalException {
+        // A listing may leave out fields such as the picture, and updating from it would erase them.
+        Optional<Application> storedApplication = applicationRepository.findById(applicationId);
+        if (storedApplication.isPresent()) {
+            Application application = storedApplication.get();
+            application.setHrid(applicationId);
+            applicationRepository.update(application);
+        }
     }
 }
