@@ -16,14 +16,20 @@
 package io.gravitee.apim.core.theme.exception;
 
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import lombok.Getter;
 
+@Getter
 public class ThemeImageInvalidException extends ValidationDomainException {
+
+    private final String reason;
 
     public ThemeImageInvalidException(String field, String reason) {
         super("Invalid theme image in " + field + ": " + reason);
+        this.reason = reason;
     }
 
     public ThemeImageInvalidException(String field, String reason, Throwable cause) {
         super("Invalid theme image in " + field + ": " + reason, cause);
+        this.reason = reason;
     }
 }
