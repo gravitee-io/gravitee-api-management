@@ -61,7 +61,7 @@ public class PictureManagementTest {
         MediaType mediaType = (MediaType) headers.getFirst(HttpHeader.CONTENT_TYPE.asString());
         String etag = ((EntityTag) headers.getFirst("ETag")).getValue();
 
-        assertEquals(mockImage.getType(), mediaType.toString());
+        assertEquals(MediaType.APPLICATION_OCTET_STREAM, mediaType.toString());
 
         ByteArrayOutputStream baos = (ByteArrayOutputStream) response.getEntity();
         byte[] fileContent = baos.toByteArray();

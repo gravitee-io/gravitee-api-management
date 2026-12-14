@@ -34,6 +34,7 @@ import io.gravitee.rest.api.management.rest.resource.param.LifecycleAction;
 import io.gravitee.rest.api.management.rest.resource.param.ReviewAction;
 import io.gravitee.rest.api.model.ApiStateEntity;
 import io.gravitee.rest.api.model.EventType;
+import io.gravitee.rest.api.model.InlinePictureEntity;
 import io.gravitee.rest.api.model.Visibility;
 import io.gravitee.rest.api.model.api.ApiDeploymentEntity;
 import io.gravitee.rest.api.model.api.ApiEntity;
@@ -41,6 +42,7 @@ import io.gravitee.rest.api.model.api.ApiLifecycleState;
 import io.gravitee.rest.api.model.api.UpdateApiEntity;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
+import io.gravitee.rest.api.rest.security.StoredImageResponse;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
 import io.gravitee.rest.api.service.exceptions.PageNotFoundException;
@@ -806,5 +808,20 @@ public class ApiResourceTest extends AbstractResourceTest {
         assertTrue(payload instanceof String);
         String sanitized = (String) payload;
         assertTrue(sanitized.contains("\"background\":null"));
+    }
+
+    @Test
+    public void should_serve_a_stored_picture_of_another_type_as_an_attachment() {
+        InlinePictureEntity picture = new InlinePictureEntity();
+        picture.setContent("content".getBytes());
+        picture.setType("image/svg+xml");
+        doReturn(picture).when(apiService).getPicture(GraviteeContext.getExecutionContext(), API);
+
+        final Response response = envTarget(API + "/picture").request().get();
+
+        assertEquals(OK_200, response.getStatus());
+        assertEquals("application/octet-stream", response.getHeaderString("Content-Type"));
+        assertEquals("attachment", response.getHeaderString("Content-Disposition"));
+        assertEquals(StoredImageResponse.CONTENT_SECURITY_POLICY, response.getHeaderString("Content-Security-Policy"));
     }
 }
