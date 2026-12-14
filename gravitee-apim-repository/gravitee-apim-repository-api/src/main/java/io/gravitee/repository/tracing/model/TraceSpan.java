@@ -22,8 +22,10 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * A single span inside a {@link Trace}. {@code children} is a tree-projection field reserved for callers that want to rebuild
- * the parent/child hierarchy locally — backends return spans flat and leave it empty (see {@link #of}).
+ * A single span inside a {@link Trace}. {@code kind} is the span kind as the backend writes it, for example OTel's
+ * {@code Server}, {@code Client} or {@code Internal}, {@code null} when the span carries none. {@code children} is a
+ * tree-projection field reserved for callers that want to rebuild the parent/child hierarchy locally — backends return
+ * spans flat and leave it empty (see {@link #of}).
  *
  * @author GraviteeSource Team
  */
@@ -32,6 +34,7 @@ public record TraceSpan(
     String spanId,
     String parentSpanId,
     String operationName,
+    String kind,
     String serviceName,
     Instant startTime,
     long durationNanos,
@@ -56,6 +59,7 @@ public record TraceSpan(
         String spanId,
         String parentSpanId,
         String operationName,
+        String kind,
         String serviceName,
         Instant startTime,
         long durationNanos,
@@ -67,6 +71,7 @@ public record TraceSpan(
             spanId,
             parentSpanId,
             operationName,
+            kind,
             serviceName,
             startTime,
             durationNanos,
