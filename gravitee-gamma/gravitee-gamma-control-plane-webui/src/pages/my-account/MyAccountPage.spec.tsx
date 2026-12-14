@@ -369,6 +369,9 @@ describe('MyAccountPage', () => {
         await user.click(within(dialog).getByRole('button', { name: 'Yes, delete my account' }));
 
         await waitFor(() => expect(leaveTo).toHaveBeenCalledWith('https://ai-hub.gravitee.io/logout'));
+        // The page stays as it is until the browser leaves, then the deleted user is forgotten
+        expect(useAuthStore.getState().user).not.toBeNull();
+        window.dispatchEvent(new Event('pagehide'));
         expect(useAuthStore.getState().user).toBeNull();
     });
 });
