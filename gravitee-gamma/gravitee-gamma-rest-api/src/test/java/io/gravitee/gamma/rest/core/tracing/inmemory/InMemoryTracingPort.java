@@ -47,6 +47,9 @@ import lombok.Getter;
  */
 public class InMemoryTracingPort implements TracingPort {
 
+    /** As many spans of a trace as one Elasticsearch search reads. */
+    private static final int MAX_SPANS_PER_TRACE = 1000;
+
     private static final Comparator<LiveSessionCall> NEWEST_FIRST = Comparator.comparing(LiveSessionCall::startedAt)
         .thenComparing(LiveSessionCall::id)
         .reversed();
@@ -195,26 +198,17 @@ public class InMemoryTracingPort implements TracingPort {
         return new Page<>(pageContent, page, pageContent.size(), matching.size());
     }
 
-    /**
-     * The spans of the trace whose resource matches every filter, in the order they were given; empty when none does.
-     * Elasticsearch sorts them on a start time at the millisecond and leaves the spans of one millisecond in any order: a
-     * test stands for that by giving them out of order.
-     */
     @Override
     public Optional<List<Span>> getTraceSpans(String orgId, String envId, String traceId, Map<String, String> resourceAttributeFilters) {
-        this.lastResourceAttributeFilters = resourceAttributeFilters;
-        List<Span> spans = storedSpans
-            .stream()
-            .filter(s -> s.traceId().equals(traceId) && s.matches(orgId, envId, resourceAttributeFilters))
-            .map(StoredSpan::span)
-            .toList();
-        return spans.isEmpty() ? Optional.empty() : Optional.of(spans);
+        return getTraceSpans(orgId, envId, traceId, resourceAttributeFilters, null, null);
     }
 
     /**
-     * The spans of the trace whose resource matches every filter and that start in the window, in the order they were
-     * given; empty when none does. Like Elasticsearch, the window covers whole milliseconds, rounded outward, and leaves
-     * out the spans without start.
+     * The first {@value #MAX_SPANS_PER_TRACE} spans of the trace whose resource matches every filter and that start in the
+     * window, in the order they were given; empty when none does.
+     * Elasticsearch sorts them on a start time at the millisecond and leaves the spans of one millisecond in any order: a
+     * test stands for that by giving them out of order. Like Elasticsearch, the window covers whole milliseconds, rounded
+     * outward, and leaves out the spans without start.
      */
     @Override
     public Optional<List<Span>> getTraceSpans(
@@ -231,6 +225,7 @@ public class InMemoryTracingPort implements TracingPort {
             .filter(s -> s.traceId().equals(traceId) && s.matches(orgId, envId, resourceAttributeFilters))
             .map(StoredSpan::span)
             .filter(span -> startsIn(span, from, to))
+            .limit(MAX_SPANS_PER_TRACE)
             .toList();
         return spans.isEmpty() ? Optional.empty() : Optional.of(spans);
     }

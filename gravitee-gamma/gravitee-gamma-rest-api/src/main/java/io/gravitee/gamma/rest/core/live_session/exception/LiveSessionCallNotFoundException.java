@@ -18,10 +18,18 @@ package io.gravitee.gamma.rest.core.live_session.exception;
 import io.gravitee.apim.core.exception.NotFoundDomainException;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSessionCallPosition;
 
-/** No call of the session at this position: an unknown call, a call of another session, or a time and an id that do not match. */
+/**
+ * No call of the session at this position or with this id: an unknown call, a call of another session, a time and an id
+ * that do not match, or a call whose traces are purged.
+ */
 public class LiveSessionCallNotFoundException extends NotFoundDomainException {
 
     public LiveSessionCallNotFoundException(LiveSessionCallPosition position) {
-        super("Live session call '" + position + "' not found", position.toString());
+        this(position.toString());
+    }
+
+    /** @param call the id of the call, or its position */
+    public LiveSessionCallNotFoundException(String call) {
+        super("Live session call '" + call + "' not found", call);
     }
 }

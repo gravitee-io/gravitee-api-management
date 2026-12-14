@@ -15,6 +15,7 @@
  */
 package io.gravitee.gamma.rest.core.live_session;
 
+import static io.gravitee.gamma.rest.core.live_session.LiveSessionCallTraces.sessionResource;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.API_ID;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.DEPLOYMENT_ID;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.ENVIRONMENT_ID;
@@ -47,6 +48,7 @@ import io.gravitee.gamma.rest.core.live_session.inmemory.InMemoryLiveSessionSett
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.gamma.rest.core.live_session.use_case.DeleteLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.FindLiveSessionUseCase;
+import io.gravitee.gamma.rest.core.live_session.use_case.GetLiveSessionCallUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.GetLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.ListLiveSessionCallsUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.ListLiveSessionsUseCase;
@@ -54,8 +56,11 @@ import io.gravitee.gamma.rest.core.live_session.use_case.SearchLiveSessionsUseCa
 import io.gravitee.gamma.rest.core.live_session.use_case.StartLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.StopLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.UpdateLiveSessionUseCase;
+import io.gravitee.gamma.rest.core.tracing.domain_service.AssembleTraceDetailDomainService;
+import io.gravitee.gamma.rest.core.tracing.inmemory.InMemoryOtelLogPort;
 import io.gravitee.gamma.rest.core.tracing.inmemory.InMemoryTracingPort;
 import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCall;
+import io.gravitee.gamma.rest.core.tracing.model.Span;
 import io.gravitee.rest.api.model.EventType;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -87,6 +92,7 @@ public class LiveSessionFixture {
     public final InMemoryLiveSessionOverlayPort overlay = new InMemoryLiveSessionOverlayPort();
     public final InMemoryLiveSessionSettingsPort settings = new InMemoryLiveSessionSettingsPort();
     public final InMemoryTracingPort tracing = new InMemoryTracingPort();
+    public final InMemoryOtelLogPort logs = new InMemoryOtelLogPort();
 
     /** Where {@link #givenACall} and {@link #givenCalls} seed the calls: a resource test reads them in the one of its URL. */
     public String callsOrganizationId = ORGANIZATION_ID;
@@ -139,6 +145,13 @@ public class LiveSessionFixture {
     public final DeleteLiveSessionUseCase deleteLiveSession = new DeleteLiveSessionUseCase(sessions, liveSessionLookup, liveSessionAudit);
 
     public final ListLiveSessionCallsUseCase listLiveSessionCalls = new ListLiveSessionCallsUseCase(liveSessionLookup, tracing);
+
+    public final GetLiveSessionCallUseCase getLiveSessionCall = new GetLiveSessionCallUseCase(
+        liveSessionLookup,
+        tracing,
+        logs,
+        new AssembleTraceDetailDomainService()
+    );
 
     public Api givenAnApi(Api api) {
         return apis.create(api.toBuilder().id(API_ID).environmentId(ENVIRONMENT_ID).build());
@@ -245,6 +258,39 @@ public class LiveSessionFixture {
             .toList();
     }
 
+    /**
+     * The spans of a call {@link LiveSessionFixtures#SESSION_ID} captured on {@link LiveSessionFixtures#API_ID}, recorded by
+     * the tracer of the session, each with the events the gateway logged on it.
+     */
+    public void givenACallTrace(String traceId, List<Span> spans) {
+        givenSpansRecordedBy(sessionResource(), traceId, spans);
+    }
+
+    /** The spans go to the traces, their events and payload logs to the logs, as the OTel collector splits them. */
+    public void givenSpansRecordedBy(Map<String, String> resource, String traceId, List<Span> spans) {
+        tracing.givenSpans(
+            callsOrganizationId,
+            ENVIRONMENT_ID,
+            traceId,
+            resource,
+            spans.stream().map(LiveSessionCallTraces::withoutLogs).toList()
+        );
+        logs.givenEvents(
+            traceId,
+            spans
+                .stream()
+                .flatMap(span -> span.events().stream())
+                .toList()
+        );
+        logs.givenPayloadLogs(
+            traceId,
+            spans
+                .stream()
+                .flatMap(span -> span.payloadLogs().stream())
+                .toList()
+        );
+    }
+
     public void failToReadTheUsers(RuntimeException failure) {
         usersFailure = failure;
     }
@@ -264,6 +310,7 @@ public class LiveSessionFixture {
         overlay.reset();
         settings.reset();
         tracing.reset();
+        logs.reset();
         callsOrganizationId = ORGANIZATION_ID;
     }
 }

@@ -46,6 +46,20 @@ public class AssembleTraceDetailDomainService {
         return detail(traceId, stitchedSpans, pickRootSpan(stitchedSpans));
     }
 
+    /**
+     * The root is the span with this id, such as the server span of a call, which keeps its parent when the client sent a
+     * {@code traceparent}.
+     */
+    public TraceDetail assemble(String traceId, List<Span> spans, OtelLogPort.TraceLogs logs, String rootSpanId) {
+        List<Span> stitchedSpans = stitch(spans, logs);
+        Span rootSpan = stitchedSpans
+            .stream()
+            .filter(span -> rootSpanId.equals(span.spanId()))
+            .findFirst()
+            .orElse(null);
+        return detail(traceId, stitchedSpans, rootSpan);
+    }
+
     private static List<Span> stitch(List<Span> spans, OtelLogPort.TraceLogs logs) {
         // Group by spanId once, then look up per span — O(events + spans) instead of nested-loop O(n*m).
         Map<String, List<SpanEvent>> eventsBySpan = logs.events().stream().collect(Collectors.groupingBy(SpanEvent::spanId));
