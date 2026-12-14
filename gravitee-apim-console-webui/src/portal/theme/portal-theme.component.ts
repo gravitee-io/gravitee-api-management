@@ -25,7 +25,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { catchError, map, tap } from 'rxjs/operators';
-import { EMPTY, forkJoin, of } from 'rxjs';
+import { EMPTY } from 'rxjs';
 import { MatSelectModule } from '@angular/material/select';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { isEqual } from 'lodash';
@@ -132,7 +132,7 @@ export class PortalThemeComponent implements OnInit {
 
   private initialFormValue$: WritableSignal<ThemeVM> = signal({});
   private initialTheme: ThemePortalNext;
-  protected defaultValues: ThemeVM | undefined;
+  private defaultValues: ThemeVM;
   private destroyRef = inject(DestroyRef);
 
   constructor(
@@ -147,20 +147,23 @@ export class PortalThemeComponent implements OnInit {
       this.portalThemeForm.disable();
     }
 
-    forkJoin([
-      this.uiPortalThemeService.getDefaultTheme('PORTAL_NEXT').pipe(catchError(() => of(undefined))),
-      this.uiPortalThemeService.getCurrentTheme('PORTAL_NEXT'),
-    ])
+    this.uiPortalThemeService
+      .getDefaultTheme('PORTAL_NEXT')
       .pipe(
-        tap(([defaultTheme, currentTheme]: [ThemePortalNext | undefined, ThemePortalNext]) => {
-          this.defaultValues = defaultTheme ? this.convertThemeToThemeVM(defaultTheme) : undefined;
-          this.initialTheme = currentTheme;
-          this.portalThemeForm.patchValue(this.convertThemeToThemeVM(currentTheme, this.defaultValues));
-          this.initialFormValue$.set(this.portalThemeForm.getRawValue());
+        tap((theme: ThemePortalNext) => {
+          this.defaultValues = this.convertThemeToThemeVM(theme);
         }),
-        catchError(err => {
-          this.snackBarService.error(err.error?.message ?? err.message);
-          return EMPTY;
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe();
+
+    this.uiPortalThemeService
+      .getCurrentTheme('PORTAL_NEXT')
+      .pipe(
+        tap((theme: ThemePortalNext) => {
+          this.initialTheme = theme;
+          this.portalThemeForm.patchValue(this.convertThemeToThemeVM(theme));
+          this.initialFormValue$.set(this.portalThemeForm.getRawValue());
         }),
         takeUntilDestroyed(this.destroyRef),
       )
@@ -202,18 +205,18 @@ export class PortalThemeComponent implements OnInit {
       .subscribe();
   }
 
-  private convertThemeToThemeVM(theme: ThemePortalNext, fallback: ThemeVM = {}): ThemeVM {
+  private convertThemeToThemeVM(theme: ThemePortalNext): ThemeVM {
     const { font, color, customCss } = theme.definition;
     return {
       logo: theme.logo ? [theme.logo] : undefined,
       favicon: theme.favicon ? [theme.favicon] : undefined,
-      font: font?.fontFamily ?? fallback.font,
-      primaryColor: color?.primary ?? fallback.primaryColor,
-      secondaryColor: color?.secondary ?? fallback.secondaryColor,
-      tertiaryColor: color?.tertiary ?? fallback.tertiaryColor,
-      errorColor: color?.error ?? fallback.errorColor,
-      pageBackgroundColor: color?.pageBackground ?? fallback.pageBackgroundColor,
-      cardBackgroundColor: color?.cardBackground ?? fallback.cardBackgroundColor,
+      font: font?.fontFamily,
+      primaryColor: color?.primary,
+      secondaryColor: color?.secondary,
+      tertiaryColor: color?.tertiary,
+      errorColor: color?.error,
+      pageBackgroundColor: color?.pageBackground,
+      cardBackgroundColor: color?.cardBackground,
       customCSS: customCss ?? '',
     };
   }

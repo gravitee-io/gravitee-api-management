@@ -17,7 +17,6 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { HttpTestingController } from '@angular/common/http/testing';
-import { MatSnackBarHarness } from '@angular/material/snack-bar/testing';
 
 import { PortalThemeComponent, ThemeVM } from './portal-theme.component';
 import { PortalThemeHarness } from './portal-theme.harness';
@@ -239,61 +238,31 @@ describe('PortalThemeComponent', () => {
     });
   });
 
-  describe('with a current theme that sets only the primary color', () => {
-    it('should fill the form with the stored values and the defaults for the omitted ones', async () => {
-      const partialFixture = TestBed.createComponent(PortalThemeComponent);
-      const partialHarness = await TestbedHarnessEnvironment.harnessForFixture(partialFixture, PortalThemeHarness);
-      partialFixture.autoDetectChanges();
-      expectDefaultTheme(defaultTheme);
-      expectCurrentTheme({
+  describe('with an incomplete current theme', () => {
+    it('should fill the form when the theme has no logo and no favicon', async () => {
+      const harness = await initWithCurrentTheme({ ...currentTheme, logo: undefined, favicon: undefined });
+
+      expect(await harness.getPrimaryColor()).toStrictEqual(currentTheme.definition.color.primary);
+      expect(await harness.getFont()).toStrictEqual(currentTheme.definition.font.fontFamily);
+    });
+
+    it('should fill the form when the theme sets only the primary color', async () => {
+      const harness = await initWithCurrentTheme({
         ...currentTheme,
         definition: { color: { primary: '#ee000a' } } as ThemePortalNext['definition'],
       });
 
-      expect(await partialHarness.getPrimaryColor()).toStrictEqual('#ee000a');
-      expect(await partialHarness.getSecondaryColor()).toStrictEqual(defaultTheme.definition.color.secondary);
-      expect(await partialHarness.getFont()).toStrictEqual('"Roboto", sans-serif');
-    });
-  });
-
-  describe('when a theme request fails', () => {
-    it('should fill the form with the current theme when the default theme cannot be loaded', async () => {
-      const failingDefaultFixture = TestBed.createComponent(PortalThemeComponent);
-      const failingDefaultHarness = await TestbedHarnessEnvironment.harnessForFixture(failingDefaultFixture, PortalThemeHarness);
-      failingDefaultFixture.autoDetectChanges();
-      httpTestingController
-        .expectOne({ method: 'GET', url: `${CONSTANTS_TESTING.env.v2BaseURL}/ui/themes/_default?type=PORTAL_NEXT` })
-        .flush({ message: 'Default theme unavailable' }, { status: 500, statusText: 'Internal Server Error' });
-      expectCurrentTheme(currentTheme);
-
-      expect(await failingDefaultHarness.getPrimaryColor()).toStrictEqual(currentTheme.definition.color.primary);
-      expect(await failingDefaultHarness.getFont()).toStrictEqual('"Roboto", sans-serif');
+      expect(await harness.getPrimaryColor()).toStrictEqual('#ee000a');
     });
 
-    it('should not offer to restore default values when the default theme cannot be loaded', async () => {
-      const failingDefaultFixture = TestBed.createComponent(PortalThemeComponent);
-      const failingDefaultHarness = await TestbedHarnessEnvironment.harnessForFixture(failingDefaultFixture, PortalThemeHarness);
-      failingDefaultFixture.autoDetectChanges();
-      httpTestingController
-        .expectOne({ method: 'GET', url: `${CONSTANTS_TESTING.env.v2BaseURL}/ui/themes/_default?type=PORTAL_NEXT` })
-        .flush({ message: 'Default theme unavailable' }, { status: 500, statusText: 'Internal Server Error' });
-      expectCurrentTheme(currentTheme);
-
-      expect(await failingDefaultHarness.isRestoreDefaultsDisabled()).toBe(true);
-      expect(await failingDefaultHarness.getPrimaryColor()).toStrictEqual(currentTheme.definition.color.primary);
-    });
-
-    it('should show an error when the current theme cannot be loaded', async () => {
-      const failingCurrentFixture = TestBed.createComponent(PortalThemeComponent);
-      failingCurrentFixture.autoDetectChanges();
+    async function initWithCurrentTheme(theme: ThemePortalNext): Promise<PortalThemeHarness> {
+      const incompleteThemeFixture = TestBed.createComponent(PortalThemeComponent);
+      const harness = await TestbedHarnessEnvironment.harnessForFixture(incompleteThemeFixture, PortalThemeHarness);
+      incompleteThemeFixture.autoDetectChanges();
       expectDefaultTheme(defaultTheme);
-      httpTestingController
-        .expectOne({ method: 'GET', url: `${CONSTANTS_TESTING.env.v2BaseURL}/ui/themes/_current?type=PORTAL_NEXT` })
-        .flush({ message: 'Current theme unavailable' }, { status: 500, statusText: 'Internal Server Error' });
-
-      const snackBar = await TestbedHarnessEnvironment.documentRootLoader(failingCurrentFixture).getHarness(MatSnackBarHarness);
-      expect(await snackBar.getMessage()).toEqual('Current theme unavailable');
-    });
+      expectCurrentTheme(theme);
+      return harness;
+    }
   });
 
   function expectDefaultTheme(theme: ThemePortalNext) {

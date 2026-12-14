@@ -24,7 +24,6 @@ export class PortalThemeHarness extends ComponentHarness {
   static readonly hostSelector = 'developer-portal-theme';
 
   private getPrimaryColorInput = this.locatorFor(GioFormColorInputHarness.with({ selector: '[formControlName=primaryColor]' }));
-  private getSecondaryColorInput = this.locatorFor(GioFormColorInputHarness.with({ selector: '[formControlName=secondaryColor]' }));
   private getFontSelect = this.locatorFor(MatSelectHarness.with({ selector: '[formControlName=font]' }));
   private getPublishButton = this.locatorFor(MatButtonHarness.with({ selector: '[type=submit]' }));
   private getDiscardButton = this.locatorFor(MatButtonHarness.with({ selector: '[type=button]' }));
@@ -43,10 +42,6 @@ export class PortalThemeHarness extends ComponentHarness {
 
   public async getPrimaryColor() {
     return this.getPrimaryColorInput().then(input => input.getValue());
-  }
-
-  public async getSecondaryColor() {
-    return this.getSecondaryColorInput().then(input => input.getValue());
   }
 
   public async getFont() {
@@ -71,10 +66,6 @@ export class PortalThemeHarness extends ComponentHarness {
 
   async setCustomCSS(css: string): Promise<void> {
     return (await this.getMonacoEditor()).setValue(css);
-  }
-
-  async isRestoreDefaultsDisabled(): Promise<boolean> {
-    return (await this.getRestoreDefaultsButton()).isDisabled();
   }
 
   async clickRestoreDefaults(): Promise<void> {
