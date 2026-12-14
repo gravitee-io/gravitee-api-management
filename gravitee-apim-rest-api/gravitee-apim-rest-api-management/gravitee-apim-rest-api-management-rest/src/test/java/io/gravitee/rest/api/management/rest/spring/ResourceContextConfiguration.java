@@ -634,9 +634,15 @@ public class ResourceContextConfiguration {
     @Bean
     public VerifyApiPathDomainService verifyApiPathDomainService(
         ApiQueryService apiQueryService,
-        InstallationAccessQueryService installationAccessQueryService
+        InstallationAccessQueryService installationAccessQueryService,
+        PermissionDomainService permissionDomainService
     ) {
-        return new VerifyApiPathDomainService(apiQueryService, installationAccessQueryService, new ApiHostValidatorDomainServiceImpl());
+        return new VerifyApiPathDomainService(
+            apiQueryService,
+            installationAccessQueryService,
+            new ApiHostValidatorDomainServiceImpl(),
+            permissionDomainService
+        );
     }
 
     @Bean

@@ -24,17 +24,23 @@ import io.gravitee.apim.core.api.model.Path;
 import io.gravitee.apim.core.api.query_service.ApiQueryService;
 import io.gravitee.apim.core.installation.model.RestrictedDomain;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
+import io.gravitee.apim.core.permission.domain_service.PermissionDomainService;
 import io.gravitee.apim.core.utils.CollectionUtils;
 import io.gravitee.apim.core.utils.StringUtils;
 import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.v4.listener.http.HttpListener;
+import io.gravitee.rest.api.model.permissions.RolePermission;
+import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
@@ -47,20 +53,38 @@ import lombok.extern.slf4j.Slf4j;
 @DomainService
 public class VerifyApiPathDomainService implements Validator<VerifyApiPathDomainService.Input> {
 
-    public record Input(String environmentId, String apiId, List<Path> paths) implements Validator.Input {}
+    /**
+     * @param caller who saves the paths, or {@code null} when unknown: then cross-host overlaps are rejected.
+     */
+    public record Input(String environmentId, String apiId, List<Path> paths, Caller caller) implements Validator.Input {
+        public Input(String environmentId, String apiId, List<Path> paths) {
+            this(environmentId, apiId, paths, null);
+        }
+    }
+
+    public record Caller(String organizationId, String userId) {}
+
+    private record HostAndPath(String host, String path) {
+        static HostAndPath of(Path path) {
+            return new HostAndPath(path.hasHost() ? path.getHost() : null, path.getPath());
+        }
+    }
 
     private final ApiQueryService apiSearchService;
     private final InstallationAccessQueryService installationAccessQueryService;
     private final ApiHostValidatorDomainService apiHostValidatorDomainService;
+    private final PermissionDomainService permissionDomainService;
 
     public VerifyApiPathDomainService(
         ApiQueryService apiSearchService,
         InstallationAccessQueryService installationAccessQueryService,
-        ApiHostValidatorDomainService apiHostValidatorDomainService
+        ApiHostValidatorDomainService apiHostValidatorDomainService,
+        PermissionDomainService permissionDomainService
     ) {
         this.apiSearchService = apiSearchService;
         this.installationAccessQueryService = installationAccessQueryService;
         this.apiHostValidatorDomainService = apiHostValidatorDomainService;
+        this.permissionDomainService = permissionDomainService;
     }
 
     @Override
@@ -83,7 +107,7 @@ public class VerifyApiPathDomainService implements Validator<VerifyApiPathDomain
 
         var sanitized = sanitizedBuilder.stream().map(Path.PathBuilder::build).toList();
 
-        return Result.ofBoth(new Input(input.environmentId, input.apiId, sanitized), errors);
+        return Result.ofBoth(new Input(input.environmentId, input.apiId, sanitized, input.caller), errors);
     }
 
     private List<Error> invalidDomainErrors(String environmentId, List<Path.PathBuilder> sanitizedBuilder) throws InvalidPathsException {
@@ -129,6 +153,9 @@ public class VerifyApiPathDomainService implements Validator<VerifyApiPathDomain
 
     private List<Error> unavailablePathErrors(Input input, List<Path.PathBuilder> sanitizedBuilder) {
         var errors = new ArrayList<Error>();
+        var paths = sanitizedBuilder.stream().map(Path.PathBuilder::build).toList();
+        var storedPaths = new ArrayList<Path>();
+        var pathsByOtherApiId = new LinkedHashMap<String, List<Path>>();
 
         apiSearchService
             .search(
@@ -139,11 +166,18 @@ public class VerifyApiPathDomainService implements Validator<VerifyApiPathDomain
                 null,
                 ApiFieldFilter.builder().pictureExcluded(true).build()
             )
-            .filter(api -> !api.getId().equals(input.apiId))
-            .map(VerifyApiPathDomainService::extractPaths)
-            .filter(CollectionUtils::isNotEmpty)
+            .forEach(api -> {
+                var apiPaths = extractPaths(api);
+                if (api.getId().equals(input.apiId)) {
+                    storedPaths.addAll(apiPaths);
+                } else if (CollectionUtils.isNotEmpty(apiPaths)) {
+                    pathsByOtherApiId.put(api.getId(), apiPaths);
+                }
+            });
+
+        pathsByOtherApiId
+            .values()
             .forEach(existingPaths -> {
-                var paths = sanitizedBuilder.stream().map(Path.PathBuilder::build).toList();
                 var pathsWithHost = getPathsWithHost(paths);
                 var existingPathsWithHost = getPathsWithHost(existingPaths);
 
@@ -159,7 +193,88 @@ public class VerifyApiPathDomainService implements Validator<VerifyApiPathDomain
                 pathsWithoutHosts.forEach(path -> findConflictingPathError(path, existingPathsWithoutHost).ifPresent(errors::add));
             });
 
+        hostCoverageError(input.caller, pathsNotStored(paths, storedPaths), pathsByOtherApiId).ifPresent(errors::add);
+
         return errors;
+    }
+
+    /**
+     * Acceptors with a host are tried before host-less ones on the gateway, so a path with a host takes the requests
+     * of the host-less paths it overlaps, on that host. Covering another API's paths reroutes its traffic, so only a
+     * caller who may update that API may do it. Only paths the API does not already have are checked, so that APIs
+     * overlapping before this check existed stay saveable. Overlaps beyond the first the caller may not make add no
+     * information and one permission lookup each.
+     */
+    private Optional<Error> hostCoverageError(Caller caller, List<Path> newPaths, Map<String, List<Path>> pathsByOtherApiId) {
+        var mayCover = coverageAllowance(caller);
+        return pathsByOtherApiId
+            .entrySet()
+            .stream()
+            .flatMap(entry ->
+                newPaths
+                    .stream()
+                    .flatMap(candidate ->
+                        entry
+                            .getValue()
+                            .stream()
+                            .filter(existing -> overlapAcrossHost(candidate, existing))
+                            .findFirst()
+                            .map(existing -> Map.entry(entry.getKey(), coverageError(candidate, existing)))
+                            .stream()
+                    )
+            )
+            .filter(conflict -> !mayCover.test(conflict.getKey()))
+            .map(Map.Entry::getValue)
+            .findFirst();
+    }
+
+    private Predicate<String> coverageAllowance(Caller caller) {
+        if (caller == null || caller.userId() == null) {
+            return apiId -> false;
+        }
+        var answers = new HashMap<String, Boolean>();
+        return apiId ->
+            answers.computeIfAbsent(apiId, id ->
+                permissionDomainService.hasPermission(
+                    caller.organizationId(),
+                    caller.userId(),
+                    RolePermission.API_DEFINITION,
+                    id,
+                    RolePermissionAction.UPDATE
+                )
+            );
+    }
+
+    private static List<Path> pathsNotStored(List<Path> candidatePaths, List<Path> storedPaths) {
+        var stored = storedPaths.stream().map(HostAndPath::of).collect(Collectors.toSet());
+        return candidatePaths
+            .stream()
+            .filter(path -> !stored.contains(HostAndPath.of(path)))
+            .toList();
+    }
+
+    private static boolean overlapAcrossHost(Path first, Path second) {
+        boolean onlyOneHasHost = first.hasHost() != second.hasHost();
+        boolean pathsOverlap = first.getPath().startsWith(second.getPath()) || second.getPath().startsWith(first.getPath());
+        return onlyOneHasHost && pathsOverlap;
+    }
+
+    private static Error coverageError(Path candidate, Path existing) {
+        if (candidate.hasHost()) {
+            return Error.severe(
+                "Path [%s%s] would take requests to path [%s] of another API",
+                candidate.getHost(),
+                candidate.getPath(),
+                existing.getPath()
+            );
+        }
+        return Error.severe(
+            "Path [%s] would be shadowed on host [%s] by path [%s%s] of another API",
+            candidate.getPath(),
+            existing.getHost(),
+            existing.getHost(),
+            existing.getPath()
+        );
     }
 
     private Optional<Error> findConflictingPathError(String path, List<String> existingPaths) {

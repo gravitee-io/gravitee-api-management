@@ -31,6 +31,7 @@ import io.gravitee.apim.core.api.exception.InvalidHostException;
 import io.gravitee.apim.core.api.exception.InvalidPathsException;
 import io.gravitee.apim.core.api.query_service.ApiQueryService;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
+import io.gravitee.apim.core.permission.domain_service.PermissionDomainService;
 import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.definition.model.v4.ConnectorFeature;
 import io.gravitee.definition.model.v4.ConnectorMode;
@@ -112,7 +113,12 @@ class ListenerValidationServiceImplTest {
             .when(entrypointService.validateConnectorConfiguration(any(String.class), any()))
             .thenAnswer(invocation -> invocation.getArgument(1));
         listenerValidationService = new ListenerValidationServiceImpl(
-            new VerifyApiPathDomainService(apiQueryService, installationAccessQueryService, apiHostValidatorDomainService),
+            new VerifyApiPathDomainService(
+                apiQueryService,
+                installationAccessQueryService,
+                apiHostValidatorDomainService,
+                mock(PermissionDomainService.class)
+            ),
             entrypointService,
             endpointService,
             corsValidationService,
