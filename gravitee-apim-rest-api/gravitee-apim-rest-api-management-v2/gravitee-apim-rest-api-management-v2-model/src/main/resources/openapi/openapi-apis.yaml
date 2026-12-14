@@ -420,11 +420,24 @@ paths:
                       ⚠️ Closed plans can't be reopened and every active subscriptions will also be closed. ⚠️
                   schema:
                       type: boolean
+                - name: acknowledged
+                  in: query
+                  required: false
+                  description: |-
+                      Federated API only: the caller acknowledges that the access of some subscriptions may remain in the
+                      provider (closed in Gravitee only, or rejected after their subscribe was sent).
+                  schema:
+                      type: boolean
+                      default: false
             tags:
                 - APIs
             summary: Delete an API
             description: |-
                 Delete a V2 or a V4 API.
+
+                For a federated API, its subscriptions are closed first: the call is refused, nothing closed, while the
+                provider cannot confirm one of their closes, or while a subscription's access may remain in the provider
+                and `acknowledged` is not true.
 
                 User must have API_DEFINITION[DELETE] permission.
             operationId: deleteApi
@@ -1975,10 +1988,62 @@ paths:
 
                 To delete APIs user must have ENVIRONMENT_API[DELETE] permission.
                 Only unpublished APIs will deleted. APIs that are published will be omitted!
+
+                Federated subscriptions of the APIs are closed first: the call is refused, nothing closed, while the provider
+                cannot confirm one of their closes. When a subscription's access may remain in the provider (closed in
+                Gravitee only, or rejected after its subscribe was sent), the call is refused unless `acknowledged` is true.
             operationId: deleteIngestedApis
+            parameters:
+                - name: acknowledged
+                  in: query
+                  required: false
+                  description: The caller acknowledges that the access of some subscriptions may remain in the provider.
+                  schema:
+                      type: boolean
+                      default: false
             responses:
                 "200":
                     $ref: "#/components/responses/DeletedIngestedApisResponse"
+                default:
+                    $ref: "#/components/responses/Error"
+    /environments/{envId}/applications/{applicationId}/_archive:
+        parameters:
+            - $ref: "#/components/parameters/envIdParam"
+            - name: applicationId
+              in: path
+              required: true
+              schema:
+                  type: string
+        post:
+            tags:
+                - Applications
+            summary: Archive an application
+            description: |-
+                Archive an application and close its subscriptions. The call is refused, nothing closed, while the provider
+                cannot confirm the close of one of its federated subscriptions.
+
+                With `closeInGraviteeOnly`, an environment admin closes in Gravitee only the federated subscriptions whose
+                close the provider cannot confirm; `acknowledged` must then be true, or the call is refused with the list
+                of the access requests that may remain in the provider.
+
+                User must have APPLICATION_DEFINITION[DELETE] permission.
+            operationId: archiveApplication
+            parameters:
+                - name: closeInGraviteeOnly
+                  in: query
+                  required: false
+                  schema:
+                      type: boolean
+                      default: false
+                - name: acknowledged
+                  in: query
+                  required: false
+                  schema:
+                      type: boolean
+                      default: false
+            responses:
+                "204":
+                    description: Application archived
                 default:
                     $ref: "#/components/responses/Error"
     # Integration Members
@@ -2367,6 +2432,38 @@ paths:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/Subscription"
+                default:
+                    $ref: "#/components/responses/Error"
+    /environments/{envId}/apis/{apiId}/subscriptions/{subscriptionId}/_close-in-gravitee-only:
+        parameters:
+            - $ref: "#/components/parameters/envIdParam"
+            - $ref: "#/components/parameters/apiIdParam"
+            - $ref: "#/components/parameters/subscriptionIdParam"
+        post:
+            tags:
+                - API Subscriptions
+            summary: Close a federated API subscription in Gravitee only
+            description: |-
+                Close an accepted or paused subscription of a federated API without the provider, when the provider cannot
+                confirm the close: the agent is offline, downgraded or held, or the provider no longer has the access.
+                Without `acknowledged: true` nothing changes: the answer carries the warning and the access requests to remove
+                in the provider. With it, the subscription is closed, labelled and audited, and the access requests stay watched.
+
+                User must be an environment administrator and have the API_SUBSCRIPTION[UPDATE] permission.
+            operationId: closeApiSubscriptionInGraviteeOnly
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/CloseSubscriptionInGraviteeOnly"
+                required: true
+            responses:
+                "200":
+                    description: The warning and the access requests to remove, and the subscription, closed once acknowledged.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/SubscriptionClosedInGraviteeOnly"
                 default:
                     $ref: "#/components/responses/Error"
     /environments/{envId}/apis/{apiId}/subscriptions/{subscriptionId}/_pause:
@@ -7129,6 +7226,11 @@ components:
                           enum:
                               - KUBERNETES
                               - MANAGEMENT
+                      brokerAccessStillLive:
+                          type: boolean
+                          description: |-
+                              Set on a paused federated mTLS subscription: pausing changes nothing in the provider, so the broker
+                              still accepts the application's certificate. Read-only.
         SubscriptionStatus:
             type: string
             description: The status of the subscription manageable by the api publisher.
@@ -7313,6 +7415,44 @@ components:
                     format: date-time
                     description: The datetime when the subscription ends. No ending date means the subscription never ends.
                     example: 2023-05-25T12:40:46.184Z
+
+        CloseSubscriptionInGraviteeOnly:
+            type: object
+            properties:
+                acknowledged:
+                    type: boolean
+                    default: false
+                    description: The caller acknowledges that the access may remain in the provider and must be removed there.
+        SubscriptionClosedInGraviteeOnly:
+            type: object
+            properties:
+                closed:
+                    type: boolean
+                    description: Whether the subscription was closed; false without the acknowledgement.
+                warning:
+                    type: string
+                    description: What may remain in the provider.
+                accessRequests:
+                    type: array
+                    description: The access requests to remove in the provider.
+                    items:
+                        $ref: "#/components/schemas/FederatedAccessRequest"
+                subscription:
+                    $ref: "#/components/schemas/Subscription"
+        FederatedAccessRequest:
+            type: object
+            description: |-
+                What a federated subscription may have created in the provider: its recorded identity, or the subscription id to
+                search for when no identity was confirmed.
+            properties:
+                subscriptionId:
+                    type: string
+                registrationId:
+                    type: string
+                accessRequestId:
+                    type: string
+                identityConfirmed:
+                    type: boolean
 
         RejectSubscription:
             type: object

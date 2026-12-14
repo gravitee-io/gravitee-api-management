@@ -21,6 +21,7 @@ import fixtures.SubscriptionFixtures;
 import io.gravitee.rest.api.management.v2.rest.model.BaseSubscription;
 import io.gravitee.rest.api.management.v2.rest.model.SubscriptionConsumerConfiguration;
 import io.gravitee.rest.api.model.SubscriptionEntity;
+import io.gravitee.rest.api.model.SubscriptionStatus;
 import java.util.List;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
@@ -59,6 +60,28 @@ public class SubscriptionMapperTest extends AbstractMapperTest {
         assertConfigurationEquals(
             subscriptionEntity.getConfiguration().getEntrypointConfiguration(),
             subscription.getConsumerConfiguration().getEntrypointConfiguration()
+        );
+    }
+
+    @Test
+    void should_report_the_broker_access_still_live_only_on_a_paused_federated_mtls_subscription() {
+        var paused = SubscriptionFixtures.aSubscriptionEntity().toBuilder().status(SubscriptionStatus.PAUSED).build();
+        var pausedMtls = paused.toBuilder().federatedMtlsCommonName("consumer-alpha").build();
+        var acceptedMtls = pausedMtls.toBuilder().status(SubscriptionStatus.ACCEPTED).build();
+        var corePausedMtls = io.gravitee.apim.core.subscription.model.SubscriptionEntity.builder()
+            .id("subscription-id")
+            .status(io.gravitee.apim.core.subscription.model.SubscriptionEntity.Status.PAUSED)
+            .federatedMtlsCommonName("consumer-alpha")
+            .build();
+
+        assertEquals(Boolean.TRUE, subscriptionMapper.map(pausedMtls).getBrokerAccessStillLive());
+        assertEquals(Boolean.TRUE, subscriptionMapper.map(corePausedMtls).getBrokerAccessStillLive());
+        assertNull(subscriptionMapper.map(paused).getBrokerAccessStillLive());
+        assertNull(subscriptionMapper.map(acceptedMtls).getBrokerAccessStillLive());
+        assertNull(
+            subscriptionMapper
+                .map(corePausedMtls.toBuilder().status(io.gravitee.apim.core.subscription.model.SubscriptionEntity.Status.ACCEPTED).build())
+                .getBrokerAccessStillLive()
         );
     }
 

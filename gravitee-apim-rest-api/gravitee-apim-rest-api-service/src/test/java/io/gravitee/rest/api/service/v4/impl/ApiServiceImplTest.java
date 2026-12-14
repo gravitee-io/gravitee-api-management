@@ -72,8 +72,10 @@ import io.gravitee.apim.core.api_product.domain_service.RemoveApiFromApiProducts
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.TechnicalDomainException;
+import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.flow.crud_service.FlowCrudService;
 import io.gravitee.apim.core.portal_page.domain_service.ApiDocumentationCleanupDomainService;
+import io.gravitee.apim.core.subscription.domain_service.FederatedSubscriptionsClosureDomainService;
 import io.gravitee.apim.core.subscription_form.domain_service.RemoveApiFromSubscriptionFormDomainService;
 import io.gravitee.common.event.EventManager;
 import io.gravitee.common.http.HttpMethod;
@@ -216,6 +218,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.context.SecurityContextImpl;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /**
  * @author Guillaume LAMIRAND (guillaume.lamirand at graviteesource.com)
@@ -786,6 +789,68 @@ public class ApiServiceImplTest {
         verify(planService).close(eq(GraviteeContext.getExecutionContext()), eq(PLAN_ID));
         verify(planService).delete(eq(GraviteeContext.getExecutionContext()), eq(PLAN_ID));
         verify(apiRepository).delete(eq(API_ID));
+    }
+
+    @Test
+    void should_close_the_subscriptions_of_a_federated_api_before_its_plans_and_end_the_watch_before_deleting_them() throws Exception {
+        var closure = mock(FederatedSubscriptionsClosureDomainService.class);
+        ReflectionTestUtils.setField(apiService, "federatedSubscriptionsClosureDomainService", closure);
+        api.setDefinitionVersion(DefinitionVersion.FEDERATED);
+        when(apiRepository.findById(API_ID)).thenReturn(Optional.of(api));
+        final PlanEntity planEntity = new PlanEntity();
+        planEntity.setId(PLAN_ID);
+        planEntity.setStatus(PlanStatus.PUBLISHED);
+        when(planSearchService.findByApi(eq(GraviteeContext.getExecutionContext()), any(GenericApiEntity.class), eq(false))).thenReturn(
+            Collections.singleton(planEntity)
+        );
+        SubscriptionEntity subscription = new SubscriptionEntity();
+        subscription.setId(SUBSCRIPTION_ID);
+        when(subscriptionService.findByApi(GraviteeContext.getExecutionContext(), API_ID)).thenReturn(Collections.singleton(subscription));
+
+        apiService.delete(GraviteeContext.getExecutionContext(), API_ID, true, true);
+
+        InOrder inOrder = inOrder(closure, planService, subscriptionService, apiRepository);
+        inOrder.verify(closure).checkLeftoversAcknowledged(List.of(SUBSCRIPTION_ID), true);
+        inOrder.verify(closure).closeAll(eq(List.of(SUBSCRIPTION_ID)), any());
+        inOrder.verify(closure).endWatchedLeftovers(eq(List.of(SUBSCRIPTION_ID)), any());
+        inOrder.verify(planService).close(GraviteeContext.getExecutionContext(), PLAN_ID);
+        inOrder.verify(subscriptionService).delete(GraviteeContext.getExecutionContext(), SUBSCRIPTION_ID);
+        inOrder.verify(apiRepository).delete(API_ID);
+    }
+
+    @Test
+    void should_delete_nothing_of_a_federated_api_when_its_leftovers_are_not_acknowledged() throws Exception {
+        var closure = mock(FederatedSubscriptionsClosureDomainService.class);
+        ReflectionTestUtils.setField(apiService, "federatedSubscriptionsClosureDomainService", closure);
+        api.setDefinitionVersion(DefinitionVersion.FEDERATED);
+        when(apiRepository.findById(API_ID)).thenReturn(Optional.of(api));
+        SubscriptionEntity subscription = new SubscriptionEntity();
+        subscription.setId(SUBSCRIPTION_ID);
+        when(subscriptionService.findByApi(GraviteeContext.getExecutionContext(), API_ID)).thenReturn(Collections.singleton(subscription));
+        doThrow(new ValidationDomainException("Solace access may remain"))
+            .when(closure)
+            .checkLeftoversAcknowledged(List.of(SUBSCRIPTION_ID), false);
+
+        assertThatThrownBy(() -> apiService.delete(GraviteeContext.getExecutionContext(), API_ID, true)).isInstanceOf(
+            ValidationDomainException.class
+        );
+
+        verify(closure, never()).closeAll(any(), any());
+        verify(planService, never()).close(any(), any());
+        verify(subscriptionService, never()).delete(any(), any());
+        verify(apiRepository, never()).delete(any());
+    }
+
+    @Test
+    void should_not_involve_the_federated_closure_for_a_non_federated_api() throws Exception {
+        var closure = mock(FederatedSubscriptionsClosureDomainService.class);
+        ReflectionTestUtils.setField(apiService, "federatedSubscriptionsClosureDomainService", closure);
+        when(apiRepository.findById(API_ID)).thenReturn(Optional.of(api));
+
+        apiService.delete(GraviteeContext.getExecutionContext(), API_ID, false);
+
+        verifyNoInteractions(closure);
+        verify(apiRepository).delete(API_ID);
     }
 
     @Test

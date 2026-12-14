@@ -69,6 +69,7 @@ import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.container.AsyncResponse;
 import jakarta.ws.rs.container.ResourceContext;
 import jakarta.ws.rs.container.Suspended;
@@ -243,10 +244,17 @@ public class IntegrationResource extends AbstractResource {
             @Permission(value = RolePermission.ENVIRONMENT_INTEGRATION, acls = { RolePermissionAction.DELETE }),
         }
     )
-    public DeletedIngestedApisResponse deleteIngestedApis(@PathParam("integrationId") String integrationId) {
+    public DeletedIngestedApisResponse deleteIngestedApis(
+        @PathParam("integrationId") String integrationId,
+        @QueryParam("acknowledged") boolean acknowledged
+    ) {
         AuditInfo audit = getAuditInfo();
 
-        var input = DeleteIngestedApisUseCase.Input.builder().integrationId(integrationId).auditInfo(audit).build();
+        var input = DeleteIngestedApisUseCase.Input.builder()
+            .integrationId(integrationId)
+            .auditInfo(audit)
+            .acknowledged(acknowledged)
+            .build();
         var output = deleteIngestedApisUseCase.execute(input);
 
         return new DeletedIngestedApisResponse().deleted(output.deleted()).skipped(output.skipped()).errors(output.errors());

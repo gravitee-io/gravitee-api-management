@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.gravitee.rest.api.model.context.OriginContext;
 import java.util.Date;
@@ -118,6 +119,10 @@ public class SubscriptionEntity {
     private SubscriptionConfigurationEntity configuration;
 
     private Map<String, String> metadata;
+
+    /** The certificate CN of a federated mTLS subscription; not part of this model's JSON. */
+    @JsonIgnore
+    private String federatedMtlsCommonName;
 
     private String failureCause;
 

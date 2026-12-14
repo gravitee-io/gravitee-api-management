@@ -20,6 +20,7 @@ import static io.gravitee.apim.core.integration.model.IntegrationSubscription.oA
 
 import io.gravitee.apim.core.exception.TechnicalDomainException;
 import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
+import io.gravitee.apim.core.integration.exception.IntegrationAgentRefusedException;
 import io.gravitee.apim.core.integration.exception.IntegrationDiscoveryException;
 import io.gravitee.apim.core.integration.exception.IntegrationIngestionException;
 import io.gravitee.apim.core.integration.exception.IntegrationSubscriptionException;
@@ -29,6 +30,7 @@ import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.apim.core.integration.model.IntegrationSubscription;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
+import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.infra.adapter.IntegrationAdapter;
 import io.gravitee.common.utils.TimeProvider;
@@ -58,6 +60,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import lombok.CustomLog;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
@@ -71,6 +74,8 @@ public class IntegrationAgentImpl implements IntegrationAgent {
 
     /** Providers whose agent restricts the access it grants with the subscription values. */
     private static final Set<String> PROVIDERS_RESTRICTING_ACCESS_WITH_VALUES = Set.of("solace");
+
+    static final String AGENT_OFFLINE_MESSAGE = "the agent is not connected";
 
     private final Optional<ExchangeController> exchangeController;
     private final IntegrationAgentCapabilities agentCapabilities;
@@ -244,6 +249,7 @@ public class IntegrationAgentImpl implements IntegrationAgent {
         if (subscription.getMetadata() != null) {
             metadata.putAll(subscription.getMetadata());
         }
+        metadata.keySet().removeAll(FederatedSubscriptionMetadata.MARK_KEYS);
         var payload = new UnsubscribeCommand.Payload(
             api.getProviderId(),
             Subscription.builder().graviteeSubscriptionId(subscription.getId()).metadata(metadata).build()
@@ -260,7 +266,19 @@ public class IntegrationAgentImpl implements IntegrationAgent {
                     }
                 })
         )
-            .andThen(Single.defer(() -> sendUnsubscribeCommand(new UnsubscribeCommand(payload), integrationId)))
+            // An unknown reading sends the close anyway: the command's own time-out decides.
+            .andThen(
+                Single.defer(() -> getAgentStatusFor(integrationId)).timeout(
+                    STATUS_READ_TIMEOUT.toMillis(),
+                    TimeUnit.MILLISECONDS,
+                    Single.just(Status.CONNECTED)
+                )
+            )
+            .flatMap(status ->
+                status == Status.CONNECTED || exchangeController.isEmpty()
+                    ? sendUnsubscribeCommand(new UnsubscribeCommand(payload), integrationId)
+                    : Single.error(new IntegrationAgentRefusedException(integrationId, AGENT_OFFLINE_MESSAGE))
+            )
             .flatMapCompletable(reply ->
                 reply.getCommandStatus() == CommandStatus.ERROR
                     ? Completable.error(new IntegrationSubscriptionException(reply.getErrorDetails()))

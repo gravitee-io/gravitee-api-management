@@ -35,8 +35,22 @@ public interface FederatedMtlsApprovalDomainService {
      */
     Approval prepare(SubscriptionEntity subscription, Plan plan, AuditInfo auditInfo);
 
-    /** Ends the approval in flight. A failure leaves it to its time bound. */
-    void finish(Approval approval);
+    /**
+     * Ends the approval in flight. A failure leaves it to its time bound. When nothing was sent, the reservation this
+     * approval created ends too; a reservation that existed before is left as it was.
+     */
+    void finish(Approval approval, boolean sent);
 
-    record Approval(String organizationId, String commonName, String reservationId, Date approvalInFlightUntil) {}
+    /**
+     * @param reservationCreated whether this approval created the reservation
+     * @param reservationUpdatedAt when this approval last wrote the reservation
+     */
+    record Approval(
+        String organizationId,
+        String commonName,
+        String reservationId,
+        Date approvalInFlightUntil,
+        boolean reservationCreated,
+        Date reservationUpdatedAt
+    ) {}
 }

@@ -44,7 +44,7 @@ import io.gravitee.apim.core.application_certificate.model.ClientCertificateStat
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.integration.model.MtlsRegistrationPrefix;
-import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomainService;
+import io.gravitee.apim.core.subscription.domain_service.FederatedSubscriptionsClosureDomainService;
 import io.gravitee.apim.core.utils.CollectionUtils;
 import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.common.data.domain.Page;
@@ -140,7 +140,6 @@ import io.gravitee.rest.api.service.exceptions.InvalidApplicationTypeException;
 import io.gravitee.rest.api.service.exceptions.PlanAlreadySubscribedException;
 import io.gravitee.rest.api.service.exceptions.ReservedClientIdPrefixException;
 import io.gravitee.rest.api.service.exceptions.RoleNotFoundException;
-import io.gravitee.rest.api.service.exceptions.SubscriptionNotClosableException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotPausedException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.impl.configuration.application.registration.client.register.ClientRegistrationResponse;
@@ -208,7 +207,7 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
     private SubscriptionService subscriptionService;
 
     @Autowired
-    private CloseSubscriptionDomainService closeSubscriptionDomainService;
+    private FederatedSubscriptionsClosureDomainService federatedSubscriptionsClosureDomainService;
 
     @Autowired
     private ApiKeyService apiKeyService;
@@ -1504,7 +1503,7 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
     }
 
     @Override
-    public void archive(final ExecutionContext executionContext, String applicationId) {
+    public void archive(final ExecutionContext executionContext, String applicationId, boolean closeInGraviteeOnly, boolean acknowledged) {
         try {
             log.debug("Delete application {}", applicationId);
 
@@ -1518,21 +1517,17 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
                 null
             );
 
-            subscriptions.forEach(subscription -> {
-                try {
-                    closeSubscriptionDomainService.closeSubscription(
-                        subscription.getId(),
-                        AuditInfo.builder()
-                            .organizationId(executionContext.getOrganizationId())
-                            .environmentId(executionContext.getEnvironmentId())
-                            .actor(getAuthenticatedUserAsAuditActor())
-                            .build()
-                    );
-                } catch (SubscriptionNotClosableException snce) {
-                    // Subscription cannot be closed because it is already closed or not yet accepted
-                    log.debug("The subscription cannot be closed: {}", snce.getMessage());
-                }
-            });
+            var subscriptionIds = subscriptions.stream().map(SubscriptionEntity::getId).toList();
+            var auditInfo = AuditInfo.builder()
+                .organizationId(executionContext.getOrganizationId())
+                .environmentId(executionContext.getEnvironmentId())
+                .actor(getAuthenticatedUserAsAuditActor())
+                .build();
+            if (closeInGraviteeOnly) {
+                federatedSubscriptionsClosureDomainService.closeAllOrInGraviteeOnly(subscriptionIds, acknowledged, auditInfo);
+            } else {
+                federatedSubscriptionsClosureDomainService.closeAll(subscriptionIds, auditInfo);
+            }
             // After the subscriptions are closed, so that their keys are revoked first.
             apiKeyService.deleteByApplication(applicationId);
 

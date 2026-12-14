@@ -21,6 +21,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
+import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.common.http.HttpStatusCode;
 import io.gravitee.rest.api.model.*;
 import io.gravitee.rest.api.model.application.TlsSettings;
@@ -94,6 +95,18 @@ public class ApplicationResourceTest extends AbstractResourceTest {
         assertEquals(HttpStatusCode.NO_CONTENT_204, response.getStatus());
 
         Mockito.verify(applicationService).archive(GraviteeContext.getExecutionContext(), APPLICATION_ID);
+    }
+
+    @Test
+    public void should_refuse_archiving_while_a_federated_close_cannot_be_confirmed() {
+        doThrow(new ValidationDomainException("Solace could not remove the access: the subscription is still active"))
+            .when(applicationService)
+            .archive(GraviteeContext.getExecutionContext(), APPLICATION_ID);
+
+        final Response response = target(APPLICATION_ID).request().delete();
+
+        assertEquals(HttpStatusCode.BAD_REQUEST_400, response.getStatus());
+        assertTrue(response.readEntity(String.class).contains("Solace could not remove the access: the subscription is still active"));
     }
 
     @Test

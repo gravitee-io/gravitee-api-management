@@ -42,10 +42,10 @@ import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtl
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
-import io.gravitee.apim.core.integration.model.IntegrationSubscription;
 import io.gravitee.apim.core.plan.domain_service.PlanExcludedGroupsDomainService;
 import io.gravitee.apim.core.subscription.domain_service.AcceptSubscriptionDomainService;
 import io.gravitee.apim.core.subscription.domain_service.RejectSubscriptionDomainService;
+import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.infra.adapter.SubscriptionAdapter;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.common.security.PKCS7Utils;
@@ -156,7 +156,6 @@ import java.util.Base64;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -743,7 +742,9 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
             subscription.setClientId(clientId);
             subscription.setClientCertificate(clientCertificate);
             subscription.setFederatedMtlsCommonName(federatedMtlsCommonName);
-            subscription.setMetadata(withStoredIdentityKeys(newSubscriptionEntity.getMetadata(), null));
+            subscription.setMetadata(
+                FederatedSubscriptionMetadata.withStoredApimOnlyKeys(newSubscriptionEntity.getMetadata(), null).orElse(null)
+            );
             subscription.setOrigin(newSubscriptionEntity.getOrigin().name());
 
             setSubscriptionConfig(newSubscriptionEntity.getConfiguration(), subscription);
@@ -1136,10 +1137,10 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
             subscription.setFailureCause(null);
             setSubscriptionConfig(subscriptionConfigEntity.getConfiguration(), subscription);
             subscription.setMetadata(
-                withStoredIdentityKeys(
+                FederatedSubscriptionMetadata.withStoredApimOnlyKeys(
                     federated ? federatedMetadata : subscriptionConfigEntity.getMetadata(),
                     previousSubscription.getMetadata()
-                )
+                ).orElse(null)
             );
 
             subscription = updateUnlessAlreadySubscribed(subscription, subscription.getPlan());
@@ -1223,32 +1224,6 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
         } catch (DuplicateKeyException e) {
             throw planAlreadySubscribed(plan, e);
         }
-    }
-
-    /**
-     * The identity keys are written from the agent's reply only: a caller's metadata can neither set, change nor remove
-     * them, so the stored ones are kept.
-     */
-    private static Map<String, String> withStoredIdentityKeys(Map<String, String> callerMetadata, Map<String, String> storedMetadata) {
-        if (callerMetadata == null && (storedMetadata == null || storedMetadata.isEmpty())) {
-            return null;
-        }
-        var metadata = new HashMap<String, String>();
-        if (callerMetadata != null) {
-            callerMetadata.forEach((key, value) -> {
-                if (!IntegrationSubscription.IDENTITY_METADATA_KEYS.contains(key)) {
-                    metadata.put(key, value);
-                }
-            });
-        }
-        if (storedMetadata != null) {
-            IntegrationSubscription.IDENTITY_METADATA_KEYS.forEach(key -> {
-                if (storedMetadata.containsKey(key)) {
-                    metadata.put(key, storedMetadata.get(key));
-                }
-            });
-        }
-        return metadata;
     }
 
     private AuditInfo federatedMtlsCaller(ExecutionContext executionContext) {
@@ -1373,10 +1348,10 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
                 Subscription previousSubscription = new Subscription(subscription);
                 setSubscriptionConfig(updateSubscription.getConfiguration(), subscription);
                 subscription.setMetadata(
-                    withStoredIdentityKeys(
+                    FederatedSubscriptionMetadata.withStoredApimOnlyKeys(
                         federated ? federatedMetadata : updateSubscription.getMetadata(),
                         previousSubscription.getMetadata()
-                    )
+                    ).orElse(null)
                 );
                 subscription.setUpdatedAt(new Date());
                 subscription.setStartingAt(updateSubscription.getStartingAt());
@@ -1940,6 +1915,13 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
             Subscription subscription = subscriptionRepository
                 .findById(subscriptionId)
                 .orElseThrow(() -> new SubscriptionNotFoundException(subscriptionId));
+
+            // A federated mTLS subscription stays closed or rejected: its access was removed from the provider, and the
+            // archive deleted the certificates its common name came from.
+            if (subscription.getFederatedMtlsCommonName() != null) {
+                log.debug("Subscription {} is a federated mTLS subscription: it is not restored", subscriptionId);
+                return convert(subscription);
+            }
 
             if (subscription.getStatus() == Subscription.Status.CLOSED || subscription.getStatus() == Subscription.Status.REJECTED) {
                 Subscription previousSubscription = new Subscription(subscription);
@@ -2642,6 +2624,7 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
             }
         }
         entity.setMetadata(subscription.getMetadata());
+        entity.setFederatedMtlsCommonName(subscription.getFederatedMtlsCommonName());
         entity.setFailureCause(subscription.getFailureCause());
         entity.setOrigin(subscription.getOrigin());
         return entity;

@@ -15,6 +15,7 @@
  */
 package io.gravitee.apim.core.subscription.domain_service;
 
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import io.gravitee.apim.core.DomainService;
 import io.gravitee.apim.core.api.crud_service.ApiCrudService;
 import io.gravitee.apim.core.api.model.Api;
@@ -27,25 +28,42 @@ import io.gravitee.apim.core.audit.model.ApplicationAuditLogEntity;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.audit.model.AuditProperties;
 import io.gravitee.apim.core.audit.model.event.SubscriptionAuditEvent;
+import io.gravitee.apim.core.integration.exception.IntegrationAgentRefusedException;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.notification.domain_service.TriggerNotificationDomainService;
 import io.gravitee.apim.core.notification.model.hook.SubscriptionClosedApiHookContext;
 import io.gravitee.apim.core.notification.model.hook.SubscriptionClosedApiProductHookContext;
 import io.gravitee.apim.core.notification.model.hook.SubscriptionClosedApplicationHookContext;
 import io.gravitee.apim.core.subscription.crud_service.SubscriptionCrudService;
+import io.gravitee.apim.core.subscription.exception.FederatedCloseRefusedException;
+import io.gravitee.apim.core.subscription.model.FederatedAccessRequest;
+import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
+import io.gravitee.apim.core.subscription.query_service.SolaceNotFoundQueryService;
+import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.definition.model.federation.FederatedApi;
 import io.gravitee.rest.api.model.context.OriginContext;
 import io.gravitee.rest.api.service.common.ExecutionContext;
+import jakarta.inject.Inject;
+import java.time.ZonedDateTime;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.regex.Pattern;
 import lombok.CustomLog;
 
 @CustomLog
 @DomainService
 public class CloseSubscriptionDomainService {
+
+    public static final String CLOSED_IN_GRAVITEE_ONLY_WARNING = "Solace access may remain: remove it in Event Portal";
+    static final int MAX_REASON_LENGTH = 500;
+    private static final Pattern CONTROL_CHARACTERS = Pattern.compile("\\p{Cntrl}");
+    static final String NOT_FOUND_REASON =
+        "Solace reports this access as not found: recreate it in Solace, or close the subscription in Gravitee only";
 
     private final SubscriptionCrudService subscriptionCrudService;
     private final RejectSubscriptionDomainService rejectSubscriptionDomainService;
@@ -55,9 +73,11 @@ public class CloseSubscriptionDomainService {
     private final RevokeApiKeyDomainService revokeApiKeyDomainService;
     private final ApiCrudService apiCrudService;
     private final IntegrationAgent integrationAgent;
+    // Until a read of the provider feeds it, every access counts as found.
+    private SolaceNotFoundQueryService solaceNotFoundQueryService = subscription -> false;
 
-    public static final String METADATA_CLOSED_WITH_OLD_AGENT = "closedWithOldAgent";
-    public static final String METADATA_CLOSED_WITH_OLD_AGENT_CLIENT_ID = "closedWithOldAgentClientId";
+    public static final String METADATA_CLOSED_WITH_OLD_AGENT = FederatedSubscriptionMetadata.CLOSED_WITH_OLD_AGENT;
+    public static final String METADATA_CLOSED_WITH_OLD_AGENT_CLIENT_ID = FederatedSubscriptionMetadata.CLOSED_WITH_OLD_AGENT_CLIENT_ID;
 
     public CloseSubscriptionDomainService(
         SubscriptionCrudService subscriptionCrudService,
@@ -77,6 +97,16 @@ public class CloseSubscriptionDomainService {
         this.revokeApiKeyDomainService = revokeApiKeyDomainService;
         this.apiCrudService = apiCrudService;
         this.integrationAgent = integrationAgent;
+    }
+
+    /** Why a close of this subscription is refused before anything is sent, when the provider reported its access missing. */
+    public Optional<String> notFoundRefusal(SubscriptionEntity subscription) {
+        return solaceNotFoundQueryService.isNotFound(subscription) ? Optional.of(NOT_FOUND_REASON) : Optional.empty();
+    }
+
+    @Inject
+    public void setSolaceNotFoundQueryService(SolaceNotFoundQueryService solaceNotFoundQueryService) {
+        this.solaceNotFoundQueryService = solaceNotFoundQueryService;
     }
 
     public SubscriptionEntity closeSubscription(String subscriptionId, AuditInfo auditInfo) {
@@ -112,7 +142,6 @@ public class CloseSubscriptionDomainService {
     }
 
     private SubscriptionEntity closeAcceptedOrPausedSubscription(SubscriptionEntity subscriptionEntity, Api api, AuditInfo auditInfo) {
-        var closed = subscriptionEntity.close();
         boolean isApiProduct = SubscriptionReferenceType.API_PRODUCT.equals(subscriptionEntity.getReferenceType());
 
         // Handle federated API unsubscribe (only for API subscriptions)
@@ -123,13 +152,155 @@ public class CloseSubscriptionDomainService {
                 api.getOriginContext() instanceof
                     OriginContext.Integration(Object ignored, String integrationId, Object ignored1, Object ignored2)
             ) {
-                integrationAgent.unsubscribe(integrationId, federatedApi, subscriptionEntity).blockingAwait();
-                if (integrationAgent.closesWithOldAgent(integrationId)) {
-                    closed = labelClosedWithOldAgent(closed);
-                }
+                return closeConfirmedByIntegration(subscriptionEntity, integrationId, federatedApi, auditInfo);
             }
         }
 
+        return close(subscriptionEntity, subscriptionEntity.close(), auditInfo);
+    }
+
+    /**
+     * The subscription is closed only once the agent confirmed that the provider removed its access. The close request is
+     * recorded before the command is sent, and stays recorded unless the command was refused before being sent: an error
+     * reply does not tell whether the provider removed the access.
+     */
+    private SubscriptionEntity closeConfirmedByIntegration(
+        SubscriptionEntity subscriptionEntity,
+        String integrationId,
+        FederatedApi federatedApi,
+        AuditInfo auditInfo
+    ) {
+        // A later read would complete a recorded close of an access already reported missing: refused before recording it.
+        if (solaceNotFoundQueryService.isNotFound(subscriptionEntity)) {
+            createAudit(
+                subscriptionEntity,
+                new AuditedCloseRefusal(subscriptionEntity, NOT_FOUND_REASON),
+                auditInfo,
+                SubscriptionAuditEvent.SUBSCRIPTION_CLOSE_REFUSED
+            );
+            throw new FederatedCloseRefusedException(subscriptionEntity.getId(), NOT_FOUND_REASON);
+        }
+        var requested = subscriptionCrudService.update(
+            FederatedSubscriptionMetadata.with(
+                subscriptionEntity,
+                Map.of(FederatedSubscriptionMetadata.CLOSE_REQUESTED_AT, String.valueOf(TimeProvider.instantNow().toEpochMilli()))
+            )
+        );
+        try {
+            integrationAgent.unsubscribe(integrationId, federatedApi, requested).blockingAwait();
+        } catch (RuntimeException e) {
+            throw refuseClose(requested, subscriptionEntity, integrationId, e, auditInfo);
+        }
+        var closed = FederatedSubscriptionMetadata.without(requested, FederatedSubscriptionMetadata.CLOSE_REQUESTED_AT).close();
+        if (integrationAgent.closesWithOldAgent(integrationId)) {
+            closed = labelClosedWithOldAgent(closed);
+        }
+        return close(subscriptionEntity, closed, auditInfo);
+    }
+
+    private FederatedCloseRefusedException refuseClose(
+        SubscriptionEntity requested,
+        SubscriptionEntity beforeRequest,
+        String integrationId,
+        RuntimeException failure,
+        AuditInfo auditInfo
+    ) {
+        var reason = refusalReason(failure.getMessage());
+        log.warn("The agent of integration {} did not confirm the close of subscription {}: {}", integrationId, requested.getId(), reason);
+        var stored = requested;
+        // A refusal before sending puts back the request of an earlier attempt that was sent, or none: after a send, the
+        // provider may still remove the access.
+        if (failure instanceof IntegrationAgentRefusedException) {
+            var earlierRequest = FederatedSubscriptionMetadata.has(beforeRequest, FederatedSubscriptionMetadata.CLOSE_REQUESTED_AT)
+                ? beforeRequest.getMetadata().get(FederatedSubscriptionMetadata.CLOSE_REQUESTED_AT)
+                : null;
+            stored = subscriptionCrudService.update(
+                earlierRequest == null
+                    ? FederatedSubscriptionMetadata.without(requested, FederatedSubscriptionMetadata.CLOSE_REQUESTED_AT)
+                    : FederatedSubscriptionMetadata.with(
+                        requested,
+                        Map.of(FederatedSubscriptionMetadata.CLOSE_REQUESTED_AT, earlierRequest)
+                    )
+            );
+        }
+        createAudit(requested, new AuditedCloseRefusal(stored, reason), auditInfo, SubscriptionAuditEvent.SUBSCRIPTION_CLOSE_REFUSED);
+        return new FederatedCloseRefusedException(requested.getId(), reason);
+    }
+
+    /** The provider's reason as callers and audits get it: one line, at most {@value #MAX_REASON_LENGTH} characters. */
+    static String refusalReason(String message) {
+        var reason = message == null ? "" : CONTROL_CHARACTERS.matcher(message).replaceAll(" ").strip();
+        if (reason.isEmpty()) {
+            return "no reason given";
+        }
+        return reason.length() > MAX_REASON_LENGTH ? reason.substring(0, MAX_REASON_LENGTH) : reason;
+    }
+
+    /**
+     * Completes a close whose request is recorded, once the provider was read without the access: the agent removed it
+     * before its answer was lost. Any other subscription is returned as is.
+     */
+    public SubscriptionEntity completeRequestedClose(String subscriptionId, AuditInfo auditInfo) {
+        var subscription = subscriptionCrudService.get(subscriptionId);
+        if (
+            !FederatedSubscriptionMetadata.has(subscription, FederatedSubscriptionMetadata.CLOSE_REQUESTED_AT) ||
+            (subscription.getStatus() != SubscriptionEntity.Status.ACCEPTED && subscription.getStatus() != SubscriptionEntity.Status.PAUSED)
+        ) {
+            return subscription;
+        }
+        return close(
+            subscription,
+            FederatedSubscriptionMetadata.without(subscription, FederatedSubscriptionMetadata.CLOSE_REQUESTED_AT).close(),
+            auditInfo
+        );
+    }
+
+    /**
+     * Closes an accepted or paused federated subscription without the provider: labelled, so what it created there can be
+     * found and removed, and audited with the acknowledgement and the access requests to remove.
+     */
+    public SubscriptionEntity closeInGraviteeOnly(
+        SubscriptionEntity subscription,
+        List<FederatedAccessRequest> accessRequests,
+        AuditInfo auditInfo
+    ) {
+        var closed = subscriptionCrudService.update(
+            FederatedSubscriptionMetadata.with(
+                FederatedSubscriptionMetadata.without(subscription, FederatedSubscriptionMetadata.CLOSE_REQUESTED_AT),
+                Map.of(FederatedSubscriptionMetadata.CLOSED_IN_GRAVITEE_ONLY, "true")
+            ).close()
+        );
+        triggerNotifications(closed, auditInfo);
+        createAudit(
+            subscription,
+            new AuditedCloseInGraviteeOnly(closed, true, accessRequests),
+            closed.getUpdatedAt(),
+            auditInfo,
+            SubscriptionAuditEvent.SUBSCRIPTION_CLOSED_IN_GRAVITEE_ONLY
+        );
+        revokeApiKeys(subscription, auditInfo);
+        return closed;
+    }
+
+    /** Audits that the caller acknowledged the access of this subscription may remain in the provider when deleting it. */
+    public void auditLeftoverAcknowledged(SubscriptionEntity leftover, FederatedAccessRequest accessRequest, AuditInfo auditInfo) {
+        createAudit(
+            leftover,
+            new AuditedCloseInGraviteeOnly(leftover, true, List.of(accessRequest)),
+            TimeProvider.now(),
+            auditInfo,
+            SubscriptionAuditEvent.SUBSCRIPTION_LEFTOVER_ACKNOWLEDGED
+        );
+    }
+
+    /** The audited value of a close in Gravitee only, or of an acknowledged leftover. */
+    record AuditedCloseInGraviteeOnly(
+        @JsonUnwrapped SubscriptionEntity subscription,
+        boolean acknowledged,
+        List<FederatedAccessRequest> accessRequests
+    ) {}
+
+    private SubscriptionEntity close(SubscriptionEntity subscriptionEntity, SubscriptionEntity closed, AuditInfo auditInfo) {
         var closedSubscriptionEntity = subscriptionCrudService.update(closed);
 
         triggerNotifications(closedSubscriptionEntity, auditInfo);
@@ -141,17 +312,20 @@ public class CloseSubscriptionDomainService {
         return closedSubscriptionEntity;
     }
 
+    /** The audited value of a refused close: the subscription as stored, and why the agent did not confirm. */
+    record AuditedCloseRefusal(@JsonUnwrapped SubscriptionEntity subscription, String closeRefusal) {}
+
     /**
      * The close may have missed an access request created under an earlier client id: kept so it can be searched for once
      * the agent reports recorded identities.
      */
     private static SubscriptionEntity labelClosedWithOldAgent(SubscriptionEntity closed) {
-        var metadata = closed.getMetadata() != null ? new HashMap<>(closed.getMetadata()) : new HashMap<String, String>();
-        metadata.put(METADATA_CLOSED_WITH_OLD_AGENT, "true");
+        var label = new HashMap<String, String>();
+        label.put(METADATA_CLOSED_WITH_OLD_AGENT, "true");
         if (closed.getClientId() != null) {
-            metadata.put(METADATA_CLOSED_WITH_OLD_AGENT_CLIENT_ID, closed.getClientId());
+            label.put(METADATA_CLOSED_WITH_OLD_AGENT_CLIENT_ID, closed.getClientId());
         }
-        return closed.toBuilder().metadata(metadata).build();
+        return FederatedSubscriptionMetadata.with(closed, label);
     }
 
     private SubscriptionEntity rejectSubscription(SubscriptionEntity subscriptionEntity, AuditInfo auditInfo) {
@@ -219,9 +393,27 @@ public class CloseSubscriptionDomainService {
         AuditInfo auditInfo,
         SubscriptionAuditEvent event
     ) {
+        createAudit(subscriptionEntity, updatedSubscription, updatedSubscription.getUpdatedAt(), auditInfo, event);
+    }
+
+    private void createAudit(
+        SubscriptionEntity subscriptionEntity,
+        AuditedCloseRefusal refusal,
+        AuditInfo auditInfo,
+        SubscriptionAuditEvent event
+    ) {
+        createAudit(subscriptionEntity, refusal, TimeProvider.now(), auditInfo, event);
+    }
+
+    private void createAudit(
+        SubscriptionEntity subscriptionEntity,
+        Object updatedSubscription,
+        ZonedDateTime createdAt,
+        AuditInfo auditInfo,
+        SubscriptionAuditEvent event
+    ) {
         String referenceId = subscriptionEntity.referenceIdOrApiId();
         boolean isApiProduct = SubscriptionReferenceType.API_PRODUCT == subscriptionEntity.getReferenceType();
-        var createdAt = updatedSubscription.getUpdatedAt();
 
         if (referenceId != null && isApiProduct) {
             auditDomainService.createApiProductAuditLog(

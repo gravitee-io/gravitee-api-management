@@ -827,6 +827,44 @@ class IntegrationAgentImplTest {
         @BeforeEach
         void setUp() {
             lenient().when(controller.sendCommand(any(), any())).thenReturn(Single.just(new UnsubscribeReply("command-id")));
+            lenient()
+                .when(controller.channelsMetricsForTarget(INTEGRATION_ID))
+                .thenReturn(Flowable.just(ChannelMetric.builder().id("c1").targetId(INTEGRATION_ID).active(true).primary(true).build()));
+        }
+
+        @Test
+        void should_refuse_without_sending_while_the_agent_is_not_connected() {
+            when(controller.channelsMetricsForTarget(INTEGRATION_ID)).thenReturn(Flowable.empty());
+
+            unsubscribe()
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertError(error -> {
+                    assertThat(error).isInstanceOf(IntegrationAgentRefusedException.class).hasMessage("the agent is not connected");
+                    return true;
+                });
+            Mockito.verify(controller, Mockito.never()).sendCommand(any(), any());
+        }
+
+        @Test
+        void should_send_the_close_when_the_agent_status_is_not_read_in_time() {
+            when(controller.channelsMetricsForTarget(INTEGRATION_ID)).thenReturn(Flowable.never());
+
+            unsubscribe().test().awaitDone(10, TimeUnit.SECONDS).assertComplete();
+            Mockito.verify(controller).sendCommand(any(UnsubscribeCommand.class), eq(INTEGRATION_ID));
+        }
+
+        @Test
+        void should_report_an_error_when_the_close_command_gets_no_reply() {
+            when(controller.sendCommand(any(), any())).thenReturn(Single.error(new RuntimeException("No reply received in time")));
+
+            unsubscribe()
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertError(error -> {
+                    assertThat(error).isInstanceOf(IntegrationSubscriptionException.class).hasMessage("No reply received in time");
+                    return true;
+                });
         }
 
         @Test
@@ -876,6 +914,50 @@ class IntegrationAgentImplTest {
                 Subscription.METADATA_CONSUMER_KEY,
                 "granted-client-id"
             );
+        }
+
+        @Test
+        void should_send_the_identity_but_not_the_marks_only_apim_writes() {
+            agent
+                .unsubscribe(
+                    INTEGRATION_ID,
+                    ApiDefinitionFixtures.aFederatedApi().toBuilder().id("gravitee-api-id").providerId("api-provider-id").build(),
+                    SubscriptionEntity.builder()
+                        .id("subscription-id")
+                        .metadata(
+                            Map.of(
+                                "registrationId",
+                                "registration-id",
+                                "closeRequestedAt",
+                                "1",
+                                "subscribeCommandSentAt",
+                                "1",
+                                "subscribeCommandOrganizationId",
+                                "org-1",
+                                "closedInGraviteeOnly",
+                                "true",
+                                "closedWithOldAgent",
+                                "true",
+                                "closedWithOldAgentClientId",
+                                "client-id"
+                            )
+                        )
+                        .build()
+                )
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertComplete();
+
+            var captor = ArgumentCaptor.forClass(Command.class);
+            Mockito.verify(controller).sendCommand(captor.capture(), eq(INTEGRATION_ID));
+            assertThat(captor.getValue())
+                .extracting(Command::getPayload)
+                .isEqualTo(
+                    new UnsubscribeCommand.Payload(
+                        "api-provider-id",
+                        new Subscription("subscription-id", null, null, null, Map.of("registrationId", "registration-id"))
+                    )
+                );
         }
 
         @Test

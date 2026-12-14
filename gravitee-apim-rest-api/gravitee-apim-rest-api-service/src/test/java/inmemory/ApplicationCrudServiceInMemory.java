@@ -42,6 +42,10 @@ public class ApplicationCrudServiceInMemory implements ApplicationCrudService, I
         return storage
             .stream()
             .filter(application -> applicationId.equals(application.getId()))
+            .filter(
+                application ->
+                    environmentId == null || application.getEnvironmentId() == null || environmentId.equals(application.getEnvironmentId())
+            )
             .findFirst()
             .orElseThrow(() -> new ApplicationNotFoundException(applicationId));
     }

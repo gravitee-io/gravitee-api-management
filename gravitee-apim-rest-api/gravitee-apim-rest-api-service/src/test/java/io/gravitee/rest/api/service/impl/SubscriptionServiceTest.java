@@ -28,6 +28,7 @@ import static java.util.Arrays.asList;
 import static java.util.Collections.singleton;
 import static java.util.Collections.singletonList;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.AdditionalAnswers.returnsFirstArg;
@@ -160,6 +161,7 @@ import io.gravitee.rest.api.service.v4.PlanSearchService;
 import io.gravitee.rest.api.service.v4.validation.SubscriptionValidationService;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.Collections;
@@ -4576,6 +4578,29 @@ public class SubscriptionServiceTest {
         assertThatThrownBy(() -> subscriptionService.restore(GraviteeContext.getExecutionContext(), SUBSCRIPTION_ID)).isInstanceOf(
             PlanAlreadySubscribedException.class
         );
+    }
+
+    @Test
+    public void should_leave_a_closed_or_rejected_federated_mtls_subscription_as_it_is_on_restore() throws Exception {
+        for (var status : List.of(Subscription.Status.CLOSED, Subscription.Status.REJECTED)) {
+            Subscription federatedMtls = buildTestSubscription(SUBSCRIPTION_ID, API_ID, status, PLAN_ID, APPLICATION_ID, SUBSCRIBER_ID);
+            federatedMtls.setFederatedMtlsCommonName("consumer-alpha");
+            when(subscriptionRepository.findById(SUBSCRIPTION_ID)).thenReturn(Optional.of(federatedMtls));
+
+            var restored = new ArrayList<SubscriptionEntity>();
+            assertThatCode(() ->
+                restored.add(subscriptionService.restore(GraviteeContext.getExecutionContext(), SUBSCRIPTION_ID))
+            ).doesNotThrowAnyException();
+
+            assertThat(restored)
+                .singleElement()
+                .satisfies(entity -> {
+                    assertThat(entity.getStatus()).isEqualTo(SubscriptionStatus.valueOf(status.name()));
+                    assertThat(entity.getFederatedMtlsCommonName()).isEqualTo("consumer-alpha");
+                });
+        }
+        verify(subscriptionRepository, never()).update(any());
+        verifyNoInteractions(auditService);
     }
 
     @Test

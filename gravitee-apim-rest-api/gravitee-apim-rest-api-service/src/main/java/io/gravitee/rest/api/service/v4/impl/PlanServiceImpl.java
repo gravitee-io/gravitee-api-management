@@ -29,7 +29,7 @@ import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.flow.crud_service.FlowCrudService;
 import io.gravitee.apim.core.flow.domain_service.ApiResourceNames;
 import io.gravitee.apim.core.flow.domain_service.FlowValidationDomainService;
-import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomainService;
+import io.gravitee.apim.core.subscription.domain_service.FederatedSubscriptionsClosureDomainService;
 import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.definition.model.v4.flow.Flow;
 import io.gravitee.definition.model.v4.plan.PlanMode;
@@ -46,6 +46,7 @@ import io.gravitee.repository.management.model.flow.FlowReferenceType;
 import io.gravitee.rest.api.model.PageEntity;
 import io.gravitee.rest.api.model.PlanSecurityEntity;
 import io.gravitee.rest.api.model.PlansConfigurationEntity;
+import io.gravitee.rest.api.model.SubscriptionEntity;
 import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import io.gravitee.rest.api.model.v4.nativeapi.NativePlanEntity;
@@ -76,7 +77,6 @@ import io.gravitee.rest.api.service.exceptions.PlanInvalidException;
 import io.gravitee.rest.api.service.exceptions.PlanNotFoundException;
 import io.gravitee.rest.api.service.exceptions.PlanNotYetPublishedException;
 import io.gravitee.rest.api.service.exceptions.PlanWithSubscriptionsException;
-import io.gravitee.rest.api.service.exceptions.SubscriptionNotClosableException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.exceptions.UnauthorizedPlanSecurityTypeException;
 import io.gravitee.rest.api.service.impl.AbstractService;
@@ -137,7 +137,7 @@ public class PlanServiceImpl extends AbstractService implements PlanService {
     private SubscriptionService subscriptionService;
 
     @Autowired
-    private CloseSubscriptionDomainService closeSubscriptionDomainService;
+    private FederatedSubscriptionsClosureDomainService federatedSubscriptionsClosureDomainService;
 
     @Autowired
     private PageService pageService;
@@ -512,16 +512,10 @@ public class PlanServiceImpl extends AbstractService implements PlanService {
                     .environmentId(executionContext.getEnvironmentId())
                     .actor(getAuthenticatedUserAsAuditActor())
                     .build();
-                subscriptionService
-                    .findByPlan(executionContext, planId)
-                    .forEach(subscription -> {
-                        try {
-                            closeSubscriptionDomainService.closeSubscription(subscription.getId(), auditInfo);
-                        } catch (SubscriptionNotClosableException snce) {
-                            // subscription status could not be closed (already closed or rejected)
-                            // ignore it
-                        }
-                    });
+                federatedSubscriptionsClosureDomainService.closeAll(
+                    subscriptionService.findByPlan(executionContext, planId).stream().map(SubscriptionEntity::getId).toList(),
+                    auditInfo
+                );
             }
 
             // Save plan

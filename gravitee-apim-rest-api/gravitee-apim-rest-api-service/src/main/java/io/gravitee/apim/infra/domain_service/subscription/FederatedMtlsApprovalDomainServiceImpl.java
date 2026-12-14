@@ -119,18 +119,27 @@ public class FederatedMtlsApprovalDomainServiceImpl implements FederatedMtlsAppr
                 );
             });
 
-        var reservation = cnReservationDomainService.reserve(organizationId, applicationId, subscription.getEnvironmentId(), commonName);
+        var reserved = cnReservationDomainService.reserve(organizationId, applicationId, subscription.getEnvironmentId(), commonName);
+        var reservation = reserved.reservation();
         var now = TimeProvider.instantNow();
         var inFlightUntil = Date.from(now.plus(APPROVAL_IN_FLIGHT_BOUND));
         // Updating the reservation makes a "Release CN" that read it before fail; one that ran meanwhile removed it.
         if (!cnReservationCrudService.markApprovalInFlight(reservation.id(), inFlightUntil, Date.from(now))) {
             throw refused(subscription, String.format("the reservation of the CN '%s' was released meanwhile: approve again", commonName));
         }
-        return new Approval(organizationId, commonName, reservation.id(), inFlightUntil);
+        return new Approval(organizationId, commonName, reservation.id(), inFlightUntil, reserved.created(), Date.from(now));
     }
 
     @Override
-    public void finish(Approval approval) {
+    public void finish(Approval approval, boolean sent) {
+        if (!sent && approval.reservationCreated()) {
+            try {
+                // Unchanged since this approval wrote it: no other approval took it meanwhile.
+                cnReservationCrudService.deleteIfUnchanged(approval.reservationId(), approval.reservationUpdatedAt());
+            } catch (RuntimeException e) {
+                log.warn("Failed to end CN reservation {}, created by an approval that sent nothing", approval.reservationId(), e);
+            }
+        }
         try {
             cnReservationCrudService.clearApprovalInFlight(approval.reservationId(), approval.approvalInFlightUntil());
         } catch (RuntimeException e) {

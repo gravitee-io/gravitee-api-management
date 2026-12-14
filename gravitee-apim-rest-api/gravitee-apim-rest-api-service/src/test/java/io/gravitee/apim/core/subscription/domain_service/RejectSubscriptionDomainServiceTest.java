@@ -517,4 +517,22 @@ public class RejectSubscriptionDomainServiceTest {
     private SubscriptionEntity rejectById(SubscriptionEntity subscription) {
         return cut.reject(subscription.getId(), "reason", AUDIT_INFO);
     }
+
+    @Test
+    void should_refuse_to_reject_a_federated_mtls_subscription_when_no_withdrawal_is_wired() {
+        var pending = SubscriptionFixtures.aSubscription()
+            .toBuilder()
+            .id("federated-mtls-subscription")
+            .applicationId(APPLICATION_ID)
+            .planId(PLAN_PUBLISHED)
+            .status(SubscriptionEntity.Status.PENDING)
+            .federatedMtlsCommonName("consumer-alpha")
+            .build();
+        subscriptionCrudService.initWith(List.of(pending));
+
+        assertThatThrownBy(() -> cut.reject(pending, "withdrawn", AUDIT_INFO))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessage("Rejecting a federated mTLS subscription is not supported");
+        assertThat(subscriptionCrudService.get("federated-mtls-subscription").getStatus()).isEqualTo(SubscriptionEntity.Status.PENDING);
+    }
 }
