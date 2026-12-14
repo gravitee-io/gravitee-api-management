@@ -17,14 +17,17 @@ package io.gravitee.rest.api.management.rest.resource;
 
 import static io.gravitee.common.http.HttpStatusCode.*;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 
 import io.gravitee.rest.api.model.MediaEntity;
+import io.gravitee.rest.api.rest.security.StoredImageResponse;
 import io.gravitee.rest.api.service.exceptions.ApiMediaNotFoundException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import jakarta.ws.rs.client.Invocation;
+import jakarta.ws.rs.core.Response;
 import org.glassfish.jersey.server.ResourceConfig;
 import org.junit.Before;
 import org.junit.Test;
@@ -78,6 +81,38 @@ public class ApiMediaResourceTest extends AbstractResourceTest {
     @Test
     public void shouldReturn204IfGrantedOnDeleteByHashAndApi() {
         assertEquals(NO_CONTENT_204, mediaRequest().delete().getStatus());
+    }
+
+    @Test
+    public void should_serve_a_stored_png_media_inline() {
+        givenStoredMedia("image", "png");
+
+        final Response response = mediaRequest().get();
+
+        assertEquals(OK_200, response.getStatus());
+        assertEquals("image/png", response.getHeaderString("Content-Type"));
+        assertNull(response.getHeaderString("Content-Disposition"));
+        assertEquals(StoredImageResponse.CONTENT_SECURITY_POLICY, response.getHeaderString("Content-Security-Policy"));
+    }
+
+    @Test
+    public void should_serve_a_stored_media_of_another_type_as_an_attachment() {
+        givenStoredMedia("text", "html");
+
+        final Response response = mediaRequest().get();
+
+        assertEquals(OK_200, response.getStatus());
+        assertEquals("application/octet-stream", response.getHeaderString("Content-Type"));
+        assertEquals("attachment", response.getHeaderString("Content-Disposition"));
+        assertEquals(StoredImageResponse.CONTENT_SECURITY_POLICY, response.getHeaderString("Content-Security-Policy"));
+    }
+
+    private void givenStoredMedia(String type, String subType) {
+        MediaEntity media = new MediaEntity();
+        media.setType(type);
+        media.setSubType(subType);
+        media.setData("content".getBytes());
+        when(mediaService.findByHashAndApiId(MEDIA_HASH, API_ID)).thenReturn(media);
     }
 
     private Invocation.Builder mediaRequest() {
