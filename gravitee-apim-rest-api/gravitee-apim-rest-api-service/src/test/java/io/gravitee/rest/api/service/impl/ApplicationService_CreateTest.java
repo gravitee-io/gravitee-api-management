@@ -17,11 +17,15 @@ package io.gravitee.rest.api.service.impl;
 
 import static io.gravitee.repository.management.model.Application.METADATA_CLIENT_CERTIFICATE;
 import static io.gravitee.repository.management.model.Application.METADATA_CLIENT_ID;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import io.gravitee.apim.core.application.domain_service.ValidateApplicationImagesDomainService;
+import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.infra.domain_service.application.ValidateApplicationImagesDomainServiceImpl;
 import io.gravitee.definition.model.Origin;
 import io.gravitee.repository.exceptions.DuplicateKeyException;
 import io.gravitee.repository.exceptions.TechnicalException;
@@ -58,6 +62,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.MockitoJUnitRunner;
 
 /**
@@ -109,6 +114,10 @@ public class ApplicationService_CreateTest {
 
     @Mock
     private ClientRegistrationService clientRegistrationService;
+
+    @Spy
+    private ValidateApplicationImagesDomainService validateApplicationImagesDomainService =
+        new ValidateApplicationImagesDomainServiceImpl();
 
     @Before
     public void setup() {
@@ -660,5 +669,25 @@ public class ApplicationService_CreateTest {
         // Verify that the additionalClientMetadata is handled properly
         assertNotNull(applicationEntity);
         assertEquals(APPLICATION_NAME, applicationEntity.getName());
+    }
+
+    @Test
+    public void should_not_create_with_an_unsupported_picture_or_background() throws TechnicalException {
+        when(newApplication.getSettings()).thenReturn(ApplicationSettings.builder().app(new SimpleApplicationSettings()).build());
+        for (String image : List.of(
+            "data:text/html;base64,Y29udGVudA==",
+            "data:image/svg+xml;base64,Y29udGVudA==",
+            "data:image/SVG+xml;base64,Y29udGVudA=="
+        )) {
+            when(newApplication.getPicture()).thenReturn(image);
+            when(newApplication.getBackground()).thenReturn(image);
+
+            assertThatThrownBy(() -> applicationService.create(EXECUTION_CONTEXT, newApplication, USER_NAME))
+                .isInstanceOf(ValidationDomainException.class)
+                .hasMessage(
+                    "Invalid application picture: unsupported image media type, Invalid application background: unsupported image media type"
+                );
+        }
+        verify(applicationRepository, never()).create(any());
     }
 }
