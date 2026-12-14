@@ -35,6 +35,7 @@ import io.gravitee.alert.api.trigger.command.AlertNotificationCommand;
 import io.gravitee.alert.api.trigger.command.Command;
 import io.gravitee.alert.api.trigger.command.Handler;
 import io.gravitee.alert.api.trigger.command.ResolvePropertyCommand;
+import io.gravitee.apim.core.installation.domain_service.InstallationTypeDomainService;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.common.utils.UUID;
 import io.gravitee.node.api.configuration.Configuration;
@@ -68,6 +69,7 @@ import io.gravitee.rest.api.service.ApiService;
 import io.gravitee.rest.api.service.ApplicationService;
 import io.gravitee.rest.api.service.ConfigService;
 import io.gravitee.rest.api.service.EnvironmentService;
+import io.gravitee.rest.api.service.OrganizationService;
 import io.gravitee.rest.api.service.ParameterService;
 import io.gravitee.rest.api.service.PlanService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
@@ -80,6 +82,7 @@ import io.gravitee.rest.api.service.exceptions.AlertUnavailableException;
 import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
 import io.gravitee.rest.api.service.exceptions.ApplicationNotFoundException;
 import io.gravitee.rest.api.service.exceptions.NodeAlertNotAllowedInCloudException;
+import io.gravitee.rest.api.service.exceptions.OrganizationNotFoundException;
 import io.gravitee.rest.api.service.exceptions.PlanNotFoundException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.impl.alert.EmailNotifierConfiguration;
@@ -96,6 +99,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.CustomLog;
 import org.springframework.beans.factory.InitializingBean;
@@ -141,6 +145,8 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
 
     private final EnvironmentService environmentService;
     private final ConfigService configService;
+    private final OrganizationService organizationService;
+    private final InstallationTypeDomainService installationTypeDomainService;
 
     @Autowired
     public AlertServiceImpl(
@@ -157,7 +163,9 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
         @Lazy ApiRepository apiRepository,
         AlertTriggerConverter alertTriggerConverter,
         EnvironmentService environmentService,
-        ConfigService configService
+        ConfigService configService,
+        @Lazy OrganizationService organizationService,
+        InstallationTypeDomainService installationTypeDomainService
     ) {
         this.configuration = configuration;
         this.mapper = mapper;
@@ -173,6 +181,8 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
         this.alertTriggerConverter = alertTriggerConverter;
         this.environmentService = environmentService;
         this.configService = configService;
+        this.organizationService = organizationService;
+        this.installationTypeDomainService = installationTypeDomainService;
     }
 
     @Override
@@ -212,7 +222,8 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
             executionContext,
             alertTriggerEntity,
             alertTriggerEntity.getReferenceType(),
-            alertTriggerEntity.getReferenceId()
+            alertTriggerEntity.getReferenceId(),
+            new HashMap<>()
         );
 
         // Obviously, we are not deploying rule templates :)
@@ -251,7 +262,8 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
                 executionContext,
                 alertTriggerEntity,
                 updateAlertTrigger.getReferenceType(),
-                updateAlertTrigger.getReferenceId()
+                updateAlertTrigger.getReferenceId(),
+                new HashMap<>()
             );
 
             // Obviously, we are not deploying rule templates :)
@@ -554,7 +566,8 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
         final ExecutionContext executionContext,
         final AlertTriggerEntity trigger,
         final AlertReferenceType referenceType,
-        final String referenceId
+        final String referenceId,
+        final Map<String, Optional<String>> cockpitIds
     ) {
         // Notifications
         List<Notification> notifications = trigger.getNotifications();
@@ -580,10 +593,46 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
         // add filter matching reference type (api, application or environment)
         if (referenceType == APPLICATION || referenceType == API) {
             filters.add(StringCondition.equals(referenceType.name().toLowerCase(), referenceId).build());
+            if (installationTypeDomainService.isMultiTenant()) {
+                filters.add(
+                    StringCondition.matches(
+                        ORGANIZATION.name().toLowerCase(),
+                        organizationPattern(executionContext.getOrganizationId(), cockpitIds)
+                    ).build()
+                );
+            }
         } else if (referenceType == AlertReferenceType.ENVIRONMENT) {
             EnvironmentEntity environment = environmentService.findById(referenceId);
             filters.add(stringMatchesCondition(ENVIRONMENT, environment.getId()));
-            filters.add(stringMatchesCondition(ORGANIZATION, environment.getOrganizationId()));
+            filters.add(
+                stringMatchesCondition(
+                    ORGANIZATION,
+                    installationTypeDomainService.isMultiTenant()
+                        ? organizationPattern(environment.getOrganizationId(), cockpitIds)
+                        : environment.getOrganizationId()
+                )
+            );
+        }
+    }
+
+    /**
+     * On a multi-tenant installation, events can carry the organization's Cockpit id instead of its APIM id, so the
+     * organization pattern accepts both. Cockpit ids are looked up once per organization through {@code cockpitIds}.
+     */
+    private String organizationPattern(String organizationId, Map<String, Optional<String>> cockpitIds) {
+        String cockpitId = cockpitIds.computeIfAbsent(organizationId, this::findCockpitId).orElse(null);
+        if (cockpitId == null || cockpitId.isBlank() || cockpitId.equals(organizationId)) {
+            return Pattern.quote(organizationId);
+        }
+        return "(?:" + Pattern.quote(organizationId) + "|" + Pattern.quote(cockpitId) + ")";
+    }
+
+    private Optional<String> findCockpitId(String organizationId) {
+        try {
+            return Optional.ofNullable(organizationService.findById(organizationId).getCockpitId());
+        } catch (OrganizationNotFoundException e) {
+            log.warn("Organization [{}] not found, its alerts only match its APIM id", organizationId);
+            return Optional.empty();
         }
     }
 
@@ -685,6 +734,7 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
         triggerProvider.addListener(
             (TriggerProvider.OnConnectionListener) () -> {
                 log.info("Connected to alerting system. Sync alert triggers...");
+                Map<String, Optional<String>> cockpitIds = new HashMap<>();
                 // On reconnect, ensure to push all the triggers again
                 findAll()
                     .stream()
@@ -698,7 +748,8 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
                             executionContext,
                             alertTriggerEntity,
                             alertTriggerEntity.getReferenceType(),
-                            alertTriggerEntity.getReferenceId()
+                            alertTriggerEntity.getReferenceId(),
+                            cockpitIds
                         );
                         triggerOrCancelAlert(alertTriggerEntity);
                     });
