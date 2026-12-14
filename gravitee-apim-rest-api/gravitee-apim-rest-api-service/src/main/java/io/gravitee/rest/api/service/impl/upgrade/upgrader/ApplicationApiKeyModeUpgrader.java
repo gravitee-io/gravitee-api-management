@@ -32,6 +32,7 @@ import io.gravitee.repository.management.model.Plan;
 import io.gravitee.repository.management.model.Subscription;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -83,7 +84,7 @@ public class ApplicationApiKeyModeUpgrader implements Upgrader {
             .forEach(application -> {
                 if (application.getApiKeyMode() == null || application.getApiKeyMode() == UNSPECIFIED) {
                     Long apiKeysSubscriptionCount = apiKeySubscriptionsCountByApplication.getOrDefault(application.getId(), 0L);
-                    updateApplicationApiKeyMode(application, apiKeysSubscriptionCount > 1 ? EXCLUSIVE : UNSPECIFIED);
+                    updateApplicationApiKeyMode(application.getId(), apiKeysSubscriptionCount > 1 ? EXCLUSIVE : UNSPECIFIED);
                 }
             });
         return true;
@@ -106,12 +107,17 @@ public class ApplicationApiKeyModeUpgrader implements Upgrader {
             .collect(groupingBy(Subscription::getApplication, counting()));
     }
 
-    private void updateApplicationApiKeyMode(Application application, ApiKeyMode apiKeyMode) {
-        application.setApiKeyMode(apiKeyMode);
+    private void updateApplicationApiKeyMode(String applicationId, ApiKeyMode apiKeyMode) {
         try {
-            applicationRepository.update(application);
+            // A listing may leave out fields such as the picture, and updating from it would erase them.
+            Optional<Application> storedApplication = applicationRepository.findById(applicationId);
+            if (storedApplication.isPresent()) {
+                Application application = storedApplication.get();
+                application.setApiKeyMode(apiKeyMode);
+                applicationRepository.update(application);
+            }
         } catch (TechnicalException e) {
-            LOGGER.error("Failed to set EXCLUSIVE ApiKeyMode to application {}", application.getId(), e);
+            LOGGER.error("Failed to set EXCLUSIVE ApiKeyMode to application {}", applicationId, e);
         }
     }
 }
