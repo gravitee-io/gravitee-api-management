@@ -60,8 +60,13 @@ public class ValidateApplicationCRDDomainService implements Validator<ValidateAp
         var errors = new ArrayList<Error>();
         var sanitizedBuilder = input.spec().toBuilder();
         // The import updates only an application of the environment and creates any other: only that one's stored state is checked
-        var application = findApplication(input.spec().getId(), input.auditInfo().environmentId());
+        var requestedId = input.spec().getId();
+        var application = findApplication(requestedId, input.auditInfo().environmentId());
         var applicationId = application.map(BaseApplicationEntity::getId).orElse(null);
+        if (application.isEmpty() && isUsed(requestedId)) {
+            // The import would create the application with that id, which the repository refuses
+            errors.add(Error.severe("Application id [%s] is already used.", requestedId));
+        }
 
         groupsValidator
             .validateAndSanitize(
@@ -108,6 +113,10 @@ public class ValidateApplicationCRDDomainService implements Validator<ValidateAp
         );
 
         return Validator.Result.ofBoth(new Input(input.auditInfo(), sanitizedSpec), errors);
+    }
+
+    private boolean isUsed(String applicationId) {
+        return findApplication(applicationId, null).isPresent();
     }
 
     private Optional<BaseApplicationEntity> findApplication(String applicationId, String environmentId) {
