@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -53,6 +54,8 @@ import io.gravitee.gamma.rest.core.observability.filter.exception.UnsupportedObs
 import io.gravitee.gamma.rest.core.observability.filter.model.FilterCondition;
 import io.gravitee.gamma.rest.core.observability.filter.model.FilterOperator;
 import io.gravitee.gamma.rest.core.observability.filter.model.RecordType;
+import io.gravitee.gamma.rest.core.observability.filter.model.Signal;
+import io.gravitee.gamma.rest.core.observability.filter.model.StaticFilters;
 import io.gravitee.gamma.rest.core.observability.logs.model.ApiReference;
 import io.gravitee.gamma.rest.core.observability.logs.model.AuthzDecision;
 import io.gravitee.gamma.rest.core.observability.logs.model.EntrypointScope;
@@ -74,6 +77,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -585,6 +589,47 @@ class ObservabilityLogsDataPortAdapterTest {
 
             assertThat(captureSearchFilters().uri()).isEqualTo("/api/v1/users");
         }
+
+        @Test
+        void should_translate_an_endpoint_prefix_as_typed() {
+            stubEmptySearchResult();
+            var query = queryWith(new FilterCondition("ENDPOINT", FilterOperator.STARTS_WITH, List.of("https://backend.example.com")));
+
+            adapter.searchLogs(ORG, ENV, query);
+
+            assertThat(captureSearchFilters().endpoint()).isEqualTo("https://backend.example.com");
+        }
+    }
+
+    /**
+     * A logs catalog entry this adapter does not translate is refused, so the chip would change nothing.
+     * API and ENTRYPOINT are applied before this switch. AUTHZ_* and GUARDRAIL* are decision logs,
+     * including the filter named GUARDRAIL.
+     */
+    @Test
+    void every_logs_catalog_filter_should_reach_the_search_query() {
+        stubEmptySearchResult();
+        var unfiltered = captureSearchFiltersAfter(List.of());
+        var softly = new SoftAssertions();
+
+        for (StaticFilters filter : StaticFilters.values()) {
+            var spec = filter.toSpec();
+            if (!spec.signals().contains(Signal.LOGS) || appliedOutsideThisTranslation(filter)) {
+                continue;
+            }
+            for (FilterOperator operator : spec.operators()) {
+                clearInvocations(connectionLogsCrudService);
+                var filtered = captureSearchFiltersAfter(
+                    List.of(new FilterCondition(filter.filterName(), operator, List.of(sampleValue(filter))))
+                );
+                softly
+                    .assertThat(filtered)
+                    .as("Filter %s with operator %s does not reach the search query", filter.filterName(), operator)
+                    .isNotEqualTo(unfiltered);
+            }
+        }
+
+        softly.assertAll();
     }
 
     @Nested
@@ -1103,6 +1148,29 @@ class ObservabilityLogsDataPortAdapterTest {
         var captor = ArgumentCaptor.forClass(SearchLogsFilters.class);
         verify(connectionLogsCrudService).searchApiConnectionLogs(any(), captor.capture(), any(), any());
         return captor.getValue();
+    }
+
+    private SearchLogsFilters captureSearchFiltersAfter(List<FilterCondition> conditions) {
+        adapter.searchLogs(ORG, ENV, queryWith(conditions.toArray(FilterCondition[]::new)));
+        return captureSearchFilters();
+    }
+
+    private static boolean appliedOutsideThisTranslation(StaticFilters filter) {
+        var name = filter.name();
+        return "API".equals(name) || "ENTRYPOINT".equals(name) || name.startsWith("AUTHZ_") || name.startsWith("GUARDRAIL");
+    }
+
+    private static String sampleValue(StaticFilters filter) {
+        var values = filter.toSpec().enumValues();
+        if (values != null && !values.isEmpty()) {
+            return values.getFirst().value();
+        }
+        return switch (filter) {
+            case HTTP_STATUS -> "200";
+            case HTTP_GATEWAY_RESPONSE_TIME -> "10";
+            case ENDPOINT -> "https://backend.example.com";
+            default -> "sample";
+        };
     }
 
     /**
