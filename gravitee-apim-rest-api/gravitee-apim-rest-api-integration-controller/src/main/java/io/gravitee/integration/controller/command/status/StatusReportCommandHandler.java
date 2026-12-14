@@ -33,6 +33,7 @@ import io.gravitee.integration.api.model.WatchedItemStatus;
 import io.gravitee.integration.controller.command.IntegrationCommandContext;
 import io.reactivex.rxjava3.core.Scheduler;
 import io.reactivex.rxjava3.core.Single;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -190,25 +191,27 @@ public class StatusReportCommandHandler implements CommandHandler<StatusReportCo
         );
     }
 
-    private static Map<String, IntegrationAgentState.Broker> toBrokers(List<BrokerStatus> brokers) {
+    /** One broker per messaging service of a product; a service without cloud service id arrives with no state, kept as is. */
+    private static Map<String, List<IntegrationAgentState.Broker>> toBrokers(List<BrokerStatus> brokers) {
         if (brokers == null) {
             return null;
         }
-        var result = new HashMap<String, IntegrationAgentState.Broker>();
+        var result = new HashMap<String, List<IntegrationAgentState.Broker>>();
         brokers
             .stream()
             .filter(Objects::nonNull)
             .forEach(broker ->
-                result.put(
-                    broker.productId(),
-                    new IntegrationAgentState.Broker(
-                        broker.messagingServiceId(),
-                        broker.cloudServiceId(),
-                        nameOf(broker.serviceState()),
-                        nameOf(broker.basicAuth()),
-                        nameOf(broker.managementPort())
+                result
+                    .computeIfAbsent(broker.productId(), productId -> new ArrayList<>())
+                    .add(
+                        new IntegrationAgentState.Broker(
+                            broker.messagingServiceId(),
+                            broker.cloudServiceId(),
+                            nameOf(broker.serviceState()),
+                            nameOf(broker.basicAuth()),
+                            nameOf(broker.managementPort())
+                        )
                     )
-                )
             );
         return result;
     }

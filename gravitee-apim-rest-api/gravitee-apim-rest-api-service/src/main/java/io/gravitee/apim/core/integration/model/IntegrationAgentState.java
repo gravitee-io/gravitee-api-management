@@ -16,9 +16,11 @@
 package io.gravitee.apim.core.integration.model;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 
 /**
  * What APIM knows about the agent of an API integration, from its last connection.
@@ -28,7 +30,8 @@ import java.util.Set;
  * @param recordedOrganizationId the first provider organization an {@link #IDENTITY} agent read for this integration
  * @param lastOrganizationId the organization of the latest read by an {@link #IDENTITY} agent, null when that read failed
  * @param productPlanSettings the plan setting the agent applied per provider product id, null when it reported none
- * @param brokers the broker the agent read per provider product id, null when it reported none
+ * @param brokers the brokers the agent read per provider product id, one per messaging service sorted by its id, null when
+ *     it reported none
  * @param statusSyncFailure why the status sync of the current connection could not start, null when it started
  */
 public record IntegrationAgentState(
@@ -37,7 +40,7 @@ public record IntegrationAgentState(
     String recordedOrganizationId,
     String lastOrganizationId,
     Map<String, ProductPlanSetting> productPlanSettings,
-    Map<String, Broker> brokers,
+    Map<String, List<Broker>> brokers,
     String statusSyncFailure
 ) {
     public static final String MTLS = "mtls";
@@ -67,8 +70,8 @@ public record IntegrationAgentState(
     }
 
     /**
-     * The broker behind one provider product, as the agent last read it. The states are the agent's names, kept as
-     * read so that a value added by a newer agent is not lost.
+     * One messaging service of a provider product, as the agent last read it. The states are the agent's names, kept as
+     * read so that a value added by a newer agent is not lost; both are null when the service has no cloud service id.
      */
     public record Broker(String messagingServiceId, String cloudServiceId, String serviceState, String basicAuth, String managementPort) {}
 
@@ -122,22 +125,34 @@ public record IntegrationAgentState(
     }
 
     /**
-     * Records the brokers of a report, keyed by the provider's product id. A report without brokers (null) changes nothing, an
-     * empty one clears them. A product whose broker has no messaging service keeps its last value. An entry without product id
-     * is skipped.
+     * Records the brokers of a report, keyed by the provider's product id, one per messaging service. A report without brokers
+     * (null) changes nothing, an empty one clears them. The brokers of a product are kept one per messaging service, sorted by
+     * its id, so that the same read in another order changes nothing. A product reported with no messaging service keeps its
+     * last brokers. An entry without product id is skipped.
      */
-    public IntegrationAgentState withBrokers(Map<String, Broker> reported) {
+    public IntegrationAgentState withBrokers(Map<String, List<Broker>> reported) {
         if (reported == null) {
             return this;
         }
-        var stored = brokers != null ? brokers : Map.<String, Broker>of();
-        var result = new HashMap<String, Broker>();
-        reported.forEach((productId, broker) -> {
-            if (productId == null || broker == null) {
+        var stored = brokers != null ? brokers : Map.<String, List<Broker>>of();
+        var result = new HashMap<String, List<Broker>>();
+        reported.forEach((productId, productBrokers) -> {
+            if (productId == null || productBrokers == null) {
                 return;
             }
+            var byService = new TreeMap<String, Broker>();
+            productBrokers
+                .stream()
+                .filter(broker -> broker != null && broker.messagingServiceId() != null)
+                .forEach(broker -> byService.put(broker.messagingServiceId(), broker));
             var last = stored.get(productId);
-            result.put(productId, broker.messagingServiceId() == null && last != null ? last : broker);
+            if (byService.isEmpty() && last != null) {
+                result.put(productId, last);
+            } else if (byService.isEmpty()) {
+                result.put(productId, productBrokers.stream().filter(Objects::nonNull).toList());
+            } else {
+                result.put(productId, List.copyOf(byService.values()));
+            }
         });
         return new IntegrationAgentState(
             capabilities,

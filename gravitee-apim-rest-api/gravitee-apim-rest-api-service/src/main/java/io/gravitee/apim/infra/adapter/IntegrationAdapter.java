@@ -23,6 +23,11 @@ import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.apim.core.integration.model.ProductPlanSetting;
 import io.gravitee.integration.api.model.PlanSecurityType;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.MappingConstants;
@@ -54,6 +59,12 @@ public interface IntegrationAdapter {
 
     @Mapping(target = "revision", ignore = true)
     io.gravitee.repository.management.model.integration.IntegrationAgentState toRepository(IntegrationAgentState agentState);
+
+    default Map<String, List<io.gravitee.repository.management.model.integration.IntegrationAgentState.Broker>> toRepositoryBrokers(
+        Map<String, List<IntegrationAgentState.Broker>> brokers
+    ) {
+        return SPECIFIC_API_INTEGRATION_ADAPTER.toRepositoryBrokers(brokers);
+    }
 
     IntegrationApi map(io.gravitee.integration.api.model.Api source, String integrationId);
 
@@ -88,6 +99,45 @@ public interface IntegrationAdapter {
         Integration.ApiIntegration toEntity(io.gravitee.repository.management.model.Integration integration);
 
         io.gravitee.repository.management.model.Integration toRepository(Integration.ApiIntegration integration);
+
+        default Map<String, List<io.gravitee.repository.management.model.integration.IntegrationAgentState.Broker>> toRepositoryBrokers(
+            Map<String, List<IntegrationAgentState.Broker>> brokers
+        ) {
+            return mapBrokers(brokers, broker ->
+                new io.gravitee.repository.management.model.integration.IntegrationAgentState.Broker(
+                    broker.messagingServiceId(),
+                    broker.cloudServiceId(),
+                    broker.serviceState(),
+                    broker.basicAuth(),
+                    broker.managementPort()
+                )
+            );
+        }
+
+        default Map<String, List<IntegrationAgentState.Broker>> toEntityBrokers(
+            Map<String, List<io.gravitee.repository.management.model.integration.IntegrationAgentState.Broker>> brokers
+        ) {
+            return mapBrokers(brokers, broker ->
+                new IntegrationAgentState.Broker(
+                    broker.getMessagingServiceId(),
+                    broker.getCloudServiceId(),
+                    broker.getServiceState(),
+                    broker.getBasicAuth(),
+                    broker.getManagementPort()
+                )
+            );
+        }
+
+        private static <S, T> Map<String, List<T>> mapBrokers(Map<String, List<S>> brokers, Function<S, T> mapper) {
+            if (brokers == null) {
+                return null;
+            }
+            var mapped = new HashMap<String, List<T>>();
+            brokers.forEach((productId, productBrokers) ->
+                mapped.put(productId, stream(productBrokers).filter(Objects::nonNull).map(mapper).toList())
+            );
+            return mapped;
+        }
 
         /**
          * A value written by another APIM version must not make the integration unreadable: an unknown source reads as

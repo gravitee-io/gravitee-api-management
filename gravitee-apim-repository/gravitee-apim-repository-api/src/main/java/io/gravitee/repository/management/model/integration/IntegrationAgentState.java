@@ -38,7 +38,7 @@ public class IntegrationAgentState {
     private String lastOrganizationId;
 
     private Map<String, ProductPlanSetting> productPlanSettings;
-    private Map<String, Broker> brokers;
+    private Map<String, List<Broker>> brokers;
     private String statusSyncFailure;
 
     /**

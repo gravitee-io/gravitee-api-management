@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.entry;
 
 import fixtures.core.model.IntegrationFixture;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -282,11 +283,11 @@ class IntegrationAgentStateTest {
 
         @Test
         void should_keep_the_brokers_when_the_report_carries_none_and_clear_them_on_an_empty_list() {
-            var state = IntegrationAgentState.initial().withBrokers(Map.of("product-1", BROKER));
+            var state = IntegrationAgentState.initial().withBrokers(Map.of("product-1", List.of(BROKER)));
 
             var kept = new AtomicReference<IntegrationAgentState>();
             assertThatCode(() -> kept.set(state.withBrokers(null))).doesNotThrowAnyException();
-            assertThat(kept.get().brokers()).containsExactly(entry("product-1", BROKER));
+            assertThat(kept.get().brokers()).containsExactly(entry("product-1", List.of(BROKER)));
             assertThat(state.withBrokers(Map.of()).brokers()).isEmpty();
         }
 
@@ -294,16 +295,30 @@ class IntegrationAgentStateTest {
         void should_keep_the_last_broker_of_a_product_reported_without_messaging_service() {
             var noService = new IntegrationAgentState.Broker(null, null, "READ_FAILED", null, null);
             var state = IntegrationAgentState.initial()
-                .withBrokers(Map.of("product-1", BROKER))
-                .withBrokers(Map.of("product-1", noService, "product-2", noService));
+                .withBrokers(Map.of("product-1", List.of(BROKER)))
+                .withBrokers(Map.of("product-1", List.of(noService), "product-2", List.of(noService)));
 
-            assertThat(state.brokers()).containsOnly(entry("product-1", BROKER), entry("product-2", noService));
+            assertThat(state.brokers()).containsOnly(entry("product-1", List.of(BROKER)), entry("product-2", List.of(noService)));
+        }
+
+        @Test
+        void should_keep_one_broker_per_messaging_service_of_a_product_sorted_by_service() {
+            var disabled = new IntegrationAgentState.Broker("ms-2", "cs-2", "EXISTS", "DISABLED", null);
+            var noCloudService = new IntegrationAgentState.Broker("ms-0", null, null, null, null);
+            var noService = new IntegrationAgentState.Broker(null, null, "READ_FAILED", null, null);
+            var reread = new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "DISABLED", null);
+
+            var state = IntegrationAgentState.initial().withBrokers(
+                Map.of("product-1", Arrays.asList(disabled, BROKER, null, noService, noCloudService, reread))
+            );
+
+            assertThat(state.brokers()).containsOnly(entry("product-1", List.of(noCloudService, reread, disabled)));
         }
 
         @Test
         void should_skip_a_broker_without_product() {
-            var reported = new HashMap<String, IntegrationAgentState.Broker>();
-            reported.put(null, BROKER);
+            var reported = new HashMap<String, List<IntegrationAgentState.Broker>>();
+            reported.put(null, List.of(BROKER));
             reported.put("product-1", null);
 
             assertThat(IntegrationAgentState.initial().withBrokers(reported).brokers()).isEmpty();
@@ -324,7 +339,7 @@ class IntegrationAgentStateTest {
         void should_keep_brokers_and_failure_on_an_organization_read() {
             var state = IntegrationAgentState.initial()
                 .connected(UPGRADED, "org-1")
-                .withBrokers(Map.of("product-1", BROKER))
+                .withBrokers(Map.of("product-1", List.of(BROKER)))
                 .withStatusSyncFailure("failure")
                 .organizationRead("org-1");
 
