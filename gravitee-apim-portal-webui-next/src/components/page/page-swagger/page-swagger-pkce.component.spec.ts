@@ -27,6 +27,7 @@ import { AppTestingModule } from '../../../testing/app-testing.module';
 
 // Jest resolves swagger-ui to its CommonJS build, which never had the PKCE bug. The application builder (esbuild)
 // resolves its browser ES core bundle instead, so this suite runs the swagger-ui that esbuild bundles for the app.
+// The `browser.import` entry of swagger-ui's exports map selects that file, so the platform is the only option it needs.
 jest.mock('swagger-ui', () => mockSwaggerUiBundledLikeThePortalBuild());
 
 function mockSwaggerUiBundledLikeThePortalBuild(): unknown {
@@ -40,8 +41,6 @@ function mockSwaggerUiBundledLikeThePortalBuild(): unknown {
       write: false,
       format: 'iife',
       platform: 'browser',
-      mainFields: ['es2020', 'es2015', 'browser', 'module', 'main'],
-      conditions: ['es2020', 'es2015', 'module'],
       define: { 'process.env.NODE_ENV': '"production"' },
       logLevel: 'error',
     });
