@@ -21,6 +21,8 @@ import io.gravitee.apim.core.utils.CollectionUtils;
 import io.gravitee.apim.rest.api.automation.exception.HRIDNotFoundException;
 import io.gravitee.apim.rest.api.automation.helpers.ApiIdResolver;
 import io.gravitee.apim.rest.api.automation.helpers.HRIDHelper;
+import io.gravitee.apim.rest.api.automation.resource.ApiDocumentationResource;
+import io.gravitee.apim.rest.api.automation.resource.ApiDocumentationsResource;
 import io.gravitee.apim.rest.api.automation.resource.ApiResource;
 import io.gravitee.apim.rest.api.automation.resource.ApiSubscriptionResource;
 import io.gravitee.apim.rest.api.automation.resource.ApiSubscriptionsResource;
@@ -64,6 +66,12 @@ public class PermissionsFilter implements ContainerRequestFilter {
     static final String API_HRID_PATH_PARAM = "apiHrid";
     static final String HRID_CONTAINS_UUID_QUERY_PARAM = "hridContainsUUID";
     static final String HRID_CONTAINS_API_QUERY_UUID_PARAM = "hridContainsApiUUID";
+    private static final List<Class<?>> API_UUID_FLAG_RESOURCES = List.of(
+        ApiSubscriptionsResource.class,
+        ApiSubscriptionResource.class,
+        ApiDocumentationsResource.class,
+        ApiDocumentationResource.class
+    );
 
     @Context
     protected ResourceInfo resourceInfo;
@@ -219,9 +227,7 @@ public class PermissionsFilter implements ContainerRequestFilter {
         if (ApiResource.class.isAssignableFrom(resourceClass)) {
             return hridContainsUUID(requestContext, HRID_CONTAINS_UUID_QUERY_PARAM) || isSetHridHeaderSentOnGet(requestContext);
         }
-        if (
-            ApiSubscriptionsResource.class.isAssignableFrom(resourceClass) || ApiSubscriptionResource.class.isAssignableFrom(resourceClass)
-        ) {
+        if (API_UUID_FLAG_RESOURCES.stream().anyMatch(resource -> resource.isAssignableFrom(resourceClass))) {
             return hridContainsUUID(requestContext, HRID_CONTAINS_API_QUERY_UUID_PARAM);
         }
         return false;

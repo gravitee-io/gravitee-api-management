@@ -27,6 +27,7 @@ import io.gravitee.apim.core.portal_page.model.AutomationMetadata;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationApi;
 import io.gravitee.apim.core.portal_page.query_service.PortalPageContentQueryService;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -51,6 +52,8 @@ public class PortalListingSyncDomainService {
             .stream()
             .filter(entry -> !newHrids.contains(entry.apiHrid()))
             .toList();
+        // Paths are chosen on the items as the validation saw them, before the dropped entries are removed
+        var segments = navigationItemEntryMaterializer.segments(auditInfo, portalId, listing.getApis());
         for (var entry : entriesToRemove) {
             navigationItemEntryMaterializer.dematerialize(auditInfo, portalId, entry.apiId(auditInfo));
         }
@@ -59,7 +62,7 @@ public class PortalListingSyncDomainService {
             var envFolders = apiFolderSubtreeReconciler.loadAllFoldersInEnv(auditInfo.environmentId());
             for (var entry : listing.getApis()) {
                 var apiId = entry.apiId(auditInfo);
-                var navApi = navigationItemEntryMaterializer.upsert(auditInfo, portalId, apiId, entry);
+                var navApi = navigationItemEntryMaterializer.upsert(auditInfo, portalId, apiId, entry, segments.get(entry));
                 var currentFolders = apiFolderSubtreeReconciler.collectFolderDescendantsFrom(envFolders, navApi.getId());
                 apiFolderSubtreeReconciler.sync(auditInfo, navApi, apiId, List.of(), currentFolders);
                 materializeApiDocs(auditInfo, apiId);
@@ -89,6 +92,8 @@ public class PortalListingSyncDomainService {
     public void validateForConflicts(AuditInfo auditInfo, PortalId portalId, PortalListing listing) {
         if (listing.getApis().isEmpty()) return;
         var envFolders = apiFolderSubtreeReconciler.loadAllFoldersInEnv(auditInfo.environmentId());
+        var segments = navigationItemEntryMaterializer.segments(auditInfo, portalId, listing.getApis());
+        rejectSharedPaths(listing.getApis(), segments);
         for (var entry : listing.getApis()) {
             var apiId = entry.apiId(auditInfo);
             var existing = navigationItemEntryMaterializer.findExistingRow(
@@ -98,13 +103,27 @@ public class PortalListingSyncDomainService {
             if (existing != null && !(existing instanceof PortalNavigationApi)) {
                 throw PathConflictException.listingEntry(entry.location());
             }
-            navigationItemEntryMaterializer.validateUpsertConflict(auditInfo, portalId, apiId, entry);
+            navigationItemEntryMaterializer.validateUpsertConflict(auditInfo, portalId, apiId, entry, segments.get(entry));
             if (existing instanceof PortalNavigationApi navApi) {
                 var currentFolders = apiFolderSubtreeReconciler.collectFolderDescendantsFrom(envFolders, navApi.getId());
                 var desired = apiFolderSubtreeReconciler.desiredPaths(apiId);
                 apiFolderSubtreeReconciler.validateConflicts(auditInfo, navApi, apiId, desired, currentFolders);
             }
         }
+    }
+
+    // Two entries of a listing on one path at one location: the write would place one and fail on the other
+    private static void rejectSharedPaths(List<PortalListingApiEntry> entries, Map<PortalListingApiEntry, String> segments) {
+        entries
+            .stream()
+            .collect(Collectors.groupingBy(entry -> entry.location() + "/" + segments.get(entry), Collectors.toList()))
+            .values()
+            .stream()
+            .filter(sharing -> sharing.size() > 1)
+            .findFirst()
+            .ifPresent(sharing -> {
+                throw PathConflictException.listingEntry(sharing.get(0).location());
+            });
     }
 
     public void validateApiFolderConflictsForApi(AuditInfo auditInfo, String apiId, List<NavigationPath> desired) {

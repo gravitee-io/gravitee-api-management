@@ -16,7 +16,9 @@
 package io.gravitee.apim.core.portal_listing.domain_service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import inmemory.ApiCrudServiceInMemory;
 import inmemory.PortalListingCrudServiceInMemory;
@@ -30,6 +32,7 @@ import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.gravitee_markdown.GraviteeMarkdown;
 import io.gravitee.apim.core.portal.domain_service.navigation.plan.NavigationSyncPlanExecutor;
+import io.gravitee.apim.core.portal.exception.PathConflictException;
 import io.gravitee.apim.core.portal.model.PortalId;
 import io.gravitee.apim.core.portal.query_service.AutomationManagedNavigationItemsQueryService;
 import io.gravitee.apim.core.portal_listing.model.PortalListing;
@@ -49,6 +52,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -127,6 +131,199 @@ class PortalListingSyncDomainServiceTest {
             .filteredOn(PortalNavigationApi.class::isInstance)
             .extracting(PortalNavigationItem::getTitle)
             .containsExactly("Echo API Declarative");
+    }
+
+    @Test
+    void should_attach_an_api_created_before_the_automation_api_by_its_id_and_name_the_path_after_the_api() {
+        var apiId = "4210cd97-0d6b-4a3e-8f4c-5c6f0c1d2e3f";
+        apiCrud.initWith(List.of(Api.builder().id(apiId).name("Legacy Pets API").environmentId(AUDIT_INFO.environmentId()).build()));
+        var listing = aListing(List.of(new PortalListingApiEntry(apiId, "/projects/alpha", 1, true)));
+
+        syncService.sync(AUDIT_INFO, PORTAL_ID, List.of(), listing);
+
+        assertThat(navItemCrud.storage())
+            .filteredOn(PortalNavigationApi.class::isInstance)
+            .extracting(item -> ((PortalNavigationApi) item).getApiId(), PortalNavigationItem::getTitle, PortalNavigationItem::getSegment)
+            .containsExactly(tuple(apiId, "Legacy Pets API", "legacy-pets-api"));
+    }
+
+    /**
+     * An API created before the Automation API has no HRID to name its path after: it takes its name, or its id when the
+     * name gives no segment or another item at that location already claims it (GKO-3517).
+     */
+    @Nested
+    class AnApiCreatedBeforeTheAutomationApi {
+
+        private static final String LEGACY_API_ID = "4210cd97-0d6b-4a3e-8f4c-5c6f0c1d2e3f";
+        private static final String OTHER_LEGACY_API_ID = "8c1f5a2e-7b3d-4e9a-a6c2-0f1e2d3c4b5a";
+
+        @Test
+        void takes_its_id_as_path_when_its_name_gives_no_segment() {
+            apiCrud.initWith(List.of(aLegacyApi(LEGACY_API_ID, "日本語")));
+            var listing = aListing(List.of(new PortalListingApiEntry(LEGACY_API_ID, "/projects/alpha", 1, true)));
+
+            assertThatCode(() -> syncService.validateForConflicts(AUDIT_INFO, PORTAL_ID, listing)).doesNotThrowAnyException();
+            syncService.sync(AUDIT_INFO, PORTAL_ID, List.of(), listing);
+
+            assertThat(segmentsByApiId()).containsExactly(tuple(LEGACY_API_ID, LEGACY_API_ID));
+        }
+
+        @Test
+        void takes_its_id_as_path_when_another_api_of_the_listing_has_the_same_name() {
+            apiCrud.initWith(List.of(aLegacyApi(LEGACY_API_ID, "Pets API"), aLegacyApi(OTHER_LEGACY_API_ID, "Pets API")));
+            var listing = aListing(
+                List.of(
+                    new PortalListingApiEntry(LEGACY_API_ID, "/projects/alpha", 1, true),
+                    new PortalListingApiEntry(OTHER_LEGACY_API_ID, "/projects/alpha", 2, true)
+                )
+            );
+
+            assertThatCode(() -> syncService.validateForConflicts(AUDIT_INFO, PORTAL_ID, listing)).doesNotThrowAnyException();
+            syncService.sync(AUDIT_INFO, PORTAL_ID, List.of(), listing);
+            syncService.sync(AUDIT_INFO, PORTAL_ID, listing.getApis(), listing);
+
+            assertThat(segmentsByApiId()).containsExactlyInAnyOrder(
+                tuple(LEGACY_API_ID, LEGACY_API_ID),
+                tuple(OTHER_LEGACY_API_ID, OTHER_LEGACY_API_ID)
+            );
+        }
+
+        @Test
+        void takes_its_id_as_path_when_another_listing_already_holds_its_name_at_that_location() {
+            var hridApiId = HRIDToUUID.api().context(AUDIT_INFO).hrid("pets-api").id();
+            apiCrud.initWith(List.of(anApi("pets-api"), aLegacyApi(LEGACY_API_ID, "Pets API")));
+            var otherListing = PortalListing.of(
+                PortalListingId.of(HRIDToUUID.portalListing().context(AUDIT_INFO).portal(PORTAL_HRID).hrid("other-listing").id()),
+                AUDIT_INFO.environmentId(),
+                AUDIT_INFO.organizationId(),
+                PORTAL_ID,
+                List.of(new PortalListingApiEntry("pets-api", "/projects/alpha", 1))
+            );
+            syncService.sync(AUDIT_INFO, PORTAL_ID, List.of(), otherListing);
+            var listing = aListing(List.of(new PortalListingApiEntry(LEGACY_API_ID, "/projects/alpha", 2, true)));
+
+            assertThatCode(() -> syncService.validateForConflicts(AUDIT_INFO, PORTAL_ID, listing)).doesNotThrowAnyException();
+            syncService.sync(AUDIT_INFO, PORTAL_ID, List.of(), listing);
+
+            assertThat(segmentsByApiId()).containsExactlyInAnyOrder(tuple(hridApiId, "pets-api"), tuple(LEGACY_API_ID, LEGACY_API_ID));
+        }
+
+        @Test
+        void refuses_an_hrid_entry_listed_first_taking_the_path_it_already_holds() {
+            expectTheHridEntryRefused(true);
+        }
+
+        @Test
+        void refuses_an_hrid_entry_listed_last_taking_the_path_it_already_holds() {
+            expectTheHridEntryRefused(false);
+        }
+
+        // Its stored item keeps "pets-api": the new hrid entry is refused before anything is written, whatever the order
+        private void expectTheHridEntryRefused(boolean hridFirst) {
+            apiCrud.initWith(List.of(anApi("pets-api"), aLegacyApi(LEGACY_API_ID, "Pets API")));
+            var legacy = new PortalListingApiEntry(LEGACY_API_ID, "/projects/alpha", 1, true);
+            syncService.sync(AUDIT_INFO, PORTAL_ID, List.of(), aListing(List.of(legacy)));
+            var hrid = new PortalListingApiEntry("pets-api", "/projects/alpha", 2);
+            var listing = aListing(hridFirst ? List.of(hrid, legacy) : List.of(legacy, hrid));
+
+            assertThatThrownBy(() -> syncService.validateForConflicts(AUDIT_INFO, PORTAL_ID, listing)).isInstanceOf(
+                PathConflictException.class
+            );
+            assertThat(segmentsByApiId()).containsExactly(tuple(LEGACY_API_ID, "pets-api"));
+        }
+
+        @Test
+        void keeps_apart_an_hrid_entry_and_a_new_api_created_before_with_the_same_slug_in_either_order() {
+            var hridApiId = HRIDToUUID.api().context(AUDIT_INFO).hrid("pets-api").id();
+            apiCrud.initWith(List.of(anApi("pets-api"), aLegacyApi(LEGACY_API_ID, "Pets API")));
+            var hrid = new PortalListingApiEntry("pets-api", "/projects/alpha", 1);
+            var legacy = new PortalListingApiEntry(LEGACY_API_ID, "/projects/alpha", 2, true);
+
+            for (var entries : List.of(List.of(hrid, legacy), List.of(legacy, hrid))) {
+                navItemCrud.reset();
+                var listing = aListing(entries);
+
+                assertThatCode(() -> syncService.validateForConflicts(AUDIT_INFO, PORTAL_ID, listing)).doesNotThrowAnyException();
+                syncService.sync(AUDIT_INFO, PORTAL_ID, List.of(), listing);
+
+                assertThat(segmentsByApiId()).containsExactlyInAnyOrder(tuple(hridApiId, "pets-api"), tuple(LEGACY_API_ID, LEGACY_API_ID));
+            }
+        }
+
+        @Test
+        void keeps_its_path_when_a_neighbour_with_the_same_name_is_added_then_removed() {
+            apiCrud.initWith(List.of(aLegacyApi(LEGACY_API_ID, "Pets API"), aLegacyApi(OTHER_LEGACY_API_ID, "Pets API")));
+            var legacy = new PortalListingApiEntry(LEGACY_API_ID, "/projects/alpha", 1, true);
+            var neighbour = new PortalListingApiEntry(OTHER_LEGACY_API_ID, "/projects/alpha", 2, true);
+            var alone = aListing(List.of(legacy));
+            var withNeighbour = aListing(List.of(legacy, neighbour));
+            syncService.sync(AUDIT_INFO, PORTAL_ID, List.of(), alone);
+
+            syncService.sync(AUDIT_INFO, PORTAL_ID, alone.getApis(), withNeighbour);
+            assertThat(segmentsByApiId()).containsExactlyInAnyOrder(
+                tuple(LEGACY_API_ID, "pets-api"),
+                tuple(OTHER_LEGACY_API_ID, OTHER_LEGACY_API_ID)
+            );
+
+            syncService.sync(AUDIT_INFO, PORTAL_ID, withNeighbour.getApis(), alone);
+            assertThat(segmentsByApiId()).containsExactly(tuple(LEGACY_API_ID, "pets-api"));
+        }
+
+        @Test
+        void keeps_the_id_path_it_took_when_the_neighbour_with_the_same_name_leaves() {
+            apiCrud.initWith(List.of(aLegacyApi(LEGACY_API_ID, "Pets API"), aLegacyApi(OTHER_LEGACY_API_ID, "Pets API")));
+            var legacy = new PortalListingApiEntry(LEGACY_API_ID, "/projects/alpha", 1, true);
+            var neighbour = new PortalListingApiEntry(OTHER_LEGACY_API_ID, "/projects/alpha", 2, true);
+            var both = aListing(List.of(legacy, neighbour));
+            syncService.sync(AUDIT_INFO, PORTAL_ID, List.of(), both);
+
+            syncService.sync(AUDIT_INFO, PORTAL_ID, both.getApis(), aListing(List.of(legacy)));
+
+            assertThat(segmentsByApiId()).containsExactly(tuple(LEGACY_API_ID, LEGACY_API_ID));
+        }
+
+        // The validation sees the namesake the listing drops, so the write gives the API its id, as the validation did
+        @Test
+        void writes_the_path_the_validation_chose_when_the_listing_drops_its_namesake() {
+            apiCrud.initWith(List.of(aLegacyApi(LEGACY_API_ID, "Pets API"), aLegacyApi(OTHER_LEGACY_API_ID, "Pets API")));
+            var previous = aListing(List.of(new PortalListingApiEntry(OTHER_LEGACY_API_ID, "/projects/alpha", 1, true)));
+            syncService.sync(AUDIT_INFO, PORTAL_ID, List.of(), previous);
+            var listing = aListing(List.of(new PortalListingApiEntry(LEGACY_API_ID, "/projects/alpha", 1, true)));
+
+            assertThatCode(() -> syncService.validateForConflicts(AUDIT_INFO, PORTAL_ID, listing)).doesNotThrowAnyException();
+            syncService.sync(AUDIT_INFO, PORTAL_ID, previous.getApis(), listing);
+
+            assertThat(segmentsByApiId()).containsExactly(tuple(LEGACY_API_ID, LEGACY_API_ID));
+        }
+
+        @Test
+        void keeps_its_name_as_path_when_no_other_item_claims_it() {
+            apiCrud.initWith(List.of(anApi("shop-api"), aLegacyApi(LEGACY_API_ID, "Pets API")));
+            var listing = aListing(
+                List.of(
+                    new PortalListingApiEntry("shop-api", "/projects/alpha", 1),
+                    new PortalListingApiEntry(LEGACY_API_ID, "/projects/alpha", 2, true)
+                )
+            );
+
+            syncService.validateForConflicts(AUDIT_INFO, PORTAL_ID, listing);
+            syncService.sync(AUDIT_INFO, PORTAL_ID, List.of(), listing);
+
+            assertThat(segmentsByApiId()).contains(tuple(LEGACY_API_ID, "pets-api"));
+        }
+
+        private static Api aLegacyApi(String id, String name) {
+            return Api.builder().id(id).name(name).environmentId(AUDIT_INFO.environmentId()).build();
+        }
+
+        private List<org.assertj.core.groups.Tuple> segmentsByApiId() {
+            return navItemCrud
+                .storage()
+                .stream()
+                .filter(PortalNavigationApi.class::isInstance)
+                .map(item -> tuple(((PortalNavigationApi) item).getApiId(), item.getSegment()))
+                .toList();
+        }
     }
 
     @Test

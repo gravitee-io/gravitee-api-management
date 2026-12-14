@@ -334,6 +334,8 @@ class PermissionsFilterTest {
     @Nested
     class ApiDocumentation {
 
+        private MultivaluedHashMap<String, String> queryParams;
+
         @BeforeEach
         void initApiDocumentationMock() {
             Permission perm = mock(Permission.class);
@@ -345,9 +347,9 @@ class PermissionsFilterTest {
             MultivaluedHashMap<String, String> map = new MultivaluedHashMap<>();
             map.put(API_HRID_PATH_PARAM, Collections.singletonList(API_HRID));
             when(uriInfo.getPathParameters()).thenReturn(map);
-            MultivaluedHashMap<String, String> queryParams = new MultivaluedHashMap<>();
+            // API pages read hridContainsApiUUID only
+            queryParams = new MultivaluedHashMap<>();
             queryParams.put(HRID_CONTAINS_UUID_QUERY_PARAM, List.of("true"));
-            queryParams.put(HRID_CONTAINS_API_QUERY_UUID_PARAM, List.of("true"));
             when(uriInfo.getQueryParameters()).thenReturn(queryParams);
             when(containerRequestContext.getUriInfo()).thenReturn(uriInfo);
             when(containerRequestContext.getMethod()).thenReturn("GET");
@@ -355,7 +357,7 @@ class PermissionsFilterTest {
         }
 
         @Test
-        void should_authorize_the_hrid_derived_id_whatever_the_flags() {
+        void should_authorize_the_hrid_derived_id_whatever_the_other_flags() {
             permissionFilter.filter(permissions, containerRequestContext, GraviteeContext.getExecutionContext());
 
             verify(permissionService).hasPermission(any(), eq(API_DOCUMENTATION), eq(hridDerivedId(API_HRID)), eq(READ));
@@ -363,7 +365,7 @@ class PermissionsFilterTest {
 
         // GKO validates the pages of an API with a dry run before it creates the API
         @Test
-        void should_hand_an_api_that_does_not_exist_yet_to_the_permission_check_whatever_the_flags() {
+        void should_hand_an_api_that_does_not_exist_yet_to_the_permission_check_whatever_the_other_flags() {
             ExecutionContext executionContext = GraviteeContext.getExecutionContext();
             givenNoApi(executionContext, hridDerivedId(API_HRID));
 
@@ -377,6 +379,25 @@ class PermissionsFilterTest {
             when(permissionService.hasPermission(any(), eq(API_DOCUMENTATION), any(), eq(READ))).thenReturn(false);
             ExecutionContext executionContext = GraviteeContext.getExecutionContext();
             givenNoApi(executionContext, hridDerivedId(API_HRID));
+
+            expectHridNotFound(API_HRID, () -> permissionFilter.filter(permissions, containerRequestContext, executionContext));
+        }
+
+        // An API created before the Automation API has no HRID: GKO sends its id (GKO-3517)
+        @Test
+        void should_authorize_the_id_the_api_hrid_holds_with_hridContainsApiUUID() {
+            queryParams.put(HRID_CONTAINS_API_QUERY_UUID_PARAM, List.of("true"));
+
+            permissionFilter.filter(permissions, containerRequestContext, GraviteeContext.getExecutionContext());
+
+            verify(permissionService).hasPermission(any(), eq(API_DOCUMENTATION), eq(API_HRID), eq(READ));
+        }
+
+        @Test
+        void should_throw_not_found_for_an_api_id_that_names_no_api_whatever_the_permission() {
+            queryParams.put(HRID_CONTAINS_API_QUERY_UUID_PARAM, List.of("true"));
+            ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+            givenNoApi(executionContext, API_HRID);
 
             expectHridNotFound(API_HRID, () -> permissionFilter.filter(permissions, containerRequestContext, executionContext));
         }

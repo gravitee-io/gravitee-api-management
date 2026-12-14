@@ -22,6 +22,7 @@ import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
 import io.gravitee.apim.core.portal_page.query_service.PortalPageContentQueryService;
 import io.gravitee.apim.core.portal_page.use_case.CreateOrUpdateApiDocumentationUseCase;
 import io.gravitee.apim.core.portal_page.use_case.ValidateApiDocumentationUseCase;
+import io.gravitee.apim.rest.api.automation.helpers.ApiIdResolver;
 import io.gravitee.apim.rest.api.automation.mapper.ApiDocumentationMapper;
 import io.gravitee.apim.rest.api.automation.model.DocumentationSpec;
 import io.gravitee.common.http.MediaType;
@@ -38,6 +39,7 @@ import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
+import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ResourceContext;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.Response;
@@ -71,10 +73,11 @@ public class ApiDocumentationsResource extends AbstractResource {
     public Response createOrUpdate(
         @PathParam("apiHrid") String apiHrid,
         @Valid @NotNull DocumentationSpec spec,
-        @QueryParam("dryRun") boolean dryRun
+        @QueryParam("dryRun") boolean dryRun,
+        @Context ContainerRequestContext requestContext
     ) {
         var auditInfo = getAuditInfo();
-        var apiId = HRIDToUUID.api().context(auditInfo).hrid(apiHrid).id();
+        var apiId = ApiIdResolver.authorizedApiId(requestContext);
         var documentationId = PortalPageContentId.of(
             HRIDToUUID.apiDocumentation().context(auditInfo).api(apiHrid).hrid(spec.getHrid()).id()
         );
