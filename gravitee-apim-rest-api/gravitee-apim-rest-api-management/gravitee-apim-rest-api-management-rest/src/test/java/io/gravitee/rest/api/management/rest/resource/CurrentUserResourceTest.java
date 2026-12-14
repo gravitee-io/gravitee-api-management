@@ -328,6 +328,28 @@ public class CurrentUserResourceTest extends AbstractResourceTest {
         assertThat(captor.getValue().getPicture()).isEqualTo("data:image/png;base64,EXISTING");
     }
 
+    @Test
+    public void should_not_let_the_current_user_change_their_status() {
+        Mockito.reset(userService);
+
+        final UserDetails userDetails = new UserDetails(USER_NAME, "PASSWORD", Collections.emptyList());
+        userDetails.setId(ID);
+        setCurrentUserDetails(new Date(), userDetails);
+
+        final UserEntity existing = new UserEntity();
+        existing.setId(ID);
+        when(userService.findById(any(), eq(USER_NAME))).thenReturn(existing);
+        when(userService.update(any(), eq(ID), any(UpdateUserEntity.class))).thenReturn(existing);
+
+        final Response response = orgTarget().request().put(Entity.json(Map.of("firstname", "paula", "status", "ARCHIVED")));
+
+        assertThat(response.getStatus()).isEqualTo(HttpStatusCode.OK_200);
+        final ArgumentCaptor<UpdateUserEntity> captor = ArgumentCaptor.forClass(UpdateUserEntity.class);
+        verify(userService).update(any(), eq(ID), captor.capture());
+        assertThat(captor.getValue().getStatus()).isNull();
+        assertThat(captor.getValue().getFirstname()).isEqualTo("paula");
+    }
+
     private void setCurrentUserDetails(Date now, final UserDetails userDetails) {
         final Authentication authentication = mock(Authentication.class);
         final UserEntity userEntity = new UserEntity();
