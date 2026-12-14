@@ -24,6 +24,7 @@ import static io.gravitee.gateway.reactive.api.context.InternalContextAttributes
 import static io.gravitee.gateway.reactive.core.tracing.InvokerTracingHook.ATTR_INTERNAL_ENDPOINT_REQUEST_BODY;
 import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_HTTP_BODY_UNCHANGED;
 import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_HTTP_REQUEST_BODY;
+import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_HTTP_RESPONSE_BODY;
 import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCaptureSettings.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE;
 import static io.gravitee.gateway.reactive.core.v4.entrypoint.DefaultEntrypointConnectorResolver.ATTR_INTERNAL_ENTRYPOINT_CONNECTOR_RESOLVER;
 import static io.gravitee.gateway.reactive.handlers.api.v4.DefaultApiReactor.PENDING_REQUESTS_TIMEOUT_PROPERTY;
@@ -33,6 +34,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.atLeastOnce;
@@ -96,6 +99,7 @@ import io.gravitee.gateway.reactive.api.invoker.HttpInvoker;
 import io.gravitee.gateway.reactive.api.policy.base.BasePolicy;
 import io.gravitee.gateway.reactive.api.tracing.Tracer;
 import io.gravitee.gateway.reactive.core.context.AbstractRequest;
+import io.gravitee.gateway.reactive.core.context.AbstractResponse;
 import io.gravitee.gateway.reactive.core.context.DefaultDeploymentContext;
 import io.gravitee.gateway.reactive.core.context.DefaultExecutionContext;
 import io.gravitee.gateway.reactive.core.context.MutableExecutionContext;
@@ -131,6 +135,8 @@ import io.gravitee.gateway.report.guard.LogGuardService;
 import io.gravitee.gateway.resource.ResourceLifecycleManager;
 import io.gravitee.node.api.Node;
 import io.gravitee.node.api.configuration.Configuration;
+import io.gravitee.node.api.opentelemetry.Span;
+import io.gravitee.node.api.opentelemetry.internal.InternalRequest;
 import io.gravitee.node.logging.LogEntry;
 import io.gravitee.node.opentelemetry.tracer.noop.NoOpTracer;
 import io.gravitee.plugin.apiservice.ApiServicePluginManager;
@@ -2214,6 +2220,135 @@ class DefaultApiReactorTest {
         }
     }
 
+    /**
+     * A live session that includes the bodies captures the response body received from the backend on the
+     * {@code Response phase} span, before the first response flow: an API whose flows run no policy still shows it.
+     */
+    @Nested
+    class EndpointResponseBody {
+
+        private static final String EVENT_ENDPOINT_RESPONSE = "gravitee.endpoint.response";
+        private static final String BACKEND_RESPONSE = "{\"b\":2}";
+
+        private final Tracer tracer = mock(Tracer.class);
+        private final Span responsePhaseSpan = mock(Span.class);
+        private final List<Map<String, Object>> endpointResponseEvents = new ArrayList<>();
+        private final TestResponse backendResponse = new TestResponse();
+        private DefaultExecutionContext requestContext;
+
+        @BeforeEach
+        void setUp() {
+            when(tracer.startSpanFrom(any(InternalRequest.class))).thenReturn(responsePhaseSpan);
+            lenient()
+                .when(responsePhaseSpan.addEvent(anyString(), anyMap()))
+                .thenAnswer(invocation -> {
+                    if (EVENT_ENDPOINT_RESPONSE.equals(invocation.getArgument(0))) {
+                        endpointResponseEvents.add(new LinkedHashMap<>(invocation.getArgument(1)));
+                    }
+                    return responsePhaseSpan;
+                });
+            requestContext = new DefaultExecutionContext(request, backendResponse);
+            requestContext.tracer(tracer);
+            requestContext.setInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED, true);
+            requestContext.setInternalAttribute(
+                ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE,
+                new LiveSessionBodyCaptureSettings(16, new LoggableContentType(), () -> false)
+            );
+            backendResponse.withBody("application/json", BACKEND_RESPONSE);
+        }
+
+        @Test
+        void should_add_the_response_body_received_from_the_backend_to_the_response_phase_span() {
+            // When
+            startResponsePhaseAndCapture();
+
+            // Then
+            assertThat(endpointResponseEvents)
+                .singleElement()
+                .satisfies(attributes -> assertThat(attributes).containsEntry(ATTR_HTTP_RESPONSE_BODY, BACKEND_RESPONSE));
+        }
+
+        @Test
+        void should_add_no_event_when_the_invoker_was_skipped() {
+            // Given
+            requestContext.setInternalAttribute(ATTR_INTERNAL_INVOKER_SKIP, true);
+
+            // When
+            startResponsePhaseAndCapture();
+
+            // Then
+            assertThat(endpointResponseEvents).isEmpty();
+        }
+
+        @Test
+        void should_add_no_event_outside_a_session_that_includes_the_bodies() {
+            // Given
+            requestContext.removeInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE);
+
+            // When
+            startResponsePhaseAndCapture();
+
+            // Then
+            assertThat(endpointResponseEvents).isEmpty();
+        }
+
+        @Test
+        void should_add_no_event_for_a_response_without_body() {
+            // Given
+            backendResponse.withBody("application/json", "");
+
+            // When
+            startResponsePhaseAndCapture();
+
+            // Then
+            assertThat(endpointResponseEvents).isEmpty();
+        }
+
+        @Test
+        void should_not_capture_the_response_body_when_the_backend_invocation_fails() {
+            // Given
+            spyInvokerChain = spy(Completable.error(new Exception("Mock exception")));
+            when(defaultInvoker.invoke(any(HttpExecutionContext.class))).thenReturn(spyInvokerChain);
+            final AtomicBoolean captured = new AtomicBoolean();
+            final DefaultApiReactor reactor = spy(cut);
+            doReturn(Completable.fromRunnable(() -> captured.set(true))).when(reactor).captureEndpointResponseBody(ctx);
+
+            // When
+            reactor.handle(ctx).test().assertComplete();
+
+            // Then
+            assertThat(captured).isFalse();
+        }
+
+        @Test
+        void should_not_wait_for_the_response_body_to_record_the_endpoint_ttfb() {
+            // Given
+            final Metrics metrics = Metrics.builder().build();
+            when(ctx.metrics()).thenReturn(metrics);
+            final DefaultApiReactor reactor = spy(cut);
+            // The backend body arrives a second after the response head.
+            doReturn(Completable.timer(1, TimeUnit.SECONDS)).when(reactor).captureEndpointResponseBody(ctx);
+
+            // When
+            final var observer = reactor.handle(ctx).test();
+
+            // Then
+            final long ttfbNs = metrics.getEndpointResponseTtfbNs();
+            assertThat(ttfbNs).isNotNegative();
+            testScheduler.advanceTimeBy(1, TimeUnit.SECONDS);
+            observer.assertComplete();
+            assertThat(metrics.getEndpointResponseTtfbNs()).isEqualTo(ttfbNs);
+        }
+
+        private void startResponsePhaseAndCapture() {
+            cut
+                .startPhaseTracing(requestContext, RESPONSE)
+                .andThen(cut.captureEndpointResponseBody(requestContext))
+                .test()
+                .assertComplete();
+        }
+    }
+
     private static final class TestRequest extends AbstractRequest {
 
         TestRequest() {
@@ -2225,6 +2360,19 @@ class DefaultApiReactorTest {
             headers.set("Content-Type", contentType);
             headers.set("Content-Length", Integer.toString(body.length()));
             chunks(body.isEmpty() ? Flowable.empty() : Flowable.just(Buffer.buffer(body)));
+        }
+    }
+
+    private static final class TestResponse extends AbstractResponse {
+
+        TestResponse() {
+            this.headers = HttpHeaders.create();
+        }
+
+        void withBody(final String contentType, final String body) {
+            headers.set("Content-Type", contentType);
+            headers.set("Content-Length", Integer.toString(body.length()));
+            chunks(Flowable.just(Buffer.buffer(body)));
         }
     }
 }
