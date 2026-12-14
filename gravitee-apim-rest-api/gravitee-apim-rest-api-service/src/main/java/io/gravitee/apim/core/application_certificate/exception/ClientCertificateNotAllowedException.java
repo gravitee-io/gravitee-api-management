@@ -28,4 +28,10 @@ public class ClientCertificateNotAllowedException extends NotAllowedDomainExcept
             "Application " + applicationId + " is archived: a certificate cannot be added to it."
         );
     }
+
+    public static ClientCertificateNotAllowedException managedByKubernetes(String applicationId) {
+        return new ClientCertificateNotAllowedException(
+            "Application " + applicationId + " is managed by Kubernetes: a certificate cannot be added to it."
+        );
+    }
 }

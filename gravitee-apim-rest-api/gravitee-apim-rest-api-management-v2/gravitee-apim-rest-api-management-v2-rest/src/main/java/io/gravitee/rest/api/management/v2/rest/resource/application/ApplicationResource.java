@@ -87,10 +87,12 @@ public class ApplicationResource extends AbstractResource {
                 new CreateClientCertificateUseCase.Input(
                     applicationId,
                     ApplicationCertificateMapper.INSTANCE.toDomain(certificate),
-                    DateMapper.INSTANCE.map(certificate.getCurrentCertificateEndsAt())
+                    DateMapper.INSTANCE.map(certificate.getCurrentCertificateEndsAt()),
+                    true
                 )
             )
             .clientCertificate();
-        return Response.created(getLocationHeader(created.id())).entity(ApplicationCertificateMapper.INSTANCE.map(created)).build();
+        // No Location header: this API does not serve a single certificate.
+        return Response.status(Response.Status.CREATED).entity(ApplicationCertificateMapper.INSTANCE.map(created)).build();
     }
 }

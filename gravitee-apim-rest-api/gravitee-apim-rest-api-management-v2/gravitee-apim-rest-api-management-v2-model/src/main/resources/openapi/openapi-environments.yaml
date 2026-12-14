@@ -1090,9 +1090,12 @@ paths:
       summary: Add a certificate to an application
       description: |-
         Add a PEM certificate to the application, typically the one a signing service issued for its certificate signing
-        request. With `currentCertificateEndsAt`, the application's current certificate (its most recently created active
-        one) ends on that date in the same operation: the grace period during which both are accepted. A pending
-        certificate signing request of the application is marked ISSUED.
+        request. With `currentCertificateEndsAt`, every active certificate of the application ends on that date: the
+        grace period during which they are accepted along with the new one. A pending certificate signing request of the
+        application is marked ISSUED.
+
+        If the call fails with a server error, post the same certificate again: while the certificate signing request is
+        still PENDING, the operation is completed and the certificate already stored is returned.
 
         User must have the APPLICATION_DEFINITION[CREATE] permission on the application, or the
         ENVIRONMENT_CLIENT_CERTIFICATE[CREATE] permission.
@@ -1119,7 +1122,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "403":
-          description: The user lacks the permission, or the application is archived.
+          description: The user lacks the permission, or the application is archived or managed by Kubernetes.
           content:
             application/json:
               schema:
@@ -3224,11 +3227,11 @@ components:
           type: string
           format: date-time
           description: |-
-            When the application's current certificate (its most recently created active one) is removed from
-            subscriptions: the grace period during which both certificates are accepted. It must not be in the past,
-            before the new certificate's `startsAt`, or after the current certificate expires. An earlier end date
-            already set on the current certificate is kept. If absent, the current certificate is unchanged. Ignored
-            when the application has no active certificate.
+            When the application's active certificates are removed from subscriptions: the grace period during which they
+            are accepted along with the new one. It must not be in the past, before the new certificate's `startsAt`, or
+            after the most recently created active certificate expires (unless that one has already expired). A
+            certificate that already ends earlier keeps its end date. If absent, the active certificates are unchanged.
+            Ignored when the application has no active certificate.
     ApplicationCertificate:
       type: object
       properties:

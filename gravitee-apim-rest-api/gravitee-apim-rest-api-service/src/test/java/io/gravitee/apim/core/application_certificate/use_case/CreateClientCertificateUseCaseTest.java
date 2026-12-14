@@ -20,25 +20,32 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import inmemory.ApplicationCrudServiceInMemory;
+import inmemory.ClientCertificateCrudServiceInMemory;
 import inmemory.ClientCertificateRequestCrudServiceInMemory;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService.CertificateInfo;
+import io.gravitee.apim.core.application_certificate.domain_service.MtlsSubscriptionSyncDomainService;
 import io.gravitee.apim.core.application_certificate.exception.ClientCertificateNotAllowedException;
 import io.gravitee.apim.core.application_certificate.model.CertificateSigningRequest;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequest;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequestStatus;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus;
+import io.gravitee.definition.model.Origin;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.ApplicationNotFoundException;
+import io.gravitee.rest.api.service.exceptions.ClientCertificateAlreadyUsedException;
 import io.gravitee.rest.api.service.exceptions.ClientCertificateEmptyException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -72,6 +79,11 @@ class CreateClientCertificateUseCaseTest {
     private final ClientCertificateRequestCrudServiceInMemory clientCertificateRequestCrudService =
         new ClientCertificateRequestCrudServiceInMemory();
 
+    @Mock
+    private MtlsSubscriptionSyncDomainService mtlsSubscriptionSyncDomainService;
+
+    private final ClientCertificateCrudServiceInMemory clientCertificateCrudService = new ClientCertificateCrudServiceInMemory();
+
     private final ApplicationCrudServiceInMemory applicationCrudService = new ApplicationCrudServiceInMemory();
 
     private CreateClientCertificateUseCase createClientCertificateUseCase;
@@ -84,7 +96,9 @@ class CreateClientCertificateUseCaseTest {
             clientCertificateDomainService,
             clientCertificateValidationDomainService,
             clientCertificateRequestCrudService,
-            applicationCrudService
+            applicationCrudService,
+            clientCertificateCrudService,
+            mtlsSubscriptionSyncDomainService
         );
     }
 
@@ -92,6 +106,7 @@ class CreateClientCertificateUseCaseTest {
     void tearDown() {
         clientCertificateRequestCrudService.reset();
         applicationCrudService.reset();
+        clientCertificateCrudService.reset();
         GraviteeContext.cleanContext();
     }
 
@@ -132,7 +147,8 @@ class CreateClientCertificateUseCaseTest {
             new CreateClientCertificateUseCase.Input(
                 APP_ID,
                 new ClientCertificate("Test Certificate", "pem-content", null, null),
-                currentCertificateEndsAt
+                currentCertificateEndsAt,
+                false
             )
         );
 
@@ -170,7 +186,8 @@ class CreateClientCertificateUseCaseTest {
                     new CreateClientCertificateUseCase.Input(
                         APP_ID,
                         new ClientCertificate("Cross env", "pem-content", null, null),
-                        Date.from(Instant.now().plus(30, ChronoUnit.DAYS))
+                        Date.from(Instant.now().plus(30, ChronoUnit.DAYS)),
+                        false
                     )
                 )
             ).isInstanceOf(ApplicationNotFoundException.class);
@@ -199,6 +216,60 @@ class CreateClientCertificateUseCaseTest {
         }
 
         @Test
+        void should_refuse_an_application_without_a_current_environment() {
+            GraviteeContext.setCurrentEnvironment(null);
+
+            assertThatThrownBy(() ->
+                createClientCertificateUseCase.execute(
+                    new CreateClientCertificateUseCase.Input(APP_ID, new ClientCertificate("No env", "pem-content", null, null))
+                )
+            ).isInstanceOf(ApplicationNotFoundException.class);
+            verifyNoInteractions(clientCertificateDomainService, clientCertificateValidationDomainService);
+        }
+
+        @Test
+        void should_refuse_an_application_managed_by_kubernetes_when_asked_to() {
+            givenAnApplicationManagedByKubernetes();
+
+            assertThatThrownBy(() ->
+                createClientCertificateUseCase.execute(
+                    new CreateClientCertificateUseCase.Input(APP_ID, new ClientCertificate("GKO", "pem-content", null, null), null, true)
+                )
+            )
+                .isInstanceOf(ClientCertificateNotAllowedException.class)
+                .hasMessage("Application " + APP_ID + " is managed by Kubernetes: a certificate cannot be added to it.");
+            verifyNoInteractions(clientCertificateDomainService, clientCertificateValidationDomainService);
+        }
+
+        @Test
+        void should_accept_an_application_managed_by_kubernetes_by_default() {
+            var expiration = Date.from(Instant.now().plus(365, ChronoUnit.DAYS));
+            givenAnApplicationManagedByKubernetes();
+            givenAValidCertificate(expiration);
+            when(clientCertificateDomainService.create(eq(APP_ID), any(), isNull())).thenReturn(created(expiration));
+
+            var result = createClientCertificateUseCase.execute(
+                new CreateClientCertificateUseCase.Input(APP_ID, new ClientCertificate("GKO", "pem-content", null, null))
+            );
+
+            assertThat(result.clientCertificate().id()).isEqualTo("generated-id");
+        }
+
+        private void givenAnApplicationManagedByKubernetes() {
+            applicationCrudService.initWith(
+                List.of(
+                    BaseApplicationEntity.builder()
+                        .id(APP_ID)
+                        .name("Signed app")
+                        .environmentId(ENVIRONMENT_ID)
+                        .status("ACTIVE")
+                        .origin(Origin.KUBERNETES)
+                        .build()
+                )
+            );
+        }
+
+        @Test
         void should_refuse_an_unknown_application() {
             applicationCrudService.reset();
 
@@ -212,7 +283,7 @@ class CreateClientCertificateUseCaseTest {
     }
 
     @Nested
-    class CertificateSigningRequest_ {
+    class PendingRequest {
 
         @BeforeEach
         void setUp() {
@@ -289,6 +360,152 @@ class CreateClientCertificateUseCaseTest {
             assertThat(clientCertificateRequestCrudService.storage())
                 .singleElement()
                 .satisfies(stored -> assertThat(stored.getStatus()).isEqualTo(ClientCertificateRequestStatus.PENDING));
+        }
+    }
+
+    /** The certificate is stored, then the subscription sync or the update of the request fails. */
+    @Nested
+    class PostedAgainAfterAFailure {
+
+        private final CreateClientCertificateUseCase.Input input = new CreateClientCertificateUseCase.Input(
+            APP_ID,
+            new ClientCertificate("Issued", "pem-content", null, null),
+            Date.from(Instant.now().plus(30, ChronoUnit.DAYS)),
+            true
+        );
+
+        @BeforeEach
+        void setUp() {
+            lenient()
+                .when(clientCertificateValidationDomainService.validateForCreation(any(), any()))
+                .thenThrow(new ClientCertificateAlreadyUsedException("sha256-fingerprint"));
+            lenient()
+                .when(clientCertificateValidationDomainService.validate("pem-content"))
+                .thenReturn(new CertificateInfo(new Date(), "CN=unit-tests", "CN=unit-tests-issuer", "sha256-fingerprint"));
+            clientCertificateRequestCrudService.initWith(List.of(request(ClientCertificateRequestStatus.PENDING, null)));
+        }
+
+        @Test
+        void should_sync_subscriptions_issue_the_request_and_return_the_stored_certificate() {
+            var stored = created(new Date());
+            clientCertificateCrudService.initWith(List.of(stored));
+
+            var result = createClientCertificateUseCase.execute(input);
+
+            assertThat(result.clientCertificate()).isEqualTo(stored);
+            assertThat(clientCertificateCrudService.storage()).containsExactly(stored);
+            verify(mtlsSubscriptionSyncDomainService).updateActiveMTLSSubscriptions(APP_ID);
+            verifyNoInteractions(clientCertificateDomainService);
+            assertRequestStatus(ClientCertificateRequestStatus.ISSUED);
+        }
+
+        @Test
+        void should_keep_the_request_pending_while_the_sync_still_fails() {
+            clientCertificateCrudService.initWith(List.of(created(new Date())));
+            doThrow(new RuntimeException("sync error")).when(mtlsSubscriptionSyncDomainService).updateActiveMTLSSubscriptions(APP_ID);
+
+            assertThatThrownBy(() -> createClientCertificateUseCase.execute(input)).hasMessage("sync error");
+
+            assertRequestStatus(ClientCertificateRequestStatus.PENDING);
+        }
+
+        @Test
+        void should_complete_after_the_request_update_failed() {
+            var expiration = Date.from(Instant.now().plus(365, ChronoUnit.DAYS));
+            var requests = new ClientCertificateRequestCrudServiceInMemory() {
+                private boolean failing = true;
+
+                @Override
+                public ClientCertificateRequest update(ClientCertificateRequest toUpdate) {
+                    if (failing) {
+                        failing = false;
+                        // The fake hands out its stored instance, already marked: a failed update leaves the row PENDING.
+                        initWith(List.of(request(ClientCertificateRequestStatus.PENDING, null)));
+                        throw new RuntimeException("request update error");
+                    }
+                    return super.update(toUpdate);
+                }
+            };
+            requests.initWith(List.of(request(ClientCertificateRequestStatus.PENDING, null)));
+            var useCase = new CreateClientCertificateUseCase(
+                clientCertificateDomainService,
+                clientCertificateValidationDomainService,
+                requests,
+                applicationCrudService,
+                clientCertificateCrudService,
+                mtlsSubscriptionSyncDomainService
+            );
+            doReturn(new CertificateInfo(expiration, "CN=unit-tests", "CN=unit-tests-issuer", "sha256-fingerprint"))
+                .doThrow(new ClientCertificateAlreadyUsedException("sha256-fingerprint"))
+                .when(clientCertificateValidationDomainService)
+                .validateForCreation(any(), any());
+            when(clientCertificateDomainService.create(eq(APP_ID), any(), any())).thenAnswer(invocation ->
+                clientCertificateCrudService.create(APP_ID, invocation.getArgument(1))
+            );
+
+            assertThatThrownBy(() -> useCase.execute(input)).hasMessage("request update error");
+            var result = useCase.execute(input);
+
+            assertThat(clientCertificateCrudService.storage()).containsExactly(result.clientCertificate());
+            assertThat(requests.storage())
+                .singleElement()
+                .satisfies(stored -> assertThat(stored.getStatus()).isEqualTo(ClientCertificateRequestStatus.ISSUED));
+        }
+
+        @Test
+        void should_refuse_the_certificate_again_once_the_request_is_issued() {
+            clientCertificateCrudService.initWith(List.of(created(new Date())));
+            clientCertificateRequestCrudService.initWith(List.of(request(ClientCertificateRequestStatus.ISSUED, new Date())));
+
+            assertRefused();
+        }
+
+        @Test
+        void should_refuse_a_certificate_stored_before_the_request_was_submitted() {
+            var c = created(new Date());
+            clientCertificateCrudService.initWith(
+                List.of(
+                    new ClientCertificate(
+                        c.id(),
+                        c.crossId(),
+                        c.applicationId(),
+                        c.name(),
+                        c.startsAt(),
+                        c.endsAt(),
+                        Date.from(SUBMITTED_AT.toInstant().minusSeconds(1)),
+                        c.updatedAt(),
+                        c.certificate(),
+                        c.certificateExpiration(),
+                        c.subject(),
+                        c.issuer(),
+                        c.fingerprint(),
+                        c.environmentId(),
+                        c.status()
+                    )
+                )
+            );
+
+            assertRefused();
+            assertRequestStatus(ClientCertificateRequestStatus.PENDING);
+        }
+
+        @Test
+        void should_refuse_a_certificate_used_by_another_application() {
+            assertRefused();
+            assertRequestStatus(ClientCertificateRequestStatus.PENDING);
+        }
+
+        private void assertRefused() {
+            assertThatThrownBy(() -> createClientCertificateUseCase.execute(input)).isInstanceOf(
+                ClientCertificateAlreadyUsedException.class
+            );
+            verify(mtlsSubscriptionSyncDomainService, never()).updateActiveMTLSSubscriptions(any());
+        }
+
+        private void assertRequestStatus(ClientCertificateRequestStatus status) {
+            assertThat(clientCertificateRequestCrudService.storage())
+                .singleElement()
+                .satisfies(stored -> assertThat(stored.getStatus()).isEqualTo(status));
         }
     }
 

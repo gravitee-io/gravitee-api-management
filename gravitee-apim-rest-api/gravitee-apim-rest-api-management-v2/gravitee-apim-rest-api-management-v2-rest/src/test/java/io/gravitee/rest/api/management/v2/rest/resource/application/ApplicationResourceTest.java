@@ -41,6 +41,7 @@ import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequest;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequestStatus;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus;
+import io.gravitee.definition.model.Origin;
 import io.gravitee.rest.api.management.v2.rest.model.ApplicationCertificate;
 import io.gravitee.rest.api.management.v2.rest.model.ApplicationCertificateRequest;
 import io.gravitee.rest.api.management.v2.rest.model.ApplicationCertificateRequestStatus;
@@ -141,6 +142,23 @@ class ApplicationResourceTest extends AbstractResourceTest {
         }
 
         @Test
+        void should_return_404_for_an_application_of_another_environment() {
+            clientCertificateRequestCrudService.initWith(List.of(aRequest(anRsaCsr(), ClientCertificateRequestStatus.PENDING)));
+            assertThat(rootTarget("certificate-request").request().get().getStatus()).isEqualTo(OK_200);
+            applicationCrudService.initWith(List.of(anApplication("another-env")));
+
+            assertThat(rootTarget("certificate-request").request().get().getStatus()).isEqualTo(NOT_FOUND_404);
+        }
+
+        @Test
+        void should_refuse_the_environment_permission_granted_on_another_environment() {
+            clientCertificateRequestCrudService.initWith(List.of(aRequest(anRsaCsr(), ClientCertificateRequestStatus.PENDING)));
+            grantOnly(RolePermission.ENVIRONMENT_CLIENT_CERTIFICATE, RolePermissionAction.READ, "another-env");
+
+            assertThat(rootTarget("certificate-request").request().get().getStatus()).isEqualTo(FORBIDDEN_403);
+        }
+
+        @Test
         void should_return_the_csr_to_a_signing_service_with_the_environment_permission_only() {
             clientCertificateRequestCrudService.initWith(List.of(aRequest(anRsaCsr(), ClientCertificateRequestStatus.PENDING)));
             grantOnly(RolePermission.ENVIRONMENT_CLIENT_CERTIFICATE, RolePermissionAction.READ, ENV_ID);
@@ -210,9 +228,7 @@ class ApplicationResourceTest extends AbstractResourceTest {
                 );
 
             assertThat(response.getStatus()).isEqualTo(CREATED_201);
-            assertThat(response.getLocation().toString()).endsWith(
-                "/applications/" + APPLICATION_ID + "/certificates/5d1e7c3a-9b2f-4e6d-8a1c-3f0b2d4e6a8c"
-            );
+            assertThat(response.getLocation()).isNull();
             var body = response.readEntity(ApplicationCertificate.class);
             assertThat(body.getId()).isEqualTo("5d1e7c3a-9b2f-4e6d-8a1c-3f0b2d4e6a8c");
             assertThat(body.getName()).isEqualTo("Issued by the signing service");
@@ -256,6 +272,34 @@ class ApplicationResourceTest extends AbstractResourceTest {
             var response = rootTarget("certificates").request().post(Entity.json(aCertificate()));
 
             assertThat(response.getStatus()).isEqualTo(FORBIDDEN_403);
+            verifyNoInteractions(clientCertificateDomainService);
+        }
+
+        @Test
+        void should_refuse_a_certificate_on_an_application_managed_by_kubernetes() {
+            applicationCrudService.initWith(
+                List.of(
+                    BaseApplicationEntity.builder()
+                        .id(APPLICATION_ID)
+                        .name("Payments")
+                        .environmentId(ENV_ID)
+                        .status("ACTIVE")
+                        .origin(Origin.KUBERNETES)
+                        .build()
+                )
+            );
+
+            var response = rootTarget("certificates").request().post(Entity.json(aCertificate()));
+
+            assertThat(response.getStatus()).isEqualTo(FORBIDDEN_403);
+            verifyNoInteractions(clientCertificateDomainService);
+        }
+
+        @Test
+        void should_refuse_the_environment_permission_granted_on_another_environment() {
+            grantOnly(RolePermission.ENVIRONMENT_CLIENT_CERTIFICATE, RolePermissionAction.CREATE, "another-env");
+
+            assertThat(rootTarget("certificates").request().post(Entity.json(aCertificate())).getStatus()).isEqualTo(FORBIDDEN_403);
             verifyNoInteractions(clientCertificateDomainService);
         }
 

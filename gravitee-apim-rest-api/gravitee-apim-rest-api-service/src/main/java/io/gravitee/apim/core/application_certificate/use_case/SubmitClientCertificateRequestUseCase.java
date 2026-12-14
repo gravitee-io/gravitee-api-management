@@ -17,6 +17,7 @@ package io.gravitee.apim.core.application_certificate.use_case;
 
 import io.gravitee.apim.core.UseCase;
 import io.gravitee.apim.core.application.crud_service.ApplicationCrudService;
+import io.gravitee.apim.core.application.model.ApplicationStatus;
 import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateRequestCrudService;
 import io.gravitee.apim.core.application_certificate.domain_service.CertificateSigningRequestValidationDomainService;
 import io.gravitee.apim.core.application_certificate.exception.ClientCertificateRequestNotAllowedException;
@@ -31,8 +32,6 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class SubmitClientCertificateRequestUseCase {
 
-    private static final String ARCHIVED = "ARCHIVED";
-
     private final ParameterGuards parameterGuards;
     private final ApplicationCrudService applicationCrudService;
     private final CertificateSigningRequestValidationDomainService certificateSigningRequestValidationDomainService;
@@ -45,7 +44,7 @@ public class SubmitClientCertificateRequestUseCase {
         if (application.getOrigin() == Origin.KUBERNETES) {
             throw ClientCertificateRequestNotAllowedException.managedByKubernetes(input.applicationId());
         }
-        if (ARCHIVED.equals(application.getStatus())) {
+        if (ApplicationStatus.ARCHIVED.name().equals(application.getStatus())) {
             throw ClientCertificateRequestNotAllowedException.archived(input.applicationId());
         }
         var csr = CertificateSigningRequest.fromSubmitted(input.csr());

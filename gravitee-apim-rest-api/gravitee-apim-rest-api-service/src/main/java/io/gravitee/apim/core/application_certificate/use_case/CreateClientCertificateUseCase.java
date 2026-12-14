@@ -17,33 +17,46 @@ package io.gravitee.apim.core.application_certificate.use_case;
 
 import io.gravitee.apim.core.UseCase;
 import io.gravitee.apim.core.application.crud_service.ApplicationCrudService;
+import io.gravitee.apim.core.application.model.ApplicationStatus;
+import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateCrudService;
 import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateRequestCrudService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService;
+import io.gravitee.apim.core.application_certificate.domain_service.MtlsSubscriptionSyncDomainService;
 import io.gravitee.apim.core.application_certificate.exception.ClientCertificateNotAllowedException;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequestStatus;
+import io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus;
+import io.gravitee.definition.model.Origin;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.ApplicationNotFoundException;
+import io.gravitee.rest.api.service.exceptions.ClientCertificateAlreadyUsedException;
 import java.util.Date;
 import java.util.Objects;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 
 @UseCase
 @RequiredArgsConstructor
 public class CreateClientCertificateUseCase {
 
-    private static final String ARCHIVED = "ARCHIVED";
-
     private final ClientCertificateDomainService clientCertificateDomainService;
     private final ClientCertificateValidationDomainService clientCertificateValidationDomainService;
     private final ClientCertificateRequestCrudService clientCertificateRequestCrudService;
     private final ApplicationCrudService applicationCrudService;
+    private final ClientCertificateCrudService clientCertificateCrudService;
+    private final MtlsSubscriptionSyncDomainService mtlsSubscriptionSyncDomainService;
 
     public Output execute(Input input) {
         String environmentId = GraviteeContext.getCurrentEnvironment();
-        ensureApplicationInEnvironment(input.applicationId(), environmentId);
-        var certInfo = clientCertificateValidationDomainService.validateForCreation(input.toCreate(), environmentId);
+        ensureApplicationAcceptsCertificates(input, environmentId);
+
+        ClientCertificateValidationDomainService.CertificateInfo certInfo;
+        try {
+            certInfo = clientCertificateValidationDomainService.validateForCreation(input.toCreate(), environmentId);
+        } catch (ClientCertificateAlreadyUsedException e) {
+            return new Output(resumeInterruptedCreation(input).orElseThrow(() -> e));
+        }
 
         ClientCertificate enriched = new ClientCertificate(
             null,
@@ -73,14 +86,50 @@ public class CreateClientCertificateUseCase {
      * permission check does not tie the application to the environment: this does. Archiving deletes an application's
      * certificates, so none is added afterwards.
      */
-    private void ensureApplicationInEnvironment(String applicationId, String environmentId) {
+    private void ensureApplicationAcceptsCertificates(Input input, String environmentId) {
+        var applicationId = input.applicationId();
         var application = applicationCrudService.findById(applicationId, environmentId);
         if (!Objects.equals(environmentId, application.getEnvironmentId())) {
             throw new ApplicationNotFoundException(applicationId);
         }
-        if (ARCHIVED.equals(application.getStatus())) {
+        if (ApplicationStatus.ARCHIVED.name().equals(application.getStatus())) {
             throw ClientCertificateNotAllowedException.archived(applicationId);
         }
+        if (input.refuseManagedByKubernetes() && application.getOrigin() == Origin.KUBERNETES) {
+            throw ClientCertificateNotAllowedException.managedByKubernetes(applicationId);
+        }
+    }
+
+    /**
+     * The writes of a creation are not in one transaction. When one fails after the certificate is stored, the signing
+     * request stays PENDING and the caller posts the same certificate again: the remaining steps are done and the stored
+     * certificate is returned. A certificate stored before the request was submitted does not answer it, so it is not
+     * resumed.
+     */
+    private Optional<ClientCertificate> resumeInterruptedCreation(Input input) {
+        var applicationId = input.applicationId();
+        return clientCertificateRequestCrudService
+            .findByApplicationId(applicationId)
+            .filter(request -> request.getStatus() == ClientCertificateRequestStatus.PENDING)
+            .flatMap(request -> {
+                var fingerprint = clientCertificateValidationDomainService.validate(input.toCreate().certificate()).fingerprint();
+                return clientCertificateCrudService
+                    .findByApplicationIdAndStatuses(
+                        applicationId,
+                        ClientCertificateStatus.ACTIVE,
+                        ClientCertificateStatus.ACTIVE_WITH_END,
+                        ClientCertificateStatus.SCHEDULED
+                    )
+                    .stream()
+                    .filter(stored -> fingerprint.equals(stored.fingerprint()))
+                    .filter(stored -> !stored.createdAt().before(request.getCreatedAt()))
+                    .findFirst();
+            })
+            .map(stored -> {
+                mtlsSubscriptionSyncDomainService.updateActiveMTLSSubscriptions(applicationId);
+                markPendingRequestIssued(applicationId);
+                return stored;
+            });
     }
 
     /** A certificate posted on the application answers its pending signing request, if it has one. */
@@ -95,12 +144,18 @@ public class CreateClientCertificateUseCase {
     }
 
     /**
-     * @param currentCertificateEndsAt the end date of the application's current certificate (the grace period), or
-     *                                 null to leave it unchanged
+     * @param currentCertificateEndsAt the end date of the application's active certificates (the grace period), or null
+     *                                 to leave them unchanged
+     * @param refuseManagedByKubernetes whether to refuse an application managed by Kubernetes
      */
-    public record Input(String applicationId, ClientCertificate toCreate, Date currentCertificateEndsAt) {
+    public record Input(
+        String applicationId,
+        ClientCertificate toCreate,
+        Date currentCertificateEndsAt,
+        boolean refuseManagedByKubernetes
+    ) {
         public Input(String applicationId, ClientCertificate toCreate) {
-            this(applicationId, toCreate, null);
+            this(applicationId, toCreate, null, false);
         }
     }
 
