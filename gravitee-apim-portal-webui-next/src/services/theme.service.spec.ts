@@ -69,7 +69,7 @@ describe('ThemeService', () => {
           'hsl(0, 0%, 0.13333333333333333%)',
         );
         expect(document.documentElement.style.getPropertyValue('--gio-app-error-main-color')).toEqual('hsl(0, 0%, 0.2%)');
-        expect(document.documentElement.style.getPropertyValue('--gio-app-font-family')).toEqual(themeResponse.definition.font.fontFamily);
+        expect(document.documentElement.style.getPropertyValue('--gio-app-font-family')).toEqual(themeResponse.definition.font?.fontFamily);
         const style: HTMLStyleElement = document.getElementsByTagName('style')[0];
         expect(style.innerText).toEqual(themeResponse.definition.customCss);
         done();
@@ -78,5 +78,29 @@ describe('ThemeService', () => {
     });
 
     httpTestingController.expectOne(`${TESTING_BASE_URL}/theme?type=PORTAL_NEXT`).flush(themeResponse);
+  });
+
+  describe('with a theme that sets only the primary color', () => {
+    afterEach(() => {
+      document.documentElement.style.removeProperty('--gio-app-primary-main-color');
+    });
+
+    it('applies the stored logo and favicon when the definition has no font', () => {
+      const logo = `${TESTING_BASE_URL}/theme/portal-theme/logo`;
+      const favicon = `${TESTING_BASE_URL}/theme/portal-theme/favicon`;
+      const themeResponse: Theme = {
+        definition: {
+          color: { primary: '#ee000a' },
+        },
+        _links: { logo, favicon },
+      };
+
+      service.loadTheme().subscribe();
+      httpTestingController.expectOne(`${TESTING_BASE_URL}/theme?type=PORTAL_NEXT`).flush(themeResponse);
+
+      expect(document.documentElement.style.getPropertyValue('--gio-app-primary-main-color')).toEqual('hsl(357, 100%, 47%)');
+      expect(service.logo()).toEqual(logo);
+      expect(service.favicon()).toEqual(favicon);
+    });
   });
 });
