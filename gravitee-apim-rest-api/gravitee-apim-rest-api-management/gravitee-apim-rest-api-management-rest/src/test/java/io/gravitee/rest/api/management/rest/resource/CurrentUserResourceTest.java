@@ -31,11 +31,13 @@ import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.model.Group;
 import io.gravitee.rest.api.idp.api.authentication.UserDetails;
 import io.gravitee.rest.api.model.EnvironmentEntity;
+import io.gravitee.rest.api.model.InlinePictureEntity;
 import io.gravitee.rest.api.model.MembershipEntity;
 import io.gravitee.rest.api.model.MembershipMemberType;
 import io.gravitee.rest.api.model.MembershipReferenceType;
 import io.gravitee.rest.api.model.UpdateUserEntity;
 import io.gravitee.rest.api.model.UserEntity;
+import io.gravitee.rest.api.rest.security.StoredImageResponse;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response;
@@ -307,6 +309,28 @@ public class CurrentUserResourceTest extends AbstractResourceTest {
         final ArgumentCaptor<UpdateUserEntity> captor = ArgumentCaptor.forClass(UpdateUserEntity.class);
         verify(userService).update(any(), eq(ID), captor.capture());
         assertThat(captor.getValue().getPicture()).isEqualTo("data:image/png;base64,EXISTING");
+    }
+
+    @Test
+    public void should_serve_a_stored_avatar_of_another_type_as_an_attachment() {
+        Mockito.reset(userService);
+        final UserDetails userDetails = new UserDetails(USER_NAME, "PASSWORD", Collections.emptyList());
+        userDetails.setId(ID);
+        setCurrentUserDetails(new Date(), userDetails);
+        final UserEntity existing = new UserEntity();
+        existing.setId(ID);
+        when(userService.findById(any(), eq(USER_NAME))).thenReturn(existing);
+        InlinePictureEntity avatar = new InlinePictureEntity();
+        avatar.setContent("content".getBytes());
+        avatar.setType("text/html");
+        when(userService.getPicture(any(), eq(ID))).thenReturn(avatar);
+
+        final Response response = orgTarget("/avatar").request().get();
+
+        assertThat(response.getStatus()).isEqualTo(HttpStatusCode.OK_200);
+        assertThat(response.getHeaderString("Content-Type")).isEqualTo("application/octet-stream");
+        assertThat(response.getHeaderString("Content-Disposition")).isEqualTo("attachment");
+        assertThat(response.getHeaderString("Content-Security-Policy")).isEqualTo(StoredImageResponse.CONTENT_SECURITY_POLICY);
     }
 
     private void setCurrentUserDetails(Date now, final UserDetails userDetails) {
