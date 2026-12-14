@@ -29,6 +29,7 @@ import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
         "integration.providerAccess.approvalWaitBoundMinutes=7",
         "integration.providerAccess.closeRequestWindowMinutes=3",
         "integration.providerAccess.heldApprovalNoticeHours=6",
+        "integration.providerAccess.failedApprovalMarginMinutes=2",
     }
 )
 class FederatedAccessPropertiesImplTest {
@@ -41,5 +42,11 @@ class FederatedAccessPropertiesImplTest {
         assertThat(properties.approvalWaitBound()).isEqualTo(Duration.ofMinutes(7));
         assertThat(properties.closeRequestWindow()).isEqualTo(Duration.ofMinutes(3));
         assertThat(properties.heldApprovalNotice()).isEqualTo(Duration.ofHours(6));
+        assertThat(properties.failedApprovalMargin()).isEqualTo(Duration.ofMinutes(2));
+    }
+
+    @Test
+    void should_read_a_negative_failed_approval_margin_as_none() {
+        assertThat(new FederatedAccessPropertiesImpl(15, 5, 24, -3).failedApprovalMargin()).isZero();
     }
 }

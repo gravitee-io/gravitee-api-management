@@ -117,7 +117,7 @@ class RetryHeldApprovalsUseCaseTest {
         recreateFederatedAccessUseCase,
         new HeldApprovalNoticeDomainService(
             subscriptionCrudService,
-            new FederatedAccessPropertiesImpl(15, 5, 24),
+            new FederatedAccessPropertiesImpl(15, 5, 24, 10),
             notifications,
             apiPrimaryOwnerDomainService,
             applicationPrimaryOwnerDomainService

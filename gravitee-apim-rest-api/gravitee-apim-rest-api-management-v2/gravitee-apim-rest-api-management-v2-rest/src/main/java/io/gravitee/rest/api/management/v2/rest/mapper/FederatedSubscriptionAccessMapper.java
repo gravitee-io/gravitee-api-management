@@ -36,7 +36,7 @@ public final class FederatedSubscriptionAccessMapper {
 
     public static void fill(Subscription subscription, GetFederatedSubscriptionAccessUseCase.Output output) {
         var status = output.statuses().get(subscription.getId());
-        if (status != null) {
+        if (showsAccess(status)) {
             subscription.setProviderAccess(access(status, output.readAt(), output.approvalWaitBound()));
         } else if (subscription.getStatus() == SubscriptionStatus.ACCEPTED && subscription.getFederatedMtlsCommonName() != null) {
             // An accepted mTLS access with nothing read yet
@@ -65,16 +65,37 @@ public final class FederatedSubscriptionAccessMapper {
             )
             .liveAccessOnClosedSince(dateTime(status.liveAccessOnClosedSince()))
             .releasedAt(dateTime(status.releasedAt()))
-            .deletionState(
-                status.deletionState() != null
-                    ? SubscriptionFederatedAccess.DeletionStateEnum.fromValue(status.deletionState().name())
-                    : null
-            )
+            .deletionState(deletionState(status))
             .deletionLastOutcome(
-                status.deletionLastOutcome() != null
+                status.deletionLastOutcome() != null && !registrationDeletion(status)
                     ? SubscriptionFederatedAccess.DeletionLastOutcomeEnum.fromValue(status.deletionLastOutcome().name())
                     : null
             );
+    }
+
+    /** Whether there is an access to show: one read, or one with a deletion. A registration deletion alone shows none. */
+    private static boolean showsAccess(FederatedSubscriptionStatus status) {
+        return status != null && (status.status() != null || !registrationDeletion(status));
+    }
+
+    /**
+     * The deletion of the access. An access released, or read gone after the provider closed it, carries the registration deletion
+     * only once its own deletion is done; how it ended, deleted by the agent or read gone, is no longer known.
+     */
+    private static SubscriptionFederatedAccess.DeletionStateEnum deletionState(FederatedSubscriptionStatus status) {
+        if (registrationDeletion(status)) {
+            return status.releasedAt() != null || status.closedByProvider() != null
+                ? SubscriptionFederatedAccess.DeletionStateEnum.DONE
+                : null;
+        }
+        return status.deletionState() != null
+            ? SubscriptionFederatedAccess.DeletionStateEnum.fromValue(status.deletionState().name())
+            : null;
+    }
+
+    /** The deletion shown is the access's: the deletion of the application's registration is not. */
+    private static boolean registrationDeletion(FederatedSubscriptionStatus status) {
+        return status.deletionKind() == FederatedSubscriptionStatus.DeletionKind.REGISTRATION;
     }
 
     static SubscriptionFederatedCertificate certificate(FederatedMtlsCertificate certificate) {

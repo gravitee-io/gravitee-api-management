@@ -21,8 +21,8 @@ import lombok.CustomLog;
 import org.springframework.stereotype.Service;
 
 /**
- * Watches nothing yet: the subscriptions keep what the watch reads to find them (the time a subscribe command was sent,
- * the Gravitee-only close mark).
+ * Keeps nothing of its own: the subscriptions carry what the watch reads to find them (the time a subscribe command was sent,
+ * the Gravitee-only close mark). A subscription rejected after its subscribe command was sent is watched from that mark.
  */
 @CustomLog
 @Service
@@ -30,7 +30,10 @@ public class NoFederatedSubscribeLeftoverWatch implements FederatedSubscribeLeft
 
     @Override
     public void watchRejectedAfterSubscribe(SubscriptionEntity rejected) {
-        log.debug("Subscription {} was rejected after its subscribe command was sent; it is not watched yet", rejected.getId());
+        log.debug(
+            "Subscription {} was rejected after its subscribe command was sent; it is watched until nothing it left remains",
+            rejected.getId()
+        );
     }
 
     @Override

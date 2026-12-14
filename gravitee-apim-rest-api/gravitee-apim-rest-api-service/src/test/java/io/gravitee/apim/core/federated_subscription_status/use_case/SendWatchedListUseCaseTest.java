@@ -34,8 +34,10 @@ import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.model.WatchedEntry;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent.WatchResult;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
+import java.time.Instant;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
@@ -141,6 +143,22 @@ class SendWatchedListUseCaseTest {
         assertThat(integrationAgent.watchedLists(INTEGRATION_ID).getFirst())
             .extracting(WatchedEntry::subscriptionId)
             .containsExactly("subscription-1", "subscription-2", "subscription-3");
+    }
+
+    @Test
+    void should_watch_a_failed_approval_by_its_subscription_id_under_the_mtls_registration_of_its_application() {
+        subscriptionQueryService.initWith(
+            List.of(
+                LeftoverFixtures.failedApproval("failed", Instant.parse("2026-12-14T10:00:00Z")),
+                LeftoverFixtures.mtlsSubscription("rejected", SubscriptionEntity.Status.REJECTED, Map.of())
+            )
+        );
+
+        useCase.execute(new Input(INTEGRATION_ID, null, false)).blockingGet();
+
+        assertThat(integrationAgent.watchedLists(INTEGRATION_ID).getFirst()).containsExactly(
+            new WatchedEntry("failed", LeftoverFixtures.MTLS_REGISTRATION_ID, "failed", false, false)
+        );
     }
 
     @Test
