@@ -20,6 +20,7 @@ import { OAuthService } from 'angular-oauth2-oidc';
 import { Role } from '../model/role.enum';
 
 import { CurrentUserService } from './current-user.service';
+import { oauthRedirect } from './login-redirect';
 
 /**
  * Checks whether the user can activate a route based on authentication and expected user role.
@@ -37,20 +38,15 @@ export function canActivateBasedOnAuth(
   router: Router,
   oauthService: OAuthService,
 ): Promise<boolean | UrlTree> {
-  if (route && route.data) {
-    const expectedRole = route.data.expectedRole;
-    if (expectedRole) {
-      return new Promise(resolve => {
-        const user = currentUserService.get().getValue();
-        if ((expectedRole === Role.AUTH_USER && user == null) || (expectedRole === Role.GUEST && user)) {
-          // 📝 Check OAuth state to find redirectUrl if exist
-          resolve(router.parseUrl(decodeURIComponent(oauthService.state ?? '/')));
-        } else {
-          resolve(true);
-        }
-      });
+  const expectedRole = route?.data?.expectedRole;
+  if (expectedRole) {
+    const user = currentUserService.get().getValue();
+    if (expectedRole === Role.AUTH_USER && !user) {
+      return Promise.resolve(router.parseUrl('/'));
     }
-    return Promise.resolve(true);
+    if (expectedRole === Role.GUEST && user) {
+      return Promise.resolve(router.parseUrl(oauthRedirect(oauthService.state ?? '')));
+    }
   }
   return Promise.resolve(true);
 }
@@ -59,5 +55,10 @@ export const authGuard = ((route: ActivatedRouteSnapshot): Promise<boolean | Url
   const currentUserService: CurrentUserService = inject(CurrentUserService);
   const router: Router = inject(Router);
   const oauthService: OAuthService = inject(OAuthService);
-  return canActivateBasedOnAuth(route, currentUserService, router, oauthService);
+  const result = canActivateBasedOnAuth(route, currentUserService, router, oauthService);
+  // Navigation menus also check permissions. Consume state only on the actual callback.
+  if (route?.data?.expectedRole === Role.GUEST && currentUserService.get().getValue()) {
+    oauthService.state = '';
+  }
+  return result;
 }) satisfies CanActivateFn;

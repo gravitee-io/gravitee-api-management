@@ -17,11 +17,9 @@ import { Constants } from '../../entities/Constants';
 
 /**
  * Builds the Management API URL that redirects to the Developer Portal.
- * `version=next` is only added while the Classic portal is the default one: once the New Developer Portal
- * is the default, it is served at the portal root and `/next` no longer exists.
+ * The main URL follows the environment preference. An explicit Next link always targets /next.
  */
 export const toPortalRedirectUrl = (constants: Constants, openNewPortal: boolean): string => {
   const redirectUrl = constants.env.baseURL.replace('{:envId}', constants.org.currentEnv.id) + '/portal/redirect';
-  const isClassicPortalDefault = !constants.defaultPortal || constants.defaultPortal === 'classic';
-  return openNewPortal && isClassicPortalDefault ? `${redirectUrl}?version=next` : redirectUrl;
+  return openNewPortal ? `${redirectUrl}?version=next` : redirectUrl;
 };

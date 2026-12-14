@@ -31,6 +31,8 @@ annotations:
   ###########
   artifacthub.io/changes: |
     - kind: changed
+      description: "Use the Portal API for portal UI routing, mount each UI's configuration in its own directory and probe Nginx independently of tenant routing (PORTAL-65)"
+    - kind: changed
       description: "Breaking change: `jwtSecret` has no default value and is now required, as a unique value of at least 32 bytes, unless `jwtSecretFrom.secretKeyRef` reads it from an existing Secret; `helm install` and `helm upgrade` fail without one of them (configuration hardening)"
     - kind: removed
       description: "Breaking change: the `user`, `api1` and `application1` in-memory users are no longer declared by default; `extraInMemoryUsers` is empty and only the admin account remains (configuration hardening)"

@@ -2738,6 +2738,8 @@ gateway:
 
 portal:
   enabled: true
+  # Limit UI selection and bootstrap to this environment on a shared self-hosted portal address.
+  enforceEnvironmentId: ""
   # Portal Next only. Empty uses the portal ID returned by /ui/bootstrap.
   portalId: ""
   name: portal
@@ -2804,7 +2806,7 @@ portal:
     livenessProbe:
       enabled: true
       httpGet:
-        path: /
+        path: /_portal-health
         port: http
       initialDelaySeconds: 10
       periodSeconds: 30
@@ -2815,7 +2817,7 @@ portal:
     readinessProbe:
       enabled: true
       httpGet:
-        path: /
+        path: /_portal-health
         port: http
       initialDelaySeconds: 10
       periodSeconds: 30

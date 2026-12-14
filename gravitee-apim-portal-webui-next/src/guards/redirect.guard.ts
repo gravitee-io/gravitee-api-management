@@ -22,9 +22,9 @@ export const redirectGuard = (): boolean => {
   const enabled = inject(ConfigService).configuration?.portalNext?.access?.enabled;
 
   if (!enabled) {
-    // Through DOCUMENT rather than the window global, which is not replaceable under jsdom 26.
-    const location = inject(DOCUMENT).location;
-    location.href = location.href.substring(0, location.href.indexOf('/next')) + '/404';
+    const document = inject(DOCUMENT);
+    const base = new URL(document.baseURI).pathname.replace(/\/next\/?$/, '/');
+    document.location.href = new URL(document.location.href).origin + base + '404';
   }
   return true;
 };

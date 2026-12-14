@@ -74,6 +74,7 @@ import inmemory.AccessPointQueryServiceInMemory;
 import io.gravitee.apim.core.access_point.model.AccessPoint;
 import io.gravitee.apim.core.access_point.query_service.AccessPointQueryService;
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
 import io.gravitee.apim.core.portal.domain_service.DefaultPortalDomainService;
 import io.gravitee.apim.core.portal.domain_service.PortalAddressDomainService;
@@ -167,6 +168,85 @@ class ConfigServiceTest {
     @AfterEach
     public void tearDown() {
         GraviteeContext.cleanContext();
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "true, true, false", "false, false, false", ", , true" })
+    void should_distinguish_inherited_and_explicit_root_preferences(String stored, Boolean preference, boolean inherited) {
+        var context = new ExecutionContext("organization", "environment-a");
+        when(mockParameterService.find(context, Key.PORTAL_NEXT_DEFAULT_AT_ROOT, ParameterReferenceType.ENVIRONMENT)).thenReturn(stored);
+
+        var settings = configService.getPortalSettings(context);
+
+        assertThat(settings.getPortalNextDefaultAtRoot()).isEqualTo(preference);
+        assertThat(settings.getPortalNextDefaultAtRootInherited()).isEqualTo(inherited);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void should_save_an_explicit_root_preference_for_this_environment(boolean next) {
+        var context = new ExecutionContext("organization", "environment-a");
+        var settings = new PortalSettingsEntity();
+        settings.getPortalNext().setAccess(new Enabled(true));
+        settings.setPortalNextDefaultAtRoot(next);
+
+        configService.save(context, settings);
+
+        verify(mockParameterService).save(
+            context,
+            Key.PORTAL_NEXT_DEFAULT_AT_ROOT,
+            Boolean.toString(next),
+            ParameterReferenceType.ENVIRONMENT
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void should_reject_a_new_next_preference_before_saving_when_access_is_disabled(boolean locked) {
+        var context = new ExecutionContext("organization", "environment-a");
+        var settings = new PortalSettingsEntity();
+        settings.setPortalNextDefaultAtRoot(true);
+        settings.getPortalNext().setAccess(new Enabled(locked));
+        when(mockParameterService.isSystemConfigured(Key.PORTAL_NEXT_ACCESS_ENABLED)).thenReturn(locked);
+
+        assertThatThrownBy(() -> configService.save(context, settings)).isInstanceOf(ValidationDomainException.class);
+        verifyNoInteractions(defaultPortalDomainService, portalAddressDomainService);
+    }
+
+    @Test
+    void should_allow_an_existing_next_preference_to_be_echoed_when_disabling_access() {
+        var context = new ExecutionContext("organization", "environment-a");
+        var settings = new PortalSettingsEntity();
+        settings.setPortalNextDefaultAtRoot(true);
+        settings.getPortalNext().setAccess(new Enabled(false));
+        when(mockParameterService.find(context, Key.PORTAL_NEXT_DEFAULT_AT_ROOT, ParameterReferenceType.ENVIRONMENT)).thenReturn("true");
+
+        configService.save(context, settings);
+
+        verify(mockParameterService, never()).save(eq(context), eq(Key.PORTAL_NEXT_DEFAULT_AT_ROOT), anyString(), any());
+    }
+
+    @Test
+    void should_preserve_an_omitted_preference_when_disabling_next_access() {
+        var settings = new PortalSettingsEntity();
+        settings.getPortalNext().setAccess(new Enabled(false));
+
+        configService.save(new ExecutionContext("organization", "environment-a"), settings);
+
+        verify(mockParameterService, never()).save(any(), eq(Key.PORTAL_NEXT_DEFAULT_AT_ROOT), anyString(), any());
+    }
+
+    @Test
+    void should_reset_only_the_environment_preference_and_return_inherited_settings() {
+        var context = new ExecutionContext("organization", "environment-b");
+        GraviteeContext.getCurrentParameters().put(Key.PORTAL_NEXT_DEFAULT_AT_ROOT, "true");
+
+        var settings = configService.resetPortalNextDefaultAtRoot(context);
+
+        verify(mockParameterService).delete(context, Key.PORTAL_NEXT_DEFAULT_AT_ROOT, "environment-b", ParameterReferenceType.ENVIRONMENT);
+        assertThat(GraviteeContext.getCurrentParameters()).doesNotContainKey(Key.PORTAL_NEXT_DEFAULT_AT_ROOT);
+        assertThat(settings.getPortalNextDefaultAtRoot()).isNull();
+        assertThat(settings.getPortalNextDefaultAtRootInherited()).isTrue();
     }
 
     @Test

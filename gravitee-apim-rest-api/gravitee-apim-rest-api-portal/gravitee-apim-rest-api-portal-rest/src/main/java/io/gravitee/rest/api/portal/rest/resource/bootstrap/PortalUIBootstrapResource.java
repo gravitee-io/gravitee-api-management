@@ -15,12 +15,11 @@
  */
 package io.gravitee.rest.api.portal.rest.resource.bootstrap;
 
-import io.gravitee.apim.core.installation.domain_service.InstallationTypeDomainService;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
 import io.gravitee.apim.core.portal.domain_service.DefaultPortalDomainService;
 import io.gravitee.apim.core.portal.domain_service.PortalAddressDomainService;
-import io.gravitee.apim.core.portal.model.Portal;
 import io.gravitee.apim.core.portal.model.PortalHost;
+import io.gravitee.apim.core.portal.use_case.ResolvePortalBootstrapUseCase;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.model.bootstrap.PortalUIBootstrapEntity;
 import io.gravitee.rest.api.service.EnvironmentService;
@@ -36,8 +35,8 @@ import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.Context;
+import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response;
-import java.util.Optional;
 import lombok.CustomLog;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
@@ -71,7 +70,7 @@ public class PortalUIBootstrapResource {
     protected PortalAddressDomainService portalAddressDomainService;
 
     @Autowired
-    protected InstallationTypeDomainService installationTypeDomainService;
+    protected ResolvePortalBootstrapUseCase resolveBootstrap;
 
     @Autowired
     private Environment environment;
@@ -84,29 +83,29 @@ public class PortalUIBootstrapResource {
         description = "Portal UI bootstrap information",
         content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = PortalUIBootstrapEntity.class))
     )
+    @ApiResponse(responseCode = "404", description = "Missing or inconsistent portal context")
     @ApiResponse(responseCode = "500", description = "Internal server error")
     public Response bootstrap(
         @Context final HttpServletRequest httpServletRequest,
+        @Context final HttpHeaders headers,
         @QueryParam("environmentId") final String enforceEnvironmentId,
         @QueryParam("host") final String host
     ) {
-        var addressedPortal = findAddressedPortal(host, enforceEnvironmentId);
-        String environmentId;
-        String organizationId;
-        if (addressedPortal.isPresent()) {
-            environmentId = addressedPortal.get().getEnvironmentId();
-            organizationId = addressedPortal.get().getOrganizationId();
-        } else if (enforceEnvironmentId != null) {
-            environmentId = enforceEnvironmentId;
-            organizationId = environmentService.findById(environmentId).getOrganizationId();
-        } else {
-            environmentId = GraviteeContext.getCurrentEnvironment() != null
-                ? GraviteeContext.getCurrentEnvironment()
-                : GraviteeContext.getDefaultEnvironment();
-            organizationId = GraviteeContext.getCurrentOrganization() != null
-                ? GraviteeContext.getCurrentOrganization()
-                : GraviteeContext.getDefaultOrganization();
+        var request = GraviteeContext.getExecutionContext();
+        var scope = PortalHost.parse(headers.getHeaderString(HttpHeaders.HOST)).flatMap(address ->
+            resolveBootstrap.execute(address, request, enforceEnvironmentId, host)
+        );
+        if (scope.isEmpty()) {
+            return Response.status(Response.Status.NOT_FOUND).header(HttpHeaders.CACHE_CONTROL, "private, no-store").build();
         }
+        var addressedPortal = scope.get().portal();
+        var context = scope.get().context();
+        String environmentId = context.hasEnvironmentId() ? context.getEnvironmentId() : GraviteeContext.getDefaultEnvironment();
+        String organizationId = context.hasOrganizationId()
+            ? context.getOrganizationId()
+            : context.hasEnvironmentId()
+                ? environmentService.findById(environmentId).getOrganizationId()
+                : GraviteeContext.getDefaultOrganization();
 
         String portalId = addressedPortal
             .or(() -> defaultPortalDomainService.findDefaultOrOnly(environmentId))
@@ -128,25 +127,9 @@ public class PortalUIBootstrapResource {
                 .portalId(portalId)
                 .baseURL(baseUrl)
                 .build()
-        ).build();
-    }
-
-    private Optional<Portal> findAddressedPortal(String rawHost, String enforceEnvironmentId) {
-        if (rawHost == null) {
-            return Optional.empty();
-        }
-        // The host is a hint from the browser: one that cannot be parsed, such as a container name, finds no portal.
-        var parsed = PortalHost.parse(rawHost);
-        if (parsed.isEmpty()) {
-            return Optional.empty();
-        }
-        var host = parsed.get();
-        var scopeEnvironmentId = enforceEnvironmentId != null ? enforceEnvironmentId : GraviteeContext.getCurrentEnvironment();
-        // This endpoint is public: without a resolved environment, a multi-tenant lookup would reveal other tenants' portals.
-        if (scopeEnvironmentId == null && installationTypeDomainService.isMultiTenant()) {
-            return Optional.empty();
-        }
-        return portalAddressDomainService.findByAddress(host, scopeEnvironmentId);
+        )
+            .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
+            .build();
     }
 
     private String portalApiUrlFromRequest(HttpServletRequest httpServletRequest) {

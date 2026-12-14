@@ -24,7 +24,7 @@ describe('toPortalRedirectUrl', () => {
     openNewPortal | defaultPortal | expected
     ${true}       | ${undefined}  | ${`${REDIRECT_URL}?version=next`}
     ${true}       | ${'classic'}  | ${`${REDIRECT_URL}?version=next`}
-    ${true}       | ${'next'}     | ${REDIRECT_URL}
+    ${true}       | ${'next'}     | ${`${REDIRECT_URL}?version=next`}
     ${false}      | ${undefined}  | ${REDIRECT_URL}
     ${false}      | ${'classic'}  | ${REDIRECT_URL}
     ${false}      | ${'next'}     | ${REDIRECT_URL}

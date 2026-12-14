@@ -63,6 +63,34 @@ describe('PortalSettingsService', () => {
     });
   });
 
+  it.each([true, false, null])('omits unedited root preference %p from both save paths', value => {
+    const settings = fakePortalSettings({ portalNextDefaultAtRoot: value, portalNextDefaultAtRootInherited: value === null });
+    portalSettingsService.save(settings).subscribe();
+    portalSettingsService.saveByEnvironmentId('TEST', settings).subscribe();
+    for (const url of [`${CONSTANTS_TESTING.env.baseURL}/settings`, `${CONSTANTS_TESTING.org.baseURL}/environments/TEST/settings`]) {
+      const req = httpTestingController.expectOne({ method: 'POST', url });
+      expect(req.request.body).not.toHaveProperty('portalNextDefaultAtRoot');
+      expect(req.request.body).not.toHaveProperty('portalNextDefaultAtRootInherited');
+      expect(req.request.body.portalNext).toEqual(settings.portalNext);
+    }
+    expect(settings.portalNextDefaultAtRoot).toBe(value);
+  });
+
+  it.each([200, 500])('preserves the reset response when the environment refresh returns %i', status => {
+    const refreshed = fakePortalSettings({ portalNextDefaultAtRootInherited: true });
+    const result = jest.fn();
+    portalSettingsService.resetPortalNextDefaultAtRoot().subscribe(result);
+
+    const base = CONSTANTS_TESTING.env.baseURL;
+    httpTestingController.expectOne({ method: 'POST', url: `${base}/settings/portal-next/default-at-root/reset` }).flush(refreshed);
+    const refresh = httpTestingController.expectOne({ method: 'GET', url: `${base}/portal` });
+    refresh.flush({}, { status, statusText: status === 200 ? 'OK' : 'Server error' });
+
+    expect(result).toHaveBeenCalledTimes(1);
+    expect(result).toHaveBeenCalledWith({ settings: refreshed, environmentRefreshed: status === 200 });
+    httpTestingController.verify();
+  });
+
   describe('resetBrandedSenders', () => {
     it('should POST to the reset endpoint with an empty body and return the refreshed settings', done => {
       const refreshed = fakePortalSettings();

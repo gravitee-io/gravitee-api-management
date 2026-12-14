@@ -33,12 +33,64 @@ Run `yarn serve:prod` to preview `dist/classic/` at `http://localhost:4100/`.
 Use the Docker image with Nginx to verify `/classic/`, deployment prefixes, 404 responses for missing assets and cache headers for `assets/config.json`.
 
 CI passes the entire `dist/` directory to downstream jobs. The Portal UI directory in the release ZIP contains `angular/` (Classic compiler output) alongside the packaged portals in `classic/` and `next/`.
-In the Docker image Classic retains its historical document root and configuration mount.
+The Docker image places the applications in `/usr/share/nginx/html/classic/` and `/usr/share/nginx/html/next/`.
+The non-root startup script replaces the generated `classic/` and `next/` directories in `/rw.mount/www/` on each start.
+Keep `/rw.mount` writable and mount configuration files under `/usr/share/nginx/html/`, outside these runtime copies.
+Mount each application's configuration at `assets/config.json` inside its directory. During migration,
+`/usr/share/nginx/html/assets/config.json` (Classic) and `/usr/share/nginx/html/next/browser/assets/config.json`
+(Next) still take precedence for their respective applications and produce a deprecation warning.
+Only the `PORTAL_API_URL` placeholder is expanded in these files. Restart the container after changing a mount.
+
+For an address shared by multiple self-hosted environments, use the same environment for routing and bootstrap.
+Nginx derives it from `PORTAL_API_URL` ending in `/environments/{id}`. If only mounted configuration files
+specify the environment, also set `PORTAL_ENVIRONMENT_ID` to that ID. It can narrow a registered address
+to a single environment. It cannot register a new address or override a different binding.
+A multi-tenant bootstrap needs an environment resolved by the ingress/API or an explicit environment.
+A browser's `host` query parameter alone cannot establish a tenant.
+
+Set `PORTAL_API_INTERNAL_URL` to the Portal API base reachable from Nginx, such as `http://management_api:8083/portal`.
+The browser continues to use `PORTAL_API_URL`. Without an explicit upstream, Nginx uses an absolute, non-loopback
+`PORTAL_API_URL`. A relative or local browser URL alone preserves deployment-wide routing for older installations.
+Configure an internal address to enable environment selection. A configured resolver outage propagates an error.
+The upstream must support `GET` and `HEAD` on `/ui/_routing` and recognize the public host, including nonstandard ports.
+The ingress must preserve that host and strip the deployment prefix. Use `/_portal-health` for container probes.
+
+The resolver selects the root document, runtime configuration, build metadata and Swagger callback.
+When the environment inherits its preference, `DEFAULT_PORTAL` selects `classic` (the default) or `next`.
+Static bundles and copied assets are served directly. The Docker build rejects duplicate relative asset paths
+except for `assets/config.json`.
 Both Classic entries load generated bundles, fonts and media under `<deployment-prefix>/static-classic/`.
 Copied resources resolve against the selected entry: behind a prefix-stripping proxy with
 `PORTAL_BASE_HREF=/apim-portal/`, the same sprite is available at `/apim-portal/icons/action.svg`
 and `/apim-portal/classic/icons/action.svg`. The runtime configuration and Swagger OAuth callback
 also resolve against the entry base.
+
+== Testing Nginx
+
+After building both applications, run these commands from the Classic project directory.
+The temporary container uses a loopback test upstream. It publishes no ports and needs no running APIM instance.
+
+[source,shell]
+----
+docker build -t portal-routing-test -f docker/Dockerfile .
+docker run --rm --read-only --network none --tmpfs /rw.mount:uid=101,gid=101,size=120m \
+  -v "$PWD/docker/tests:/tests:ro" -e PORTAL_API_INTERNAL_URL=http://127.0.0.1:19083/portal \
+  -e PORTAL_BASE_HREF=/apim-portal/ -e DEFAULT_PORTAL=next -e IPV4_ONLY=true \
+  --entrypoint /bin/sh portal-routing-test /tests/routing.sh
+----
+
+Omit the last three environment settings to test the default entry and dual-stack listeners.
+
+Run `sh docker/tests/mounts.sh portal-routing-test` to check the image defaults, read-only configuration
+mounts, mixed installations and legacy precedence. Each routing test also simulates a reused volume
+containing obsolete files from an earlier build. The script also checks startup with an empty configuration,
+legacy deployments with only a browser URL, and a configured but unreachable resolver.
+
+For the MongoDB Quick Setup, the browser reaches the Portal API at `http://localhost:8083/portal`.
+Nginx reaches the same API over the Compose network at `http://management_api:8083/portal`. Preserve the
+public Portal UI host and port (`localhost:4100` by default) when registering the portal address.
+Upgrade the backend first. If rolling back to a backend without `/ui/_routing`, restore the previous UI
+image and its Compose configuration first.
 
 == Running unit tests
 

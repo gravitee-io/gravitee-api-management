@@ -24,6 +24,9 @@ tests:
           path: data["config-next.json"]
           pattern: '"environmentId": "OTHER"'
       - matchRegex:
+          path: data["config.json"]
+          pattern: '"environmentId": "OTHER"'
+      - matchRegex:
           path: data["config-next.json"]
           pattern: '"baseURL": "https://api.example.com/portal"'
       - notMatchRegex:

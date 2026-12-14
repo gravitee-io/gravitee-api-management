@@ -531,11 +531,31 @@ is trimmed, and a blank one is omitted. The dot segments `.` and `..` are refuse
 It needs APIM 4.14 or later: earlier Portal Next images ignore it.
 
 Only Portal Next receives this value. `config-next.json` is mounted at
-`/usr/share/nginx/html/next/browser/assets/config.json`; Classic Portal keeps its
-separate `config.json`. An external volume named `config` supplied through
+`/usr/share/nginx/html/next/assets/config.json`; Classic Portal keeps its
+separate configuration at `/usr/share/nginx/html/classic/assets/config.json`. An external volume named `config` supplied through
 `portal.extraVolumes` replaces the generated configuration: provide both keys
 yourself, with the desired `portalId` in `config-next.json`. Chart values are not
 merged into an external configuration.
+
+Use `portal.enforceEnvironmentId` to disambiguate an address shared by environments in a self-hosted installation.
+The chart passes the ID to Nginx for routing and to both applications for bootstrap. When omitted, an environment
+in `portal.baseURL` (`/environments/{id}`) also scopes routing. Keep external configuration files in sync with these values.
+For multiple domains on one control plane, leave the shared environment and portal IDs unset and preserve the public host.
+
+The chart uses `portal.baseURL` for the browser and `PORTAL_API_URL`, falling back to the Portal API route.
+When the API service is enabled, Nginx uses its internal Portal API URL. For an external service, set
+`PORTAL_API_INTERNAL_URL` in `portal.env` if the browser URL is relative, local or unreachable from the pod.
+A configured upstream must serve `/ui/_routing`. A failed request propagates an error.
+The default probes use `/_portal-health` to check Nginx independently of the resolver.
+
+Preserve the public host and port, strip the deployment prefix once and overwrite untrusted forwarding headers
+at ingress. On a shared ingress, verify that each domain selects its own environment and portal ID. Keep HTML,
+runtime configuration and bootstrap responses out of shared caches.
+
+Upgrade the backend before enabling routing. Roll out the chart and Portal UI image together.
+The new image accepts the old configuration mounts, which take precedence when both paths are mounted.
+For rollback, restore the previous chart and UI image together before downgrading the backend. Older UI images
+expect the previous mount paths and may not implement the new health endpoint.
 
 ## OpenShift
 

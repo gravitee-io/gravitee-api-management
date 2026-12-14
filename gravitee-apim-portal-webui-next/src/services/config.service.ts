@@ -73,6 +73,9 @@ export class ConfigService {
       switchMap(configJson => {
         const configuredPortalId = this.readPortalId(configJson.portalId);
         const baseURL = this._sanitizeBaseURLs(configJson);
+        if (!baseURL) {
+          throw new Error('Portal API URL is required');
+        }
         const enforcedEnvironmentId = this._getEnforcedEnvironmentId(configJson);
         const bootstrapParams = new URLSearchParams();
         if (enforcedEnvironmentId) {
@@ -84,6 +87,18 @@ export class ConfigService {
 
         return this.httpClient.get<BootstrapConfig>(bootstrapUrl).pipe(
           map(bootstrapConfig => {
+            const { environmentId, baseURL } = bootstrapConfig;
+            if (
+              typeof baseURL !== 'string' ||
+              !baseURL.trim() ||
+              typeof environmentId !== 'string' ||
+              !environmentId.trim() ||
+              environmentId === '.' ||
+              environmentId === '..' ||
+              (enforcedEnvironmentId && environmentId !== enforcedEnvironmentId)
+            ) {
+              throw new Error('Invalid portal bootstrap context');
+            }
             // Read before choosing: an invalid bootstrap portal ID fails startup even when one is configured.
             const bootstrapPortalId = this.readPortalId(bootstrapConfig.portalId);
             const portalId = configuredPortalId ?? bootstrapPortalId;
@@ -91,7 +106,7 @@ export class ConfigService {
               throw new Error('Portal ID is required');
             }
             this._portalId = portalId;
-            this.baseURL = `${bootstrapConfig.baseURL.replace(/\/$/, '')}/environments/${bootstrapConfig.environmentId}`;
+            this.baseURL = `${baseURL.replace(/\/$/, '')}/environments/${encodeURIComponent(environmentId)}`;
             return this.baseURL;
           }),
         );

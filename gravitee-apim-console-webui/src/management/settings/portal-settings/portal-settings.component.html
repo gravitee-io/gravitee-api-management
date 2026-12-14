@@ -16,7 +16,7 @@
 
 -->
 <div class="form">
-  <form *ngIf="portalForm" [formGroup]="portalForm">
+  <form *ngIf="portalForm" [formGroup]="portalForm" [attr.inert]="busy() ? '' : null" [attr.aria-busy]="busy()">
     <h1>Settings</h1>
     <gio-banner-info>
       Depending on your architecture, this configuration may be overridden by a local configuration file. See documentation for more
@@ -467,9 +467,9 @@
       @if (hasEnterpriseLicense) {
         <h2>New Developer Portal</h2>
         <mat-card class="portal__form__card">
-          <mat-card-content formGroupName="portalNext">
+          <mat-card-content>
             <div class="portal-next-settings">
-              <gio-form-slide-toggle formGroupName="access" class="portal__form__card__form-field">
+              <gio-form-slide-toggle [formGroup]="portalForm.controls.portalNext.controls.access" class="portal__form__card__form-field">
                 <gio-form-label>Enable the New Developer Portal</gio-form-label>
                 <mat-slide-toggle
                   id="enable-portal-next"
@@ -478,6 +478,38 @@
                   aria-label="New Portal Enabled"
                 ></mat-slide-toggle>
               </gio-form-slide-toggle>
+              @let preference = portalForm.controls.portalNextDefaultAtRoot;
+              <gio-form-slide-toggle class="portal__form__card__form-field">
+                <gio-form-label>Use the New Developer Portal at the main URL</gio-form-label>
+                <mat-slide-toggle
+                  formControlName="portalNextDefaultAtRoot"
+                  gioFormSlideToggle
+                  aria-label="Use the New Developer Portal at the main URL"
+                  aria-describedby="portal-root-preference-hint"
+                  data-testid="portal-next-default-at-root"
+                ></mat-slide-toggle>
+              </gio-form-slide-toggle>
+              <div class="portal-root-preference">
+                <span id="portal-root-preference-hint" data-testid="portal-root-preference-hint" aria-live="polite">
+                  @if (!isPortalNextAccessEnabled) {
+                    The main URL opens Classic while the New Developer Portal is disabled.
+                  } @else if (preference.value === null) {
+                    Inherited from deployment. Choose which portal opens at the main URL to override this setting.
+                  } @else if (preference.value) {
+                    The main URL opens the New Developer Portal.
+                  } @else {
+                    The main URL opens Classic.
+                  }
+                </span>
+                @if (preference.enabled && preference.value === null) {
+                  <button type="button" mat-button data-testid="portal-root-use-classic" (click)="chooseClassic()">Use Classic</button>
+                }
+                @if (preference.enabled && settings.portalNextDefaultAtRootInherited === false) {
+                  <button type="button" mat-button data-testid="portal-root-reset" (click)="resetRootPreference()">
+                    Reset to deployment default
+                  </button>
+                }
+              </div>
             </div>
             <div class="new-developer-portal-actions">
               @if (portalUrl) {
@@ -676,6 +708,11 @@
       </mat-card-content>
     </mat-card>
 
-    <gio-save-bar [form]="portalForm" [formInitialValues]="formInitialValues" (submitted)="onSubmit()"></gio-save-bar>
+    <gio-save-bar
+      [form]="portalForm"
+      [formInitialValues]="formInitialValues"
+      [invalidState]="busy()"
+      (submitted)="onSubmit()"
+    ></gio-save-bar>
   </form>
 </div>

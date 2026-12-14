@@ -29,6 +29,7 @@ import { map, switchMap, tap } from 'rxjs';
 import { MobileClassDirective } from '../../directives/mobile-class.directive';
 import { IdentityProvider } from '../../entities/configuration/identity-provider';
 import { IdentityProviderType } from '../../entities/configuration/identity-provider-type';
+import { loginRedirect } from '../../guards/login-redirect';
 import { AuthService } from '../../services/auth.service';
 import { ConfigService } from '../../services/config.service';
 import { CurrentUserService } from '../../services/current-user.service';
@@ -80,7 +81,7 @@ export class LogInComponent {
       .pipe(
         switchMap(_ => this.currentUserService.loadUser()),
         switchMap(_ => this.portalNavigationItemsService.reloadTopNavBarItemsAfterAuthChange()),
-        tap(_ => this.router.navigate([this.redirectUrl()])),
+        tap(_ => this.router.navigateByUrl(loginRedirect(this.redirectUrl()))),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe({

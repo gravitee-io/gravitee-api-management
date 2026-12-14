@@ -10,12 +10,19 @@ tests:
           path: spec.template.spec.containers[0].readinessProbe.httpGet.port
           value: http
 
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /_portal-health
+
   - it: Check default livenessProbe
     template: portal/portal-deployment.yaml
     asserts:
       - equal:
-          path: spec.template.spec.containers[0].readinessProbe.httpGet.port
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.port
           value: http
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: /_portal-health
 
   - it: Check custom readinessProbe
     template: portal/portal-deployment.yaml

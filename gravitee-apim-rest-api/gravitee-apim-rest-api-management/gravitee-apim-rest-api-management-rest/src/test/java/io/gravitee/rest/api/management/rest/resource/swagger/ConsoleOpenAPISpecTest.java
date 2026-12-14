@@ -39,6 +39,22 @@ class ConsoleOpenAPISpecTest {
     }
 
     @Test
+    void should_publish_the_portal_root_preference_and_reset_under_environment_settings() {
+        var properties = spec.at("/components/schemas/PortalSettingsEntity/properties");
+        assertThat(properties.at("/portalNextDefaultAtRoot/type").asText()).isEqualTo("boolean");
+        assertThat(properties.at("/portalNextDefaultAtRootInherited/readOnly").asBoolean()).isTrue();
+        var reset = spec
+            .path("paths")
+            .path("/organizations/{orgId}/environments/{envId}/settings/portal-next/default-at-root/reset")
+            .path("post");
+        assertThat(reset.has("requestBody")).isFalse();
+        assertThat(reset.at("/responses/200/content/application~1json/schema/$ref").asText()).isEqualTo(
+            "#/components/schemas/PortalSettingsEntity"
+        );
+        assertThat(reset.at("/responses/403/description").asText()).contains("READ", "UPDATE");
+    }
+
+    @Test
     void should_declare_client_certificate_as_create_certificate_201_schema() {
         List<String> refs = new ArrayList<>();
         spec

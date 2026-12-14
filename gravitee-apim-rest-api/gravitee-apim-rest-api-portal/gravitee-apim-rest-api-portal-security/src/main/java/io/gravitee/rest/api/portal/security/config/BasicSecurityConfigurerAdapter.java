@@ -240,6 +240,11 @@ public class BasicSecurityConfigurerAdapter implements SecureHeadersConfigurer {
             .authorizeHttpRequests()
             .requestMatchers(HttpMethod.OPTIONS, "**")
             .permitAll()
+            // Only this exact path is public. Jersey exposes GET and HEAD and returns 405 for writes.
+            .requestMatchers("/ui/_routing")
+            .permitAll()
+            .requestMatchers("/ui/_routing/**")
+            .authenticated()
             // Portal UI bootstrap resources.
             .requestMatchers(HttpMethod.GET, "/ui/bootstrap")
             .permitAll()

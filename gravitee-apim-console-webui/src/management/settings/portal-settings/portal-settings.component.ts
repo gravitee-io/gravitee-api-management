@@ -13,22 +13,24 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Component, DestroyRef, OnInit, inject, Inject } from '@angular/core';
+import { Component, DestroyRef, OnInit, inject, Inject, signal } from '@angular/core';
 import { FormControl, FormGroup } from '@angular/forms';
 import { MatDialog } from '@angular/material/dialog';
-import { combineLatest, EMPTY, Observable, of, Subject } from 'rxjs';
-import { catchError, filter, map, tap } from 'rxjs/operators';
+import { EMPTY, Observable, of, Subject } from 'rxjs';
+import { catchError, filter, finalize, map, switchMap } from 'rxjs/operators';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { GioConfirmDialogComponent, GioConfirmDialogData, GioLicenseService } from '@gravitee/ui-particles-angular';
 import { isEmpty } from 'lodash';
 
-import { PortalSettingsService } from '../../../services-ngx/portal-settings.service';
+import { PortalSettingsService, RootPreferenceResetResult } from '../../../services-ngx/portal-settings.service';
 import { SnackBarService } from '../../../services-ngx/snack-bar.service';
 import { PortalSettings } from '../../../entities/portal/portalSettings';
 import { BrandedSender } from '../../../entities/brandedSender';
 import { GioPermissionService } from '../../../shared/components/gio-permission/gio-permission.service';
 import { CorsUtil, toPortalRedirectUrl } from '../../../shared/utils';
 import { Constants } from '../../../entities/Constants';
+
+type SettingsWriteResult = PortalSettings | RootPreferenceResetResult;
 
 interface PortalForm {
   company: FormGroup<{
@@ -115,6 +117,7 @@ interface PortalForm {
       maxSizeInOctet: FormControl<number>;
     }>;
   }>;
+  portalNextDefaultAtRoot: FormControl<boolean | null>;
   portalNext: FormGroup<{
     access: FormGroup<{ enabled: FormControl<boolean | null> }>;
   }>;
@@ -176,7 +179,7 @@ export class PortalSettingsComponent implements OnInit {
   public formInitialValues: unknown;
   public defaultHttpHeaders = CorsUtil.defaultHttpHeaders.map(e => e);
   public httpMethods = CorsUtil.httpMethods;
-  public isLoadingData = true;
+  protected readonly busy = signal(false);
   private destroyRef = inject(DestroyRef);
   primaryOwnerModeList = [
     {
@@ -221,23 +224,31 @@ export class PortalSettingsComponent implements OnInit {
   ) {}
 
   public ngOnInit() {
-    this.isLoadingData = true;
     this.hasEnterpriseLicense$ = this.licenseService.getLicense$().pipe(map(license => license.tier !== 'oss'));
     this.environmentRootRouterLink = '/' + this.constants.org.currentEnv.id;
 
-    combineLatest([this.portalSettingsService.get()])
+    this.loadSettings();
+  }
+
+  private loadSettings(): void {
+    this.busy.set(true);
+    this.portalSettingsService
+      .get()
       .pipe(
-        tap(([portalSettings]) => {
-          this.settings = portalSettings;
-          this.initialPortalForm();
-          this.isPortalNextEnabled = portalSettings?.portalNext?.access?.enabled;
-          this.portalUrl = isEmpty(portalSettings.portal.url) ? undefined : toPortalRedirectUrl(this.constants, this.isPortalNextEnabled);
-        }),
+        finalize(() => this.busy.set(false)),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe(() => {
-        this.isLoadingData = false;
+      .subscribe({
+        next: settings => this.applySettings(settings),
+        error: () => this.snackBarService.error('Unable to load portal settings.'),
       });
+  }
+
+  private applySettings(settings: PortalSettings): void {
+    this.settings = settings;
+    this.initialPortalForm();
+    this.isPortalNextEnabled = settings.portalNext?.access?.enabled;
+    this.portalUrl = isEmpty(settings.portal.url) ? undefined : toPortalRedirectUrl(this.constants, true);
   }
 
   ngOnDestroy() {
@@ -422,6 +433,10 @@ export class PortalSettingsComponent implements OnInit {
           }),
         }),
       }),
+      portalNextDefaultAtRoot: new FormControl<boolean | null>({
+        value: this.settings.portalNextDefaultAtRoot ?? null,
+        disabled: !this.settings.portalNext?.access?.enabled || this.isReadonly('portal.next.defaultAtRoot'),
+      }),
       portalNext: new FormGroup({
         access: new FormGroup({
           enabled: new FormControl({
@@ -554,6 +569,15 @@ export class PortalSettingsComponent implements OnInit {
 
     this.formInitialValues = this.portalForm.getRawValue();
 
+    const { portalNext, portalNextDefaultAtRoot } = this.portalForm.controls;
+    portalNext.controls.access.controls.enabled.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(enabled => {
+      if (enabled && this.hasEnvironmentSettingsUpdatePermission && !this.isReadonly('portal.next.defaultAtRoot')) {
+        portalNextDefaultAtRoot.enable();
+      } else {
+        portalNextDefaultAtRoot.disable();
+      }
+    });
+
     this.portalForm
       .get('security.apikey.enabled')
       .valueChanges.pipe(takeUntilDestroyed(this.destroyRef))
@@ -630,8 +654,21 @@ export class PortalSettingsComponent implements OnInit {
       });
   }
 
+  protected chooseClassic(): void {
+    const control = this.portalForm.controls.portalNextDefaultAtRoot;
+    control.setValue(false);
+    control.markAsDirty();
+  }
+
   onSubmit() {
-    delete this.portalForm.value.portal.homepageTitleToggle;
+    if (this.busy() || !this.hasEnvironmentSettingsUpdatePermission || this.portalForm.invalid) return;
+    const preference = this.portalForm.controls.portalNextDefaultAtRoot;
+    const editedPreference =
+      preference.enabled && preference.dirty && preference.value !== this.settings.portalNextDefaultAtRoot
+        ? (preference.value ?? undefined)
+        : undefined;
+    const portal = { ...this.portalForm.get('portal').value };
+    delete portal.homepageTitleToggle;
     const portalNextFormValue = this.portalForm.controls.portalNext.getRawValue();
 
     const updatedSettingsPayload = {
@@ -664,7 +701,7 @@ export class PortalSettingsComponent implements OnInit {
       },
       portal: {
         ...this.settings.portal,
-        ...this.portalForm.get('portal').value,
+        ...portal,
         apis: {
           ...this.settings.portal.apis,
           ...this.portalForm.get('portal.apis').value,
@@ -708,17 +745,11 @@ export class PortalSettingsComponent implements OnInit {
       },
     };
 
-    this.portalSettingsService
-      .save(updatedSettingsPayload)
-      .pipe(
-        tap(() => this.snackBarService.success('Settings successfully updated!')),
-        catchError(({ error }) => {
-          this.snackBarService.error(error?.message ?? 'An error occurred while saving the settings.');
-          return EMPTY;
-        }),
-        takeUntilDestroyed(this.destroyRef),
-      )
-      .subscribe(() => this.ngOnInit());
+    this.persistSettings(
+      this.portalSettingsService.save(updatedSettingsPayload, editedPreference),
+      'Settings successfully updated!',
+      'An error occurred while saving the settings.',
+    );
   }
 
   isReadonly(property: string): boolean {
@@ -739,49 +770,75 @@ export class PortalSettingsComponent implements OnInit {
   }
 
   resetBrandedSenders(): void {
-    // Reset re-fetches and rebuilds the whole form (via ngOnInit), so confirm first when there are unsaved edits
-    // elsewhere on the page that would otherwise be discarded silently.
-    if (!this.portalForm.dirty) {
-      this.performBrandedSendersReset();
-      return;
-    }
-    this.confirmDiscardUnsavedChanges()
-      .pipe(
-        filter(confirmed => confirmed),
-        takeUntilDestroyed(this.destroyRef),
-      )
-      .subscribe(() => this.performBrandedSendersReset());
+    this.resetSetting(this.portalSettingsService.resetBrandedSenders(), {
+      title: 'Reset branded senders',
+      question: 'Do you want to reset the branded senders to the organization configuration?',
+      id: 'resetBrandedSendersConfirmDialog',
+      success: 'Branded senders reset to the organization configuration.',
+      failure: 'An error occurred while resetting the branded senders.',
+    });
   }
 
-  private confirmDiscardUnsavedChanges(): Observable<boolean> {
-    return this.matDialog
-      .open<GioConfirmDialogComponent, GioConfirmDialogData, boolean>(GioConfirmDialogComponent, {
-        width: '500px',
-        data: {
-          title: 'Reset branded senders',
-          content:
-            'You have unsaved changes on this page that will be discarded. Do you want to reset the branded senders to the organization configuration?',
-          confirmButton: 'Reset',
-        },
-        role: 'alertdialog',
-        id: 'resetBrandedSendersConfirmDialog',
-      })
-      .afterClosed()
-      .pipe(map(confirmed => confirmed === true));
+  protected resetRootPreference(): void {
+    if (!this.portalForm.controls.portalNextDefaultAtRoot.enabled || this.settings.portalNextDefaultAtRootInherited !== false) return;
+    this.resetSetting(this.portalSettingsService.resetPortalNextDefaultAtRoot(), {
+      title: 'Reset main portal URL',
+      question: 'Do you want to reset the main portal URL to the deployment default?',
+      id: 'resetRootPreferenceConfirmDialog',
+      success: 'Main portal URL reset to the deployment default.',
+      failure: 'An error occurred while resetting the main portal URL.',
+    });
   }
 
-  private performBrandedSendersReset(): void {
-    this.portalSettingsService
-      .resetBrandedSenders()
+  private resetSetting(
+    request: Observable<SettingsWriteResult>,
+    messages: { title: string; question: string; id: string; success: string; failure: string },
+  ): void {
+    if (this.busy()) return;
+    const { title, question, id, success, failure } = messages;
+    const confirmed = this.portalForm.dirty
+      ? this.matDialog
+          .open<GioConfirmDialogComponent, GioConfirmDialogData, boolean>(GioConfirmDialogComponent, {
+            width: '500px',
+            data: { title, content: `You have unsaved changes on this page that will be discarded. ${question}`, confirmButton: 'Reset' },
+            role: 'alertdialog',
+            id,
+          })
+          .afterClosed()
+      : of(true);
+    this.persistSettings(
+      confirmed.pipe(
+        filter(result => result === true),
+        switchMap(() => request),
+      ),
+      success,
+      failure,
+    );
+  }
+
+  private persistSettings(request: Observable<SettingsWriteResult>, success: string, failure: string): void {
+    this.busy.set(true);
+    request
       .pipe(
-        tap(() => this.snackBarService.success('Branded senders reset to the organization configuration.')),
         catchError(({ error }) => {
-          this.snackBarService.error(error?.message ?? 'An error occurred while resetting the branded senders.');
+          this.snackBarService.error(error?.message ?? failure);
           return EMPTY;
         }),
+        switchMap(result => this.portalSettingsService.get().pipe(map(settings => ({ settings, result })))),
+        finalize(() => this.busy.set(false)),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe(() => this.ngOnInit());
+      .subscribe({
+        next: ({ settings, result }) => {
+          this.applySettings(settings);
+          if (result && 'environmentRefreshed' in result && !result.environmentRefreshed) {
+            this.snackBarService.error('Main portal URL reset. Reload this page to refresh the environment configuration.');
+            return;
+          }
+          this.snackBarService.success(success);
+        },
+        error: () => this.snackBarService.error('Settings saved, but they could not be reloaded. Refresh this page.'),
+      });
   }
 
   get isPortalNextAccessEnabled(): boolean {

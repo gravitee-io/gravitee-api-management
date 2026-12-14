@@ -36,6 +36,7 @@ import org.glassfish.jersey.client.ClientProperties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -58,20 +59,36 @@ class ConsoleAuthenticationResourceTest extends AbstractResourceTest {
         reset(userService, cookieGenerator, installationAccessQueryService);
     }
 
-    @Test
-    void should_connect_a_user_with_a_session_token_and_redirect_to_the_portal() {
+    @ParameterizedTest
+    @CsvSource(
+        {
+            "'', , ''",
+            "/apim-portal/, , /apim-portal/",
+            "/apim-portal/, unknown, /apim-portal/",
+            "'', next, /next",
+            "/, next, /next",
+            "/apim-portal, next, /apim-portal/next",
+            "/apim-portal/, next, /apim-portal/next",
+            "/apim-portal/?view=public#top, next, /apim-portal/next?view=public#top",
+        }
+    )
+    void should_connect_a_user_with_a_session_token_and_redirect_to_the_portal(String basePath, String version, String expectedPath) {
         UserEntity user = new UserEntity();
         user.setId("user-id");
         user.setOrganizationId("DEFAULT");
         when(userService.findById(any(), any())).thenReturn(user);
         when(userService.connect(any(), any())).thenReturn(user);
-        when(installationAccessQueryService.getPortalUrl(any())).thenReturn(PORTAL_URL);
+        when(installationAccessQueryService.getPortalUrl(any())).thenReturn(PORTAL_URL + basePath);
         String token = baseToken().withClaim(JWTHelper.Claims.TOKEN_TYPE, JWTHelper.TokenType.SESSION).sign(Algorithm.HMAC256(JWT_SECRET));
 
-        Response response = target().queryParam("token", token).property(ClientProperties.FOLLOW_REDIRECTS, false).request().get();
+        var request = target().queryParam("token", token);
+        if (version != null) {
+            request = request.queryParam("version", version);
+        }
+        Response response = request.property(ClientProperties.FOLLOW_REDIRECTS, false).request().get();
 
         assertThat(response.getStatus()).isEqualTo(HttpStatusCode.TEMPORARY_REDIRECT_307);
-        assertThat(response.getLocation()).hasToString(PORTAL_URL);
+        assertThat(response.getLocation()).hasToString(PORTAL_URL + expectedPath);
         verify(cookieGenerator).generate(any());
     }
 

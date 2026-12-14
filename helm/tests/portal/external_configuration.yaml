@@ -42,7 +42,7 @@ tests:
           path: spec.template.spec.containers[0].volumeMounts
           content:
             name: config
-            mountPath: /usr/share/nginx/html/next/browser/assets/config.json
+            mountPath: /usr/share/nginx/html/next/assets/config.json
             subPath: config-next.json
       - contains:
           path: spec.template.spec.volumes
@@ -50,6 +50,34 @@ tests:
             name: config
             secret:
               secretName: gravitee-yml-secret-name
+
+  - it: Should keep both external keys and provide the configured routing scope without reading the Secret
+    template: portal/portal-deployment.yaml
+    set:
+      portal:
+        enforceEnvironmentId: TEST
+        extraVolumes: |
+          - name: config
+            secret:
+              secretName: external-portal
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PORTAL_ENVIRONMENT_ID
+            value: TEST
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: config
+            mountPath: /usr/share/nginx/html/classic/assets/config.json
+            subPath: config.json
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: config
+            mountPath: /usr/share/nginx/html/next/assets/config.json
+            subPath: config-next.json
 
   - it: Should generate portal-configmap.yaml
     template: portal/portal-configmap.yaml
@@ -73,7 +101,7 @@ tests:
           path: spec.template.spec.containers[0].volumeMounts
           content:
             name: config
-            mountPath: /usr/share/nginx/html/assets/config.json
+            mountPath: /usr/share/nginx/html/classic/assets/config.json
             subPath: config.json
       - contains:
           path: spec.template.spec.volumes
@@ -92,7 +120,7 @@ tests:
           path: spec.template.spec.containers[0].volumeMounts
           content:
             name: config
-            mountPath: /usr/share/nginx/html/assets/config.json
+            mountPath: /usr/share/nginx/html/classic/assets/config.json
             subPath: config.json
       - notContains:
           path: spec.template.spec.volumes

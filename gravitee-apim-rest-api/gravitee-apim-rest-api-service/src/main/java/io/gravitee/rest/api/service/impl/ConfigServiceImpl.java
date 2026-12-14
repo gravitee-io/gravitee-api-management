@@ -26,6 +26,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.apim.core.access_point.model.AccessPoint;
 import io.gravitee.apim.core.access_point.query_service.AccessPointQueryService;
+import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
 import io.gravitee.apim.core.portal.domain_service.DefaultPortalDomainService;
 import io.gravitee.apim.core.portal.domain_service.PortalAddressDomainService;
@@ -148,7 +149,26 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
         enhanceFromConfigFile(portalConfigEntity);
         enhanceUrlFromService(executionContext, portalConfigEntity);
 
+        portalConfigEntity.setPortalNextDefaultAtRoot(getPortalNextDefaultAtRoot(executionContext));
         return portalConfigEntity;
+    }
+
+    @Override
+    public Boolean getPortalNextDefaultAtRoot(ExecutionContext executionContext) {
+        var preference = parameterService.find(executionContext, Key.PORTAL_NEXT_DEFAULT_AT_ROOT, ParameterReferenceType.ENVIRONMENT);
+        return preference == null ? null : Boolean.valueOf(preference);
+    }
+
+    @Override
+    public PortalSettingsEntity resetPortalNextDefaultAtRoot(ExecutionContext executionContext) {
+        parameterService.delete(
+            executionContext,
+            Key.PORTAL_NEXT_DEFAULT_AT_ROOT,
+            executionContext.getEnvironmentId(),
+            ParameterReferenceType.ENVIRONMENT
+        );
+        GraviteeContext.getCurrentParameters().remove(Key.PORTAL_NEXT_DEFAULT_AT_ROOT);
+        return getPortalSettings(executionContext);
     }
 
     @Override
@@ -396,6 +416,7 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
 
     @Override
     public void save(ExecutionContext executionContext, PortalSettingsEntity portalSettingsEntity) {
+        var preference = changedRootPreference(executionContext, portalSettingsEntity);
         portalAddressDomainService.validatePortalUrl(executionContext.getEnvironmentId(), portalSettingsEntity.getPortal().getUrl());
         Email storedEmail = loadStoredEmail(
             executionContext,
@@ -407,11 +428,37 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
         Object[] objects = getObjectArray(portalSettingsEntity);
         var previousPortalUrl = portalAddressDomainService.portalUrl(executionContext.getEnvironmentId());
         saveConfigByReference(executionContext, objects, executionContext.getEnvironmentId(), ParameterReferenceType.ENVIRONMENT);
+        if (preference != null) {
+            parameterService.save(
+                executionContext,
+                Key.PORTAL_NEXT_DEFAULT_AT_ROOT,
+                preference.toString(),
+                ParameterReferenceType.ENVIRONMENT
+            );
+            GraviteeContext.getCurrentParameters().remove(Key.PORTAL_NEXT_DEFAULT_AT_ROOT);
+        }
         // ParameterService memoizes each key for the request: forget the portal URL read above, so the saved one is resolved.
         GraviteeContext.getCurrentParameters().remove(Key.PORTAL_URL);
         ensureDefaultPortal(executionContext);
         portalAddressDomainService.followPortalUrl(executionContext.getEnvironmentId(), previousPortalUrl);
         defaultPortalDomainService.linkUnlinkedPortals(executionContext.getEnvironmentId());
+    }
+
+    private Boolean changedRootPreference(ExecutionContext context, PortalSettingsEntity settings) {
+        var preference = settings.getPortalNextDefaultAtRoot();
+        if (preference == null || preference.equals(getPortalNextDefaultAtRoot(context))) {
+            return null;
+        }
+        if (preference) {
+            var access = settings.getPortalNext().getAccess();
+            boolean enabled = parameterService.isSystemConfigured(Key.PORTAL_NEXT_ACCESS_ENABLED)
+                ? parameterService.findAsBoolean(context, Key.PORTAL_NEXT_ACCESS_ENABLED, ParameterReferenceType.ENVIRONMENT)
+                : access != null && access.isEnabled();
+            if (!enabled) {
+                throw new ValidationDomainException("Enable Next Portal access before selecting it as the default.");
+            }
+        }
+        return preference;
     }
 
     /**

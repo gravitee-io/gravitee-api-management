@@ -42,6 +42,11 @@ public class EnvironmentCrudServiceInMemory implements EnvironmentCrudService, I
     }
 
     @Override
+    public List<Environment> findAll() {
+        return storage();
+    }
+
+    @Override
     public Environment get(String environmentId) {
         return storage
             .stream()

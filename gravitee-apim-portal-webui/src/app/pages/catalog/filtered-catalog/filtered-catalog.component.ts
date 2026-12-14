@@ -209,7 +209,7 @@ export class FilteredCatalogComponent implements OnInit {
             .getApiMetricsByApiId({ apiId: promoted.id })
             .toPromise()
             .then(metrics => (this.promotedMetrics = metrics));
-          this.promotedApiPath = `/catalog/api/${promoted.id}`;
+          this.promotedApiPath = `catalog/api/${encodeURIComponent(promoted.id)}`;
           this.updateEmptyState();
         }
         return promoted;

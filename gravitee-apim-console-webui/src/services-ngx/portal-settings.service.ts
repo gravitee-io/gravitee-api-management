@@ -15,13 +15,18 @@
  */
 import { HttpClient } from '@angular/common/http';
 import { Inject, Injectable } from '@angular/core';
-import { Observable } from 'rxjs';
-import { tap } from 'rxjs/operators';
+import { Observable, of } from 'rxjs';
+import { catchError, map, switchMap, tap } from 'rxjs/operators';
 
 import { EnvironmentSettingsService } from './environment-settings.service';
 
 import { Constants } from '../entities/Constants';
-import { PortalSettings } from '../entities/portal/portalSettings';
+import { PortalSettings, portalSettingsPayload } from '../entities/portal/portalSettings';
+
+export interface RootPreferenceResetResult {
+  settings: PortalSettings;
+  environmentRefreshed: boolean;
+}
 
 /**
  *  Portal Settings Service is used to return the settings for users that have the READ permission for settings at the org or env level
@@ -53,19 +58,34 @@ export class PortalSettingsService {
     return this.http.get<PortalSettings>(`${this.constants.org.baseURL}/environments/${environmentId}/settings`);
   }
 
-  save(portalSettings: PortalSettings): Observable<PortalSettings> {
-    return this.http.post<PortalSettings>(`${this.constants.env.baseURL}/settings`, portalSettings).pipe(
-      tap(() => {
-        this.environmentSettingsService.load().subscribe();
-      }),
-    );
+  save(portalSettings: PortalSettings, defaultAtRoot?: boolean): Observable<PortalSettings> {
+    return this.http
+      .post<PortalSettings>(`${this.constants.env.baseURL}/settings`, portalSettingsPayload(portalSettings, defaultAtRoot))
+      .pipe(
+        tap(() => {
+          this.environmentSettingsService.load().subscribe();
+        }),
+      );
   }
 
   saveByEnvironmentId(environmentId: string, portalSettings: PortalSettings): Observable<PortalSettings> {
-    return this.http.post<PortalSettings>(`${this.constants.org.baseURL}/environments/${environmentId}/settings`, portalSettings).pipe(
-      tap(() => {
-        this.environmentSettingsService.load().subscribe();
-      }),
+    return this.http
+      .post<PortalSettings>(`${this.constants.org.baseURL}/environments/${environmentId}/settings`, portalSettingsPayload(portalSettings))
+      .pipe(
+        tap(() => {
+          this.environmentSettingsService.load().subscribe();
+        }),
+      );
+  }
+
+  resetPortalNextDefaultAtRoot(): Observable<RootPreferenceResetResult> {
+    return this.http.post<PortalSettings>(`${this.constants.env.baseURL}/settings/portal-next/default-at-root/reset`, null).pipe(
+      switchMap(settings =>
+        this.environmentSettingsService.load().pipe(
+          map(() => ({ settings, environmentRefreshed: true })),
+          catchError(() => of({ settings, environmentRefreshed: false })),
+        ),
+      ),
     );
   }
 

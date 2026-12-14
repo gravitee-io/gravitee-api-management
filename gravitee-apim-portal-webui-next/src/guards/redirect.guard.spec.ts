@@ -22,10 +22,10 @@ import { ConfigService } from '../services/config.service';
 describe('redirectGuard', () => {
   let configService: ConfigService;
 
-  let fakeDocument: { location: { href: string } };
+  let fakeDocument: { baseURI: string; location: { href: string } };
 
   beforeEach(() => {
-    fakeDocument = { location: { href: 'http://localhost/next' } };
+    fakeDocument = { baseURI: 'http://localhost/next/', location: { href: 'http://localhost/next' } };
     TestBed.configureTestingModule({
       providers: [
         { provide: ConfigService, useValue: { configuration: { portalNext: { access: { enabled: false } } } } },
@@ -38,6 +38,18 @@ describe('redirectGuard', () => {
   it('should redirect when access is not enabled', () => {
     expect(TestBed.runInInjectionContext(() => redirectGuard())).toBeTruthy();
     expect(fakeDocument.location.href).toEqual('http://localhost/404');
+  });
+
+  it.each([
+    ['/apim-portal/next/', '/apim-portal/404'],
+    ['/apim-portal/', '/apim-portal/404'],
+    ['/next-company/next/', '/next-company/404'],
+    ['/next-company/', '/next-company/404'],
+  ])('uses the application base %s when Next access is disabled', (base, expected) => {
+    fakeDocument.baseURI = 'https://next.example:8443' + base;
+    fakeDocument.location.href = fakeDocument.baseURI + 'catalog?return=/next#details';
+    TestBed.runInInjectionContext(() => redirectGuard());
+    expect(fakeDocument.location.href).toBe('https://next.example:8443' + expected);
   });
 
   it('should not redirect when access is enabled', () => {

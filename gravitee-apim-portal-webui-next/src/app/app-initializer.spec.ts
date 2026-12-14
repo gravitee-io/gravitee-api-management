@@ -142,6 +142,18 @@ describe('initApp', () => {
     expect(TestBed.inject(PortalNavigationItemsService).topNavbarItems()).toEqual([]);
   });
 
+  it('should stop before loading user, theme and navigation for a different environment', async () => {
+    const started = startInitializer();
+    httpTestingController.expectOne('./assets/config.json').flush({ baseURL: '/portal', environmentId: 'TEST' });
+    httpTestingController.expectOne('/portal/ui/bootstrap?environmentId=TEST&host=localhost').flush({
+      baseURL: '/portal',
+      environmentId: 'DEFAULT',
+      portalId: 'wrong-portal',
+    });
+    await started;
+    expect(navigate).toHaveBeenCalledWith(['/503'], { state: {} });
+  });
+
   it('should navigate to /503 with a cloneable state when the bootstrap call fails on the network', async () => {
     const initialized = runInitializer();
 

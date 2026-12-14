@@ -21,6 +21,7 @@ import static io.gravitee.common.http.HttpStatusCode.NOT_FOUND_404;
 import static io.gravitee.common.http.HttpStatusCode.OK_200;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -37,6 +38,7 @@ import io.gravitee.rest.api.service.exceptions.EnvironmentNotFoundException;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validation;
 import jakarta.ws.rs.client.Entity;
+import jakarta.ws.rs.client.WebTarget;
 import jakarta.ws.rs.core.Response;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -53,7 +55,11 @@ public class PortalSettingsResourceTest extends AbstractResourceTest {
 
     @Override
     protected String contextPath() {
-        return "settings";
+        return "";
+    }
+
+    private WebTarget settingsTarget() {
+        return envTarget("settings");
     }
 
     @BeforeEach
@@ -62,12 +68,122 @@ public class PortalSettingsResourceTest extends AbstractResourceTest {
     }
 
     @Test
+    void should_ignore_the_root_preference_when_saving_other_settings_through_the_legacy_portal_endpoint() {
+        var response = envTarget("portal")
+            .request()
+            .post(Entity.json("{\"portalNextDefaultAtRoot\":false,\"company\":{\"name\":\"Updated\"}}"));
+
+        assertEquals(OK_200, response.getStatus());
+        var settings = ArgumentCaptor.forClass(PortalSettingsEntity.class);
+        verify(configService).save(any(ExecutionContext.class), settings.capture());
+        assertNull(settings.getValue().getPortalNextDefaultAtRoot());
+        assertEquals("Updated", settings.getValue().getCompany().getName());
+    }
+
+    @Test
+    void should_require_read_permission_before_resetting_and_returning_all_settings() {
+        when(
+            permissionService.hasPermission(any(), eq(RolePermission.ENVIRONMENT_SETTINGS), any(), eq(RolePermissionAction.READ))
+        ).thenReturn(false);
+
+        var response = settingsTarget().path("portal-next/default-at-root/reset").request().post(Entity.json(""));
+
+        assertEquals(FORBIDDEN_403, response.getStatus());
+        verify(configService, never()).resetPortalNextDefaultAtRoot(any());
+    }
+
+    @Test
+    void should_reset_the_root_preference_and_return_inherited_settings() {
+        var refreshed = new PortalSettingsEntity();
+        when(configService.resetPortalNextDefaultAtRoot(any())).thenReturn(refreshed);
+
+        var response = settingsTarget().path("portal-next/default-at-root/reset").request().post(Entity.json(""));
+
+        assertEquals(OK_200, response.getStatus());
+        var result = response.readEntity(JsonNode.class);
+        assertTrue(result.get("portalNextDefaultAtRootInherited").asBoolean());
+        assertFalse(result.has("portalNextDefaultAtRoot"));
+    }
+
+    @Test
+    void should_reject_non_boolean_preferences_instead_of_coercing_them() {
+        for (String value : List.of("1", "\"true\"", "\"false\"")) {
+            var response = settingsTarget().request().post(Entity.json("{\"portalNextDefaultAtRoot\":" + value + "}"));
+            assertEquals(BAD_REQUEST_400, response.getStatus(), value);
+        }
+        verify(configService, never()).save(any(), any(PortalSettingsEntity.class));
+    }
+
+    @Test
+    void should_pass_an_explicit_classic_preference_to_the_service() {
+        var response = settingsTarget().request().post(Entity.json("{\"portalNextDefaultAtRoot\":false}"));
+
+        assertEquals(OK_200, response.getStatus());
+        var settings = ArgumentCaptor.forClass(PortalSettingsEntity.class);
+        verify(configService).save(any(ExecutionContext.class), settings.capture());
+        assertFalse(settings.getValue().getPortalNextDefaultAtRoot());
+    }
+
+    @Test
+    void should_allow_unrelated_edits_when_the_request_echoes_the_saved_preference_without_update_permission() {
+        when(
+            permissionService.hasPermission(any(), eq(RolePermission.ENVIRONMENT_SETTINGS), any(), eq(RolePermissionAction.UPDATE))
+        ).thenReturn(false);
+        when(configService.getPortalNextDefaultAtRoot(any())).thenReturn(false);
+
+        var response = settingsTarget().request().post(Entity.json("{\"portalNextDefaultAtRoot\":false}"));
+
+        assertEquals(OK_200, response.getStatus());
+        assertFalse(response.readEntity(JsonNode.class).get("portalNextDefaultAtRoot").booleanValue());
+        verify(configService).save(any(ExecutionContext.class), any(PortalSettingsEntity.class));
+    }
+
+    @Test
+    void should_return_the_stored_preference_when_the_client_omits_it_or_sends_null() {
+        when(configService.getPortalNextDefaultAtRoot(any())).thenReturn(true);
+        for (String payload : List.of("{}", "{\"portalNextDefaultAtRoot\":null,\"portalNextDefaultAtRootInherited\":true}")) {
+            var response = settingsTarget().request().post(Entity.json(payload));
+
+            assertEquals(OK_200, response.getStatus());
+            var result = response.readEntity(JsonNode.class);
+            assertTrue(result.get("portalNextDefaultAtRoot").booleanValue());
+            assertFalse(result.get("portalNextDefaultAtRootInherited").booleanValue());
+        }
+    }
+
+    @Test
+    void should_deny_reading_the_preference_without_settings_read_permission() {
+        when(
+            permissionService.hasPermission(any(), eq(RolePermission.ENVIRONMENT_SETTINGS), any(), eq(RolePermissionAction.READ))
+        ).thenReturn(false);
+
+        assertEquals(FORBIDDEN_403, settingsTarget().request().get().getStatus());
+        verify(configService, never()).getPortalSettings(any());
+    }
+
+    @Test
+    void should_require_update_permission_to_change_or_reset_the_root_preference() {
+        when(
+            permissionService.hasPermission(any(), eq(RolePermission.ENVIRONMENT_SETTINGS), any(), eq(RolePermissionAction.UPDATE))
+        ).thenReturn(false);
+
+        when(configService.getPortalNextDefaultAtRoot(any())).thenReturn(true);
+        var save = settingsTarget().request().post(Entity.json("{\"portalNextDefaultAtRoot\":false}"));
+        var reset = settingsTarget().path("portal-next/default-at-root/reset").request().post(Entity.json(""));
+
+        assertEquals(FORBIDDEN_403, save.getStatus());
+        assertEquals(FORBIDDEN_403, reset.getStatus());
+        verify(configService, never()).save(any(), any(PortalSettingsEntity.class));
+        verify(configService, never()).resetPortalNextDefaultAtRoot(any());
+    }
+
+    @Test
     public void shouldResetBrandedSendersAndReturnRefreshedInheritedSettings() {
         PortalSettingsEntity refreshed = new PortalSettingsEntity();
         refreshed.getEmail().setBrandedSendersInherited(true);
         when(configService.resetPortalBrandedSenders(any(ExecutionContext.class))).thenReturn(refreshed);
 
-        final Response response = envTarget("/email/branded-senders/reset").request().post(Entity.json(""));
+        final Response response = settingsTarget().path("email/branded-senders/reset").request().post(Entity.json(""));
         response.bufferEntity();
 
         assertEquals(OK_200, response.getStatus(), response.readEntity(String.class));
@@ -79,7 +195,7 @@ public class PortalSettingsResourceTest extends AbstractResourceTest {
     public void shouldReturn404WhenEnvironmentDoesNotExist() {
         when(environmentService.findById(any())).thenThrow(new EnvironmentNotFoundException("unknown-env"));
 
-        final Response response = envTarget("/email/branded-senders/reset").request().post(Entity.json(""));
+        final Response response = settingsTarget().path("email/branded-senders/reset").request().post(Entity.json(""));
 
         assertEquals(NOT_FOUND_404, response.getStatus(), response.readEntity(String.class));
         verify(configService, never()).resetPortalBrandedSenders(any(ExecutionContext.class));
@@ -89,7 +205,7 @@ public class PortalSettingsResourceTest extends AbstractResourceTest {
     public void shouldReturn403WhenMissingUpdatePermission() {
         when(permissionService.hasPermission(any(), any(), any(), any())).thenReturn(false);
 
-        final Response response = envTarget("/email/branded-senders/reset").request().post(Entity.json(""));
+        final Response response = settingsTarget().path("email/branded-senders/reset").request().post(Entity.json(""));
 
         assertEquals(FORBIDDEN_403, response.getStatus(), response.readEntity(String.class));
         verify(configService, never()).resetPortalBrandedSenders(any(ExecutionContext.class));
@@ -108,7 +224,7 @@ public class PortalSettingsResourceTest extends AbstractResourceTest {
                 List.of(BrandedSenderConfig.builder().domains(List.of("example.com")).from("Example, Inc <noreply@example.com>").build())
             );
 
-        final Response response = envTarget().request().post(Entity.json(settings));
+        final Response response = settingsTarget().request().post(Entity.json(settings));
 
         assertEquals(OK_200, response.getStatus(), response.readEntity(String.class));
         verify(configService).save(any(ExecutionContext.class), any(PortalSettingsEntity.class));
@@ -121,7 +237,7 @@ public class PortalSettingsResourceTest extends AbstractResourceTest {
             .when(configService)
             .save(any(ExecutionContext.class), any(PortalSettingsEntity.class));
 
-        final Response response = envTarget().request().post(Entity.json(new PortalSettingsEntity()));
+        final Response response = settingsTarget().request().post(Entity.json(new PortalSettingsEntity()));
 
         assertEquals(BAD_REQUEST_400, response.getStatus());
         assertEquals(
@@ -132,7 +248,7 @@ public class PortalSettingsResourceTest extends AbstractResourceTest {
 
     @Test
     public void should_save_csr_upload_and_certificate_download() {
-        final Response response = envTarget().request().post(Entity.json(CERTIFICATE_SETTINGS));
+        final Response response = settingsTarget().request().post(Entity.json(CERTIFICATE_SETTINGS));
 
         assertEquals(OK_200, response.getStatus(), response.readEntity(String.class));
         ArgumentCaptor<PortalSettingsEntity> saved = ArgumentCaptor.forClass(PortalSettingsEntity.class);
@@ -148,7 +264,7 @@ public class PortalSettingsResourceTest extends AbstractResourceTest {
         settings.getPortalNext().setCertificateDownload(new Enabled(false));
         when(configService.getPortalSettings(any(ExecutionContext.class))).thenReturn(settings);
 
-        final Response response = envTarget().request().get();
+        final Response response = settingsTarget().request().get();
 
         assertEquals(OK_200, response.getStatus());
         JsonNode portalNext = response.readEntity(JsonNode.class).get("portalNext");
@@ -169,7 +285,7 @@ public class PortalSettingsResourceTest extends AbstractResourceTest {
             )
         ).thenReturn(false);
 
-        final Response response = envTarget().request().post(Entity.json(CERTIFICATE_SETTINGS));
+        final Response response = settingsTarget().request().post(Entity.json(CERTIFICATE_SETTINGS));
 
         assertEquals(FORBIDDEN_403, response.getStatus());
         verify(configService, never()).save(any(ExecutionContext.class), any(PortalSettingsEntity.class));

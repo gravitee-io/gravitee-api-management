@@ -59,6 +59,19 @@ describe('NavRouteService', () => {
     expect(routeService.getRouteByPath).toBeDefined();
   });
 
+  it.each(['/', '/classic/', '/apim-portal/', '/apim-portal/classic/'])('keeps top-level menu links under %s', async base => {
+    const [catalog] = await routeService.getChildrenNav({
+      data: { menu: true },
+      children: [{ path: 'catalog', data: { title: 'Catalog' } }],
+    });
+    expect(new URL(catalog.path, 'https://portal.example' + base).pathname).toBe(base + 'catalog');
+  });
+
+  it('keeps nested menu links relative to the entry', async () => {
+    const [child] = await routeService.getChildrenNav(routeService.getRouteByPath('catalogWithChildren'), 'catalog');
+    expect(child.path).toBe('catalog/catalogChild');
+  });
+
   it('should get route by path', () => {
     const routeByPath = routeService.getRouteByPath('foobar');
     expect(routeByPath.path).toEqual('foobar');

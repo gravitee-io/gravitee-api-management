@@ -22,6 +22,7 @@ import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.EnvironmentRepository;
 import io.gravitee.rest.api.service.exceptions.EnvironmentNotFoundException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
+import java.util.List;
 import lombok.CustomLog;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
@@ -34,6 +35,15 @@ public class EnvironmentCrudServiceImpl implements EnvironmentCrudService {
 
     public EnvironmentCrudServiceImpl(@Lazy final EnvironmentRepository environmentRepository) {
         this.environmentRepository = environmentRepository;
+    }
+
+    @Override
+    public List<Environment> findAll() {
+        try {
+            return environmentRepository.findAll().stream().map(EnvironmentAdapter.INSTANCE::toModel).toList();
+        } catch (TechnicalException e) {
+            throw new TechnicalManagementException(e);
+        }
     }
 
     @Override

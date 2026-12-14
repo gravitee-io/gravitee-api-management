@@ -20,6 +20,20 @@ import { BrandedSender } from '../brandedSender';
  */
 export interface PortalSettings extends PortalConfiguration {
   cors?: PortalSettingsCors;
+  portalNextDefaultAtRoot?: boolean | null;
+  portalNextDefaultAtRootInherited?: boolean;
+}
+
+/** Full settings saves must not replay a stale preference or turn inheritance into an override. */
+export function portalSettingsPayload(settings: PortalSettings, defaultAtRoot?: boolean): PortalSettings {
+  const payload = { ...settings };
+  delete payload.portalNextDefaultAtRootInherited;
+  if (defaultAtRoot === undefined) {
+    delete payload.portalNextDefaultAtRoot;
+  } else {
+    payload.portalNextDefaultAtRoot = defaultAtRoot;
+  }
+  return payload;
 }
 
 export interface PortalConfiguration {

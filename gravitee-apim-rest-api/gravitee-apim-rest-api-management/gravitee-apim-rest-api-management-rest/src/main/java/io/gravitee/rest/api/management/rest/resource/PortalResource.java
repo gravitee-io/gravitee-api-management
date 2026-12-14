@@ -71,7 +71,7 @@ public class PortalResource {
     @POST
     @Produces(MediaType.APPLICATION_JSON)
     @Consumes(MediaType.APPLICATION_JSON)
-    @Operation(summary = "Save the portal configuration")
+    @Operation(summary = "Save portal settings except the main URL preference. Use /settings to change that preference.")
     @ApiResponse(
         responseCode = "200",
         description = "Updated portal configuration",
@@ -81,6 +81,8 @@ public class PortalResource {
     @Permissions({ @Permission(value = RolePermission.ENVIRONMENT_SETTINGS, acls = { CREATE, UPDATE, DELETE }) })
     @Deprecated
     public Response savePortalConfig(@Parameter(name = "config", required = true) @NotNull PortalSettingsEntity portalSettingsEntity) {
+        // Only /settings accepts root preference changes and checks the additional UPDATE permission.
+        portalSettingsEntity.setPortalNextDefaultAtRoot(null);
         configService.save(GraviteeContext.getExecutionContext(), portalSettingsEntity);
         return Response.ok().entity(portalSettingsEntity).build();
     }

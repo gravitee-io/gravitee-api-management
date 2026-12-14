@@ -43,11 +43,7 @@ class PortalThemeController {
     $scope.themeForm = {};
 
     const targetURL: string = Constants.env.settings.portal.url;
-    if (Constants.defaultPortal !== 'classic') {
-      $scope.targetURL = `${targetURL}${targetURL.endsWith('/') ? '' : '/'}classic`;
-    } else {
-      $scope.targetURL = targetURL;
-    }
+    $scope.targetURL = targetURL?.trim() ? `${targetURL.trim().replace(/\/+$/, '')}/classic/` : '';
 
     $scope.maxSize = Constants.env.settings.portal.uploadMedia.maxSizeInOctet;
 
