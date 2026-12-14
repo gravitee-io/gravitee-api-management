@@ -23,6 +23,8 @@ import io.gravitee.repository.tracing.api.TracingRepository;
 import io.gravitee.repository.tracing.model.SessionCall;
 import io.gravitee.repository.tracing.model.SessionCallAnchor;
 import io.gravitee.repository.tracing.model.SessionCallAnchor.Direction;
+import io.gravitee.repository.tracing.model.SessionCallLocation;
+import io.gravitee.repository.tracing.model.SessionCallLocation.Gateway;
 import io.gravitee.repository.tracing.model.SessionCallScope;
 import io.gravitee.repository.tracing.model.SessionCallSearchCriteria;
 import io.gravitee.repository.tracing.model.Trace;
@@ -339,6 +341,64 @@ public abstract class TracingRepositoryTest extends AbstractRepositoryTest {
         assertThat(page.total()).isZero();
     }
 
+    @Test
+    public void should_find_a_call_of_a_live_session_with_its_trace_its_gateway_its_start_and_its_duration() {
+        var call = tracingRepository.findSessionCall(QUERY_CONTEXT, LIVE_SESSION_SCOPE, Fixtures.CALL_5A.spanId()).blockingGet();
+
+        assertThat(call).isEqualTo(
+            new SessionCallLocation(
+                Fixtures.CALL_5A.traceId(),
+                Fixtures.LIVE_SESSION_GATEWAY,
+                Fixtures.CALL_5A_START_TIME,
+                Fixtures.CALL_5A_DURATION_NANOS
+            )
+        );
+    }
+
+    @Test
+    public void should_not_find_an_unknown_call() {
+        var call = tracingRepository.findSessionCall(QUERY_CONTEXT, LIVE_SESSION_SCOPE, Fixtures.UNKNOWN_SPAN_ID).blockingGet();
+
+        assertThat(call).isNull();
+    }
+
+    @Test
+    public void should_not_find_a_span_of_the_session_that_is_not_a_server_span() {
+        var call = tracingRepository.findSessionCall(QUERY_CONTEXT, LIVE_SESSION_SCOPE, Fixtures.CHILD_SPAN_ID).blockingGet();
+
+        assertThat(call).isNull();
+    }
+
+    @Test
+    public void should_not_find_a_call_of_another_session() {
+        var call = tracingRepository.findSessionCall(QUERY_CONTEXT, LIVE_SESSION_SCOPE, Fixtures.OTHER_SESSION_CALL.spanId()).blockingGet();
+
+        assertThat(call).isNull();
+    }
+
+    @Test
+    public void should_not_find_a_call_of_another_api() {
+        var call = tracingRepository.findSessionCall(QUERY_CONTEXT, LIVE_SESSION_SCOPE, Fixtures.OTHER_API_CALL.spanId()).blockingGet();
+
+        assertThat(call).isNull();
+    }
+
+    @Test
+    public void should_not_find_a_call_of_the_session_in_another_environment() {
+        var call = tracingRepository
+            .findSessionCall(QUERY_CONTEXT, LIVE_SESSION_SCOPE, Fixtures.OTHER_ENVIRONMENT_CALL.spanId())
+            .blockingGet();
+
+        assertThat(call).isNull();
+    }
+
+    @Test
+    public void should_not_find_a_call_outside_the_window_of_the_session() {
+        var call = tracingRepository.findSessionCall(QUERY_CONTEXT, LIVE_SESSION_SCOPE, Fixtures.OUT_OF_WINDOW_CALL.spanId()).blockingGet();
+
+        assertThat(call).isNull();
+    }
+
     /**
      * Trace fixtures the implementation's {@code TestRepositoryInitializer.setUp()} must seed in the backend before each
      * test runs. Defined as a single source of truth so impl-side seeding and assertion expectations stay aligned.
@@ -381,6 +441,14 @@ public abstract class TracingRepositoryTest extends AbstractRepositoryTest {
         public static final String OTHER_ENV_ID = "test-env-2";
         public static final Instant LIVE_SESSION_FROM = Instant.parse("2026-05-01T10:00:00Z");
         public static final Instant LIVE_SESSION_TO = Instant.parse("2026-05-01T10:10:00Z");
+        /** The gateway writing the live session spans, named on their resource. */
+        public static final Gateway LIVE_SESSION_GATEWAY = new Gateway("live-session-gateway-instance-1", "live-session-gateway-host-1");
+
+        /**
+         * What the server span of each call lasts beyond its whole milliseconds, so the duration of a listed call proves
+         * the conversion truncates.
+         */
+        public static final long CALL_DURATION_REMAINDER_NANOS = 900_000L;
 
         /**
          * The calls of {@link #LIVE_SESSION_ID} on {@link #LIVE_SESSION_API_ID}, each recorded as the server span the
@@ -439,6 +507,10 @@ public abstract class TracingRepositoryTest extends AbstractRepositoryTest {
             2L,
             Instant.parse("2026-05-01T10:05:00.123Z")
         );
+        /** When the server span of {@link #CALL_5A} starts: 0.9 ms into the millisecond Elasticsearch sorts it on. */
+        public static final Instant CALL_5A_START_TIME = Instant.parse("2026-05-01T10:05:00.123900Z");
+        /** How long the server span of {@link #CALL_5A} lasts: its whole milliseconds and the remainder. */
+        public static final long CALL_5A_DURATION_NANOS = CALL_5A.durationMs() * 1_000_000L + CALL_DURATION_REMAINDER_NANOS;
         public static final SessionCall CALL_5B = new SessionCall(
             "c0ffee000000005b",
             "b1c2d3e4f5a60718293a4b5c6d7e005b",
@@ -462,6 +534,8 @@ public abstract class TracingRepositoryTest extends AbstractRepositoryTest {
 
         /** An internal span of {@link #CALL_1}, carrying the session id like every span of a captured call. */
         public static final String CHILD_SPAN_ID = "c0ffee00000000c1";
+        /** Valid-shape span id (16-hex) that no fixture seeds. */
+        public static final String UNKNOWN_SPAN_ID = "deadbeef0000beef";
         /** Server spans the session's calls leave out. */
         public static final SessionCall OTHER_SESSION_CALL = new SessionCall(
             "c0ffee00000000e1",

@@ -181,7 +181,7 @@ public class ElasticsearchTracingTestRepositoryInitializer implements TestReposi
             // The gateway continues the client's trace: both server spans have a remote parent and share its trace id.
             gateway.callUnderRemoteParent(Fixtures.CALL_3, "a1a1a1a1a1a1a1a1");
             gateway.callUnderRemoteParent(Fixtures.CALL_4, "b2b2b2b2b2b2b2b2");
-            gateway.call(Fixtures.CALL_5A, 900_000L);
+            gateway.call(Fixtures.CALL_5A, Duration.between(Fixtures.CALL_5A.startedAt(), Fixtures.CALL_5A_START_TIME).toNanos());
             gateway.call(Fixtures.CALL_5B, 100_000L);
             gateway.call(Fixtures.CALL_6, 0L);
         }
@@ -323,12 +323,9 @@ public class ElasticsearchTracingTestRepositoryInitializer implements TestReposi
     /**
      * A gateway capturing the calls of one live session on one API: its spans carry {@code gravitee.env.id},
      * {@code gravitee.live_session.id} and {@code gravitee.api.id} on their resource, the keys the gateway's tracer
-     * writes during a live session.
+     * writes during a live session, next to the gateway's own {@code service.instance.id} and {@code hostname}.
      */
     private final class LiveSessionGateway implements AutoCloseable {
-
-        /** Seeded on top of each call's whole milliseconds, so the read duration proves the conversion truncates. */
-        private static final long DURATION_REMAINDER_NANOS = 900_000L;
 
         private final FixtureIdGenerator ids = new FixtureIdGenerator();
         private final SdkTracerProvider tracerProvider;
@@ -343,6 +340,8 @@ public class ElasticsearchTracingTestRepositoryInitializer implements TestReposi
                             .put("gravitee.env.id", environmentId)
                             .put("gravitee.live_session.id", sessionId)
                             .put("gravitee.api.id", apiId)
+                            .put("service.instance.id", Fixtures.LIVE_SESSION_GATEWAY.instanceId())
+                            .put("hostname", Fixtures.LIVE_SESSION_GATEWAY.hostname())
                             .build()
                     )
                 )
@@ -397,7 +396,10 @@ public class ElasticsearchTracingTestRepositoryInitializer implements TestReposi
             if (call.status() != null) {
                 span.setAttribute("http.status_code", call.status().longValue());
             }
-            span.end(startNanos + Duration.ofMillis(call.durationMs()).toNanos() + DURATION_REMAINDER_NANOS, TimeUnit.NANOSECONDS);
+            span.end(
+                startNanos + Duration.ofMillis(call.durationMs()).toNanos() + Fixtures.CALL_DURATION_REMAINDER_NANOS,
+                TimeUnit.NANOSECONDS
+            );
         }
 
         @Override
