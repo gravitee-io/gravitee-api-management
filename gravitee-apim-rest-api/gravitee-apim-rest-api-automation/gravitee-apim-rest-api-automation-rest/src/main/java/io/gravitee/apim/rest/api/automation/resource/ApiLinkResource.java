@@ -20,18 +20,20 @@ import io.gravitee.apim.core.portal_page.model.PortalNavigationItemId;
 import io.gravitee.apim.core.portal_page.use_case.DeleteApiLinkUseCase;
 import io.gravitee.apim.core.portal_page.use_case.GetApiLinkUseCase;
 import io.gravitee.apim.rest.api.automation.exception.HRIDNotFoundException;
+import io.gravitee.apim.rest.api.automation.helpers.ApiIdResolver;
 import io.gravitee.apim.rest.api.automation.mapper.PortalLinkMapper;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.rest.annotation.Permission;
 import io.gravitee.rest.api.rest.annotation.Permissions;
-import io.gravitee.rest.api.service.common.HRIDToUUID;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.container.ContainerRequestContext;
+import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.Response;
 import java.util.List;
 
@@ -49,9 +51,13 @@ public class ApiLinkResource extends AbstractResource {
     @GET
     @Produces(MediaType.APPLICATION_JSON)
     @Permissions({ @Permission(value = RolePermission.API_DOCUMENTATION, acls = RolePermissionAction.READ) })
-    public Response getApiLinkByHRID(@PathParam("apiHrid") String apiHrid, @PathParam("linkHrid") String linkHrid) {
+    public Response getApiLinkByHRID(
+        @PathParam("apiHrid") String apiHrid,
+        @PathParam("linkHrid") String linkHrid,
+        @Context ContainerRequestContext requestContext
+    ) {
         var auditInfo = getAuditInfo();
-        var apiId = HRIDToUUID.api().context(auditInfo).hrid(apiHrid).id();
+        var apiId = ApiIdResolver.authorizedApiId(requestContext);
         var linkId = PortalNavigationItemId.forApiLink(auditInfo, apiId, linkHrid);
         try {
             var output = getApiLinkUseCase.execute(new GetApiLinkUseCase.Input(auditInfo, linkId));
@@ -63,9 +69,13 @@ public class ApiLinkResource extends AbstractResource {
 
     @DELETE
     @Permissions({ @Permission(value = RolePermission.API_DOCUMENTATION, acls = RolePermissionAction.DELETE) })
-    public Response deleteApiLinkByHrid(@PathParam("apiHrid") String apiHrid, @PathParam("linkHrid") String linkHrid) {
+    public Response deleteApiLinkByHrid(
+        @PathParam("apiHrid") String apiHrid,
+        @PathParam("linkHrid") String linkHrid,
+        @Context ContainerRequestContext requestContext
+    ) {
         var auditInfo = getAuditInfo();
-        var apiId = HRIDToUUID.api().context(auditInfo).hrid(apiHrid).id();
+        var apiId = ApiIdResolver.authorizedApiId(requestContext);
         var linkId = PortalNavigationItemId.forApiLink(auditInfo, apiId, linkHrid);
         try {
             deleteApiLinkUseCase.execute(new DeleteApiLinkUseCase.Input(auditInfo, linkId));
