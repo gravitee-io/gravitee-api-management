@@ -26,6 +26,7 @@ import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
 import io.gravitee.gateway.reactive.api.context.http.HttpExecutionContext;
 import io.gravitee.gateway.reactive.api.context.http.HttpRequest;
 import io.gravitee.gateway.reactive.api.tracing.Tracer;
+import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCaptureSettings;
 import io.gravitee.node.api.opentelemetry.Span;
 import io.gravitee.node.api.opentelemetry.internal.InternalRequest;
 import java.util.*;
@@ -62,7 +63,7 @@ class TracingPolicyHookTest {
     void setUp() {
         hook = new TracingPolicyHook();
         lenient().when(ctx.getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED)).thenReturn(null);
-        lenient().when(ctx.getInternalAttribute(TracingPolicyHook.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE)).thenReturn(null);
+        lenient().when(ctx.getInternalAttribute(LiveSessionBodyCaptureSettings.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE)).thenReturn(null);
         lenient().when(ctx.getInternalAttribute(TracingPolicyHook.ATTR_CURRENT_POLICY_NAME)).thenReturn(null);
         lenient().when(ctx.getInternalAttribute(startsWith("tracing.shared-policy-group."))).thenReturn(null);
     }

@@ -21,6 +21,7 @@ import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
 import io.gravitee.gateway.reactive.api.context.http.HttpExecutionContext;
 import io.gravitee.gateway.reactive.api.hook.PolicyHook;
 import io.gravitee.gateway.reactive.core.tracing.AbstractTracingHook;
+import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture;
 import io.gravitee.node.api.opentelemetry.Span;
 import io.reactivex.rxjava3.annotations.Nullable;
 import io.reactivex.rxjava3.core.Completable;
@@ -55,11 +56,6 @@ public class TracingPolicyHook extends AbstractTracingHook implements PolicyHook
     private static final String SPAN_SHARED_POLICY_GROUP_ID_ATTR = "gravitee.shared_policy_group.id";
     private static final String SPAN_SHARED_POLICY_GROUP_NAME_ATTR = "gravitee.shared_policy_group.name";
     private static final String SPAN_SHARED_POLICY_GROUP_VERSION_ATTR = "gravitee.shared_policy_group.version";
-    /**
-     * {@link LiveSessionBodyCaptureSettings}: adds the request or response body to the verbose policy events. Only a
-     * live session that includes the bodies sets it.
-     */
-    public static final String ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE = "live-session.body.capture";
     private static final String EVENT_POLICY_PRE = "gravitee.policy.pre";
     private static final String EVENT_POLICY_POST = "gravitee.policy.post";
     private static final String ATTR_HTTP_REQUEST_HEADER_PREFIX = "http.request.header.";

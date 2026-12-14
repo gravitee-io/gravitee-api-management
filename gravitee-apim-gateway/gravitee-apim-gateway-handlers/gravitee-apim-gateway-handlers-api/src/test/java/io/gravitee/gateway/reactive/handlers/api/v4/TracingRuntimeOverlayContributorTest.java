@@ -38,8 +38,7 @@ import io.gravitee.gateway.api.runtimeoverlay.RuntimeOverlay;
 import io.gravitee.gateway.handlers.api.runtimeoverlay.RuntimeOverlayContribution;
 import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
 import io.gravitee.gateway.reactive.api.context.http.HttpBaseRequest;
-import io.gravitee.gateway.reactive.policy.tracing.LiveSessionBodyCaptureSettings;
-import io.gravitee.gateway.reactive.policy.tracing.TracingPolicyHook;
+import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCaptureSettings;
 import io.gravitee.node.api.Node;
 import io.gravitee.node.api.opentelemetry.Tracer;
 import io.gravitee.node.api.opentelemetry.redaction.RedactionConfig;
@@ -225,7 +224,9 @@ class TracingRuntimeOverlayContributorTest {
             var contribution = cut.contribute(SESSION, api(true)).orElseThrow();
 
             // Then
-            assertThat(contribution.internalAttributes()).doesNotContainKey(TracingPolicyHook.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE);
+            assertThat(contribution.internalAttributes()).doesNotContainKey(
+                LiveSessionBodyCaptureSettings.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE
+            );
         }
 
         private TracingRuntimeOverlayContributor contributor(final String reportersLoggingMaxSize) {
@@ -253,7 +254,7 @@ class TracingRuntimeOverlayContributorTest {
         private static LiveSessionBodyCaptureSettings bodyCaptureSettings(final RuntimeOverlayContribution contribution) {
             return (LiveSessionBodyCaptureSettings) contribution
                 .internalAttributes()
-                .get(TracingPolicyHook.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE);
+                .get(LiveSessionBodyCaptureSettings.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE);
         }
     }
 

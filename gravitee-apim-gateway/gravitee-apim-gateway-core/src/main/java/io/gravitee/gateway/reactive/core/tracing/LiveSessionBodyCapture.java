@@ -13,9 +13,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.gravitee.gateway.reactive.policy.tracing;
+package io.gravitee.gateway.reactive.core.tracing;
 
-import static io.gravitee.gateway.reactive.policy.tracing.TracingPolicyHook.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE;
+import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCaptureSettings.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE;
 
 import com.google.common.hash.HashFunction;
 import com.google.common.hash.Hashing;
@@ -50,26 +50,30 @@ import org.jspecify.annotations.Nullable;
  * of the body flow is handed back to the next reader of the body, so the request fails as it would without a session.
  */
 @CustomLog
-class LiveSessionBodyCapture {
+public class LiveSessionBodyCapture {
 
-    static final String ATTR_HTTP_REQUEST_BODY = "http.request.body";
-    static final String ATTR_HTTP_RESPONSE_BODY = "http.response.body";
-    static final String ATTR_HTTP_REQUEST_BODY_SIZE = "http.request.body.size";
-    static final String ATTR_HTTP_RESPONSE_BODY_SIZE = "http.response.body.size";
+    public static final String ATTR_HTTP_REQUEST_BODY = "http.request.body";
+    public static final String ATTR_HTTP_RESPONSE_BODY = "http.response.body";
+    public static final String ATTR_HTTP_REQUEST_BODY_SIZE = "http.request.body.size";
+    public static final String ATTR_HTTP_RESPONSE_BODY_SIZE = "http.response.body.size";
     /**
      * The {@code Content-Length} of a body not captured: announced, never measured, as the body may stop short of it.
      */
-    static final String ATTR_HTTP_BODY_SIZE_DECLARED = "http.body.size_declared";
-    static final String ATTR_HTTP_BODY_TRUNCATED = "http.body.truncated";
-    static final String ATTR_HTTP_BODY_UNCHANGED = "http.body.unchanged";
-    static final String ATTR_HTTP_BODY_BINARY = "http.body.binary";
-    static final String ATTR_HTTP_BODY_NOT_CAPTURED = "http.body.not_captured";
+    public static final String ATTR_HTTP_BODY_SIZE_DECLARED = "http.body.size_declared";
+    public static final String ATTR_HTTP_BODY_TRUNCATED = "http.body.truncated";
+    public static final String ATTR_HTTP_BODY_UNCHANGED = "http.body.unchanged";
+    public static final String ATTR_HTTP_BODY_BINARY = "http.body.binary";
+    public static final String ATTR_HTTP_BODY_NOT_CAPTURED = "http.body.not_captured";
     private static final String ATTR_INTERNAL_LAST_CAPTURED_BODY_PREFIX = "live-session.body.last-captured.";
     private static final String CHARSET_PARAMETER = "charset=";
     private static final String TRUE = "true";
     private static final String IDENTITY = "identity";
 
-    Completable capture(final HttpExecutionContext ctx, final ExecutionPhase executionPhase, final Map<String, Object> eventAttributes) {
+    public Completable capture(
+        final HttpExecutionContext ctx,
+        final ExecutionPhase executionPhase,
+        final Map<String, Object> eventAttributes
+    ) {
         Object captureAttribute = ctx.getInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE);
         if (!(captureAttribute instanceof LiveSessionBodyCaptureSettings settings)) {
             return Completable.complete();

@@ -25,8 +25,7 @@ import io.gravitee.gateway.handlers.api.runtimeoverlay.RuntimeOverlayContributor
 import io.gravitee.gateway.handlers.api.runtimeoverlay.RuntimeOverlayKinds;
 import io.gravitee.gateway.opentelemetry.TracingContext;
 import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
-import io.gravitee.gateway.reactive.policy.tracing.LiveSessionBodyCaptureSettings;
-import io.gravitee.gateway.reactive.policy.tracing.TracingPolicyHook;
+import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCaptureSettings;
 import io.gravitee.node.api.Node;
 import io.gravitee.node.api.opentelemetry.InstrumenterTracerFactory;
 import io.gravitee.node.api.opentelemetry.redaction.MaskingStrategy;
@@ -251,7 +250,7 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
             return tracing;
         }
         var attributes = new HashMap<>(tracing);
-        attributes.put(TracingPolicyHook.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE, bodyCaptureSettings);
+        attributes.put(LiveSessionBodyCaptureSettings.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE, bodyCaptureSettings);
         return Map.copyOf(attributes);
     }
 
