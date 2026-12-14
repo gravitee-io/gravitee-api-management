@@ -602,7 +602,9 @@ components:
                     description: Id of the user who started the session, matched exactly. Absent or blank, it keeps every session.
                 stoppedBy:
                     type: string
-                    description: Id of the user who stopped the session, matched exactly. Absent or blank, it keeps every session.
+                    description: |
+                        Id of the user who stopped the session, or who stopped its API, matched exactly. Absent or blank, it
+                        keeps every session.
 
         LiveSession:
             type: object
@@ -645,7 +647,9 @@ components:
                 stoppedAt:
                     type: string
                     format: date-time
-                    description: Absent until a manual stop.
+                    description: |
+                        Absent until the session is stopped, by a user or because its API was stopped. `stoppedBy` is the
+                        user of that stop, absent when that stop has no user.
                 stoppedBy:
                     $ref: "#/components/schemas/LiveSessionUser"
                 status:
@@ -660,7 +664,7 @@ components:
                         write, so the same session can be `RUNNING` in one answer and `EXPIRED` in the next.
 
                         - `RUNNING`: not stopped, and within its duration.
-                        - `STOPPED`: stopped by a user.
+                        - `STOPPED`: stopped before its end, by a user or because its API was stopped.
                         - `EXPIRED`: not stopped, and past its duration, from the instant `createdAt` plus `duration`
                           included.
 
