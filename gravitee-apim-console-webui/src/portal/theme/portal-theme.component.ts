@@ -162,18 +162,7 @@ export class PortalThemeComponent implements OnInit {
       .pipe(
         tap((theme: ThemePortalNext) => {
           this.initialTheme = theme;
-          this.portalThemeForm.setValue({
-            logo: theme.logo ? [theme.logo] : undefined,
-            favicon: theme.favicon ? [theme.favicon] : undefined,
-            font: theme.definition.font.fontFamily,
-            primaryColor: theme.definition.color.primary,
-            secondaryColor: theme.definition.color.secondary,
-            tertiaryColor: theme.definition.color.tertiary,
-            errorColor: theme.definition.color.error,
-            pageBackgroundColor: theme.definition.color.pageBackground,
-            cardBackgroundColor: theme.definition.color.cardBackground,
-            customCSS: theme.definition.customCss ?? '',
-          });
+          this.portalThemeForm.patchValue(this.convertThemeToThemeVM(theme));
           this.initialFormValue$.set(this.portalThemeForm.getRawValue());
         }),
         takeUntilDestroyed(this.destroyRef),
@@ -217,17 +206,18 @@ export class PortalThemeComponent implements OnInit {
   }
 
   private convertThemeToThemeVM(theme: ThemePortalNext): ThemeVM {
+    const { font, color, customCss } = theme.definition;
     return {
-      logo: theme.logo ? [theme.logo] : undefined,
-      favicon: theme.favicon ? [theme.favicon] : undefined,
-      font: theme.definition.font.fontFamily,
-      primaryColor: theme.definition.color.primary,
-      secondaryColor: theme.definition.color.secondary,
-      tertiaryColor: theme.definition.color.tertiary,
-      errorColor: theme.definition.color.error,
-      pageBackgroundColor: theme.definition.color.pageBackground,
-      cardBackgroundColor: theme.definition.color.cardBackground,
-      customCSS: theme.definition.customCss ?? '',
+      logo: theme.logo ? [theme.logo] : null,
+      favicon: theme.favicon ? [theme.favicon] : null,
+      font: font?.fontFamily,
+      primaryColor: color?.primary,
+      secondaryColor: color?.secondary,
+      tertiaryColor: color?.tertiary,
+      errorColor: color?.error,
+      pageBackgroundColor: color?.pageBackground,
+      cardBackgroundColor: color?.cardBackground,
+      customCSS: customCss ?? '',
     };
   }
 
