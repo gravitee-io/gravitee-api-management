@@ -17,6 +17,7 @@ package io.gravitee.gamma.rest.core.tracing.port.service_provider;
 
 import io.gravitee.gamma.rest.core.tracing.model.PayloadLog;
 import io.gravitee.gamma.rest.core.tracing.model.SpanEvent;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -44,7 +45,16 @@ public interface OtelLogPort {
      * same scope envelope as resource-attribute filters because the per-API tracer puts ALL
      * Gravitee attributes on its resource.
      */
-    TraceLogs findLogs(String orgId, String envId, String traceId, Map<String, String> attributeFilters);
+    default TraceLogs findLogs(String orgId, String envId, String traceId, Map<String, String> attributeFilters) {
+        return findLogs(orgId, envId, traceId, attributeFilters, null);
+    }
+
+    /**
+     * As {@link #findLogs(String, String, String, Map)}, from {@code start} on: the records stamped before it are not read.
+     *
+     * @param start null to read every record of the trace
+     */
+    TraceLogs findLogs(String orgId, String envId, String traceId, Map<String, String> attributeFilters, Instant start);
 
     /** Container for the partitioned result so the port returns both shapes in one call. */
     record TraceLogs(List<SpanEvent> events, List<PayloadLog> payloadLogs) {}

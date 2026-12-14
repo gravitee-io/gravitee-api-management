@@ -17,6 +17,7 @@ package io.gravitee.gamma.rest.core.tracing.port.service_provider;
 
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCallAnchor;
+import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCallLocation;
 import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCallPage;
 import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCallScope;
 import io.gravitee.gamma.rest.core.tracing.model.Span;
@@ -59,6 +60,20 @@ public interface TracingPort {
     Optional<List<Span>> getTraceSpans(String orgId, String envId, String traceId, Map<String, String> resourceAttributeFilters);
 
     /**
+     * Returns the spans of a trace that start in a window, such as the spans of one call of a trace that holds several, or
+     * {@link Optional#empty()} when none matches. The window covers whole milliseconds, rounded outward; a null bound
+     * leaves it open on that side.
+     */
+    Optional<List<Span>> getTraceSpans(
+        String orgId,
+        String envId,
+        String traceId,
+        Map<String, String> resourceAttributeFilters,
+        Instant from,
+        Instant to
+    );
+
+    /**
      * Lists the calls a live session captured in {@code scope}, one per server span, newest first then by id descending.
      * Without an anchor the page holds the newest calls; with one, the {@code limit} calls closest to it, beyond it in
      * its direction, still newest first. An included anchor starts the page on its call when that call is in the scope,
@@ -74,4 +89,11 @@ public interface TracingPort {
         LiveSessionCallAnchor anchor,
         int limit
     );
+
+    /**
+     * Finds a call a live session captured by the span id of its server span: the trace that holds it, the gateway that
+     * served it, and the start and the duration of its server span. Empty when no server span with this id is in
+     * {@code scope}.
+     */
+    Optional<LiveSessionCallLocation> findLiveSessionCall(String orgId, String envId, LiveSessionCallScope scope, String callId);
 }

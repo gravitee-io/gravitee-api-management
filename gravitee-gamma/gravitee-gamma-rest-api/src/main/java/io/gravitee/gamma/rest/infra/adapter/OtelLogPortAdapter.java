@@ -22,6 +22,7 @@ import io.gravitee.repository.common.query.QueryContext;
 import io.gravitee.repository.otel.log.api.OtelLogRepository;
 import io.gravitee.repository.otel.log.model.OtelLogRecord;
 import io.gravitee.repository.otel.log.model.OtelLogSearchCriteria;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -46,13 +47,13 @@ public class OtelLogPortAdapter implements OtelLogPort {
     private final OtelLogRepository otelLogRepository;
 
     @Override
-    public TraceLogs findLogs(String orgId, String envId, String traceId, Map<String, String> attributeFilters) {
+    public TraceLogs findLogs(String orgId, String envId, String traceId, Map<String, String> attributeFilters, Instant start) {
         QueryContext queryContext = new QueryContext(orgId, envId);
         // Pin to this trace + apply the per-record scope; let the SPI's default record cap (5000)
-        // bound the result. Time range isn't useful at the trace-detail granularity. The caller
+        // bound the result, counted from the start when the caller reads one call of a trace. The caller
         // (GetTraceDetailUseCase) decides which keys go where — env / api / … land in the record-
         // attribute slot here because that's where gravitee-reporter-otel stamps them.
-        OtelLogSearchCriteria criteria = new OtelLogSearchCriteria(traceId, attributeFilters, Map.of(), null, null, null);
+        OtelLogSearchCriteria criteria = new OtelLogSearchCriteria(traceId, attributeFilters, Map.of(), start, null, null);
 
         List<SpanEvent> events = new ArrayList<>();
         List<PayloadLog> payloadLogs = new ArrayList<>();
