@@ -22,7 +22,9 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 
 import io.gravitee.rest.api.model.CategoryEntity;
+import io.gravitee.rest.api.model.InlinePictureEntity;
 import io.gravitee.rest.api.model.UpdateCategoryEntity;
+import io.gravitee.rest.api.rest.security.StoredImageResponse;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.Response;
@@ -75,5 +77,20 @@ public class CategoryResourceTest extends AbstractResourceTest {
         final Response response = envTarget(CATEGORY).request().put(Entity.json(updateCategoryEntity));
 
         assertEquals(OK_200, response.getStatus(), response.readEntity(String.class));
+    }
+
+    @Test
+    public void should_serve_a_stored_picture_of_another_type_as_an_attachment() {
+        InlinePictureEntity picture = new InlinePictureEntity();
+        picture.setContent("content".getBytes());
+        picture.setType("text/html");
+        doReturn(picture).when(categoryService).getPicture(GraviteeContext.getCurrentEnvironment(), CATEGORY);
+
+        final Response response = envTarget(CATEGORY + "/picture").request().get();
+
+        assertEquals(OK_200, response.getStatus());
+        assertEquals("application/octet-stream", response.getHeaderString("Content-Type"));
+        assertEquals("attachment", response.getHeaderString("Content-Disposition"));
+        assertEquals(StoredImageResponse.CONTENT_SECURITY_POLICY, response.getHeaderString("Content-Security-Policy"));
     }
 }

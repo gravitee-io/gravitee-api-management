@@ -26,6 +26,7 @@ import io.gravitee.rest.api.model.*;
 import io.gravitee.rest.api.model.application.TlsSettings;
 import io.gravitee.rest.api.model.clientcertificate.CreateClientCertificate;
 import io.gravitee.rest.api.portal.rest.model.*;
+import io.gravitee.rest.api.rest.security.StoredImageResponse;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.ApplicationNotFoundException;
 import jakarta.ws.rs.client.Entity;
@@ -484,5 +485,36 @@ public class ApplicationResourceTest extends AbstractResourceTest {
     public void shouldGetApplicationPicture() throws IOException {
         final Response response = target(APPLICATION_ID).path("picture").request().get();
         assertEquals(OK_200, response.getStatus());
+    }
+
+    @Test
+    public void should_serve_a_stored_png_picture_inline() {
+        givenStoredPicture("image/png");
+
+        final Response response = target(APPLICATION_ID).path("picture").request().get();
+
+        assertEquals(OK_200, response.getStatus());
+        assertEquals("image/png", response.getHeaderString("Content-Type"));
+        assertNull(response.getHeaderString("Content-Disposition"));
+        assertEquals(StoredImageResponse.CONTENT_SECURITY_POLICY, response.getHeaderString("Content-Security-Policy"));
+    }
+
+    @Test
+    public void should_serve_a_stored_picture_of_another_type_as_an_attachment() {
+        givenStoredPicture("text/html");
+
+        final Response response = target(APPLICATION_ID).path("picture").request().get();
+
+        assertEquals(OK_200, response.getStatus());
+        assertEquals("application/octet-stream", response.getHeaderString("Content-Type"));
+        assertEquals("attachment", response.getHeaderString("Content-Disposition"));
+        assertEquals(StoredImageResponse.CONTENT_SECURITY_POLICY, response.getHeaderString("Content-Security-Policy"));
+    }
+
+    private void givenStoredPicture(String type) {
+        InlinePictureEntity picture = new InlinePictureEntity();
+        picture.setContent("content".getBytes());
+        picture.setType(type);
+        doReturn(picture).when(applicationService).getPicture(GraviteeContext.getExecutionContext(), APPLICATION_ID);
     }
 }
