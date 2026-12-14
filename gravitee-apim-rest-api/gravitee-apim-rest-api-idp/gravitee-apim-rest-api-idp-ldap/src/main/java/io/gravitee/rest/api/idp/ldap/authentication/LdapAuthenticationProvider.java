@@ -16,6 +16,7 @@
 package io.gravitee.rest.api.idp.ldap.authentication;
 
 import io.gravitee.rest.api.idp.api.authentication.AuthenticationProvider;
+import io.gravitee.rest.api.idp.ldap.utils.LdapUtils;
 import lombok.CustomLog;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
@@ -42,7 +43,7 @@ public class LdapAuthenticationProvider implements AuthenticationProvider<Securi
             new LdapAuthenticationProviderConfigurer<>();
 
         // Create LDAP context
-        DefaultSpringSecurityContextSource contextSource = new DefaultSpringSecurityContextSource(environment.getProperty("context.url"));
+        DefaultSpringSecurityContextSource contextSource = new DefaultSpringSecurityContextSource(LdapUtils.providerUrl(environment));
         contextSource.setBase(environment.getProperty("context.base"));
         contextSource.setUserDn(environment.getProperty("context.username"));
         contextSource.setPassword(environment.getProperty("context.password"));

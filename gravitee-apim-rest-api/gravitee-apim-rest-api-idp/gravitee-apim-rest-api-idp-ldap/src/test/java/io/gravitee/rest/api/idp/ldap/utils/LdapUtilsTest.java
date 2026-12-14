@@ -17,6 +17,7 @@ package io.gravitee.rest.api.idp.ldap.utils;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.env.MockEnvironment;
 
 /**
  * @author David BRASSELY (david.brassely at graviteesource.com)
@@ -64,5 +65,36 @@ public class LdapUtilsTest {
     public void shouldExtractAttribute4() {
         String attribute = LdapUtils.extractAttribute("(ou=people,uid={0})");
         Assertions.assertEquals("uid", attribute);
+    }
+
+    @Test
+    public void shouldReturnTheProviderUrl() {
+        MockEnvironment environment = new MockEnvironment().withProperty("context.url", "ldap://localhost:389");
+        Assertions.assertEquals("ldap://localhost:389", LdapUtils.providerUrl(environment));
+    }
+
+    @Test
+    public void shouldRefuseTheEmbeddedMode() {
+        MockEnvironment environment = new MockEnvironment()
+            .withProperty("embedded", "true")
+            .withProperty("context.url", "ldap://localhost:389");
+        IllegalStateException exception = Assertions.assertThrows(IllegalStateException.class, () -> LdapUtils.providerUrl(environment));
+        Assertions.assertEquals(
+            "LDAP identity provider: the embedded LDAP server is no longer supported, set context.url instead",
+            exception.getMessage()
+        );
+    }
+
+    @Test
+    public void shouldRequireTheProviderUrl() {
+        for (MockEnvironment environment : new MockEnvironment[] {
+            new MockEnvironment(),
+            new MockEnvironment().withProperty("context.url", " "),
+        }) {
+            IllegalStateException exception = Assertions.assertThrows(IllegalStateException.class, () ->
+                LdapUtils.providerUrl(environment)
+            );
+            Assertions.assertEquals("LDAP identity provider: context.url is required", exception.getMessage());
+        }
     }
 }

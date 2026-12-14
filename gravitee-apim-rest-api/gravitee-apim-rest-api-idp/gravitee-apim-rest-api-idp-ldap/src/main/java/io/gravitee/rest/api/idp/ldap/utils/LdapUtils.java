@@ -15,6 +15,9 @@
  */
 package io.gravitee.rest.api.idp.ldap.utils;
 
+import org.springframework.core.env.Environment;
+import org.springframework.util.StringUtils;
+
 /**
  * @author David BRASSELY (david.brassely at graviteesource.com)
  * @author GraviteeSource Team
@@ -23,6 +26,25 @@ public final class LdapUtils {
 
     private static final String FILTER_VARIABLE = "={0}";
     private static final String PROTECTED_FILTER_VARIABLE = "=\\{0\\}";
+
+    /**
+     * Returns the URL of the LDAP server to connect to, refusing the embedded mode, which is no longer supported.
+     *
+     * @param environment the identity provider configuration
+     * @return the {@code context.url} property
+     */
+    public static String providerUrl(Environment environment) {
+        if (environment.getProperty("embedded", boolean.class, false)) {
+            throw new IllegalStateException(
+                "LDAP identity provider: the embedded LDAP server is no longer supported, set context.url instead"
+            );
+        }
+        String url = environment.getProperty("context.url");
+        if (!StringUtils.hasText(url)) {
+            throw new IllegalStateException("LDAP identity provider: context.url is required");
+        }
+        return url;
+    }
 
     /**
      *  Filter can be uid={0} or mail={0} or may be even more complex like

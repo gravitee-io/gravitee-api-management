@@ -58,7 +58,7 @@ security:
 #      allow-email-in-search-results: true
     # Enable authentication using an LDAP/Active Directory
     - type: ldap
-      # This is default LDAP configuration for ApacheDS
+      # LDAP configuration for the OpenLDAP server of docker-compose.yml
       context:
         username: "cn=admin,dc=gravitee,dc=io"
         password: "admin"
