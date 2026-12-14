@@ -19,6 +19,7 @@ import static io.gravitee.repository.management.model.ApiKeyMode.SHARED;
 import static io.gravitee.repository.management.model.Application.METADATA_CLIENT_ID;
 import static io.gravitee.repository.management.model.Application.METADATA_REGISTRATION_PAYLOAD;
 import static io.gravitee.rest.api.model.ApiKeyMode.UNSPECIFIED;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertThrows;
@@ -35,9 +36,12 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import inmemory.ClientCertificateCrudServiceInMemory;
+import io.gravitee.apim.core.application.domain_service.ValidateApplicationImagesDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService.CertificateInfo;
 import io.gravitee.apim.core.application_certificate.domain_service.MtlsSubscriptionSyncDomainService;
+import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.infra.domain_service.application.ValidateApplicationImagesDomainServiceImpl;
 import io.gravitee.apim.infra.domain_service.application_certificates.ClientCertificateValidationDomainServiceImpl;
 import io.gravitee.definition.model.v4.plan.PlanMode;
 import io.gravitee.definition.model.v4.plan.PlanSecurity;
@@ -114,6 +118,7 @@ import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.internal.util.collections.Sets;
 import org.mockito.junit.MockitoJUnitRunner;
 
@@ -187,6 +192,10 @@ public class ApplicationService_UpdateTest {
 
     @Mock
     private MtlsSubscriptionSyncDomainService applicationCertificatesUpdateDomainService;
+
+    @Spy
+    private ValidateApplicationImagesDomainService validateApplicationImagesDomainService =
+        new ValidateApplicationImagesDomainServiceImpl();
 
     private static final CertificateInfo VALID_CERT_INFO = new CertificateInfo(new Date(), "CN=unit-tests", "CN=unit-tests", "SHA256:abc");
 
@@ -1740,4 +1749,23 @@ public class ApplicationService_UpdateTest {
         FZHaYejhPQFZzv73SxOAu2QCaXH5vIBEDx4Mb+lvc4BukgeIT2Gyi2gg
         -----END CERTIFICATE-----
         """;
+
+    @Test
+    public void should_not_update_with_an_unsupported_picture_or_background() throws TechnicalException {
+        for (String image : List.of(
+            "data:text/html;base64,Y29udGVudA==",
+            "data:image/svg+xml;base64,Y29udGVudA==",
+            "data:image/SVG+xml;base64,Y29udGVudA=="
+        )) {
+            when(updateApplication.getPicture()).thenReturn(image);
+            when(updateApplication.getBackground()).thenReturn(image);
+
+            assertThatThrownBy(() -> applicationService.update(GraviteeContext.getExecutionContext(), APPLICATION_ID, updateApplication))
+                .isInstanceOf(ValidationDomainException.class)
+                .hasMessage(
+                    "Invalid application picture: unsupported image media type, Invalid application background: unsupported image media type"
+                );
+        }
+        verify(applicationRepository, never()).update(any());
+    }
 }
