@@ -96,6 +96,11 @@ public class EmailNotificationBuilder {
             "federatedSubscriptionAccessIssue.html",
             "Federated access needs action for ${api.name}"
         ),
+        API_FEDERATED_CERTIFICATE_ONLY_NOT_CONFIRMED(
+            ApiHook.FEDERATED_CERTIFICATE_ONLY_NOT_CONFIRMED,
+            "federatedCertificateOnlyNotConfirmed.html",
+            "mTLS held for ${api.name}"
+        ),
         API_SUBSCRIPTION_PAUSED(
             ApiHook.SUBSCRIPTION_PAUSED,
             "subscriptionPaused.html",

@@ -29,6 +29,8 @@ import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.rest.api.model.context.OriginContext;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 
 /**
@@ -45,7 +47,7 @@ public class CertificateOnlyAccessDomainService implements FederatedMtlsApproval
 
     /** Empty when the plan is not a federated mTLS plan. */
     public Optional<CertificateOnlyAccess> of(Plan plan) {
-        if (!plan.isFederated() || plan.getFederatedPlanDefinition() == null || !plan.getFederatedPlanDefinition().isMtls()) {
+        if (!isFederatedMtls(plan)) {
             return Optional.empty();
         }
         // An ingested federated plan records its API as its reference only.
@@ -87,5 +89,20 @@ public class CertificateOnlyAccessDomainService implements FederatedMtlsApproval
     @Override
     public Optional<String> holdReason(SubscriptionEntity subscription, Plan plan) {
         return holdReason(plan);
+    }
+
+    /** The provider products of the API's federated mTLS plans that are not closed: only such a plan is held. */
+    public Set<String> openFederatedMtlsProductsOf(Api api) {
+        return planCrudService
+            .findByApiId(api.getId())
+            .stream()
+            .filter(plan -> isFederatedMtls(plan) && !plan.isClosed())
+            .map(plan -> plan.getFederatedPlanDefinition().getStableId())
+            .filter(stableId -> stableId != null && !stableId.isBlank())
+            .collect(Collectors.toSet());
+    }
+
+    private static boolean isFederatedMtls(Plan plan) {
+        return plan.isFederated() && plan.getFederatedPlanDefinition() != null && plan.getFederatedPlanDefinition().isMtls();
     }
 }

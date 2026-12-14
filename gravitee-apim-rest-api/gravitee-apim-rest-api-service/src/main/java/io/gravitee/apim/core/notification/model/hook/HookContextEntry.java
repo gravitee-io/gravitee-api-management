@@ -35,4 +35,8 @@ public enum HookContextEntry {
     PROVIDER_ACCESS_MESSAGE,
     PROVIDER_REGISTRATION_ID,
     PROVIDER_ACCESS_REQUEST_ID,
+    /** Why mTLS is held on the provider product of a federated API. */
+    CERTIFICATE_ONLY_HOLD_REASON,
+    /** The kinds of issue that hold mTLS on that product, comma-separated: the notice gives the remedy of each. */
+    CERTIFICATE_ONLY_HOLD_ISSUES,
 }

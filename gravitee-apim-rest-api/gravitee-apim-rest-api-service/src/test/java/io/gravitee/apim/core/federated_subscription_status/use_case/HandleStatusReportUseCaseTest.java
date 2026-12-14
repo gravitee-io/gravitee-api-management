@@ -25,16 +25,19 @@ import static org.mockito.Mockito.mock;
 import fixtures.ApplicationModelFixtures;
 import fixtures.core.model.ApiFixtures;
 import fixtures.core.model.IntegrationFixture;
+import fixtures.core.model.PlanFixtures;
 import fixtures.core.model.SubscriptionFixtures;
 import inmemory.ApiCrudServiceInMemory;
 import inmemory.ApiKeyCrudServiceInMemory;
 import inmemory.ApiKeyQueryServiceInMemory;
+import inmemory.ApiQueryServiceInMemory;
 import inmemory.ApplicationCrudServiceInMemory;
 import inmemory.AuditCrudServiceInMemory;
 import inmemory.FederatedSubscriptionStatusCrudServiceInMemory;
 import inmemory.InMemoryAlternative;
 import inmemory.IntegrationAgentInMemory;
 import inmemory.IntegrationCrudServiceInMemory;
+import inmemory.PlanCrudServiceInMemory;
 import inmemory.SubscriptionCrudServiceInMemory;
 import inmemory.TriggerNotificationDomainServiceInMemory;
 import inmemory.UserCrudServiceInMemory;
@@ -50,12 +53,15 @@ import io.gravitee.apim.core.federated_subscription_status.use_case.HandleStatus
 import io.gravitee.apim.core.federated_subscription_status.use_case.HandleStatusReportUseCase.Item;
 import io.gravitee.apim.core.federated_subscription_status.use_case.HandleStatusReportUseCase.Organization;
 import io.gravitee.apim.core.federated_subscription_status.use_case.HandleStatusReportUseCase.ProviderState;
+import io.gravitee.apim.core.integration.domain_service.CertificateOnlyAccessDomainService;
+import io.gravitee.apim.core.integration.domain_service.CertificateOnlyAccessNotificationDomainService;
 import io.gravitee.apim.core.integration.model.CertificateOnlyAccess;
 import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.apim.core.integration.model.ProductPlanSetting;
 import io.gravitee.apim.core.notification.model.hook.ApiHookContext;
+import io.gravitee.apim.core.notification.model.hook.CertificateOnlyAccessHeldApiHookContext;
 import io.gravitee.apim.core.notification.model.hook.FederatedSubscriptionAccessIssueApiHookContext;
 import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomainService;
 import io.gravitee.apim.core.subscription.domain_service.RejectSubscriptionDomainService;
@@ -63,6 +69,7 @@ import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.infra.domain_service.federated_subscription_status.FederatedAccessPropertiesImpl;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
 import io.gravitee.common.utils.TimeProvider;
+import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import io.gravitee.rest.api.model.context.OriginContext;
 import java.time.Clock;
 import java.time.Duration;
@@ -122,6 +129,7 @@ class HandleStatusReportUseCaseTest {
     private final ApiCrudServiceInMemory apiCrudService = new ApiCrudServiceInMemory();
     private final FederatedSubscriptionStatusCrudServiceInMemory statusCrudService = new FederatedSubscriptionStatusCrudServiceInMemory();
     private final AuditCrudServiceInMemory auditCrudService = new AuditCrudServiceInMemory();
+    private final PlanCrudServiceInMemory planCrudService = new PlanCrudServiceInMemory();
     private final TriggerNotificationDomainServiceInMemory notificationService = new TriggerNotificationDomainServiceInMemory();
     private final IntegrationAgentInMemory integrationAgent = new IntegrationAgentInMemory();
     private final ApplicationCrudServiceInMemory applicationCrudService = new ApplicationCrudServiceInMemory();
@@ -145,7 +153,16 @@ class HandleStatusReportUseCaseTest {
             closeSubscriptionDomainService(),
             notificationService,
             closedByProviderAccessDomainService,
-            properties
+            properties,
+            certificateOnlyAccessNotification()
+        );
+    }
+
+    private CertificateOnlyAccessNotificationDomainService certificateOnlyAccessNotification() {
+        return new CertificateOnlyAccessNotificationDomainService(
+            new ApiQueryServiceInMemory(apiCrudService),
+            new CertificateOnlyAccessDomainService(planCrudService, apiCrudService, integrationCrudService),
+            notificationService
         );
     }
 
@@ -191,6 +208,7 @@ class HandleStatusReportUseCaseTest {
     void tearDown() {
         TimeProvider.overrideClock(Clock.systemDefaultZone());
         Stream.of(
+            planCrudService,
             integrationCrudService,
             subscriptionCrudService,
             apiCrudService,
@@ -777,7 +795,8 @@ class HandleStatusReportUseCaseTest {
                 closeSubscriptionDomainService(),
                 notificationService,
                 closedByProviderAccessDomainService,
-                new FederatedAccessPropertiesImpl(15, 5)
+                new FederatedAccessPropertiesImpl(15, 5),
+                certificateOnlyAccessNotification()
             );
 
             reading.execute(report(item(SUBSCRIPTION_ID, ProviderState.LIVE, null)));
@@ -899,7 +918,8 @@ class HandleStatusReportUseCaseTest {
                 closeSubscriptionDomainService(),
                 notifications,
                 closedByProviderAccessDomainService,
-                new FederatedAccessPropertiesImpl(15, 5)
+                new FederatedAccessPropertiesImpl(15, 5),
+                certificateOnlyAccessNotification()
             );
         }
 
@@ -1071,7 +1091,8 @@ class HandleStatusReportUseCaseTest {
                 closeSubscriptionDomainService(),
                 notificationService,
                 closedByProviderAccessDomainService,
-                new FederatedAccessPropertiesImpl(15, 5)
+                new FederatedAccessPropertiesImpl(15, 5),
+                certificateOnlyAccessNotification()
             );
 
             reading.execute(report(item(SUBSCRIPTION_ID, ProviderState.LIVE, null)));
@@ -1286,6 +1307,46 @@ class HandleStatusReportUseCaseTest {
 
     @Nested
     class AgentState {
+
+        @Test
+        void should_notify_the_api_owners_when_a_product_enters_a_held_state() {
+            var definition = fixtures.definition.PlanFixtures.aFederatedPlan()
+                .toBuilder()
+                .stableId("product-1")
+                .security(PlanSecurity.builder().type("mtls").build())
+                .build();
+            planCrudService.initWith(
+                List.of(
+                    PlanFixtures.aFederatedPlan()
+                        .toBuilder()
+                        .apiId("api-1")
+                        .referenceId("api-1")
+                        .federatedPlanDefinition(definition)
+                        .build()
+                )
+            );
+            var enabled = new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", "REACHABLE", null, null);
+            var report = new Input(
+                INTEGRATION_ID,
+                ORGANIZATION_1,
+                List.of(),
+                Map.of("product-1", List.of(enabled)),
+                null,
+                null,
+                0,
+                AGENT_USER
+            );
+
+            useCase.execute(report);
+            useCase.execute(report);
+
+            assertThat(notificationService.getPrimaryOwnerNotifications())
+                .hasSize(1)
+                .first()
+                .isInstanceOf(CertificateOnlyAccessHeldApiHookContext.class)
+                .extracting(ApiHookContext::getReferenceId)
+                .isEqualTo("api-1");
+        }
 
         @Test
         void should_record_brokers_and_plan_settings() {
