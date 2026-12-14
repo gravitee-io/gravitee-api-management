@@ -282,6 +282,7 @@
         "nwsapi": "2.2.25",
         "@angular-builders/custom-webpack/@angular-devkit/build-angular": "20.3.14",
         "@angular-builders/custom-webpack/webpack": "5.107.2",
+        "swagger-ui@npm:5.36.0": "patch:swagger-ui@npm%3A5.36.0#~/.yarn/patches/swagger-ui-npm-5.36.0-b380c22668.patch",
         "swagger-ui/react": "18.3.1",
         "swagger-ui/react-dom": "18.3.1"
     }

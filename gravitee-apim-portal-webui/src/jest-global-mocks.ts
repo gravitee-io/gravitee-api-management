@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-Object.defineProperty(window, 'CSS', { value: null });
+Object.defineProperty(window, 'CSS', { value: null, writable: true });
 Object.defineProperty(document, 'doctype', {
   value: '<!DOCTYPE html>',
 });
