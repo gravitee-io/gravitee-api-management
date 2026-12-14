@@ -64,7 +64,9 @@ import io.gravitee.apim.core.integration.domain_service.CertificateOnlyAccessDom
 import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
 import io.gravitee.apim.core.notification.model.UserNotificationTemplateData;
 import io.gravitee.apim.core.subscription.domain_service.AcceptSubscriptionDomainService;
+import io.gravitee.apim.core.subscription.domain_service.FederatedMtlsWithdrawalDomainService;
 import io.gravitee.apim.core.subscription.domain_service.RejectSubscriptionDomainService;
+import io.gravitee.apim.core.subscription.exception.FederatedMtlsApprovalHeldException;
 import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.infra.adapter.SubscriptionAdapter;
 import io.gravitee.apim.infra.adapter.SubscriptionAdapterImpl;
@@ -330,6 +332,9 @@ public class SubscriptionServiceTest {
 
     @Mock
     private MembershipService membershipService;
+
+    @Mock
+    private FederatedMtlsWithdrawalDomainService federatedMtlsWithdrawalDomainService;
 
     @AfterAll
     public static void cleanSecurityContextHolder() {
@@ -3377,6 +3382,32 @@ public class SubscriptionServiceTest {
         ).isInstanceOf(ValidationDomainException.class);
 
         verify(subscriptionRepository).delete(created.get().getId());
+    }
+
+    @Test
+    public void shouldEndTheCnHoldOfAnAutoValidatedFederatedSubscriptionRemovedWhileHeld() throws Exception {
+        var created = givenAnAutoValidatedPlanWhoseAcceptIsRefused(DefinitionVersion.FEDERATED, Subscription.Status.PENDING, Map.of());
+        doThrow(new FederatedMtlsApprovalHeldException("HELD", "a broker is not confirmed", "subscription"))
+            .when(acceptSubscriptionDomainService)
+            .autoAccept(any(), any(), any(), any(), any(), any());
+
+        assertThatThrownBy(() ->
+            subscriptionService.create(GraviteeContext.getExecutionContext(), new NewSubscriptionEntity(PLAN_ID, APPLICATION_ID))
+        ).isInstanceOf(FederatedMtlsApprovalHeldException.class);
+
+        verify(subscriptionRepository).delete(created.get().getId());
+        verify(federatedMtlsWithdrawalDomainService).endHold(argThat(subscription -> created.get().getId().equals(subscription.getId())));
+    }
+
+    @Test
+    public void shouldNotEndACnHoldWhenTheApprovalIsRefused() throws Exception {
+        givenAnAutoValidatedPlanWhoseAcceptIsRefused(DefinitionVersion.FEDERATED, Subscription.Status.PENDING, Map.of());
+
+        assertThatThrownBy(() ->
+            subscriptionService.create(GraviteeContext.getExecutionContext(), new NewSubscriptionEntity(PLAN_ID, APPLICATION_ID))
+        ).isInstanceOf(ValidationDomainException.class);
+
+        verify(federatedMtlsWithdrawalDomainService, never()).endHold(any());
     }
 
     @Test

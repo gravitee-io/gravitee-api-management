@@ -96,6 +96,11 @@ public class EmailNotificationBuilder {
             "federatedSubscriptionAccessIssue.html",
             "Federated access needs action for ${api.name}"
         ),
+        API_FEDERATED_MTLS_APPROVAL_HELD(
+            ApiHook.FEDERATED_MTLS_APPROVAL_HELD,
+            "federatedMtlsApprovalHeld.html",
+            "mTLS approval held for ${api.name}"
+        ),
         API_FEDERATED_CERTIFICATE_ONLY_NOT_CONFIRMED(
             ApiHook.FEDERATED_CERTIFICATE_ONLY_NOT_CONFIRMED,
             "federatedCertificateOnlyNotConfirmed.html",
@@ -195,6 +200,11 @@ public class EmailNotificationBuilder {
             ApplicationHook.SUBSCRIPTION_RESUMED,
             "subscriptionResumed.html",
             "Your subscription to ${(api.name)!(apiProduct.name)!''} with plan ${plan.name} has been resumed"
+        ),
+        APPLICATION_FEDERATED_MTLS_APPROVAL_HELD(
+            ApplicationHook.FEDERATED_MTLS_APPROVAL_HELD,
+            "federatedMtlsApprovalHeld.html",
+            "mTLS approval held for ${api.name}"
         ),
         APPLICATION_SUBSCRIPTION_REJECTED(
             ApplicationHook.SUBSCRIPTION_REJECTED,

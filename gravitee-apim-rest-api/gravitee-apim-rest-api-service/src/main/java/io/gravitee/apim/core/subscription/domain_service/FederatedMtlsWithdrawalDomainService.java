@@ -45,4 +45,10 @@ public interface FederatedMtlsWithdrawalDomainService {
      * @return the rejected subscription as stored
      */
     SubscriptionEntity afterWithdrawal(SubscriptionEntity rejected);
+
+    /**
+     * Ends the reservation of a held approval whose hold ends without a send, unless another pending subscription of the
+     * application shares its CN. A reservation already sent is left as it is.
+     */
+    void endHold(SubscriptionEntity subscription);
 }

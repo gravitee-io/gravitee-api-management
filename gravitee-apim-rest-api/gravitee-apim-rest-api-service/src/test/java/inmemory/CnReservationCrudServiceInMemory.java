@@ -82,6 +82,15 @@ public class CnReservationCrudServiceInMemory implements CnReservationCrudServic
     }
 
     @Override
+    public boolean markUnsentIfUnchanged(String id, Date unchangedSince, Date updatedAt) {
+        return replace(
+            id,
+            reservation -> Objects.equals(reservation.updatedAt(), unchangedSince),
+            reservation -> reservation.toBuilder().sent(false).updatedAt(updatedAt).build()
+        );
+    }
+
+    @Override
     public boolean markApprovalInFlight(String id, Date until, Date updatedAt) {
         return replace(
             id,

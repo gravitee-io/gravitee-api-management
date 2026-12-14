@@ -285,6 +285,7 @@ class CnReservationDomainServiceImplTest {
             var reservation = reserved.reservation();
 
             assertThat(reserved.created()).isTrue();
+            assertThat(reserved.heldBefore()).isFalse();
             assertThat(cnReservationCrudService.storage()).containsExactly(reservation);
             assertThat(reservation.applicationId()).isEqualTo(APPLICATION_ID);
             assertThat(reservation.environmentId()).isEqualTo("DEFAULT");
@@ -324,9 +325,20 @@ class CnReservationDomainServiceImplTest {
             var reservation = reserved.reservation();
 
             assertThat(reserved.created()).isFalse();
+            assertThat(reserved.heldBefore()).isTrue();
             assertThat(reservation.id()).isEqualTo("r1");
             assertThat(reservation.sent()).isTrue();
             assertThat(reservation.latestCertificateExpiry()).isEqualTo(days(40));
+        }
+
+        @Test
+        void should_not_tell_a_held_reservation_when_the_application_reservation_was_sent() {
+            cnReservationCrudService.initWith(List.of(sent("r1", APPLICATION_ID, "consumer_alpha", days(5))));
+
+            var reserved = service.reserve(ORGANIZATION, APPLICATION_ID, "DEFAULT", "consumer_alpha");
+
+            assertThat(reserved.created()).isFalse();
+            assertThat(reserved.heldBefore()).isFalse();
         }
 
         @Test

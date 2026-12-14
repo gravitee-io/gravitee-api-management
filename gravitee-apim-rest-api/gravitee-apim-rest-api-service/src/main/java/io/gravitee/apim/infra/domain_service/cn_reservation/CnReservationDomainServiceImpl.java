@@ -104,13 +104,13 @@ public class CnReservationDomainServiceImpl implements CnReservationDomainServic
             if (existing.isEmpty()) {
                 var created = tryCreate(organizationId, applicationId, environmentId, commonName, sent);
                 if (created.isPresent()) {
-                    return new Reserved(created.get(), true);
+                    return new Reserved(created.get(), true, false);
                 }
                 continue;
             }
             var reservation = existing.get();
             if (reservation.applicationId().equals(applicationId)) {
-                return new Reserved(sent ? keepSent(reservation) : reservation, false);
+                return new Reserved(sent ? keepSent(reservation) : reservation, false, sent && !reservation.sent());
             }
             if (holds(reservation)) {
                 throw new CnReservedException(commonName, null);

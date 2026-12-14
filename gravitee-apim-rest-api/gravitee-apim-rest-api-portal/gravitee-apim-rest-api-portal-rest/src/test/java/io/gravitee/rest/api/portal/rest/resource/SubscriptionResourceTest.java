@@ -33,6 +33,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificateFlag;
 import io.gravitee.apim.core.subscription.model.PortalApiProductSubscriptionDetails;
@@ -61,6 +62,7 @@ import io.gravitee.rest.api.service.exceptions.SubscriptionNotFoundException;
 import jakarta.ws.rs.core.Response;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -116,6 +118,9 @@ class SubscriptionResourceTest extends AbstractResourceTest {
 
         when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(subscriptionEntity);
         when(subscriptionService.findById(UNKNOWN_SUBSCRIPTION)).thenThrow(new SubscriptionNotFoundException(SUBSCRIPTION));
+        when(subscriptionService.pauseConsumer(any(), any())).thenReturn(subscriptionEntity);
+        when(subscriptionService.resumeConsumer(any(), any())).thenReturn(subscriptionEntity);
+        when(subscriptionService.resumeFailed(any(), any())).thenReturn(subscriptionEntity);
 
         when(apiKeyService.findBySubscription(GraviteeContext.getExecutionContext(), SUBSCRIPTION)).thenReturn(List.of(new ApiKeyEntity()));
 
@@ -550,6 +555,22 @@ class SubscriptionResourceTest extends AbstractResourceTest {
             assertTrue(Boolean.TRUE.equals(subscriptionCaptor.getValue().getSubscriptionFormMetadataValidationRequired()));
             assertFalse(subscriptionCaptor.getValue().isUpdateMetadata());
         }
+
+        @Test
+        void should_not_return_why_an_approval_is_held() {
+            subscriptionEntity.setMetadata(Map.of("heldReason", "broker b1 not confirmed", "heldBy", "approver", "custom", "kept"));
+            when(
+                subscriptionService.update(eq(GraviteeContext.getExecutionContext()), any(UpdateSubscriptionConfigurationEntity.class))
+            ).thenReturn(subscriptionEntity);
+
+            Response response = target(SUBSCRIPTION).request().put(json(new UpdateSubscriptionInput()));
+
+            assertEquals(200, response.getStatus());
+            JsonNode metadata = response.readEntity(JsonNode.class).get("metadata");
+            assertEquals("kept", metadata.get("custom").asText());
+            assertFalse(metadata.has("heldReason"));
+            assertFalse(metadata.has("heldBy"));
+        }
     }
 
     @Nested
@@ -618,6 +639,34 @@ class SubscriptionResourceTest extends AbstractResourceTest {
         }
 
         @Test
+        void should_not_return_why_an_approval_is_held_on_pause() {
+            subscriptionEntity.setMetadata(Map.of("heldReason", "broker b1 not confirmed", "heldBy", "approver", "custom", "kept"));
+            when(subscriptionService.pauseConsumer(GraviteeContext.getExecutionContext(), SUBSCRIPTION)).thenReturn(subscriptionEntity);
+
+            Response response = target(SUBSCRIPTION).path("_changeConsumerStatus").queryParam("status", "STOPPED").request().post(null);
+
+            assertEquals(200, response.getStatus());
+            JsonNode metadata = response.readEntity(JsonNode.class).get("metadata");
+            assertEquals("kept", metadata.get("custom").asText());
+            assertFalse(metadata.has("heldReason"));
+            assertFalse(metadata.has("heldBy"));
+        }
+
+        @Test
+        void should_not_return_why_an_approval_is_held_on_resume() {
+            subscriptionEntity.setMetadata(Map.of("heldReason", "broker b1 not confirmed", "heldBy", "approver", "custom", "kept"));
+            when(subscriptionService.resumeConsumer(GraviteeContext.getExecutionContext(), SUBSCRIPTION)).thenReturn(subscriptionEntity);
+
+            Response response = target(SUBSCRIPTION).path("_changeConsumerStatus").queryParam("status", "STARTED").request().post(null);
+
+            assertEquals(200, response.getStatus());
+            JsonNode metadata = response.readEntity(JsonNode.class).get("metadata");
+            assertEquals("kept", metadata.get("custom").asText());
+            assertFalse(metadata.has("heldReason"));
+            assertFalse(metadata.has("heldBy"));
+        }
+
+        @Test
         void shouldHaveBadRequestIfTryingAWrongConsumerStatus() {
             Response response = target(SUBSCRIPTION).path("_changeConsumerStatus").queryParam("status", "INVALID").request().post(null);
 
@@ -678,6 +727,21 @@ class SubscriptionResourceTest extends AbstractResourceTest {
 
             verify(subscriptionService, times(1)).resumeFailed(GraviteeContext.getExecutionContext(), subscriptionEntity.getId());
             assertEquals(200, response.getStatus());
+        }
+
+        @Test
+        void should_not_return_why_an_approval_is_held_on_failure_resume() {
+            subscriptionEntity.setConsumerStatus(SubscriptionConsumerStatus.FAILURE);
+            subscriptionEntity.setMetadata(Map.of("heldReason", "broker b1 not confirmed", "heldBy", "approver", "custom", "kept"));
+            when(subscriptionService.resumeFailed(GraviteeContext.getExecutionContext(), SUBSCRIPTION)).thenReturn(subscriptionEntity);
+
+            Response response = target(SUBSCRIPTION).path("_resumeFailure").request().post(null);
+
+            assertEquals(200, response.getStatus());
+            JsonNode metadata = response.readEntity(JsonNode.class).get("metadata");
+            assertEquals("kept", metadata.get("custom").asText());
+            assertFalse(metadata.has("heldReason"));
+            assertFalse(metadata.has("heldBy"));
         }
 
         @Test

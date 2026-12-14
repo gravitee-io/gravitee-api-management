@@ -35,8 +35,10 @@ import io.gravitee.apim.core.integration.model.IntegrationSubscription;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.metadata.crud_service.MetadataCrudService;
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
+import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.subscription.crud_service.SubscriptionCrudService;
 import io.gravitee.apim.core.subscription.domain_service.AcceptSubscriptionDomainService;
+import io.gravitee.apim.core.subscription.exception.FederatedMtlsApprovalHeldException;
 import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
@@ -107,16 +109,14 @@ public class RecreateFederatedAccessUseCase {
             .orElseThrow(() -> new IntegrationNotFoundException(integrationId));
         if (federatedPlan.isMtls()) {
             integration.checkFederatedMtlsCloseAllowed();
-            certificateOnlyAccessDomainService
-                .holdReason(plan)
-                .ifPresent(reason -> {
-                    throw refused(HELD_MESSAGE + reason, subscription);
-                });
         } else {
             integration.checkFederatedCloseAllowed();
         }
         requireAgentConnected(integrationId, subscription);
         var parameter = parameterOf(subscription, federatedPlan);
+        if (federatedPlan.isMtls()) {
+            holdIfCertificateOnlyAccessUnconfirmed(plan, subscription, input.auditInfo());
+        }
 
         var application = applicationCrudService.findById(subscription.getApplicationId(), api.getEnvironmentId());
         var answer = integrationAgent
@@ -145,6 +145,22 @@ public class RecreateFederatedAccessUseCase {
             input.auditInfo()
         );
         return new Output(recreated);
+    }
+
+    /** Held only once every check of the recreation passed: a refusal says what to fix now, a hold waits for the brokers. */
+    private void holdIfCertificateOnlyAccessUnconfirmed(Plan plan, SubscriptionEntity subscription, AuditInfo auditInfo) {
+        var reason = certificateOnlyAccessDomainService.holdReason(plan);
+        if (reason.isEmpty()) {
+            return;
+        }
+        subscriptionCrudService.update(
+            FederatedSubscriptionMetadata.held(
+                subscriptionCrudService.get(subscription.getId()),
+                reason.get(),
+                AcceptSubscriptionDomainService.userIdOf(auditInfo)
+            )
+        );
+        throw new FederatedMtlsApprovalHeldException(HELD_MESSAGE, reason.get(), subscription.getId());
     }
 
     /** The API of the subscription, in the environment of the request: a subscription of another API or environment is not found. */
@@ -194,12 +210,13 @@ public class RecreateFederatedAccessUseCase {
     }
 
     /**
-     * The agent's answer is merged into the stored metadata: the subscription values and the marks only APIM writes stay, and
-     * a new identity replaces the recorded one. An answer without identity keeps the recorded one.
+     * The agent's answer is merged into the stored metadata: the subscription values and the marks only APIM writes stay,
+     * except the hold marks, and a new identity replaces the recorded one. An answer without identity keeps the recorded one.
      */
     private SubscriptionEntity storeIdentity(SubscriptionEntity subscription, IntegrationSubscription integrationSubscription) {
         var current = subscriptionCrudService.get(subscription.getId());
         var metadata = new HashMap<String, String>(Optional.ofNullable(current.getMetadata()).orElse(Map.of()));
+        metadata.keySet().removeAll(FederatedSubscriptionMetadata.HOLD_KEYS);
         var answer = Optional.ofNullable(integrationSubscription.metadataWithIdentity()).orElse(Map.of());
         if (answer.containsKey(METADATA_REGISTRATION_ID)) {
             metadata.keySet().removeAll(IntegrationSubscription.IDENTITY_METADATA_KEYS);

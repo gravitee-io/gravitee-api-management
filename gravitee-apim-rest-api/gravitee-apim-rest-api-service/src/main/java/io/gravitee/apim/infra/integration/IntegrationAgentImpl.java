@@ -297,8 +297,8 @@ public class IntegrationAgentImpl implements IntegrationAgent {
      * A subscription restored after being closed also holds the keys the provider returned at its first acceptance. They
      * are only sent to an agent that declared the subscription values capability, which ignores the keys it does not use;
      * the Solace agent returns no key when it accepts a subscription.
-     * The keys only APIM reads (the provider identity and the marks), which an accepted subscription carries when its
-     * access is created again, are never sent.
+     * The keys only APIM reads (the provider identity and the marks, such as the hold markers a held approval still carries
+     * when it is retried), which an accepted subscription carries when its access is created again, are never sent.
      */
     private Map<String, String> subscriptionValues(SubscriptionEntity subscription) {
         if (subscription.getMetadata() == null) {

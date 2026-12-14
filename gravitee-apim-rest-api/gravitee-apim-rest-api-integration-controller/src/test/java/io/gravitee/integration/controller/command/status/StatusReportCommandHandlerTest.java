@@ -18,6 +18,8 @@ package io.gravitee.integration.controller.command.status;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -27,6 +29,7 @@ import io.gravitee.apim.core.federated_subscription_status.domain_service.Closed
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
 import io.gravitee.apim.core.federated_subscription_status.use_case.HandleStatusReportUseCase;
 import io.gravitee.apim.core.federated_subscription_status.use_case.ListAccessDeletionsUseCase;
+import io.gravitee.apim.core.federated_subscription_status.use_case.RetryHeldApprovalsUseCase;
 import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.apim.core.integration.model.ProductPlanSetting;
@@ -41,11 +44,14 @@ import io.gravitee.integration.api.model.PlanSecurityType;
 import io.gravitee.integration.api.model.WatchedItemStatus;
 import io.gravitee.integration.controller.command.IntegrationCommandContext;
 import io.reactivex.rxjava3.core.Single;
+import io.reactivex.rxjava3.schedulers.Schedulers;
 import io.reactivex.rxjava3.schedulers.TestScheduler;
 import io.reactivex.rxjava3.subjects.SingleSubject;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -62,6 +68,7 @@ class StatusReportCommandHandlerTest {
     private final HandleStatusReportUseCase useCase = mock(HandleStatusReportUseCase.class);
     private final WatchedListSender sender = mock(WatchedListSender.class);
     private final ListAccessDeletionsUseCase listUseCase = mock(ListAccessDeletionsUseCase.class);
+    private final RetryHeldApprovalsUseCase retryUseCase = mock(RetryHeldApprovalsUseCase.class);
     private final IntegrationCommandContext context = new IntegrationCommandContext(true, "organization-id", "user-id");
 
     @BeforeEach
@@ -174,6 +181,51 @@ class StatusReportCommandHandlerTest {
         assertThat(reply.getErrorDetails()).isEqualTo("Status sync stopped: held");
         verify(sender).onReport(INTEGRATION_ID, true);
         verify(listUseCase, never()).execute(any());
+    }
+
+    @Test
+    void should_make_the_held_approvals_again_once_the_report_is_applied() {
+        when(useCase.execute(any())).thenReturn(new HandleStatusReportUseCase.Output(null, false));
+
+        reply(emptyReport());
+
+        verify(retryUseCase).execute(new RetryHeldApprovalsUseCase.Input(INTEGRATION_ID, "organization-id"));
+    }
+
+    @Test
+    void should_reply_without_waiting_for_the_held_approvals() {
+        when(useCase.execute(any())).thenReturn(new HandleStatusReportUseCase.Output(null, false));
+        var release = new CountDownLatch(1);
+        doAnswer(invocation -> release.await(5, TimeUnit.SECONDS))
+            .when(retryUseCase)
+            .execute(any());
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            handler(Schedulers.from(executor)).handle(emptyReport()).test().awaitDone(2, TimeUnit.SECONDS).assertValueCount(1);
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void should_make_no_held_approval_again_when_the_report_is_refused() {
+        when(useCase.execute(any())).thenReturn(new HandleStatusReportUseCase.Output("Status sync stopped: held", false));
+
+        reply(emptyReport());
+
+        verify(retryUseCase, never()).execute(any());
+    }
+
+    @Test
+    void should_reply_succeeded_whatever_the_held_approvals_give() {
+        when(useCase.execute(any())).thenReturn(new HandleStatusReportUseCase.Output(null, false));
+        doThrow(new IllegalStateException("down")).when(retryUseCase).execute(any());
+
+        var reply = reply(emptyReport());
+
+        assertThat(reply.getCommandStatus()).isEqualTo(CommandStatus.SUCCEEDED);
+        verify(retryUseCase).execute(any());
     }
 
     @Test
@@ -320,7 +372,7 @@ class StatusReportCommandHandlerTest {
     }
 
     private StatusReportCommandHandler handler(io.reactivex.rxjava3.core.Scheduler scheduler) {
-        return new StatusReportCommandHandler(useCase, listUseCase, sender, context, scheduler);
+        return new StatusReportCommandHandler(useCase, listUseCase, sender, retryUseCase, context, scheduler);
     }
 
     private static StatusReportCommand emptyReport() {

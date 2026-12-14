@@ -110,6 +110,9 @@ class FederatedMtlsApprovalWiringTest {
             assertThat(
                 ReflectionTestUtils.getField(context.getBean(RejectSubscriptionDomainService.class), "federatedMtlsWithdrawalDomainService")
             ).isSameAs(withdrawal);
+            assertThat(
+                ReflectionTestUtils.getField(context.getBean(AcceptSubscriptionDomainService.class), "federatedMtlsWithdrawalDomainService")
+            ).isSameAs(withdrawal);
             assertThat(ReflectionTestUtils.getField(withdrawal, "federatedSubscribeLeftoverWatch")).isSameAs(watch);
             assertThat(
                 ReflectionTestUtils.getField(context.getBean(CloseSubscriptionDomainService.class), "solaceNotFoundQueryService")

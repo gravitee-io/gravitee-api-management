@@ -22,8 +22,10 @@ import io.gravitee.apim.core.cn_reservation.domain_service.CnReservationDomainSe
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
 import io.gravitee.apim.core.plan.model.Plan;
+import io.gravitee.apim.core.subscription.crud_service.SubscriptionCrudService;
 import io.gravitee.apim.core.subscription.domain_service.FederatedMtlsApprovalDomainService;
 import io.gravitee.apim.core.subscription.domain_service.FederatedMtlsApprovalRule;
+import io.gravitee.apim.core.subscription.exception.FederatedMtlsApprovalHeldException;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.query_service.SubscriptionQueryService;
 import io.gravitee.common.utils.TimeProvider;
@@ -41,6 +43,7 @@ import org.springframework.stereotype.Service;
 public class FederatedMtlsApprovalDomainServiceImpl implements FederatedMtlsApprovalDomainService {
 
     static final String REFUSED = "Approving the federated mTLS subscription is refused: ";
+    static final String HELD = "Approving the federated mTLS subscription is held: ";
 
     /**
      * How long an approval stays in flight at most: longer than the subscribe command's reply timeout, so the record only
@@ -52,6 +55,7 @@ public class FederatedMtlsApprovalDomainServiceImpl implements FederatedMtlsAppr
     private final CnReservationDomainService cnReservationDomainService;
     private final CnReservationCrudService cnReservationCrudService;
     private final SubscriptionQueryService subscriptionQueryService;
+    private final SubscriptionCrudService subscriptionCrudService;
     private final PlanCrudService planCrudService;
     private final List<FederatedMtlsApprovalRule> approvalRules;
 
@@ -60,6 +64,7 @@ public class FederatedMtlsApprovalDomainServiceImpl implements FederatedMtlsAppr
         CnReservationDomainService cnReservationDomainService,
         CnReservationCrudService cnReservationCrudService,
         SubscriptionQueryService subscriptionQueryService,
+        SubscriptionCrudService subscriptionCrudService,
         PlanCrudService planCrudService,
         List<FederatedMtlsApprovalRule> approvalRules
     ) {
@@ -67,20 +72,13 @@ public class FederatedMtlsApprovalDomainServiceImpl implements FederatedMtlsAppr
         this.cnReservationDomainService = cnReservationDomainService;
         this.cnReservationCrudService = cnReservationCrudService;
         this.subscriptionQueryService = subscriptionQueryService;
+        this.subscriptionCrudService = subscriptionCrudService;
         this.planCrudService = planCrudService;
         this.approvalRules = approvalRules;
     }
 
     @Override
     public Approval prepare(SubscriptionEntity subscription, Plan plan, AuditInfo auditInfo) {
-        for (var rule : approvalRules) {
-            rule
-                .holdReason(subscription, plan)
-                .ifPresent(reason -> {
-                    throw refused(subscription, reason);
-                });
-        }
-
         var applicationId = subscription.getApplicationId();
         var recordedCommonName = subscription.getFederatedMtlsCommonName();
         var commonName = certificateRulesDomainService.checkSubscribe(plan.getId(), applicationId, auditInfo).orElse(null);
@@ -117,6 +115,31 @@ public class FederatedMtlsApprovalDomainServiceImpl implements FederatedMtlsAppr
             );
         });
 
+        for (var rule : approvalRules) {
+            var holdReason = rule.holdReason(subscription, plan);
+            if (holdReason.isPresent()) {
+                // Every other check passed: the CN stays reserved for the application while the approval waits.
+                cnReservationDomainService.reserveHeld(organizationId, applicationId, subscription.getEnvironmentId(), commonName);
+                // A reject that ran before the reservation existed could not end it.
+                if (!subscriptionCrudService.get(subscription.getId()).isPending()) {
+                    if (
+                        !PendingFederatedMtlsSubscriptions.hasOtherWithCommonName(
+                            subscriptionQueryService,
+                            planCrudService,
+                            cnReservationDomainService,
+                            subscription,
+                            commonName,
+                            organizationId
+                        )
+                    ) {
+                        cnReservationDomainService.endHeld(organizationId, applicationId, commonName);
+                    }
+                    throw refused(subscription, "it was withdrawn or rejected meanwhile");
+                }
+                throw new FederatedMtlsApprovalHeldException(HELD, holdReason.get(), subscription.getId());
+            }
+        }
+
         var reserved = cnReservationDomainService.reserve(organizationId, applicationId, subscription.getEnvironmentId(), commonName);
         var reservation = reserved.reservation();
         var now = TimeProvider.instantNow();
@@ -125,18 +148,24 @@ public class FederatedMtlsApprovalDomainServiceImpl implements FederatedMtlsAppr
         if (!cnReservationCrudService.markApprovalInFlight(reservation.id(), inFlightUntil, Date.from(now))) {
             throw refused(subscription, String.format("the reservation of the CN '%s' was released meanwhile: approve again", commonName));
         }
-        return new Approval(organizationId, commonName, reservation.id(), inFlightUntil, reserved.created(), Date.from(now));
+        return new Approval(
+            organizationId,
+            commonName,
+            reservation.id(),
+            inFlightUntil,
+            reserved.created(),
+            Date.from(now),
+            reserved.heldBefore()
+        );
     }
 
     @Override
     public void finish(Approval approval, boolean sent) {
         if (!sent && approval.reservationCreated()) {
-            try {
-                // Unchanged since this approval wrote it: no other approval took it meanwhile.
-                cnReservationCrudService.deleteIfUnchanged(approval.reservationId(), approval.reservationUpdatedAt());
-            } catch (RuntimeException e) {
-                log.warn("Failed to end CN reservation {}, created by an approval that sent nothing", approval.reservationId(), e);
-            }
+            endCreatedReservation(approval);
+        }
+        if (!sent && approval.reservationHeldBefore()) {
+            putBackHeldReservation(approval);
         }
         try {
             cnReservationCrudService.clearApprovalInFlight(approval.reservationId());
@@ -147,6 +176,28 @@ public class FederatedMtlsApprovalDomainServiceImpl implements FederatedMtlsAppr
                 approval.approvalInFlightUntil(),
                 e
             );
+        }
+    }
+
+    private void endCreatedReservation(Approval approval) {
+        try {
+            // Unchanged since this approval wrote it: no other approval took it meanwhile.
+            cnReservationCrudService.deleteIfUnchanged(approval.reservationId(), approval.reservationUpdatedAt());
+        } catch (RuntimeException e) {
+            log.warn("Failed to end CN reservation {}, created by an approval that sent nothing", approval.reservationId(), e);
+        }
+    }
+
+    private void putBackHeldReservation(Approval approval) {
+        try {
+            // Back to a held reservation, which ends with its hold; unchanged: no other approval took it meanwhile.
+            cnReservationCrudService.markUnsentIfUnchanged(
+                approval.reservationId(),
+                approval.reservationUpdatedAt(),
+                Date.from(TimeProvider.instantNow())
+            );
+        } catch (RuntimeException e) {
+            log.warn("Failed to mark CN reservation {} as not sent, after an approval that sent nothing", approval.reservationId(), e);
         }
     }
 
@@ -166,10 +217,7 @@ public class FederatedMtlsApprovalDomainServiceImpl implements FederatedMtlsAppr
     }
 
     private boolean isFederatedMtlsPlanOf(String planId, String organizationId) {
-        return planCrudService
-            .findById(planId)
-            .filter(plan -> plan.isFederated() && plan.getFederatedPlanDefinition().isMtls())
-            .flatMap(cnReservationDomainService::organizationOf)
+        return PendingFederatedMtlsSubscriptions.federatedMtlsOrganizationOf(planCrudService, cnReservationDomainService, planId)
             .filter(organizationId::equals)
             .isPresent();
     }

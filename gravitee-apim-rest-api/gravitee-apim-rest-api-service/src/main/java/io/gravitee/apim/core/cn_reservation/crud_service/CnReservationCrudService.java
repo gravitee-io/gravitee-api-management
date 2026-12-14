@@ -37,6 +37,12 @@ public interface CnReservationCrudService {
     boolean markSent(String id, Date updatedAt);
 
     /**
+     * Marks the reservation as not sent and updated at {@code updatedAt}, only when it was not
+     * updated since {@code unchangedSince}.
+     */
+    boolean markUnsentIfUnchanged(String id, Date unchangedSince, Date updatedAt);
+
+    /**
      * Records one more approval in flight, the reservation staying in flight until the latest {@code until}; false when
      * the reservation no longer exists.
      */

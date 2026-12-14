@@ -802,6 +802,38 @@ class IntegrationAgentImplTest {
         }
 
         @Test
+        void should_not_send_apim_only_metadata_as_subscription_values() {
+            givenIntegrationOfProvider("solace");
+            agentCapabilities.register(INTEGRATION_ID, Set.of(HelloCommand.CAPABILITY_MTLS));
+
+            agent
+                .subscribe(
+                    INTEGRATION_ID,
+                    ApiDefinitionFixtures.aFederatedApi().toBuilder().id(API_ID).build(),
+                    PlanFixtures.subscriptionParameter(),
+                    subscriptionWithMetadata(
+                        Map.of(
+                            FederatedSubscriptionMetadata.HELD_REASON,
+                            "basic authentication enabled",
+                            FederatedSubscriptionMetadata.HELD_SINCE,
+                            "2026-12-17T10:00:00Z",
+                            FederatedSubscriptionMetadata.SUBSCRIBE_COMMAND_SENT_AT,
+                            "1000",
+                            IntegrationSubscription.METADATA_REGISTRATION_ID,
+                            "registration-1"
+                        )
+                    ),
+                    APPLICATION,
+                    Map.of()
+                )
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertComplete();
+
+            assertThat(subscribeCommandCaptor.getValue().getPayload().subscriptionValues()).isNull();
+        }
+
+        @Test
         void should_reject_subscription_values_when_the_agent_never_declared_its_capabilities_and_they_restrict_the_access() {
             givenIntegrationOfProvider("solace");
 

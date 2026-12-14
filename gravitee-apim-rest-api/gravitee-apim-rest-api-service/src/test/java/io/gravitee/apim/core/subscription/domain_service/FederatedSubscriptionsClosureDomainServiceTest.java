@@ -170,6 +170,9 @@ class FederatedSubscriptionsClosureDomainServiceTest {
                 public SubscriptionEntity afterWithdrawal(SubscriptionEntity rejected) {
                     return rejected;
                 }
+
+                @Override
+                public void endHold(SubscriptionEntity subscription) {}
             }
         );
         var closeSubscriptionDomainService = new CloseSubscriptionDomainService(

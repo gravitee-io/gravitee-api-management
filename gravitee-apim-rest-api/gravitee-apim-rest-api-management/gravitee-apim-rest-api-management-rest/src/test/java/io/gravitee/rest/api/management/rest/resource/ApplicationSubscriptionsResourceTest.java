@@ -26,6 +26,7 @@ import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
+import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.definition.model.v4.plan.PlanMode;
 import io.gravitee.definition.model.v4.plan.PlanSecurity;
@@ -47,6 +48,7 @@ import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -213,6 +215,27 @@ public class ApplicationSubscriptionsResourceTest extends AbstractResourceTest {
         assertEquals(1, data.size());
 
         verify(subscriptionService, times(1)).search(eq(GraviteeContext.getExecutionContext()), any(), any(), eq(false), eq(true));
+    }
+
+    @Test
+    void should_not_list_why_an_approval_is_held() {
+        reset(apiSearchServiceV4, planSearchService, subscriptionService, userService);
+        SubscriptionEntity held = new SubscriptionEntity();
+        held.setMetadata(
+            Map.of(FederatedSubscriptionMetadata.HELD_REASON, "broker-a", FederatedSubscriptionMetadata.HELD_SINCE, "1", "other", "kept")
+        );
+        when(subscriptionService.search(any(ExecutionContext.class), any(), any(), anyBoolean(), anyBoolean())).thenReturn(
+            new Page<>(List.of(held), 1, 1, 1)
+        );
+        when(subscriptionService.getMetadata(any(ExecutionContext.class), any())).thenReturn(mock(Metadata.class));
+
+        final Response response = envTarget().path(APPLICATION).path("subscriptions").request().get();
+
+        assertEquals(OK_200, response.getStatus());
+        JsonNode metadata = response.readEntity(JsonNode.class).get("data").get(0).get("metadata");
+        assertThat(metadata.has(FederatedSubscriptionMetadata.HELD_REASON)).isFalse();
+        assertThat(metadata.has(FederatedSubscriptionMetadata.HELD_SINCE)).isFalse();
+        assertThat(metadata.get("other").asText()).isEqualTo("kept");
     }
 
     @Test

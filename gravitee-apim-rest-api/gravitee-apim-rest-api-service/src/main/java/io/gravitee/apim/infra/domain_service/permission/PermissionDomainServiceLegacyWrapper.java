@@ -91,4 +91,12 @@ public class PermissionDomainServiceLegacyWrapper implements PermissionDomainSer
                 .anyMatch(role -> role.getScope() == RoleScope.ENVIRONMENT && SystemRole.ADMIN.name().equals(role.getName()))
         );
     }
+
+    @Override
+    public boolean hasOrganizationAdminRole(String organizationId, String userId) {
+        return membershipService
+            .getRoles(MembershipReferenceType.ORGANIZATION, organizationId, MembershipMemberType.USER, userId)
+            .stream()
+            .anyMatch(role -> role.getScope() == RoleScope.ORGANIZATION && SystemRole.ADMIN.name().equals(role.getName()));
+    }
 }

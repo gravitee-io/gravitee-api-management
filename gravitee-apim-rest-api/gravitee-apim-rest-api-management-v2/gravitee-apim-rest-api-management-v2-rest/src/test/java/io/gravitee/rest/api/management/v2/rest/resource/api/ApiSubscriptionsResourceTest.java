@@ -16,6 +16,7 @@
 package io.gravitee.rest.api.management.v2.rest.resource.api;
 
 import static assertions.MAPIAssertions.assertThat;
+import static io.gravitee.common.http.HttpStatusCode.ACCEPTED_202;
 import static io.gravitee.common.http.HttpStatusCode.BAD_REQUEST_400;
 import static io.gravitee.common.http.HttpStatusCode.CREATED_201;
 import static io.gravitee.common.http.HttpStatusCode.FORBIDDEN_403;
@@ -27,11 +28,14 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import fixtures.SubscriptionFixtures;
+import inmemory.SubscriptionCrudServiceInMemory;
+import io.gravitee.apim.core.subscription.exception.FederatedMtlsApprovalHeldException;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
 import io.gravitee.apim.core.subscription.use_case.AcceptSubscriptionUseCase;
 import io.gravitee.apim.core.subscription.use_case.RejectSubscriptionUseCase;
@@ -63,6 +67,8 @@ import io.gravitee.rest.api.service.v4.PlanSearchService;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.client.WebTarget;
 import jakarta.ws.rs.core.Response;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import org.assertj.core.api.SoftAssertions;
@@ -98,6 +104,9 @@ public class ApiSubscriptionsResourceTest extends AbstractResourceTest {
     AcceptSubscriptionUseCase acceptSubscriptionUseCase;
 
     @Autowired
+    SubscriptionCrudServiceInMemory subscriptionCrudServiceInMemory;
+
+    @Autowired
     RejectSubscriptionUseCase rejectSubscriptionUseCase;
 
     WebTarget target;
@@ -128,6 +137,7 @@ public class ApiSubscriptionsResourceTest extends AbstractResourceTest {
             acceptSubscriptionUseCase
         );
         GraviteeContext.cleanContext();
+        subscriptionCrudServiceInMemory.reset();
 
         super.tearDown();
     }
@@ -516,6 +526,65 @@ public class ApiSubscriptionsResourceTest extends AbstractResourceTest {
         @BeforeEach
         void setUp() {
             target = target.path(SUBSCRIPTION).path("_accept");
+        }
+
+        @Test
+        public void should_answer_accepted_with_the_pending_subscription_when_the_approval_is_held() {
+            subscriptionCrudServiceInMemory.initWith(
+                List.of(
+                    fixtures.core.model.SubscriptionFixtures.aSubscription()
+                        .toBuilder()
+                        .id(SUBSCRIPTION)
+                        .planId(PLAN)
+                        .applicationId(APPLICATION)
+                        .status(io.gravitee.apim.core.subscription.model.SubscriptionEntity.Status.PENDING)
+                        .metadata(Map.of("heldReason", "certificate-only access is not confirmed", "heldSince", "1000"))
+                        .build()
+                )
+            );
+            doThrow(new FederatedMtlsApprovalHeldException("held: ", "certificate-only access is not confirmed", SUBSCRIPTION))
+                .when(acceptSubscriptionUseCase)
+                .execute(any());
+
+            final Response response = target.request().post(Entity.json(SubscriptionFixtures.anAcceptSubscription()));
+
+            assertThat(response)
+                .hasStatus(ACCEPTED_202)
+                .asEntity(AcceptedSubscription.class)
+                .satisfies(held -> {
+                    assertThat(held.getId()).isEqualTo(SUBSCRIPTION);
+                    assertThat(held.getStatus()).isEqualTo(io.gravitee.rest.api.management.v2.rest.model.SubscriptionStatus.PENDING);
+                    assertThat(held.getApprovalHold().getReason()).isEqualTo("certificate-only access is not confirmed");
+                });
+        }
+
+        @Test
+        public void should_answer_accepted_without_the_hold_when_the_hold_cannot_be_read() {
+            subscriptionCrudServiceInMemory.initWith(
+                List.of(
+                    fixtures.core.model.SubscriptionFixtures.aSubscription()
+                        .toBuilder()
+                        .id(SUBSCRIPTION)
+                        .planId(PLAN)
+                        .applicationId(APPLICATION)
+                        .status(io.gravitee.apim.core.subscription.model.SubscriptionEntity.Status.PENDING)
+                        .metadata(Map.of("heldReason", "certificate-only access is not confirmed", "heldSince", "not-a-number"))
+                        .build()
+                )
+            );
+            doThrow(new FederatedMtlsApprovalHeldException("held: ", "certificate-only access is not confirmed", SUBSCRIPTION))
+                .when(acceptSubscriptionUseCase)
+                .execute(any());
+
+            final Response response = target.request().post(Entity.json(SubscriptionFixtures.anAcceptSubscription()));
+
+            assertThat(response)
+                .hasStatus(ACCEPTED_202)
+                .asEntity(AcceptedSubscription.class)
+                .satisfies(held -> {
+                    assertThat(held.getId()).isEqualTo(SUBSCRIPTION);
+                    assertThat(held.getApprovalHold()).isNull();
+                });
         }
 
         @Test

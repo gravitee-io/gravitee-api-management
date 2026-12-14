@@ -45,8 +45,9 @@ public interface CnReservationDomainService extends CnReservationChecker {
 
     /**
      * @param created whether this call created the reservation, rather than finding it held by the same application
+     * @param heldBefore whether it found the reservation of a held approval, not sent until this call
      */
-    record Reserved(CnReservation reservation, boolean created) {}
+    record Reserved(CnReservation reservation, boolean created, boolean heldBefore) {}
 
     /** Ends the reservation of a held approval that was never sent: rejected, closed or deleted. */
     void endHeld(String organizationId, String applicationId, String commonName);

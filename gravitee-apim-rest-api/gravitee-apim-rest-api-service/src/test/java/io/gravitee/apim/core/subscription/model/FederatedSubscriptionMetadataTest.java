@@ -17,6 +17,7 @@ package io.gravitee.apim.core.subscription.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Instant;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -69,6 +70,27 @@ class FederatedSubscriptionMetadataTest {
     }
 
     @Test
+    void should_not_let_a_caller_hold_an_approval() {
+        var metadata = FederatedSubscriptionMetadata.withStoredApimOnlyKeys(
+            Map.of("heldReason", "r", "heldSince", "1", "heldBy", "admin", "heldNoticeSentAt", "1", "own", "value"),
+            Map.of()
+        );
+
+        assertThat(metadata).hasValueSatisfying(value -> assertThat(value).containsOnly(Map.entry("own", "value")));
+    }
+
+    @Test
+    void should_keep_when_it_was_first_held_and_the_notice_sent_when_held_again() {
+        var subscription = SubscriptionEntity.builder().metadata(Map.of("heldSince", "1", "heldNoticeSentAt", "2", "own", "v")).build();
+
+        var held = FederatedSubscriptionMetadata.held(subscription, "again", null);
+
+        assertThat(held.getMetadata()).containsExactlyInAnyOrderEntriesOf(
+            Map.of("heldReason", "again", "heldSince", "1", "heldNoticeSentAt", "2", "own", "v")
+        );
+    }
+
+    @Test
     void should_give_no_metadata_without_marks_when_there_is_none() {
         assertThat(FederatedSubscriptionMetadata.withoutMarks(null)).isEmpty();
     }
@@ -76,5 +98,16 @@ class FederatedSubscriptionMetadataTest {
     @Test
     void should_keep_no_metadata_when_the_caller_gives_none_and_none_is_stored() {
         assertThat(FederatedSubscriptionMetadata.withStoredApimOnlyKeys(null, null)).isEmpty();
+    }
+
+    @Test
+    void should_read_when_the_hold_started() {
+        assertThat(FederatedSubscriptionMetadata.heldSince(Map.of("heldSince", "1000"))).contains(Instant.ofEpochMilli(1000));
+    }
+
+    @Test
+    void should_have_no_hold_start_without_one_recorded() {
+        assertThat(FederatedSubscriptionMetadata.heldSince(Map.of("heldReason", "held"))).isEmpty();
+        assertThat(FederatedSubscriptionMetadata.heldSince(null)).isEmpty();
     }
 }

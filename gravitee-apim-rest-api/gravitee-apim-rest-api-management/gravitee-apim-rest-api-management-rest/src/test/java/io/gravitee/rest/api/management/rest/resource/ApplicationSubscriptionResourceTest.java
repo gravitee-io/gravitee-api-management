@@ -131,6 +131,29 @@ public class ApplicationSubscriptionResourceTest extends AbstractResourceTest {
     }
 
     @Test
+    public void should_not_return_why_an_approval_is_held_to_the_application_owner() {
+        fakeSubscriptionEntity.setMetadata(Map.of("heldReason", "broker b1 not confirmed", "heldSince", "1000", "custom", "kept"));
+        when(subscriptionService.findById(SUBSCRIPTION_ID)).thenReturn(fakeSubscriptionEntity);
+        when(userService.findById(eq(GraviteeContext.getExecutionContext()), any(), anyBoolean())).thenReturn(mock(UserEntity.class));
+        ApiEntity api = new ApiEntity();
+        api.setPrimaryOwner(new PrimaryOwnerEntity());
+        when(
+            apiSearchServiceV4.findGenericById(eq(GraviteeContext.getExecutionContext()), eq(API_ID), eq(false), eq(false), eq(false))
+        ).thenReturn(api);
+        PlanEntity plan = new PlanEntity();
+        plan.setSecurity(PlanSecurityType.OAUTH2);
+        when(planSearchService.findById(eq(GraviteeContext.getExecutionContext()), eq(PLAN_ID))).thenReturn(plan);
+
+        Response response = envTarget(SUBSCRIPTION_ID).request().get();
+
+        assertEquals(HttpStatusCode.OK_200, response.getStatus());
+        JsonNode metadata = response.readEntity(JsonNode.class).get("metadata");
+        assertEquals("kept", metadata.get("custom").asText());
+        assertFalse(metadata.has("heldReason"));
+        assertFalse(metadata.has("heldSince"));
+    }
+
+    @Test
     public void should_return_the_certificate_flag_to_the_application_owner() {
         fakeSubscriptionEntity.setStatus(io.gravitee.rest.api.model.SubscriptionStatus.ACCEPTED);
         when(subscriptionService.findById(SUBSCRIPTION_ID)).thenReturn(fakeSubscriptionEntity);
@@ -175,6 +198,24 @@ public class ApplicationSubscriptionResourceTest extends AbstractResourceTest {
         verify(subscriptionService).findById(SUBSCRIPTION_ID);
         verify(subscriptionService).update(eq(GraviteeContext.getExecutionContext()), any(UpdateSubscriptionConfigurationEntity.class));
         verifyNoMoreInteractions(subscriptionService);
+    }
+
+    @Test
+    public void should_not_return_why_an_approval_is_held_on_update() {
+        when(subscriptionService.findById(SUBSCRIPTION_ID)).thenReturn(fakeSubscriptionEntity);
+        SubscriptionEntity updated = new SubscriptionEntity();
+        updated.setMetadata(Map.of("heldReason", "broker b1 not confirmed", "heldBy", "approver", "custom", "kept"));
+        when(
+            subscriptionService.update(eq(GraviteeContext.getExecutionContext()), any(UpdateSubscriptionConfigurationEntity.class))
+        ).thenReturn(updated);
+
+        Response response = envTarget(SUBSCRIPTION_ID).request().put(json(new UpdateSubscriptionConfigurationEntity()));
+
+        assertEquals(HttpStatusCode.OK_200, response.getStatus());
+        JsonNode metadata = response.readEntity(JsonNode.class).get("metadata");
+        assertEquals("kept", metadata.get("custom").asText());
+        assertFalse(metadata.has("heldReason"));
+        assertFalse(metadata.has("heldBy"));
     }
 
     @Test

@@ -52,6 +52,11 @@ class PermissionDomainServiceTest {
         public boolean isAdmin(String organizationId, String environmentId, String userId) {
             return false;
         }
+
+        @Override
+        public boolean hasOrganizationAdminRole(String organizationId, String userId) {
+            return false;
+        }
     };
 
     @Nested

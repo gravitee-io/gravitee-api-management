@@ -77,6 +77,11 @@ public class RejectSubscriptionDomainService {
         public SubscriptionEntity afterWithdrawal(SubscriptionEntity rejected) {
             return rejected;
         }
+
+        @Override
+        public void endHold(SubscriptionEntity subscription) {
+            // no reservation is held
+        }
     }
 
     /** Why rejecting this pending subscription is refused now, if it is. */

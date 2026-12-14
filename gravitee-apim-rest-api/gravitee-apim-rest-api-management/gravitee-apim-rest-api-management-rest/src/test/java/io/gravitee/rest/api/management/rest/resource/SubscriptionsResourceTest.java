@@ -27,6 +27,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.rest.api.model.ApplicationEntity;
 import io.gravitee.rest.api.model.PlanEntity;
 import io.gravitee.rest.api.model.PrimaryOwnerEntity;
@@ -37,6 +38,7 @@ import io.gravitee.rest.api.service.common.ExecutionContext;
 import jakarta.ws.rs.core.Response;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -91,6 +93,30 @@ class SubscriptionsResourceTest extends AbstractResourceTest {
         List<String> subscriptionIds = new ArrayList<>();
         response.readEntity(JsonNode.class).forEach(subscription -> subscriptionIds.add(subscription.get("id").asText()));
         assertThat(subscriptionIds).containsExactly("current-env-subscription");
+    }
+
+    @Test
+    void should_not_return_why_an_approval_is_held() {
+        SubscriptionEntity held = aSubscription("held-subscription", "DEFAULT");
+        held.setMetadata(
+            Map.of(FederatedSubscriptionMetadata.HELD_REASON, "broker-a", FederatedSubscriptionMetadata.HELD_SINCE, "1", "other", "kept")
+        );
+        when(subscriptionService.findByApplicationAndPlan(any(ExecutionContext.class), isNull(), isNull())).thenReturn(List.of(held));
+        ApplicationEntity application = new ApplicationEntity();
+        application.setId(APPLICATION);
+        application.setPrimaryOwner(new PrimaryOwnerEntity());
+        when(applicationService.findById(any(ExecutionContext.class), eq(APPLICATION))).thenReturn(application);
+        PlanEntity plan = new PlanEntity();
+        plan.setId(PLAN);
+        when(planService.findById(any(ExecutionContext.class), eq(PLAN))).thenReturn(plan);
+
+        final Response response = envTarget().request().get();
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        JsonNode metadata = response.readEntity(JsonNode.class).get(0).get("metadata");
+        assertThat(metadata.has(FederatedSubscriptionMetadata.HELD_REASON)).isFalse();
+        assertThat(metadata.has(FederatedSubscriptionMetadata.HELD_SINCE)).isFalse();
+        assertThat(metadata.get("other").asText()).isEqualTo("kept");
     }
 
     private static SubscriptionEntity aSubscription(String id, String environmentId) {

@@ -21,6 +21,7 @@ import io.gravitee.apim.core.api_product.use_case.GetApiProductsUseCase;
 import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.core.subscription.use_case.CloseSubscriptionUseCase;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.repository.management.model.SubscriptionReferenceType;
@@ -207,6 +208,7 @@ public class ApplicationSubscriptionResource extends AbstractResource {
             GraviteeContext.getExecutionContext(),
             updateSubscriptionConfigurationEntity
         );
+        updatedSubscription.setMetadata(FederatedSubscriptionMetadata.withoutHold(updatedSubscription.getMetadata()));
         return Response.ok(updatedSubscription).build();
     }
 
@@ -296,7 +298,8 @@ public class ApplicationSubscriptionResource extends AbstractResource {
             subscriptionEntity.getOrigin() != null ? OriginContext.Origin.valueOf(subscriptionEntity.getOrigin()) : null
         );
         subscription.setConfiguration(subscriptionEntity.getConfiguration());
-        subscription.setMetadata(subscriptionEntity.getMetadata());
+        // Why an approval is held names the provider's brokers: it stays with the API owners
+        subscription.setMetadata(FederatedSubscriptionMetadata.withoutHold(subscriptionEntity.getMetadata()));
 
         return subscription;
     }

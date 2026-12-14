@@ -1,0 +1,5 @@
+title: |
+  [${api.name}] mTLS approval held
+message: |
+  The approval of the subscription of application "${application.name}" to the mTLS plan "${plan.name}" is still held: ${certificateOnlyHoldReason}.
+  Nothing is sent to Solace while it is held. Gravitee makes the approval again at each status sync, until it is sent, rejected or closed.
