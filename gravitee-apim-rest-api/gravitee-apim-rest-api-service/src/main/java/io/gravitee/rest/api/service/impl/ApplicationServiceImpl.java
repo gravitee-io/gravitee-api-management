@@ -33,9 +33,12 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.Sets;
+import io.gravitee.apim.core.application.domain_service.ValidateApplicationImagesDomainService;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomainService;
 import io.gravitee.apim.core.utils.CollectionUtils;
+import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.common.util.KeyStoreUtils;
 import io.gravitee.definition.model.Origin;
@@ -229,6 +232,9 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
 
     @Autowired
     private ConfigService configService;
+
+    @Autowired
+    private ValidateApplicationImagesDomainService validateApplicationImagesDomainService;
 
     private final ObjectMapper mapper = new ObjectMapper();
 
@@ -440,6 +446,7 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
                 "Can't create application with SHARED API Key mode cause environment setting is disabled"
             );
         }
+        validateImages(newApplicationEntity.getPicture(), newApplicationEntity.getBackground());
 
         // Create application metadata
         Map<String, String> metadata = new HashMap<>();
@@ -523,6 +530,15 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
         application.setUpdatedAt(application.getCreatedAt());
 
         return createApplicationForEnvironment(executionContext, userId, application);
+    }
+
+    private void validateImages(String picture, String background) {
+        validateApplicationImagesDomainService
+            .validateAndSanitize(new ValidateApplicationImagesDomainService.Input(picture, background))
+            .severe()
+            .ifPresent(errors -> {
+                throw new ValidationDomainException(errors.stream().map(Validator.Error::getMessage).collect(Collectors.joining(", ")));
+            });
     }
 
     private Set<Application> getActiveApplicationsForCurrentEnvironment(String environmentId) {
@@ -696,6 +712,7 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
         try {
             LOGGER.debug("Update application {}", applicationId);
 
+            validateImages(updateApplicationEntity.getPicture(), updateApplicationEntity.getBackground());
             validateApplicationClientId(executionContext, applicationId, updateApplicationEntity);
             Application applicationToUpdate = applicationRepository
                 .findById(applicationId)
