@@ -950,6 +950,28 @@ public class ApiPlansResourceTest extends AbstractResourceTest {
         }
 
         @Test
+        public void should_return_a_federated_plan_with_the_time_it_was_no_longer_found_in_the_provider() {
+            var notFoundSince = Instant.parse("2026-12-01T10:15:30Z");
+            final PlanEntity planEntity = PlanFixtures.aPlanEntityV4()
+                .toBuilder()
+                .id(PLAN)
+                .definitionVersion(io.gravitee.definition.model.DefinitionVersion.FEDERATED)
+                .referenceId(API)
+                .referenceType(GenericPlanEntity.ReferenceType.API)
+                .notFoundInProviderSince(Date.from(notFoundSince))
+                .build();
+            when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN)).thenReturn(planEntity);
+
+            final Response response = target.request().get();
+
+            assertThat(response)
+                .hasStatus(OK_200)
+                .asEntity(PlanFederated.class)
+                .extracting(plan -> plan.getNotFoundInProviderSince().toInstant())
+                .isEqualTo(notFoundSince);
+        }
+
+        @Test
         public void should_return_native_v4_plan() {
             var planEntity = PlanFixtures.aNativePlanEntityV4()
                 .toBuilder()

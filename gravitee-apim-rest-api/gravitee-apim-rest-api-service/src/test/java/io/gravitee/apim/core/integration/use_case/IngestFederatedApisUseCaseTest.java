@@ -86,6 +86,7 @@ import io.gravitee.apim.core.api_key.domain_service.RevokeApiKeyDomainService;
 import io.gravitee.apim.core.async_job.model.AsyncJob;
 import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
 import io.gravitee.apim.core.audit.model.AuditEntity;
+import io.gravitee.apim.core.audit.model.AuditProperties;
 import io.gravitee.apim.core.audit.model.event.ApiAuditEvent;
 import io.gravitee.apim.core.audit.model.event.MembershipAuditEvent;
 import io.gravitee.apim.core.audit.model.event.PageAuditEvent;
@@ -213,7 +214,7 @@ class IngestFederatedApisUseCaseTest {
     UserCrudServiceInMemory userCrudService = new UserCrudServiceInMemory();
     WorkflowCrudServiceInMemory workflowCrudService = new WorkflowCrudServiceInMemory();
     LicenseManager licenseManager = mock(LicenseManager.class);
-    PlanCrudServiceInMemory planCrudService = new PlanCrudServiceInMemory();
+    PlanCrudServiceInMemory planCrudService = spy(new PlanCrudServiceInMemory());
     PlanQueryServiceInMemory planQueryService = new PlanQueryServiceInMemory(planCrudService);
     FlowCrudServiceInMemory flowCrudService = new FlowCrudServiceInMemory();
     SubscriptionCrudServiceInMemory subscriptionCrudService = new SubscriptionCrudServiceInMemory();
@@ -443,7 +444,8 @@ class IngestFederatedApisUseCaseTest {
             homepageDomainService,
             clearIngestedApiDocumentationDomainService,
             integrationCrudService,
-            new HtmlSanitizerImpl(new HtmlSanitizer(new MockEnvironment()))
+            new HtmlSanitizerImpl(new HtmlSanitizer(new MockEnvironment())),
+            auditDomainService
         );
 
         enableApiPrimaryOwnerMode(ApiPrimaryOwnerMode.USER);
@@ -2357,6 +2359,308 @@ class IngestFederatedApisUseCaseTest {
                 .extracting(SubscriptionEntity::getId, SubscriptionEntity::getPlanId, SubscriptionEntity::getStatus)
                 .containsExactly(tuple("sub-1", planId, SubscriptionEntity.Status.ACCEPTED));
             assertThat(integrationAgent.closedSubscriptions(INTEGRATION_ID)).isNullOrEmpty();
+        }
+    }
+
+    @Nested
+    class PlanNoLongerSentBySolace {
+
+        private static final String API_ID = ENVIRONMENT_ID + INTEGRATION_ID + "asset-uid";
+        private static final String OAUTH2_PLAN_ID = "environment-idintegration-idasset-uidplan1";
+        private static final String MTLS_PLAN_ID = "environment-idintegration-idasset-uidplan1-mtls";
+        private static final Date MARKED_AT = Date.from(INSTANT_NOW);
+
+        @BeforeEach
+        void setUp() {
+            givenAnIngestJob(INGEST_JOB);
+            integrationCrudService.update(new Integration.ApiIntegration(INTEGRATION_ID, null, null, "solace", null, null, null, null));
+            integrationCrudService.updateAgentState(INTEGRATION_ID, current ->
+                IntegrationAgentState.initial().connected(Set.of(IntegrationAgentState.MTLS, IntegrationAgentState.IDENTITY), "org-1")
+            );
+            givenExistingApi(ApiFixtures.aFederatedApi().toBuilder().id(API_ID).build());
+        }
+
+        @Test
+        void should_keep_the_plan_and_every_subscription_when_the_product_switched_to_mtls_only() {
+            // Given
+            givenExistingPlans(aStoredPlan(OAUTH2_PLAN_ID, "plan1", PlanSecurityType.OAUTH2, PlanStatus.PUBLISHED, null));
+            givenSubscriptions(
+                aSubscription("accepted", SubscriptionEntity.Status.ACCEPTED),
+                aSubscription("pending", SubscriptionEntity.Status.PENDING),
+                aSubscription("paused", SubscriptionEntity.Status.PAUSED),
+                aSubscription("closed-in-gravitee-only", SubscriptionEntity.Status.CLOSED)
+            );
+
+            // When
+            reIngest(mtlsPlanOnly());
+
+            // Then
+            assertThat(planCrudService.getById(OAUTH2_PLAN_ID).getFederatedPlanDefinition().getNotFoundSince()).isEqualTo(MARKED_AT);
+            assertThat(planCrudService.getById(MTLS_PLAN_ID).getFederatedPlanDefinition().getNotFoundSince()).isNull();
+            assertThat(subscriptionCrudService.storage())
+                .extracting(SubscriptionEntity::getId, SubscriptionEntity::getStatus)
+                .containsExactlyInAnyOrder(
+                    tuple("accepted", SubscriptionEntity.Status.ACCEPTED),
+                    tuple("pending", SubscriptionEntity.Status.PENDING),
+                    tuple("paused", SubscriptionEntity.Status.PAUSED),
+                    tuple("closed-in-gravitee-only", SubscriptionEntity.Status.CLOSED)
+                );
+        }
+
+        @Test
+        void should_audit_the_mark() {
+            // Given
+            givenExistingPlans(aStoredPlan(OAUTH2_PLAN_ID, "plan1", PlanSecurityType.OAUTH2, PlanStatus.PUBLISHED, null));
+
+            // When
+            reIngest(mtlsPlanOnly());
+
+            // Then
+            assertThat(auditCrudService.storage())
+                .filteredOn(audit -> OAUTH2_PLAN_ID.equals(audit.getProperties().get(AuditProperties.PLAN.name())))
+                .singleElement()
+                .satisfies(audit -> {
+                    assertThat(audit.getEvent()).isEqualTo(PlanAuditEvent.PLAN_UPDATED.name());
+                    assertThat(audit.getReferenceId()).isEqualTo(API_ID);
+                    assertThat(audit.getPatch()).contains("notFoundSince");
+                });
+        }
+
+        @Test
+        void should_keep_the_first_mark_across_later_ingests() {
+            // Given
+            givenExistingPlans(aStoredPlan(OAUTH2_PLAN_ID, "plan1", PlanSecurityType.OAUTH2, PlanStatus.PUBLISHED, null));
+            reIngest(mtlsPlanOnly());
+            TimeProvider.overrideClock(Clock.fixed(UPDATE_TIME, ZoneId.systemDefault()));
+
+            // When
+            reIngest(mtlsPlanOnly());
+
+            // Then
+            assertThat(planCrudService.getById(OAUTH2_PLAN_ID).getFederatedPlanDefinition().getNotFoundSince()).isEqualTo(MARKED_AT);
+            assertThat(auditCrudService.storage())
+                .filteredOn(audit -> OAUTH2_PLAN_ID.equals(audit.getProperties().get(AuditProperties.PLAN.name())))
+                .hasSize(1);
+        }
+
+        @Test
+        void should_remove_the_mark_when_the_provider_sends_the_plan_again() {
+            // Given
+            givenExistingPlans(aStoredPlan(OAUTH2_PLAN_ID, "plan1", PlanSecurityType.OAUTH2, PlanStatus.PUBLISHED, MARKED_AT));
+            givenSubscriptions(aSubscription("accepted", SubscriptionEntity.Status.ACCEPTED));
+
+            // When
+            reIngest(withPlans(new IntegrationApi.Plan("plan1", "Gold", "Gold plan", IntegrationApi.PlanType.OAUTH2, List.of())));
+
+            // Then
+            assertThat(planCrudService.getById(OAUTH2_PLAN_ID).getFederatedPlanDefinition().getNotFoundSince()).isNull();
+            assertThat(subscriptionCrudService.storage())
+                .extracting(SubscriptionEntity::getId, SubscriptionEntity::getStatus)
+                .containsExactly(tuple("accepted", SubscriptionEntity.Status.ACCEPTED));
+        }
+
+        @Test
+        void should_not_let_a_marked_plan_follow_a_new_plan_of_its_type() {
+            // Given
+            givenExistingPlans(aStoredPlan(OAUTH2_PLAN_ID, "plan1", PlanSecurityType.OAUTH2, PlanStatus.PUBLISHED, MARKED_AT));
+            givenSubscriptions(aSubscription("accepted", SubscriptionEntity.Status.ACCEPTED));
+
+            // When
+            reIngest(
+                withPlans(new IntegrationApi.Plan("plan9", "Silver", "Silver plan", IntegrationApi.PlanType.OAUTH2, List.of(), "product-9"))
+            );
+
+            // Then
+            assertThat(planCrudService.getById(OAUTH2_PLAN_ID).getFederatedPlanDefinition().getNotFoundSince()).isEqualTo(MARKED_AT);
+            assertThat(planCrudService.storage()).extracting(Plan::getId).contains(API_ID + "plan9");
+        }
+
+        @Test
+        void should_neither_remove_nor_mark_a_plan_sent_with_a_type_apim_cannot_ingest() {
+            // Given
+            var stored = aStoredPlan(OAUTH2_PLAN_ID, "plan1", PlanSecurityType.OAUTH2, PlanStatus.PUBLISHED, null);
+            givenExistingPlans(stored);
+
+            // When
+            reIngest(withPlans(new IntegrationApi.Plan("plan1", "Gold", "Gold plan", null, List.of())));
+
+            // Then
+            assertThat(planCrudService.storage()).containsExactly(stored);
+        }
+
+        @Test
+        void should_remove_the_mark_when_the_provider_sends_the_plan_again_with_a_type_apim_cannot_ingest() {
+            // Given
+            givenExistingPlans(aStoredPlan(OAUTH2_PLAN_ID, "plan1", PlanSecurityType.OAUTH2, PlanStatus.PUBLISHED, MARKED_AT));
+
+            // When
+            reIngest(withPlans(new IntegrationApi.Plan("plan1", "Gold", "Gold plan", null, List.of())));
+
+            // Then
+            assertThat(planCrudService.getById(OAUTH2_PLAN_ID).getFederatedPlanDefinition().getNotFoundSince()).isNull();
+        }
+
+        @Test
+        void should_still_remove_a_plan_another_provider_no_longer_sends() {
+            // Given
+            integrationCrudService.update(
+                new Integration.ApiIntegration(INTEGRATION_ID, null, null, "aws-api-gateway", null, null, null, null)
+            );
+            givenExistingPlans(aStoredPlan(OAUTH2_PLAN_ID, "plan1", PlanSecurityType.OAUTH2, PlanStatus.PUBLISHED, null));
+
+            // When
+            reIngest(mtlsPlanOnly());
+
+            // Then
+            assertThat(planCrudService.storage()).extracting(Plan::getId).doesNotContain(OAUTH2_PLAN_ID);
+        }
+
+        @Test
+        void should_still_mark_the_other_plans_and_ingest_the_new_ones_when_marking_a_plan_fails() {
+            // Given
+            givenExistingPlans(
+                aStoredPlan(OAUTH2_PLAN_ID, "plan1", PlanSecurityType.OAUTH2, PlanStatus.PUBLISHED, null),
+                aStoredPlan("other-plan", "plan2", PlanSecurityType.API_KEY, PlanStatus.PUBLISHED, null)
+            );
+            doThrow(new IllegalStateException("Plan store unavailable"))
+                .when(planCrudService)
+                .update(argThat(plan -> OAUTH2_PLAN_ID.equals(plan.getId())));
+
+            // When
+            reIngest(mtlsPlanOnly());
+
+            // Then
+            assertThat(planCrudService.getById("other-plan").getFederatedPlanDefinition().getNotFoundSince()).isEqualTo(MARKED_AT);
+            assertThat(planCrudService.getById(MTLS_PLAN_ID)).isNotNull();
+        }
+
+        @Test
+        void should_not_mark_a_closed_plan() {
+            // Given
+            var stored = aStoredPlan(OAUTH2_PLAN_ID, "plan1", PlanSecurityType.OAUTH2, PlanStatus.CLOSED, null);
+            givenExistingPlans(stored);
+
+            // When
+            reIngest(mtlsPlanOnly());
+
+            // Then
+            assertThat(planCrudService.getById(OAUTH2_PLAN_ID)).isEqualTo(stored);
+        }
+
+        @Test
+        void should_still_mark_the_other_plans_and_ingest_the_new_ones_when_a_stored_plan_has_no_federated_definition() {
+            // Given
+            var withoutDefinition = aStoredPlan("no-definition", "plan0", PlanSecurityType.API_KEY, PlanStatus.PUBLISHED, null)
+                .toBuilder()
+                .federatedPlanDefinition(null)
+                .build();
+            givenExistingPlans(aStoredPlan(OAUTH2_PLAN_ID, "plan1", PlanSecurityType.OAUTH2, PlanStatus.PUBLISHED, null));
+            // stored as is: an unreadable definition is read back as null, which the store's copy cannot hold
+            planCrudService.create(withoutDefinition);
+
+            // When
+            reIngest(mtlsPlanOnly());
+
+            // Then
+            assertThat(planCrudService.getById(OAUTH2_PLAN_ID).getFederatedPlanDefinition().getNotFoundSince()).isEqualTo(MARKED_AT);
+            assertThat(planCrudService.getById(MTLS_PLAN_ID).getFederatedPlanDefinition().getNotFoundSince()).isNull();
+            assertThat(planCrudService.getById("no-definition").getFederatedPlanDefinition()).isNull();
+        }
+
+        @Test
+        void should_let_a_marked_plan_follow_a_new_version_of_its_product() {
+            // Given
+            var plan = aFederatedPlan("plan-v1", "product-1");
+            givenExistingPlans(
+                plan
+                    .toBuilder()
+                    .federatedPlanDefinition(plan.getFederatedPlanDefinition().toBuilder().notFoundSince(MARKED_AT).build())
+                    .build()
+            );
+
+            // When
+            reIngest(withPlans(aPlanOfProvider("plan-v2", "product-1", "Product 1 v2")));
+
+            // Then
+            assertThat(planCrudService.storage())
+                .extracting(
+                    Plan::getId,
+                    p -> p.getFederatedPlanDefinition().getProviderId(),
+                    p -> p.getFederatedPlanDefinition().getNotFoundSince()
+                )
+                .containsExactly(tuple(API_ID + "plan-v1", "plan-v2", null));
+        }
+
+        @Test
+        void should_not_mark_a_plan_that_follows_a_new_version_of_the_product() {
+            // Given
+            givenExistingPlans(aFederatedPlan("plan-v1", "product-1"));
+
+            // When
+            reIngest(withPlans(aPlanOfProvider("plan-v2", "product-1", "Product 1 v2")));
+
+            // Then
+            assertThat(planCrudService.storage())
+                .extracting(Plan::getId, plan -> plan.getFederatedPlanDefinition().getProviderId())
+                .containsExactly(tuple(API_ID + "plan-v1", "plan-v2"));
+            assertThat(auditCrudService.storage())
+                .filteredOn(audit -> audit.getPatch() != null && audit.getPatch().contains("notFoundSince"))
+                .isEmpty();
+        }
+
+        private void reIngest(IntegrationApi api) {
+            useCase
+                .execute(new IngestFederatedApisUseCase.Input(ORGANIZATION_ID, INGEST_JOB_ID, List.of(api), false))
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertNoErrors();
+        }
+
+        private IntegrationApi mtlsPlanOnly() {
+            return withPlans(new IntegrationApi.Plan("plan1-mtls", "Gold (mTLS)", "Gold plan", IntegrationApi.PlanType.MTLS, List.of()));
+        }
+
+        private IntegrationApi withPlans(IntegrationApi.Plan... plans) {
+            return IntegrationApiFixtures.anIntegrationApiForIntegration(INTEGRATION_ID).toBuilder().plans(List.of(plans)).build();
+        }
+
+        private void givenSubscriptions(SubscriptionEntity... subscriptions) {
+            subscriptionCrudService.initWith(List.of(subscriptions));
+        }
+
+        private SubscriptionEntity aSubscription(String id, SubscriptionEntity.Status status) {
+            return SubscriptionFixtures.aSubscription()
+                .toBuilder()
+                .id(id)
+                .apiId(API_ID)
+                .referenceId(API_ID)
+                .planId(OAUTH2_PLAN_ID)
+                .status(status)
+                .build();
+        }
+
+        private Plan aStoredPlan(String id, String providerId, PlanSecurityType type, PlanStatus status, Date notFoundSince) {
+            return Plan.builder()
+                .id(id)
+                .name("Gold")
+                .description("Gold plan")
+                .environmentId(ENVIRONMENT_ID)
+                .createdAt(INSTANT_NOW.atZone(ZoneId.systemDefault()))
+                .definitionVersion(DefinitionVersion.FEDERATED)
+                .federatedPlanDefinition(
+                    FederatedPlan.builder()
+                        .id(id)
+                        .providerId(providerId)
+                        .security(PlanSecurity.builder().type(type.getLabel()).build())
+                        .status(status)
+                        .mode(PlanMode.STANDARD)
+                        .notFoundSince(notFoundSince)
+                        .build()
+                )
+                .validation(Plan.PlanValidationType.MANUAL)
+                .referenceType(GenericPlanEntity.ReferenceType.API)
+                .referenceId(API_ID)
+                .build();
         }
     }
 

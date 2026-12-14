@@ -122,6 +122,7 @@ public interface PlanMapper {
 
     @Mapping(target = "status", source = "federatedPlanDefinition.status")
     @Mapping(target = "mode", source = "federatedPlanDefinition.mode")
+    @Mapping(target = "notFoundInProviderSince", source = "federatedPlanDefinition.notFoundSince")
     @Mapping(target = "definitionVersion", constant = "FEDERATED")
     PlanFederated mapFederated(io.gravitee.apim.core.plan.model.Plan source);
 
