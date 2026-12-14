@@ -23,6 +23,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 
 import fixtures.core.model.AuditInfoFixtures;
@@ -66,6 +68,7 @@ import io.gravitee.rest.api.service.ApplicationService;
 import io.gravitee.rest.api.service.ParameterService;
 import io.gravitee.rest.api.service.common.UuidString;
 import io.gravitee.rest.api.service.exceptions.ApplicationClientIdException;
+import io.gravitee.rest.api.service.exceptions.ApplicationNotFoundException;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
 import io.gravitee.rest.api.service.impl.MetadataServiceImpl;
 import io.gravitee.rest.api.service.impl.configuration.application.ApplicationTypeServiceImpl;
@@ -113,9 +116,20 @@ class ImportApplicationCRDUseCaseTest {
     private static final String MEMBER_SOURCE_ID_1 = "mem1@email.com";
     private static final String MEMBER_SOURCE_ID_2 = "mem2@email.com";
 
-    private final ApplicationCrudServiceInMemory applicationCrudService = new ApplicationCrudServiceInMemory();
-    private final ImportApplicationCRDDomainServiceInMemory importApplicationCRDDomainService =
-        new ImportApplicationCRDDomainServiceInMemory();
+    // Finds an application only in the environment asked for, as the real store does; one stored without an environment is found in any
+    private final ApplicationCrudServiceInMemory applicationCrudService = new ApplicationCrudServiceInMemory() {
+        @Override
+        public BaseApplicationEntity findById(String applicationId, String environmentId) {
+            var application = super.findById(applicationId, environmentId);
+            if (environmentId != null && application.getEnvironmentId() != null && !environmentId.equals(application.getEnvironmentId())) {
+                throw new ApplicationNotFoundException(applicationId);
+            }
+            return application;
+        }
+    };
+    private final ImportApplicationCRDDomainServiceInMemory importApplicationCRDDomainService = spy(
+        new ImportApplicationCRDDomainServiceInMemory()
+    );
     private final ApplicationMetadataCrudServiceInMemory applicationMetadataCrudService = new ApplicationMetadataCrudServiceInMemory();
     private final ApplicationMetadataQueryServiceInMemory applicationMetadataQueryService = new ApplicationMetadataQueryServiceInMemory();
     private final UserDomainServiceInMemory userDomainService = new UserDomainServiceInMemory();
@@ -480,6 +494,39 @@ class ImportApplicationCRDUseCaseTest {
             crd.setSettings(new ApplicationSettings(new SimpleApplicationSettings(APP_TYPE, null), null));
 
             assertAcceptedAsByTheImport(crd);
+        }
+
+        @Test
+        void should_refuse_an_application_id_already_used_as_the_import_does() {
+            var stored = anApplicationCRD();
+            stored.setEnvironmentId("environment-2");
+            applicationCrudService.initWith(List.of(stored));
+
+            assertRefusedAsByTheImport(anApplicationCRD(), "Application id [" + APP_ID + "] is already used.");
+        }
+
+        @Test
+        void should_update_an_application_of_the_environment_as_the_import_does() {
+            var stored = anApplicationCRD();
+            stored.setEnvironmentId(ENVIRONMENT_ID);
+            applicationCrudService.initWith(List.of(stored));
+            var crd = anApplicationCRD();
+            crd.setDescription("updated");
+
+            assertAcceptedAsByTheImport(crd);
+            assertThat(importApplicationCRDDomainService.storage()).extracting(BaseApplicationEntity::getDescription).contains("updated");
+            verify(importApplicationCRDDomainService).update(eq(APP_ID), any(), any());
+            verify(importApplicationCRDDomainService, never()).create(any(), any());
+        }
+
+        @Test
+        void should_create_an_application_whose_id_is_not_used_as_the_import_does() {
+            var crd = anApplicationCRD();
+            crd.setId(UuidString.generateRandom());
+
+            assertAcceptedAsByTheImport(crd);
+            verify(importApplicationCRDDomainService).create(any(), any());
+            verify(importApplicationCRDDomainService, never()).update(any(), any(), any());
         }
 
         private ApplicationMetadataEntity aStoredMetadata(String name) {
