@@ -22,11 +22,13 @@ import static org.mockito.Mockito.when;
 
 import io.gravitee.common.http.HttpStatusCode;
 import io.gravitee.rest.api.model.ApplicationEntity;
+import io.gravitee.rest.api.model.InlinePictureEntity;
 import io.gravitee.rest.api.model.UpdateApplicationEntity;
 import io.gravitee.rest.api.model.application.ApplicationSettings;
 import io.gravitee.rest.api.model.settings.ConsoleConfigEntity;
 import io.gravitee.rest.api.model.settings.Enabled;
 import io.gravitee.rest.api.model.settings.UserGroup;
+import io.gravitee.rest.api.rest.security.StoredImageResponse;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.Response;
@@ -100,5 +102,36 @@ public class ApplicationResourceTest extends AbstractResourceTest {
         userGroup.setRequired(new Enabled(userGroupRequired));
         config.setUserGroup(userGroup);
         return config;
+    }
+
+    @Test
+    public void should_serve_a_stored_png_picture_inline() {
+        givenStoredPicture("image/png");
+
+        final Response response = envTarget("/picture").request().get();
+
+        assertThat(response.getStatus()).isEqualTo(HttpStatusCode.OK_200);
+        assertThat(response.getHeaderString("Content-Type")).isEqualTo("image/png");
+        assertThat(response.getHeaderString("Content-Disposition")).isNull();
+        assertThat(response.getHeaderString("Content-Security-Policy")).isEqualTo(StoredImageResponse.CONTENT_SECURITY_POLICY);
+    }
+
+    @Test
+    public void should_serve_a_stored_picture_of_another_type_as_an_attachment() {
+        givenStoredPicture("text/html");
+
+        final Response response = envTarget("/picture").request().get();
+
+        assertThat(response.getStatus()).isEqualTo(HttpStatusCode.OK_200);
+        assertThat(response.getHeaderString("Content-Type")).isEqualTo("application/octet-stream");
+        assertThat(response.getHeaderString("Content-Disposition")).isEqualTo("attachment");
+        assertThat(response.getHeaderString("Content-Security-Policy")).isEqualTo(StoredImageResponse.CONTENT_SECURITY_POLICY);
+    }
+
+    private void givenStoredPicture(String type) {
+        InlinePictureEntity picture = new InlinePictureEntity();
+        picture.setContent("content".getBytes());
+        picture.setType(type);
+        when(applicationService.getPicture(any(), eq("123"))).thenReturn(picture);
     }
 }
