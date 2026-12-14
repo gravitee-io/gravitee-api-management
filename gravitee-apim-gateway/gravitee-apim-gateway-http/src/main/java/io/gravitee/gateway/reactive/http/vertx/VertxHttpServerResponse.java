@@ -17,18 +17,27 @@ package io.gravitee.gateway.reactive.http.vertx;
 
 import io.gravitee.common.http.HttpHeadersValues;
 import io.gravitee.common.http.HttpVersion;
+import io.gravitee.common.http.MediaType;
 import io.gravitee.gateway.http.utils.RequestUtils;
 import io.gravitee.gateway.http.vertx.VertxHttpHeaders;
+import io.gravitee.gateway.reactive.api.ExecutionFailure;
 import io.gravitee.gateway.reactive.api.context.http.HttpBaseExecutionContext;
 import io.gravitee.gateway.reactive.api.message.Message;
 import io.gravitee.gateway.reactive.core.context.AbstractResponse;
+import io.gravitee.gateway.reactive.core.context.interruption.InterruptionFailureException;
 import io.gravitee.gateway.reactive.http.vertx.VertxHttpServerRequest.UnconsumedBody;
+import io.netty.handler.codec.http.HttpResponseStatus;
+import io.netty.handler.codec.http2.Http2Error;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
+import io.reactivex.rxjava3.subjects.CompletableSubject;
 import io.vertx.core.buffer.impl.BufferImpl;
 import io.vertx.core.http.HttpHeaders;
+import io.vertx.core.json.JsonObject;
+import io.vertx.rxjava3.core.buffer.Buffer;
 import io.vertx.rxjava3.core.http.HttpServerResponse;
 import java.io.IOException;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import lombok.extern.slf4j.Slf4j;
@@ -41,11 +50,20 @@ import org.reactivestreams.Subscription;
 @Slf4j
 public class VertxHttpServerResponse extends AbstractResponse {
 
+    public static final String RESPONSE_BODY_FAILURE_KEY = "RESPONSE_BODY_FAILURE";
+    private static final String HEAD_SENT_MESSAGE =
+        "The response body failed after the response started: the client response was reset, the client got an incomplete response";
+    private static final String HEAD_NOT_SENT_MESSAGE =
+        "The response body failed before the response head was sent: the client received an error instead";
     private static final Set<String> CLIENT_CLOSED_CONNECTION_EXCEPTION_MESSAGES = Set.of("Connection reset by peer", "Broken pipe");
 
     protected final HttpServerResponse nativeResponse;
     private final VertxHttpServerRequest vertxHttpServerRequest;
     private Boolean isStreaming = null;
+    // Set where the body fails, read where the send completes: the two may not run on the same thread.
+    private volatile boolean bodyFailed;
+    // Written and read only by the body flow, whose signals are serialized.
+    private boolean bodyStarted;
 
     public VertxHttpServerResponse(final VertxHttpServerRequest vertxHttpServerRequest) {
         this.nativeResponse = vertxHttpServerRequest.nativeRequest.response();
@@ -111,17 +129,28 @@ public class VertxHttpServerResponse extends AbstractResponse {
             final AtomicReference<Subscription> subscriptionRef = new AtomicReference<>();
 
             if (lazyBufferFlow().hasChunks()) {
-                return nativeResponse
-                    .rxSend(
-                        chunks()
-                            .doOnSubscribe(subscriptionRef::set)
-                            .map(buffer -> new io.vertx.rxjava3.core.buffer.Buffer(BufferImpl.buffer(buffer.getNativeBuffer())))
-                            .doOnNext(buffer ->
-                                ctx.metrics().setResponseContentLength(ctx.metrics().getResponseContentLength() + buffer.length())
-                            )
+                final CompletableSubject bodyReset = CompletableSubject.create();
+                // A reset response is never ended by Vert.x, so the send never completes: end() completes on the reset.
+                // Subscribed first, so that a body failing while the send subscribes still completes end() before the reset.
+                return bodyReset
+                    .ambWith(
+                        nativeResponse.rxSend(
+                            chunks()
+                                .doOnSubscribe(subscriptionRef::set)
+                                .map(buffer -> new Buffer(BufferImpl.buffer(buffer.getNativeBuffer())))
+                                .doOnNext(buffer -> {
+                                    bodyStarted = true;
+                                    countResponseBytes(ctx, buffer);
+                                })
+                                .onErrorResumeNext(throwable -> onBodyFailure(ctx, throwable, bodyReset))
+                        )
                     )
                     .onErrorResumeNext(throwable -> {
-                        if (
+                        if (bodyFailed) {
+                            // onBodyFailure already recorded the more precise diagnosis; a send failure now (the client
+                            // leaving during the error response) adds nothing.
+                            log.debug("Response sending ended after its body failed: {}", throwable.getMessage());
+                        } else if (
                             throwable instanceof IOException &&
                             throwable.getMessage() != null &&
                             CLIENT_CLOSED_CONNECTION_EXCEPTION_MESSAGES.contains(throwable.getMessage())
@@ -133,7 +162,11 @@ public class VertxHttpServerResponse extends AbstractResponse {
                         }
                         return Completable.complete();
                     })
-                    .doOnComplete(() -> discardUnconsumedBody(unconsumedBody))
+                    .doOnComplete(() -> {
+                        if (!bodyReset.hasComplete()) {
+                            discardUnconsumedBody(unconsumedBody);
+                        }
+                    })
                     .doOnDispose(() -> {
                         if (!nativeResponse.ended()) {
                             // If the response is disposed before being ended, we need to cancel the subscription so cancellation is propagated to the endpoint connector.
@@ -144,6 +177,83 @@ public class VertxHttpServerResponse extends AbstractResponse {
 
             return nativeResponse.rxEnd().doOnComplete(() -> discardUnconsumedBody(unconsumedBody));
         });
+    }
+
+    /**
+     * Handles a failure of the response body itself (not of its writing), before Vert.x sees it: Vert.x would end the
+     * response, framing the truncated body as complete, and a reset is refused once the response is ended. When the
+     * body has started, the client response is reset (HTTP/1.x: connection closed, HTTP/2: stream reset); otherwise
+     * the client gets an error response instead of the status and headers prepared for the body. A client already gone
+     * is recorded as a client abort.
+     */
+    private Flowable<Buffer> onBodyFailure(
+        final HttpBaseExecutionContext ctx,
+        final Throwable throwable,
+        final CompletableSubject bodyReset
+    ) {
+        bodyFailed = true;
+        final ExecutionFailure interruption = throwable instanceof InterruptionFailureException interruptionFailure
+            ? interruptionFailure.getExecutionFailure()
+            : null;
+
+        if (nativeResponse.closed()) {
+            // The client is gone, which is likely what broke a body it was itself feeding: a client abort.
+            ClientCloseClassifier.decorate(ctx, throwable);
+            log.debug("Client has closed the connection while the response body failed: {}", throwable.getMessage());
+            return Flowable.never();
+        }
+
+        // A chunk handed to Vert.x may still be queued while the head is not written yet: it must not go out under an error status.
+        if (bodyStarted || nativeResponse.headWritten()) {
+            ResponseFailureRecorder.record(
+                ctx,
+                Objects.requireNonNullElseGet(interruption, () -> bodyFailure(throwable, HEAD_SENT_MESSAGE))
+            );
+            log.error("The response body failed after the response started, resetting the client response", throwable);
+            // Before the reset: resetting an HTTP/2 stream disposes the exchange at once (response close handler), which
+            // would skip what runs once the response is over, such as the policies' actions on terminate.
+            bodyReset.onComplete();
+            nativeResponse.reset(Http2Error.INTERNAL_ERROR.code());
+            // Vert.x must not end a reset response: on HTTP/1.x its last chunk could still reach a slow client before the
+            // close and frame the body as complete, and on Vert.x 5.0 ending a reset HTTP/2 stream throws.
+            return Flowable.never();
+        }
+
+        final ExecutionFailure failure = Objects.requireNonNullElseGet(interruption, () -> bodyFailure(throwable, HEAD_NOT_SENT_MESSAGE));
+        ResponseFailureRecorder.record(ctx, failure);
+        final HttpResponseStatus httpStatus = HttpResponseStatus.valueOf(failure.statusCode());
+        if (interruption != null) {
+            log.debug("The response body was interrupted before the response head was sent, answering {}", httpStatus.code());
+        } else {
+            log.error("The response body failed before the response head was sent, answering {}", httpStatus.code(), throwable);
+        }
+
+        // Only the gateway's own message reaches the client, never the cause of an unexpected failure.
+        final String message = interruption != null && interruption.message() != null ? interruption.message() : httpStatus.reasonPhrase();
+        final Buffer payload = Buffer.newInstance(
+            new JsonObject().put("message", message).put("http_status_code", httpStatus.code()).toBuffer()
+        );
+        status(httpStatus.code());
+        nativeResponse.setStatusMessage(httpStatus.reasonPhrase());
+        headers.remove(HttpHeaders.CONTENT_ENCODING);
+        headers.set(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON);
+        // send() made the response chunked unless the body announced a length; keep whichever framing it chose.
+        if (!headers.contains(HttpHeaders.TRANSFER_ENCODING)) {
+            headers.set(HttpHeaders.CONTENT_LENGTH, Integer.toString(payload.length()));
+        }
+        countResponseBytes(ctx, payload);
+        return Flowable.just(payload);
+    }
+
+    private static void countResponseBytes(final HttpBaseExecutionContext ctx, final Buffer buffer) {
+        ctx.metrics().setResponseContentLength(ctx.metrics().getResponseContentLength() + buffer.length());
+    }
+
+    private static ExecutionFailure bodyFailure(final Throwable throwable, final String message) {
+        return new ExecutionFailure(HttpResponseStatus.INTERNAL_SERVER_ERROR.code())
+            .key(RESPONSE_BODY_FAILURE_KEY)
+            .message(message)
+            .cause(throwable);
     }
 
     @Override
