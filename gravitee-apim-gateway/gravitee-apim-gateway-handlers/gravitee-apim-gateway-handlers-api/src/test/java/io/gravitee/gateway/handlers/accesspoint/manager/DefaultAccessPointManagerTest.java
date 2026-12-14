@@ -100,4 +100,28 @@ class DefaultAccessPointManagerTest {
         assertThat(cut.getByEnvironmentId("environmentId")).isEmpty();
         verify(eventManager, never()).publishEvent(UNDEPLOY, reactableAccessPoint);
     }
+
+    @Test
+    void should_keep_the_host_when_its_replacement_is_registered_before_it_is_unregistered() {
+        ReactableAccessPoint replaced = ReactableAccessPoint.builder().id("old-id").host("host").environmentId("environmentId").build();
+        ReactableAccessPoint replacement = ReactableAccessPoint.builder().id("new-id").host("host").environmentId("environmentId").build();
+        cut.register(replaced);
+
+        cut.register(replacement);
+        cut.unregister(replaced);
+
+        assertThat(cut.getByEnvironmentId("environmentId")).extracting(ReactableAccessPoint::getId).containsExactly("new-id");
+    }
+
+    @Test
+    void should_keep_the_host_when_its_replacement_is_registered_after_it_is_unregistered() {
+        ReactableAccessPoint replaced = ReactableAccessPoint.builder().id("old-id").host("host").environmentId("environmentId").build();
+        ReactableAccessPoint replacement = ReactableAccessPoint.builder().id("new-id").host("host").environmentId("environmentId").build();
+        cut.register(replaced);
+
+        cut.unregister(replaced);
+        cut.register(replacement);
+
+        assertThat(cut.getByEnvironmentId("environmentId")).extracting(ReactableAccessPoint::getId).containsExactly("new-id");
+    }
 }
