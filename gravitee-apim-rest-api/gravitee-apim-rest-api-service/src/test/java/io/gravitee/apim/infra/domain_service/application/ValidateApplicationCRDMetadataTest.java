@@ -64,6 +64,7 @@ class ValidateApplicationCRDMetadataTest {
         membersValidator,
         settingsValidator,
         new ValidateApplicationMetadataDomainServiceImpl(new MetadataServiceImpl(), applicationMetadataQueryService),
+        new ValidateApplicationImagesDomainServiceImpl(),
         applicationCrudService,
         new CRDMembersDomainServiceInMemory()
     );
