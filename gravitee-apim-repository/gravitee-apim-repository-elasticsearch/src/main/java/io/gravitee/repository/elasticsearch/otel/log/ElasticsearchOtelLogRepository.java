@@ -25,12 +25,12 @@ import io.gravitee.elasticsearch.model.SearchResponse;
 import io.gravitee.repository.common.query.QueryContext;
 import io.gravitee.repository.elasticsearch.utils.JsonNodeUtils;
 import io.gravitee.repository.elasticsearch.utils.OtelDataStreamIndexUtils;
+import io.gravitee.repository.elasticsearch.utils.OtelTimestampUtils;
 import io.gravitee.repository.otel.log.api.OtelLogRepository;
 import io.gravitee.repository.otel.log.model.OtelLogRecord;
 import io.gravitee.repository.otel.log.model.OtelLogSearchCriteria;
 import io.reactivex.rxjava3.core.Single;
 import java.time.Instant;
-import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -278,39 +278,11 @@ public class ElasticsearchOtelLogRepository implements OtelLogRepository {
         return node.asText();
     }
 
-    /**
-     * The OTel collector's elasticsearch exporter (otel mapping mode) writes {@code @timestamp} as
-     * {@code "<epoch-millis>.<sub-ms-digits>"} (e.g. {@code "1778515640168.675208"}). Older collectors
-     * may emit plain integer epoch ms or ISO 8601; try ISO first, fall back to the decimal split.
-     */
     private static Instant parseInstant(JsonNode node) {
         String text = textOrNull(node);
         if (text == null) {
             return null;
         }
-        try {
-            return Instant.parse(text);
-        } catch (DateTimeParseException e) {
-            return parseEpochMillisDecimalString(text);
-        }
-    }
-
-    private static Instant parseEpochMillisDecimalString(String text) {
-        try {
-            int dot = text.indexOf('.');
-            if (dot < 0) {
-                return Instant.ofEpochMilli(Long.parseLong(text));
-            }
-            long epochMillis = Long.parseLong(text.substring(0, dot));
-            String fractionalMs = text.substring(dot + 1);
-            // Sub-millisecond digits: pad / truncate to 6 chars and interpret as the nano-suffix below
-            // the millisecond boundary. "675208" → 675208 ns past the ms; "67" → 670000 ns;
-            // "67520823" → 675208 ns.
-            String padded = (fractionalMs + "000000").substring(0, 6);
-            long extraNanos = Long.parseLong(padded);
-            return Instant.ofEpochMilli(epochMillis).plusNanos(extraNanos);
-        } catch (NumberFormatException ignored) {
-            return null;
-        }
+        return OtelTimestampUtils.parseInstant(text).orElse(null);
     }
 }

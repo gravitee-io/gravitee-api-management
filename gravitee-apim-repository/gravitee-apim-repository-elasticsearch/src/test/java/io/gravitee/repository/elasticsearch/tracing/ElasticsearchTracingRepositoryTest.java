@@ -299,29 +299,15 @@ class ElasticsearchTracingRepositoryTest {
     }
 
     @Test
-    void parseInstant_should_handle_otel_epoch_millis_decimal_string() {
-        // OTel ES exporter (otel mapping mode) writes @timestamp as "<epoch-ms>.<sub-ms-digits>" — a decimal-shaped
-        // string of epoch ms with sub-millisecond precision. The parser must extract both pieces to produce a
-        // correct Instant.
-        SearchResponse response = new SearchResponse();
-        SearchHits hits = new SearchHits();
-        SearchHit hit = new SearchHit();
-        Map<String, Object> source = new HashMap<>();
-        source.put("trace_id", "a1b2c3d4");
-        source.put("span_id", "span-1");
-        source.put("name", "POST /proxy");
-        source.put("@timestamp", "1778515640168.675208");
-        source.put("duration", 11107458L);
-        hit.setSource(MAPPER.valueToTree(source));
-        hits.setHits(List.of(hit));
-        response.setSearchHits(hits);
-        stubBackends(response);
+    void parseInstant_should_read_the_start_of_a_span_as_the_otel_exporter_writes_it() {
+        // "1778515640168.95125" is 168 ms and 95 125 ns, the nanoseconds written without leading zeros.
+        ObjectNode source = (ObjectNode) buildSpanSource();
+        source.put("@timestamp", "1778515640168.95125");
+        stubBackends(spanResponse(source));
 
         Trace trace = repository.getTrace(QUERY_CONTEXT, "a1b2c3d4", Map.of()).blockingGet();
 
-        assertThat(trace).isNotNull();
-        assertThat(trace.startTime()).isEqualTo(Instant.ofEpochSecond(1778515640L, 168_675_208L));
-        assertThat(trace.spans().get(0).startTime()).isEqualTo(Instant.ofEpochSecond(1778515640L, 168_675_208L));
+        assertThat(trace.spans()).extracting(TraceSpan::startTime).containsExactly(Instant.ofEpochSecond(1778515640L, 168_095_125L));
     }
 
     @Test

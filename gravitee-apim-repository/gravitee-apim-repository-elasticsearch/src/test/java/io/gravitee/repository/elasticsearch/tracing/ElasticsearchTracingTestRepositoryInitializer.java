@@ -178,8 +178,14 @@ public class ElasticsearchTracingTestRepositoryInitializer implements TestReposi
         try (LiveSessionGateway gateway = new LiveSessionGateway(Fixtures.ENV_ID, Fixtures.LIVE_SESSION_ID, Fixtures.LIVE_SESSION_API_ID)) {
             gateway.call(Fixtures.OUT_OF_WINDOW_CALL, 0L);
             gateway.call(Fixtures.CALL_1, 250_000L);
-            gateway.childSpan(Fixtures.CALL_1, Fixtures.CHILD_SPAN_ID, "policy", SpanKind.INTERNAL);
-            gateway.childSpan(Fixtures.CALL_1, Fixtures.CLIENT_SPAN_ID, "endpoint", SpanKind.CLIENT);
+            gateway.childSpan(Fixtures.CALL_1, Fixtures.CHILD_SPAN_ID, "policy", SpanKind.INTERNAL, Fixtures.CHILD_SPAN_START_TIME);
+            gateway.childSpan(
+                Fixtures.CALL_1,
+                Fixtures.CLIENT_SPAN_ID,
+                "endpoint",
+                SpanKind.CLIENT,
+                Fixtures.CALL_1.startedAt().plusMillis(1)
+            );
             gateway.call(Fixtures.CALL_2, 0L);
             // The gateway continues the client's trace: both server spans have a remote parent and share its trace id.
             gateway.callUnderRemoteParent(Fixtures.CALL_3, "a1a1a1a1a1a1a1a1");
@@ -370,11 +376,11 @@ public class ElasticsearchTracingTestRepositoryInitializer implements TestReposi
             recordServerSpan(call, 0L, Context.root().with(Span.wrap(remoteParent)));
         }
 
-        /** Records a span under the call's server span, one millisecond after the call started. */
-        void childSpan(SessionCall call, String spanId, String name, SpanKind kind) {
+        /** Records a span under the call's server span, lasting one millisecond. */
+        void childSpan(SessionCall call, String spanId, String name, SpanKind kind, Instant startedAt) {
             ids.nextSpanId(spanId);
             SpanContext parent = SpanContext.create(call.traceId(), call.spanId(), TraceFlags.getSampled(), TraceState.getDefault());
-            long startNanos = nanos(call.startedAt()) + Duration.ofMillis(1).toNanos();
+            long startNanos = nanos(startedAt);
             tracer
                 .spanBuilder(name)
                 .setSpanKind(kind)

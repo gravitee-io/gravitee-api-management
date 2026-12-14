@@ -22,6 +22,7 @@ import io.gravitee.repository.config.AbstractRepositoryTest;
 import io.gravitee.repository.otel.log.api.OtelLogRepository;
 import io.gravitee.repository.otel.log.model.OtelLogRecord;
 import io.gravitee.repository.otel.log.model.OtelLogSearchCriteria;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -92,6 +93,18 @@ public abstract class OtelLogRepositoryTest extends AbstractRepositoryTest {
     }
 
     @Test
+    public void should_get_the_timestamp_of_a_log_to_the_nanosecond() {
+        List<OtelLogRecord> records = otelLogRepository
+            .findLogs(QUERY_CONTEXT, new OtelLogSearchCriteria(Fixtures.TRACE_OK_ID, Map.of(), Map.of(), null, null, null))
+            .blockingGet();
+
+        assertThat(records)
+            .filteredOn(r -> Fixtures.EVENT_PRE_NAME.equals(r.attributes().get("event.name")))
+            .extracting(OtelLogRecord::timestamp)
+            .containsExactly(Fixtures.EVENT_PRE_TIMESTAMP);
+    }
+
+    @Test
     public void should_return_empty_list_when_trace_id_is_unknown() {
         List<OtelLogRecord> records = otelLogRepository
             .findLogs(QUERY_CONTEXT, new OtelLogSearchCriteria(Fixtures.UNKNOWN_TRACE_ID, Map.of(), Map.of(), null, null, null))
@@ -115,6 +128,8 @@ public abstract class OtelLogRepositoryTest extends AbstractRepositoryTest {
 
         public static final String EVENT_PRE_NAME = "gravitee.policy.pre";
         public static final String EVENT_PRE_POLICY_ID = "policy-rate-limit";
+        /** 95 125 ns into its millisecond: a sub-millisecond part with fewer than six digits. */
+        public static final Instant EVENT_PRE_TIMESTAMP = Instant.parse("2026-04-30T10:00:00.100095125Z");
 
         public static final String EVENT_POST_NAME = "gravitee.policy.post";
 

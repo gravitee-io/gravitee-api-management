@@ -156,6 +156,16 @@ public abstract class TracingRepositoryTest extends AbstractRepositoryTest {
     }
 
     @Test
+    public void should_get_the_start_of_a_span_to_the_nanosecond() {
+        Trace trace = tracingRepository.getTrace(QUERY_CONTEXT, Fixtures.CALL_1.traceId(), Map.of()).blockingGet();
+
+        assertThat(trace.spans())
+            .filteredOn(span -> span.spanId().equals(Fixtures.CHILD_SPAN_ID))
+            .extracting(TraceSpan::startTime)
+            .containsExactly(Fixtures.CHILD_SPAN_START_TIME);
+    }
+
+    @Test
     public void should_complete_empty_when_trace_id_is_unknown() {
         Trace trace = tracingRepository.getTrace(QUERY_CONTEXT, Fixtures.UNKNOWN_TRACE_ID, Map.of()).blockingGet();
 
@@ -549,6 +559,8 @@ public abstract class TracingRepositoryTest extends AbstractRepositoryTest {
 
         /** An internal span of {@link #CALL_1}, carrying the session id like every span of a captured call. */
         public static final String CHILD_SPAN_ID = "c0ffee00000000c1";
+        /** When {@link #CHILD_SPAN_ID} starts: 95 125 ns into its millisecond, a sub-millisecond part with fewer than six digits. */
+        public static final Instant CHILD_SPAN_START_TIME = Instant.parse("2026-05-01T10:01:00.001095125Z");
         /** A client span of {@link #CALL_1}: the gateway calling the endpoint. */
         public static final String CLIENT_SPAN_ID = "c0ffee00000000c2";
         /** Valid-shape span id (16-hex) that no fixture seeds. */

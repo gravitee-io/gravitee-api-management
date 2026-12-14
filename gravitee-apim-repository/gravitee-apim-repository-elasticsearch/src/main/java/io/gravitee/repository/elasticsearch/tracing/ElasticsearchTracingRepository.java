@@ -39,6 +39,7 @@ import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Tokens;
 import io.gravitee.repository.elasticsearch.utils.ElasticsearchSearchResponses;
 import io.gravitee.repository.elasticsearch.utils.JsonNodeUtils;
 import io.gravitee.repository.elasticsearch.utils.OtelDataStreamIndexUtils;
+import io.gravitee.repository.elasticsearch.utils.OtelTimestampUtils;
 import io.gravitee.repository.tracing.api.TracingRepository;
 import io.gravitee.repository.tracing.model.SessionCall;
 import io.gravitee.repository.tracing.model.SessionCallAnchor;
@@ -55,7 +56,6 @@ import io.gravitee.repository.tracing.model.TraceSpanEvent;
 import io.reactivex.rxjava3.core.Maybe;
 import io.reactivex.rxjava3.core.Single;
 import java.time.Instant;
-import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -797,36 +797,13 @@ public class ElasticsearchTracingRepository implements TracingRepository {
         if (text == null) {
             return null;
         }
-        try {
-            return Instant.parse(text);
-        } catch (DateTimeParseException e) {
-            // The OTel collector's elasticsearch exporter (otel mapping mode) writes @timestamp as
-            // "<epoch-millis>.<sub-ms-digits>" (e.g. "1778515640168.675208") — epoch ms with sub-millisecond
-            // fractional digits, NOT an ISO 8601 instant. Older collectors emit plain integer epoch ms. Split on
-            // the decimal point and parse each side as Long so we keep full precision (Double would lose digits
-            // past ~15 significant figures, drifting the resulting Instant by tens of nanoseconds).
-            return parseEpochMillisDecimalString(text);
-        }
+        return OtelTimestampUtils.parseInstant(text).orElseGet(() -> unexpectedTimestamp(text));
     }
 
-    private static Instant parseEpochMillisDecimalString(String text) {
-        try {
-            int dot = text.indexOf('.');
-            if (dot < 0) {
-                return Instant.ofEpochMilli(Long.parseLong(text));
-            }
-            long epochMillis = Long.parseLong(text.substring(0, dot));
-            String fractionalMs = text.substring(dot + 1);
-            // Sub-millisecond digits: pad / truncate to 6 chars and interpret as the nano-suffix below the ms.
-            // "675208" → 675208 ns past the millisecond boundary; "67" → 670000 ns; "67520823" → 675208 ns.
-            String padded = (fractionalMs + "000000").substring(0, 6);
-            long extraNanos = Long.parseLong(padded);
-            return Instant.ofEpochMilli(epochMillis).plusNanos(extraNanos);
-        } catch (NumberFormatException ex) {
-            // Silently returning null would let spans render with null startTime — the trace then sorts wrong
-            // and the root-span fallback kicks in without any signal. Warn so operators can diagnose by grep.
-            log.warn("Unexpected @timestamp format, span timestamp will be null: '{}'", text);
-            return null;
-        }
+    private static Instant unexpectedTimestamp(String text) {
+        // Silently returning null would let spans render with null startTime — the trace then sorts wrong
+        // and the root-span fallback kicks in without any signal. Warn so operators can diagnose by grep.
+        log.warn("Unexpected @timestamp format, span timestamp will be null: '{}'", text);
+        return null;
     }
 }
