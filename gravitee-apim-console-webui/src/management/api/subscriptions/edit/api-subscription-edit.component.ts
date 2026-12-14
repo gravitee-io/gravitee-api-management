@@ -246,6 +246,8 @@ export class ApiSubscriptionEditComponent implements OnInit {
         subscription => {
           if (subscription.status === 'ACCEPTED') {
             this.snackBarService.success('Subscription validated');
+          } else if (subscription.status === 'REJECTED' && subscription.publisherMessage) {
+            this.snackBarService.error(`Subscription rejected: ${subscription.publisherMessage}`);
           } else {
             this.snackBarService.error(`Subscription ${subscription.status.toLowerCase()}`);
           }

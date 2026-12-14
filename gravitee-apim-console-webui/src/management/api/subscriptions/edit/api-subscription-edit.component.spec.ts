@@ -726,6 +726,40 @@ describe('ApiSubscriptionEditComponent', () => {
       expectApiGet();
     });
 
+    it.each([
+      {
+        case: 'with the reason given by the integration agent',
+        publisherMessage: 'The agent of this integration does not support subscription form values.',
+        expectedError: 'Subscription rejected: The agent of this integration does not support subscription form values.',
+      },
+      {
+        case: 'without a reason',
+        publisherMessage: undefined,
+        expectedError: 'Subscription rejected',
+      },
+    ])('should show an error when the subscription is rejected on validation $case', async ({ publisherMessage, expectedError }) => {
+      const rejectedSubscription: Subscription = { ...BASIC_SUBSCRIPTION('EXCLUSIVE', 'REJECTED'), publisherMessage };
+      await initComponent({ subscription: pendingSubscription, api: fakeApiFederated({ id: API_ID }) });
+      expectApiKeyListGet();
+
+      const harness = await loader.getHarness(ApiSubscriptionEditHarness);
+      await harness.openValidateDialog();
+
+      const validateDialog = await rootLoader.getHarness(ApiPortalSubscriptionValidateDialogHarness);
+      const validateBtn = await validateDialog.getHarness(MatButtonHarness.with({ text: 'Validate' }));
+      await validateBtn.click();
+
+      expectApiSubscriptionValidate(SUBSCRIPTION_ID, {}, rejectedSubscription);
+
+      expect(fakeSnackBarService.error).toHaveBeenCalledTimes(1);
+      expect(fakeSnackBarService.error).toHaveBeenCalledWith(expectedError);
+      expect(fakeSnackBarService.success).not.toHaveBeenCalled();
+
+      expectApiSubscriptionGet(rejectedSubscription);
+      expectApiKeyListGet();
+      expectApiGet();
+    });
+
     it('should validate with extra information', async () => {
       await initComponent({ subscription: pendingSubscription });
       expectApiKeyListGet();
@@ -822,7 +856,7 @@ describe('ApiSubscriptionEditComponent', () => {
       await validateInformation(true);
     });
 
-    it.each(['PENDING', 'REJECTED', 'CLOSED', 'PAUSED', 'RESUMED'])(
+    it.each(['PENDING', 'CLOSED', 'PAUSED', 'RESUMED'])(
       'should display error snackbar if validation status is %s ',
       async (status: SubscriptionStatus) => {
         await initComponent({ subscription: pendingSubscription, api: fakeApiFederated({ id: API_ID }), canUseCustomApiKey: true });
