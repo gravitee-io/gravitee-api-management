@@ -21,6 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import fixtures.core.model.ApiFixtures;
 import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.api.model.Path;
+import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.definition.model.v4.listener.entrypoint.Entrypoint;
@@ -29,6 +30,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -37,6 +39,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 class ApiPathIndexTest {
@@ -357,6 +360,111 @@ class ApiPathIndexTest {
 
         assertThat(conflicts).hasSize(1);
         assertThat(conflicts.get(0).apiId()).isEqualTo("foreign");
+    }
+
+    @Nested
+    class ScanHostCoverage {
+
+        @Test
+        void should_report_a_host_scoped_root_covering_a_hostless_path_of_another_api() {
+            var paths = Map.of("victim", List.of(Path.builder().path("/echo/").build()));
+
+            var conflicts = ApiPathIndex.scanHostCoverage(paths, API_ID, List.of(Path.builder().host("gw.example.com").path("/").build()));
+
+            assertThat(conflicts).containsExactly(
+                new ApiPathIndex.Conflict(
+                    "victim",
+                    Validator.Error.severe("Path [gw.example.com/] would take requests to path [/echo/] of another API")
+                )
+            );
+        }
+
+        @Test
+        void should_report_a_hostless_path_under_a_host_scoped_root_of_another_api() {
+            var paths = Map.of("owner", List.of(Path.builder().host("gw.example.com").path("/").build()));
+
+            var conflicts = ApiPathIndex.scanHostCoverage(paths, API_ID, List.of(Path.builder().path("/echo/").build()));
+
+            assertThat(conflicts).containsExactly(
+                new ApiPathIndex.Conflict(
+                    "owner",
+                    Validator.Error.severe(
+                        "Path [/echo/] would be shadowed on host [gw.example.com] by path [gw.example.com/] of another API"
+                    )
+                )
+            );
+        }
+
+        @Test
+        void should_report_a_host_scoped_subpath_of_a_hostless_path_of_another_api() {
+            var paths = Map.of("victim", List.of(Path.builder().path("/payments/").build()));
+
+            var conflicts = ApiPathIndex.scanHostCoverage(
+                paths,
+                API_ID,
+                List.of(Path.builder().host("gw.example.com").path("/payments/v2/").build())
+            );
+
+            assertThat(conflicts).extracting(ApiPathIndex.Conflict::apiId).containsExactly("victim");
+        }
+
+        @Test
+        void should_not_report_disjoint_paths() {
+            var paths = Map.of("victim", List.of(Path.builder().path("/orders/").build()));
+
+            var conflicts = ApiPathIndex.scanHostCoverage(
+                paths,
+                API_ID,
+                List.of(Path.builder().host("gw.example.com").path("/payments/").build())
+            );
+
+            assertThat(conflicts).isEmpty();
+        }
+
+        @Test
+        void should_not_report_paths_of_the_same_scope() {
+            var paths = Map.of(
+                "host-a",
+                List.of(Path.builder().host("a.example.com").path("/").build()),
+                "hostless",
+                List.of(Path.builder().path("/echo/").build())
+            );
+
+            var conflicts = ApiPathIndex.scanHostCoverage(
+                paths,
+                API_ID,
+                List.of(Path.builder().host("b.example.com").path("/").build(), Path.builder().host("a.example.com").path("/x/").build())
+            );
+
+            assertThat(conflicts).extracting(ApiPathIndex.Conflict::apiId).containsOnly("hostless");
+        }
+
+        @Test
+        void should_ignore_the_api_being_saved() {
+            var paths = Map.of(API_ID, List.of(Path.builder().path("/echo/").build()));
+
+            var conflicts = ApiPathIndex.scanHostCoverage(paths, API_ID, List.of(Path.builder().host("gw.example.com").path("/").build()));
+
+            assertThat(conflicts).isEmpty();
+        }
+
+        @Test
+        void should_leave_scanPaths_comparing_each_scope_only_with_itself() {
+            var paths = Map.of("victim", List.of(Path.builder().path("/echo/").build()));
+
+            var conflicts = ApiPathIndex.scanPaths(paths, API_ID, List.of(Path.builder().host("gw.example.com").path("/").build()));
+
+            assertThat(conflicts).isEmpty();
+        }
+
+        @Test
+        void should_let_two_hosts_each_serve_a_root() {
+            var paths = Map.of("host-a", List.of(Path.builder().host("a.example.com").path("/").build()));
+            var candidate = List.of(Path.builder().host("b.example.com").path("/").build());
+
+            assertThat(ApiPathIndex.scanPaths(paths, API_ID, candidate)).isEmpty();
+            assertThat(ApiPathIndex.scanHostCoverage(paths, API_ID, candidate)).isEmpty();
+        }
     }
 
     private static Api apiWithHostPath(String apiId, String host, String path, Instant updatedAt) {

@@ -832,13 +832,14 @@ public class ApiServiceCockpitImplTest {
                 )
             );
 
-        var message = service.checkContextPath(ENVIRONMENT_ID, api);
+        var message = service.checkContextPath(EXECUTION_CONTEXT, api, null, USER_ID);
 
         verify(verifyApiPathsDomainService).validateAndSanitize(
             new VerifyApiPathDomainService.Input(
                 ENVIRONMENT_ID,
                 null,
-                List.of(Path.builder().path(virtualHost.getPath()).host(virtualHost.getHost()).build())
+                List.of(Path.builder().path(virtualHost.getPath()).host(virtualHost.getHost()).build()),
+                new VerifyApiPathDomainService.Caller(ORGANIZATION_ID, USER_ID)
             )
         );
         assertThat(message.hasError()).isFalse();
@@ -857,13 +858,14 @@ public class ApiServiceCockpitImplTest {
             Validator.Result.ofErrors(List.of(Validator.Error.severe("Invalid path")))
         );
 
-        var message = service.checkContextPath(ENVIRONMENT_ID, api);
+        var message = service.checkContextPath(EXECUTION_CONTEXT, api, null, USER_ID);
 
         verify(verifyApiPathsDomainService).validateAndSanitize(
             new VerifyApiPathDomainService.Input(
                 ENVIRONMENT_ID,
                 null,
-                List.of(Path.builder().path(virtualHost.getPath()).host(virtualHost.getHost()).build())
+                List.of(Path.builder().path(virtualHost.getPath()).host(virtualHost.getHost()).build()),
+                new VerifyApiPathDomainService.Caller(ORGANIZATION_ID, USER_ID)
             )
         );
 
@@ -942,7 +944,8 @@ public class ApiServiceCockpitImplTest {
                 new VerifyApiPathDomainService.Input(
                     EXECUTION_CONTEXT.getEnvironmentId(),
                     API_ID,
-                    List.of(Path.builder().path("/un-sanitized/path/").build())
+                    List.of(Path.builder().path("/un-sanitized/path/").build()),
+                    new VerifyApiPathDomainService.Caller(ORGANIZATION_ID, USER_ID)
                 )
             )
         ).thenReturn(
