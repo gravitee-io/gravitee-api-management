@@ -34,7 +34,30 @@ public class GetCurrentThemeUseCase {
     private final DefaultThemeDomainService defaultThemeDomainService;
 
     public Output execute(Input input) {
+<<<<<<< HEAD
         var currentTheme = this.themeQueryService.findByThemeTypeAndEnvironmentId(input.type(), input.executionContext().getEnvironmentId())
+=======
+        var environmentId = input.executionContext().getEnvironmentId();
+        var theme = resolveByPortal(input.portalId(), environmentId).orElseGet(() ->
+            resolveEnabledOrCreate(input.type(), environmentId, input.executionContext())
+        );
+        return new Output(defaultThemeDomainService.completeWithDefaults(theme, input.executionContext()));
+    }
+
+    private Optional<Theme> resolveByPortal(PortalId portalId, String environmentId) {
+        if (portalId == null) {
+            return Optional.empty();
+        }
+        return portalCrudService
+            .findByIdAndEnvironmentId(portalId, environmentId)
+            .map(Portal::getActiveThemeId)
+            .flatMap(themeId -> themeCrudService.findByIdAndEnvironmentId(themeId, environmentId));
+    }
+
+    private Theme resolveEnabledOrCreate(ThemeType type, String environmentId, ExecutionContext executionContext) {
+        return themeQueryService
+            .findByThemeTypeAndEnvironmentId(type, environmentId)
+>>>>>>> 40f7b93 (fix(portal): complete partial themes with the defaults (PORTAL-389) (#24305))
             .stream()
             .filter(theme -> Objects.equals(true, theme.isEnabled()))
             .findFirst()

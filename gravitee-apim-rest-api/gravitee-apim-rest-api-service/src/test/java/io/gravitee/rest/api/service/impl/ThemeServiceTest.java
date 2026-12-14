@@ -33,6 +33,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableMap;
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.theme.domain_service.ThemePortalNextAssetsDomainService;
 import io.gravitee.apim.infra.domain_service.theme.ThemeImageWriteValidatorImpl;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.ThemeRepository;
@@ -97,6 +98,9 @@ public class ThemeServiceTest {
 
     @Mock
     private AuditService auditService;
+
+    @Mock
+    private ThemePortalNextAssetsDomainService themePortalNextAssetsDomainService;
 
     private ThemeServiceImpl themeServiceImpl = new ThemeServiceImpl();
 
@@ -1096,6 +1100,35 @@ public class ThemeServiceTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = { "logo", "favicon" })
+    void should_return_the_new_portal_image_when_a_portal_next_theme_has_none(String field) throws TechnicalException {
+        givenNewPortalImages("https://example.test/next/logo", "https://example.test/next/favicon");
+        givenStoredTheme(ThemeType.PORTAL_NEXT);
+
+        UrlPictureEntity result = (UrlPictureEntity) readImage(themeService, field);
+
+        assertEquals("https://example.test/next/" + field, result.getUrl());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "logo", "favicon" })
+    void should_return_the_classic_portal_image_when_the_new_portal_one_is_not_installed(String field) throws TechnicalException {
+        givenNewPortalImages(null, null);
+        givenStoredTheme(ThemeType.PORTAL_NEXT);
+
+        assertInstanceOf(InlinePictureEntity.class, readImage(themeService, field));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "logo", "favicon" })
+    void should_return_the_classic_portal_image_when_a_classic_theme_has_none(String field) throws TechnicalException {
+        givenNewPortalImages("https://example.test/next/logo", "https://example.test/next/favicon");
+        givenStoredTheme(ThemeType.PORTAL);
+
+        assertInstanceOf(InlinePictureEntity.class, readImage(themeService, field));
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = { "logo", "optionalLogo", "favicon", "backgroundImage" })
     void should_reject_active_legacy_images_on_read_without_loading_defaults(String field) throws TechnicalException {
         Theme existing = storedTheme();
@@ -1132,6 +1165,17 @@ public class ThemeServiceTest {
         themeService.delete(GraviteeContext.getExecutionContext(), THEME_ID);
 
         verify(themeRepository).delete(THEME_ID);
+    }
+
+    private void givenNewPortalImages(String logo, String favicon) {
+        lenient().when(themePortalNextAssetsDomainService.getPortalNextLogo()).thenReturn(logo);
+        lenient().when(themePortalNextAssetsDomainService.getPortalNextFavicon()).thenReturn(favicon);
+    }
+
+    private void givenStoredTheme(ThemeType type) throws TechnicalException {
+        Theme theme = storedTheme();
+        theme.setType(type);
+        when(themeRepository.findById(THEME_ID)).thenReturn(of(theme));
     }
 
     private Theme storedTheme() {
