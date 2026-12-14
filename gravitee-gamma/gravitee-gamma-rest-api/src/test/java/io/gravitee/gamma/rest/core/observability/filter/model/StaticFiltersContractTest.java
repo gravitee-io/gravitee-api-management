@@ -71,6 +71,18 @@ class StaticFiltersContractTest {
      * core cannot import the registry that declares it (AGENTS.md §5), so the two spellings are pinned here.
      */
     @Test
+    void endpoint_should_be_a_logs_prefix_without_values() {
+        var spec = StaticFilters.ENDPOINT.toSpec();
+
+        assertThat(spec.label()).isEqualTo("Endpoint");
+        assertThat(spec.type()).isEqualTo(FilterType.STRING);
+        assertThat(spec.operators()).containsExactly(FilterOperator.STARTS_WITH);
+        assertThat(spec.signals()).containsExactly(Signal.LOGS);
+        assertThat(spec.enumValues()).isNull();
+        assertThat(spec.apiTypes()).containsExactlyInAnyOrder(ApiType.HTTP_PROXY, ApiType.LLM, ApiType.MCP, ApiType.A2A);
+    }
+
+    @Test
     void no_entrypoint_value_should_match_the_registry_token() {
         assertThat(StaticFilters.NO_ENTRYPOINT_VALUE).isEqualTo(ObservabilityEntrypoints.NO_ENTRYPOINT_VALUE);
     }

@@ -112,6 +112,8 @@ public enum StaticFilters {
     // AuthZ APIs write mapped-path too, but the engine ignores it on the AuthZ decision metrics and empties the operation/search ones.
     HTTP_PATH_MAPPING("Path mapping", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.ANALYTICS, Defs.HTTP_CONNECTION_KINDS),
     URI("Request URI", FilterType.STRING, Defs.STARTS_WITH_ONLY, null, null, Defs.LOGS, Defs.HTTP_CONNECTION_KINDS),
+    // Absolute backend URI, matched as typed. MESSAGE is absent: that connection document does not carry it.
+    ENDPOINT("Endpoint", FilterType.STRING, Defs.STARTS_WITH_ONLY, null, null, Defs.LOGS, Defs.HTTP_LLM_MCP_A2A),
     HOST("Host", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.ANALYTICS, Defs.HTTP_CONNECTION_KINDS),
     HTTP_GATEWAY_RESPONSE_TIME(
         "Gateway Response Time",

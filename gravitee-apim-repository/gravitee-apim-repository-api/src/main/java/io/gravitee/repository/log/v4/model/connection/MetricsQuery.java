@@ -79,6 +79,7 @@ public class MetricsQuery {
         private Set<String> requestIds;
         private Set<String> transactionIds;
         private String uri;
+        private String endpoint;
         private List<ResponseTimeRange> responseTimeRanges;
         private Set<String> errorKeys;
         private Set<String> users;

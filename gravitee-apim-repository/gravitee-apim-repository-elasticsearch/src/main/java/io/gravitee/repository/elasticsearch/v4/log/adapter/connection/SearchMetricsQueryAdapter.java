@@ -155,6 +155,8 @@ public class SearchMetricsQueryAdapter {
 
         addUriFilter(filter, mustFilterList);
 
+        addEndpointFilter(filter, mustFilterList);
+
         addErrorKeysFilter(filter, mustFilterList);
 
         addResponseTimeRangesFilter(filter, mustFilterList);
@@ -233,6 +235,14 @@ public class SearchMetricsQueryAdapter {
             String fullUri = beginningSlash + uriKeyword + endingWildcard;
 
             mustFilterList.add(JsonObject.of("wildcard", JsonObject.of(RequestV2MetricsV4Fields.URI, fullUri)));
+        }
+    }
+
+    // The stored value is an absolute backend URI. Do not add a leading slash or a trailing wildcard.
+    private static void addEndpointFilter(MetricsQuery.Filter filter, List<JsonObject> mustFilterList) {
+        String endpoint = filter.getEndpoint();
+        if (endpoint != null && !endpoint.isBlank()) {
+            mustFilterList.add(JsonObject.of("prefix", JsonObject.of(RequestV2MetricsV4Fields.ENDPOINT.v4Metrics(), endpoint)));
         }
     }
 

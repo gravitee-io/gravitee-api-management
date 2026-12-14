@@ -443,6 +443,7 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
         Set<String> nativeClientSoftwareNames = new HashSet<>();
         Set<String> nativeClientSoftwareVersions = new HashSet<>();
         String uri = null;
+        String endpoint = null;
         List<Range> responseTimeRanges = new ArrayList<>();
         var responseTimeAccumulator = new NumericRangeAccumulator<Long>("HTTP_GATEWAY_RESPONSE_TIME");
         List<SearchLogsFilters.AdditionalMetricCondition> additionalMetrics = new ArrayList<>();
@@ -465,6 +466,9 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
                 case "HTTP_STATUS_CODE_GROUP" -> addStatusCodeGroupFilter(values, statusCodeGroups);
                 case "URI" -> {
                     if (!values.isEmpty()) uri = values.getFirst();
+                }
+                case "ENDPOINT" -> {
+                    if (!values.isEmpty()) endpoint = values.getFirst();
                 }
                 case "HTTP_GATEWAY_RESPONSE_TIME" -> {
                     if (!values.isEmpty()) {
@@ -540,6 +544,7 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
         builder.failureOrigins(failureOrigins);
         builder.tenants(tenants);
         builder.uri(uri);
+        builder.endpoint(endpoint);
         builder.bodyText(bodyText);
         builder.responseTimeRanges(responseTimeRanges);
         builder.additionalMetrics(additionalMetrics);

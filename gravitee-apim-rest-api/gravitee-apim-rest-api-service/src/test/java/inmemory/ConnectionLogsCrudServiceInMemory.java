@@ -364,6 +364,14 @@ public class ConnectionLogsCrudServiceInMemory implements ConnectionLogsCrudServ
             predicate = predicate.and(connectionLog -> connectionLog.getUri().startsWith(normalizedUri));
         }
 
+        // Literal prefix. The request URI adds a leading slash and drops a trailing star; this value must not.
+        var endpoint = logsFilters.endpoint();
+        if (StringUtils.hasLength(endpoint)) {
+            predicate = predicate.and(
+                connectionLog -> connectionLog.getEndpoint() != null && connectionLog.getEndpoint().startsWith(endpoint)
+            );
+        }
+
         if (!CollectionUtils.isEmpty(logsFilters.additionalMetrics())) {
             for (var condition : logsFilters.additionalMetrics()) {
                 predicate = predicate.and(connectionLog -> matches(condition, connectionLog.getAdditionalMetrics()));

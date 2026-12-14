@@ -60,6 +60,48 @@ class SearchMetricsQueryAdapterTest {
         );
     }
 
+    @Test
+    void should_match_an_endpoint_by_the_prefix_as_typed() {
+        var result = SearchMetricsQueryAdapter.adapt(
+            MetricsQuery.builder()
+                .page(1)
+                .size(20)
+                .filter(MetricsQuery.Filter.builder().endpoint("https://backend.example.com").build())
+                .build()
+        );
+
+        assertThatJson(result)
+            .when(IGNORING_ARRAY_ORDER)
+            .isEqualTo(
+                """
+                {
+                  "from": 0,
+                  "size": 20,
+                  "sort": [
+                    { "@timestamp": { "order": "desc" } }
+                  ],
+                  "query": {
+                    "bool": {
+                      "must": [
+                        { "prefix": { "endpoint": "https://backend.example.com" } }
+                      ]
+                    }
+                  }
+                }
+                """
+            );
+    }
+
+    @Test
+    void should_not_rewrite_an_endpoint_prefix_the_way_a_request_uri_is_rewritten() {
+        var result = SearchMetricsQueryAdapter.adapt(
+            MetricsQuery.builder().page(1).size(20).filter(MetricsQuery.Filter.builder().endpoint("backend*").build()).build()
+        );
+
+        assertThat(result).contains("\"prefix\"").contains("\"endpoint\"").contains("backend*");
+        assertThat(result).doesNotContain("wildcard").doesNotContain("\"/backend");
+    }
+
     @ParameterizedTest
     @MethodSource("getFilters")
     void should_build_query_with_filters(MetricsQuery.Filter filter, String expected) {
