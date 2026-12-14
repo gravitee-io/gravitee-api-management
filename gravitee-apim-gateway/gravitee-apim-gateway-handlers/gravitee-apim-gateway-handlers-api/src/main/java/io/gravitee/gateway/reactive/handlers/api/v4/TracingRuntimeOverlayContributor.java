@@ -124,6 +124,7 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
         final String apiKeyQueryParameter,
         final String reportersLoggingMaxSize,
         final String reportersLoggingExcludedResponseTypes,
+        final String liveSessionBodiesMaxMemory,
         final BooleanSupplier memoryPressureGuardActive
     ) {
         this.apiTracerCreator = new ApiTracerCreator(node, openTelemetryFactory, instrumenterTracerFactories);
@@ -136,7 +137,7 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
             bodyMaxSize,
             loggableContentType,
             memoryPressureGuardActive,
-            LiveSessionBodyBudget.fromConfiguration(null, bodyMaxSize)
+            LiveSessionBodyBudget.fromConfiguration(liveSessionBodiesMaxMemory, bodyMaxSize)
         );
         this.memoryPressureGuardActive = memoryPressureGuardActive;
     }

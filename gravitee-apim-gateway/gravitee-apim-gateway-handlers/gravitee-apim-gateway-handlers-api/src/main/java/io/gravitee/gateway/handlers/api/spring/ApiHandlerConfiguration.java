@@ -45,6 +45,7 @@ import io.gravitee.gateway.policy.impl.PolicyPluginFactoryImpl;
 import io.gravitee.gateway.reactive.core.condition.CompositeConditionFilter;
 import io.gravitee.gateway.reactive.core.condition.ExpressionLanguageConditionFilter;
 import io.gravitee.gateway.reactive.core.connection.ConnectionDrainManager;
+import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyBudget;
 import io.gravitee.gateway.reactive.flow.condition.evaluation.HttpMethodConditionFilter;
 import io.gravitee.gateway.reactive.flow.condition.evaluation.PathBasedConditionFilter;
 import io.gravitee.gateway.reactive.handlers.api.processor.ApiProcessorChainFactory;
@@ -326,6 +327,7 @@ public class ApiHandlerConfiguration {
             environment.getProperty("policy.api-key.param", "api-key"),
             environment.getProperty(ApiReactorHandlerFactory.REPORTERS_LOGGING_MAX_SIZE_PROPERTY),
             environment.getProperty(ApiReactorHandlerFactory.REPORTERS_LOGGING_EXCLUDED_RESPONSE_TYPES_PROPERTY),
+            environment.getProperty(LiveSessionBodyBudget.MAX_MEMORY_PROPERTY),
             logGuardService::isLogGuardActive
         );
     }
