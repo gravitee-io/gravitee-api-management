@@ -25,7 +25,12 @@ import io.gravitee.common.http.HttpMethod;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.gamma.rest.core.live_session.model.LiveSessionStatus;
 import io.gravitee.gamma.rest.core.live_session.use_case.ListLiveSessionCallsUseCase;
+import io.gravitee.gamma.rest.core.tracing.model.SpanKind;
+import io.gravitee.gamma.rest.core.tracing.model.SpanStatus;
 import io.gravitee.gamma.rest.resources.dto.PaginatedResponseDto;
+import io.gravitee.gamma.rest.resources.tracing.dto.PayloadLogDto;
+import io.gravitee.gamma.rest.resources.tracing.dto.SpanDto;
+import io.gravitee.gamma.rest.resources.tracing.dto.SpanEventDto;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.reflect.RecordComponent;
@@ -52,6 +57,7 @@ class LiveSessionsOpenApiSpecTest {
     private static final String SEARCH = "/paths/~1organizations~1{orgId}~1environments~1{envId}~1live-sessions~1_search/post";
     private static final String STOP = "/paths/~1organizations~1{orgId}~1environments~1{envId}~1live-sessions~1{sessionId}~1_stop";
     private static final String CALLS = "/paths/~1organizations~1{orgId}~1environments~1{envId}~1live-sessions~1{sessionId}~1calls";
+    private static final String ONE_CALL = CALLS + "~1{callId}";
 
     static Stream<Arguments> documentedRecords() {
         return Stream.of(
@@ -65,7 +71,12 @@ class LiveSessionsOpenApiSpecTest {
             Arguments.of("SearchLiveSessions", SearchLiveSessionsRequestDto.class),
             Arguments.of("LiveSessionCallsResponse", LiveSessionCallsResponseDto.class),
             Arguments.of("LiveSessionCallsPagination", LiveSessionCallsResponseDto.Pagination.class),
-            Arguments.of("LiveSessionCall", LiveSessionCallDto.class)
+            Arguments.of("LiveSessionCall", LiveSessionCallDto.class),
+            Arguments.of("LiveSessionCallDetail", LiveSessionCallDetailDto.class),
+            Arguments.of("Gateway", LiveSessionCallDetailDto.Gateway.class),
+            Arguments.of("Span", SpanDto.class),
+            Arguments.of("SpanEvent", SpanEventDto.class),
+            Arguments.of("PayloadLog", PayloadLogDto.class)
         );
     }
 
@@ -263,7 +274,8 @@ class LiveSessionsOpenApiSpecTest {
             Arguments.of("LiveSessionsResponse", PaginatedResponseDto.class),
             Arguments.of("Pagination", PaginatedResponseDto.Pagination.class),
             Arguments.of("LiveSessionCallsResponse", LiveSessionCallsResponseDto.class),
-            Arguments.of("LiveSessionCallsPagination", LiveSessionCallsResponseDto.Pagination.class)
+            Arguments.of("LiveSessionCallsPagination", LiveSessionCallsResponseDto.Pagination.class),
+            Arguments.of("SpanEvent", SpanEventDto.class)
         );
     }
 
@@ -855,6 +867,195 @@ class LiveSessionsOpenApiSpecTest {
         assertSoftly(softly -> {
             softly.assertThat(response.path("description").asText()).contains(subject);
             softly.assertThat(response.at("/content/application~1json/schema/$ref").asText()).isEqualTo("#/components/schemas/Error");
+        });
+    }
+
+    @Test
+    void should_document_every_answer_of_the_read_of_a_call() {
+        // When
+        var responses = SPEC.at(ONE_CALL + "/get/responses");
+
+        // Then
+        assertThat(names(responses)).containsExactly("200", "401", "403", "404");
+    }
+
+    @Test
+    void should_document_the_read_of_a_call_as_its_detail_with_the_spans_of_the_trace_explorer() {
+        // When
+        var operation = SPEC.at(ONE_CALL + "/get");
+        var schemas = SPEC.at("/components/schemas");
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(operation.path("operationId").asText()).isEqualTo("getLiveSessionCall");
+            softly
+                .assertThat(operation.at("/responses/200/content/application~1json/schema/$ref").asText())
+                .isEqualTo("#/components/schemas/LiveSessionCallDetail");
+            softly.assertThat(operation.at("/responses/401/$ref").asText()).isEqualTo("#/components/responses/Unauthorized");
+            softly
+                .assertThat(schemas.at("/LiveSessionCallDetail/properties/spans/items/$ref").asText())
+                .isEqualTo("#/components/schemas/Span");
+            softly
+                .assertThat(schemas.at("/LiveSessionCallDetail/properties/gateway/$ref").asText())
+                .isEqualTo("#/components/schemas/Gateway");
+            softly.assertThat(schemas.at("/Span/properties/events/items/$ref").asText()).isEqualTo("#/components/schemas/SpanEvent");
+            softly.assertThat(schemas.at("/Span/properties/payloadLogs/items/$ref").asText()).isEqualTo("#/components/schemas/PayloadLog");
+        });
+    }
+
+    @Test
+    void should_document_the_parameters_of_the_read_of_a_call() {
+        // When
+        var operation = SPEC.at(ONE_CALL + "/get");
+        var parameters = SPEC.at(ONE_CALL + "/parameters")
+            .valueStream()
+            .map(parameter -> SPEC.at(parameter.path("$ref").asText().substring(1)))
+            .toList();
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(operation.has("parameters")).as("parameters of its own").isFalse();
+            softly
+                .assertThat(parameters)
+                .extracting(parameter -> parameter.path("name").asText())
+                .containsExactly("orgId", "envId", "sessionId", "callId");
+            softly
+                .assertThat(parameters)
+                .extracting(parameter -> parameter.path("in").asText())
+                .containsOnly("path");
+            softly
+                .assertThat(parameters)
+                .extracting(parameter -> parameter.path("required").asBoolean())
+                .containsOnly(true);
+        });
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "403, read the sessions", "404, No session", "404, `callId` is not the id of a call", "404, purged" })
+    void should_describe_the_refusals_of_the_read_of_a_call_in_the_operation(String status, String subject) {
+        // When
+        var response = SPEC.at(ONE_CALL + "/get/responses/" + status);
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(response.path("description").asText().replaceAll("\\s+", " ")).contains(subject);
+            softly.assertThat(response.at("/content/application~1json/schema/$ref").asText()).isEqualTo("#/components/schemas/Error");
+        });
+    }
+
+    /** A server span may carry no service or operation, and no gateway field is sure to be on its resource. */
+    @Test
+    void should_require_every_property_of_a_call_detail_but_the_names_of_its_root() {
+        // Given
+        var properties = Arrays.stream(LiveSessionCallDetailDto.class.getRecordComponents())
+            .map(LiveSessionsOpenApiSpecTest::jsonName)
+            .filter(property -> !List.of("rootServiceName", "rootOperationName").contains(property))
+            .toList();
+
+        // When
+        var schemas = SPEC.at("/components/schemas");
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(texts(schemas.at("/LiveSessionCallDetail/required"))).as("call").containsExactlyElementsOf(properties);
+            softly.assertThat(schemas.at("/Gateway").has("required")).as("gateway").isFalse();
+        });
+    }
+
+    /** The traces may hold a span without a name or without a service: the read gives it back without them. */
+    @Test
+    void should_require_every_property_of_a_span_but_its_parent_its_operation_and_its_service() {
+        // Given
+        var properties = Arrays.stream(SpanDto.class.getRecordComponents())
+            .map(LiveSessionsOpenApiSpecTest::jsonName)
+            .filter(property -> !List.of("parentSpanId", "operationName", "serviceName").contains(property))
+            .toList();
+
+        // When
+        var required = texts(SPEC.at("/components/schemas/Span/required"));
+
+        // Then
+        assertThat(required).containsExactlyElementsOf(properties);
+    }
+
+    /** The logs may hold a record without a severity or without a body: the read gives it back without them. */
+    @Test
+    void should_require_every_property_of_a_payload_log_but_its_severity_and_its_body() {
+        // Given
+        var properties = Arrays.stream(PayloadLogDto.class.getRecordComponents())
+            .map(LiveSessionsOpenApiSpecTest::jsonName)
+            .filter(property -> !List.of("severity", "body").contains(property))
+            .toList();
+
+        // When
+        var payloadLog = SPEC.at("/components/schemas/PayloadLog");
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(texts(payloadLog.path("required"))).as("required").containsExactlyElementsOf(properties);
+            softly
+                .assertThat(
+                    Stream.of("severity", "body").map(property -> payloadLog.at("/properties/" + property + "/description").asText())
+                )
+                .as("absent")
+                .containsOnly("Absent when the log carries none.");
+        });
+    }
+
+    @Test
+    void should_document_the_kinds_and_the_statuses_of_a_span_and_of_a_call() {
+        // When
+        var schemas = SPEC.at("/components/schemas");
+
+        // Then
+        assertSoftly(softly -> {
+            softly
+                .assertThat(texts(schemas.at("/SpanKind/enum")))
+                .containsExactlyElementsOf(
+                    Arrays.stream(SpanKind.values())
+                        .map(kind -> kind.name().toLowerCase())
+                        .toList()
+                );
+            softly
+                .assertThat(texts(schemas.at("/SpanStatus/enum")))
+                .containsExactlyElementsOf(
+                    Arrays.stream(SpanStatus.values())
+                        .map(status -> status.name().toLowerCase())
+                        .toList()
+                );
+            softly
+                .assertThat(texts(schemas.at("/LiveSessionCallDetail/properties/status/enum")))
+                .as("status of the call")
+                .containsExactlyElementsOf(
+                    Arrays.stream(SpanStatus.values())
+                        .map(status -> status.name().toLowerCase())
+                        .toList()
+                );
+        });
+    }
+
+    @Test
+    void should_guarantee_the_order_of_the_spans_finer_than_the_millisecond() {
+        // When
+        var spans = SPEC.at("/components/schemas/LiveSessionCallDetail/properties/spans/description").asText().replaceAll("\\s+", " ");
+
+        // Then
+        assertThat(spans).contains("sorted by their start", "finer than `startTimeEpochMs`", "The order is guaranteed.");
+    }
+
+    @Test
+    void should_describe_what_the_purges_and_the_limits_of_the_searches_leave_of_a_call() {
+        // When
+        var description = SPEC.at(ONE_CALL + "/get/description").asText().replaceAll("\\s+", " ");
+        var events = SPEC.at("/components/schemas/Span/properties/events/description").asText().replaceAll("\\s+", " ");
+
+        // Then
+        assertSoftly(softly -> {
+            softly.assertThat(description).contains("once the logs are purged, the spans come without events");
+            softly.assertThat(description).contains("once the traces are purged, the call answers 404");
+            softly.assertThat(description).contains("at most 1000 spans", "at most 5000 records");
+            softly.assertThat(description).contains("read in its time window", "its events from its start", "overlap it in time");
+            softly.assertThat(events).contains("Empty once the logs are purged.");
         });
     }
 

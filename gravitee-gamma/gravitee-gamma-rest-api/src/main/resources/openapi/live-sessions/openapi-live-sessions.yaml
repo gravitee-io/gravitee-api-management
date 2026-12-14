@@ -393,6 +393,59 @@ paths:
                             schema:
                                 $ref: "#/components/schemas/Error"
 
+    /organizations/{orgId}/environments/{envId}/live-sessions/{sessionId}/calls/{callId}:
+        parameters:
+            - $ref: "#/components/parameters/orgIdParam"
+            - $ref: "#/components/parameters/envIdParam"
+            - $ref: "#/components/parameters/sessionIdParam"
+            - $ref: "#/components/parameters/callIdParam"
+        get:
+            tags:
+                - Live sessions
+            summary: Get a call of a live session
+            description: |
+                One call the session captured, read from the traces of its API: the server span of the call and the spans
+                under it, each with the events the gateway logged on it, such as the headers and the bodies before and after
+                a policy, and the gateway that served the call. A client that sends a `traceparent` puts several calls in one
+                trace: the spans of the other calls are left out, and the server span keeps the span of the client as its
+                parent. The spans the backend traced in the same trace are left out too.
+
+                The traces and the logs are purged apart, each at the end of its own retention: once the logs are purged, the
+                spans come without events, and once the traces are purged, the call answers 404.
+
+                The spans of a call are read in its time window, in one search of at most 1000 spans, and its events from its
+                start, in one search of at most 5000 records: only the calls of its trace that overlap it in time, sent under
+                one `traceparent`, can give it without its last spans or events, or make it answer 404.
+
+                Requires the `API_LIVE_SESSION` permission with the READ action on the API of the session. The permission
+                to read the logs of the API is not required.
+            operationId: getLiveSessionCall
+            responses:
+                "200":
+                    description: The call.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/LiveSessionCallDetail"
+                "401":
+                    $ref: "#/components/responses/Unauthorized"
+                "403":
+                    description: The caller lacks the permission to read the sessions of the API of this session.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                "404":
+                    description: |
+                        - No session with this id in this environment.
+                        - `callId` is not the id of a call of the session: an unknown call, a call of another session, or a
+                          span of a call that is not its server span.
+                        - The traces of the call are purged, or the installation stores none.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+
 components:
     securitySchemes:
         CookieAuth:
@@ -432,6 +485,14 @@ components:
             description: Id of a live session.
             schema:
                 type: string
+        callIdParam:
+            name: callId
+            in: path
+            required: true
+            description: The `id` of a call in the list of the calls of the session, the span id of its server span.
+            schema:
+                type: string
+                example: 333f741d5866c4a4
         pageParam:
             name: page
             in: query
@@ -871,6 +932,210 @@ components:
                         At the precision the traces store, which the calls are sorted on: the millisecond with the default
                         mapping.
                     example: "2026-11-26T17:42:05.120Z"
+
+        LiveSessionCallDetail:
+            type: object
+            description: |
+                A call the session captured: the fields of the detail of a trace in the trace explorer, read on the spans of the
+                call, and the gateway that served it.
+            required:
+                - traceId
+                - startTimeEpochMs
+                - durationNanos
+                - status
+                - spanCount
+                - spans
+                - gateway
+            properties:
+                traceId:
+                    type: string
+                    description: Shared by the calls a client sent with the same `traceparent`.
+                    example: 538a538a538a538a538a538a538a538a
+                startTimeEpochMs:
+                    type: integer
+                    format: int64
+                    description: When the server span of the call started, in milliseconds since the epoch.
+                durationNanos:
+                    type: integer
+                    format: int64
+                    description: How long the server span of the call lasted, in nanoseconds.
+                rootServiceName:
+                    type: string
+                    description: The service of the server span of the call. Absent when the span carries none.
+                    example: gio-apim-gateway
+                rootOperationName:
+                    type: string
+                    description: The operation of the server span of the call. Absent when the span carries none.
+                    example: GET /pets
+                status:
+                    type: string
+                    enum:
+                        - unset
+                        - ok
+                        - error
+                    description: "`error` when a span of the call is in error, else the status of its server span."
+                spanCount:
+                    type: integer
+                    format: int32
+                    description: Equal to `spans.length`.
+                spans:
+                    type: array
+                    description: |
+                        The server span of the call and the spans under it, sorted by their start, at the precision the traces
+                        store: finer than `startTimeEpochMs`, so that the spans that start in the same millisecond keep the order
+                        they started in. The order is guaranteed. Build the tree with `parentSpanId`.
+                    items:
+                        $ref: "#/components/schemas/Span"
+                gateway:
+                    $ref: "#/components/schemas/Gateway"
+
+        Gateway:
+            type: object
+            description: The gateway that served a call, read on the resource of its server span.
+            properties:
+                id:
+                    type: string
+                    description: The `service.instance.id` of the gateway. Absent when the span carries none.
+                    example: 6e0d5c1a-9f4e-4b8e-a5f2-3c2d1b0a9e8f
+                hostname:
+                    type: string
+                    description: The host name of the gateway. Absent when the span carries none.
+                    example: apim-gateway-7d9f8-x2k4q
+
+        Span:
+            type: object
+            description: |
+                One span of the call, with the events and payload logs the gateway logged on it. Same format as the spans of the
+                trace explorer: its attributes, its events and their attributes come as the gateway wrote them, such as
+                `gravitee.policy.name`, `gravitee.policy.trigger.executed`, `gravitee.policy.trigger.condition`,
+                `gravitee.shared_policy_group.id` or `gravitee.execution-failure.key` on the span of a policy.
+            required:
+                - traceId
+                - spanId
+                - startTimeEpochMs
+                - durationNanos
+                - status
+                - kind
+                - attributes
+                - events
+                - payloadLogs
+            properties:
+                traceId:
+                    type: string
+                    example: 538a538a538a538a538a538a538a538a
+                spanId:
+                    type: string
+                    example: 333f741d5866c4a4
+                parentSpanId:
+                    type: string
+                    description: |
+                        Absent on a span without a parent. The server span of a call sent with a `traceparent` has one: the span
+                        of the client, which is not in the spans.
+                operationName:
+                    type: string
+                    description: Absent when the span carries none.
+                    example: REQUEST policy-transform-headers
+                serviceName:
+                    type: string
+                    description: The `service.name` of the resource of the span. Absent when the resource carries none.
+                    example: gio-apim-gateway
+                startTimeEpochMs:
+                    type: integer
+                    format: int64
+                    description: When the span started, in milliseconds since the epoch.
+                durationNanos:
+                    type: integer
+                    format: int64
+                    description: How long the span lasted, in nanoseconds.
+                status:
+                    $ref: "#/components/schemas/SpanStatus"
+                kind:
+                    $ref: "#/components/schemas/SpanKind"
+                attributes:
+                    type: object
+                    description: The attributes of the span, each value as a string.
+                    additionalProperties:
+                        type: string
+                    example:
+                        gravitee.policy: transform-headers
+                        gravitee.policy.name: Add the group header
+                        gravitee.policy.trigger.executed: "true"
+                events:
+                    type: array
+                    description: |
+                        The events the gateway logged on the span, sorted by `timestampEpochMs`, such as `gravitee.policy.pre`
+                        and `gravitee.policy.post` around a policy. Empty once the logs are purged.
+                    items:
+                        $ref: "#/components/schemas/SpanEvent"
+                payloadLogs:
+                    type: array
+                    description: The payload logs of the span, sorted by `timestampEpochMs`. Empty once the logs are purged.
+                    items:
+                        $ref: "#/components/schemas/PayloadLog"
+
+        SpanEvent:
+            type: object
+            description: An event of a span.
+            required:
+                - name
+                - timestampEpochMs
+                - attributes
+            properties:
+                name:
+                    type: string
+                    example: gravitee.policy.pre
+                timestampEpochMs:
+                    type: integer
+                    format: int64
+                attributes:
+                    type: object
+                    description: |
+                        As the gateway wrote them, such as the headers (`http.request.header.<name>`, `http.response.header.<name>`)
+                        and, when the session captures them, the bodies (`http.request.body`, `http.response.body`) or what
+                        stands for one (`http.body.unchanged`, `http.body.truncated`, `http.body.binary`,
+                        `http.body.not_captured`, `http.body.size_declared`).
+                    additionalProperties:
+                        type: string
+
+        PayloadLog:
+            type: object
+            description: A payload log of a span.
+            required:
+                - timestampEpochMs
+                - attributes
+            properties:
+                timestampEpochMs:
+                    type: integer
+                    format: int64
+                severity:
+                    type: string
+                    description: Absent when the log carries none.
+                    example: INFO
+                body:
+                    type: string
+                    description: Absent when the log carries none.
+                attributes:
+                    type: object
+                    additionalProperties:
+                        type: string
+
+        SpanStatus:
+            type: string
+            description: The OTel status of a span.
+            enum:
+                - unset
+                - ok
+                - error
+
+        SpanKind:
+            type: string
+            description: The OTel kind of a span, `internal` when the span carries none.
+            enum:
+                - internal
+                - server
+                - client
+                - producer
+                - consumer
 
         LiveSessionUser:
             type: object
