@@ -16,8 +16,11 @@
 package io.gravitee.rest.api.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.notNull;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -25,7 +28,8 @@ import static org.mockito.Mockito.when;
 
 import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateRequestCrudService;
 import io.gravitee.apim.core.audit.model.AuditInfo;
-import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomainService;
+import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.subscription.domain_service.FederatedSubscriptionsClosureDomainService;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.ApplicationRepository;
 import io.gravitee.repository.management.api.MembershipRepository;
@@ -42,6 +46,7 @@ import io.gravitee.rest.api.service.SubscriptionService;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.ApplicationNotFoundException;
 import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -77,7 +82,7 @@ public class ApplicationService_ArchiveTest {
     private SubscriptionService subscriptionService;
 
     @Mock
-    private CloseSubscriptionDomainService closeSubscriptionDomainService;
+    private FederatedSubscriptionsClosureDomainService federatedSubscriptionsClosureDomainService;
 
     @Mock
     private MembershipService membershipService;
@@ -121,12 +126,47 @@ public class ApplicationService_ArchiveTest {
             MembershipReferenceType.APPLICATION,
             APPLICATION_ID
         );
-        verify(closeSubscriptionDomainService, times(1)).closeSubscription(eq("sub"), notNull(AuditInfo.class));
+        verify(federatedSubscriptionsClosureDomainService, times(1)).closeAll(eq(List.of("sub")), notNull(AuditInfo.class));
         verify(application, times(1)).setStatus(ApplicationStatus.ARCHIVED);
         verify(applicationRepository, times(1)).update(application);
         verify(applicationAlertService, times(1)).deleteAll(APPLICATION_ID);
         verify(clientCertificateCrudService).deleteByApplicationId(APPLICATION_ID);
         verify(clientCertificateRequestCrudService).deleteByApplicationId(APPLICATION_ID);
+    }
+
+    @Test
+    public void should_close_in_gravitee_only_what_the_provider_cannot_confirm_when_asked() throws TechnicalException {
+        when(applicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.of(application));
+        when(subscriptionService.findByApplicationAndPlan(GraviteeContext.getExecutionContext(), APPLICATION_ID, null)).thenReturn(
+            Collections.singleton(subscription)
+        );
+        when(subscription.getId()).thenReturn("sub");
+
+        applicationService.archive(GraviteeContext.getExecutionContext(), APPLICATION_ID, true, true);
+
+        verify(federatedSubscriptionsClosureDomainService).closeAllOrInGraviteeOnly(eq(List.of("sub")), eq(true), notNull(AuditInfo.class));
+        verify(federatedSubscriptionsClosureDomainService, never()).closeAll(any(), any());
+        verify(application).setStatus(ApplicationStatus.ARCHIVED);
+    }
+
+    @Test
+    public void should_archive_nothing_when_a_federated_close_is_refused() throws TechnicalException {
+        when(applicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.of(application));
+        when(subscriptionService.findByApplicationAndPlan(GraviteeContext.getExecutionContext(), APPLICATION_ID, null)).thenReturn(
+            Collections.singleton(subscription)
+        );
+        when(subscription.getId()).thenReturn("sub");
+        doThrow(new ValidationDomainException("The provider could not remove the access"))
+            .when(federatedSubscriptionsClosureDomainService)
+            .closeAll(eq(List.of("sub")), notNull(AuditInfo.class));
+
+        assertThrows(ValidationDomainException.class, () ->
+            applicationService.archive(GraviteeContext.getExecutionContext(), APPLICATION_ID)
+        );
+
+        verify(applicationRepository, never()).update(any());
+        verify(apiKeyService, never()).deleteByApplication(any());
+        verify(membershipService, never()).deleteReference(any(), any(), any());
     }
 
     @Test
@@ -139,8 +179,8 @@ public class ApplicationService_ArchiveTest {
 
         applicationService.archive(GraviteeContext.getExecutionContext(), APPLICATION_ID);
 
-        InOrder inOrder = inOrder(closeSubscriptionDomainService, apiKeyService);
-        inOrder.verify(closeSubscriptionDomainService).closeSubscription(eq("sub"), notNull(AuditInfo.class));
+        InOrder inOrder = inOrder(federatedSubscriptionsClosureDomainService, apiKeyService);
+        inOrder.verify(federatedSubscriptionsClosureDomainService).closeAll(eq(List.of("sub")), notNull(AuditInfo.class));
         inOrder.verify(apiKeyService).deleteByApplication(APPLICATION_ID);
     }
 

@@ -27,23 +27,31 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import fixtures.core.model.ApiFixtures;
+import fixtures.core.model.IntegrationFixture;
 import fixtures.core.model.PlanFixtures;
 import fixtures.core.model.SubscriptionFixtures;
+import inmemory.ApiCrudServiceInMemory;
+import inmemory.ClientCertificateCrudServiceInMemory;
 import inmemory.CnReservationCrudServiceInMemory;
+import inmemory.IntegrationCrudServiceInMemory;
 import inmemory.PlanCrudServiceInMemory;
 import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.cn_reservation.crud_service.CnReservationCrudService;
 import io.gravitee.apim.core.cn_reservation.domain_service.CnReservationDomainService;
+import io.gravitee.apim.core.cn_reservation.domain_service.CnReservationDomainService.Reserved;
 import io.gravitee.apim.core.cn_reservation.exception.CnReservedException;
 import io.gravitee.apim.core.cn_reservation.model.CnReservation;
 import io.gravitee.apim.core.exception.TechnicalDomainException;
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.subscription.domain_service.FederatedMtlsApprovalDomainService.Approval;
 import io.gravitee.apim.core.subscription.domain_service.FederatedMtlsApprovalRule;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.query_service.SubscriptionQueryService;
+import io.gravitee.apim.infra.domain_service.cn_reservation.CnReservationDomainServiceImpl;
 import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import io.gravitee.integration.api.command.subscribe.SubscribeCommand;
@@ -55,10 +63,13 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -127,7 +138,9 @@ class FederatedMtlsApprovalDomainServiceImplTest {
             );
         lenient().when(certificateRulesDomainService.checkSubscribe(PLAN_ID, APPLICATION_ID, CALLER)).thenReturn(Optional.of(CN));
         lenient().when(certificateRulesDomainService.hasValidCertificate(APPLICATION_ID)).thenReturn(true);
-        lenient().when(cnReservationDomainService.reserve(ORGANIZATION, APPLICATION_ID, ENVIRONMENT_ID, CN)).thenReturn(RESERVATION);
+        lenient()
+            .when(cnReservationDomainService.reserve(ORGANIZATION, APPLICATION_ID, ENVIRONMENT_ID, CN))
+            .thenReturn(new Reserved(RESERVATION, false));
     }
 
     @AfterEach
@@ -148,7 +161,7 @@ class FederatedMtlsApprovalDomainServiceImplTest {
     void should_reserve_the_recorded_common_name_and_record_the_approval_in_flight() {
         var approval = service.prepare(subscription, plan, CALLER);
 
-        assertThat(approval).isEqualTo(new Approval(ORGANIZATION, CN, "reservation-id", IN_FLIGHT_UNTIL));
+        assertThat(approval).isEqualTo(new Approval(ORGANIZATION, CN, "reservation-id", IN_FLIGHT_UNTIL, false, Date.from(NOW)));
         assertThat(cnReservationCrudService.storage())
             .singleElement()
             .satisfies(reservation -> {
@@ -172,7 +185,7 @@ class FederatedMtlsApprovalDomainServiceImplTest {
     void should_end_the_approval_in_flight() {
         var approval = service.prepare(subscription, plan, CALLER);
 
-        service.finish(approval);
+        service.finish(approval, true);
 
         assertThat(cnReservationCrudService.storage().getFirst().approvalInFlightUntil()).isNull();
     }
@@ -183,7 +196,7 @@ class FederatedMtlsApprovalDomainServiceImplTest {
         TimeProvider.overrideClock(Clock.fixed(NOW.plusSeconds(10), ZoneOffset.UTC));
         var later = service.prepare(subscription, plan, CALLER);
 
-        service.finish(earlier);
+        service.finish(earlier, true);
 
         assertThat(cnReservationCrudService.storage().getFirst().approvalInFlightUntil()).isEqualTo(later.approvalInFlightUntil());
     }
@@ -201,7 +214,9 @@ class FederatedMtlsApprovalDomainServiceImplTest {
             approvalRules
         );
 
-        assertThatCode(() -> failing.finish(new Approval(ORGANIZATION, CN, "reservation-id", IN_FLIGHT_UNTIL))).doesNotThrowAnyException();
+        assertThatCode(() ->
+            failing.finish(new Approval(ORGANIZATION, CN, "reservation-id", IN_FLIGHT_UNTIL, false, Date.from(NOW)), false)
+        ).doesNotThrowAnyException();
         verify(failingStore).clearApprovalInFlight("reservation-id", IN_FLIGHT_UNTIL);
     }
 
@@ -361,6 +376,122 @@ class FederatedMtlsApprovalDomainServiceImplTest {
             .status(SubscriptionEntity.Status.PENDING)
             .federatedMtlsCommonName(commonName)
             .build();
+    }
+
+    @Nested
+    class WithTheReservationService {
+
+        private final ApiCrudServiceInMemory apiCrudService = new ApiCrudServiceInMemory();
+        private final IntegrationCrudServiceInMemory integrationCrudService = new IntegrationCrudServiceInMemory();
+        private FederatedMtlsApprovalDomainServiceImpl approvals;
+
+        @BeforeEach
+        void setUpReservationService() {
+            apiCrudService.initWith(List.of(ApiFixtures.aFederatedApi()));
+            integrationCrudService.initWith(
+                List.of(
+                    IntegrationFixture.anApiIntegration().withAgentState(
+                        new IntegrationAgentState(Set.of("identity", "mtls"), true, ORGANIZATION, ORGANIZATION, Map.of())
+                    )
+                )
+            );
+            var reservations = new CnReservationDomainServiceImpl(
+                cnReservationCrudService,
+                new ClientCertificateCrudServiceInMemory(),
+                subscriptionQueryService,
+                planCrudService,
+                apiCrudService,
+                integrationCrudService,
+                (organizationId, commonName) -> false
+            );
+            approvals = new FederatedMtlsApprovalDomainServiceImpl(
+                certificateRulesDomainService,
+                reservations,
+                cnReservationCrudService,
+                subscriptionQueryService,
+                planCrudService,
+                approvalRules
+            );
+        }
+
+        @AfterEach
+        void tearDownReservationService() {
+            apiCrudService.reset();
+            integrationCrudService.reset();
+        }
+
+        @Test
+        void should_end_the_reservation_it_created_when_nothing_was_sent() {
+            cnReservationCrudService.reset();
+            var approval = approvals.prepare(subscription, plan, CALLER);
+            assertThat(cnReservationCrudService.storage()).singleElement().extracting(CnReservation::sent).isEqualTo(true);
+
+            approvals.finish(approval, false);
+
+            assertThat(cnReservationCrudService.storage()).isEmpty();
+        }
+
+        @Test
+        void should_keep_the_reservation_it_created_once_sent() {
+            cnReservationCrudService.reset();
+
+            approvals.finish(approvals.prepare(subscription, plan, CALLER), true);
+
+            assertThat(cnReservationCrudService.storage())
+                .singleElement()
+                .satisfies(reservation -> {
+                    assertThat(reservation.commonName()).isEqualTo(CN);
+                    assertThat(reservation.approvalInFlightUntil()).isNull();
+                });
+        }
+
+        @Test
+        void should_leave_a_reservation_that_existed_before_when_nothing_was_sent() {
+            approvals.finish(approvals.prepare(subscription, plan, CALLER), false);
+
+            assertThat(cnReservationCrudService.storage())
+                .singleElement()
+                .satisfies(reservation -> {
+                    assertThat(reservation.id()).isEqualTo("reservation-id");
+                    assertThat(reservation.approvalInFlightUntil()).isNull();
+                });
+        }
+
+        @Test
+        void should_leave_the_reservation_a_concurrent_approval_created_when_the_one_reusing_it_sends_nothing() {
+            cnReservationCrudService.reset();
+            approvals.prepare(subscription, plan, CALLER);
+            TimeProvider.overrideClock(Clock.fixed(NOW.plusSeconds(1), ZoneOffset.UTC));
+            var reusing = approvals.prepare(subscription("other-subscription-id", PLAN_ID, CN), plan, CALLER);
+
+            approvals.finish(reusing, false);
+
+            assertThat(cnReservationCrudService.storage()).singleElement().extracting(CnReservation::commonName).isEqualTo(CN);
+        }
+
+        @Test
+        void should_leave_the_reservation_it_created_when_a_concurrent_approval_reused_it_since() {
+            cnReservationCrudService.reset();
+            var creating = approvals.prepare(subscription, plan, CALLER);
+            TimeProvider.overrideClock(Clock.fixed(NOW.plusSeconds(1), ZoneOffset.UTC));
+            approvals.prepare(subscription("other-subscription-id", PLAN_ID, CN), plan, CALLER);
+
+            approvals.finish(creating, false);
+
+            assertThat(cnReservationCrudService.storage()).singleElement().extracting(CnReservation::commonName).isEqualTo(CN);
+        }
+
+        @Test
+        void should_leave_a_reservation_it_created_that_changed_since_when_nothing_was_sent() {
+            cnReservationCrudService.reset();
+            var approval = approvals.prepare(subscription, plan, CALLER);
+            var reservationId = cnReservationCrudService.storage().getFirst().id();
+            cnReservationCrudService.markApprovalInFlight(reservationId, IN_FLIGHT_UNTIL, Date.from(NOW.plusSeconds(1)));
+
+            approvals.finish(approval, false);
+
+            assertThat(cnReservationCrudService.storage()).extracting(CnReservation::id).containsExactly(reservationId);
+        }
     }
 
     private static Plan federatedPlan(String id, String securityType) {

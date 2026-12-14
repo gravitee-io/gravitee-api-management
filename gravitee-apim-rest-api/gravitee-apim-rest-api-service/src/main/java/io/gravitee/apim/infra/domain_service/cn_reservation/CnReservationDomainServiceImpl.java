@@ -86,16 +86,16 @@ public class CnReservationDomainServiceImpl implements CnReservationDomainServic
     }
 
     @Override
-    public CnReservation reserve(String organizationId, String applicationId, String environmentId, String commonName) {
+    public Reserved reserve(String organizationId, String applicationId, String environmentId, String commonName) {
         return take(organizationId, applicationId, environmentId, commonName, true);
     }
 
     @Override
     public CnReservation reserveHeld(String organizationId, String applicationId, String environmentId, String commonName) {
-        return take(organizationId, applicationId, environmentId, commonName, false);
+        return take(organizationId, applicationId, environmentId, commonName, false).reservation();
     }
 
-    private CnReservation take(String organizationId, String applicationId, String environmentId, String commonName, boolean sent) {
+    private Reserved take(String organizationId, String applicationId, String environmentId, String commonName, boolean sent) {
         if (organizationId == null) {
             throw new ValidationDomainException("No Solace organization is recorded for this integration: the CN cannot be reserved");
         }
@@ -104,13 +104,13 @@ public class CnReservationDomainServiceImpl implements CnReservationDomainServic
             if (existing.isEmpty()) {
                 var created = tryCreate(organizationId, applicationId, environmentId, commonName, sent);
                 if (created.isPresent()) {
-                    return created.get();
+                    return new Reserved(created.get(), true);
                 }
                 continue;
             }
             var reservation = existing.get();
             if (reservation.applicationId().equals(applicationId)) {
-                return sent ? keepSent(reservation) : reservation;
+                return new Reserved(sent ? keepSent(reservation) : reservation, false);
             }
             if (holds(reservation)) {
                 throw new CnReservedException(commonName, null);

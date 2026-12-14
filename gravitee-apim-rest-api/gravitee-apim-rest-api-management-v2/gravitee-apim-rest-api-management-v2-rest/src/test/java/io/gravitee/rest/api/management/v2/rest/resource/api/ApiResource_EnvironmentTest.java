@@ -56,7 +56,7 @@ public class ApiResource_EnvironmentTest extends ApiResourceTest {
         Response response = rootTarget(UNKNOWN_API).request().delete();
 
         assertThat(response.getStatus()).isEqualTo(NOT_FOUND_404);
-        verify(apiServiceV4, never()).delete(any(), any(), anyBoolean());
+        verify(apiServiceV4, never()).delete(any(), any(), anyBoolean(), anyBoolean());
     }
 
     @Test

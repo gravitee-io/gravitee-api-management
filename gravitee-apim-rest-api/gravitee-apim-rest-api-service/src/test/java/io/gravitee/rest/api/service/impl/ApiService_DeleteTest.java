@@ -29,7 +29,9 @@ import io.gravitee.apim.core.api.service_provider.ApiLifecycleNotifier;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.TechnicalDomainException;
+import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.portal_page.domain_service.ApiDocumentationCleanupDomainService;
+import io.gravitee.apim.core.subscription.domain_service.FederatedSubscriptionsClosureDomainService;
 import io.gravitee.apim.core.subscription_form.domain_service.RemoveApiFromSubscriptionFormDomainService;
 import io.gravitee.definition.jackson.datatype.GraviteeMapper;
 import io.gravitee.definition.model.DefinitionVersion;
@@ -60,6 +62,7 @@ import io.gravitee.rest.api.service.jackson.filter.ApiPermissionFilter;
 import io.gravitee.rest.api.service.search.SearchEngineService;
 import io.gravitee.rest.api.service.v4.ApiCategoryService;
 import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -112,6 +115,9 @@ public class ApiService_DeleteTest {
 
     @Mock
     private SubscriptionService subscriptionService;
+
+    @Mock
+    private FederatedSubscriptionsClosureDomainService federatedSubscriptionsClosureDomainService;
 
     @Mock
     private AuditService auditService;
@@ -320,6 +326,64 @@ public class ApiService_DeleteTest {
             api.setOrigin(ORIGIN_MANAGEMENT);
             apiService.delete(GraviteeContext.getExecutionContext(), API_ID, false);
         });
+    }
+
+    @Test
+    void should_close_the_subscriptions_of_a_federated_api_before_its_plans() throws TechnicalException {
+        api.setDefinitionVersion(DefinitionVersion.FEDERATED);
+        api.setLifecycleState(LifecycleState.STOPPED);
+        SubscriptionEntity subscription = new SubscriptionEntity();
+        subscription.setId("subscription-id");
+        when(subscriptionService.findByApi(GraviteeContext.getExecutionContext(), API_ID)).thenReturn(Collections.singleton(subscription));
+        when(planService.close(GraviteeContext.getExecutionContext(), PLAN_ID)).thenReturn(planEntity);
+
+        apiService.delete(GraviteeContext.getExecutionContext(), API_ID, true);
+
+        InOrder inOrder = inOrder(federatedSubscriptionsClosureDomainService, planService, apiRepository);
+        inOrder.verify(federatedSubscriptionsClosureDomainService).checkLeftoversAcknowledged(List.of("subscription-id"), false);
+        inOrder.verify(federatedSubscriptionsClosureDomainService).closeAll(eq(List.of("subscription-id")), any());
+        inOrder.verify(planService).close(GraviteeContext.getExecutionContext(), PLAN_ID);
+        inOrder.verify(apiRepository).delete(API_ID);
+    }
+
+    @Test
+    void should_delete_nothing_of_a_federated_api_while_a_close_is_refused() throws TechnicalException {
+        api.setDefinitionVersion(DefinitionVersion.FEDERATED);
+        api.setLifecycleState(LifecycleState.STOPPED);
+        doThrow(new ValidationDomainException("The provider could not remove the access"))
+            .when(federatedSubscriptionsClosureDomainService)
+            .closeAll(any(), any());
+
+        assertThatThrownBy(() -> apiService.delete(GraviteeContext.getExecutionContext(), API_ID, true)).isInstanceOf(
+            ValidationDomainException.class
+        );
+
+        verify(planService, never()).close(any(), any());
+        verify(apiRepository, never()).delete(any());
+    }
+
+    @Test
+    void should_close_no_subscription_of_a_federated_api_that_still_has_a_published_plan() throws TechnicalException {
+        api.setDefinitionVersion(DefinitionVersion.FEDERATED);
+        api.setLifecycleState(LifecycleState.STOPPED);
+        planEntity.setStatus(PlanStatus.PUBLISHED);
+
+        assertThatThrownBy(() -> apiService.delete(GraviteeContext.getExecutionContext(), API_ID, false)).isInstanceOf(
+            ApiNotDeletableException.class
+        );
+
+        verifyNoInteractions(federatedSubscriptionsClosureDomainService);
+    }
+
+    @Test
+    void should_not_involve_the_federated_closure_for_a_v2_api() throws TechnicalException {
+        api.setDefinitionVersion(DefinitionVersion.V2);
+        api.setLifecycleState(LifecycleState.STOPPED);
+        when(planService.findByApi(GraviteeContext.getExecutionContext(), API_ID)).thenReturn(Collections.emptySet());
+
+        apiService.delete(GraviteeContext.getExecutionContext(), API_ID, false);
+
+        verifyNoInteractions(federatedSubscriptionsClosureDomainService);
     }
 
     @Test

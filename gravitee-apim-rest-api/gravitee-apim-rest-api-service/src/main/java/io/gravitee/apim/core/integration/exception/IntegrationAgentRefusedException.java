@@ -19,7 +19,8 @@ import io.gravitee.apim.core.exception.ValidationDomainException;
 import java.util.Map;
 
 /**
- * The integration's agent may not be sent this command now: the integration is held, or its agent was downgraded.
+ * The integration's agent may not be sent this command now: the integration is held, its agent was downgraded, or it is not
+ * connected. Nothing was sent.
  */
 public class IntegrationAgentRefusedException extends ValidationDomainException {
 

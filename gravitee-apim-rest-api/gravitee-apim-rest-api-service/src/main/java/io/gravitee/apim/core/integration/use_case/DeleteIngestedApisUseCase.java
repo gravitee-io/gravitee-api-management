@@ -34,13 +34,15 @@ import io.gravitee.apim.core.documentation.query_service.PageQueryService;
 import io.gravitee.apim.core.membership.domain_service.DeleteMembershipDomainService;
 import io.gravitee.apim.core.plan.domain_service.DeletePlanDomainService;
 import io.gravitee.apim.core.plan.query_service.PlanQueryService;
-import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomainService;
 import io.gravitee.apim.core.subscription.domain_service.DeleteSubscriptionDomainService;
+import io.gravitee.apim.core.subscription.domain_service.FederatedSubscriptionsClosureDomainService;
+import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.query_service.SubscriptionQueryService;
 import io.gravitee.apim.core.subscription_form.domain_service.RemoveApiFromSubscriptionFormDomainService;
 import io.gravitee.common.utils.TimeProvider;
 import io.reactivex.rxjava3.core.Flowable;
 import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import lombok.Builder;
 import lombok.CustomLog;
@@ -54,7 +56,7 @@ public class DeleteIngestedApisUseCase {
     private final ApiQueryService apiQueryService;
     private final PlanQueryService planQueryService;
     private final SubscriptionQueryService subscriptionQueryService;
-    private final CloseSubscriptionDomainService closeSubscriptionDomainService;
+    private final FederatedSubscriptionsClosureDomainService federatedSubscriptionsClosureDomainService;
     private final DeleteSubscriptionDomainService deleteSubscriptionDomainService;
     private final DeletePlanDomainService deletePlanDomainService;
     private final PageQueryService pageQueryService;
@@ -78,6 +80,13 @@ public class DeleteIngestedApisUseCase {
                 ApiFieldFilter.builder().pictureExcluded(true).definitionExcluded(true).build()
             )
             .toList();
+        closeSubscriptionsOf(
+            apisToDelete
+                .stream()
+                .filter(api -> api.getApiLifecycleState() != Api.ApiLifecycleState.PUBLISHED)
+                .toList(),
+            input
+        );
 
         Flowable.fromIterable(apisToDelete)
             .subscribe(
@@ -99,8 +108,36 @@ public class DeleteIngestedApisUseCase {
         return new Output(deletedCounter.get(), skippedCounter.get(), errorCounter.get());
     }
 
+    /**
+     * Refused as a whole, nothing closed or deleted, when a federated close cannot be confirmed or a subscription's access
+     * may remain in the provider without the caller's acknowledgement.
+     */
+    private void closeSubscriptionsOf(List<Api> apis, Input input) {
+        var plans = apis
+            .stream()
+            .flatMap(api -> planQueryService.findAllByApiId(api.getId()).stream())
+            .toList();
+        var subscriptionIds = plans
+            .stream()
+            .flatMap(plan -> subscriptionQueryService.findSubscriptionsByPlan(plan.getId()).stream())
+            .map(SubscriptionEntity::getId)
+            .toList();
+        federatedSubscriptionsClosureDomainService.checkLeftoversAcknowledged(subscriptionIds, input.acknowledged);
+        var activeSubscriptionIds = plans
+            .stream()
+            .flatMap(plan -> subscriptionQueryService.findActiveSubscriptionsByPlan(plan.getId()).stream())
+            .map(SubscriptionEntity::getId)
+            .toList();
+        if (input.closeInGraviteeOnly) {
+            federatedSubscriptionsClosureDomainService.closeAllOrInGraviteeOnly(activeSubscriptionIds, input.acknowledged, input.auditInfo);
+        } else {
+            federatedSubscriptionsClosureDomainService.closeAll(activeSubscriptionIds, input.auditInfo);
+        }
+        federatedSubscriptionsClosureDomainService.endWatchedLeftovers(subscriptionIds, input.auditInfo);
+    }
+
     @Builder
-    public record Input(String integrationId, AuditInfo auditInfo) {}
+    public record Input(String integrationId, AuditInfo auditInfo, boolean closeInGraviteeOnly, boolean acknowledged) {}
 
     public record Output(int deleted, int skipped, int errors) {}
 
@@ -110,14 +147,6 @@ public class DeleteIngestedApisUseCase {
         planQueryService
             .findAllByApiId(apiId)
             .forEach(plan -> {
-                //Close active Subscriptions
-                subscriptionQueryService
-                    .findActiveSubscriptionsByPlan(plan.getId())
-                    .forEach(activeSubscription ->
-                        closeSubscriptionDomainService.closeSubscription(activeSubscription.getId(), api, auditInfo)
-                    );
-
-                //Delete all subscriptions
                 subscriptionQueryService
                     .findSubscriptionsByPlan(plan.getId())
                     .forEach(subscription -> deleteSubscriptionDomainService.delete(subscription, auditInfo));

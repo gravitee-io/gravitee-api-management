@@ -33,6 +33,8 @@ import fixtures.core.model.AsyncJobFixture;
 import fixtures.core.model.IntegrationApiFixtures;
 import fixtures.core.model.IntegrationFixture;
 import fixtures.core.model.LicenseFixtures;
+import fixtures.core.model.PlanFixtures;
+import fixtures.core.model.SubscriptionFixtures;
 import inmemory.ApiCrudServiceInMemory;
 import inmemory.ApplicationCrudServiceInMemory;
 import inmemory.ApplicationQueryServiceInMemory;
@@ -42,12 +44,16 @@ import inmemory.CnReservationCrudServiceInMemory;
 import inmemory.InMemoryAlternative;
 import inmemory.IntegrationAgentInMemory;
 import inmemory.IntegrationCrudServiceInMemory;
+import inmemory.PlanCrudServiceInMemory;
+import inmemory.SubscriptionCrudServiceInMemory;
 import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.async_job.model.AsyncJob;
 import io.gravitee.apim.core.cn_reservation.domain_service.CnReservationDomainService;
 import io.gravitee.apim.core.cn_reservation.model.CnReservation;
 import io.gravitee.apim.core.group.model.Group;
+import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.membership.model.Membership;
+import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.common.http.HttpStatusCode;
 import io.gravitee.node.api.license.LicenseManager;
@@ -135,6 +141,12 @@ public class IntegrationResourceTest extends AbstractResourceTest {
 
     @Autowired
     ApiCrudServiceInMemory apiCrudServiceInMemory;
+
+    @Autowired
+    PlanCrudServiceInMemory planCrudServiceInMemory;
+
+    @Autowired
+    SubscriptionCrudServiceInMemory subscriptionCrudServiceInMemory;
 
     @Autowired
     IntegrationAgentInMemory integrationAgentInMemory;
@@ -229,7 +241,10 @@ public class IntegrationResourceTest extends AbstractResourceTest {
             asyncJobCrudServiceInMemory,
             membershipQueryServiceInMemory,
             integrationAgentInMemory,
-            applicationQueryServiceInMemory
+            applicationQueryServiceInMemory,
+            applicationCrudServiceInMemory,
+            planCrudServiceInMemory,
+            subscriptionCrudServiceInMemory
         ).forEach(InMemoryAlternative::reset);
         GraviteeContext.cleanContext();
         reset(licenseManager, applicationService);
@@ -925,6 +940,69 @@ public class IntegrationResourceTest extends AbstractResourceTest {
             Response response = target.path("/apis").request().delete();
 
             assertThat(response)
+                .hasStatus(OK_200)
+                .asEntity(DeletedIngestedApisResponse.class)
+                .isEqualTo(new DeletedIngestedApisResponse().deleted(1).skipped(0).errors(0));
+        }
+
+        @Test
+        void should_delete_a_subscription_closed_in_gravitee_only_only_with_the_acknowledgement() {
+            var api = ApiFixtures.aFederatedApi().toBuilder().apiLifecycleState(Api.ApiLifecycleState.UNPUBLISHED).build();
+            apiCrudServiceInMemory.initWith(List.of(api));
+            planCrudServiceInMemory.initWith(List.of(PlanFixtures.aFederatedPlan()));
+            subscriptionCrudServiceInMemory.initWith(
+                List.of(
+                    SubscriptionFixtures.aSubscription()
+                        .toBuilder()
+                        .apiId(api.getId())
+                        .referenceId(api.getId())
+                        .planId(PlanFixtures.aFederatedPlan().getId())
+                        .status(SubscriptionEntity.Status.CLOSED)
+                        .metadata(Map.of("closedInGraviteeOnly", "true"))
+                        .build()
+                )
+            );
+
+            Response refused = target.path("/apis").request().delete();
+            Response deleted = target.path("/apis").queryParam("acknowledged", true).request().delete();
+
+            assertThat(refused).hasStatus(BAD_REQUEST_400);
+            assertThat(deleted)
+                .hasStatus(OK_200)
+                .asEntity(DeletedIngestedApisResponse.class)
+                .isEqualTo(new DeletedIngestedApisResponse().deleted(1).skipped(0).errors(0));
+            assertThat(subscriptionCrudServiceInMemory.storage()).isEmpty();
+        }
+
+        @Test
+        void should_let_an_environment_administrator_close_in_gravitee_only_while_the_agent_is_offline() {
+            var api = ApiFixtures.aFederatedApi().toBuilder().apiLifecycleState(Api.ApiLifecycleState.UNPUBLISHED).build();
+            apiCrudServiceInMemory.initWith(List.of(api));
+            planCrudServiceInMemory.initWith(List.of(PlanFixtures.aFederatedPlan()));
+            subscriptionCrudServiceInMemory.initWith(
+                List.of(
+                    SubscriptionFixtures.aSubscription()
+                        .toBuilder()
+                        .apiId(api.getId())
+                        .referenceId(api.getId())
+                        .planId(PlanFixtures.aFederatedPlan().getId())
+                        .status(SubscriptionEntity.Status.ACCEPTED)
+                        .build()
+                )
+            );
+            applicationCrudServiceInMemory.initWith(List.of(BaseApplicationEntity.builder().id("application-id").build()));
+            integrationAgentInMemory.configureAgentFor(INTEGRATION_ID, IntegrationAgent.Status.DISCONNECTED);
+
+            Response refused = target.path("/apis").request().delete();
+            Response deleted = target
+                .path("/apis")
+                .queryParam("closeInGraviteeOnly", true)
+                .queryParam("acknowledged", true)
+                .request()
+                .delete();
+
+            assertThat(refused).hasStatus(BAD_REQUEST_400);
+            assertThat(deleted)
                 .hasStatus(OK_200)
                 .asEntity(DeletedIngestedApisResponse.class)
                 .isEqualTo(new DeletedIngestedApisResponse().deleted(1).skipped(0).errors(0));

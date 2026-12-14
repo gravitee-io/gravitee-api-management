@@ -25,6 +25,7 @@ import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
 import io.gravitee.apim.core.subscription.model.crd.SubscriptionCRDSpec;
 import io.gravitee.apim.core.subscription.query_service.SubscriptionQueryService;
 import io.gravitee.apim.core.subscription.use_case.AcceptSubscriptionUseCase;
+import io.gravitee.apim.core.subscription.use_case.CloseInGraviteeOnlyUseCase;
 import io.gravitee.apim.core.subscription.use_case.CloseSubscriptionUseCase;
 import io.gravitee.apim.core.subscription.use_case.DeleteSubscriptionSpecUseCase;
 import io.gravitee.apim.core.subscription.use_case.ImportSubscriptionCRDUseCase;
@@ -114,6 +115,9 @@ public class ApiSubscriptionsResource extends AbstractResource {
 
     @Inject
     private CloseSubscriptionUseCase closeSubscriptionUsecase;
+
+    @Inject
+    private CloseInGraviteeOnlyUseCase closeInGraviteeOnlyUseCase;
 
     @Inject
     private AcceptSubscriptionUseCase acceptSubscriptionUsecase;
@@ -521,6 +525,59 @@ public class ApiSubscriptionsResource extends AbstractResource {
                 .build()
         );
         return Response.ok(subscriptionMapper.map(result.subscription())).build();
+    }
+
+    @POST
+    @Path("/{subscriptionId}/_close-in-gravitee-only")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    @Permissions({ @Permission(value = RolePermission.API_SUBSCRIPTION, acls = { RolePermissionAction.UPDATE }) })
+    public Response closeApiSubscriptionInGraviteeOnly(
+        @PathParam("subscriptionId") String subscriptionId,
+        CloseSubscriptionInGraviteeOnly closeSubscriptionInGraviteeOnly
+    ) {
+        if (!isEnvironmentAdmin()) {
+            throw new ForbiddenAccessException();
+        }
+        final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+        final var user = getAuthenticatedUserDetails();
+        var result = closeInGraviteeOnlyUseCase.execute(
+            new CloseInGraviteeOnlyUseCase.Input(
+                apiId,
+                subscriptionId,
+                closeSubscriptionInGraviteeOnly != null && Boolean.TRUE.equals(closeSubscriptionInGraviteeOnly.getAcknowledged()),
+                AuditInfo.builder()
+                    .organizationId(executionContext.getOrganizationId())
+                    .environmentId(executionContext.getEnvironmentId())
+                    .actor(
+                        AuditActor.builder()
+                            .userId(user.getUsername())
+                            .userSource(user.getSource())
+                            .userSourceId(user.getSourceId())
+                            .build()
+                    )
+                    .build()
+            )
+        );
+        return Response.ok(
+            new SubscriptionClosedInGraviteeOnly()
+                .closed(result.closed())
+                .warning(result.warning())
+                .accessRequests(
+                    result
+                        .accessRequests()
+                        .stream()
+                        .map(accessRequest ->
+                            new FederatedAccessRequest()
+                                .subscriptionId(accessRequest.subscriptionId())
+                                .registrationId(accessRequest.registrationId())
+                                .accessRequestId(accessRequest.accessRequestId())
+                                .identityConfirmed(accessRequest.identityConfirmed())
+                        )
+                        .toList()
+                )
+                .subscription(subscriptionMapper.map(result.subscription()))
+        ).build();
     }
 
     @POST

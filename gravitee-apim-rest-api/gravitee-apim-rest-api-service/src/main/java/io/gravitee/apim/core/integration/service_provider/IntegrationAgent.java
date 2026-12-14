@@ -24,10 +24,14 @@ import io.gravitee.definition.model.federation.SubscriptionParameter;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Single;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
 public interface IntegrationAgent {
+    /** How long a read of the agent's status is waited for before a close: an unknown reading refuses nothing. */
+    Duration STATUS_READ_TIMEOUT = Duration.ofSeconds(5);
+
     /**
      * Returns the status of the Agent for an integration
      * @param integrationId The integration id

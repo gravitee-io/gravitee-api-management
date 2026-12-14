@@ -17,11 +17,13 @@ package architecture;
 
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.assignableTo;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.subscription.domain_service.AcceptSubscriptionDomainService;
+import io.gravitee.apim.core.subscription.domain_service.FederatedSubscriptionsClosureDomainService;
 import io.gravitee.apim.core.subscription.use_case.AcceptSubscriptionUseCase;
 import io.gravitee.apim.infra.domain_service.application_certificates.ClientCertificateDomainServiceImpl;
 import io.gravitee.apim.infra.domain_service.application_certificates.FederatedMtlsCertificateRulesDomainServiceImpl;
@@ -61,5 +63,25 @@ public class CertificateWritePathRulesTest extends AbstractApimArchitectureTest 
                     .or(assignableTo(AcceptSubscriptionUseCase.class))
             )
             .check(classes);
+    }
+
+    @Test
+    public void only_the_application_archive_should_close_federated_subscriptions() {
+        // The closure sends commands to the agent: the certificate writes of ApplicationServiceImpl must not reach it.
+        var callers = new ClassFileImporter()
+            .importClasses(ApplicationServiceImpl.class)
+            .get(ApplicationServiceImpl.class)
+            .getCodeUnits()
+            .stream()
+            .filter(codeUnit ->
+                codeUnit
+                    .getCallsFromSelf()
+                    .stream()
+                    .anyMatch(call -> call.getTargetOwner().isAssignableTo(FederatedSubscriptionsClosureDomainService.class))
+            )
+            .map(codeUnit -> codeUnit.getName())
+            .toList();
+
+        assertThat(callers).containsOnly("archive");
     }
 }

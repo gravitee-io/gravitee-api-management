@@ -44,6 +44,10 @@ public interface SubscriptionMapper {
     @Mapping(target = "consumerMessage", source = "request")
     @Mapping(target = "publisherMessage", source = "reason")
     @Mapping(target = "consumerConfiguration", source = "configuration")
+    @Mapping(
+        target = "brokerAccessStillLive",
+        expression = "java(brokerAccessStillLive(subscriptionEntity.getStatus() == io.gravitee.rest.api.model.SubscriptionStatus.PAUSED, subscriptionEntity.getFederatedMtlsCommonName()))"
+    )
     Subscription map(SubscriptionEntity subscriptionEntity);
 
     @Mapping(target = "api.id", source = "apiId")
@@ -54,7 +58,16 @@ public interface SubscriptionMapper {
     @Mapping(target = "consumerMessage", source = "requestMessage")
     @Mapping(target = "publisherMessage", source = "reasonMessage")
     @Mapping(target = "consumerConfiguration", source = "configuration")
+    @Mapping(
+        target = "brokerAccessStillLive",
+        expression = "java(brokerAccessStillLive(subscriptionEntity.getStatus() == io.gravitee.apim.core.subscription.model.SubscriptionEntity.Status.PAUSED, subscriptionEntity.getFederatedMtlsCommonName()))"
+    )
     Subscription map(io.gravitee.apim.core.subscription.model.SubscriptionEntity subscriptionEntity);
+
+    /** Pausing changes nothing in the provider: a paused federated mTLS subscription keeps its broker access. */
+    default Boolean brokerAccessStillLive(boolean paused, String federatedMtlsCommonName) {
+        return paused && federatedMtlsCommonName != null ? Boolean.TRUE : null;
+    }
 
     @Mapping(target = "integrationError", ignore = true)
     AcceptedSubscription mapToAccepted(Subscription subscription);

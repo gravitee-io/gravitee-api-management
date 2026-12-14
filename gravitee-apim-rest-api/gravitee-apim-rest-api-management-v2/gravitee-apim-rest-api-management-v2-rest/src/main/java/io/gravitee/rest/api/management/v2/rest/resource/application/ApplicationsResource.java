@@ -30,13 +30,16 @@ import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.rest.annotation.Permission;
 import io.gravitee.rest.api.rest.annotation.Permissions;
+import io.gravitee.rest.api.service.ApplicationService;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.ApplicationNotFoundException;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
 import jakarta.inject.Inject;
 import jakarta.validation.Valid;
+import jakarta.ws.rs.POST;
 import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.container.ResourceContext;
@@ -64,6 +67,9 @@ public class ApplicationsResource extends AbstractResource {
 
     @Inject
     private ApplicationCrudService applicationCrudService;
+
+    @Inject
+    private ApplicationService applicationService;
 
     @PUT
     @Path("/_import/crd")
@@ -98,6 +104,24 @@ public class ApplicationsResource extends AbstractResource {
     @Path("{applicationId}")
     public ApplicationResource getApplicationResource() {
         return resourceContext.getResource(ApplicationResource.class);
+    }
+
+    @POST
+    @Path("/{applicationId}/_archive")
+    @Permissions({ @Permission(value = RolePermission.APPLICATION_DEFINITION, acls = RolePermissionAction.DELETE) })
+    public Response archiveApplication(
+        @PathParam("applicationId") String applicationId,
+        @QueryParam("closeInGraviteeOnly") boolean closeInGraviteeOnly,
+        @QueryParam("acknowledged") boolean acknowledged
+    ) {
+        var executionContext = GraviteeContext.getExecutionContext();
+        // Throws when the application belongs to another environment.
+        applicationCrudService.findById(applicationId, executionContext.getEnvironmentId());
+        if (closeInGraviteeOnly && !isEnvironmentAdmin()) {
+            throw new ForbiddenAccessException();
+        }
+        applicationService.archive(executionContext, applicationId, closeInGraviteeOnly, acknowledged);
+        return Response.noContent().build();
     }
 
     private void authorizeImport(String applicationId, String environmentId) {

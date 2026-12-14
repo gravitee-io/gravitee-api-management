@@ -42,11 +42,11 @@ import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtl
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
-import io.gravitee.apim.core.integration.model.IntegrationSubscription;
 import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
 import io.gravitee.apim.core.plan.domain_service.PlanExcludedGroupsDomainService;
 import io.gravitee.apim.core.subscription.domain_service.AcceptSubscriptionDomainService;
 import io.gravitee.apim.core.subscription.domain_service.RejectSubscriptionDomainService;
+import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.infra.adapter.SubscriptionAdapter;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.common.security.PKCS7Utils;
@@ -158,7 +158,6 @@ import java.util.Base64;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -749,7 +748,11 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
             subscription.setClientId(clientId);
             subscription.setClientCertificate(clientCertificate);
             subscription.setFederatedMtlsCommonName(federatedMtlsCommonName);
-            subscription.setMetadata(withStoredIdentityKeys(newSubscriptionEntity.getMetadata(), null));
+            subscription.setMetadata(
+                isFederated(genericPlanEntity)
+                    ? FederatedSubscriptionMetadata.withStoredApimOnlyKeys(newSubscriptionEntity.getMetadata(), null).orElse(null)
+                    : newSubscriptionEntity.getMetadata()
+            );
             subscription.setOrigin(newSubscriptionEntity.getOrigin().name());
 
             setSubscriptionConfig(newSubscriptionEntity.getConfiguration(), subscription);
@@ -837,7 +840,14 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
                 process.setStartingAt(new Date());
                 process.setCustomApiKey(customApiKey);
                 // Do process
-                return process(executionContext, process, SUBSCRIPTION_SYSTEM_VALIDATOR);
+                try {
+                    return process(executionContext, process, SUBSCRIPTION_SYSTEM_VALIDATOR);
+                } catch (RuntimeException e) {
+                    if (isFederated(genericPlanEntity)) {
+                        deleteIfNothingWasSent(subscription.getId(), e);
+                    }
+                    throw e;
+                }
             } else {
                 SubscriptionEntity paramSubscription = convert(subscription);
                 // If the request contains html elements, we remove them
@@ -1142,10 +1152,11 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
             subscription.setFailureCause(null);
             setSubscriptionConfig(subscriptionConfigEntity.getConfiguration(), subscription);
             subscription.setMetadata(
-                withStoredIdentityKeys(
-                    federated ? federatedMetadata : subscriptionConfigEntity.getMetadata(),
-                    previousSubscription.getMetadata()
-                )
+                federated
+                    ? FederatedSubscriptionMetadata.withStoredApimOnlyKeys(federatedMetadata, previousSubscription.getMetadata()).orElse(
+                        null
+                    )
+                    : subscriptionConfigEntity.getMetadata()
             );
 
             subscription = updateUnlessAlreadySubscribed(subscription, subscription.getPlan());
@@ -1235,32 +1246,6 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
         }
     }
 
-    /**
-     * The identity keys are written from the agent's reply only: a caller's metadata can neither set, change nor remove
-     * them, so the stored ones are kept.
-     */
-    private static Map<String, String> withStoredIdentityKeys(Map<String, String> callerMetadata, Map<String, String> storedMetadata) {
-        if (callerMetadata == null && (storedMetadata == null || storedMetadata.isEmpty())) {
-            return null;
-        }
-        var metadata = new HashMap<String, String>();
-        if (callerMetadata != null) {
-            callerMetadata.forEach((key, value) -> {
-                if (!IntegrationSubscription.IDENTITY_METADATA_KEYS.contains(key)) {
-                    metadata.put(key, value);
-                }
-            });
-        }
-        if (storedMetadata != null) {
-            IntegrationSubscription.IDENTITY_METADATA_KEYS.forEach(key -> {
-                if (storedMetadata.containsKey(key)) {
-                    metadata.put(key, storedMetadata.get(key));
-                }
-            });
-        }
-        return metadata;
-    }
-
     private AuditInfo federatedMtlsCaller(ExecutionContext executionContext) {
         return AuditInfo.builder()
             .organizationId(executionContext.getOrganizationId())
@@ -1298,6 +1283,26 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
                 e.addSuppressed(deleteFailure);
             }
             throw e;
+        }
+    }
+
+    /**
+     * An auto-validated federated subscription whose approval was refused before anything was sent to the provider is
+     * removed, so that the consumer can subscribe again: no owner would ever be asked to process it.
+     */
+    private void deleteIfNothingWasSent(String subscriptionId, RuntimeException refusal) {
+        try {
+            var stored = subscriptionRepository.findById(subscriptionId);
+            if (
+                stored.isPresent() &&
+                stored.get().getStatus() == Subscription.Status.PENDING &&
+                (stored.get().getMetadata() == null ||
+                    !stored.get().getMetadata().containsKey(FederatedSubscriptionMetadata.SUBSCRIBE_COMMAND_SENT_AT))
+            ) {
+                subscriptionRepository.delete(subscriptionId);
+            }
+        } catch (TechnicalException | RuntimeException e) {
+            refusal.addSuppressed(e);
         }
     }
 
@@ -1387,10 +1392,12 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
                 Subscription previousSubscription = new Subscription(subscription);
                 setSubscriptionConfig(updateSubscription.getConfiguration(), subscription);
                 subscription.setMetadata(
-                    withStoredIdentityKeys(
-                        federated ? federatedMetadata : updateSubscription.getMetadata(),
-                        previousSubscription.getMetadata()
-                    )
+                    federated
+                        ? FederatedSubscriptionMetadata.withStoredApimOnlyKeys(
+                            federatedMetadata,
+                            previousSubscription.getMetadata()
+                        ).orElse(null)
+                        : updateSubscription.getMetadata()
                 );
                 subscription.setUpdatedAt(new Date());
                 subscription.setStartingAt(updateSubscription.getStartingAt());
@@ -2670,6 +2677,7 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
             }
         }
         entity.setMetadata(subscription.getMetadata());
+        entity.setFederatedMtlsCommonName(subscription.getFederatedMtlsCommonName());
         entity.setFailureCause(subscription.getFailureCause());
         entity.setOrigin(subscription.getOrigin());
         return entity;

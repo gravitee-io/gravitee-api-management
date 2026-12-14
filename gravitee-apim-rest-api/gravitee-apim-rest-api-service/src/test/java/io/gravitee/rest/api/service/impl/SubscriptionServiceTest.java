@@ -61,6 +61,7 @@ import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDo
 import io.gravitee.apim.core.notification.model.UserNotificationTemplateData;
 import io.gravitee.apim.core.subscription.domain_service.AcceptSubscriptionDomainService;
 import io.gravitee.apim.core.subscription.domain_service.RejectSubscriptionDomainService;
+import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.infra.adapter.SubscriptionAdapter;
 import io.gravitee.apim.infra.adapter.SubscriptionAdapterImpl;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDeserializer;
@@ -174,6 +175,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
 import java.util.stream.Stream;
 import org.apache.commons.lang3.time.FastDateFormat;
@@ -3305,7 +3307,101 @@ public class SubscriptionServiceTest {
     }
 
     @Test
-    public void shouldDropIdentityKeysFromTheCallerMetadataOnCreate() throws Exception {
+    public void shouldDropIdentityKeysFromTheCallerMetadataOnCreateOnAFederatedPlan() throws Exception {
+        planEntityV4.setDefinitionVersion(DefinitionVersion.FEDERATED);
+        planEntityV4.setValidation(MANUAL);
+        when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN_ID)).thenReturn(planEntityV4);
+        when(applicationService.findById(GraviteeContext.getExecutionContext(), APPLICATION_ID)).thenReturn(application);
+        when(subscriptionRepository.create(any())).thenAnswer(returnsFirstArg());
+        SecurityContextHolder.setContext(generateSecurityContext());
+        var newSubscription = new NewSubscriptionEntity(PLAN_ID, APPLICATION_ID);
+        newSubscription.setMetadata(callerMetadataWithIdentityKeys());
+
+        subscriptionService.create(GraviteeContext.getExecutionContext(), newSubscription);
+
+        ArgumentCaptor<Subscription> created = ArgumentCaptor.forClass(Subscription.class);
+        verify(subscriptionRepository).create(created.capture());
+        assertThat(created.getValue().getMetadata()).containsExactly(Map.entry("key", "value"));
+    }
+
+    @Test
+    public void shouldRemoveAnAutoValidatedFederatedSubscriptionWhoseApprovalIsRefusedBeforeAnythingIsSent() throws Exception {
+        var created = givenAnAutoValidatedPlanWhoseAcceptIsRefused(DefinitionVersion.FEDERATED, Subscription.Status.PENDING, Map.of());
+
+        assertThatThrownBy(() ->
+            subscriptionService.create(GraviteeContext.getExecutionContext(), new NewSubscriptionEntity(PLAN_ID, APPLICATION_ID))
+        ).isInstanceOf(ValidationDomainException.class);
+
+        verify(subscriptionRepository).delete(created.get().getId());
+    }
+
+    @Test
+    public void shouldKeepAnAutoValidatedFederatedSubscriptionWhoseSubscribeWasSent() throws Exception {
+        givenAnAutoValidatedPlanWhoseAcceptIsRefused(
+            DefinitionVersion.FEDERATED,
+            Subscription.Status.PENDING,
+            Map.of(FederatedSubscriptionMetadata.SUBSCRIBE_COMMAND_SENT_AT, "1")
+        );
+
+        assertThatThrownBy(() ->
+            subscriptionService.create(GraviteeContext.getExecutionContext(), new NewSubscriptionEntity(PLAN_ID, APPLICATION_ID))
+        ).isInstanceOf(ValidationDomainException.class);
+
+        verify(subscriptionRepository, never()).delete(any());
+    }
+
+    @Test
+    public void shouldKeepAnAutoValidatedFederatedSubscriptionAcceptedMeanwhile() throws Exception {
+        givenAnAutoValidatedPlanWhoseAcceptIsRefused(DefinitionVersion.FEDERATED, Subscription.Status.ACCEPTED, Map.of());
+
+        assertThatThrownBy(() ->
+            subscriptionService.create(GraviteeContext.getExecutionContext(), new NewSubscriptionEntity(PLAN_ID, APPLICATION_ID))
+        ).isInstanceOf(ValidationDomainException.class);
+
+        verify(subscriptionRepository, never()).delete(any());
+    }
+
+    @Test
+    public void shouldKeepAnAutoValidatedSubscriptionWhoseAcceptFailsOnAPlanThatIsNotFederated() throws Exception {
+        givenAnAutoValidatedPlanWhoseAcceptIsRefused(DefinitionVersion.V4, Subscription.Status.PENDING, Map.of());
+
+        assertThatThrownBy(() ->
+            subscriptionService.create(GraviteeContext.getExecutionContext(), new NewSubscriptionEntity(PLAN_ID, APPLICATION_ID))
+        ).isInstanceOf(ValidationDomainException.class);
+
+        verify(subscriptionRepository, never()).delete(any());
+    }
+
+    private AtomicReference<Subscription> givenAnAutoValidatedPlanWhoseAcceptIsRefused(
+        DefinitionVersion definitionVersion,
+        Subscription.Status storedStatus,
+        Map<String, String> storedMetadata
+    ) throws Exception {
+        planEntityV4.setDefinitionVersion(definitionVersion);
+        planEntityV4.setValidation(AUTO);
+        when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN_ID)).thenReturn(planEntityV4);
+        when(applicationService.findById(GraviteeContext.getExecutionContext(), APPLICATION_ID)).thenReturn(application);
+        var created = new AtomicReference<Subscription>();
+        when(subscriptionRepository.create(any())).thenAnswer(invocation -> {
+            Subscription subscription = invocation.getArgument(0);
+            created.set(subscription);
+            return subscription;
+        });
+        when(subscriptionRepository.findById(any())).thenAnswer(invocation -> {
+            var stored = new Subscription(created.get());
+            stored.setStatus(storedStatus);
+            stored.setMetadata(storedMetadata);
+            return Optional.of(stored);
+        });
+        when(acceptSubscriptionDomainService.autoAccept(any(), any(), any(), any(), any(), any())).thenThrow(
+            new ValidationDomainException("Approving the federated mTLS subscription is refused")
+        );
+        SecurityContextHolder.setContext(generateSecurityContext());
+        return created;
+    }
+
+    @Test
+    public void shouldStoreTheCallerMetadataAsIsOnCreateOnAPlanThatIsNotFederated() throws Exception {
         planEntity.setSecurity(PlanSecurityType.MTLS);
         application.setSettings(ApplicationSettings.builder().tls(TlsSettings.builder().clientCertificate("certificate").build()).build());
         when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN_ID)).thenReturn(planEntity);
@@ -3320,16 +3416,13 @@ public class SubscriptionServiceTest {
 
         ArgumentCaptor<Subscription> created = ArgumentCaptor.forClass(Subscription.class);
         verify(subscriptionRepository).create(created.capture());
-        assertThat(created.getValue().getMetadata()).containsExactly(Map.entry("key", "value"));
+        assertThat(created.getValue().getMetadata()).isEqualTo(callerMetadataWithIdentityKeys());
     }
 
     @Test
-    public void shouldKeepTheStoredIdentityKeysOnUpdate() throws Exception {
-        Subscription subscription = buildTestSubscription(ACCEPTED);
-        subscription.setMetadata(storedMetadataWithIdentityKeys());
-        when(subscriptionRepository.findById(SUBSCRIPTION_ID)).thenReturn(Optional.of(subscription));
+    public void shouldKeepTheStoredIdentityKeysOnUpdateOnAFederatedPlan() throws Exception {
+        givenASubscriptionOnAManualPlan(DefinitionVersion.FEDERATED, Subscription.Status.PENDING, storedMetadataWithIdentityKeys());
         when(subscriptionRepository.update(any())).thenAnswer(returnsFirstArg());
-        when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN_ID)).thenReturn(planEntity);
         UpdateSubscriptionEntity update = new UpdateSubscriptionEntity();
         update.setId(SUBSCRIPTION_ID);
         update.setMetadata(callerMetadataWithIdentityKeys());
@@ -3344,7 +3437,43 @@ public class SubscriptionServiceTest {
     }
 
     @Test
-    public void shouldKeepTheStoredIdentityKeysOnAConfigurationUpdate() throws TechnicalException {
+    public void shouldLetTheCallerChangeTheIdentityKeysOnUpdateOnAPlanThatIsNotFederated() throws Exception {
+        Subscription subscription = buildTestSubscription(ACCEPTED);
+        subscription.setMetadata(storedMetadataWithIdentityKeys());
+        when(subscriptionRepository.findById(SUBSCRIPTION_ID)).thenReturn(Optional.of(subscription));
+        when(subscriptionRepository.update(any())).thenAnswer(returnsFirstArg());
+        when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN_ID)).thenReturn(planEntity);
+        UpdateSubscriptionEntity update = new UpdateSubscriptionEntity();
+        update.setId(SUBSCRIPTION_ID);
+        update.setMetadata(callerMetadataWithIdentityKeys());
+
+        subscriptionService.update(GraviteeContext.getExecutionContext(), update);
+
+        ArgumentCaptor<Subscription> updated = ArgumentCaptor.forClass(Subscription.class);
+        verify(subscriptionRepository).update(updated.capture());
+        assertThat(updated.getValue().getMetadata()).isEqualTo(callerMetadataWithIdentityKeys());
+    }
+
+    @Test
+    public void shouldKeepTheStoredIdentityKeysOnAConfigurationUpdateOnAFederatedPlan() throws TechnicalException {
+        givenASubscriptionOnAManualPlan(DefinitionVersion.FEDERATED, Subscription.Status.PENDING, storedMetadataWithIdentityKeys());
+        when(subscriptionRepository.update(any())).thenAnswer(returnsFirstArg());
+        UpdateSubscriptionConfigurationEntity update = new UpdateSubscriptionConfigurationEntity();
+        update.setSubscriptionId(SUBSCRIPTION_ID);
+        update.setMetadata(callerMetadataWithIdentityKeys());
+        update.setUpdateMetadata(true);
+
+        subscriptionService.update(GraviteeContext.getExecutionContext(), update);
+
+        ArgumentCaptor<Subscription> updated = ArgumentCaptor.forClass(Subscription.class);
+        verify(subscriptionRepository).update(updated.capture());
+        assertThat(updated.getValue().getMetadata()).isEqualTo(
+            Map.of("key", "value", "registrationId", "registration-1", "identityConfirmed", "true")
+        );
+    }
+
+    @Test
+    public void shouldLetTheCallerChangeTheIdentityKeysOnAConfigurationUpdateOnAPlanThatIsNotFederated() throws TechnicalException {
         io.gravitee.rest.api.model.v4.plan.PlanEntity planV4 = new io.gravitee.rest.api.model.v4.plan.PlanEntity();
         planV4.setValidation(AUTO);
         planV4.setMode(PlanMode.PUSH);
@@ -3368,9 +3497,7 @@ public class SubscriptionServiceTest {
 
         ArgumentCaptor<Subscription> updated = ArgumentCaptor.forClass(Subscription.class);
         verify(subscriptionRepository).update(updated.capture());
-        assertThat(updated.getValue().getMetadata()).isEqualTo(
-            Map.of("key", "value", "registrationId", "registration-1", "identityConfirmed", "true")
-        );
+        assertThat(updated.getValue().getMetadata()).isEqualTo(callerMetadataWithIdentityKeys());
     }
 
     private static Map<String, String> callerMetadataWithIdentityKeys() {

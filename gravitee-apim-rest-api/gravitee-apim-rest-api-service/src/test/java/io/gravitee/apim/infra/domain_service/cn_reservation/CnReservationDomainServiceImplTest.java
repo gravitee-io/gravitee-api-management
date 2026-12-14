@@ -281,8 +281,10 @@ class CnReservationDomainServiceImplTest {
                 List.of(cert("c1", APPLICATION_ID, "consumer_alpha", days(10)), cert("c2", APPLICATION_ID, "consumer_alpha", days(40)))
             );
 
-            var reservation = service.reserve(ORGANIZATION, APPLICATION_ID, "DEFAULT", "consumer_alpha");
+            var reserved = service.reserve(ORGANIZATION, APPLICATION_ID, "DEFAULT", "consumer_alpha");
+            var reservation = reserved.reservation();
 
+            assertThat(reserved.created()).isTrue();
             assertThat(cnReservationCrudService.storage()).containsExactly(reservation);
             assertThat(reservation.applicationId()).isEqualTo(APPLICATION_ID);
             assertThat(reservation.environmentId()).isEqualTo("DEFAULT");
@@ -318,8 +320,10 @@ class CnReservationDomainServiceImplTest {
             );
             clientCertificateCrudService.initWith(List.of(cert("c1", APPLICATION_ID, "consumer_alpha", days(40))));
 
-            var reservation = service.reserve(ORGANIZATION, APPLICATION_ID, "DEFAULT", "consumer_alpha");
+            var reserved = service.reserve(ORGANIZATION, APPLICATION_ID, "DEFAULT", "consumer_alpha");
+            var reservation = reserved.reservation();
 
+            assertThat(reserved.created()).isFalse();
             assertThat(reservation.id()).isEqualTo("r1");
             assertThat(reservation.sent()).isTrue();
             assertThat(reservation.latestCertificateExpiry()).isEqualTo(days(40));

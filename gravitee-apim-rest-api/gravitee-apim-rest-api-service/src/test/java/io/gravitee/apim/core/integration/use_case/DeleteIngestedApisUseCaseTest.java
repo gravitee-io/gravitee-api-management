@@ -17,6 +17,7 @@ package io.gravitee.apim.core.integration.use_case;
 
 import static fixtures.core.model.MembershipFixtures.anApplicationPrimaryOwnerUserMembership;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import fixtures.ApplicationModelFixtures;
 import fixtures.core.model.ApiFixtures;
@@ -39,6 +40,7 @@ import inmemory.GroupQueryServiceInMemory;
 import inmemory.InMemoryAlternative;
 import inmemory.IndexerInMemory;
 import inmemory.IntegrationAgentInMemory;
+import inmemory.IntegrationCrudServiceInMemory;
 import inmemory.MembershipCrudServiceInMemory;
 import inmemory.MembershipQueryServiceInMemory;
 import inmemory.MetadataCrudServiceInMemory;
@@ -67,6 +69,8 @@ import io.gravitee.apim.core.audit.model.event.SubscriptionAuditEvent;
 import io.gravitee.apim.core.documentation.domain_service.ApiDocumentationDomainService;
 import io.gravitee.apim.core.documentation.domain_service.DeleteApiDocumentationDomainService;
 import io.gravitee.apim.core.documentation.domain_service.UpdateApiDocumentationDomainService;
+import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.membership.domain_service.ApiPrimaryOwnerDomainService;
 import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
 import io.gravitee.apim.core.membership.domain_service.DeleteMembershipDomainService;
@@ -77,6 +81,7 @@ import io.gravitee.apim.core.plan.domain_service.DeletePlanDomainService;
 import io.gravitee.apim.core.search.model.IndexableApi;
 import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomainService;
 import io.gravitee.apim.core.subscription.domain_service.DeleteSubscriptionDomainService;
+import io.gravitee.apim.core.subscription.domain_service.FederatedSubscriptionsClosureDomainService;
 import io.gravitee.apim.core.subscription.domain_service.RejectSubscriptionDomainService;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription_form.domain_service.RemoveApiFromSubscriptionFormDomainService;
@@ -137,6 +142,8 @@ class DeleteIngestedApisUseCaseTest {
     SubscriptionFormCrudServiceInMemory subscriptionFormCrudService = new SubscriptionFormCrudServiceInMemory();
     SubscriptionFormQueryServiceInMemory subscriptionFormQueryService = new SubscriptionFormQueryServiceInMemory();
 
+    IntegrationAgentInMemory integrationAgent = new IntegrationAgentInMemory();
+
     private DeleteIngestedApisUseCase useCase;
 
     @BeforeEach
@@ -170,7 +177,15 @@ class DeleteIngestedApisUseCaseTest {
             rejectSubscriptionDomainService,
             revokeApiKeyDomainService,
             apiCrudServiceInMemory,
-            new IntegrationAgentInMemory()
+            integrationAgent
+        );
+        var federatedSubscriptionsClosureDomainService = new FederatedSubscriptionsClosureDomainService(
+            subscriptionCrudService,
+            apiCrudServiceInMemory,
+            new IntegrationCrudServiceInMemory(),
+            integrationAgent,
+            closeSubscriptionDomainService,
+            rejected -> {}
         );
         var deleteSubscriptionDomainService = new DeleteSubscriptionDomainService(subscriptionCrudService, auditDomainService);
         var deletePlanDomainService = new DeletePlanDomainService(
@@ -226,7 +241,7 @@ class DeleteIngestedApisUseCaseTest {
             apiQueryServiceInMemory,
             planQueryService,
             subscriptionQueryService,
-            closeSubscriptionDomainService,
+            federatedSubscriptionsClosureDomainService,
             deleteSubscriptionDomainService,
             deletePlanDomainService,
             pageQueryService,
@@ -406,6 +421,180 @@ class DeleteIngestedApisUseCaseTest {
                     .properties(Map.of("APPLICATION", "application-id"))
                     .build()
             );
+    }
+
+    @Test
+    void should_delete_nothing_while_a_federated_close_cannot_be_confirmed() {
+        var api = givenExistingApi(ApiFixtures.aFederatedApi().toBuilder().apiLifecycleState(Api.ApiLifecycleState.UNPUBLISHED).build());
+        subscriptionCrudService.initWith(
+            List.of(
+                SubscriptionFixtures.aSubscription()
+                    .toBuilder()
+                    .apiId(api.getId())
+                    .referenceId(api.getId())
+                    .planId("federated")
+                    .status(SubscriptionEntity.Status.ACCEPTED)
+                    .build()
+            )
+        );
+        planCrudService.initWith(List.of(PlanFixtures.aFederatedPlan()));
+        integrationAgent.configureAgentFor(INTEGRATION_ID, IntegrationAgent.Status.DISCONNECTED);
+        var auditInfo = AuditInfoFixtures.anAuditInfo(ORGANIZATION_ID, ENVIRONMENT_ID, USER_ID);
+
+        var throwable = catchThrowable(() ->
+            useCase.execute(DeleteIngestedApisUseCase.Input.builder().integrationId(INTEGRATION_ID).auditInfo(auditInfo).build())
+        );
+
+        assertThat(throwable).isInstanceOf(ValidationDomainException.class).hasMessageContaining("the agent is not connected");
+        assertThat(subscriptionCrudService.storage())
+            .extracting(SubscriptionEntity::getStatus)
+            .containsExactly(SubscriptionEntity.Status.ACCEPTED);
+        assertThat(apiCrudServiceInMemory.storage()).hasSize(1);
+    }
+
+    @Test
+    void should_close_in_gravitee_only_and_delete_when_the_agent_is_offline_and_the_caller_acknowledged() {
+        var api = givenAnApiWithAFederatedSubscriptionWhileTheAgentIsOffline();
+        var auditInfo = AuditInfoFixtures.anAuditInfo(ORGANIZATION_ID, ENVIRONMENT_ID, USER_ID);
+
+        useCase.execute(
+            DeleteIngestedApisUseCase.Input.builder()
+                .integrationId(INTEGRATION_ID)
+                .auditInfo(auditInfo)
+                .closeInGraviteeOnly(true)
+                .acknowledged(true)
+                .build()
+        );
+
+        assertThat(apiCrudServiceInMemory.storage()).extracting(Api::getId).doesNotContain(api.getId());
+        assertThat(subscriptionCrudService.storage()).isEmpty();
+    }
+
+    @Test
+    void should_delete_nothing_when_closing_in_gravitee_only_without_the_acknowledgement() {
+        givenAnApiWithAFederatedSubscriptionWhileTheAgentIsOffline();
+        var auditInfo = AuditInfoFixtures.anAuditInfo(ORGANIZATION_ID, ENVIRONMENT_ID, USER_ID);
+
+        var throwable = catchThrowable(() ->
+            useCase.execute(
+                DeleteIngestedApisUseCase.Input.builder()
+                    .integrationId(INTEGRATION_ID)
+                    .auditInfo(auditInfo)
+                    .closeInGraviteeOnly(true)
+                    .build()
+            )
+        );
+
+        assertThat(throwable).isInstanceOf(ValidationDomainException.class).hasMessageContaining("Access at the provider may remain");
+        assertThat(subscriptionCrudService.storage())
+            .extracting(SubscriptionEntity::getStatus)
+            .containsExactly(SubscriptionEntity.Status.ACCEPTED);
+        assertThat(apiCrudServiceInMemory.storage()).hasSize(1);
+    }
+
+    private Api givenAnApiWithAFederatedSubscriptionWhileTheAgentIsOffline() {
+        var api = givenExistingApi(ApiFixtures.aFederatedApi().toBuilder().apiLifecycleState(Api.ApiLifecycleState.UNPUBLISHED).build());
+        subscriptionCrudService.initWith(
+            List.of(
+                SubscriptionFixtures.aSubscription()
+                    .toBuilder()
+                    .apiId(api.getId())
+                    .referenceId(api.getId())
+                    .planId("federated")
+                    .status(SubscriptionEntity.Status.ACCEPTED)
+                    .build()
+            )
+        );
+        planCrudService.initWith(List.of(PlanFixtures.aFederatedPlan()));
+        integrationAgent.configureAgentFor(INTEGRATION_ID, IntegrationAgent.Status.DISCONNECTED);
+        return api;
+    }
+
+    @Test
+    void should_refuse_deleting_a_pending_subscription_whose_subscribe_was_sent_without_the_acknowledgement() {
+        var api = givenExistingApi(ApiFixtures.aFederatedApi().toBuilder().apiLifecycleState(Api.ApiLifecycleState.UNPUBLISHED).build());
+        subscriptionCrudService.initWith(
+            List.of(
+                SubscriptionFixtures.aSubscription()
+                    .toBuilder()
+                    .apiId(api.getId())
+                    .referenceId(api.getId())
+                    .planId("federated")
+                    .status(SubscriptionEntity.Status.PENDING)
+                    .metadata(Map.of("subscribeCommandSentAt", "1"))
+                    .build()
+            )
+        );
+        planCrudService.initWith(List.of(PlanFixtures.aFederatedPlan()));
+        var auditInfo = AuditInfoFixtures.anAuditInfo(ORGANIZATION_ID, ENVIRONMENT_ID, USER_ID);
+
+        var throwable = catchThrowable(() ->
+            useCase.execute(DeleteIngestedApisUseCase.Input.builder().integrationId(INTEGRATION_ID).auditInfo(auditInfo).build())
+        );
+
+        assertThat(throwable).isInstanceOf(ValidationDomainException.class).hasMessageContaining("Access at the provider may remain");
+        assertThat(subscriptionCrudService.storage())
+            .extracting(SubscriptionEntity::getStatus)
+            .containsExactly(SubscriptionEntity.Status.PENDING);
+        assertThat(auditCrudService.storage())
+            .extracting(AuditEntity::getEvent)
+            .doesNotContain(SubscriptionAuditEvent.SUBSCRIPTION_LEFTOVER_ACKNOWLEDGED.name());
+    }
+
+    @Test
+    void should_leave_the_subscriptions_of_a_published_api_untouched() {
+        var api = givenExistingApi(ApiFixtures.aFederatedApi().toBuilder().apiLifecycleState(Api.ApiLifecycleState.PUBLISHED).build());
+        subscriptionCrudService.initWith(
+            List.of(
+                SubscriptionFixtures.aSubscription()
+                    .toBuilder()
+                    .apiId(api.getId())
+                    .referenceId(api.getId())
+                    .planId("federated")
+                    .status(SubscriptionEntity.Status.ACCEPTED)
+                    .build()
+            )
+        );
+        planCrudService.initWith(List.of(PlanFixtures.aFederatedPlan()));
+        var auditInfo = AuditInfoFixtures.anAuditInfo(ORGANIZATION_ID, ENVIRONMENT_ID, USER_ID);
+
+        useCase.execute(DeleteIngestedApisUseCase.Input.builder().integrationId(INTEGRATION_ID).auditInfo(auditInfo).build());
+
+        assertThat(subscriptionCrudService.storage())
+            .extracting(SubscriptionEntity::getStatus)
+            .containsExactly(SubscriptionEntity.Status.ACCEPTED);
+    }
+
+    @Test
+    void should_delete_a_subscription_closed_in_gravitee_only_only_with_the_acknowledgement() {
+        var api = givenExistingApi(ApiFixtures.aFederatedApi().toBuilder().apiLifecycleState(Api.ApiLifecycleState.UNPUBLISHED).build());
+        subscriptionCrudService.initWith(
+            List.of(
+                SubscriptionFixtures.aSubscription()
+                    .toBuilder()
+                    .apiId(api.getId())
+                    .referenceId(api.getId())
+                    .planId("federated")
+                    .status(SubscriptionEntity.Status.CLOSED)
+                    .metadata(Map.of("closedInGraviteeOnly", "true"))
+                    .build()
+            )
+        );
+        planCrudService.initWith(List.of(PlanFixtures.aFederatedPlan()));
+        var auditInfo = AuditInfoFixtures.anAuditInfo(ORGANIZATION_ID, ENVIRONMENT_ID, USER_ID);
+        var input = DeleteIngestedApisUseCase.Input.builder().integrationId(INTEGRATION_ID).auditInfo(auditInfo);
+
+        var throwable = catchThrowable(() -> useCase.execute(input.build()));
+
+        assertThat(throwable).isInstanceOf(ValidationDomainException.class).hasMessageContaining("Access at the provider may remain");
+        assertThat(subscriptionCrudService.storage()).hasSize(1);
+
+        useCase.execute(input.acknowledged(true).build());
+
+        assertThat(subscriptionCrudService.storage()).isEmpty();
+        assertThat(auditCrudService.storage())
+            .extracting(AuditEntity::getEvent)
+            .contains(SubscriptionAuditEvent.SUBSCRIPTION_LEFTOVER_ACKNOWLEDGED.name());
     }
 
     @Test

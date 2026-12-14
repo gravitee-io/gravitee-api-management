@@ -1,0 +1,80 @@
+/*
+ * Copyright © 2015 The Gravitee team (http://gravitee.io)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.gravitee.apim.core.subscription.model;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class FederatedSubscriptionMetadataTest {
+
+    @Test
+    void should_not_let_a_caller_set_a_key_only_apim_writes() {
+        var metadata = FederatedSubscriptionMetadata.withStoredApimOnlyKeys(
+            Map.of("closeRequestedAt", "1", "closedInGraviteeOnly", "true", "subscribeCommandSentAt", "1", "own", "value"),
+            Map.of()
+        );
+
+        assertThat(metadata).hasValueSatisfying(value -> assertThat(value).containsOnly(Map.entry("own", "value")));
+    }
+
+    @Test
+    void should_keep_the_stored_keys_only_apim_writes_when_a_caller_omits_or_changes_them() {
+        var stored = Map.of(
+            "closedWithOldAgent",
+            "true",
+            "closedWithOldAgentClientId",
+            "client-1",
+            "subscribeCommandOrganizationId",
+            "organization-1",
+            "registrationId",
+            "registration-1",
+            "own",
+            "old"
+        );
+
+        var metadata = FederatedSubscriptionMetadata.withStoredApimOnlyKeys(
+            Map.of("closedWithOldAgentClientId", "client-2", "own", "new"),
+            stored
+        ).orElseThrow();
+
+        assertThat(metadata).containsExactlyInAnyOrderEntriesOf(
+            Map.of(
+                "closedWithOldAgent",
+                "true",
+                "closedWithOldAgentClientId",
+                "client-1",
+                "subscribeCommandOrganizationId",
+                "organization-1",
+                "registrationId",
+                "registration-1",
+                "own",
+                "new"
+            )
+        );
+    }
+
+    @Test
+    void should_give_no_metadata_without_marks_when_there_is_none() {
+        assertThat(FederatedSubscriptionMetadata.withoutMarks(null)).isEmpty();
+    }
+
+    @Test
+    void should_keep_no_metadata_when_the_caller_gives_none_and_none_is_stored() {
+        assertThat(FederatedSubscriptionMetadata.withStoredApimOnlyKeys(null, null)).isEmpty();
+    }
+}

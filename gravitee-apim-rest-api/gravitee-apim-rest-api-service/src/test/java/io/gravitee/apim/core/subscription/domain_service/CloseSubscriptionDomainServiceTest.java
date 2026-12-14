@@ -18,6 +18,7 @@ package io.gravitee.apim.core.subscription.domain_service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -206,14 +207,22 @@ class CloseSubscriptionDomainServiceTest {
         var subscription = acceptedApiSubscription().referenceType(null).apiId(API_ID).build();
         var federatedApi = ApiFixtures.aFederatedApi().toBuilder().id(API_ID).build();
         when(apiCrudService.findById(API_ID)).thenReturn(Optional.of(federatedApi));
-        when(integrationAgent.unsubscribe(eq("integration-id"), any(FederatedApi.class), eq(subscription))).thenReturn(
-            Completable.complete()
-        );
+        when(
+            integrationAgent.unsubscribe(
+                eq("integration-id"),
+                any(FederatedApi.class),
+                argThat(sent -> sent.getId().equals(subscription.getId()))
+            )
+        ).thenReturn(Completable.complete());
         givenCloseSucceeds(subscription);
 
         service.closeSubscription(subscription, AUDIT_INFO);
 
-        verify(integrationAgent).unsubscribe(eq("integration-id"), any(FederatedApi.class), eq(subscription));
+        verify(integrationAgent).unsubscribe(
+            eq("integration-id"),
+            any(FederatedApi.class),
+            argThat(sent -> sent.getId().equals(subscription.getId()))
+        );
     }
 
     @Test

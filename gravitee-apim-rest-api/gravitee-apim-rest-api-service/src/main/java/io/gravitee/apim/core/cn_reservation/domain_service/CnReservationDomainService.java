@@ -38,10 +38,15 @@ public interface CnReservationDomainService extends CnReservationChecker {
      * @throws io.gravitee.apim.core.cn_reservation.exception.CnReservedException when another application holds it
      * @throws io.gravitee.apim.core.exception.ValidationDomainException when no organization is recorded
      */
-    CnReservation reserve(String organizationId, String applicationId, String environmentId, String commonName);
+    Reserved reserve(String organizationId, String applicationId, String environmentId, String commonName);
 
     /** Reserves the CN for a held approval, which sends nothing; same refusals as {@link #reserve}. */
     CnReservation reserveHeld(String organizationId, String applicationId, String environmentId, String commonName);
+
+    /**
+     * @param created whether this call created the reservation, rather than finding it held by the same application
+     */
+    record Reserved(CnReservation reservation, boolean created) {}
 
     /** Ends the reservation of a held approval that was never sent: rejected, closed or deleted. */
     void endHeld(String organizationId, String applicationId, String commonName);

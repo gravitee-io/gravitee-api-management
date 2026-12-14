@@ -754,8 +754,12 @@ public class ApiResource extends AbstractResource {
 
     @DELETE
     @Permissions({ @Permission(value = RolePermission.API_DEFINITION, acls = RolePermissionAction.DELETE) })
-    public Response deleteApi(@PathParam("apiId") String apiId, @QueryParam("closePlans") boolean closePlans) {
-        apiServiceV4.delete(GraviteeContext.getExecutionContext(), apiId, closePlans);
+    public Response deleteApi(
+        @PathParam("apiId") String apiId,
+        @QueryParam("closePlans") boolean closePlans,
+        @QueryParam("acknowledged") boolean acknowledged
+    ) {
+        apiServiceV4.delete(GraviteeContext.getExecutionContext(), apiId, closePlans, acknowledged);
 
         return Response.noContent().build();
     }
