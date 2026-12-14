@@ -25,6 +25,7 @@ import io.gravitee.gateway.handlers.api.runtimeoverlay.RuntimeOverlayContributor
 import io.gravitee.gateway.handlers.api.runtimeoverlay.RuntimeOverlayKinds;
 import io.gravitee.gateway.opentelemetry.TracingContext;
 import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
+import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyBudget;
 import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCaptureSettings;
 import io.gravitee.node.api.Node;
 import io.gravitee.node.api.opentelemetry.InstrumenterTracerFactory;
@@ -130,10 +131,12 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
         this.sessionRedaction = sessionRedaction(apiKeyHeader, apiKeyQueryParameter);
         var loggableContentType = new LoggableContentType();
         loggableContentType.setExcludedResponseTypes(reportersLoggingExcludedResponseTypes);
+        int bodyMaxSize = bodyMaxSize(reportersLoggingMaxSize);
         this.bodyCaptureSettings = new LiveSessionBodyCaptureSettings(
-            bodyMaxSize(reportersLoggingMaxSize),
+            bodyMaxSize,
             loggableContentType,
-            memoryPressureGuardActive
+            memoryPressureGuardActive,
+            LiveSessionBodyBudget.fromConfiguration(null, bodyMaxSize)
         );
         this.memoryPressureGuardActive = memoryPressureGuardActive;
     }

@@ -48,6 +48,10 @@ import org.jspecify.annotations.Nullable;
  * It only buffers a body whose size is known and within the max size, never a binary one, and it never changes what
  * the rest of the execution sees: the buffer interceptors (e.g. the endpoint request log) stay in place, and an error
  * of the body flow is handed back to the next reader of the body, so the request fails as it would without a session.
+ * <p>
+ * It reserves the body it buffers and its text in the {@link LiveSessionBodyBudget} before allocating them, and records
+ * them in the request, which gives them back through {@link #release(HttpExecutionContext)} when it ends. The short-lived
+ * copies made to fingerprint and decode a body are not reserved.
  */
 @CustomLog
 public class LiveSessionBodyCapture {
@@ -64,6 +68,21 @@ public class LiveSessionBodyCapture {
     public static final String ATTR_HTTP_BODY_UNCHANGED = "http.body.unchanged";
     public static final String ATTR_HTTP_BODY_BINARY = "http.body.binary";
     public static final String ATTR_HTTP_BODY_NOT_CAPTURED = "http.body.not_captured";
+    /**
+     * Why a body was not captured: {@code budget}, {@code max_size}, {@code memory_pressure}, {@code size_unknown} or
+     * {@code unsupported}.
+     */
+    public static final String ATTR_HTTP_BODY_NOT_CAPTURED_REASON = "http.body.not_captured_reason";
+    /**
+     * The bytes, as a {@link Long}, a request reserved in the {@link LiveSessionBodyBudget}, until it ends.
+     */
+    public static final String ATTR_INTERNAL_LIVE_SESSION_BODY_RESERVATION = "live-session.body.reservation";
+    private static final Mark BINARY = new Mark(ATTR_HTTP_BODY_BINARY, null);
+    private static final Mark NOT_CAPTURED_BUDGET = notCaptured("budget");
+    private static final Mark NOT_CAPTURED_MAX_SIZE = notCaptured("max_size");
+    private static final Mark NOT_CAPTURED_MEMORY_PRESSURE = notCaptured("memory_pressure");
+    private static final Mark NOT_CAPTURED_SIZE_UNKNOWN = notCaptured("size_unknown");
+    private static final Mark NOT_CAPTURED_UNSUPPORTED = notCaptured("unsupported");
     private static final String ATTR_INTERNAL_LAST_CAPTURED_BODY_PREFIX = "live-session.body.last-captured.";
     private static final String CHARSET_PARAMETER = "charset=";
     private static final String TRUE = "true";
@@ -83,6 +102,20 @@ public class LiveSessionBodyCapture {
             return Completable.complete();
         }
         return capture(ctx, side, settings, eventAttributes);
+    }
+
+    /**
+     * Gives back to the budget every byte the request reserved. Safe to call more than once.
+     */
+    public static void release(final HttpExecutionContext ctx) {
+        Long reservation = ctx.getInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODY_RESERVATION);
+        if (reservation == null) {
+            return;
+        }
+        ctx.removeInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODY_RESERVATION);
+        if (ctx.getInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE) instanceof LiveSessionBodyCaptureSettings settings) {
+            settings.budget().release(reservation);
+        }
     }
 
     private @Nullable Side side(final HttpExecutionContext ctx, final ExecutionPhase executionPhase) {
@@ -121,7 +154,7 @@ public class LiveSessionBodyCapture {
             return forget(ctx, side);
         }
         if (side.reader() == null) {
-            return mark(ctx, side, ATTR_HTTP_BODY_NOT_CAPTURED, eventAttributes);
+            return mark(ctx, side, NOT_CAPTURED_UNSUPPORTED, eventAttributes);
         }
         String contentType = side.headers().get(HttpHeaderNames.CONTENT_TYPE);
         boolean binary = !settings.loggableContentType().isContentTypeLoggable(contentType, ctx) || isEncoded(side.headers());
@@ -131,7 +164,7 @@ public class LiveSessionBodyCapture {
 
         Maybe<Buffer> cachedBody = side.reader().cachedBody();
         if (cachedBody != null) {
-            return read(ctx, side, cachedBody, contentType, cachedBodyMarker(binary, guarded), maxSize, eventAttributes);
+            return read(ctx, side, cachedBody, contentType, cachedBodyMark(binary, guarded), settings, false, eventAttributes);
         }
 
         String contentLength = side.headers().get(HttpHeaderNames.CONTENT_LENGTH);
@@ -143,22 +176,38 @@ public class LiveSessionBodyCapture {
             return forget(ctx, side);
         }
         if (binary) {
-            return mark(ctx, side, ATTR_HTTP_BODY_BINARY, eventAttributes);
+            return mark(ctx, side, BINARY, eventAttributes);
         }
-        if (length != null && length <= maxSize && !guarded) {
-            return read(ctx, side, side.reader().bodyIgnoringInterceptors(), contentType, null, maxSize, eventAttributes);
+        if (guarded) {
+            return notCaptured(ctx, side, NOT_CAPTURED_MEMORY_PRESSURE, length, eventAttributes);
         }
-        if (length != null) {
-            eventAttributes.put(ATTR_HTTP_BODY_SIZE_DECLARED, length);
+        if (length == null) {
+            return mark(ctx, side, NOT_CAPTURED_SIZE_UNKNOWN, eventAttributes);
         }
-        return mark(ctx, side, ATTR_HTTP_BODY_NOT_CAPTURED, eventAttributes);
+        if (length > maxSize) {
+            return notCaptured(ctx, side, NOT_CAPTURED_MAX_SIZE, length, eventAttributes);
+        }
+        // One reservation for the body read and its text: a body read then refused its text would be held for nothing.
+        if (!reserve(ctx, settings.budget(), length + Math.min(length, maxSize))) {
+            return notCaptured(ctx, side, NOT_CAPTURED_BUDGET, length, eventAttributes);
+        }
+        return read(ctx, side, side.reader().bodyIgnoringInterceptors(), contentType, null, settings, true, eventAttributes);
     }
 
-    private static @Nullable String cachedBodyMarker(final boolean binary, final boolean guarded) {
+    private static @Nullable Mark cachedBodyMark(final boolean binary, final boolean guarded) {
         if (binary) {
-            return ATTR_HTTP_BODY_BINARY;
+            return BINARY;
         }
-        return guarded ? ATTR_HTTP_BODY_NOT_CAPTURED : null;
+        return guarded ? NOT_CAPTURED_MEMORY_PRESSURE : null;
+    }
+
+    private static boolean reserve(final HttpExecutionContext ctx, final LiveSessionBodyBudget budget, final long bytes) {
+        if (!budget.tryReserve(bytes)) {
+            return false;
+        }
+        Long reservation = ctx.getInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODY_RESERVATION);
+        ctx.putInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODY_RESERVATION, reservation == null ? bytes : reservation + bytes);
+        return true;
     }
 
     private Completable read(
@@ -166,8 +215,9 @@ public class LiveSessionBodyCapture {
         final Side side,
         final Maybe<Buffer> body,
         final @Nullable String contentType,
-        final @Nullable String marker,
-        final int maxSize,
+        final @Nullable Mark mark,
+        final LiveSessionBodyCaptureSettings settings,
+        final boolean textReserved,
         final Map<String, Object> eventAttributes
     ) {
         return body
@@ -179,10 +229,10 @@ public class LiveSessionBodyCapture {
             .doOnSuccess(buffer -> {
                 if (buffer.length() == 0) {
                     forgetLastCapturedBody(ctx, side);
-                } else if (marker != null) {
-                    markNow(ctx, side, marker, eventAttributes);
+                } else if (mark != null) {
+                    markNow(ctx, side, mark, eventAttributes);
                 } else {
-                    addBody(ctx, side, buffer, contentType, maxSize, eventAttributes);
+                    addBody(ctx, side, buffer, contentType, settings, textReserved, eventAttributes);
                 }
             })
             .doOnComplete(() -> forgetLastCapturedBody(ctx, side))
@@ -194,14 +244,21 @@ public class LiveSessionBodyCapture {
         final Side side,
         final Buffer buffer,
         final @Nullable String contentType,
-        final int maxSize,
+        final LiveSessionBodyCaptureSettings settings,
+        final boolean textReserved,
         final Map<String, Object> eventAttributes
     ) {
         try {
+            int maxSize = settings.maxSize();
             ByteBuf bytes = buffer.getNativeBuffer();
             BodyFingerprint fingerprint = BodyFingerprint.of(bytes);
             if (fingerprint.equals(ctx.getInternalAttribute(side.lastCapturedBodyKey()))) {
                 eventAttributes.put(ATTR_HTTP_BODY_UNCHANGED, TRUE);
+                return;
+            }
+            if (!textReserved && !reserve(ctx, settings.budget(), Math.min(bytes.readableBytes(), maxSize))) {
+                putDeclaredSize(parseContentLength(side.headers().get(HttpHeaderNames.CONTENT_LENGTH)), eventAttributes);
+                markNow(ctx, side, NOT_CAPTURED_BUDGET, eventAttributes);
                 return;
             }
             boolean cut = bytes.readableBytes() > maxSize;
@@ -224,21 +281,45 @@ public class LiveSessionBodyCapture {
     private static Completable mark(
         final HttpExecutionContext ctx,
         final Side side,
-        final String marker,
+        final Mark mark,
         final Map<String, Object> eventAttributes
     ) {
-        markNow(ctx, side, marker, eventAttributes);
+        markNow(ctx, side, mark, eventAttributes);
         return Completable.complete();
+    }
+
+    private static Completable notCaptured(
+        final HttpExecutionContext ctx,
+        final Side side,
+        final Mark mark,
+        final @Nullable Long declaredSize,
+        final Map<String, Object> eventAttributes
+    ) {
+        putDeclaredSize(declaredSize, eventAttributes);
+        return mark(ctx, side, mark, eventAttributes);
+    }
+
+    private static void putDeclaredSize(final @Nullable Long declaredSize, final Map<String, Object> eventAttributes) {
+        if (declaredSize != null) {
+            eventAttributes.put(ATTR_HTTP_BODY_SIZE_DECLARED, declaredSize);
+        }
     }
 
     private static void markNow(
         final HttpExecutionContext ctx,
         final Side side,
-        final String marker,
+        final Mark mark,
         final Map<String, Object> eventAttributes
     ) {
-        eventAttributes.put(marker, TRUE);
+        eventAttributes.put(mark.attribute(), TRUE);
+        if (mark.reason() != null) {
+            eventAttributes.put(ATTR_HTTP_BODY_NOT_CAPTURED_REASON, mark.reason());
+        }
         forgetLastCapturedBody(ctx, side);
+    }
+
+    private static Mark notCaptured(final String reason) {
+        return new Mark(ATTR_HTTP_BODY_NOT_CAPTURED, reason);
     }
 
     private static Completable forget(final HttpExecutionContext ctx, final Side side) {
@@ -357,6 +438,8 @@ public class LiveSessionBodyCapture {
             return new BodyFingerprint(length, hash);
         }
     }
+
+    private record Mark(String attribute, @Nullable String reason) {}
 
     private record Side(
         boolean request,
