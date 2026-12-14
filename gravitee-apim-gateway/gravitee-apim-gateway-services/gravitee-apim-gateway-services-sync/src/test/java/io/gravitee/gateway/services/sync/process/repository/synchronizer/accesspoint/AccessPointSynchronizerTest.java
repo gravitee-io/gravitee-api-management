@@ -15,17 +15,25 @@
  */
 package io.gravitee.gateway.services.sync.process.repository.synchronizer.accesspoint;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
+import io.gravitee.common.event.impl.EventManagerImpl;
+import io.gravitee.gateway.handlers.accesspoint.manager.AccessPointManager;
+import io.gravitee.gateway.handlers.accesspoint.manager.DefaultAccessPointManager;
+import io.gravitee.gateway.reactor.accesspoint.ReactableAccessPoint;
 import io.gravitee.gateway.services.sync.process.common.deployer.AccessPointDeployer;
 import io.gravitee.gateway.services.sync.process.common.deployer.DeployerFactory;
+import io.gravitee.gateway.services.sync.process.distributed.service.NoopDistributedSyncService;
 import io.gravitee.gateway.services.sync.process.repository.fetcher.AccessPointFetcher;
 import io.gravitee.gateway.services.sync.process.repository.mapper.AccessPointMapper;
 import io.gravitee.repository.management.model.AccessPoint;
 import io.gravitee.repository.management.model.AccessPointStatus;
+import io.gravitee.repository.management.model.AccessPointTarget;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
 import java.time.Instant;
@@ -130,6 +138,38 @@ class AccessPointSynchronizerTest {
 
             verify(accessPointDeployer).undeploy(any());
             verify(accessPointDeployer).doAfterUndeployment(any());
+        }
+
+        @Test
+        void should_keep_the_host_when_its_access_point_is_replaced() throws InterruptedException {
+            AccessPointManager accessPointManager = new DefaultAccessPointManager(new EventManagerImpl());
+            when(deployerFactory.createAccessPointDeployer()).thenReturn(
+                new AccessPointDeployer(accessPointManager, new NoopDistributedSyncService())
+            );
+            when(accessPointFetcher.fetchLatest(any(), any(), any(), any()))
+                .thenReturn(Flowable.just(List.of(accessPoint("old-id", AccessPointStatus.CREATED))))
+                .thenReturn(
+                    Flowable.just(
+                        List.of(accessPoint("new-id", AccessPointStatus.CREATED), accessPoint("old-id", AccessPointStatus.DELETED))
+                    )
+                );
+            cut.synchronize(-1L, 1L, Set.of("env")).test().await().assertComplete();
+
+            // Consecutive synchronizations overlap, so the same replacement is applied several times
+            cut.synchronize(1L, 2L, Set.of("env")).test().await().assertComplete();
+            cut.synchronize(2L, 3L, Set.of("env")).test().await().assertComplete();
+
+            assertThat(accessPointManager.getByEnvironmentId("env")).extracting(ReactableAccessPoint::getId).containsExactly("new-id");
+        }
+
+        private AccessPoint accessPoint(String id, AccessPointStatus status) {
+            AccessPoint accessPoint = new AccessPoint();
+            accessPoint.setId(id);
+            accessPoint.setReferenceId("env");
+            accessPoint.setHost("host");
+            accessPoint.setTarget(AccessPointTarget.GATEWAY);
+            accessPoint.setStatus(status);
+            return accessPoint;
         }
     }
 }
