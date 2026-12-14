@@ -16,6 +16,7 @@
 package io.gravitee.rest.api.model.v4.plan;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.definition.model.v4.plan.PlanMode;
@@ -58,6 +59,10 @@ public class BasePlanEntity implements GenericPlanEntity {
     private Date updatedAt;
     private Date publishedAt;
     private Date closedAt;
+
+    /** Federated plans only: when the latest ingest stopped finding the plan at the provider. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Date notFoundInProviderSince;
 
     @JsonIgnore
     private Date needRedeployAt;

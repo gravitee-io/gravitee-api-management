@@ -28,8 +28,12 @@ import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.api.model.ApiMetadata;
 import io.gravitee.apim.core.api.model.factory.ApiModelFactory;
 import io.gravitee.apim.core.async_job.crud_service.AsyncJobCrudService;
+import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
+import io.gravitee.apim.core.audit.model.ApiAuditLogEntity;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.audit.model.AuditProperties;
+import io.gravitee.apim.core.audit.model.event.PlanAuditEvent;
 import io.gravitee.apim.core.documentation.domain_service.ClearIngestedApiDocumentationDomainService;
 import io.gravitee.apim.core.documentation.domain_service.CreateApiDocumentationDomainService;
 import io.gravitee.apim.core.documentation.domain_service.HomepageDomainService;
@@ -55,6 +59,7 @@ import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomain
 import io.gravitee.apim.core.subscription.domain_service.DeleteSubscriptionDomainService;
 import io.gravitee.apim.core.subscription.query_service.SubscriptionQueryService;
 import io.gravitee.common.utils.TimeProvider;
+import io.gravitee.definition.model.v4.plan.PlanStatus;
 import io.gravitee.rest.api.model.v4.plan.PlanSecurityType;
 import io.gravitee.rest.api.service.common.UuidString;
 import io.reactivex.rxjava3.core.Completable;
@@ -64,6 +69,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -103,6 +109,7 @@ public class IngestFederatedApisUseCase {
     private final ClearIngestedApiDocumentationDomainService clearIngestedApiDocumentationDomainService;
     private final IntegrationCrudService integrationCrudService;
     private final HtmlSanitizer htmlSanitizer;
+    private final AuditDomainService auditDomainService;
 
     public Completable execute(Input input) {
         log.info("Ingesting {} federated APIs [jobId={}]", input.apisToIngest().size(), input.ingestJobId);
@@ -228,7 +235,12 @@ public class IngestFederatedApisUseCase {
                 .toList();
             Map<String, Plan> followedPlans = followedPlans(plans, ingestedPlans);
 
-            removePlansNoLongerSent(plans, followedPlans, federatedApi, bulk);
+            if (integration.keepsPlansNoLongerSent()) {
+                // Kept plans too: one the provider sends again, even with a type APIM cannot ingest, loses its mark.
+                markPlansNoLongerSent(existingPlans, foundPlanIds(integrationApi, federatedApi, followedPlans), bulk.auditInfo());
+            } else {
+                removePlansNoLongerSent(plans, followedPlans, federatedApi, bulk);
+            }
             createOrUpdatePlans(plans, followedPlans, ingestedPlans, federatedApi, integration, bulk);
             ingestPages(integrationApi, federatedApi, bulk);
         } catch (Exception e) {
@@ -317,6 +329,72 @@ public class IngestFederatedApisUseCase {
             .forEach(subscription -> deleteSubscriptionDomainService.delete(subscription, auditInfo));
         log.debug("Plan has been removed in provider, so finally delete the plan from APIM");
         deletePlanDomainService.delete(existing, auditInfo);
+    }
+
+    /**
+     * Every plan the agent sent counts as found, a plan of a type APIM cannot ingest included, and so does a plan that follows
+     * a plan the agent sent.
+     */
+    private static Set<String> foundPlanIds(IntegrationApi integrationApi, Api federatedApi, Map<String, Plan> followedPlans) {
+        var found = stream(integrationApi.plans())
+            .map(plan -> PlanModelFactory.federatedPlanId(plan.id(), federatedApi))
+            .collect(Collectors.toCollection(HashSet::new));
+        found.addAll(followedPlans.keySet());
+        return found;
+    }
+
+    /**
+     * A plan the provider no longer sends is kept with its subscriptions and marked: nothing is closed and nothing is sent
+     * to the agent. The mark is removed once the provider sends the plan again.
+     */
+    private void markPlansNoLongerSent(Collection<Plan> plans, Set<String> sentPlanIds, AuditInfo auditInfo) {
+        for (Plan existing : plans) {
+            var definition = existing.getFederatedPlanDefinition();
+            if (definition == null) {
+                continue;
+            }
+            var sent = sentPlanIds.contains(existing.getId());
+            // A plan whose mark cannot be written is retried on a later ingest, so the other plans and the pages are still updated.
+            try {
+                if (sent && definition.isNotFoundAtProvider()) {
+                    log.info("Plan {} of API {} is sent by the provider again: mark removed", existing.getId(), existing.getReferenceId());
+                    updateNotFoundMark(existing, null, auditInfo);
+                } else if (!sent && !definition.isNotFoundAtProvider() && existing.getPlanStatus() != PlanStatus.CLOSED) {
+                    log.info(
+                        "Plan {} of API {} is no longer sent by the provider: kept and marked",
+                        existing.getId(),
+                        existing.getReferenceId()
+                    );
+                    updateNotFoundMark(existing, Date.from(TimeProvider.instantNow()), auditInfo);
+                }
+            } catch (Exception e) {
+                log.warn("Updating the mark of plan {} of API {} failed", existing.getId(), existing.getReferenceId(), e);
+            }
+        }
+    }
+
+    private void updateNotFoundMark(Plan existing, Date notFoundSince, AuditInfo auditInfo) {
+        var now = TimeProvider.now();
+        var updated = planCrudService.update(
+            existing
+                .toBuilder()
+                .federatedPlanDefinition(existing.getFederatedPlanDefinition().toBuilder().notFoundSince(notFoundSince).build())
+                .updatedAt(now)
+                .build()
+        );
+        auditDomainService.createApiAuditLog(
+            ApiAuditLogEntity.builder()
+                .organizationId(auditInfo.organizationId())
+                .environmentId(auditInfo.environmentId())
+                .apiId(existing.getReferenceId())
+                .event(PlanAuditEvent.PLAN_UPDATED)
+                .actor(auditInfo.actor())
+                .oldValue(existing)
+                .newValue(updated)
+                .createdAt(now)
+                .properties(Map.of(AuditProperties.PLAN, existing.getId()))
+                .build()
+        );
     }
 
     private void createOrUpdatePlans(
@@ -438,7 +516,7 @@ public class IngestFederatedApisUseCase {
      * provider id. Otherwise, per security type, a plan the provider no longer sends follows a new plan when exactly one plan
      * leaves and exactly one arrives with their stable id or, for a plan ingested before the provider sent stable ids, when it is
      * the only plan of its type leaving and the only new plan of that type carries a stable id. A closed plan never follows a new
-     * plan.
+     * plan, and a plan marked on an earlier ingest follows only a new plan with its stable id.
      */
     private static Map<String, Plan> followedPlans(Collection<Plan> existingPlans, List<Plan> ingestedPlans) {
         var ingestedByProviderId = ingestedPlans.stream().collect(Collectors.toMap(IngestFederatedApisUseCase::providerId, p -> p));
@@ -465,7 +543,11 @@ public class IngestFederatedApisUseCase {
     private static Map<String, Plan> successors(List<Plan> removed, List<Plan> added) {
         var successors = new HashMap<String, Plan>();
         var addedByType = groupBy(added, plan -> new Lineage(null, securityType(plan)));
-        groupBy(removed, plan -> new Lineage(null, securityType(plan))).forEach((type, leaving) -> {
+        var leftThisIngest = removed
+            .stream()
+            .filter(plan -> !isMarked(plan))
+            .toList();
+        groupBy(leftThisIngest, plan -> new Lineage(null, securityType(plan))).forEach((type, leaving) -> {
             var arriving = addedByType.getOrDefault(type, List.of());
             if (leaving.size() == 1 && arriving.size() == 1 && stableId(leaving.get(0)) == null && stableId(arriving.get(0)) != null) {
                 successors.put(leaving.get(0).getId(), arriving.get(0));
@@ -480,6 +562,10 @@ public class IngestFederatedApisUseCase {
             }
         });
         return successors;
+    }
+
+    private static boolean isMarked(Plan plan) {
+        return plan.getFederatedPlanDefinition() != null && plan.getFederatedPlanDefinition().isNotFoundAtProvider();
     }
 
     /** The versions of a provider plan share its stable id and its security type. */
