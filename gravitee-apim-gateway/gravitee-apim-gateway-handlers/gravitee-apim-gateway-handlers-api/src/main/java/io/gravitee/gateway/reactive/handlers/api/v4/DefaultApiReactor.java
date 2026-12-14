@@ -557,6 +557,7 @@ public class DefaultApiReactor extends AbstractApiReactor {
             .doOnDispose(() -> endPhaseTracing(ctx, RESPONSE, null))
             .doFinally(() -> {
                 releaseApiProductRuntime(ctx);
+                LiveSessionBodyCapture.release(ctx);
                 pendingRequests.decrementAndGet();
             });
     }
