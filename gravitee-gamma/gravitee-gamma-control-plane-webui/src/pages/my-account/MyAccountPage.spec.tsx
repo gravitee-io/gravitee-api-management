@@ -355,4 +355,25 @@ describe('MyAccountPage', () => {
         await waitFor(() => expect(logout.callCount).toBe(1));
         expect(useAuthStore.getState().user).toBeNull();
     });
+<<<<<<< HEAD
+=======
+
+    it('should end the Cloud session too when a user signed in from Cloud deletes their account', async () => {
+        const user = userEvent.setup();
+        trackHandler('delete', `${TEST_MANAGEMENT_BASE}/user`, { redirectUrl: 'https://ai-hub.gravitee.io/logout' }, 200);
+        trackHandler('post', `${TEST_MANAGEMENT_BASE}/user/logout`, null, 200);
+        renderPage();
+
+        await user.click(await screen.findByRole('button', { name: 'Delete my account' }));
+        const dialog = screen.getByRole('dialog');
+        await user.type(within(dialog).getByRole('textbox'), 'Test User');
+        await user.click(within(dialog).getByRole('button', { name: 'Yes, delete my account' }));
+
+        await waitFor(() => expect(leaveTo).toHaveBeenCalledWith('https://ai-hub.gravitee.io/logout'));
+        // The page stays as it is until the browser leaves, then the deleted user is forgotten
+        expect(useAuthStore.getState().user).not.toBeNull();
+        window.dispatchEvent(new Event('pagehide'));
+        expect(useAuthStore.getState().user).toBeNull();
+    });
+>>>>>>> f476a62 (fix(gamma): keep the console on screen while leaving for the Cloud logout (AIHUB-80))
 });

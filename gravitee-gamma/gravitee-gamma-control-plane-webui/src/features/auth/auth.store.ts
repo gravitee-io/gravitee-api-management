@@ -187,9 +187,29 @@ export const useAuthStore = create<AuthState>()(
 
                 localStorage.removeItem(USER_PROVIDER_ID_SELECTED);
                 localStorage.removeItem('XSRF-TOKEN');
+<<<<<<< HEAD
                 set({ user: null, avatarCacheBust: 0 });
                 useEnvironmentStore.getState().reset();
                 licenseService.setLicense(null);
+=======
+
+                const forgetUser = () => {
+                    set({ user: null, avatarCacheBust: 0 });
+                    useEnvironmentStore.getState().reset();
+                    licenseService.setLicense(null);
+                };
+
+                const redirectUrl = logoutResponse?.redirectUrl ?? cloudLogoutUrl;
+                if (redirectUrl) {
+                    // Forgetting the user now would render the login page until the browser leaves. Once it has left,
+                    // the page may still be kept for Back, so it must not keep the signed-out user's console.
+                    window.addEventListener('pagehide', forgetUser, { once: true });
+                    leaveTo(redirectUrl);
+                    return;
+                }
+
+                forgetUser();
+>>>>>>> f476a62 (fix(gamma): keep the console on screen while leaving for the Cloud logout (AIHUB-80))
             },
 
             refreshCurrentUser: async () => {
