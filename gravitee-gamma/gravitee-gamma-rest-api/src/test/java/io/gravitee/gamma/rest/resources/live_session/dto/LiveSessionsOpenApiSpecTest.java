@@ -210,7 +210,10 @@ class LiveSessionsOpenApiSpecTest {
         var includeBodies = SPEC.at("/components/schemas/StartLiveSession/properties/includeBodies/description").asText();
 
         // Then
-        assertThat(includeBodies).isEqualTo("Whether the session captures the bodies of the calls.");
+        assertThat(includeBodies.replaceAll("\\s+", " "))
+            .startsWith("Whether the session captures the bodies of the calls.")
+            .as("a body beyond the memory budget of the gateway")
+            .contains("A body is skipped when the memory", "`http.body.not_captured` with the reason `budget`");
     }
 
     @Test
