@@ -171,6 +171,85 @@ class FederatedSubscriptionAccessMapperTest {
     }
 
     @Test
+    void should_show_no_access_for_a_closed_subscription_never_read_whose_registration_deletion_is_asked() {
+        var asked = FederatedSubscriptionStatus.builder()
+            .build()
+            .deletionAsked(FederatedSubscriptionStatus.DeletionKind.REGISTRATION, READ_AT);
+        var output = new GetFederatedSubscriptionAccessUseCase.Output(Map.of("closed", asked), Map.of(), NOW, BOUND);
+        var closed = new Subscription().id("closed").status(SubscriptionStatus.CLOSED).federatedMtlsCommonName("consumer_alpha");
+
+        FederatedSubscriptionAccessMapper.fill(closed, output);
+
+        assertThat(closed.getProviderAccess()).isNull();
+    }
+
+    @Test
+    void should_show_the_access_read_without_the_deletion_of_the_registration() {
+        var status = FederatedSubscriptionStatus.builder()
+            .status(FederatedSubscriptionStatus.Status.NOT_FOUND)
+            .build()
+            .deletionAsked(FederatedSubscriptionStatus.DeletionKind.REGISTRATION, READ_AT)
+            .deletionListed(READ_AT)
+            .deletionAnswered(FederatedSubscriptionStatus.DeletionOutcome.SKIPPED, READ_AT);
+        var output = new GetFederatedSubscriptionAccessUseCase.Output(Map.of("rejected", status), Map.of(), NOW, BOUND);
+        var rejected = new Subscription().id("rejected").status(SubscriptionStatus.REJECTED);
+
+        FederatedSubscriptionAccessMapper.fill(rejected, output);
+
+        assertThat(rejected.getProviderAccess().getStatus()).isEqualTo(FederatedAccessStatus.NOT_FOUND);
+        assertThat(rejected.getProviderAccess().getDeletionState()).isNull();
+        assertThat(rejected.getProviderAccess().getDeletionLastOutcome()).isNull();
+    }
+
+    @Test
+    void should_show_the_released_access_deleted_once_its_subscription_carries_the_deletion_of_the_registration() {
+        var status = FederatedSubscriptionStatus.builder()
+            .status(FederatedSubscriptionStatus.Status.REVOKED)
+            .closedByProvider(FederatedSubscriptionStatus.Status.REVOKED)
+            .build()
+            .release(READ_AT)
+            .deletionAnswered(FederatedSubscriptionStatus.DeletionOutcome.DELETED, READ_AT)
+            .deletionAsked(FederatedSubscriptionStatus.DeletionKind.REGISTRATION, READ_AT);
+        var output = new GetFederatedSubscriptionAccessUseCase.Output(Map.of("closed", status), Map.of(), NOW, BOUND);
+        var closed = new Subscription().id("closed").status(SubscriptionStatus.CLOSED);
+
+        FederatedSubscriptionAccessMapper.fill(closed, output);
+
+        assertThat(closed.getProviderAccess().getReleasedAt()).isNotNull();
+        assertThat(closed.getProviderAccess().getDeletionState()).isEqualTo(SubscriptionFederatedAccess.DeletionStateEnum.DONE);
+        assertThat(closed.getProviderAccess().getDeletionLastOutcome()).isNull();
+    }
+
+    @Test
+    void should_show_the_access_closed_by_the_provider_and_read_gone_deleted_once_it_carries_the_deletion_of_the_registration() {
+        var status = FederatedSubscriptionStatus.builder()
+            .status(FederatedSubscriptionStatus.Status.NOT_FOUND)
+            .closedByProvider(FederatedSubscriptionStatus.Status.REVOKED)
+            .deletionState(FederatedSubscriptionStatus.DeletionState.DONE)
+            .build()
+            .deletionAsked(FederatedSubscriptionStatus.DeletionKind.REGISTRATION, READ_AT);
+        var output = new GetFederatedSubscriptionAccessUseCase.Output(Map.of("closed", status), Map.of(), NOW, BOUND);
+        var closed = new Subscription().id("closed").status(SubscriptionStatus.CLOSED);
+
+        FederatedSubscriptionAccessMapper.fill(closed, output);
+
+        assertThat(closed.getProviderAccess().getReleasedAt()).isNull();
+        assertThat(closed.getProviderAccess().getDeletionState()).isEqualTo(SubscriptionFederatedAccess.DeletionStateEnum.DONE);
+    }
+
+    @Test
+    void should_show_the_released_access_of_a_subscription_never_read() {
+        var status = FederatedSubscriptionStatus.builder().build().release(READ_AT);
+        var output = new GetFederatedSubscriptionAccessUseCase.Output(Map.of("closed", status), Map.of(), NOW, BOUND);
+        var closed = new Subscription().id("closed").status(SubscriptionStatus.CLOSED);
+
+        FederatedSubscriptionAccessMapper.fill(closed, output);
+
+        assertThat(closed.getProviderAccess().getReleasedAt()).isNotNull();
+        assertThat(closed.getProviderAccess().getDeletionState()).isEqualTo(SubscriptionFederatedAccess.DeletionStateEnum.PENDING);
+    }
+
+    @Test
     void should_show_no_access_for_an_accepted_subscription_without_cn_and_not_read() {
         var output = new GetFederatedSubscriptionAccessUseCase.Output(Map.of(), Map.of(), NOW, BOUND);
         var oauth = new Subscription().id("oauth").status(SubscriptionStatus.ACCEPTED);

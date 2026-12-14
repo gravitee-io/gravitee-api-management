@@ -61,8 +61,10 @@ public class FederatedSubscriptionStatus {
     private Date liveAccessOnClosedSince;
     /** When an API owner released the access of a subscription closed by the provider, null until then. */
     private Date releasedAt;
-    /** Where the deletion of a released access stands: PENDING, LISTED or DONE; null when none is asked. */
+    /** Where the deletion asked stands: PENDING, LISTED or DONE; null when none is asked. */
     private String deletionState;
+    /** What the deletion asked removes: ACCESS_REQUEST or REGISTRATION; null when none is asked. */
+    private String deletionKind;
     /** When the deletion was last listed to the agent. */
     private Date deletionListedAt;
     /** The agent's last outcome for the deletion: DELETED, SKIPPED or FAILED. */

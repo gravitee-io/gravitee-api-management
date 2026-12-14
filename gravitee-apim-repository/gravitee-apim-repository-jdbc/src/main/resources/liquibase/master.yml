@@ -522,4 +522,6 @@ databaseChangeLog:
     - include:
         - file: liquibase/changelogs/v4_15_0/10_create_federated_subscription_statuses_table.yml
     - include:
+        - file: liquibase/changelogs/v4_15_0/11_add_deletion_kind_to_federated_subscription_statuses.yml
+    - include:
         - file: liquibase/changelogs/v4_15_0/12_add_approvals_in_flight_to_cn_reservations.yml

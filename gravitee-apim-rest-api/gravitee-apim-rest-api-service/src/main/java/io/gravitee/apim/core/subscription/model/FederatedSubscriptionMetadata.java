@@ -80,6 +80,30 @@ public final class FederatedSubscriptionMetadata {
         return subscription.getMetadata() != null && subscription.getMetadata().get(key) != null;
     }
 
+    /** When the mark says something happened, null without the mark; an unreadable value counts as long ago. */
+    public static Instant instantOf(SubscriptionEntity subscription, String key) {
+        if (!has(subscription, key)) {
+            return null;
+        }
+        try {
+            return Instant.ofEpochMilli(Long.parseLong(subscription.getMetadata().get(key)));
+        } catch (NumberFormatException e) {
+            return Instant.EPOCH;
+        }
+    }
+
+    /**
+     * The stored subscription without the mark it had when read; empty when the mark is gone or changed meanwhile, so a newer
+     * mark is kept.
+     */
+    public static Optional<SubscriptionEntity> withoutUnchanged(SubscriptionEntity read, SubscriptionEntity stored, String key) {
+        var mark = read.getMetadata() != null ? read.getMetadata().get(key) : null;
+        if (mark == null || !has(stored, key) || !mark.equals(stored.getMetadata().get(key))) {
+            return Optional.empty();
+        }
+        return Optional.of(without(stored, key));
+    }
+
     /** The metadata without the marks, empty when there is no metadata. */
     public static Optional<Map<String, String>> withoutMarks(Map<String, String> metadata) {
         if (metadata == null) {

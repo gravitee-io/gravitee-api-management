@@ -23,7 +23,9 @@ import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscr
 import io.gravitee.apim.infra.adapter.FederatedSubscriptionStatusAdapter;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.FederatedSubscriptionStatusRepository;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.context.annotation.Lazy;
@@ -31,6 +33,9 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class FederatedSubscriptionStatusCrudServiceImpl implements FederatedSubscriptionStatusCrudService {
+
+    /** Ids per query: a JDBC IN clause takes one parameter per id, and databases cap the parameters of a statement. */
+    static final int IDS_PER_QUERY = 500;
 
     private final FederatedSubscriptionStatusRepository repository;
 
@@ -77,11 +82,21 @@ public class FederatedSubscriptionStatusCrudServiceImpl implements FederatedSubs
 
     @Override
     public List<FederatedSubscriptionStatus> findBySubscriptionIds(Collection<String> subscriptionIds) {
+        // Distinct, so that no status is found twice across batches
+        var ids = List.copyOf(new LinkedHashSet<>(subscriptionIds));
+        var statuses = new ArrayList<FederatedSubscriptionStatus>();
         try {
-            return repository.findAllByIds(subscriptionIds).stream().map(FederatedSubscriptionStatusAdapter.INSTANCE::toDomain).toList();
+            for (int from = 0; from < ids.size(); from += IDS_PER_QUERY) {
+                repository
+                    .findAllByIds(ids.subList(from, Math.min(from + IDS_PER_QUERY, ids.size())))
+                    .stream()
+                    .map(FederatedSubscriptionStatusAdapter.INSTANCE::toDomain)
+                    .forEach(statuses::add);
+            }
+            return statuses;
         } catch (TechnicalException e) {
             throw new TechnicalDomainException(
-                "An error occurred while finding the provider statuses of subscriptions " + subscriptionIds,
+                "An error occurred while finding the provider statuses of " + ids.size() + " subscriptions",
                 e
             );
         }

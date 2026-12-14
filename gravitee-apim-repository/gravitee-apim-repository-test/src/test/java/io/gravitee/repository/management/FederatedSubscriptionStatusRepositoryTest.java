@@ -53,6 +53,7 @@ class FederatedSubscriptionStatusRepositoryTest extends AbstractManagementReposi
             .liveAccessOnClosedSince(new Date(1764555000000L))
             .releasedAt(new Date(1764556000000L))
             .deletionState("LISTED")
+            .deletionKind("REGISTRATION")
             .deletionListedAt(new Date(1764557000000L))
             .deletionLastOutcome("FAILED")
             .updatedAt(new Date(1764558000000L))
@@ -77,6 +78,7 @@ class FederatedSubscriptionStatusRepositoryTest extends AbstractManagementReposi
             .closedByProvider("REVOKED")
             .releasedAt(new Date(1764640800000L))
             .deletionState("PENDING")
+            .deletionKind("ACCESS_REQUEST")
             .lastReadAt(new Date(1764640800000L))
             .updatedAt(new Date(1764640800000L))
             .build();

@@ -49,7 +49,7 @@ class GetFederatedSubscriptionAccessUseCaseTest {
     private final GetFederatedSubscriptionAccessUseCase useCase = new GetFederatedSubscriptionAccessUseCase(
         statusCrudService,
         rules,
-        new FederatedAccessPropertiesImpl(30, 5, 24)
+        new FederatedAccessPropertiesImpl(30, 5, 24, 10)
     );
 
     @Test

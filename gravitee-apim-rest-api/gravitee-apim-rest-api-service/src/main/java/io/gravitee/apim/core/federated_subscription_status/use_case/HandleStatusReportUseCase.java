@@ -25,8 +25,11 @@ import io.gravitee.apim.core.audit.model.event.SubscriptionAuditEvent;
 import io.gravitee.apim.core.federated_subscription_status.crud_service.FederatedSubscriptionStatusCrudService;
 import io.gravitee.apim.core.federated_subscription_status.domain_service.ClosedByProviderAccessDomainService;
 import io.gravitee.apim.core.federated_subscription_status.domain_service.FederatedAccessProperties;
+import io.gravitee.apim.core.federated_subscription_status.domain_service.LeftoverAccessDomainService;
+import io.gravitee.apim.core.federated_subscription_status.domain_service.LeftoverAccessDomainService.RegistrationUse;
 import io.gravitee.apim.core.federated_subscription_status.domain_service.WatchedAccessDomainService;
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
+import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus.DeletionKind;
 import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
 import io.gravitee.apim.core.integration.domain_service.CertificateOnlyAccessNotificationDomainService;
 import io.gravitee.apim.core.integration.model.Integration;
@@ -100,6 +103,7 @@ public class HandleStatusReportUseCase {
     private final ClosedByProviderAccessDomainService closedByProviderAccessDomainService;
     private final FederatedAccessProperties federatedAccessProperties;
     private final CertificateOnlyAccessNotificationDomainService certificateOnlyAccessNotificationDomainService;
+    private final LeftoverAccessDomainService leftoverAccessDomainService;
 
     public Output execute(Input input) {
         if (input.integrationId() == null) {
@@ -132,8 +136,9 @@ public class HandleStatusReportUseCase {
             new AuditActor(input.agentUser() != null ? input.agentUser().userId() : null, null, null)
         );
         certificateOnlyAccessNotificationDomainService.notifyNewHolds(integration.get(), before.get(), state, auditInfo.organizationId());
-        applyItems(integration.get(), state.recordedOrganizationId(), input.items(), auditInfo);
+        // Outcomes first: a read that no longer finds what a listed deletion removed comes after the deletion.
         applyOutcomes(integration.get(), input.deletionOutcomes(), auditInfo);
+        applyItems(integration.get(), state.recordedOrganizationId(), input.items(), auditInfo);
         return Output.applied(deletionsDue(integration.get()));
     }
 
@@ -269,7 +274,12 @@ public class HandleStatusReportUseCase {
             }
         }
         if (ignored > 0) {
-            log.warn("Status report of integration {}: {} of {} items ignored", integration.id(), ignored, items.size());
+            log.warn(
+                "Status report of integration {}: {} of {} items refused, invalid, repeated or not of a subscription of this integration",
+                integration.id(),
+                ignored,
+                items.size()
+            );
         }
     }
 
@@ -293,11 +303,20 @@ public class HandleStatusReportUseCase {
     }
 
     private boolean apply(Integration.ApiIntegration integration, String organizationId, Item item, AuditInfo auditInfo) {
-        var watched = watchedSubscription(integration, item);
-        if (watched.isEmpty()) {
+        var found = subscriptionOf(integration, item.subscriptionId());
+        if (found.isEmpty()) {
             return false;
         }
-        var subscription = watched.get();
+        var subscription = found.get();
+        if (!watched(subscription, item)) {
+            // The agent reads the list it was last sent: an access no longer watched since then is still read once.
+            log.debug(
+                "Status report of integration {}: read of subscription {} ignored, its access is no longer watched",
+                integration.id(),
+                subscription.getId()
+            );
+            return true;
+        }
         var now = TimeProvider.instantNow();
         var stored = statusCrudService.findBySubscriptionId(item.subscriptionId());
         var current = stored
@@ -314,6 +333,14 @@ public class HandleStatusReportUseCase {
             .commonName(lowerCase(subscription.getFederatedMtlsCommonName()))
             .build();
         var read = statusOf(item.state());
+        if (LeftoverAccessDomainService.isFailedApproval(subscription)) {
+            var failedApproval = current
+                .toBuilder()
+                .organizationId(LeftoverAccessDomainService.organizationOf(subscription, organizationId))
+                .build();
+            applyToFailedApproval(integration, subscription, stored.isPresent(), failedApproval, read, sanitize(item.message()), now);
+            return true;
+        }
         if (!(subscription.isAccepted() || subscription.isPaused())) {
             return applyToClosedByProvider(subscription, current, read, sanitize(item.message()), Date.from(now), auditInfo);
         }
@@ -353,7 +380,7 @@ public class HandleStatusReportUseCase {
         Instant now,
         AuditInfo auditInfo
     ) {
-        var closeRequestedAt = closeRequestedAt(subscription);
+        var closeRequestedAt = FederatedSubscriptionMetadata.instantOf(subscription, FederatedSubscriptionMetadata.CLOSE_REQUESTED_AT);
         if (closeRequestedAt == null) {
             return false;
         }
@@ -420,6 +447,64 @@ public class HandleStatusReportUseCase {
         return true;
     }
 
+    /**
+     * A failed approval stays watched until its subscribe can create nothing more and a read finds nothing it left: an access
+     * request read is listed for deletion, then the application's mTLS registration with its credential, unless a pending,
+     * accepted or paused federated mTLS subscription of the application may use it, or a closed one may still hold an access
+     * there. A listed access request deletion waits for its outcome, so a deleted access is audited. The watch ends once the
+     * registration is deleted, skipped by the agent, held by an accepted or paused subscription, or kept for a closed one: the
+     * orphan registrations take it over then. Nobody is notified.
+     */
+    private void applyToFailedApproval(
+        Integration.ApiIntegration integration,
+        SubscriptionEntity subscription,
+        boolean stored,
+        FederatedSubscriptionStatus current,
+        FederatedSubscriptionStatus.Status read,
+        String message,
+        Instant now
+    ) {
+        var date = Date.from(now);
+        if (read == null) {
+            save(stored, current.readFailed(date));
+            return;
+        }
+        var changed = current.read(read, message, date);
+        if (read != FederatedSubscriptionStatus.Status.NOT_FOUND) {
+            save(stored, askedOnce(changed, DeletionKind.ACCESS_REQUEST, date));
+            return;
+        }
+        if (changed.deletionAwaitsOutcome(DeletionKind.ACCESS_REQUEST)) {
+            save(stored, changed);
+            return;
+        }
+        // Skipped: the agent keeps the registration, as it holds access requests or is in another organization.
+        var registrationLeft = changed.deletionDone(DeletionKind.REGISTRATION) || changed.deletionSkipped(DeletionKind.REGISTRATION);
+        var use = registrationLeft ? RegistrationUse.NONE : leftoverAccessDomainService.registrationUse(subscription.getApplicationId());
+        var keptForClosed =
+            !registrationLeft &&
+            use == RegistrationUse.NONE &&
+            leftoverAccessDomainService.registrationKeptForClosed(integration, subscription);
+        if (!registrationLeft && use == RegistrationUse.NONE && !keptForClosed) {
+            save(stored, askedOnce(changed, DeletionKind.REGISTRATION, date));
+            return;
+        }
+        // A registration that only a pending subscription uses may still hold this approval's credential: still watched.
+        if (
+            (registrationLeft || keptForClosed || use == RegistrationUse.HELD) &&
+            leftoverAccessDomainService.subscribeOver(subscription, now)
+        ) {
+            save(stored, changed.unwatched(date));
+            leftoverAccessDomainService.endWatch(subscription);
+            return;
+        }
+        save(stored, changed);
+    }
+
+    private static FederatedSubscriptionStatus askedOnce(FederatedSubscriptionStatus status, DeletionKind kind, Date now) {
+        return status.deletionAskedNotDone(kind) ? status : status.deletionAsked(kind, now);
+    }
+
     /** An API owner may release the access while the report is applied: a released access is no longer watched, so the read is dropped. */
     private Optional<FederatedSubscriptionStatus> updateUnlessReleased(FederatedSubscriptionStatus changed) {
         var latest = statusCrudService.findBySubscriptionId(changed.subscriptionId());
@@ -465,11 +550,23 @@ public class HandleStatusReportUseCase {
         } catch (SubscriptionNotFoundException e) {
             return false;
         }
-        if (!ClosedByProviderAccessDomainService.deletionOf(subscription, listed.get()).equals(outcome.deletion())) {
+        var leftover = LeftoverAccessDomainService.deletionOf(subscription, listed.get());
+        var expected = leftover.orElseGet(() -> ClosedByProviderAccessDomainService.deletionOf(subscription, listed.get()));
+        if (!expected.equals(outcome.deletion())) {
             return false;
         }
         var answered = statusCrudService.update(listed.get().deletionAnswered(outcome.result(), now));
-        if (outcome.result() == FederatedSubscriptionStatus.DeletionOutcome.DELETED) {
+        if (outcome.result() != FederatedSubscriptionStatus.DeletionOutcome.DELETED) {
+            return true;
+        }
+        if (leftover.isPresent()) {
+            closedByProviderAccessDomainService.audit(
+                subscription,
+                expected,
+                SubscriptionAuditEvent.SUBSCRIPTION_ACCESS_DELETED,
+                auditInfo
+            );
+        } else {
             closedByProviderAccessDomainService.audit(
                 subscription,
                 answered,
@@ -482,10 +579,11 @@ public class HandleStatusReportUseCase {
 
     private boolean deletionsDue(Integration.ApiIntegration integration) {
         var now = TimeProvider.instantNow();
-        return statusCrudService
+        var released = statusCrudService
             .findClosedByProviderNotDeleted(integration.id())
             .stream()
-            .anyMatch(status -> status.deletionDue(now));
+            .anyMatch(status -> status.deletionDue(now) && status.deletionKind() != DeletionKind.REGISTRATION);
+        return released || !leftoverAccessDomainService.dueDeletions(integration, now).isEmpty();
     }
 
     private void save(boolean stored, FederatedSubscriptionStatus status) {
@@ -500,33 +598,16 @@ public class HandleStatusReportUseCase {
         return commonName != null ? commonName.toLowerCase(Locale.ROOT) : null;
     }
 
-    /** When the close of this subscription was requested; an unreadable value counts as an old request. */
-    private static Instant closeRequestedAt(SubscriptionEntity subscription) {
-        if (!FederatedSubscriptionMetadata.has(subscription, FederatedSubscriptionMetadata.CLOSE_REQUESTED_AT)) {
-            return null;
-        }
-        try {
-            return Instant.ofEpochMilli(Long.parseLong(subscription.getMetadata().get(FederatedSubscriptionMetadata.CLOSE_REQUESTED_AT)));
-        } catch (NumberFormatException e) {
-            return Instant.EPOCH;
-        }
-    }
-
     /**
      * A close request older than the window while the access is still read present: the close did not happen. Removed only when
      * no new request replaced it meanwhile; the subscription stays as it was and nobody is notified.
      */
     private void endCloseRequest(SubscriptionEntity read) {
-        var requested = read.getMetadata().get(FederatedSubscriptionMetadata.CLOSE_REQUESTED_AT);
-        var current = subscriptionCrudService.get(read.getId());
-        if (
-            FederatedSubscriptionMetadata.has(current, FederatedSubscriptionMetadata.CLOSE_REQUESTED_AT) &&
-            requested.equals(current.getMetadata().get(FederatedSubscriptionMetadata.CLOSE_REQUESTED_AT))
-        ) {
-            subscriptionCrudService.update(
-                FederatedSubscriptionMetadata.without(current, FederatedSubscriptionMetadata.CLOSE_REQUESTED_AT)
-            );
-        }
+        FederatedSubscriptionMetadata.withoutUnchanged(
+            read,
+            subscriptionCrudService.get(read.getId()),
+            FederatedSubscriptionMetadata.CLOSE_REQUESTED_AT
+        ).ifPresent(subscriptionCrudService::update);
     }
 
     private void notifyAccessIssue(SubscriptionEntity subscription, FederatedSubscriptionStatus status, Item item, AuditInfo auditInfo) {
@@ -546,10 +627,11 @@ public class HandleStatusReportUseCase {
         );
     }
 
-    private Optional<SubscriptionEntity> watchedSubscription(Integration.ApiIntegration integration, Item item) {
+    /** The subscription of one of the integration's APIs, in its environment. */
+    private Optional<SubscriptionEntity> subscriptionOf(Integration.ApiIntegration integration, String subscriptionId) {
         SubscriptionEntity subscription;
         try {
-            subscription = subscriptionCrudService.get(item.subscriptionId());
+            subscription = subscriptionCrudService.get(subscriptionId);
         } catch (SubscriptionNotFoundException e) {
             return Optional.empty();
         }
@@ -561,25 +643,30 @@ public class HandleStatusReportUseCase {
             .flatMap(FederatedSubscriptionsClosureDomainService::integrationIdOf)
             .filter(integration.id()::equals)
             .isPresent();
-        if (!ofIntegration) {
-            return Optional.empty();
+        return ofIntegration ? Optional.of(subscription) : Optional.empty();
+    }
+
+    /** Whether the access read is the one watched on the subscription now. */
+    private boolean watched(SubscriptionEntity subscription, Item item) {
+        if (LeftoverAccessDomainService.isFailedApproval(subscription)) {
+            return LeftoverAccessDomainService.readsFailedApproval(subscription, item.accessRequestId());
         }
         var recorded = WatchedAccessDomainService.recordedEntryOf(subscription).filter(entry ->
             WatchedAccessDomainService.readsRecordedAccess(entry, item.registrationId(), item.accessRequestId())
         );
         if (recorded.isEmpty()) {
-            return Optional.empty();
+            return false;
         }
         if (subscription.isAccepted() || subscription.isPaused()) {
-            return Optional.of(subscription);
+            return true;
         }
-        var closedByProviderAndWatched =
+        return (
             subscription.getStatus() == SubscriptionEntity.Status.CLOSED &&
             statusCrudService
                 .findBySubscriptionId(subscription.getId())
                 .filter(FederatedSubscriptionStatus::closedByProviderAndWatched)
-                .isPresent();
-        return closedByProviderAndWatched ? Optional.of(subscription) : Optional.empty();
+                .isPresent()
+        );
     }
 
     /** Null for a read that failed or that the agent could not interpret. */

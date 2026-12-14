@@ -42,7 +42,8 @@ import lombok.RequiredArgsConstructor;
 
 /**
  * The accesses an integration's agent reads at each status sync: the accepted and paused subscriptions of the integration's APIs
- * whose identity the provider confirmed, and the subscriptions the provider closed whose access is not released.
+ * whose identity the provider confirmed, the subscriptions the provider closed whose access is not released, and the failed
+ * approvals still watched.
  */
 @DomainService
 @RequiredArgsConstructor
@@ -59,6 +60,22 @@ public class WatchedAccessDomainService {
         if (state.held()) {
             return List.of();
         }
+        var active = subscriptionsOf(integration)
+            .stream()
+            .map(subscription ->
+                LeftoverAccessDomainService.isFailedApproval(subscription)
+                    ? Optional.of(LeftoverAccessDomainService.watchedEntryOf(subscription))
+                    : watchedEntryOf(subscription)
+            )
+            .flatMap(Optional::stream);
+        return Stream.concat(active, closedByProvider(integration).stream())
+            .sorted(Comparator.comparing(WatchedEntry::subscriptionId))
+            .toList();
+    }
+
+    /** Every subscription of the integration's APIs, whatever its status. */
+    public List<SubscriptionEntity> subscriptionsOf(Integration.ApiIntegration integration) {
+        // ponytail: reads them all at each status report; a query by status and plan type if integrations grow large
         var criteria = ApiSearchCriteria.builder().integrationId(integration.id()).environmentId(integration.environmentId()).build();
         try (
             var apis = apiQueryService.search(
@@ -67,14 +84,10 @@ public class WatchedAccessDomainService {
                 ApiFieldFilter.builder().definitionExcluded(true).pictureExcluded(true).build()
             )
         ) {
-            var active = apis
+            return apis
                 .flatMap(api ->
                     subscriptionQueryService.findAllByReferenceIdAndReferenceType(api.getId(), SubscriptionReferenceType.API).stream()
                 )
-                .map(WatchedAccessDomainService::watchedEntryOf)
-                .flatMap(Optional::stream);
-            return Stream.concat(active, closedByProvider(integration).stream())
-                .sorted(Comparator.comparing(WatchedEntry::subscriptionId))
                 .toList();
         }
     }

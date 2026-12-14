@@ -20,6 +20,7 @@ import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.cn_reservation.crud_service.CnReservationCrudService;
 import io.gravitee.apim.core.cn_reservation.domain_service.CnReservationDomainService;
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.federated_subscription_status.domain_service.FederatedAccessProperties;
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.subscription.crud_service.SubscriptionCrudService;
@@ -49,7 +50,7 @@ public class FederatedMtlsApprovalDomainServiceImpl implements FederatedMtlsAppr
      * How long an approval stays in flight at most: longer than the subscribe command's reply timeout, so the record only
      * outlives the approval when the node dies before clearing it.
      */
-    static final Duration APPROVAL_IN_FLIGHT_BOUND = Duration.ofMinutes(5);
+    static final Duration APPROVAL_IN_FLIGHT_BOUND = FederatedAccessProperties.SUBSCRIBE_REPLY_BOUND;
 
     private final FederatedMtlsCertificateRulesDomainService certificateRulesDomainService;
     private final CnReservationDomainService cnReservationDomainService;
