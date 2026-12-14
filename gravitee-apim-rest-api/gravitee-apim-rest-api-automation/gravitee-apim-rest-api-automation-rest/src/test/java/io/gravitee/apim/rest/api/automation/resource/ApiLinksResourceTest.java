@@ -151,8 +151,8 @@ class ApiLinksResourceTest extends AbstractResourceTest {
 
         @Test
         void should_authorize_against_the_api_the_import_writes_when_the_api_hrid_is_flagged_as_an_id() {
-            portalNavigationItemsCrudService.initWith(List.of(aPersistedLink()));
-            deny(UPDATE);
+            // Flagged, the API is the one whose id is the path value, not the one derived from it: it has no link yet
+            when(permissionService.hasPermission(any(), eq(API_DOCUMENTATION), eq(API_HRID), eq(CREATE))).thenReturn(false);
 
             assertThat(put(false, true)).isEqualTo(403);
             verify(createOrUpdateApiLinkUseCase, never()).execute(any());
