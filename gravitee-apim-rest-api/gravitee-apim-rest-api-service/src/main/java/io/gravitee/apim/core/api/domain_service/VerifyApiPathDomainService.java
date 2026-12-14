@@ -37,7 +37,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -191,13 +190,14 @@ public class VerifyApiPathDomainService implements Validator<VerifyApiPathDomain
 
         var snapshot = apiPathIndex.snapshotOf(env, () -> searchPathBearing(env, null));
         var storedPaths = excludeApiId == null ? null : snapshot.pathsByApiId().get(excludeApiId);
-        var mayCover = coverageAllowance(input.caller, candidatePaths, storedPaths);
-        var snapshotConflicts = findConflicts(snapshot.pathsByApiId(), excludeApiId, candidatePaths);
+        var newPaths = pathsNotStored(candidatePaths, storedPaths);
+        var mayCover = coverageAllowance(input.caller);
+        var snapshotConflicts = findConflicts(snapshot.pathsByApiId(), excludeApiId, candidatePaths, newPaths);
 
         // Snapshot is clean → the only remaining risk is a cross-pod create/update we haven't seen via the broadcast
         // cron yet. One bounded supplementary query catches that. This is the common case (most validates pass).
         if (snapshotConflicts.isEmpty()) {
-            return supplementaryScan(env, snapshot.refreshedAt(), excludeApiId, candidatePaths, mayCover);
+            return supplementaryScan(env, snapshot.refreshedAt(), excludeApiId, candidatePaths, newPaths, mayCover);
         }
 
         // Snapshot says conflict — but the snapshot can lag a remote update/delete by one cron interval. Re-read just
@@ -213,7 +213,7 @@ public class VerifyApiPathDomainService implements Validator<VerifyApiPathDomain
                 }
             });
         }
-        var confirmed = findConflicts(rechecked, excludeApiId, candidatePaths).blockingErrors(mayCover);
+        var confirmed = findConflicts(rechecked, excludeApiId, candidatePaths, newPaths).blockingErrors(mayCover);
         if (!confirmed.isEmpty()) {
             // Snapshot conflict survived recheck — real. Return without firing the supplementary query.
             return confirmed;
@@ -222,25 +222,38 @@ public class VerifyApiPathDomainService implements Validator<VerifyApiPathDomain
         // All snapshot conflicts were stale (the rows moved their paths, became non-HTTP, or were hard-deleted) or
         // are cross-host overlaps the caller may make. We still need to check whether a recently-created remote API
         // happens to take the now-free path before returning "no conflict".
-        return supplementaryScan(env, snapshot.refreshedAt(), excludeApiId, candidatePaths, mayCover);
+        return supplementaryScan(env, snapshot.refreshedAt(), excludeApiId, candidatePaths, newPaths, mayCover);
     }
 
-    private static Conflicts findConflicts(Map<String, List<Path>> pathsByApiId, String excludeApiId, List<Path> candidatePaths) {
+    /** Only paths the API does not already have are checked across host, so that APIs overlapping before this check existed stay saveable. */
+    private static Conflicts findConflicts(
+        Map<String, List<Path>> pathsByApiId,
+        String excludeApiId,
+        List<Path> candidatePaths,
+        List<Path> newPaths
+    ) {
         return new Conflicts(
             ApiPathIndex.scanPaths(pathsByApiId, excludeApiId, candidatePaths),
-            ApiPathIndex.scanHostCoverage(pathsByApiId, excludeApiId, candidatePaths)
+            ApiPathIndex.scanHostCoverage(pathsByApiId, excludeApiId, newPaths)
         );
+    }
+
+    private static List<Path> pathsNotStored(List<Path> candidatePaths, List<Path> storedPaths) {
+        if (storedPaths == null) {
+            return candidatePaths;
+        }
+        var stored = storedPaths.stream().map(HostAndPath::of).collect(Collectors.toSet());
+        return candidatePaths
+            .stream()
+            .filter(path -> !stored.contains(HostAndPath.of(path)))
+            .toList();
     }
 
     /**
      * Which other APIs this save may overlap across host and host-less paths. Covering another API's paths reroutes
-     * its traffic, so only a caller who may update that API may do it. A save that keeps the stored paths is let
-     * through so that APIs overlapping before this check existed stay saveable.
+     * its traffic, so only a caller who may update that API may do it.
      */
-    private Predicate<String> coverageAllowance(Caller caller, List<Path> candidatePaths, List<Path> storedPaths) {
-        if (storedPaths != null && hostAndPaths(storedPaths).equals(hostAndPaths(candidatePaths))) {
-            return apiId -> true;
-        }
+    private Predicate<String> coverageAllowance(Caller caller) {
         if (caller == null || caller.userId() == null) {
             return apiId -> false;
         }
@@ -257,10 +270,6 @@ public class VerifyApiPathDomainService implements Validator<VerifyApiPathDomain
             );
     }
 
-    private static Set<HostAndPath> hostAndPaths(List<Path> paths) {
-        return paths.stream().map(HostAndPath::of).collect(Collectors.toSet());
-    }
-
     /**
      * Fetches APIs updated since {@code refreshedAt - SAFETY_MARGIN} (indexed by {@code (environmentId, updatedAt)})
      * and scans them for conflicts against the candidate paths. Used both when the snapshot is clean and as a fallback
@@ -272,6 +281,7 @@ public class VerifyApiPathDomainService implements Validator<VerifyApiPathDomain
         java.time.Instant refreshedAt,
         String excludeApiId,
         List<Path> candidatePaths,
+        List<Path> newPaths,
         Predicate<String> mayCover
     ) {
         var since = refreshedAt.minus(SAFETY_MARGIN);
@@ -284,7 +294,7 @@ public class VerifyApiPathDomainService implements Validator<VerifyApiPathDomain
                 }
             });
         }
-        return findConflicts(recentPaths, excludeApiId, candidatePaths).blockingErrors(mayCover);
+        return findConflicts(recentPaths, excludeApiId, candidatePaths, newPaths).blockingErrors(mayCover);
     }
 
     private java.util.stream.Stream<io.gravitee.apim.core.api.model.Api> searchPathBearing(String envId, java.time.Instant updatedAtFrom) {
