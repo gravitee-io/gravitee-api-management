@@ -25,6 +25,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import inmemory.MembershipQueryServiceInMemory;
+import inmemory.PlanCrudServiceInMemory;
 import inmemory.PortalNavigationItemsQueryServiceInMemory;
 import io.gravitee.apim.core.membership.model.Membership;
 import io.gravitee.apim.core.portal.model.PortalArea;
@@ -33,10 +34,15 @@ import io.gravitee.apim.core.portal_page.model.PortalNavigationApi;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationItem;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationItemId;
 import io.gravitee.common.http.HttpStatusCode;
+import io.gravitee.definition.model.DefinitionVersion;
+import io.gravitee.definition.model.federation.FederatedPlan;
+import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import io.gravitee.rest.api.model.*;
 import io.gravitee.rest.api.model.api.ApiEntity;
 import io.gravitee.rest.api.model.documentation.PageQuery;
+import io.gravitee.rest.api.model.federation.FederatedApiEntity;
 import io.gravitee.rest.api.model.v4.api.GenericApiEntity;
+import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import io.gravitee.rest.api.portal.rest.model.*;
 import io.gravitee.rest.api.portal.rest.model.Error;
 import io.gravitee.rest.api.portal.rest.model.Link.ResourceTypeEnum;
@@ -77,6 +83,9 @@ public class ApiResourceTest extends AbstractResourceTest {
     @Autowired
     private MembershipQueryServiceInMemory membershipQueryService;
 
+    @Autowired
+    private PlanCrudServiceInMemory planCrudService;
+
     @Override
     protected String contextPath() {
         return "apis/";
@@ -86,6 +95,7 @@ public class ApiResourceTest extends AbstractResourceTest {
     public void tearDown() {
         portalNavigationItemsQueryService.reset();
         membershipQueryService.reset();
+        planCrudService.reset();
     }
 
     @BeforeEach
@@ -539,6 +549,34 @@ public class ApiResourceTest extends AbstractResourceTest {
 
         assertEquals(OK_200, response.getStatus());
         assertEquals(1, response.readEntity(Api.class).getPlans().size());
+    }
+
+    @Test
+    void should_not_include_a_federated_mtls_plan_whose_product_is_not_confirmed_certificate_only() {
+        givenPublicNavigationItemWithOnePublishedPlan();
+        var federatedApi = FederatedApiEntity.builder().id(API).build();
+        doReturn(federatedApi).when(apiSearchService).findGenericById(GraviteeContext.getExecutionContext(), API, false, false, true);
+        doReturn(true)
+            .when(accessControlService)
+            .canConsumeApiFromPortal(eq(GraviteeContext.getExecutionContext()), any(GenericApiEntity.class));
+        // A federated mTLS plan whose API and integration are unknown: its brokers cannot be resolved.
+        planCrudService.initWith(
+            List.of(
+                io.gravitee.apim.core.plan.model.Plan.builder()
+                    .id("A")
+                    .referenceId(API)
+                    .referenceType(GenericPlanEntity.ReferenceType.API)
+                    .definitionVersion(DefinitionVersion.FEDERATED)
+                    .federatedPlanDefinition(FederatedPlan.builder().id("A").security(PlanSecurity.builder().type("mtls").build()).build())
+                    .build()
+            )
+        );
+
+        final Response response = target(API).queryParam("include", "plans").request().get();
+
+        assertEquals(OK_200, response.getStatus());
+        final List<Plan> plans = response.readEntity(Api.class).getPlans();
+        assertTrue(plans == null || plans.isEmpty());
     }
 
     private void givenPublicNavigationItemWithOnePublishedPlan() {

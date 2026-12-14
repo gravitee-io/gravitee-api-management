@@ -43,6 +43,7 @@ import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.federated_subscription_status.crud_service.FederatedSubscriptionStatusCrudService;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
+import io.gravitee.apim.core.integration.domain_service.CertificateOnlyAccessDomainService;
 import io.gravitee.apim.core.plan.domain_service.PlanExcludedGroupsDomainService;
 import io.gravitee.apim.core.subscription.domain_service.AcceptSubscriptionDomainService;
 import io.gravitee.apim.core.subscription.domain_service.RejectSubscriptionDomainService;
@@ -250,6 +251,9 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
 
     @Autowired
     private FederatedMtlsCertificateRulesDomainService federatedMtlsCertificateRulesDomainService;
+
+    @Autowired
+    private CertificateOnlyAccessDomainService certificateOnlyAccessDomainService;
 
     @Autowired
     private RejectSubscriptionDomainService rejectSubscriptionDomainService;
@@ -723,6 +727,14 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
             String clientCertificate = null;
             String federatedMtlsCommonName = null;
             if (planSecurityType == PlanSecurityType.MTLS) {
+                certificateOnlyAccessDomainService
+                    .holdReason(plan)
+                    .ifPresent(reason -> {
+                        throw new ValidationDomainException(
+                            "Subscribing to a federated mTLS plan is refused: " + reason,
+                            Map.of("applicationId", application, "planId", plan)
+                        );
+                    });
                 federatedMtlsCommonName = federatedMtlsCertificateRulesDomainService
                     .checkSubscribe(plan, application, federatedMtlsCaller(executionContext))
                     .orElse(null);

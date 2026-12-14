@@ -30,6 +30,7 @@ import io.gravitee.apim.core.cn_reservation.domain_service.CnReservationDomainSe
 import io.gravitee.apim.core.cn_reservation.query_service.CnApprovalInFlightQueryService;
 import io.gravitee.apim.core.federated_subscription_status.crud_service.FederatedSubscriptionStatusCrudService;
 import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
+import io.gravitee.apim.core.integration.domain_service.CertificateOnlyAccessDomainService;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
 import io.gravitee.apim.core.metadata.crud_service.MetadataCrudService;
@@ -51,7 +52,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 /**
  * Spring injects the federated mTLS approvals into the accept service, the withdrawals into the reject service and the
- * leftover watch into both, and the approval gate starts with no rule.
+ * leftover watch into both, and the certificate-only access check into the approval gate.
  */
 class FederatedMtlsApprovalWiringTest {
 
@@ -83,6 +84,7 @@ class FederatedMtlsApprovalWiringTest {
                 registerMock(context, type);
             }
             context.register(
+                CertificateOnlyAccessDomainService.class,
                 FederatedMtlsApprovalDomainServiceImpl.class,
                 AcceptSubscriptionDomainService.class,
                 FederatedMtlsWithdrawalDomainServiceImpl.class,
@@ -94,7 +96,9 @@ class FederatedMtlsApprovalWiringTest {
             context.refresh();
 
             var approval = context.getBean(FederatedMtlsApprovalDomainServiceImpl.class);
-            assertThat(ReflectionTestUtils.getField(approval, "approvalRules")).asInstanceOf(LIST).isEmpty();
+            assertThat(ReflectionTestUtils.getField(approval, "approvalRules"))
+                .asInstanceOf(LIST)
+                .containsExactly(context.getBean(CertificateOnlyAccessDomainService.class));
             assertThat(
                 ReflectionTestUtils.getField(context.getBean(AcceptSubscriptionDomainService.class), "federatedMtlsApprovalDomainService")
             ).isSameAs(approval);

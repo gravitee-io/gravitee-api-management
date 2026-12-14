@@ -214,6 +214,15 @@ public record IntegrationAgentState(
         return reportsIdentity() && capabilities.contains(MTLS);
     }
 
+    /** The brokers the agent last read behind one provider product, empty when it reported none for that product. */
+    public List<Broker> brokersOf(String productId) {
+        if (brokers == null || productId == null) {
+            return List.of();
+        }
+        var productBrokers = brokers.get(productId);
+        return productBrokers != null ? productBrokers : List.of();
+    }
+
     public boolean downgraded() {
         return identityReported && !reportsIdentity();
     }

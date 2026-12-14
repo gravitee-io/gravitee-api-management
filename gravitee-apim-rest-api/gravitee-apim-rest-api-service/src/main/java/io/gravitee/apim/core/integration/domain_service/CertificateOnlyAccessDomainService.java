@@ -1,0 +1,97 @@
+/*
+ * Copyright © 2015 The Gravitee team (http://gravitee.io)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.gravitee.apim.core.integration.domain_service;
+
+import io.gravitee.apim.core.DomainService;
+import io.gravitee.apim.core.api.crud_service.ApiCrudService;
+import io.gravitee.apim.core.api.model.Api;
+import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
+import io.gravitee.apim.core.integration.model.CertificateOnlyAccess;
+import io.gravitee.apim.core.integration.model.Integration;
+import io.gravitee.apim.core.integration.model.IntegrationAgentState;
+import io.gravitee.apim.core.metadata.crud_service.MetadataCrudService;
+import io.gravitee.apim.core.metadata.model.Metadata;
+import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
+import io.gravitee.apim.core.plan.model.Plan;
+import io.gravitee.apim.core.subscription.domain_service.FederatedMtlsApprovalRule;
+import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
+import io.gravitee.rest.api.model.context.OriginContext;
+import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
+import java.util.Optional;
+import lombok.RequiredArgsConstructor;
+
+/**
+ * Certificate-only access of the provider product behind a federated mTLS plan. A product that is not confirmed keeps its
+ * mTLS plan from new subscriptions and holds the approvals and recreations on it; OAuth2 plans are not concerned.
+ */
+@DomainService
+@RequiredArgsConstructor
+public class CertificateOnlyAccessDomainService implements FederatedMtlsApprovalRule {
+
+    /** The API metadata in which the Solace agent records the Event API Product of an ingested API. */
+    public static final String EVENT_PRODUCT_METADATA_KEY = "solace_eventProduct";
+
+    private final PlanCrudService planCrudService;
+    private final ApiCrudService apiCrudService;
+    private final MetadataCrudService metadataCrudService;
+    private final IntegrationCrudService integrationCrudService;
+
+    /** Empty when the plan is not a federated mTLS plan. */
+    public Optional<CertificateOnlyAccess> of(Plan plan) {
+        if (!plan.isFederated() || plan.getFederatedPlanDefinition() == null || !plan.getFederatedPlanDefinition().isMtls()) {
+            return Optional.empty();
+        }
+        // An ingested federated plan records its API as its reference only.
+        var api = Optional.ofNullable(
+            plan.getReferenceType() == GenericPlanEntity.ReferenceType.API ? plan.getReferenceId() : null
+        ).flatMap(apiCrudService::findById);
+        var product = api.map(Api::getName).orElse(plan.getName());
+        var productId = api.flatMap(this::productIdOf);
+        var agentState = api
+            .map(found -> found.getOriginContext() instanceof OriginContext.Integration integration ? integration.integrationId() : null)
+            .flatMap(integrationCrudService::findApiIntegrationById)
+            .map(Integration.ApiIntegration::agentStateOrInitial)
+            .orElse(IntegrationAgentState.initial());
+        return Optional.of(CertificateOnlyAccess.of(product, agentState.brokersOf(productId.orElse(null))));
+    }
+
+    /** Why new subscriptions, approvals and recreations are held on this plan, empty when they are not. */
+    public Optional<String> holdReason(Plan plan) {
+        return of(plan)
+            .filter(access -> !access.confirmed())
+            .map(CertificateOnlyAccess::holdReason);
+    }
+
+    /** As {@link #holdReason(Plan)}; empty when the plan does not exist. */
+    public Optional<String> holdReason(String planId) {
+        return planCrudService.findById(planId).flatMap(this::holdReason);
+    }
+
+    @Override
+    public Optional<String> holdReason(SubscriptionEntity subscription, Plan plan) {
+        return holdReason(plan);
+    }
+
+    private Optional<String> productIdOf(Api api) {
+        return metadataCrudService
+            .findByApiId(api.getId())
+            .stream()
+            .filter(metadata -> EVENT_PRODUCT_METADATA_KEY.equals(metadata.getKey()))
+            .map(Metadata::getValue)
+            .filter(value -> value != null && !value.isBlank())
+            .findFirst();
+    }
+}
