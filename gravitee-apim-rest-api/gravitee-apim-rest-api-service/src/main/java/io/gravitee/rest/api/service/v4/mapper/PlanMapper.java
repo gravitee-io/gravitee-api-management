@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.service.v4.mapper;
 
+import io.gravitee.apim.infra.adapter.PlanAdapter;
 import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.v4.flow.Flow;
 import io.gravitee.definition.model.v4.nativeapi.NativeFlow;
@@ -72,6 +73,10 @@ public class PlanMapper {
         entity.setCreatedAt(plan.getCreatedAt());
         entity.setUpdatedAt(plan.getUpdatedAt());
         entity.setClosedAt(plan.getClosedAt());
+        if (plan.getDefinitionVersion() == DefinitionVersion.FEDERATED) {
+            var federatedPlan = PlanAdapter.INSTANCE.deserializeDefinitionFederated(plan);
+            entity.setNotFoundInProviderSince(federatedPlan != null ? federatedPlan.getNotFoundSince() : null);
+        }
         entity.setNeedRedeployAt(plan.getNeedRedeployAt() == null ? plan.getUpdatedAt() : plan.getNeedRedeployAt());
         entity.setPublishedAt(plan.getPublishedAt());
         entity.setOrder(plan.getOrder());

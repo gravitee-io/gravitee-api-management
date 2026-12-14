@@ -573,6 +573,40 @@ public class SubscriptionServiceTest {
     }
 
     @Test
+    public void should_refuse_a_subscription_to_a_federated_plan_not_found_in_provider() throws Exception {
+        planEntityV4.setDefinitionVersion(DefinitionVersion.FEDERATED);
+        planEntityV4.setStatus(io.gravitee.definition.model.v4.plan.PlanStatus.PUBLISHED);
+        planEntityV4.setNotFoundInProviderSince(new Date());
+        when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN_ID)).thenReturn(planEntityV4);
+
+        var exception = assertThrows(PlanNotSubscribableException.class, () ->
+            subscriptionService.create(GraviteeContext.getExecutionContext(), new NewSubscriptionEntity(PLAN_ID, APPLICATION_ID))
+        );
+
+        assertTrue(exception.getMessage().contains("not found in the latest version of its provider product"));
+        verify(subscriptionRepository, never()).create(any());
+    }
+
+    @Test
+    public void should_not_transfer_a_subscription_to_a_federated_plan_not_found_in_provider() throws Exception {
+        final TransferSubscriptionEntity transferSubscription = new TransferSubscriptionEntity();
+        transferSubscription.setId(SUBSCRIPTION_ID);
+        transferSubscription.setPlan(PLAN_ID);
+        when(subscriptionRepository.findById(SUBSCRIPTION_ID)).thenReturn(Optional.of(subscription));
+        when(subscription.getPlan()).thenReturn(PLAN_ID);
+        when(subscription.getIdentifier()).thenReturn(API_ID);
+        planEntityV4.setDefinitionVersion(DefinitionVersion.FEDERATED);
+        planEntityV4.setStatus(io.gravitee.definition.model.v4.plan.PlanStatus.PUBLISHED);
+        planEntityV4.setNotFoundInProviderSince(new Date());
+        when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN_ID)).thenReturn(planEntityV4);
+
+        assertThrows(TransferNotAllowedException.class, () ->
+            subscriptionService.transfer(GraviteeContext.getExecutionContext(), transferSubscription, USER_ID)
+        );
+        verify(subscriptionRepository, never()).update(any());
+    }
+
+    @Test
     public void should_not_create_when_plan_belongs_to_another_environment() throws Exception {
         // Stub
         planEntity.setEnvironmentId("another-environment");

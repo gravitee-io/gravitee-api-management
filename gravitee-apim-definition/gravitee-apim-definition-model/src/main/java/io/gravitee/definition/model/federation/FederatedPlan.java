@@ -22,6 +22,7 @@ import io.gravitee.definition.model.v4.plan.PlanMode;
 import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import io.gravitee.definition.model.v4.plan.PlanStatus;
 import java.io.Serializable;
+import java.util.Date;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -49,6 +50,15 @@ public class FederatedPlan implements Serializable {
     @JsonProperty(required = true)
     @Builder.Default
     private PlanStatus status = PlanStatus.PUBLISHED;
+
+    /** When the latest ingest stopped finding this plan at the provider; null while the provider still sends it. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Date notFoundSince;
+
+    @JsonIgnore
+    public final boolean isNotFoundAtProvider() {
+        return notFoundSince != null;
+    }
 
     @JsonIgnore
     public final boolean isSubscribable() {
