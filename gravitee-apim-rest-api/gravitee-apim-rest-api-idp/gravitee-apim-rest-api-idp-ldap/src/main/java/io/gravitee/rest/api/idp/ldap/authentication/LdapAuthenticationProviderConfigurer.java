@@ -18,7 +18,7 @@ package io.gravitee.rest.api.idp.ldap.authentication;
 import org.springframework.ldap.core.support.BaseLdapPathContextSource;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
-import org.springframework.security.config.annotation.ObjectPostProcessor;
+import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.SecurityConfigurerAdapter;
 import org.springframework.security.config.annotation.authentication.ProviderManagerBuilder;
 import org.springframework.security.config.annotation.web.configurers.ChannelSecurityConfigurer;
@@ -300,9 +300,13 @@ public class LdapAuthenticationProviderConfigurer<B extends ProviderManagerBuild
     }
 
     @Override
-    public void configure(B builder) throws Exception {
-        LdapAuthenticationProvider provider = postProcess(build());
-        builder.authenticationProvider(provider);
+    public void configure(B builder) {
+        try {
+            LdapAuthenticationProvider provider = postProcess(build());
+            builder.authenticationProvider(provider);
+        } catch (Exception e) {
+            throw new IllegalStateException("Unable to configure the LDAP authentication provider", e);
+        }
     }
 
     /**
