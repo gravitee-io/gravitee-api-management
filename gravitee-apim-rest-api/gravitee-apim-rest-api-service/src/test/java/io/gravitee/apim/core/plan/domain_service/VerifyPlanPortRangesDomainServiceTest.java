@@ -245,6 +245,58 @@ class VerifyPlanPortRangesDomainServiceTest {
 
             assertThatCode(() -> cut.verifyAgainst(List.of(other), 9192, 9200, 9202)).doesNotThrowAnyException();
         }
+
+        @Test
+        void should_reject_a_broker_range_that_shares_one_port_with_the_other() {
+            var other = existing("sibling", 9092, 9100, 9105);
+
+            assertThatThrownBy(() -> cut.verifyAgainst(List.of(other), 9192, 9105, 9110))
+                .isInstanceOf(PortRangeConflictException.class)
+                .hasMessageContaining("plan 'sibling'");
+        }
+
+        @Test
+        void should_reject_a_bootstrap_on_the_start_of_the_other_range() {
+            var other = existing("sibling", 9092, 9100, 9105);
+
+            assertThatThrownBy(() -> cut.verifyAgainst(List.of(other), 9100, 9200, 9202))
+                .isInstanceOf(PortRangeConflictException.class)
+                .hasMessageContaining("plan 'sibling'");
+        }
+
+        @Test
+        void should_reject_a_bootstrap_on_the_end_of_the_other_range() {
+            var other = existing("sibling", 9092, 9100, 9105);
+
+            assertThatThrownBy(() -> cut.verifyAgainst(List.of(other), 9105, 9200, 9202))
+                .isInstanceOf(PortRangeConflictException.class)
+                .hasMessageContaining("plan 'sibling'");
+        }
+
+        @Test
+        void should_reject_the_other_bootstrap_on_the_start_of_the_new_range() {
+            var other = existing("sibling", 9200, 9300, 9302);
+
+            assertThatThrownBy(() -> cut.verifyAgainst(List.of(other), 9092, 9200, 9202))
+                .isInstanceOf(PortRangeConflictException.class)
+                .hasMessageContaining("plan 'sibling'");
+        }
+
+        @Test
+        void should_reject_the_other_bootstrap_on_the_end_of_the_new_range() {
+            var other = existing("sibling", 9202, 9300, 9302);
+
+            assertThatThrownBy(() -> cut.verifyAgainst(List.of(other), 9092, 9200, 9202))
+                .isInstanceOf(PortRangeConflictException.class)
+                .hasMessageContaining("plan 'sibling'");
+        }
+
+        @Test
+        void should_accept_a_broker_range_next_to_the_other() {
+            var other = existing("sibling", 9092, 9100, 9104);
+
+            assertThatCode(() -> cut.verifyAgainst(List.of(other), 9192, 9105, 9110)).doesNotThrowAnyException();
+        }
     }
 
     @Nested
