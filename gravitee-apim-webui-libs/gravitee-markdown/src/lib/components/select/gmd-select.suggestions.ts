@@ -34,8 +34,20 @@ const formSelect: ComponentSuggestion = {
   detail: 'Select field with a field key for validation/data collection',
 };
 
+const multipleSearchableSelect: ComponentSuggestion = {
+  label: 'Select - Multiple, Searchable',
+  insertText: `<gmd-select name="$1" label="$2" fieldKey="$3" multiple="true" searchable="true" options="Option 1,Option 2,Option 3"></gmd-select>`,
+  detail: 'Several values from a long list, with a search field (sent comma-separated)',
+};
+
+const addTagSelect: ComponentSuggestion = {
+  label: 'Select - Free Values (add-tag)',
+  insertText: `<gmd-select name="$1" label="$2" fieldKey="$3" multiple="true" searchable="true" add-tag="true" options="Suggestion 1,Suggestion 2"></gmd-select>`,
+  detail: 'Several values, suggested or typed (values outside the options are accepted)',
+};
+
 export const selectConfiguration: ComponentSuggestionConfiguration = {
-  suggestions: [basicSelect, requiredSelect, formSelect],
+  suggestions: [basicSelect, requiredSelect, formSelect, multipleSearchableSelect, addTagSelect],
   attributeSuggestions: [
     {
       label: 'name="fieldName"',
@@ -72,11 +84,26 @@ export const selectConfiguration: ComponentSuggestionConfiguration = {
       insertText: 'disabled="true"',
       detail: 'Disables the field',
     },
+    {
+      label: 'multiple="true"',
+      insertText: 'multiple="true"',
+      detail: 'Allows several values, sent as one comma-separated string',
+    },
+    {
+      label: 'searchable="true"',
+      insertText: 'searchable="true"',
+      detail: 'Adds a search field that filters the options',
+    },
+    {
+      label: 'add-tag="true"',
+      insertText: 'add-tag="true"',
+      detail: 'Accepts typed values that are not in the options',
+    },
   ],
   hoverDocumentation: {
     label: 'Select',
     description:
-      'A dropdown select component that allows users to choose from a list of options. Options are provided as a comma-separated string.',
+      'A dropdown select component that allows users to choose from a list of options. Options are provided as a comma-separated string. Add multiple, searchable or add-tag for a list with several values, a search field or free values.',
   },
   attributeHoverDocumentation: {
     name: 'HTML name/id attribute for label association and accessibility',
@@ -86,5 +113,10 @@ export const selectConfiguration: ComponentSuggestionConfiguration = {
     fieldKey: 'Field key used for validation and data collection',
     value: 'Initial selected value',
     disabled: 'Whether the field is disabled (true/false)',
+    multiple:
+      'Allows several values. They are shown as tags and sent sorted, as one comma-separated string. Adds "Select all", "Clear" and a counter.',
+    searchable: 'Adds a search field that filters the options (case-insensitive)',
+    'add-tag':
+      'Accepts a typed value that is not in the options. Without it, only the options are accepted. A typed value cannot contain a comma.',
   },
 };

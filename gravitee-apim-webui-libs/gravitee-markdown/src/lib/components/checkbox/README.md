@@ -30,15 +30,26 @@ Single checkbox input with label, validation, and error display. It is designed 
 
 ## Properties
 
-| Property   | Type                  | Default     | Description                                                |
-| ---------- | --------------------- | ----------- | ---------------------------------------------------------- |
-| `fieldKey` | `string \| undefined` | `undefined` | Key used to emit form state events.                        |
-| `name`     | `string`              | `''`        | Checkbox name and id.                                      |
-| `label`    | `string \| undefined` | `undefined` | Label shown next to the checkbox.                          |
-| `value`    | `string \| undefined` | `undefined` | Initial value (`"true"` or `"false"`).                     |
-| `required` | `boolean`             | `false`     | Marks the field as required.                               |
-| `readonly` | `boolean`             | `false`     | Makes the checkbox read-only (focusable, value submitted). |
-| `disabled` | `boolean`             | `false`     | Disables the checkbox.                                     |
+| Property      | Type                  | Default     | Description                                                |
+| ------------- | --------------------- | ----------- | ---------------------------------------------------------- |
+| `fieldKey`    | `string \| undefined` | `undefined` | Key used to emit form state events.                        |
+| `name`        | `string`              | `''`        | Checkbox name and id.                                      |
+| `label`       | `string \| undefined` | `undefined` | Label shown next to the checkbox.                          |
+| `value`       | `string \| undefined` | `undefined` | Initial value (`"true"` or `"false"`).                     |
+| `required`    | `boolean`             | `false`     | Marks the field as required.                               |
+| `readonly`    | `boolean`             | `false`     | Makes the checkbox read-only (focusable, value submitted). |
+| `disabled`    | `boolean`             | `false`     | Disables the checkbox.                                     |
+| `false-value` | `string \| undefined` | `undefined` | Value sent when unchecked. Without it, `"false"` is sent.  |
+
+### Unchecked means "no value"
+
+By default an unchecked checkbox sends `"false"`. Set `false-value=""` to send nothing instead, so that an unchecked box leaves the field empty:
+
+```html
+<gmd-checkbox name="internal" label="Internal flights only" fieldKey="internal" false-value=""></gmd-checkbox>
+```
+
+A checked box always sends `"true"`.
 
 ## Theming
 

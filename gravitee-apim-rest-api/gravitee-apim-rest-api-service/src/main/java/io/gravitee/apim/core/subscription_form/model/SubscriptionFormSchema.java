@@ -69,9 +69,30 @@ public record SubscriptionFormSchema(List<Field> fields) {
         DynamicOptions dynamicOptions();
     }
 
-    public interface SingleValueOptionsField extends OptionsAttribute, DynamicOptionsAttribute {}
+    /** A field whose value is chosen from options, static or resolved from an EL expression. */
+    public interface OptionsField extends OptionsAttribute, DynamicOptionsAttribute {
+        /** Whether the value is a comma-separated list of values rather than a single value. */
+        boolean multipleValues();
 
-    public interface MultiValueOptionsField extends OptionsAttribute, DynamicOptionsAttribute {}
+        /** Whether a value outside the options is accepted. */
+        default boolean acceptsValuesOutsideOptions() {
+            return false;
+        }
+    }
+
+    public interface SingleValueOptionsField extends OptionsField {
+        @Override
+        default boolean multipleValues() {
+            return false;
+        }
+    }
+
+    public interface MultiValueOptionsField extends OptionsField {
+        @Override
+        default boolean multipleValues() {
+            return true;
+        }
+    }
 
     /**
      * Holds a Gravitee EL expression and its fallback option list for option-bearing fields.
@@ -108,10 +129,29 @@ public record SubscriptionFormSchema(List<Field> fields) {
     public record TextareaField(String fieldKey, boolean required, String readonlyValue, Integer minLength, Integer maxLength) implements
         Field, RequiredValueAttribute, ReadOnlyValueAttribute, MinLengthAttribute, MaxLengthAttribute {}
 
-    /** Single-value dropdown — supports required, static options, or dynamic EL options. No readonly (not supported by the GMD component). */
+    /**
+     * Dropdown — supports required, static options, or dynamic EL options. No readonly (not supported by the GMD component).
+     * Single-value unless {@code multiple}; restricted to its options unless {@code addTag}.
+     */
     @Builder
-    public record SelectField(String fieldKey, boolean required, List<String> options, DynamicOptions dynamicOptions) implements
-        Field, RequiredValueAttribute, SingleValueOptionsField {
+    public record SelectField(
+        String fieldKey,
+        boolean required,
+        List<String> options,
+        DynamicOptions dynamicOptions,
+        boolean multiple,
+        boolean addTag
+    ) implements Field, RequiredValueAttribute, OptionsField {
+        @Override
+        public boolean multipleValues() {
+            return multiple;
+        }
+
+        @Override
+        public boolean acceptsValuesOutsideOptions() {
+            return addTag;
+        }
+
         public SelectField {
             if (options != null && dynamicOptions != null) {
                 throw new IllegalArgumentException("SelectField cannot define both static options and dynamic options");
@@ -135,7 +175,7 @@ public record SubscriptionFormSchema(List<Field> fields) {
         }
     }
 
-    /** Boolean checkbox — supports required, readonly. Value is "true"/"false". */
+    /** Boolean checkbox — supports required, readonly. Value is "true" when checked, its false-value (default "false") when not. */
     @Builder
     public record CheckboxField(String fieldKey, boolean required, String readonlyValue) implements
         Field, RequiredTrueAttribute, ReadOnlyValueAttribute {}

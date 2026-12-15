@@ -142,6 +142,107 @@ export class GmdSelectComponentHarness extends ComponentHarness {
     return await select.getAttribute('aria-describedby');
   }
 
+  async isCombobox(): Promise<boolean> {
+    return (await this.locatorForOptional('[role="combobox"]')()) !== null;
+  }
+
+  async openPanel(): Promise<void> {
+    await (await this.getSearchInput()).click();
+  }
+
+  async isPanelOpen(): Promise<boolean> {
+    return (await this.locatorForOptional('[role="listbox"]')()) !== null;
+  }
+
+  async search(text: string): Promise<void> {
+    const input = await this.getSearchInput();
+    await input.clear();
+    if (text.length > 0) {
+      await input.sendKeys(text);
+    }
+  }
+
+  async pressKey(key: 'Enter' | 'Escape' | 'ArrowDown' | 'ArrowUp' | 'Backspace'): Promise<void> {
+    const input = await this.getSearchInput();
+    await input.dispatchEvent('keydown', { key });
+  }
+
+  async getInputText(): Promise<string> {
+    return (await this.getSearchInput()).getProperty<string>('value');
+  }
+
+  async getListedOptions(): Promise<string[]> {
+    const options = await this.locatorForAll('[role="option"]:not([data-testid="gmd-select-add-tag"]) .gmd-select__option-label')();
+    return Promise.all(options.map(option => option.text()));
+  }
+
+  async getSelectedOptions(): Promise<string[]> {
+    const options = await this.locatorForAll('[role="option"][aria-selected="true"] .gmd-select__option-label')();
+    return Promise.all(options.map(option => option.text()));
+  }
+
+  async clickOption(value: string): Promise<void> {
+    await (await this.locatorFor(`[data-testid="gmd-select-option-${value}"]`)()).click();
+  }
+
+  async getAddTagLabel(): Promise<string | null> {
+    const addTag = await this.locatorForOptional('[data-testid="gmd-select-add-tag"]')();
+    return addTag ? addTag.text() : null;
+  }
+
+  async clickAddTag(): Promise<void> {
+    await (await this.locatorFor('[data-testid="gmd-select-add-tag"]')()).click();
+  }
+
+  async getTags(): Promise<string[]> {
+    const tags = await this.locatorForAll('.gmd-select__tag-label')();
+    return Promise.all(tags.map(tag => tag.text()));
+  }
+
+  async getHiddenTagCount(): Promise<string | null> {
+    const more = await this.locatorForOptional('[data-testid="gmd-select-hidden-tag-count"]')();
+    return more ? more.text() : null;
+  }
+
+  async removeTag(value: string): Promise<void> {
+    await (await this.locatorFor(`[data-testid="gmd-select-tag-remove-${value}"]`)()).click();
+  }
+
+  async getSelectAllButton(): Promise<TestElement> {
+    return this.locatorFor('[data-testid="gmd-select-select-all"]')();
+  }
+
+  async clickSelectAll(): Promise<void> {
+    await (await this.getSelectAllButton()).click();
+  }
+
+  async clickClear(): Promise<void> {
+    await (await this.locatorFor('[data-testid="gmd-select-clear"]')()).click();
+  }
+
+  async clickClearValue(): Promise<void> {
+    await (await this.locatorFor('[data-testid="gmd-select-clear-value"]')()).click();
+  }
+
+  async getSelectedCount(): Promise<string> {
+    return (await this.locatorFor('[data-testid="gmd-select-selected-count"]')()).text();
+  }
+
+  async getSeparatorError(): Promise<string | null> {
+    const error = await this.locatorForOptional('[data-testid="gmd-select-separator-error"]')();
+    return error ? error.text() : null;
+  }
+
+  async leaveCombobox(): Promise<void> {
+    const input = await this.getSearchInput();
+    await input.focus();
+    await input.blur();
+  }
+
+  async getSearchInput(): Promise<TestElement> {
+    return this.locatorFor('[role="combobox"]')();
+  }
+
   private async getSelect(): Promise<TestElement> {
     return this.locatorFor('select')();
   }

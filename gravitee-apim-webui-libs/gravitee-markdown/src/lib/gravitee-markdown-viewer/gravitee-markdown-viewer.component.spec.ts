@@ -21,6 +21,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { GraviteeMarkdownViewerHarness } from './gravitee-markdown-viewer.harness';
 import { GraviteeMarkdownViewerModule } from './gravitee-markdown-viewer.module';
+import { GMD_FORM_STATE_STORE, provideGmdFormStore } from '../services/gmd-form-state.store';
 
 @Component({
   selector: 'gmd-test-component',
@@ -197,6 +198,72 @@ describe('GraviteeMarkdownViewerComponent', () => {
           expect(renderedHtml).toContain(payload);
         }
       });
+    });
+  });
+
+  describe('Form field attributes', () => {
+    beforeEach(() => {
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({ imports: [TestComponent], providers: [provideGmdFormStore()] });
+      fixture = TestBed.createComponent(TestComponent);
+      component = fixture.componentInstance;
+      loader = TestbedHarnessEnvironment.loader(fixture);
+    });
+
+    async function render(content: string): Promise<{ html: string; values: Record<string, string> }> {
+      component.content = content;
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const html = await (await loader.getHarness(GraviteeMarkdownViewerHarness)).getRenderedHtml();
+      const store = TestBed.inject(GMD_FORM_STATE_STORE);
+      const values = Object.fromEntries(store.fieldValues().map(field => [field.fieldKey, field.value]));
+      return { html, values };
+    }
+
+    it('should pass the kebab-case and bare select attributes to the component', async () => {
+      const { html, values } = await render(
+        `<gmd-select fieldKey="airport" multiple searchable add-tag value="KLAX,KJFK" options="{#api.metadata['airports']}:KJFK,KLAX"></gmd-select>`,
+      );
+
+      expect(html).toContain('aria-autocomplete="list"');
+      expect(html).toContain('data-testid="gmd-select-tag-KLAX"');
+      expect(values['airport']).toBe('KJFK,KLAX');
+    });
+
+    it('should pass the kebab-case add-tag attribute to the component', async () => {
+      const { html } = await render(`<gmd-select fieldKey="airport" add-tag options="KJFK"></gmd-select>`);
+
+      expect(html).toContain('placeholder="Search or add a value"');
+    });
+
+    it('should pass the camelCase select attribute to the component', async () => {
+      const { html } = await render(`<gmd-select fieldKey="airport" addTag="true" options="KJFK"></gmd-select>`);
+
+      expect(html).toContain('placeholder="Search or add a value"');
+    });
+
+    it('should keep stripping the kebab-case form of the other inputs', async () => {
+      const { html } = await render(`<gmd-input fieldKey="name" max-length="3" min-length="1"></gmd-input>`);
+
+      expect(html).not.toContain('max-length');
+      expect(html).not.toContain('min-length');
+      expect(html).not.toContain('maxlength="3"');
+    });
+
+    it('should pass an empty false-value to the checkbox', async () => {
+      const { values } = await render(`<gmd-checkbox fieldKey="internal" false-value=""></gmd-checkbox>`);
+
+      expect(values['internal']).toBe('');
+    });
+
+    it('should keep the native select and the "false" checkbox value by default', async () => {
+      const { html, values } = await render(
+        `<gmd-select fieldKey="plan" options="Basic,Pro" value="Pro"></gmd-select><gmd-checkbox fieldKey="internal"></gmd-checkbox>`,
+      );
+
+      expect(html).not.toContain('role="combobox"');
+      expect(values).toEqual({ plan: 'Pro', internal: 'false' });
     });
   });
 });

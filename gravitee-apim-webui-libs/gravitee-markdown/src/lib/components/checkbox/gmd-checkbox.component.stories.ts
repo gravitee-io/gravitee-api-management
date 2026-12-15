@@ -70,6 +70,24 @@ export const PreChecked: StoryObj<GmdCheckboxComponent> = {
   }),
 };
 
+export const FalseValue: StoryObj<GmdCheckboxComponent> = {
+  render: () => ({
+    template: `
+      <div style="width: 400px; display: flex; flex-direction: column; gap: 16px;">
+        <gmd-checkbox name="default" label="Sends &quot;false&quot; when unchecked (default)" fieldKey="defaultValue"></gmd-checkbox>
+        <gmd-checkbox name="empty" label="Sends nothing when unchecked" fieldKey="emptyWhenUnchecked" falseValue=""></gmd-checkbox>
+      </div>
+    `,
+  }),
+  parameters: {
+    docs: {
+      description: {
+        story: 'false-value is the value sent when the checkbox is unchecked. With false-value="", an unchecked checkbox sends nothing.',
+      },
+    },
+  },
+};
+
 export const ReadonlyAndDisabled: StoryObj<GmdCheckboxComponent> = {
   render: () => ({
     template: `
@@ -160,6 +178,8 @@ Please review and accept the following terms:
 <gmd-checkbox name="newsletter" label="Subscribe to newsletter" fieldKey="newsletterSubscription"></gmd-checkbox>
 
 <gmd-checkbox name="marketing" label="Receive marketing communications" fieldKey="marketingConsent"></gmd-checkbox>
+
+<gmd-checkbox name="internal" label="Internal use only (sends nothing when unchecked)" fieldKey="internalOnly" false-value=""></gmd-checkbox>
 `,
     },
   }),
@@ -188,6 +208,8 @@ export const InMarkdownViewer: StoryObj = {
 <gmd-checkbox name="privacy" label="I agree to the Privacy Policy" required="true"></gmd-checkbox>
 
 <gmd-checkbox name="newsletter" label="Subscribe to newsletter"></gmd-checkbox>
+
+<gmd-checkbox name="internal" label="Internal only (sends nothing when unchecked)" false-value=""></gmd-checkbox>
 `,
     },
   }),

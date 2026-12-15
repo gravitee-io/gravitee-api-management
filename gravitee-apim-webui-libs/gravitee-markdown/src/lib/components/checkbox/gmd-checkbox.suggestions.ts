@@ -73,6 +73,11 @@ export const checkboxConfiguration: ComponentSuggestionConfiguration = {
       insertText: 'disabled="true"',
       detail: 'Disables the checkbox',
     },
+    {
+      label: 'false-value=""',
+      insertText: 'false-value="$1"',
+      detail: 'Value sent when unchecked (empty: nothing is sent)',
+    },
   ],
   hoverDocumentation: {
     label: 'Checkbox',
@@ -84,7 +89,8 @@ export const checkboxConfiguration: ComponentSuggestionConfiguration = {
     label: 'Display label shown next to the checkbox',
     required: 'Whether the checkbox must be checked (true/false)',
     value: 'Initial checked state: "true" for checked, "false" or omitted for unchecked',
-    fieldKey: 'Field key used for validation and data collection (saves as "true"/"false" string)',
+    fieldKey: 'Field key used for validation and data collection (saves "true", or its false-value when unchecked: "false" by default)',
     disabled: 'Whether the checkbox is disabled (true/false)',
+    'false-value': 'Value sent when the checkbox is unchecked. Defaults to "false"; set it to "" to send nothing.',
   },
 };
