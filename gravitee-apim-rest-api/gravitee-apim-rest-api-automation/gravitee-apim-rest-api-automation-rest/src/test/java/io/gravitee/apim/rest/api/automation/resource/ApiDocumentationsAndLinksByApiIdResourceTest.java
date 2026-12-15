@@ -25,24 +25,33 @@ import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import inmemory.PortalPageContentQueryServiceInMemory;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.gravitee_markdown.GraviteeMarkdown;
 import io.gravitee.apim.core.portal_page.exception.PortalLinkNotFoundException;
+import io.gravitee.apim.core.portal_page.model.AutomationMetadata;
+import io.gravitee.apim.core.portal_page.model.GraviteeMarkdownPageContent;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationItemId;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
 import io.gravitee.apim.core.portal_page.use_case.CreateOrUpdateApiDocumentationUseCase;
 import io.gravitee.apim.core.portal_page.use_case.CreateOrUpdateApiLinkUseCase;
+import io.gravitee.apim.core.portal_page.use_case.DeleteApiDocumentationUseCase;
 import io.gravitee.apim.core.portal_page.use_case.DeleteApiLinkUseCase;
+import io.gravitee.apim.core.portal_page.use_case.GetApiDocumentationUseCase;
 import io.gravitee.apim.core.portal_page.use_case.GetApiLinkUseCase;
 import io.gravitee.apim.core.portal_page.use_case.ValidateApiDocumentationUseCase;
 import io.gravitee.apim.core.portal_page.use_case.ValidateApiLinkUseCase;
 import io.gravitee.apim.rest.api.automation.resource.base.AbstractResourceTest;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
+import io.gravitee.rest.api.service.common.HRIDToUUID;
 import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.MediaType;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
@@ -66,6 +75,15 @@ class ApiDocumentationsAndLinksByApiIdResourceTest extends AbstractResourceTest 
     private ValidateApiDocumentationUseCase validateApiDocumentationUseCase;
 
     @Inject
+    private GetApiDocumentationUseCase getApiDocumentationUseCase;
+
+    @Inject
+    private DeleteApiDocumentationUseCase deleteApiDocumentationUseCase;
+
+    @Inject
+    private PortalPageContentQueryServiceInMemory portalPageContentQueryService;
+
+    @Inject
     private CreateOrUpdateApiLinkUseCase createOrUpdateApiLinkUseCase;
 
     @Inject
@@ -82,6 +100,8 @@ class ApiDocumentationsAndLinksByApiIdResourceTest extends AbstractResourceTest 
         reset(
             createOrUpdateApiDocumentationUseCase,
             validateApiDocumentationUseCase,
+            getApiDocumentationUseCase,
+            deleteApiDocumentationUseCase,
             createOrUpdateApiLinkUseCase,
             validateApiLinkUseCase,
             getApiLinkUseCase,
@@ -89,6 +109,7 @@ class ApiDocumentationsAndLinksByApiIdResourceTest extends AbstractResourceTest 
             apiSearchServiceV4,
             permissionService
         );
+        portalPageContentQueryService.reset();
     }
 
     @Override
@@ -126,6 +147,62 @@ class ApiDocumentationsAndLinksByApiIdResourceTest extends AbstractResourceTest 
 
             assertThat(put("documentations", "api-documentation.json", true)).isEqualTo(404);
             verify(validateApiDocumentationUseCase, never()).execute(any());
+        }
+
+        // The API whose hrid is the string API_ID owns a page at the id the same path derives: the API with that id must not
+        // reach it
+        @Nested
+        class OfAnotherApiAtTheSamePath {
+
+            private final String otherApiId = HRIDToUUID.api().context(AUDIT_INFO).hrid(API_ID).id();
+            private final PortalPageContentId pageId = PortalPageContentId.of(
+                HRIDToUUID.apiDocumentation().context(AUDIT_INFO).api(API_ID).hrid("getting-started").id()
+            );
+
+            @BeforeEach
+            void storeThePageOfTheOtherApi() {
+                portalPageContentQueryService.initWith(
+                    List.of(
+                        new GraviteeMarkdownPageContent(
+                            pageId,
+                            ORGANIZATION,
+                            ENVIRONMENT,
+                            new GraviteeMarkdown("# Not yours"),
+                            new AutomationMetadata(
+                                AutomationMetadata.ReferenceType.API,
+                                otherApiId,
+                                "Getting Started",
+                                Optional.of("/getting-started"),
+                                Optional.of(1)
+                            )
+                        )
+                    )
+                );
+            }
+
+            @Test
+            void should_not_read_it() {
+                try (var response = rootTarget("documentations/getting-started").queryParam("hridContainsApiUUID", true).request().get()) {
+                    assertThat(response.getStatus()).isEqualTo(404);
+                }
+                verify(getApiDocumentationUseCase, never()).execute(any());
+            }
+
+            @Test
+            void should_not_delete_it() {
+                try (
+                    var response = rootTarget("documentations/getting-started").queryParam("hridContainsApiUUID", true).request().delete()
+                ) {
+                    assertThat(response.getStatus()).isEqualTo(404);
+                }
+                verify(deleteApiDocumentationUseCase, never()).execute(any());
+            }
+
+            @Test
+            void should_not_overwrite_it() {
+                assertThat(put("documentations", "api-documentation.json", false)).isEqualTo(404);
+                verify(createOrUpdateApiDocumentationUseCase, never()).execute(any());
+            }
         }
     }
 
