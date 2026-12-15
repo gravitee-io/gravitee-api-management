@@ -20,7 +20,7 @@ databaseChangeLog:
                 AND (${gravitee_prefix}media.organization IS NULL OR e.organization_id = ${gravitee_prefix}media.organization)
               );
         - sql:
-            comment: Organization of media, from their environment.
+            comment: Organization of media, from their environment, when it agrees with the owning API.
             sql: >-
               UPDATE ${gravitee_prefix}media
               SET organization = (SELECT e.organization_id FROM ${gravitee_prefix}environments e WHERE e.id = ${gravitee_prefix}media.environment)
@@ -28,4 +28,16 @@ databaseChangeLog:
               AND EXISTS (
                 SELECT 1 FROM ${gravitee_prefix}environments e
                 WHERE e.id = ${gravitee_prefix}media.environment AND e.organization_id IS NOT NULL
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM ${gravitee_prefix}apis a
+                WHERE a.id = ${gravitee_prefix}media.api AND a.environment_id <> ${gravitee_prefix}media.environment
               );
+  - changeSet:
+      id: 4.15.0_03_report_unresolved_media
+      author: GraviteeSource Team
+      comment: Log, by reason, the media left without a tenant owner so that administrators can repair them.
+      changes:
+        - customChange:
+            class: io.gravitee.repository.jdbc.liquibase.UnresolvedMediaReport
+            prefix: ${gravitee_prefix}

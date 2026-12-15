@@ -17,6 +17,10 @@ package io.gravitee.repository.jdbc.liquibase;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import io.gravitee.repository.management.AbstractManagementRepositoryTest;
 import jakarta.inject.Inject;
 import java.util.Arrays;
@@ -31,6 +35,7 @@ import liquibase.resource.ClassLoaderResourceAccessor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
@@ -42,6 +47,9 @@ class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
     private DataSource dataSource;
 
     private JdbcTemplate jdbc;
+
+    private final ListAppender<ILoggingEvent> logAppender = new ListAppender<>();
+    private final Logger reportLogger = (Logger) LoggerFactory.getLogger(UnresolvedMediaReport.class);
 
     @Override
     protected String getTestCasesPath() {
@@ -61,10 +69,19 @@ class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
         jdbc.execute("CREATE TABLE " + PREFIX + "environments (id VARCHAR(64) NOT NULL PRIMARY KEY, organization_id VARCHAR(64))");
         jdbc.update("INSERT INTO " + PREFIX + "environments (id, organization_id) VALUES (?, ?)", "env-1", "org-1");
         jdbc.update("INSERT INTO " + PREFIX + "apis (id, environment_id) VALUES (?, ?)", "api-1", "env-1");
+        logAppender.list.clear();
+        logAppender.start();
+        reportLogger.addAppender(logAppender);
     }
 
     @AfterEach
-    void cleanUp() {
+    void detachAppender() {
+        reportLogger.detachAppender(logAppender);
+        logAppender.stop();
+        cleanUp();
+    }
+
+    private void cleanUp() {
         for (String table : new String[] { "media", "apis", "environments", "databasechangeloglock", "databasechangelog" }) {
             jdbc.execute("DROP TABLE IF EXISTS " + PREFIX + table);
         }
@@ -111,6 +128,47 @@ class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
     }
 
     @Test
+    void should_not_recover_an_organization_from_an_environment_that_contradicts_the_api() throws Exception {
+        jdbc.update("INSERT INTO " + PREFIX + "environments (id, organization_id) VALUES (?, ?)", "env-2", "org-2");
+        givenMedia("contradictory-media", "api-1", "env-2", null);
+
+        migrate();
+
+        assertThat(ownerOf("contradictory-media")).containsExactly("env-2", null);
+    }
+
+    @Test
+    void should_report_each_unresolved_media_with_its_reason() throws Exception {
+        jdbc.update("INSERT INTO " + PREFIX + "environments (id, organization_id) VALUES (?, ?)", "env-2", "org-2");
+        givenMedia("orphan-portal-media", null, null, null);
+        givenMedia("deleted-api-media", "deleted-api", null, null);
+        givenMedia("unknown-environment-media", null, "deleted-env", null);
+        givenMedia("contradicted-organization-media", "api-1", null, "org-other");
+        givenMedia("contradicted-environment-media", "api-1", "env-2", null);
+        givenMedia("api-media", "api-1", null, null);
+        givenMedia("scoped-media", null, "env-1", "org-1");
+
+        migrate();
+
+        assertThat(warnings()).containsExactlyInAnyOrder(
+            UnresolvedMediaReport.GUIDANCE,
+            "1 media without a tenant owner (neither an environment nor an owning API): [orphan-portal-media]",
+            "1 media without a tenant owner (owning API no longer exists): [deleted-api-media]",
+            "1 media without a tenant owner (environment no longer exists): [unknown-environment-media]",
+            "2 media without a tenant owner (stored owner contradicts their API or environment): [contradicted-environment-media, contradicted-organization-media]"
+        );
+    }
+
+    @Test
+    void should_report_nothing_when_every_media_is_resolved() throws Exception {
+        givenMedia("api-media", "api-1", null, null);
+
+        migrate();
+
+        assertThat(warnings()).isEmpty();
+    }
+
+    @Test
     void should_keep_existing_ownership_and_be_repeatable() throws Exception {
         givenMedia("scoped-media", "api-1", "env-x", "org-x");
         givenMedia("api-media", "api-1", null, null);
@@ -133,6 +191,14 @@ class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
             organization,
             "hash-" + id
         );
+    }
+
+    private List<String> warnings() {
+        return logAppender.list
+            .stream()
+            .filter(event -> event.getLevel() == Level.WARN)
+            .map(ILoggingEvent::getFormattedMessage)
+            .toList();
     }
 
     private List<String> ownerOf(String id) {
