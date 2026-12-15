@@ -30,6 +30,7 @@ import io.gravitee.repository.common.query.QueryContext;
 import io.gravitee.repository.elasticsearch.analytics.ElasticsearchQueryCommand;
 import io.gravitee.repository.elasticsearch.configuration.RepositoryConfiguration;
 import io.gravitee.repository.elasticsearch.utils.ClusterUtils;
+import io.gravitee.repository.elasticsearch.utils.JsonStringFragment;
 import io.reactivex.rxjava3.core.Single;
 import java.util.HashMap;
 import java.util.Map;
@@ -98,8 +99,7 @@ public abstract class AbstractElasticsearchQueryCommand<T extends Response> impl
      * @return the elasticsearch json query
      */
     String createQuery(final String templateName, final Query<T> query, Long roundedFrom, Long roundedTo) {
-        final Map<String, Object> data = new HashMap<>();
-        data.put("query", query);
+        final Map<String, Object> data = templateData(query);
         if (roundedFrom != null) {
             data.put("roundedFrom", roundedFrom);
         }
@@ -115,6 +115,15 @@ public abstract class AbstractElasticsearchQueryCommand<T extends Response> impl
         log.debug("ES request {}", request);
 
         return request;
+    }
+
+    static Map<String, Object> templateData(final Query<?> query) {
+        final Map<String, Object> data = new HashMap<>();
+        data.put("query", query);
+        if (query instanceof AbstractQuery<?> abstractQuery && abstractQuery.query() != null) {
+            data.put("filter", JsonStringFragment.escape(abstractQuery.query().filter()));
+        }
+        return data;
     }
 
     Single<SearchResponse> execute(QueryContext queryContext, AbstractQuery<T> query, Type type, String sQuery) {
