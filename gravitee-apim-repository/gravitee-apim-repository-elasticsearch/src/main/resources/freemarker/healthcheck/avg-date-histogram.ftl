@@ -7,7 +7,7 @@
         {
           "term" : {
             "api" : {
-              "value" : "${query.root().id()}"
+              "value" : "${query.root().id()?json_string}"
             }
           }
         },
@@ -48,16 +48,16 @@
   <#list query.aggregations() as aggregation>
     <#switch aggregation.type()>
       <#case "AVG">
-      "avg_${aggregation.field()}": {
+      "avg_${aggregation.field()?json_string}": {
         "avg": {
-          "field": "${aggregation.field()}"
+          "field": "${aggregation.field()?json_string}"
         }
       }
         <#break>
       <#case "FIELD">
-      "by_${aggregation.field()}": {
+      "by_${aggregation.field()?json_string}": {
         "terms": {
-          "field": "${aggregation.field()}",
+          "field": "${aggregation.field()?json_string}",
           "size": 100
         }
       }
