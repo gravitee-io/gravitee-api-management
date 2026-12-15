@@ -1,0 +1,28 @@
+{
+    "id": "organization-timeout",
+    "hrids": ["organization-timeout"],
+    "name": "organization-timeout",
+    "description": "organization-timeout",
+    "flowMode": "DEFAULT",
+    "flows": [
+        {
+            "name": "",
+            "path-operator": {
+                "path": "/",
+                "operator": "STARTS_WITH"
+            },
+            "condition": "",
+            "pre": [],
+            "post": [
+                {
+                    "name": "Add Response Header",
+                    "description": "",
+                    "enabled": true,
+                    "policy": "add-header",
+                    "configuration": {}
+                }
+            ],
+            "enabled": true
+        }
+    ]
+}
