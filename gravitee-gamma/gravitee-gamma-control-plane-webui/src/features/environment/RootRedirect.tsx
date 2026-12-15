@@ -20,12 +20,12 @@ import { getPrimaryHrid } from './environment.utils';
 import { EnvironmentsLoadFailed } from './EnvironmentsLoadFailed';
 
 /**
- * Sends users to the "home" of the environment they are currently working in when the URL has no
+ * Sends users to the landing page, "home" by default, of the environment they are currently working in when the URL has no
  * environment segment (e.g. clicking the logo, legacy `/`, or unknown paths under the protected area),
  * so that navigating home does not silently switch them to another environment.
  * Falls back to the first environment when none has been selected yet.
  */
-export function RootRedirect() {
+export function RootRedirect({ landing = 'home' }: { readonly landing?: string }) {
     const environments = useEnvironmentStore(s => s.environments);
     const currentEnvironment = useEnvironmentStore(s => s.currentEnvironment);
     const loading = useEnvironmentStore(s => s.loading);
@@ -59,5 +59,5 @@ export function RootRedirect() {
     }
 
     const hrid = getPrimaryHrid(currentEnvironment ?? environments[0]!);
-    return <Navigate to={`/environments/${hrid}/home`} replace />;
+    return <Navigate to={`/environments/${hrid}/${landing}`} replace />;
 }

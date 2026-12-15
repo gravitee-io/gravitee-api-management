@@ -142,7 +142,7 @@ export function HomePage({ modules, loading }: HomePageProps) {
                             let to = null;
                             if (isAvailable(app.moduleId) && app.moduleId === PORTALS_MODULE_ID) {
                                 to = consoleUrl ? buildPortalNextEditorUrl(consoleUrl, envHrid) : null;
-                            } else if (isAvailable(app.moduleId) || !app.upgrade) {
+                            } else if (isAvailable(app.moduleId)) {
                                 to = buildModulePath(envHrid, app.moduleId);
                             }
                             return (

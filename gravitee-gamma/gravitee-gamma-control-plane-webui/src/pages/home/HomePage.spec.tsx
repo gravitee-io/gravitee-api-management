@@ -166,13 +166,17 @@ describe('HomePage', () => {
         expect(within(card).getByRole('button', { name: /upgrade to access/i })).toBeTruthy();
     });
 
-    it('should keep core modules (API Management) accessible and never locked, even when absent from /modules', () => {
-        renderHome(ALL_MODULES.filter(m => m.id !== 'apim'));
+    it.each([
+        ['apim', 'API Management'],
+        ['portals', 'Developer Portals'],
+        ['platform', 'Platform Management'],
+    ])('should not link the %s card when the module is missing from /modules', (moduleId, title) => {
+        renderHome(ALL_MODULES.filter(m => m.id !== moduleId));
 
-        const heading = screen.getByRole('heading', { level: 3, name: 'API Management' });
-        const link = heading.closest('a');
-        expect(link).not.toBeNull();
-        expect(within(link!).queryByRole('button', { name: /upgrade to access/i })).toBeNull();
+        const card = screen.getByRole('group', { name: title });
+        expect(card.closest('a')).toBeNull();
+        expect(within(card).queryByRole('link')).toBeNull();
+        expect(within(card).queryByText('Open')).toBeNull();
     });
 
     it('should open the upgrade dialog when the "Upgrade to access" CTA is clicked', async () => {

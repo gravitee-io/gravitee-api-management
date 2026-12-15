@@ -15,6 +15,7 @@
  */
 package io.gravitee.plugin.gamma.internal;
 
+import io.gravitee.node.api.license.License;
 import jakarta.ws.rs.core.Response;
 import java.io.IOException;
 import java.net.URLConnection;
@@ -40,6 +41,9 @@ public class GammaModuleService {
     static final Map<String, String> CONTENT_TYPES = Map.of("mjs", "application/javascript", "woff", "font/woff", "woff2", "font/woff2");
     public static final String UI_DIR = "ui";
 
+    // Temporary: see isAiGatewayTier.
+    private static final String AI_GATEWAY_TIER_PREFIX = "ai-gateway-";
+
     private final GammaModuleManager gammaModuleManager;
 
     public GammaModuleService(GammaModuleManager gammaModuleManager) {
@@ -57,12 +61,19 @@ public class GammaModuleService {
     }
 
     /**
-     * List all available Gamma modules.
+     * List the Gamma modules a license covers: those whose feature it enables, and those declaring none,
+     * of which an AI Gateway tier covers the account modules only.
      *
-     * @return a list of all available Gamma modules, with their details (ID, name, version, manifest content).
+     * @param license the license of the organization the modules are listed for.
+     * @return the covered Gamma modules, with their details (ID, name, version, manifest content).
      */
-    public List<GammaModuleDefinition> list() {
-        return gammaModuleManager.findAll().stream().map(this::convert).collect(Collectors.toList());
+    public List<GammaModuleDefinition> list(License license) {
+        return gammaModuleManager
+            .findAll()
+            .stream()
+            .filter(module -> isCovered(module, license))
+            .map(this::convert)
+            .collect(Collectors.toList());
     }
 
     /**
@@ -111,6 +122,23 @@ public class GammaModuleService {
             log.warn("Failed to read asset '{}' for Gamma module '{}'", assetPath, pluginId, e);
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR).build();
         }
+    }
+
+    private static boolean isCovered(GammaModulePlugin module, License license) {
+        String feature = module.manifest().feature();
+        if (feature != null) {
+            return license.isFeatureEnabled(feature);
+        }
+        return !isAiGatewayTier(license) || GammaModuleScope.of(module.manifest()) == GammaModuleScope.ACCOUNT;
+    }
+
+    /**
+     * Temporary, until DR-338: APIM should not know a product's tiers. The APIM, Portals and Platform modules cannot declare a feature,
+     * as an unlicensed node would no longer load them, so the AI Gateway tiers are told by name until the license model
+     * itself says that a tier covers only the modules it licenses.
+     */
+    private static boolean isAiGatewayTier(License license) {
+        return license.getTier() != null && license.getTier().startsWith(AI_GATEWAY_TIER_PREFIX);
     }
 
     private static String guessContentType(String path) {
