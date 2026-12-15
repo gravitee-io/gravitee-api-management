@@ -177,8 +177,8 @@ describe('initApp', () => {
         .spyOn(TestBed.inject(IdentityProviderService), 'getPortalIdentityProvider')
         .mockReturnValue(of({ id: 'keycloak', client_id: 'portal' } as IdentityProvider));
       jest.spyOn(TestBed.inject(OAuthService), 'tryLoginCodeFlow').mockReturnValue(
-        new Promise<boolean>(resolve => {
-          finishCodeExchange = () => resolve(true);
+        new Promise<void>(resolve => {
+          finishCodeExchange = resolve;
         }),
       );
     });

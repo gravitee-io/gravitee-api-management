@@ -28,12 +28,14 @@ COPY ./dist /usr/share/nginx/html/
 
 COPY docker/config/config.json /usr/share/nginx/html/assets/config.json
 COPY docker/config/config-next.json /usr/share/nginx/html/next/browser/assets/config.json
+COPY docker/config/next-locations.conf /etc/nginx/next-locations.conf
 COPY docker/config/default.conf /etc/nginx/conf.d/default.conf
 COPY docker/config/default.no-ipv6.conf /etc/nginx/conf.d/default.no-ipv6.conf
 COPY docker/config/default-next.conf /etc/nginx/conf.d/default-next.conf
 COPY docker/config/default-next.no-ipv6.conf /etc/nginx/conf.d/default-next.no-ipv6.conf
 
-RUN chown -R nginx:root /usr/share/nginx /etc/nginx \
+RUN rm -f /usr/share/nginx/html/next/assets/config.json \
+    && chown -R nginx:root /usr/share/nginx /etc/nginx \
     && chmod -R g=u /usr/share/nginx /etc/nginx
 
 COPY --chown=nginx:root docker/config/portal-next-run.sh /

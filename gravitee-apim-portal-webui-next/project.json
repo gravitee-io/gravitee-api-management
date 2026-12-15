@@ -11,9 +11,9 @@
   "targets": {
     "build": {
       "executor": "@angular/build:application",
-      "outputs": ["{workspaceRoot}/gravitee-apim-portal-webui/dist/next"],
+      "outputs": ["{projectRoot}/dist/angular"],
       "options": {
-        "outputPath": "gravitee-apim-portal-webui/dist/next",
+        "outputPath": "gravitee-apim-portal-webui-next/dist/angular",
         "index": "gravitee-apim-portal-webui-next/src/index.html",
         "browser": "gravitee-apim-portal-webui-next/src/main.ts",
         "polyfills": ["zone.js", "@angular/localize/init"],
@@ -21,7 +21,12 @@
         "inlineStyleLanguage": "scss",
         "externalDependencies": ["node:fs", "node:fs/promises", "node:path", "node:async_hooks"],
         "assets": [
-          "gravitee-apim-portal-webui-next/src/assets",
+          {
+            "glob": "**/*",
+            "input": "gravitee-apim-portal-webui-next/src/assets",
+            "output": "assets",
+            "ignore": ["config.*.json"]
+          },
           {
             "glob": "**/*",
             "input": "node_modules/@gravitee/ui-particles-angular/assets",
@@ -86,7 +91,15 @@
               "replace": "gravitee-apim-portal-webui-next/src/assets/config.json",
               "with": "gravitee-apim-portal-webui-next/src/assets/config.prod.json"
             }
-          ]
+          ],
+          "optimization": {
+            "scripts": true,
+            "styles": {
+              "minify": true,
+              "inlineCritical": false
+            },
+            "fonts": true
+          }
         },
         "development": {
           "tsConfig": "gravitee-apim-portal-webui-next/tsconfig.json",

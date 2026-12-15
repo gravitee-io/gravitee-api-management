@@ -123,10 +123,23 @@ You can also use `nx generate directive|pipe|service|class|guard|interface|enum|
 
 From the repository root:
 
-- `yarn portal-next:build` - Build the project in development mode
-- `yarn portal-next:build:prod` - Build the project in production mode
+- `yarn nx build portal-next` compiles the Angular application into `gravitee-apim-portal-webui-next/dist/angular/`.
+- `yarn portal-next:build` compiles and packages the development build.
+- `yarn portal-next:build:prod` compiles and packages the production build.
 
-The build artifacts will be stored in `gravitee-apim-portal-webui-next/dist/`.
+Both packaging commands write directly to `gravitee-apim-portal-webui/dist/next/`.
+The Portal Docker image and the full APIM distribution ZIP both include this directory.
+If you build Classic afterwards, run `yarn portal:package` from the workspace root to
+package Next again from the existing Angular output in `gravitee-apim-portal-webui-next/dist/angular/`.
+
+Deploy the same build at the deployment root or at its explicit `next/` route. The proxy
+strips the deployment prefix before forwarding requests to the Portal UI. With
+`PORTAL_BASE_HREF=/apim-portal/`, both entries load bundles and generated media from
+`/apim-portal/static-next/`. Copied assets use the relative path `assets/`. When Next is the default,
+`/apim-portal/assets/gio-icons.svg` and `/apim-portal/next/assets/gio-icons.svg` both
+serve the sprite from `dist/next/assets/`. When Classic is the default, `/apim-portal/assets/`
+serves Classic and `/apim-portal/next/assets/` continues to serve Next. Missing assets return 404.
+The runtime config (`assets/config.json`) and Swagger callback also resolve against the application entry base.
 
 ## Testing & Quality
 
