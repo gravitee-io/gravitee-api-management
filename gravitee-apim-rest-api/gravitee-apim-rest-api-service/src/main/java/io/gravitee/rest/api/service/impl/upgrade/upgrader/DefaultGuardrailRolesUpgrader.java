@@ -15,10 +15,7 @@
  */
 package io.gravitee.rest.api.service.impl.upgrade.upgrader;
 
-import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
-import static io.gravitee.rest.api.model.permissions.RolePermissionAction.DELETE;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
-import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 import static io.gravitee.rest.api.model.permissions.RoleScope.ENVIRONMENT;
 import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.DEFAULT_ROLE_ENVIRONMENT_USER;
 import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.ROLE_ENVIRONMENT_API_PUBLISHER;
@@ -71,11 +68,7 @@ public class DefaultGuardrailRolesUpgrader implements Upgrader {
                 .findAll()
                 .forEach(organization -> {
                     ExecutionContext executionContext = new ExecutionContext(organization);
-                    grantGuardrailPermission(
-                        executionContext,
-                        ROLE_ENVIRONMENT_API_PUBLISHER.getName(),
-                        new char[] { CREATE.getId(), READ.getId(), UPDATE.getId(), DELETE.getId() }
-                    );
+                    grantGuardrailPermission(executionContext, ROLE_ENVIRONMENT_API_PUBLISHER.getName(), new char[] { READ.getId() });
                     grantGuardrailPermission(executionContext, DEFAULT_ROLE_ENVIRONMENT_USER.getName(), new char[] { READ.getId() });
                 });
             return true;
