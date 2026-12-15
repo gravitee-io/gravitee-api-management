@@ -653,6 +653,17 @@ email:
 #        - example.org
 #      from: noreply@example.com
 #      subject: "[Example] %s"
+  # Amazon SES tenants (optional, SES only): when "tenant" is set, emails carry an X-SES-TENANT header.
+  # - An email sent from email.from (set in this file) gets "default_tenant", or no header when that is unset.
+  # - Any other sender gets "tenant", where "{organizationId}" is replaced by the sending organization's ID. An
+  #   email with such a sender and no organization to take the ID from is not sent.
+  # Requirements: email.host must be set in this file too, or no header is added; without email.from, every
+  # sender counts as "any other sender". Quote the value: unquoted, YAML reads {organizationId} as a map and the
+  # setting is ignored. These are installation settings: they can't be set from the console. Leave them unset
+  # for any other mail server.
+#  ses:
+#    tenant: "{organizationId}"
+#    default_tenant: my-default-tenant
 #  username: user@my.domain
 #  password: password
 #  properties:

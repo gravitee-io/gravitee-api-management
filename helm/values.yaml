@@ -235,6 +235,13 @@ smtp:
 #    auth: true
 #    starttls.enable: false
 #    localhost: apim.example.com
+#  Amazon SES tenants (SES only): adds an X-SES-TENANT header to emails; see the email.ses section of the
+#  Management API gravitee.yml. Needs "host" above, and "from" for "default_tenant" to apply. Keep
+#  "{organizationId}" quoted. With --set, use --set-literal or escape the braces (\{organizationId\}): plain
+#  --set renders it as a list.
+#  ses:
+#    tenant: "{organizationId}"
+#    default_tenant: my-default-tenant
 
 notifiers:
   smtp:
