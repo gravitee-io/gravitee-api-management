@@ -15,10 +15,7 @@
  */
 package io.gravitee.rest.api.service.impl.upgrade.upgrader;
 
-import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
-import static io.gravitee.rest.api.model.permissions.RolePermissionAction.DELETE;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
-import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.DEFAULT_ROLE_ENVIRONMENT_USER;
 import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.ROLE_ENVIRONMENT_API_PUBLISHER;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -78,18 +75,13 @@ public class DefaultGuardrailRolesUpgraderTest {
     }
 
     @Test
-    public void should_grant_the_full_guardrail_permission_to_the_api_publisher() throws TechnicalException, UpgraderException {
+    public void should_grant_only_read_on_guardrails_to_the_api_publisher() throws TechnicalException, UpgraderException {
         givenAnOrganizationWhereBothDefaultRolesExist();
 
         upgrader.upgrade();
 
         verify(roleService, times(2)).update(any(), roleCaptor.capture());
-        assertThat(permissionsGrantedTo(ROLE_ENVIRONMENT_API_PUBLISHER.getName())).containsExactly(
-            CREATE.getId(),
-            READ.getId(),
-            UPDATE.getId(),
-            DELETE.getId()
-        );
+        assertThat(permissionsGrantedTo(ROLE_ENVIRONMENT_API_PUBLISHER.getName())).containsExactly(READ.getId());
     }
 
     @Test

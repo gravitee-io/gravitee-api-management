@@ -65,6 +65,13 @@ class DefaultRoleEntityDefinitionTest {
     }
 
     @Test
+    void default_api_publisher_role_reads_guardrails_only() {
+        assertThat(ROLE_ENVIRONMENT_API_PUBLISHER.getPermissions().get(EnvironmentPermission.GUARDRAIL.getName())).containsExactly(
+            READ.getId()
+        );
+    }
+
+    @Test
     void default_environment_user_role_grants_no_documentation_management() {
         assertThat(DEFAULT_ROLE_ENVIRONMENT_USER.getPermissions()).doesNotContainKey(EnvironmentPermission.DOCUMENTATION.getName());
     }
