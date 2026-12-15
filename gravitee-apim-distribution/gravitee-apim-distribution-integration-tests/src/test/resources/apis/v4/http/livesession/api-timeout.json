@@ -1,0 +1,122 @@
+{
+    "id": "my-timeout-api-v4",
+    "name": "my-timeout-api-v4",
+    "gravitee": "4.0.0",
+    "type": "proxy",
+    "listeners": [
+        {
+            "type": "http",
+            "paths": [
+                {
+                    "path": "/test-timeout"
+                }
+            ],
+            "entrypoints": [
+                {
+                    "type": "http-proxy"
+                }
+            ]
+        }
+    ],
+    "endpointGroups": [
+        {
+            "name": "default-group",
+            "type": "http-proxy",
+            "endpoints": [
+                {
+                    "name": "default",
+                    "type": "http-proxy",
+                    "weight": 1,
+                    "inheritConfiguration": false,
+                    "configuration": {
+                        "target": "http://localhost:8080/endpoint"
+                    },
+                    "sharedConfigurationOverride": {
+                        "http": {
+                            "connectTimeout": 3000,
+                            "readTimeout": 60000
+                        }
+                    }
+                }
+            ]
+        }
+    ],
+    "flows": [
+        {
+            "name": "slow-request",
+            "enabled": true,
+            "selectors": [
+                {
+                    "type": "http",
+                    "path": "/",
+                    "pathOperator": "START_WITH",
+                    "methods": ["POST"]
+                }
+            ],
+            "request": [
+                {
+                    "name": "Latency",
+                    "description": "",
+                    "enabled": true,
+                    "policy": "latency",
+                    "configuration": {
+                        "delay": 5000
+                    }
+                }
+            ],
+            "response": []
+        },
+        {
+            "name": "slow-response",
+            "enabled": true,
+            "selectors": [
+                {
+                    "type": "http",
+                    "path": "/",
+                    "pathOperator": "START_WITH",
+                    "methods": ["GET"]
+                }
+            ],
+            "request": [],
+            "response": [
+                {
+                    "name": "Latency",
+                    "description": "",
+                    "enabled": true,
+                    "policy": "latency",
+                    "configuration": {
+                        "delay": 5000
+                    }
+                }
+            ]
+        },
+        {
+            "name": "failing-request",
+            "enabled": true,
+            "selectors": [
+                {
+                    "type": "http",
+                    "path": "/",
+                    "pathOperator": "START_WITH",
+                    "methods": ["DELETE"]
+                }
+            ],
+            "request": [
+                {
+                    "name": "Throwing",
+                    "description": "",
+                    "enabled": true,
+                    "policy": "throwing",
+                    "configuration": {}
+                }
+            ],
+            "response": []
+        }
+    ],
+    "analytics": {
+        "enabled": true,
+        "tracing": {
+            "enabled": true
+        }
+    }
+}
