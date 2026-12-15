@@ -59,6 +59,24 @@ public class PlanService {
         }
     }
 
+    /**
+     * Puts back the plans read with {@link #getSubscribablePlansForApiProduct(String)} before the given API Product was
+     * registered, when its deployment failed, so the plans it removed are still known as deployed and evicted by its next
+     * deployment. Plans registered since by another deployment are left untouched.
+     */
+    public void restore(final ApiProductReactorDeployable apiProductReactorDeployable, final Set<String> previousPlans) {
+        if (apiProductReactorDeployable == null || apiProductReactorDeployable.apiProductId() == null) {
+            return;
+        }
+        Set<String> failedPlans = Set.copyOf(apiProductReactorDeployable.subscribablePlans());
+        plansPerApiProduct.computeIfPresent(apiProductReactorDeployable.apiProductId(), (apiProductId, current) -> {
+            if (!current.equals(failedPlans)) {
+                return current;
+            }
+            return previousPlans.isEmpty() ? null : Set.copyOf(previousPlans);
+        });
+    }
+
     public void unregister(final ApiProductReactorDeployable apiProductReactorDeployable) {
         if (apiProductReactorDeployable != null && apiProductReactorDeployable.apiProductId() != null) {
             plansPerApiProduct.remove(apiProductReactorDeployable.apiProductId());

@@ -21,8 +21,8 @@ import static io.gravitee.repository.management.model.Subscription.Status.PAUSED
 import static io.gravitee.repository.management.model.Subscription.Status.PENDING;
 
 import io.gravitee.gateway.api.service.ApiKey;
-import io.gravitee.gateway.api.service.ApiKeyService;
 import io.gravitee.gateway.api.service.Subscription;
+import io.gravitee.gateway.handlers.api.services.ApiKeyCacheService;
 import io.gravitee.gateway.handlers.api.services.SubscriptionCacheService;
 import io.gravitee.gateway.services.sync.process.common.mapper.SubscriptionMapper;
 import io.gravitee.gateway.services.sync.process.common.model.SyncException;
@@ -55,7 +55,7 @@ public class ApiProductSubscriptionRefresher {
     private final SubscriptionMapper subscriptionMapper;
     private final ApiKeyMapper apiKeyMapper;
     private final SubscriptionCacheService subscriptionService;
-    private final ApiKeyService apiKeyService;
+    private final ApiKeyCacheService apiKeyService;
     private final int bulkItems;
     private final int subscriptionsChunkSize;
 
@@ -65,7 +65,7 @@ public class ApiProductSubscriptionRefresher {
         SubscriptionMapper subscriptionMapper,
         ApiKeyMapper apiKeyMapper,
         SubscriptionCacheService subscriptionService,
-        ApiKeyService apiKeyService,
+        ApiKeyCacheService apiKeyService,
         int bulkItems,
         int subscriptionsChunkSize
     ) {
@@ -132,6 +132,49 @@ public class ApiProductSubscriptionRefresher {
                 throw new SyncException("Error occurred when refreshing subscriptions for API Product", ex);
             }
         });
+    }
+
+    /**
+     * Evicts the subscriptions and API keys taken on the given plans of an API Product, which a redeploy removed, from every
+     * given member API. A product subscription is cached once per member API, under the product's plan, so no repository
+     * lookup is needed. The member APIs' own plans and the product's other plans keep theirs. Each cache of each member API
+     * is evicted in its own isolated step: a failure is logged and does not stop the other evictions, nor the deployment,
+     * which still has to publish the new plans.
+     *
+     * @param apiIds the member APIs of the product, before and after the redeploy
+     * @param removedPlans the plans the redeploy removed from the product
+     */
+    public Completable unregisterRemovedPlans(final Set<String> apiIds, final Set<String> removedPlans) {
+        if (apiIds == null || apiIds.isEmpty() || removedPlans == null || removedPlans.isEmpty()) {
+            return Completable.complete();
+        }
+        return Completable.fromRunnable(() ->
+            apiIds.forEach(apiId -> {
+                unregisterIsolated("subscriptions", apiId, removedPlans, () ->
+                    subscriptionService.unregisterByApiPlans(apiId, removedPlans)
+                );
+                unregisterIsolated("API keys", apiId, removedPlans, () -> apiKeyService.unregisterByApiPlans(apiId, removedPlans));
+            })
+        );
+    }
+
+    private static void unregisterIsolated(
+        final String what,
+        final String apiId,
+        final Set<String> removedPlans,
+        final Runnable unregister
+    ) {
+        try {
+            unregister.run();
+        } catch (Exception e) {
+            log.warn(
+                "An error occurred when trying to unregister {} of API Product plans {} removed from api [{}].",
+                what,
+                removedPlans,
+                apiId,
+                e
+            );
+        }
     }
 
     /**
