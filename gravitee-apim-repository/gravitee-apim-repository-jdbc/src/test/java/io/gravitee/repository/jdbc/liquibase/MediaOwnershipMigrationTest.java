@@ -55,10 +55,10 @@ class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
         jdbc.execute(
             "CREATE TABLE " +
                 PREFIX +
-                "media (id VARCHAR(64) NOT NULL, api VARCHAR(64), environment VARCHAR(64), organization VARCHAR(64), hash VARCHAR(64))"
+                "media (id VARCHAR(64) NOT NULL PRIMARY KEY, api VARCHAR(64), environment VARCHAR(64), organization VARCHAR(64), hash VARCHAR(64))"
         );
-        jdbc.execute("CREATE TABLE " + PREFIX + "apis (id VARCHAR(64) NOT NULL, environment_id VARCHAR(64))");
-        jdbc.execute("CREATE TABLE " + PREFIX + "environments (id VARCHAR(64) NOT NULL, organization_id VARCHAR(64))");
+        jdbc.execute("CREATE TABLE " + PREFIX + "apis (id VARCHAR(64) NOT NULL PRIMARY KEY, environment_id VARCHAR(64))");
+        jdbc.execute("CREATE TABLE " + PREFIX + "environments (id VARCHAR(64) NOT NULL PRIMARY KEY, organization_id VARCHAR(64))");
         jdbc.update("INSERT INTO " + PREFIX + "environments (id, organization_id) VALUES (?, ?)", "env-1", "org-1");
         jdbc.update("INSERT INTO " + PREFIX + "apis (id, environment_id) VALUES (?, ?)", "api-1", "env-1");
     }
