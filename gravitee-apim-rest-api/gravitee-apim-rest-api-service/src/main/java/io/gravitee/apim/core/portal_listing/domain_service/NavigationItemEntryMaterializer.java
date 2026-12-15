@@ -166,7 +166,6 @@ class NavigationItemEntryMaterializer {
 
     private record SegmentAt(String location, String segment) {}
 
-    // The segment an entry claims: its HRID's slug, the stored segment of an id entry, or the slug of a new id entry's API name
     private String claimedSegment(AuditInfo auditInfo, PortalId portalId, PortalListingApiEntry entry) {
         if (!entry.apiHridContainsUUID()) {
             return Slug.from(entry.apiHrid()).value();
