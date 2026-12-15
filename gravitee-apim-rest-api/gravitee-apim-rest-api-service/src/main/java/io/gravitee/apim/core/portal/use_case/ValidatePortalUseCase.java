@@ -17,6 +17,7 @@ package io.gravitee.apim.core.portal.use_case;
 
 import io.gravitee.apim.core.UseCase;
 import io.gravitee.apim.core.portal.domain_service.ValidatePortalWriteDomainService;
+import io.gravitee.apim.core.theme.exception.ThemeNotFoundException;
 import io.gravitee.apim.core.validation.DryRun;
 import lombok.RequiredArgsConstructor;
 
@@ -27,10 +28,17 @@ public class ValidatePortalUseCase {
     private final ValidatePortalWriteDomainService writeValidator;
 
     public CreateOrUpdatePortalUseCase.Output execute(CreateOrUpdatePortalUseCase.Input input) {
-        var errors = DryRun.errorsOf(() ->
-            writeValidator.validate(
-                new ValidatePortalWriteDomainService.Input(input.auditInfo(), input.portal(), input.structure(), input.activeThemeHrid())
-            )
+        var errors = DryRun.errorsOf(
+            () ->
+                writeValidator.validate(
+                    new ValidatePortalWriteDomainService.Input(
+                        input.auditInfo(),
+                        input.portal(),
+                        input.structure(),
+                        input.activeThemeHrid()
+                    )
+                ),
+            ThemeNotFoundException.class
         );
         return new CreateOrUpdatePortalUseCase.Output(input.portal(), input.structure(), input.activeThemeHrid(), errors);
     }

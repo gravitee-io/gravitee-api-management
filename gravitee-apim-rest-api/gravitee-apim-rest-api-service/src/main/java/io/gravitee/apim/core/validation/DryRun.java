@@ -29,11 +29,25 @@ public final class DryRun {
      * its message, so the dry run reports what the write would answer. A technical failure still fails.
      */
     public static List<Validator.Error> errorsOf(Supplier<? extends Validator.Result<?>> validation) {
+        return errorsOf(validation, null);
+    }
+
+    /**
+     * The same, except that a {@code notCreatedYet} refusal becomes a warning: what it misses may be created by the same apply,
+     * which the dry run of each resource cannot see.
+     */
+    public static List<Validator.Error> errorsOf(
+        Supplier<? extends Validator.Result<?>> validation,
+        Class<? extends AbstractDomainException> notCreatedYet
+    ) {
         try {
             return validation.get().errors().orElseGet(List::of);
         } catch (TechnicalDomainException e) {
             throw e;
         } catch (AbstractDomainException e) {
+            if (notCreatedYet != null && notCreatedYet.isInstance(e)) {
+                return List.of(Validator.Error.warning("%s", e.getMessage()));
+            }
             return List.of(Validator.Error.severe("%s", e.getMessage()));
         }
     }

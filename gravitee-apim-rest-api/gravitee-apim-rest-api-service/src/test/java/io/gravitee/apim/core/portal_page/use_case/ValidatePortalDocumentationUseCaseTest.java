@@ -34,6 +34,7 @@ import io.gravitee.apim.core.api.service_provider.ApiTemplateModelProvider;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.environment.service_provider.EnvironmentTemplateModelProvider;
+import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.gravitee_markdown.GraviteeMarkdown;
 import io.gravitee.apim.core.gravitee_markdown.GraviteeMarkdownValidator;
 import io.gravitee.apim.core.portal.domain_service.PortalAutomationScopeDomainService;
@@ -164,26 +165,30 @@ class ValidatePortalDocumentationUseCaseTest {
         }
 
         @Test
-        void should_report_a_portal_that_does_not_exist() {
+        void should_warn_of_a_portal_not_created_yet() {
             portalCrudService.reset();
 
-            assertReportsTheWriteRefusal(
+            var refusal = assertWarnsOfTheWriteRefusal(
                 writeValidator,
                 input("Getting Started", PortalPageContentType.GRAVITEE_MARKDOWN, "# Hello", "/projects/alpha", 1),
-                "does not exist in this environment"
+                "the portal to attach the documentation to does not exist in this environment"
             );
+
+            assertThat(refusal).isInstanceOf(ValidationDomainException.class);
         }
 
         @Test
-        void should_report_a_portal_that_does_not_exist_when_several_portals_are_allowed() {
+        void should_warn_of_a_portal_not_created_yet_when_several_portals_are_allowed() {
             portalCrudService.reset();
             var severalPortals = aWriteValidator(new PortalAutomationScopeDomainService(portalCrudService, () -> true));
 
-            assertReportsTheWriteRefusal(
+            var refusal = assertWarnsOfTheWriteRefusal(
                 severalPortals,
                 input("Getting Started", PortalPageContentType.GRAVITEE_MARKDOWN, "# Hello", "/projects/alpha", 1),
-                "does not exist in this environment"
+                "the portal to attach the documentation to does not exist in this environment"
             );
+
+            assertThat(refusal).isInstanceOf(ValidationDomainException.class);
         }
 
         @Test
@@ -199,6 +204,24 @@ class ValidatePortalDocumentationUseCaseTest {
         CreateOrUpdatePortalDocumentationUseCase.Input input,
         String expectedInMessage
     ) {
+        assertReportsTheWriteRefusal(aWriteValidator, input, expectedInMessage, true);
+    }
+
+    /** A dependency the same apply may create: the dry run warns of it, the write still refuses. */
+    private Throwable assertWarnsOfTheWriteRefusal(
+        ValidatePortalDocumentationWriteDomainService aWriteValidator,
+        CreateOrUpdatePortalDocumentationUseCase.Input input,
+        String expectedInMessage
+    ) {
+        return assertReportsTheWriteRefusal(aWriteValidator, input, expectedInMessage, false);
+    }
+
+    private Throwable assertReportsTheWriteRefusal(
+        ValidatePortalDocumentationWriteDomainService aWriteValidator,
+        CreateOrUpdatePortalDocumentationUseCase.Input input,
+        String expectedInMessage,
+        boolean severe
+    ) {
         var storedContent = List.copyOf(contentCrudService.storage());
         var storedNavigation = List.copyOf(navCrudService.storage());
 
@@ -211,9 +234,10 @@ class ValidatePortalDocumentationUseCaseTest {
         assertThat(output.errors())
             .singleElement()
             .satisfies(error -> {
-                assertThat(error.isSevere()).isTrue();
+                assertThat(error.isSevere()).isEqualTo(severe);
                 assertThat(error.getMessage()).isEqualTo(refusal.getMessage());
             });
+        return refusal;
     }
 
     @AfterEach

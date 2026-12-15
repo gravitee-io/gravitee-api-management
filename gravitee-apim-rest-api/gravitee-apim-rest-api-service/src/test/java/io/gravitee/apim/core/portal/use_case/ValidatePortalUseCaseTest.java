@@ -31,6 +31,7 @@ import inmemory.ThemeCrudServiceInMemory;
 import inmemory.ThemeQueryServiceInMemory;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.exception.NotFoundDomainException;
 import io.gravitee.apim.core.portal.domain_service.PortalAutomationScopeDomainService;
 import io.gravitee.apim.core.portal.domain_service.PortalNavigationSyncDomainService;
 import io.gravitee.apim.core.portal.domain_service.ValidatePortalDomainService;
@@ -149,14 +150,25 @@ class ValidatePortalUseCaseTest {
         }
 
         @Test
-        void should_report_an_unknown_active_theme() {
-            assertReportsTheWriteRefusal(
+        void should_warn_of_an_active_theme_not_created_yet() {
+            var refusal = assertWarnsOfTheWriteRefusal(
                 new CreateOrUpdatePortalUseCase.Input(AUDIT_INFO, PORTAL, PortalNavigationStructure.empty(), "ghost"),
-                "ghost"
+                "Theme [ ghost ] not found"
             );
+
+            assertThat(refusal).isInstanceOf(NotFoundDomainException.class);
         }
 
         private void assertReportsTheWriteRefusal(CreateOrUpdatePortalUseCase.Input input, String expectedInMessage) {
+            assertReportsTheWriteRefusal(input, expectedInMessage, true);
+        }
+
+        /** A dependency the same apply may create: the dry run warns of it, the write still refuses. */
+        private Throwable assertWarnsOfTheWriteRefusal(CreateOrUpdatePortalUseCase.Input input, String expectedInMessage) {
+            return assertReportsTheWriteRefusal(input, expectedInMessage, false);
+        }
+
+        private Throwable assertReportsTheWriteRefusal(CreateOrUpdatePortalUseCase.Input input, String expectedInMessage, boolean severe) {
             var storedPortals = List.copyOf(portalCrudService.storage());
             var storedNavigation = List.copyOf(navCrudService.storage());
 
@@ -169,9 +181,10 @@ class ValidatePortalUseCaseTest {
             assertThat(output.errors())
                 .singleElement()
                 .satisfies(error -> {
-                    assertThat(error.isSevere()).isTrue();
+                    assertThat(error.isSevere()).isEqualTo(severe);
                     assertThat(error.getMessage()).isEqualTo(refusal.getMessage());
                 });
+            return refusal;
         }
 
         private static CreateOrUpdatePortalUseCase.Input withTopNavbar(NavigationPath... paths) {
