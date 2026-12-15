@@ -13,7 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Routes } from '@angular/router';
+import { inject } from '@angular/core';
+import { RedirectFunction, Router, Routes } from '@angular/router';
 
 import { GraviteeMarkdownComponent } from '@gravitee/gravitee-markdown';
 
@@ -62,6 +63,15 @@ import { ResetPasswordComponent } from './log-in/reset-password/reset-password.c
 import { LogOutComponent } from './log-out/log-out.component';
 import { NotFoundComponent } from './not-found/not-found.component';
 import { RegistrationComponent } from './registration/registration.component';
+import { PortalNavigationItemsService } from '../services/portal-navigation-items.service';
+
+// The "Guides" section seeded with every portal has a generated id, so its documentation URL differs per portal
+const redirectToGuidesSection: RedirectFunction = () => {
+  const guidesSection = inject(PortalNavigationItemsService)
+    .topNavbarItems()
+    .find(item => item.type === 'FOLDER' && item.title === 'Guides');
+  return inject(Router).parseUrl(guidesSection ? `/documentation/${guidesSection.id}` : '/404');
+};
 
 const apiRoutes: Routes = [
   {
@@ -151,6 +161,12 @@ export const routes: Routes = [
   {
     path: 'categories/catalog',
     redirectTo: 'catalog',
+    pathMatch: 'full',
+  },
+  // Backward compatibility: the default homepage content links to '/guides', a portal route until 4.10
+  {
+    path: 'guides',
+    redirectTo: redirectToGuidesSection,
     pathMatch: 'full',
   },
   {
