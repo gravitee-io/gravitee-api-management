@@ -198,8 +198,8 @@ export function ClientRegistrationPage() {
         <div className="space-y-1">
             <h1 className="text-2xl font-semibold tracking-tight">Client Registration</h1>
             <p className="text-sm text-muted-foreground">
-                Choose which application types this environment accepts, and optionally plug in an OpenID Connect Dynamic Client
-                Registration provider.
+                Choose whether new users get a default application, which application types this environment accepts, and optionally plug in
+                an OpenID Connect Dynamic Client Registration provider.
             </p>
         </div>
     );
