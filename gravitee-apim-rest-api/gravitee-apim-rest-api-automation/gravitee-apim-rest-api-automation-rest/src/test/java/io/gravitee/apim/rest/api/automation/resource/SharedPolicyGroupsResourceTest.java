@@ -72,8 +72,11 @@ class SharedPolicyGroupsResourceTest extends AbstractResourceTest {
             when(createSharedPolicyGroupUseCase.execute(any(CreateSharedPolicyGroupUseCase.Input.class))).thenAnswer(invocation -> {
                 CreateSharedPolicyGroupUseCase.Input input = invocation.getArgument(0);
                 var toCreate = input.sharedPolicyGroupToCreate();
+                // Stored, as the PUT reads the created shared policy group back.
                 return new CreateSharedPolicyGroupUseCase.Output(
-                    SharedPolicyGroup.builder().id(toCreate.getId()).crossId(toCreate.getCrossId()).environmentId(ENVIRONMENT).build()
+                    sharedPolicyGroupCrudService.create(
+                        SharedPolicyGroup.builder().id(toCreate.getId()).crossId(toCreate.getCrossId()).environmentId(ENVIRONMENT).build()
+                    )
                 );
             });
             when(updateSharedPolicyGroupUseCase.execute(any(UpdateSharedPolicyGroupUseCase.Input.class))).thenAnswer(invocation -> {

@@ -62,7 +62,11 @@ public interface SharedPolicyGroupMapper {
     io.gravitee.apim.core.shared_policy_group.model.SharedPolicyGroupCRD map(LegacySharedPolicyGroupSpec spec);
 
     default SharedPolicyGroupState toState(SharedPolicyGroup spg) {
-        var state = new SharedPolicyGroupState(spg.getId(), spg.getEnvironmentId(), spg.getOrganizationId(), null, spg.getCrossId());
+        return toState(spg, null);
+    }
+
+    default SharedPolicyGroupState toState(SharedPolicyGroup spg, Errors errors) {
+        var state = new SharedPolicyGroupState(spg.getId(), spg.getEnvironmentId(), spg.getOrganizationId(), errors, spg.getCrossId());
         mapToState(spg, state);
         return state;
     }
