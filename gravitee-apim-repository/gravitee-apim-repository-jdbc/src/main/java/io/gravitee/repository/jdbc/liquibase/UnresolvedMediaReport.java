@@ -63,7 +63,7 @@ public class UnresolvedMediaReport implements CustomTaskChange {
     @Override
     public void execute(Database database) throws CustomChangeException {
         var sql =
-            "SELECT m.id, m.api, m.environment, a.id, e.id, e.organization_id FROM " +
+            "SELECT m.id, m.api, m.environment, a.environment_id, e.id, e.organization_id FROM " +
             prefix +
             "media m LEFT JOIN " +
             prefix +
@@ -86,14 +86,18 @@ public class UnresolvedMediaReport implements CustomTaskChange {
     private static Reason reasonOf(ResultSet row) throws SQLException {
         var api = row.getString(2);
         var storedEnvironment = row.getString(3);
-        var foundApi = row.getString(4);
+        var apiEnvironment = row.getString(4);
         var foundEnvironment = row.getString(5);
         var organization = row.getString(6);
+        // Same order as the Mongo MediaOwnershipUpgrader, so that both stores give a media the same reason.
         if (api == null && storedEnvironment == null) {
             return Reason.NO_OWNER_EVIDENCE;
         }
-        if (storedEnvironment == null && foundApi == null) {
+        if (storedEnvironment == null && apiEnvironment == null) {
             return Reason.UNKNOWN_API;
+        }
+        if (storedEnvironment != null && apiEnvironment != null && !storedEnvironment.equals(apiEnvironment)) {
+            return Reason.CONTRADICTED;
         }
         if (foundEnvironment == null || organization == null) {
             return Reason.UNKNOWN_ENVIRONMENT;

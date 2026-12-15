@@ -40,13 +40,13 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
 
-    private static final String PREFIX = "mown_";
     private static final String CHANGELOG = "liquibase/changelogs/v4_15_0/03_backfill_media_org_env.yml";
 
     @Inject
     private DataSource dataSource;
 
     private JdbcTemplate jdbc;
+    private String prefix = "mown_";
 
     private final ListAppender<ILoggingEvent> logAppender = new ListAppender<>();
     private final Logger reportLogger = (Logger) LoggerFactory.getLogger(UnresolvedMediaReport.class);
@@ -57,21 +57,25 @@ class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
     }
 
     @BeforeEach
-    void createTables() {
+    void createTablesAndCaptureLogs() {
         jdbc = new JdbcTemplate(dataSource);
-        cleanUp();
-        jdbc.execute(
-            "CREATE TABLE " +
-                PREFIX +
-                "media (id VARCHAR(64) NOT NULL PRIMARY KEY, api VARCHAR(64), environment VARCHAR(64), organization VARCHAR(64), hash VARCHAR(64))"
-        );
-        jdbc.execute("CREATE TABLE " + PREFIX + "apis (id VARCHAR(64) NOT NULL PRIMARY KEY, environment_id VARCHAR(64))");
-        jdbc.execute("CREATE TABLE " + PREFIX + "environments (id VARCHAR(64) NOT NULL PRIMARY KEY, organization_id VARCHAR(64))");
-        jdbc.update("INSERT INTO " + PREFIX + "environments (id, organization_id) VALUES (?, ?)", "env-1", "org-1");
-        jdbc.update("INSERT INTO " + PREFIX + "apis (id, environment_id) VALUES (?, ?)", "api-1", "env-1");
+        createTables();
         logAppender.list.clear();
         logAppender.start();
         reportLogger.addAppender(logAppender);
+    }
+
+    private void createTables() {
+        cleanUp();
+        jdbc.execute(
+            "CREATE TABLE " +
+                prefix +
+                "media (id VARCHAR(64) NOT NULL PRIMARY KEY, api VARCHAR(64), environment VARCHAR(64), organization VARCHAR(64), hash VARCHAR(64))"
+        );
+        jdbc.execute("CREATE TABLE " + prefix + "apis (id VARCHAR(64) NOT NULL PRIMARY KEY, environment_id VARCHAR(64))");
+        jdbc.execute("CREATE TABLE " + prefix + "environments (id VARCHAR(64) NOT NULL PRIMARY KEY, organization_id VARCHAR(64))");
+        jdbc.update("INSERT INTO " + prefix + "environments (id, organization_id) VALUES (?, ?)", "env-1", "org-1");
+        jdbc.update("INSERT INTO " + prefix + "apis (id, environment_id) VALUES (?, ?)", "api-1", "env-1");
     }
 
     @AfterEach
@@ -83,7 +87,7 @@ class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
 
     private void cleanUp() {
         for (String table : new String[] { "media", "apis", "environments", "databasechangeloglock", "databasechangelog" }) {
-            jdbc.execute("DROP TABLE IF EXISTS " + PREFIX + table);
+            jdbc.execute("DROP TABLE IF EXISTS " + prefix + table);
         }
     }
 
@@ -129,7 +133,7 @@ class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
 
     @Test
     void should_not_recover_an_organization_from_an_environment_that_contradicts_the_api() throws Exception {
-        jdbc.update("INSERT INTO " + PREFIX + "environments (id, organization_id) VALUES (?, ?)", "env-2", "org-2");
+        jdbc.update("INSERT INTO " + prefix + "environments (id, organization_id) VALUES (?, ?)", "env-2", "org-2");
         givenMedia("contradictory-media", "api-1", "env-2", null);
 
         migrate();
@@ -139,7 +143,7 @@ class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
 
     @Test
     void should_report_each_unresolved_media_with_its_reason() throws Exception {
-        jdbc.update("INSERT INTO " + PREFIX + "environments (id, organization_id) VALUES (?, ?)", "env-2", "org-2");
+        jdbc.update("INSERT INTO " + prefix + "environments (id, organization_id) VALUES (?, ?)", "env-2", "org-2");
         givenMedia("orphan-portal-media", null, null, null);
         givenMedia("deleted-api-media", "deleted-api", null, null);
         givenMedia("unknown-environment-media", null, "deleted-env", null);
@@ -160,6 +164,41 @@ class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
     }
 
     @Test
+    void should_report_a_stored_environment_that_contradicts_the_api_even_when_it_no_longer_exists() throws Exception {
+        givenMedia("unknown-environment-of-another-api-media", "api-1", "deleted-env", null);
+
+        migrate();
+
+        assertThat(warnings()).contains(
+            "1 media without a tenant owner (stored owner contradicts their API or environment): [unknown-environment-of-another-api-media]"
+        );
+    }
+
+    @Test
+    void should_report_the_media_of_an_api_without_environment_as_having_no_known_api() throws Exception {
+        jdbc.update("INSERT INTO " + prefix + "apis (id, environment_id) VALUES (?, ?)", "api-without-environment", null);
+        givenMedia("api-without-environment-media", "api-without-environment", null, null);
+
+        migrate();
+
+        assertThat(warnings()).contains("1 media without a tenant owner (owning API no longer exists): [api-without-environment-media]");
+    }
+
+    @Test
+    void should_backfill_and_report_without_table_prefix() throws Exception {
+        cleanUp();
+        prefix = "";
+        createTables();
+        givenMedia("api-media", "api-1", null, null);
+        givenMedia("orphan-portal-media", null, null, null);
+
+        migrate();
+
+        assertThat(ownerOf("api-media")).containsExactly("env-1", "org-1");
+        assertThat(warnings()).contains("1 media without a tenant owner (neither an environment nor an owning API): [orphan-portal-media]");
+    }
+
+    @Test
     void should_report_nothing_when_every_media_is_resolved() throws Exception {
         givenMedia("api-media", "api-1", null, null);
 
@@ -174,17 +213,17 @@ class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
         givenMedia("api-media", "api-1", null, null);
 
         migrate();
-        jdbc.execute("DROP TABLE " + PREFIX + "databasechangelog");
+        jdbc.execute("DROP TABLE " + prefix + "databasechangelog");
         migrate();
 
         assertThat(ownerOf("scoped-media")).containsExactly("env-x", "org-x");
         assertThat(ownerOf("api-media")).containsExactly("env-1", "org-1");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM " + PREFIX + "media", Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM " + prefix + "media", Integer.class)).isEqualTo(2);
     }
 
     private void givenMedia(String id, String api, String environment, String organization) {
         jdbc.update(
-            "INSERT INTO " + PREFIX + "media (id, api, environment, organization, hash) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO " + prefix + "media (id, api, environment, organization, hash) VALUES (?, ?, ?, ?, ?)",
             id,
             api,
             environment,
@@ -203,7 +242,7 @@ class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
 
     private List<String> ownerOf(String id) {
         return jdbc.queryForObject(
-            "SELECT environment, organization FROM " + PREFIX + "media WHERE id = ?",
+            "SELECT environment, organization FROM " + prefix + "media WHERE id = ?",
             (rs, rowNum) -> Arrays.asList(rs.getString(1), rs.getString(2)),
             id
         );
@@ -211,13 +250,13 @@ class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
 
     private void migrate() throws Exception {
         var previousPrefix = System.getProperty("gravitee_prefix");
-        System.setProperty("gravitee_prefix", PREFIX);
+        System.setProperty("gravitee_prefix", prefix);
         try (var connection = dataSource.getConnection()) {
             Database database = DatabaseFactory.getInstance().findCorrectDatabaseImplementation(new JdbcConnection(connection));
-            database.setDatabaseChangeLogTableName(PREFIX + "databasechangelog");
-            database.setDatabaseChangeLogLockTableName(PREFIX + "databasechangeloglock");
+            database.setDatabaseChangeLogTableName(prefix + "databasechangelog");
+            database.setDatabaseChangeLogLockTableName(prefix + "databasechangeloglock");
             try (var liquibase = new Liquibase(CHANGELOG, new ClassLoaderResourceAccessor(), database)) {
-                liquibase.setChangeLogParameter("gravitee_prefix", PREFIX);
+                liquibase.setChangeLogParameter("gravitee_prefix", prefix);
                 liquibase.update(new Contexts());
             }
         } finally {
