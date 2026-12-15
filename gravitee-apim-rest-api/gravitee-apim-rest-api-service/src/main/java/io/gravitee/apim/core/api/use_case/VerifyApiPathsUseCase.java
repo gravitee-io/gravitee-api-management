@@ -54,7 +54,15 @@ public class VerifyApiPathsUseCase {
             .orElseGet(() -> new Response(List.of()));
     }
 
-    public record Request(String apiId, List<Path> paths, String userId) {}
+    /**
+     * @param userId who saves the paths, or {@code null} when unknown: then cross-host overlaps are rejected.
+     */
+    public record Request(String apiId, List<Path> paths, String userId) {
+        /** Kept for callers compiled before {@code userId} was added, such as the Gamma modules. */
+        public Request(String apiId, List<Path> paths) {
+            this(apiId, paths, null);
+        }
+    }
 
     public record Response(List<Path> paths) {}
 }
