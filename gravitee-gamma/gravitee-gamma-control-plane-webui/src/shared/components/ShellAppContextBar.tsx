@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 import {
+    Badge,
     Button,
     DropdownMenu,
     DropdownMenuContent,
@@ -39,8 +40,13 @@ export interface OtherProduct {
     readonly overviewUrl: string;
 }
 
+/** An app of the console; `plan` is the one the organization has it on, shown beside its name. */
+export type ShellApp = AppDefinition & { readonly plan?: string };
+
 interface ShellAppContextBarProps {
-    readonly apps: readonly AppDefinition[];
+    readonly apps: readonly ShellApp[];
+    /** An app the menu leaves out, though it is named while it is open. */
+    readonly unlistedAppKey?: string;
     readonly otherProducts: readonly OtherProduct[];
     readonly activeAppKey: string;
     readonly onAppChange: (key: string) => void;
@@ -57,6 +63,7 @@ interface ShellAppContextBarProps {
  */
 export function ShellAppContextBar({
     apps,
+    unlistedAppKey,
     otherProducts,
     activeAppKey,
     onAppChange,
@@ -65,9 +72,10 @@ export function ShellAppContextBar({
     onEnvironmentChange,
 }: ShellAppContextBarProps) {
     const activeApp = apps.find(app => app.key === activeAppKey);
-    const pinnedApps = apps.filter(app => app.pinned);
-    const products = apps.filter(app => !app.pinned);
-    const renderApp = (app: AppDefinition) => (
+    const listedApps = apps.filter(app => app.key !== unlistedAppKey);
+    const pinnedApps = listedApps.filter(app => app.pinned);
+    const products = listedApps.filter(app => !app.pinned);
+    const renderApp = (app: ShellApp) => (
         <AppItem
             key={app.key}
             app={app}
@@ -137,7 +145,7 @@ function ProductSection({ label, children }: { readonly label: string; readonly 
     );
 }
 
-function AppItem({ app, isActive, onSelect }: { readonly app: AppDefinition; readonly isActive: boolean; readonly onSelect: () => void }) {
+function AppItem({ app, isActive, onSelect }: { readonly app: ShellApp; readonly isActive: boolean; readonly onSelect: () => void }) {
     const pinned = app.pinned === true;
     const content = (
         <>
@@ -154,6 +162,11 @@ function AppItem({ app, isActive, onSelect }: { readonly app: AppDefinition; rea
                 <span className={cn('truncate text-sm', isActive ? 'font-semibold' : 'font-medium')}>{app.label}</span>
                 {!pinned && app.description && <span className="truncate text-xs text-muted-foreground">{app.description}</span>}
             </div>
+            {app.plan && (
+                <Badge variant="outline" className="ml-auto">
+                    {app.plan}
+                </Badge>
+            )}
         </>
     );
     const itemProps = {
