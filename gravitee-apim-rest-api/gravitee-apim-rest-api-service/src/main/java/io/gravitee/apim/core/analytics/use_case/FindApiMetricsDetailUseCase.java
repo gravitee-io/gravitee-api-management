@@ -79,8 +79,8 @@ public class FindApiMetricsDetailUseCase {
             .gateway(apiMetricsDetail.getGateway())
             .uri(apiMetricsDetail.getUri())
             .status(apiMetricsDetail.getStatus())
-            .requestContentLength(apiMetricsDetail.getRequestContentLength())
-            .responseContentLength(apiMetricsDetail.getResponseContentLength())
+            .requestContentLength(reportedLength(apiMetricsDetail.getRequestContentLength()))
+            .responseContentLength(reportedLength(apiMetricsDetail.getResponseContentLength()))
             .remoteAddress(apiMetricsDetail.getRemoteAddress())
             .gatewayLatency(apiMetricsDetail.getGatewayLatency())
             .gatewayResponseTime(apiMetricsDetail.getGatewayResponseTime())
@@ -110,6 +110,14 @@ public class FindApiMetricsDetailUseCase {
         }
 
         return new Output(builder.build());
+    }
+
+    /**
+     * This management response still reports 0 when the document has no length. The observability log detail is the
+     * response that leaves the field out.
+     */
+    private static long reportedLength(Long length) {
+        return length == null ? 0L : length;
     }
 
     private BaseApplicationEntity getApplication(String environmentId, String applicationId) {
