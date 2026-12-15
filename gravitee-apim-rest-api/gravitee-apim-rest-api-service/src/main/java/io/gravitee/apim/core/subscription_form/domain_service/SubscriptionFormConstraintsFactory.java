@@ -78,7 +78,9 @@ public final class SubscriptionFormConstraintsFactory {
         }
         if (field instanceof RequiredTrueAttribute) {
             out.add(new Constraint.MustBeTrue());
-        } else if (field instanceof RequiredSelectionAttribute || (field instanceof OptionsField options && options.multipleValues())) {
+        } else if (field instanceof RequiredSelectionAttribute) {
+            out.add(new Constraint.NonEmptySelection());
+        } else if (field instanceof OptionsField options && options.multipleValues()) {
             out.add(new Constraint.NonEmptySelection());
         } else if (field instanceof RequiredValueAttribute) {
             out.add(new Constraint.Required());
