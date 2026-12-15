@@ -96,9 +96,7 @@ class NavigationItemEntryMaterializer {
     void validateUpsertConflict(AuditInfo auditInfo, PortalId portalId, String apiId, PortalListingApiEntry entry, String segment) {
         var navApiId = rowId(auditInfo, portalId, apiId);
         var parent = resolveParent(auditInfo, portalId.toString(), entry.location());
-        if (isTakenByForeignItem(auditInfo, parent, segment, navApiId)) {
-            throw PathConflictException.listingEntry(entry.location());
-        }
+        rejectIfSegmentTakenByForeignItem(auditInfo, parent, segment, navApiId, entry.location());
     }
 
     /**
@@ -123,7 +121,6 @@ class NavigationItemEntryMaterializer {
 
     private record SegmentAt(String location, String segment) {}
 
-    // The segment an entry claims: its HRID's slug, the stored segment of an id entry, or the slug of a new id entry's API name
     private String claimedSegment(AuditInfo auditInfo, PortalId portalId, PortalListingApiEntry entry) {
         if (!entry.apiHridContainsUUID()) {
             return Slug.from(entry.apiHrid()).value();
