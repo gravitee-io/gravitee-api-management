@@ -225,5 +225,43 @@ class PlanServiceTest {
         void should_return_false_when_reference_type_null_for_is_deployed() {
             assertThat(cut.isDeployed("product-1", "plan-1", null)).isFalse();
         }
+
+        @Test
+        void should_restore_the_previous_plans_of_an_api_product_whose_deployment_failed() {
+            cut.register(apiProduct("plan-1", "plan-2"));
+            Set<String> previousPlans = cut.getSubscribablePlansForApiProduct("product");
+            ApiProductReactorDeployable failed = apiProduct("plan-2");
+            cut.register(failed);
+
+            cut.restore(failed, previousPlans);
+
+            assertThat(cut.getSubscribablePlansForApiProduct("product")).containsExactlyInAnyOrder("plan-1", "plan-2");
+        }
+
+        @Test
+        void should_unregister_an_api_product_whose_first_deployment_failed() {
+            ApiProductReactorDeployable failed = apiProduct("plan-1");
+            cut.register(failed);
+
+            cut.restore(failed, Set.of());
+
+            assertThat(cut.isDeployed("product", "plan-1", Plan.PlanReferenceType.API_PRODUCT)).isFalse();
+        }
+
+        @Test
+        void should_keep_the_api_product_plans_registered_since_by_another_deployment() {
+            cut.register(apiProduct("plan-1"));
+            ApiProductReactorDeployable failed = apiProduct("plan-2");
+            cut.register(failed);
+            cut.register(apiProduct("plan-3"));
+
+            cut.restore(failed, Set.of("plan-1"));
+
+            assertThat(cut.getSubscribablePlansForApiProduct("product")).containsExactly("plan-3");
+        }
+
+        private ApiProductReactorDeployable apiProduct(String... plans) {
+            return ApiProductReactorDeployable.builder().apiProductId("product").subscribablePlans(Set.of(plans)).build();
+        }
     }
 }
