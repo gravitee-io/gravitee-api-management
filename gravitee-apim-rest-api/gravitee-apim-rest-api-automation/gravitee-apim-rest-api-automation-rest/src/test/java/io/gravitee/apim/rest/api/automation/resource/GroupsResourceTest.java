@@ -17,6 +17,7 @@ package io.gravitee.apim.rest.api.automation.resource;
 
 import static io.gravitee.rest.api.model.permissions.RolePermission.ENVIRONMENT_GROUP;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
+import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -459,6 +460,19 @@ class GroupsResourceTest extends AbstractResourceTest {
             var spec = "{\"hrid\": \"" + existingId.toUpperCase() + "\", \"name\": \"my-group\"}";
             assertThat(put(spec, false, true)).isEqualTo(403);
             verify(importGroupCRDUseCase, never()).execute(any());
+        }
+
+        @Test
+        void should_answer_the_request_members_when_the_caller_cannot_read_groups() {
+            // One added in the console: a caller without READ must not learn it from the answer.
+            givenStoredMember(groupId, "user-admin", "admin");
+            denyGroupPermission(READ);
+
+            var state = expectEntity("group-with-members.json");
+
+            assertThat(state.getMembers().size()).isEqualTo(1);
+            assertThat(state.getMembers().getFirst().getSourceId()).isEqualTo("user@example.com");
+            verify(importGroupCRDUseCase).execute(any());
         }
 
         private void givenGroup(String id, String environmentId) {
