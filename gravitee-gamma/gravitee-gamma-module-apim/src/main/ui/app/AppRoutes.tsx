@@ -24,7 +24,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 
-import { ApimToaster } from './ApimToaster';
 import { detailPageOwnsBreadcrumbs, moduleShellLayout } from './detailPageOwnsBreadcrumbs';
 import { OnboardingProvider, OnboardingTourHost } from './onboarding';
 import { useModuleBreadcrumbs } from './useModuleBreadcrumbs';
@@ -176,7 +175,6 @@ export function AppRoutes() {
     return (
         <QueryClientProvider client={queryClient}>
             <OnboardingProvider>
-                <ApimToaster />
                 <OnboardingTourHostConnected />
                 <Routes>
                     <Route element={<ModuleLayout />}>
