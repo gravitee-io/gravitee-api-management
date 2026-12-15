@@ -103,7 +103,6 @@
             </exclusions>
         </dependency>
 
-<<<<<<< HEAD
         <!-- Connectors -->
         <dependency>
             <groupId>io.gravitee.ae</groupId>
@@ -144,32 +143,6 @@
                 </exclusion>
             </exclusions>
         </dependency>
-=======
-    <gravitee-resource-cache.version>4.0.0</gravitee-resource-cache.version>
-    <gravitee-resource-oauth2-provider-am.version>6.0.0</gravitee-resource-oauth2-provider-am.version>
-    <gravitee-resource-oauth2-provider-auth0.version>2.0.0</gravitee-resource-oauth2-provider-auth0.version>
-    <gravitee-resource-oauth2-provider-entra-id.version>2.0.0</gravitee-resource-oauth2-provider-entra-id.version>
-    <gravitee-resource-oauth2-provider-generic.version>7.0.0</gravitee-resource-oauth2-provider-generic.version>
-    <gravitee-resource-content-provider-inline.version>2.0.0</gravitee-resource-content-provider-inline.version>
-    <gravitee-service-discovery-consul.version>3.0.0</gravitee-service-discovery-consul.version>
-    <!-- Management API Only -->
-    <gravitee-cockpit-connectors-ws.version>6.0.2</gravitee-cockpit-connectors-ws.version>
-    <gravitee-fetcher-bitbucket.version>3.0.3</gravitee-fetcher-bitbucket.version>
-    <gravitee-fetcher-git.version>3.1.0</gravitee-fetcher-git.version>
-    <gravitee-fetcher-github.version>3.0.3</gravitee-fetcher-github.version>
-    <gravitee-fetcher-gitlab.version>3.0.3</gravitee-fetcher-gitlab.version>
-    <gravitee-fetcher-http.version>3.0.2</gravitee-fetcher-http.version>
-    <gravitee-notifier-email.version>4.0.1</gravitee-notifier-email.version>
-    <gravitee-notifier-slack.version>3.0.0</gravitee-notifier-slack.version>
-    <gravitee-notifier-webhook.version>3.0.0</gravitee-notifier-webhook.version>
-    <!-- Gateway Only -->
-    <gravitee-reporter-tcp.version>5.0.3</gravitee-reporter-tcp.version>
-    <gravitee-reporter-cloud.version>4.0.0</gravitee-reporter-cloud.version>
-    <gravitee-reporter-otel.version>1.4.0</gravitee-reporter-otel.version>
-    <gravitee-reporter-datadog.version>9.0.0</gravitee-reporter-datadog.version>
-    <!--    Version of policy-ratelimit is also used for policy-quota, policy-spikearrest and
-    gateway-services-ratelimit    -->
->>>>>>> 0263db8 (fix(deps): bump gravitee-fetcher-gitlab to 3.0.3 (#24685))
 
         <!-- Entrypoints -->
         <dependency>
