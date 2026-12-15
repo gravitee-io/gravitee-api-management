@@ -54,7 +54,13 @@ public class VerifyApiPathsUseCase {
             .orElseGet(() -> new Response(List.of()));
     }
 
-    public record Request(String apiId, List<Path> paths, String userId) {}
+    public record Request(String apiId, List<Path> paths, String userId) {
+        // Modules built apart from APIM, such as AIM, still call this constructor: removing it breaks them at runtime.
+        // Without a user, an overlap across host with another API's paths is refused.
+        public Request(String apiId, List<Path> paths) {
+            this(apiId, paths, null);
+        }
+    }
 
     public record Response(List<Path> paths) {}
 }
