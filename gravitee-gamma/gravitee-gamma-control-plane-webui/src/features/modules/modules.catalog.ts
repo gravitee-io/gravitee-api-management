@@ -39,6 +39,9 @@ export interface OfferedProduct {
     readonly overviewUrl: string;
 }
 
+/** Module id for AI Gateway, which an organization can have alone, on a plan of its own. */
+export const AI_GATEWAY_MODULE_ID = 'aihub' as const;
+
 /** Module id for the Developer Portals module. Portal editor in classic console is used until Gamma owns the editor. */
 export const PORTALS_MODULE_ID = 'portals' as const;
 
@@ -48,7 +51,7 @@ export const PORTALS_MODULE_ID = 'portals' as const;
  * `GET /organizations/{orgId}/modules` returns modules in plugin-registry (hash) order, so the UI owns the order.
  */
 export const MODULE_CATALOG = [
-    { id: 'aihub', label: 'AI Gateway', tagline: 'One endpoint for models and MCP tools, with access and budgets' },
+    { id: AI_GATEWAY_MODULE_ID, label: 'AI Gateway', tagline: 'One endpoint for models and MCP tools, with access and budgets' },
     {
         id: 'aim',
         label: 'Agent Management',
@@ -134,6 +137,12 @@ export function findProductsToOffer(modules: readonly Pick<GammaModule, 'id'>[])
     const listed = new Set(modules.map(module => module.id));
     const missing = MODULE_CATALOG.filter(product => !listed.has(product.id));
     return missing.length > 0 ? [...missing.map(toOfferedProduct), ...PRODUCTS_WITHOUT_MODULE] : [];
+}
+
+/** The products to offer an organization that has AI Gateway alone: those it does not have, with an overview page of their own. */
+export function findProductsToOfferWithAiGateway(modules: readonly Pick<GammaModule, 'id'>[]): OfferedProduct[] {
+    const listed = new Set(modules.map(module => module.id));
+    return MODULE_CATALOG.filter(product => 'overviewUrl' in product && !listed.has(product.id)).map(toOfferedProduct);
 }
 
 /**
