@@ -263,6 +263,27 @@ class ClientCloseClassifierTest {
         verify(ctx, never()).putInternalAttribute(eq(InternalContextAttributes.ATTR_INTERNAL_TRACING_ERROR), any());
     }
 
+    @Test
+    void should_not_stash_a_tracing_error_when_there_is_no_cause() {
+        HttpBaseExecutionContext ctx = mockContext();
+        when(ctx.metrics()).thenReturn(Metrics.builder().build());
+
+        ClientCloseClassifier.decorate(ctx, ClientCloseClassifier.CLIENT_ABORTED_CHANNEL_CLOSED, "closed", null);
+
+        verify(ctx, never()).putInternalAttribute(eq(InternalContextAttributes.ATTR_INTERNAL_TRACING_ERROR), any());
+    }
+
+    @Test
+    void should_record_the_error_message_with_the_key() {
+        HttpBaseExecutionContext ctx = mockContext();
+        Metrics metrics = Metrics.builder().build();
+        when(ctx.metrics()).thenReturn(metrics);
+
+        ClientCloseClassifier.decorate(ctx, new IOException("Connection reset by peer"));
+
+        assertThat(metrics.getErrorMessage()).startsWith(ClientCloseClassifier.CLIENT_ABORTED_TCP_RESET_MESSAGE);
+    }
+
     private static HttpBaseExecutionContext mockContext() {
         HttpBaseExecutionContext ctx = mock(HttpBaseExecutionContext.class);
         lenient().when(ctx.withLogger(any())).thenReturn(NOPLogger.NOP_LOGGER);
