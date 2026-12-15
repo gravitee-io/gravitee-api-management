@@ -5,7 +5,7 @@
       "bool":{
          "must":{
             "term":{
-               "gateway":"${gateway}"
+               "gateway":"${gateway?json_string}"
             }
          }
       }
