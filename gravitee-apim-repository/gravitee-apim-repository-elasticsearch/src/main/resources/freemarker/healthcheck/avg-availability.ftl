@@ -6,7 +6,7 @@
       "filter" : [
         {
           "term" : {
-            "api": "${query.root().id()}"
+            "api": "${query.root().id()?json_string}"
           }
         }
       ]
@@ -15,7 +15,7 @@
   "aggregations" : {
     "terms" : {
       "terms" : {
-        "field" : "${query.field()?lower_case}",
+        "field" : "${query.field()?lower_case?json_string}",
         "size" : 100,
         "order" : [
           {
