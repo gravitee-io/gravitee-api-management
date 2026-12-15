@@ -115,6 +115,8 @@ public class SubscriptionValidationServiceImpl extends TransactionalService impl
             .map(SubscriptionForm::getValidationConstraints)
             .map(constraints -> constraints.byFieldKey().keySet())
             .orElse(Set.of());
+        // Reserved keys are only known once the consumer picks a plan, and a form's APIs and their plans can change
+        // after the form is saved: the check belongs here.
         Set<String> reservedKeys = federationReservedKeys(genericPlanEntity);
         List<String> errors = metadata
             .keySet()
