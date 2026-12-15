@@ -36,6 +36,14 @@ import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
 import java.util.Date;
 import java.util.List;
 import org.assertj.core.api.Assertions;
+<<<<<<< HEAD
+=======
+import org.junit.jupiter.api.BeforeEach;
+<<<<<<< HEAD
+import org.junit.jupiter.api.Nested;
+>>>>>>> 4162c12 (fix(automation): refuse in the dry run the app settings and metadata the import refuses (GKO-3518))
+=======
+>>>>>>> 68c6631 (test(automation): keep the application CRD validation test out of infra (GKO-3518))
 import org.junit.jupiter.api.Test;
 
 class ValidateApplicationCRDDomainServiceTest {
@@ -53,6 +61,11 @@ class ValidateApplicationCRDDomainServiceTest {
     ValidateGroupsDomainService groupsValidator = mock(ValidateGroupsDomainService.class);
     ValidateCRDMembersDomainService membersValidator = mock(ValidateCRDMembersDomainService.class);
     ValidateApplicationSettingsDomainService settingsValidator = mock(ValidateApplicationSettingsDomainService.class);
+<<<<<<< HEAD
+=======
+    ValidateApplicationImagesDomainService imagesValidator = mock(ValidateApplicationImagesDomainService.class);
+    ValidateApplicationMetadataDomainService metadataValidator = Validator.Result::ofValue;
+>>>>>>> 68c6631 (test(automation): keep the application CRD validation test out of infra (GKO-3518))
 
     ApplicationCrudServiceInMemory applicationCrudService = new ApplicationCrudServiceInMemory();
     CRDMembersDomainServiceInMemory membersDomainService = new CRDMembersDomainServiceInMemory();
@@ -61,6 +74,15 @@ class ValidateApplicationCRDDomainServiceTest {
         groupsValidator,
         membersValidator,
         settingsValidator,
+<<<<<<< HEAD
+=======
+        imagesValidator,
+<<<<<<< HEAD
+        new ValidateApplicationMetadataDomainServiceImpl(new MetadataServiceImpl(), applicationMetadataQueryService),
+>>>>>>> 4162c12 (fix(automation): refuse in the dry run the app settings and metadata the import refuses (GKO-3518))
+=======
+        metadataValidator,
+>>>>>>> 68c6631 (test(automation): keep the application CRD validation test out of infra (GKO-3518))
         applicationCrudService,
         membersDomainService
     );

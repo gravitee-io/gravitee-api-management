@@ -16,7 +16,10 @@
 package io.gravitee.apim.core.shared_policy_group.domain_service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -28,6 +31,7 @@ import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.permission.domain_service.PermissionDomainService;
 import io.gravitee.apim.core.plugin.model.FlowPhase;
 import io.gravitee.apim.core.policy.domain_service.PolicyValidationDomainService;
+import io.gravitee.apim.core.policy.exception.UnexpectedPoliciesException;
 import io.gravitee.apim.core.secret.domain_service.SecretReferencePermissionDomainService;
 import io.gravitee.apim.core.shared_policy_group.model.SharedPolicyGroupCRD;
 import io.gravitee.apim.core.validation.Validator;
@@ -280,6 +284,64 @@ class ValidateSharedPolicyGroupCRDDomainServiceTest {
 
     @Nested
     class Update {
+
+        @Test
+        void should_still_refuse_steps_that_do_not_fit_the_type_and_phase_the_spec_declares() {
+            var spec = aCRDWithSteps().toBuilder().crossId("spg-cross-id").apiType(ApiType.MESSAGE).phase(FlowPhase.PUBLISH).build();
+            sharedPolicyGroupCrudService.initWith(
+                List.of(
+                    spec
+                        .toSharedPolicyGroup()
+                        .toBuilder()
+                        .id("existing-spg-id")
+                        .environmentId(ENV_ID)
+                        .apiType(ApiType.PROXY)
+                        .phase(FlowPhase.REQUEST)
+                        .steps(List.of())
+                        .build()
+                )
+            );
+            doThrow(new UnexpectedPoliciesException(List.of("IPFiltering"), "MESSAGE", "PUBLISH"))
+                .when(policyGroupValidationService)
+                .validatePoliciesFlowPhase(any(), eq(ApiType.MESSAGE), eq(FlowPhase.PUBLISH));
+
+            var result = cut.validateAndSanitize(new ValidateSharedPolicyGroupCRDDomainService.Input(AUDIT_INFO, spec));
+
+            assertThat(result.severe()).hasValueSatisfying(errors ->
+                assertThat(errors)
+                    .extracting(Validator.Error::getMessage)
+                    .containsExactly("Unexpected policies [IPFiltering] for API type MESSAGE and phase PUBLISH")
+            );
+        }
+
+        @Test
+        void should_validate_the_steps_against_the_stored_type_and_phase_as_the_update_does() {
+            var spec = aCRDWithSteps().toBuilder().crossId("spg-cross-id").apiType(ApiType.MESSAGE).phase(FlowPhase.PUBLISH).build();
+            sharedPolicyGroupCrudService.initWith(
+                List.of(
+                    spec
+                        .toSharedPolicyGroup()
+                        .toBuilder()
+                        .id("existing-spg-id")
+                        .environmentId(ENV_ID)
+                        .apiType(ApiType.PROXY)
+                        .phase(FlowPhase.REQUEST)
+                        .steps(List.of())
+                        .build()
+                )
+            );
+            doThrow(new UnexpectedPoliciesException(List.of("test-policy"), "PROXY", "REQUEST"))
+                .when(policyGroupValidationService)
+                .validatePoliciesFlowPhase(any(), eq(ApiType.PROXY), eq(FlowPhase.REQUEST));
+
+            var result = cut.validateAndSanitize(new ValidateSharedPolicyGroupCRDDomainService.Input(AUDIT_INFO, spec));
+
+            assertThat(result.severe()).hasValueSatisfying(errors ->
+                assertThat(errors)
+                    .extracting(Validator.Error::getMessage)
+                    .containsExactly("Unexpected policies [test-policy] for API type PROXY and phase REQUEST")
+            );
+        }
 
         @Test
         void should_return_no_errors() {
