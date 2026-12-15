@@ -6,7 +6,7 @@
          "filter":[
             {
                "term":{
-                  "api":"${api}"
+                  "api":"${api?json_string}"
                }
             },
             {
