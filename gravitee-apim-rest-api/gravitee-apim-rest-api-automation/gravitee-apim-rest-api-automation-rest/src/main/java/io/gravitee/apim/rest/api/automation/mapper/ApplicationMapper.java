@@ -56,9 +56,10 @@ public interface ApplicationMapper {
         ApplicationSpec applicationSpec,
         String id,
         String organizationId,
-        String environmentId
+        String environmentId,
+        Errors errors
     ) {
-        var state = new ApplicationState(applicationSpec.getPrimaryOwner(), id, environmentId, organizationId, null);
+        var state = new ApplicationState(applicationSpec.getPrimaryOwner(), id, environmentId, organizationId, errors);
         mapAppSpecToState(applicationSpec, state);
         return state;
     }

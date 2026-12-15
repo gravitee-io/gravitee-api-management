@@ -20,6 +20,8 @@ import io.gravitee.apim.core.application_metadata.query_service.ApplicationMetad
 import io.gravitee.apim.rest.api.automation.exception.HRIDNotFoundException;
 import io.gravitee.apim.rest.api.automation.mapper.ApplicationMapper;
 import io.gravitee.apim.rest.api.automation.model.ApplicationSpec;
+import io.gravitee.apim.rest.api.automation.model.ApplicationState;
+import io.gravitee.apim.rest.api.automation.model.Errors;
 import io.gravitee.apim.rest.api.automation.model.Member;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.model.ApplicationEntity;
@@ -88,26 +90,32 @@ public class ApplicationResource extends AbstractResource {
     public Response getApplicationByHRID(@PathParam("hrid") String hrid, @QueryParam("hridContainsUUID") boolean hridContainsUUID) {
         var executionContext = GraviteeContext.getExecutionContext();
         try {
-            ApplicationEntity applicationEntity = applicationService.findById(
-                executionContext,
-                hridContainsUUID ? hrid : HRIDToUUID.application().context(executionContext).hrid(hrid).id()
-            );
-
-            ApplicationSpec applicationSpec = ApplicationMapper.INSTANCE.applicationEntityToApplicationSpec(applicationEntity);
-            addMembers(executionContext, applicationEntity, applicationSpec);
-            addMetadata(applicationEntity, applicationSpec);
-            replaceGroupIdsWithHrids(applicationSpec);
-            return Response.ok(
-                ApplicationMapper.INSTANCE.applicationSpecToApplicationState(
-                    applicationSpec,
-                    applicationEntity.getId(),
-                    executionContext.getOrganizationId(),
-                    executionContext.getEnvironmentId()
-                )
-            ).build();
+            String applicationId = hridContainsUUID ? hrid : HRIDToUUID.application().context(executionContext).hrid(hrid).id();
+            return Response.ok(storedState(executionContext, applicationId, null)).build();
         } catch (ApplicationNotFoundException e) {
             throw new HRIDNotFoundException(hrid);
         }
+    }
+
+    /**
+     * The application as APIM stores it: what a GET answers, and what a PUT answers after its import, with the import's errors.
+     *
+     * @throws ApplicationNotFoundException when the application is not in the environment
+     */
+    ApplicationState storedState(ExecutionContext executionContext, String applicationId, Errors errors) {
+        ApplicationEntity applicationEntity = applicationService.findById(executionContext, applicationId);
+
+        ApplicationSpec applicationSpec = ApplicationMapper.INSTANCE.applicationEntityToApplicationSpec(applicationEntity);
+        addMembers(executionContext, applicationEntity, applicationSpec);
+        addMetadata(applicationEntity, applicationSpec);
+        replaceGroupIdsWithHrids(applicationSpec);
+        return ApplicationMapper.INSTANCE.applicationSpecToApplicationState(
+            applicationSpec,
+            applicationEntity.getId(),
+            executionContext.getOrganizationId(),
+            executionContext.getEnvironmentId(),
+            errors
+        );
     }
 
     private void replaceGroupIdsWithHrids(ApplicationSpec applicationSpec) {
