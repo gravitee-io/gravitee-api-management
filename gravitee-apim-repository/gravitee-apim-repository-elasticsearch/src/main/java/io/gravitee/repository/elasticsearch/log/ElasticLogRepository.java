@@ -170,13 +170,16 @@ public class ElasticLogRepository extends AbstractElasticsearchRepository implem
      * @return JSON Elasticsearch query
      */
     private String createElasticsearchJsonQuery(final TabularQuery query) {
+        return this.freeMarkerComponent.generateFromTemplate(LOG_TEMPLATE, templateData(query));
+    }
+
+    static Map<String, Object> templateData(final TabularQuery query) {
         final Map<String, Object> data = new HashMap<>();
         data.put("query", query);
         if (query.query() != null) {
             data.put("filter", JsonStringFragment.escape(query.query().filter()));
         }
-
-        return this.freeMarkerComponent.generateFromTemplate(LOG_TEMPLATE, data);
+        return data;
     }
 
     @Override
@@ -301,8 +304,11 @@ public class ElasticLogRepository extends AbstractElasticsearchRepository implem
         if (filter == null || filter.isEmpty() || filter.contains("\"")) {
             return json;
         }
-        String escaped = escapeForJsonLucene(filter);
-        return json.replace("\"" + filter + "\"", "\"" + escaped + "\"");
+        // The template holds the filter as JsonStringFragment rendered it, which differs from the raw filter on a trailing backslash or a
+        // control character.
+        String rendered = JsonStringFragment.escape(filter);
+        String escaped = JsonStringFragment.escape(escapeForJsonLucene(filter));
+        return json.replace("\"" + rendered + "\"", "\"" + escaped + "\"");
     }
 
     /**
