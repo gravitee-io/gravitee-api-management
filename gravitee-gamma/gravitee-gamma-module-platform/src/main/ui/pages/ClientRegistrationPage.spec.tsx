@@ -91,9 +91,13 @@ const SETTINGS: PortalSettings = {
     },
 };
 
-const LOCKED_SETTINGS: PortalSettings = {
+const SWITCHED_OFF_SETTINGS: PortalSettings = {
     ...SETTINGS,
     application: { ...SETTINGS.application, defaultApplication: { enabled: false } },
+};
+
+const LOCKED_SETTINGS: PortalSettings = {
+    ...SWITCHED_OFF_SETTINGS,
     metadata: { readonly: ['application.defaultApplication.enabled'] },
 };
 
@@ -318,11 +322,6 @@ describe('ClientRegistrationPage', () => {
         expect(screen.getByText(HELP)).not.toBeNull();
     });
 
-    it("shows the environment's saved value", () => {
-        renderWithSettings({ ...SETTINGS, application: { ...SETTINGS.application, defaultApplication: { enabled: false } } });
-        expect(screen.getByLabelText(SWITCH)).not.toBeChecked();
-    });
-
     it('POSTs the full settings document when the default application switch changes', () => {
         renderPage();
         fireEvent.click(screen.getByLabelText(SWITCH));
@@ -340,13 +339,17 @@ describe('ClientRegistrationPage', () => {
         const toggle = screen.getByLabelText(SWITCH);
         expect(toggle).toBeDisabled();
         expect(toggle).not.toBeChecked();
+        expect(toggle.closest('[data-system-readonly="true"]')).not.toBeNull();
         expect(screen.getByText(LOCKED_HELP)).not.toBeNull();
         expect(screen.queryByText(HELP)).toBeNull();
     });
 
-    it('keeps the switch editable when the environment turned it off itself', () => {
-        renderWithSettings({ ...SETTINGS, application: { ...SETTINGS.application, defaultApplication: { enabled: false } } });
-        expect(screen.getByLabelText(SWITCH)).toBeEnabled();
+    it("shows the environment's saved value and keeps the switch editable when the environment turned it off itself", () => {
+        renderWithSettings(SWITCHED_OFF_SETTINGS);
+        const toggle = screen.getByLabelText(SWITCH);
+        expect(toggle).not.toBeChecked();
+        expect(toggle).toBeEnabled();
+        expect(toggle.closest('[data-system-readonly="true"]')).toBeNull();
         expect(screen.getByText(HELP)).not.toBeNull();
     });
 
