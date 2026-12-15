@@ -22,10 +22,13 @@ import io.gravitee.apim.core.shared_policy_group.exception.SharedPolicyGroupNotF
 import io.gravitee.apim.core.shared_policy_group.use_case.DeleteSharedPolicyGroupUseCase;
 import io.gravitee.apim.rest.api.automation.exception.HRIDNotFoundException;
 import io.gravitee.apim.rest.api.automation.mapper.SharedPolicyGroupMapper;
+import io.gravitee.apim.rest.api.automation.model.Errors;
+import io.gravitee.apim.rest.api.automation.model.SharedPolicyGroupState;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.rest.annotation.Permission;
 import io.gravitee.rest.api.rest.annotation.Permissions;
+import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.common.HRIDToUUID;
 import jakarta.inject.Inject;
@@ -55,27 +58,33 @@ public class SharedPolicyGroupResource extends AbstractResource {
         var executionContext = GraviteeContext.getExecutionContext();
 
         try {
-            var sharedPolicyGroup = sharedPolicyGroupCrudService.getByEnvironmentId(
-                executionContext.getEnvironmentId(),
-                hridContainsUUID ? hrid : HRIDToUUID.sharedPolicyGroup().context(executionContext).hrid(hrid).id()
-            );
-            var state = SharedPolicyGroupMapper.INSTANCE.toState(sharedPolicyGroup);
-            // The steps hold the policy configuration, inline credentials included: only a caller who may edit reads them.
-            if (
-                !hasPermission(
-                    executionContext,
-                    RolePermission.ENVIRONMENT_SHARED_POLICY_GROUP,
-                    executionContext.getEnvironmentId(),
-                    RolePermissionAction.UPDATE
-                )
-            ) {
-                state.setSteps(null);
-            }
-            return Response.ok(state).build();
+            var id = hridContainsUUID ? hrid : HRIDToUUID.sharedPolicyGroup().context(executionContext).hrid(hrid).id();
+            return Response.ok(storedState(executionContext, id, null)).build();
         } catch (SharedPolicyGroupNotFoundException e) {
             log.warn("SharedPolicyGroup not found for hrid: {}, operation: get", hrid);
             throw new HRIDNotFoundException(hrid);
         }
+    }
+
+    /**
+     * The shared policy group as APIM stores it: what a GET answers, and what a PUT answers after its import, with the
+     * import's errors.
+     */
+    SharedPolicyGroupState storedState(ExecutionContext executionContext, String sharedPolicyGroupId, Errors errors) {
+        var sharedPolicyGroup = sharedPolicyGroupCrudService.getByEnvironmentId(executionContext.getEnvironmentId(), sharedPolicyGroupId);
+        var state = SharedPolicyGroupMapper.INSTANCE.toState(sharedPolicyGroup, errors);
+        // The steps hold the policy configuration, inline credentials included: only a caller who may edit reads them.
+        if (
+            !hasPermission(
+                executionContext,
+                RolePermission.ENVIRONMENT_SHARED_POLICY_GROUP,
+                executionContext.getEnvironmentId(),
+                RolePermissionAction.UPDATE
+            )
+        ) {
+            state.setSteps(null);
+        }
+        return state;
     }
 
     @DELETE

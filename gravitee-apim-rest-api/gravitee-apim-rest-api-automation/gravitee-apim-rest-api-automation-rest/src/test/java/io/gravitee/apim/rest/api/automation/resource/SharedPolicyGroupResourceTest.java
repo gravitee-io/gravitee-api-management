@@ -18,6 +18,7 @@ package io.gravitee.apim.rest.api.automation.resource;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import inmemory.SharedPolicyGroupCrudServiceInMemory;
 import io.gravitee.apim.core.shared_policy_group.model.SharedPolicyGroup;
 import io.gravitee.apim.core.shared_policy_group.use_case.CreateSharedPolicyGroupUseCase;
@@ -33,6 +34,7 @@ import jakarta.inject.Inject;
 import jakarta.ws.rs.client.Entity;
 import java.util.List;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,6 +49,7 @@ class SharedPolicyGroupResourceTest extends AbstractResourceTest {
 
     static final String HRID = "spg-foo";
     static final String GUID = "raw-legacy-uuid";
+    static final ObjectMapper JSON = new ObjectMapper();
 
     @Inject
     SharedPolicyGroupCrudServiceInMemory sharedPolicyGroupCrudService;
@@ -65,7 +68,7 @@ class SharedPolicyGroupResourceTest extends AbstractResourceTest {
     @AfterEach
     void tearDown() {
         sharedPolicyGroupCrudService.reset();
-        reset(createSharedPolicyGroupUseCase);
+        reset(createSharedPolicyGroupUseCase, permissionService);
     }
 
     private void givenExistingSharedPolicyGroup() {
@@ -233,18 +236,75 @@ class SharedPolicyGroupResourceTest extends AbstractResourceTest {
 
             @BeforeEach
             void setUp() {
+                givenTheCreationStores(UnaryOperator.identity());
+            }
+
+            /**
+             * Answers like the creation: stores the shared policy group to create, changed by stored, so that a read finds it.
+             */
+            private void givenTheCreationStores(UnaryOperator<SharedPolicyGroup> stored) {
                 when(createSharedPolicyGroupUseCase.execute(any(CreateSharedPolicyGroupUseCase.Input.class))).thenAnswer(invocation -> {
                     CreateSharedPolicyGroupUseCase.Input argument = invocation.getArgument(0);
                     var spgToCreate = argument.sharedPolicyGroupToCreate();
-                    return new CreateSharedPolicyGroupUseCase.Output(
-                        SharedPolicyGroup.builder()
-                            .id(spgToCreate.getId())
-                            .crossId(spgToCreate.getCrossId())
-                            .hrid(spgToCreate.getHrid())
-                            .environmentId(ENVIRONMENT)
-                            .build()
-                    );
+                    var created = SharedPolicyGroup.from(spgToCreate)
+                        .toBuilder()
+                        .id(spgToCreate.getId())
+                        .environmentId(ENVIRONMENT)
+                        .organizationId(ORGANIZATION)
+                        .build();
+                    return new CreateSharedPolicyGroupUseCase.Output(sharedPolicyGroupCrudService.create(stored.apply(created)));
                 });
+            }
+
+            /**
+             * APIM completes a step configuration with the defaults of the policy schema when it stores it.
+             */
+            private SharedPolicyGroup withSchemaDefault(SharedPolicyGroup spg) {
+                spg.getSteps().forEach(step -> step.setConfiguration("{\"addHeaders\":true,\"schemaDefault\":true}"));
+                return spg;
+            }
+
+            @Test
+            void should_answer_the_shared_policy_group_as_stored_which_a_get_reads_back() throws Exception {
+                givenTheCreationStores(this::withSchemaDefault);
+
+                String put;
+                try (
+                    var response = rootTarget().queryParam("dryRun", false).request().put(Entity.json(readJSON("shared-policy-group.json")))
+                ) {
+                    assertThat(response.getStatus()).isEqualTo(200);
+                    put = response.readEntity(String.class);
+                }
+                String get;
+                try (var response = rootTarget().path(HRID).request().get()) {
+                    assertThat(response.getStatus()).isEqualTo(200);
+                    get = response.readEntity(String.class);
+                }
+
+                assertThat(JSON.readTree(put)).isEqualTo(JSON.readTree(get));
+                assertThat(JSON.readTree(put).at("/steps/0/configuration/schemaDefault").asBoolean()).isTrue();
+            }
+
+            @Test
+            void should_answer_the_request_when_the_caller_cannot_read_shared_policy_groups() throws Exception {
+                givenTheCreationStores(this::withSchemaDefault);
+                when(
+                    permissionService.hasPermission(
+                        any(),
+                        eq(RolePermission.ENVIRONMENT_SHARED_POLICY_GROUP),
+                        eq(ENVIRONMENT),
+                        eq(RolePermissionAction.READ)
+                    )
+                ).thenReturn(false);
+
+                try (
+                    var response = rootTarget().queryParam("dryRun", false).request().put(Entity.json(readJSON("shared-policy-group.json")))
+                ) {
+                    assertThat(response.getStatus()).isEqualTo(200);
+                    var answer = JSON.readTree(response.readEntity(String.class));
+                    assertThat(answer.at("/steps/0/configuration").has("schemaDefault")).isFalse();
+                    assertThat(answer.at("/steps/0/configuration/addHeaders").asBoolean()).isTrue();
+                }
             }
 
             @Test
