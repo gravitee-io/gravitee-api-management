@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.gravitee.apim.gateway.integration.tests.websocket.v4;
+package io.gravitee.apim.integration.tests.websocket.v4;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
