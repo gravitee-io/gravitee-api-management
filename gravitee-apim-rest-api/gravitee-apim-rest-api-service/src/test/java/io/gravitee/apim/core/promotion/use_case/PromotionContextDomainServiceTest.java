@@ -47,6 +47,7 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -118,6 +119,28 @@ class PromotionContextDomainServiceTest {
         assertThat(result.expectedDefinitionVersion()).isEqualTo(DefinitionVersion.V4);
         assertThat(result.existingPromotedApi()).isNull();
         assertThat(result.targetEnvId()).isEqualTo(TARGET_ENV_ID);
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "V4, V4", "4.0.0, V4", "V2, V2", "2.0.0, V2" })
+    void should_read_the_definition_version_written_as_name_or_label(String storedVersion, DefinitionVersion expected) {
+        promotionCrudService.initWith(List.of(aPromotionWithDefinitionVersion(storedVersion)));
+
+        var result = service.getPromotionContext(PROMOTION_ID, ORGANIZATION_ID, false);
+
+        assertThat(result.expectedDefinitionVersion()).isEqualTo(expected);
+    }
+
+    @Test
+    void should_keep_the_unknown_definition_version_in_the_parse_failure() {
+        promotionCrudService.initWith(List.of(aPromotionWithDefinitionVersion("9.9.9")));
+
+        var throwable = catchThrowable(() -> service.getPromotionContext(PROMOTION_ID, ORGANIZATION_ID, false));
+
+        assertThat(throwable)
+            .isInstanceOf(TechnicalManagementException.class)
+            .hasMessage("An error occurred while try to parse promotion definition version " + PROMOTION_ID);
+        assertThat(throwable.getCause()).hasMessageContaining("9.9.9");
     }
 
     @Test
@@ -731,6 +754,25 @@ class PromotionContextDomainServiceTest {
 
     private static io.gravitee.apim.core.api.model.Api aTargetApi(String id, String crossId) {
         return ApiFixtures.aProxyApiV4().toBuilder().id(id).crossId(crossId).environmentId(TARGET_ENV_ID).build();
+    }
+
+    private static Promotion aPromotionWithDefinitionVersion(String definitionVersion) {
+        return Promotion.builder()
+            .id(PROMOTION_ID)
+            .status(PromotionStatus.TO_BE_VALIDATED)
+            .apiId(API_ID)
+            .targetEnvCockpitId(TARGET_ENV_COCKPIT_ID)
+            .apiDefinition(
+                """
+                {
+                    "api": {
+                        "crossId": "%s",
+                        "definitionVersion": "%s"
+                    }
+                }
+                """.formatted(CROSS_ID, definitionVersion)
+            )
+            .build();
     }
 
     private static Promotion aV4Promotion() {
