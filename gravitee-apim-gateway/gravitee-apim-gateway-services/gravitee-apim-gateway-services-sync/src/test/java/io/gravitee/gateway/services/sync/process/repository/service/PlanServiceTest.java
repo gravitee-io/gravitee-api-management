@@ -225,5 +225,67 @@ class PlanServiceTest {
         void should_return_false_when_reference_type_null_for_is_deployed() {
             assertThat(cut.isDeployed("product-1", "plan-1", null)).isFalse();
         }
+
+        @Test
+        void should_return_no_previous_plans_on_first_api_product_register() {
+            assertThat(cut.register(apiProduct("plan-1"))).isEmpty();
+        }
+
+        @Test
+        void should_return_the_api_product_plans_registered_before() {
+            cut.register(apiProduct("plan-1", "plan-2"));
+
+            Set<String> previousPlans = cut.register(apiProduct("plan-2"));
+
+            assertThat(previousPlans).containsExactlyInAnyOrder("plan-1", "plan-2");
+            assertThat(cut.isDeployed("product", "plan-1", Plan.PlanReferenceType.API_PRODUCT)).isFalse();
+            assertThat(cut.isDeployed("product", "plan-2", Plan.PlanReferenceType.API_PRODUCT)).isTrue();
+        }
+
+        @Test
+        void should_return_no_previous_plans_when_registering_a_null_api_product() {
+            assertThat(cut.register((ApiProductReactorDeployable) null)).isEmpty();
+        }
+
+        @Test
+        void should_restore_the_previous_plans_of_an_api_product_whose_deployment_failed() {
+            cut.register(apiProduct("plan-1", "plan-2"));
+            ApiProductReactorDeployable failed = apiProduct("plan-2");
+            Set<String> previousPlans = cut.register(failed);
+
+            cut.restore(failed, previousPlans);
+
+            assertThat(cut.isDeployed("product", "plan-1", Plan.PlanReferenceType.API_PRODUCT)).isTrue();
+            assertThat(cut.isDeployed("product", "plan-2", Plan.PlanReferenceType.API_PRODUCT)).isTrue();
+            assertThat(cut.register(apiProduct("plan-2"))).containsExactlyInAnyOrder("plan-1", "plan-2");
+        }
+
+        @Test
+        void should_unregister_an_api_product_whose_first_deployment_failed() {
+            ApiProductReactorDeployable failed = apiProduct("plan-1");
+            Set<String> previousPlans = cut.register(failed);
+
+            cut.restore(failed, previousPlans);
+
+            assertThat(cut.isDeployed("product", "plan-1", Plan.PlanReferenceType.API_PRODUCT)).isFalse();
+            assertThat(cut.register(apiProduct("plan-1"))).isEmpty();
+        }
+
+        @Test
+        void should_keep_the_api_product_plans_registered_since_by_another_deployment() {
+            cut.register(apiProduct("plan-1"));
+            ApiProductReactorDeployable failed = apiProduct("plan-2");
+            Set<String> previousPlans = cut.register(failed);
+            cut.register(apiProduct("plan-3"));
+
+            cut.restore(failed, previousPlans);
+
+            assertThat(cut.isDeployed("product", "plan-3", Plan.PlanReferenceType.API_PRODUCT)).isTrue();
+            assertThat(cut.isDeployed("product", "plan-1", Plan.PlanReferenceType.API_PRODUCT)).isFalse();
+        }
+
+        private ApiProductReactorDeployable apiProduct(String... plans) {
+            return ApiProductReactorDeployable.builder().apiProductId("product").subscribablePlans(Set.of(plans)).build();
+        }
     }
 }

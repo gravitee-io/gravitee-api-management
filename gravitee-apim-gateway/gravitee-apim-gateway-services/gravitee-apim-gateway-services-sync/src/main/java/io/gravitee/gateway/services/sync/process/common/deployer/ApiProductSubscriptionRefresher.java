@@ -50,8 +50,8 @@ import java.util.stream.Stream;
 import lombok.CustomLog;
 
 /**
- * Owns the runtime state of API Product subscriptions: the product deployment loads them, the
- * product undeployment evicts them.
+ * Owns the runtime state of API Product subscriptions: the product deployment loads them and evicts
+ * those of the plans it removed, the product undeployment evicts them all.
  *
  * <p>A product subscription is not attached to any member API, so the API synchronizer no longer
  * sees it — {@code SubscriptionAppender} only collects the APIs' own plans. This class is the single
@@ -157,6 +157,43 @@ public class ApiProductSubscriptionRefresher {
                     log.debug("Unregistered subscriptions and API keys of API Product [{}]", apiProductId);
                 }
             )
+        );
+    }
+
+    /**
+     * Evicts the subscriptions and API keys taken on the given plans of an API Product, which a redeploy removed. Its
+     * other plans keep theirs. Each cache is evicted in its own isolated step: a failure is logged and does not stop the
+     * other eviction, nor the deployment, which still has to publish the new plans.
+     */
+    public Completable unregisterByApiProductPlans(final String apiProductId, final Set<String> planIds) {
+        if (apiProductId == null || planIds.isEmpty()) {
+            return Completable.complete();
+        }
+        return Completable.fromRunnable(() -> {
+            unregisterIsolated("subscriptions", apiProductId, planIds, () ->
+                subscriptionService.unregisterByApiProductPlans(apiProductId, planIds)
+            );
+            unregisterIsolated("API keys", apiProductId, planIds, () -> apiKeyService.unregisterByApiProductPlans(apiProductId, planIds));
+        });
+    }
+
+    private static void unregisterIsolated(
+        final String what,
+        final String apiProductId,
+        final Set<String> planIds,
+        final Runnable unregister
+    ) {
+        SyncIsolation.isolate(
+            () -> "unregister %s of plans %s removed from API Product [%s]".formatted(what, planIds, apiProductId),
+            unregister,
+            t ->
+                log.warn(
+                    "An error occurred when trying to unregister {} of plans {} removed from API Product [{}].",
+                    what,
+                    planIds,
+                    apiProductId,
+                    t
+                )
         );
     }
 

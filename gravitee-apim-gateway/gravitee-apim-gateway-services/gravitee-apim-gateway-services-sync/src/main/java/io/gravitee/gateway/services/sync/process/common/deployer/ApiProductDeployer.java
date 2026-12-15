@@ -22,6 +22,7 @@ import io.gravitee.gateway.services.sync.process.distributed.service.Distributed
 import io.gravitee.gateway.services.sync.process.repository.service.PlanService;
 import io.gravitee.gateway.services.sync.process.repository.synchronizer.apiproduct.ApiProductReactorDeployable;
 import io.reactivex.rxjava3.core.Completable;
+import java.util.HashSet;
 import java.util.Set;
 import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
@@ -49,13 +50,22 @@ public class ApiProductDeployer implements Deployer<ApiProductReactorDeployable>
 
         // Removing an API from the product needs no subscription eviction: a product subscription is
         // cached under the product, and the registry stops resolving the removed API to it, so the
-        // API can no longer reach it. Only the product's own undeployment evicts.
-        Completable doBeforeEmit = Completable.fromRunnable(() -> registerApiProductPlans(deployable));
-        if (!newApiIds.isEmpty()) {
-            doBeforeEmit = doBeforeEmit.andThen(
-                subscriptionRefresher.refresh(deployable.subscribablePlans(), Set.of(reactableApiProduct.getEnvironmentId()))
-            );
-        }
+        // API can no longer reach it. Removing a plan does: see unregisterRemovedPlans.
+        // Deferred: the manager runs it only when it deploys or updates the product.
+        Completable doBeforeEmit = Completable.defer(() -> {
+            Set<String> previousPlans = registerApiProductPlans(deployable);
+            Completable load = newApiIds.isEmpty()
+                ? Completable.complete()
+                : subscriptionRefresher.refresh(deployable.subscribablePlans(), Set.of(reactableApiProduct.getEnvironmentId()));
+            return load
+                .onErrorResumeNext(e -> {
+                    // The member APIs keep serving the previous plans: keep them registered, so the next deployment
+                    // evicts the plans this one removed.
+                    planService.restore(deployable, previousPlans);
+                    return Completable.error(e);
+                })
+                .andThen(Completable.defer(() -> unregisterRemovedPlans(deployable, previousPlans)));
+        });
 
         return apiProductManager
             .register(reactableApiProduct, doBeforeEmit)
@@ -74,10 +84,31 @@ public class ApiProductDeployer implements Deployer<ApiProductReactorDeployable>
             );
     }
 
-    private void registerApiProductPlans(ApiProductReactorDeployable deployable) {
+    /** @return the plans registered before for this API Product, empty when it had none */
+    private Set<String> registerApiProductPlans(ApiProductReactorDeployable deployable) {
         String apiProductId = deployable.apiProductId();
-        planService.register(deployable);
+        Set<String> previousPlans = planService.register(deployable);
         log.debug("Registered {} plans for API Product [{}]", deployable.subscribablePlans().size(), apiProductId);
+        return previousPlans;
+    }
+
+    /**
+     * Evicts the subscriptions and API keys of the plans this deployment removed, once the subscriptions of the current
+     * plans are loaded. The subscription sync does not process the closing of their subscriptions, as their plan is no
+     * longer deployed, so nothing else evicts them before the API Product is undeployed.
+     *
+     * <p>Runs only after a successful load: a failed one stops the deployment before the product update is emitted, the
+     * member APIs keep serving the previous plans, and those are registered again so the next deployment evicts them. The
+     * refresher logs a failed eviction and goes on, so the deployment still completes and the member APIs get the new
+     * plans.</p>
+     */
+    private Completable unregisterRemovedPlans(ApiProductReactorDeployable deployable, Set<String> previousPlans) {
+        Set<String> removedPlans = new HashSet<>(previousPlans);
+        removedPlans.removeAll(deployable.subscribablePlans());
+        if (removedPlans.isEmpty()) {
+            return Completable.complete();
+        }
+        return subscriptionRefresher.unregisterByApiProductPlans(deployable.apiProductId(), removedPlans);
     }
 
     private void unregisterApiProductPlans(ApiProductReactorDeployable deployable) {
