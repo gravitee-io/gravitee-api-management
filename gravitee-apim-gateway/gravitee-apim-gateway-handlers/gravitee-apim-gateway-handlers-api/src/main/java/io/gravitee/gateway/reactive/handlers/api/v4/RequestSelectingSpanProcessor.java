@@ -38,6 +38,10 @@ import lombok.CustomLog;
  * their trace: concurrent requests carrying the same incoming {@code traceparent} share a trace id and are still decided
  * each on its own root.</p>
  *
+ * <p>A span is tied to its request through its parent, even an ended one: a gateway timeout cancels the API flow, and the
+ * organization response flow then starts under the span it ended. The request therefore keeps the ids of all its spans
+ * until it is decided or dropped.</p>
+ *
  * <p>At most {@code maxPendingSpans} spans are held, roots included: a request whose span would exceed it is dropped
  * whole, and a root starting while it is reached is never held, so nothing of its request is forwarded. Buffering
  * suspension drops alike a request starting while it is on, and a held request one of whose spans ends while it is on.</p>
@@ -74,7 +78,7 @@ final class RequestSelectingSpanProcessor implements SpanProcessor {
         }
         var pending = requestsBySpanId.get(span.getParentSpanContext().getSpanId());
         if (pending != null) {
-            requestsBySpanId.put(spanId, pending);
+            pending.track(spanId);
         }
     }
 
@@ -85,7 +89,7 @@ final class RequestSelectingSpanProcessor implements SpanProcessor {
 
     @Override
     public void onEnd(final ReadableSpan span) {
-        var pending = requestsBySpanId.remove(span.getSpanContext().getSpanId());
+        var pending = requestsBySpanId.get(span.getSpanContext().getSpanId());
         if (pending == null) {
             return;
         }
@@ -122,14 +126,7 @@ final class RequestSelectingSpanProcessor implements SpanProcessor {
 
     @Override
     public CompletableResultCode shutdown() {
-        requestsBySpanId
-            .keySet()
-            .forEach(spanId -> {
-                var pending = requestsBySpanId.remove(spanId);
-                if (pending != null) {
-                    release(pending);
-                }
-            });
+        requestsBySpanId.values().forEach(this::release);
         return delegate.shutdown();
     }
 
@@ -139,7 +136,7 @@ final class RequestSelectingSpanProcessor implements SpanProcessor {
         } else if (!reservePendingSpan()) {
             logDropped(spanId, root, "bound reached");
         } else {
-            requestsBySpanId.put(spanId, new PendingRequest(spanId));
+            new PendingRequest(spanId, requestsBySpanId).track(spanId);
         }
     }
 
@@ -177,8 +174,8 @@ final class RequestSelectingSpanProcessor implements SpanProcessor {
     }
 
     /**
-     * Gives back the slots of a request, its root included, the first time it is released; later calls, from its other
-     * spans or a shutdown, return {@code null}.
+     * Gives back the slots of a request, its root included, and forgets its span ids the first time it is released; later
+     * calls, from its other spans or a shutdown, return {@code null}.
      */
     private List<ReadableSpan> release(final PendingRequest pending) {
         var spans = pending.close();
@@ -199,17 +196,28 @@ final class RequestSelectingSpanProcessor implements SpanProcessor {
 
     /**
      * The spans of a request ended before its root. Closed once the request is decided or dropped: a span ending on
-     * another thread at that moment is then refused rather than lost in a list nobody reads, and the spans held are let
-     * go, since the request stays reachable from its open spans until its root ends.
+     * another thread at that moment is then refused rather than lost in a list nobody reads, and one starting is not
+     * tracked, as nothing would remove its id afterwards.
      */
     private static final class PendingRequest {
 
         private final String rootSpanId;
+        private final Map<String, PendingRequest> requestsBySpanId;
+        private final List<String> spanIds = new ArrayList<>();
         private final List<ReadableSpan> spans = new ArrayList<>();
         private boolean closed;
 
-        private PendingRequest(final String rootSpanId) {
+        private PendingRequest(final String rootSpanId, final Map<String, PendingRequest> requestsBySpanId) {
             this.rootSpanId = rootSpanId;
+            this.requestsBySpanId = requestsBySpanId;
+        }
+
+        synchronized void track(final String spanId) {
+            if (closed) {
+                return;
+            }
+            spanIds.add(spanId);
+            requestsBySpanId.put(spanId, this);
         }
 
         synchronized boolean add(final ReadableSpan span) {
@@ -225,6 +233,8 @@ final class RequestSelectingSpanProcessor implements SpanProcessor {
                 return null;
             }
             closed = true;
+            spanIds.forEach(requestsBySpanId::remove);
+            spanIds.clear();
             var held = List.copyOf(spans);
             spans.clear();
             return held;
