@@ -22,6 +22,12 @@ export {
     MODULE_CATALOG,
     PORTALS_MODULE_ID,
     findModuleProduct,
+<<<<<<< HEAD
+=======
+    AI_GATEWAY_MODULE_ID,
+    findProductsToOffer,
+    findProductsToOfferWithAiGateway,
+>>>>>>> 7753a95 (feat(gamma): list only the modules the organization's license covers (DR-337))
     getModuleLabel,
     orderByCatalog,
     type ModuleId,
