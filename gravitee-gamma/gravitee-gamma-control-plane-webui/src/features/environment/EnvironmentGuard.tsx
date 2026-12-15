@@ -16,9 +16,11 @@
 import { useEffect, useRef } from 'react';
 import { type NavigateFunction, Outlet, useLocation, useNavigate } from 'react-router-dom';
 
+import { getPrimaryHrid } from '@gravitee/gamma-ui-shared/environment';
+
 import { useEnvironmentStore } from './environment.store';
 import type { Environment } from './environment.types';
-import { getPrimaryHrid, resolveEnvironmentFromSegment, shouldRewriteIdToHrid, useEnvHrid } from './environment.utils';
+import { resolveEnvironmentFromSegment, shouldRewriteIdToHrid, useEnvHrid } from './environment.utils';
 import { EnvironmentsLoadFailed } from './EnvironmentsLoadFailed';
 import { ContentSkeleton } from '../../shared/components/ContentSkeleton';
 
