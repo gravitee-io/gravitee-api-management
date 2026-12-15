@@ -464,7 +464,7 @@ class ImportApplicationCRDUseCaseTest {
             stored.setEnvironmentId("environment-2");
             applicationCrudService.initWith(List.of(stored));
 
-            assertRefusedAsByTheImport(anApplicationCRD(), "Application id [" + APP_ID + "] is already used.");
+            assertRefusedAsByTheImport(anApplicationCRD(), "Application id [" + APP_ID + "] cannot be used.");
         }
 
         @Test
