@@ -22,6 +22,7 @@ import static io.gravitee.gateway.api.http.HttpHeaderNames.PROXY_CONNECTION;
 import static io.gravitee.gateway.api.http.HttpHeaderNames.TE;
 import static io.gravitee.gateway.api.http.HttpHeaderNames.TRAILER;
 
+import io.gravitee.apim.common.log.LoggableUri;
 import io.gravitee.common.http.HttpStatusCode;
 import io.gravitee.gateway.reactive.api.ExecutionFailure;
 import io.gravitee.gateway.reactive.api.context.http.HttpExecutionContext;
@@ -78,9 +79,6 @@ public class WebSocketConnector extends HttpConnector {
             final HttpRequest request = ctx.request();
             final RequestOptions options = buildRequestOptions(ctx);
 
-<<<<<<< HEAD
-            ctx.metrics().setEndpoint(buildWebSocketUri(options));
-=======
             final String endpointUri = buildWebSocketUri(options);
             ctx.metrics().setEndpoint(endpointUri);
 
@@ -110,7 +108,6 @@ public class WebSocketConnector extends HttpConnector {
 
             ObservableHttpClientRequest observableHttpClientRequest = new ObservableHttpClientRequest(options);
             Span httpRequestSpan = ctx.getTracer().startSpanFrom(observableHttpClientRequest);
->>>>>>> 91b6261 (fix(http-proxy): reject WebSocket upgrades with an invalid URI before opening the backend connection)
             WebSocketConnectOptions webSocketConnectOptions = new WebSocketConnectOptions(options.toJson());
             // Extensions are negotiated independently on each leg: the gateway terminates both WebSockets and re-encodes
             // every frame. Relaying the caller's offer would make the backend answer with parameters the gateway client
