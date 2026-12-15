@@ -23,6 +23,7 @@ import io.gravitee.apim.core.open_api.OpenApi;
 import io.gravitee.apim.core.portal.domain_service.PortalAutomationScopeDomainService;
 import io.gravitee.apim.core.portal.model.PortalArea;
 import io.gravitee.apim.core.portal.model.PortalVisibility;
+import io.gravitee.apim.core.portal_page.exception.DocumentationPortalNotFoundException;
 import io.gravitee.apim.core.portal_page.model.AsyncApiPageContent;
 import io.gravitee.apim.core.portal_page.model.AutomationMetadata;
 import io.gravitee.apim.core.portal_page.model.GraviteeMarkdownPageContent;
@@ -100,7 +101,7 @@ public class ValidatePortalDocumentationWriteDomainService {
 
         var sanitized = validation.value().orElseThrow(() -> new ValidationDomainException("Unable to sanitize portal documentation"));
         if (!portalAutomationScopeEnforcer.portalExistsInEnvironment(sanitized.auditInfo(), sanitized.portalId())) {
-            throw new ValidationDomainException("the portal to attach the documentation to does not exist in this environment");
+            throw new DocumentationPortalNotFoundException();
         }
 
         var validated = new Validated(sanitized, portalPageContentQueryService.findById(sanitized.portalPageContentId()));

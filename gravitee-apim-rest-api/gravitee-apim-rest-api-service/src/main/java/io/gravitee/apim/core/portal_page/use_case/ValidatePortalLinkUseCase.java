@@ -38,7 +38,8 @@ import lombok.RequiredArgsConstructor;
 /**
  * Dry-run companion to {@link CreateOrUpdatePortalLinkUseCase} — runs the exact same checks but
  * never materializes and never throws: every problem is reported back as a severe {@link Validator.Error}
- * in the {@code Output}, since a dry run's whole point is to preview problems, not fail the call.
+ * in the {@code Output}, since a dry run's whole point is to preview problems, not fail the call. A portal not
+ * created yet is a warning instead.
  */
 @UseCase
 @RequiredArgsConstructor
@@ -99,7 +100,8 @@ public class ValidatePortalLinkUseCase {
             if (portalAutomationScopeEnforcer.portalExistsInEnvironment(input.auditInfo(), input.portalId())) {
                 syncDomainService.validateForConflicts(input.auditInfo(), input.portalId().toString(), input.linkHrid(), input.location());
             } else {
-                errors.add(Validator.Error.severe("the portal to attach the link to does not exist in this environment"));
+                // The same apply may create the portal: the write refuses it, the dry run warns of it
+                errors.add(Validator.Error.warning("the portal to attach the link to does not exist in this environment"));
             }
         } catch (AbstractDomainException e) {
             errors.add(Validator.Error.severe("%s", e.getMessage()));
