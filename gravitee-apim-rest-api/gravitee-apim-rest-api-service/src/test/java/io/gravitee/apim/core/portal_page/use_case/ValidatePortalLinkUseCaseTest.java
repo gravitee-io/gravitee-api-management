@@ -64,21 +64,21 @@ class ValidatePortalLinkUseCaseTest {
     private final PortalCrudServiceInMemory portalCrudService = new PortalCrudServiceInMemory();
 
     private ValidatePortalLinkUseCase useCase;
+    private CreateOrUpdatePortalLinkUseCase write;
 
     @BeforeEach
     void setUp() {
-        useCase = new ValidatePortalLinkUseCase(
+        var navigationItemValidator = new PortalNavigationItemValidatorService(
             navQueryService,
-            new PortalNavigationItemValidatorService(
-                navQueryService,
-                new PortalPageContentQueryServiceInMemory(),
-                new ApiProductQueryServiceInMemory(),
-                new PortalNavigationItemSourceDomainServiceInMemory(),
-                new ApiCrudServiceInMemory()
-            ),
-            new PortalLinkSyncDomainService(navCrudService, navQueryService),
-            new PortalAutomationScopeDomainService(portalCrudService, () -> false)
+            new PortalPageContentQueryServiceInMemory(),
+            new ApiProductQueryServiceInMemory(),
+            new PortalNavigationItemSourceDomainServiceInMemory(),
+            new ApiCrudServiceInMemory()
         );
+        var syncDomainService = new PortalLinkSyncDomainService(navCrudService, navQueryService);
+        var automationScope = new PortalAutomationScopeDomainService(portalCrudService, () -> false);
+        useCase = new ValidatePortalLinkUseCase(navQueryService, navigationItemValidator, syncDomainService, automationScope);
+        write = new CreateOrUpdatePortalLinkUseCase(navQueryService, navigationItemValidator, syncDomainService, automationScope);
     }
 
     @Test
@@ -94,12 +94,21 @@ class ValidatePortalLinkUseCaseTest {
     }
 
     @Test
-    void should_surface_missing_portal_so_dry_run_can_predict_the_apply_failure() {
-        var output = useCase.execute(input("External Docs", "https://docs.example.com", "/projects/alpha", 1));
+    void should_warn_of_a_portal_not_created_yet_that_the_write_refuses() {
+        var input = input("External Docs", "https://docs.example.com", "/projects/alpha", 1);
 
+        var output = useCase.execute(input);
+        var written = write.execute(input);
+
+        assertThat(output.errors()).noneMatch(Validator.Error::isSevere);
         assertThat(output.errors())
             .extracting(Validator.Error::getMessage)
-            .contains("the portal to attach the link to does not exist in this environment");
+            .containsExactly("the portal to attach the link to does not exist in this environment");
+        assertThat(written.errors())
+            .filteredOn(Validator.Error::isSevere)
+            .extracting(Validator.Error::getMessage)
+            .containsExactly("the portal to attach the link to does not exist in this environment");
+        assertThat(navCrudService.storage()).isEmpty();
     }
 
     @Test
