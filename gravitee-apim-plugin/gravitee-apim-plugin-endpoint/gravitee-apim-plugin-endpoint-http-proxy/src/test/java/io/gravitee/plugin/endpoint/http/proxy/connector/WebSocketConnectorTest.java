@@ -266,61 +266,8 @@ class WebSocketConnectorTest {
         assertThat(responseHeaders.get("Sec-WebSocket-Protocol")).isEqualTo("USP");
     }
 
-<<<<<<< HEAD
-    private void connect() {
-        new WebSocketConnector(configuration, sharedConfiguration, new HttpClientFactory())
-=======
-    @Test
-    void should_close_caller_with_message_too_big_when_backend_frame_exceeds_limit() throws Exception {
-        // Header of an unmasked text frame announcing 65_537 bytes: the client rejects it from the length alone.
-        backendBytesAfterHandshake = Buffer.buffer(new byte[] { (byte) 0x81, 127, 0, 0, 0, 0, 0, 1, 0, 1 });
-
-        connect();
-
-        backendConnectionClosed.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        verify(callerServerWebSocket, timeout(TIMEOUT_SECONDS * 1000L)).close((short) 1009);
-        // Closing the backend connection raises a second error: it must not override the first close status.
-        verify(callerServerWebSocket, never()).close((short) 1011);
-    }
-
-    @Test
-    void should_close_caller_with_internal_error_when_backend_breaks_the_protocol() throws Exception {
-        // Unmasked frame with the reserved opcode 0x3.
-        backendBytesAfterHandshake = Buffer.buffer(new byte[] { (byte) 0x83, 0 });
-
-        connect();
-
-        backendConnectionClosed.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        verify(callerServerWebSocket, timeout(TIMEOUT_SECONDS * 1000L)).close((short) 1011);
-    }
-
-    @Test
-    void should_keep_the_query_values_out_of_the_backend_failure_log_lines() throws Exception {
-        final Logger logger = mock(Logger.class);
-        when(ctx.withLogger(any())).thenReturn(logger);
-        configuration.setTarget("http://localhost:" + backend.actualPort() + "/ws?ticket=secret");
-        backendBytesAfterHandshake = Buffer.buffer(new byte[] { (byte) 0x83, 0 });
-
-        connect();
-
-        backendConnectionClosed.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        verify(logger, timeout(TIMEOUT_SECONDS * 1000L)).warn(
-            eq("WebSocket to backend {} failed ({}), closing the client WebSocket with status {}"),
-            argThat((Object uri) -> uri.toString().equals("ws://localhost:" + backend.actualPort() + "/ws?ticket=***")),
-            any(),
-            any()
-        );
-        verify(logger, timeout(TIMEOUT_SECONDS * 1000L)).debug(
-            eq("WebSocket to backend {} failure"),
-            argThat((Object uri) -> !uri.toString().contains("secret")),
-            any(Throwable.class)
-        );
-    }
-
     @Test
     void should_reject_with_400_when_query_has_an_illegal_character() {
-        final Logger logger = mock(Logger.class);
-        when(ctx.withLogger(any())).thenReturn(logger);
         givenQueryParameter("api-version", "<");
 
         connect();
@@ -335,13 +282,6 @@ class WebSocketConnectorTest {
         );
         verify(callerWebSocket, never()).upgrade();
         assertThat(backendHandshakes).isEmpty();
-        // The reason names the violation; the raw query (a token, possibly) stays out of the log line.
-        verify(logger).debug(
-            eq("Rejecting WebSocket upgrade to {}: the request URI is not valid ({}, index {})"),
-            argThat((Object uri) -> uri.toString().contains("api-version=***") && !uri.toString().contains("<")),
-            eq("Illegal character in query"),
-            eq(16)
-        );
     }
 
     @Test
@@ -385,20 +325,6 @@ class WebSocketConnectorTest {
         assertThat(backendRequestTargets).anyMatch(target -> target.contains("api-version=%3C") && !target.contains("api-version=<"));
     }
 
-    @Test
-    void should_not_close_caller_again_when_already_closed() throws Exception {
-        when(callerServerWebSocket.isClosed()).thenReturn(true);
-        backendBytesAfterHandshake = Buffer.buffer(new byte[] { (byte) 0x83, 0 });
-
-        connect();
-
-        backendConnectionClosed.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        // The backend failure is handled on the event loop, possibly after the backend connection is seen closed:
-        // wait for the connector to check the caller state before asserting it took no action.
-        verify(callerServerWebSocket, timeout(TIMEOUT_SECONDS * 1000L).atLeastOnce()).isClosed();
-        verify(callerServerWebSocket, never()).close(anyShort());
-    }
-
     private LinkedMultiValueMap<String, String> givenQueryParameter(String name, String value) {
         final LinkedMultiValueMap<String, String> parameters = new LinkedMultiValueMap<>();
         parameters.add(name, value);
@@ -407,7 +333,7 @@ class WebSocketConnectorTest {
     }
 
     private WebSocketConnector newConnector() {
-        return new WebSocketConnector(configuration, sharedConfiguration, new HttpClientFactory(), new WebSocketClientFactory());
+        return new WebSocketConnector(configuration, sharedConfiguration, new HttpClientFactory());
     }
 
     private void connect() {
@@ -415,12 +341,7 @@ class WebSocketConnectorTest {
     }
 
     private void connect(WebSocketConnector connector) {
-        connector
->>>>>>> 91b6261 (fix(http-proxy): reject WebSocket upgrades with an invalid URI before opening the backend connection)
-            .connect(ctx)
-            .test()
-            .awaitDone(TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .assertComplete();
+        connector.connect(ctx).test().awaitDone(TIMEOUT_SECONDS, TimeUnit.SECONDS).assertComplete();
     }
 
     /**

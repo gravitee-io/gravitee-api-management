@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.gravitee.apim.gateway.integration.tests.websocket.v4;
+package io.gravitee.apim.integration.tests.websocket.v4;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -27,7 +27,7 @@ import io.vertx.core.net.NetClient;
 import io.vertx.core.net.NetClientOptions;
 import io.vertx.junit5.VertxTestContext;
 import io.vertx.rxjava3.core.Vertx;
-import io.vertx.rxjava3.core.http.WebSocketClient;
+import io.vertx.rxjava3.core.http.HttpClient;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -66,7 +66,7 @@ public class WebsocketIllegalQueryTest extends AbstractWebsocketV4GatewayTest {
     @DeployApi({ "/apis/v4/http/api.json" })
     public void websocket_illegal_query_is_rejected_and_a_later_upgrade_succeeds(
         VertxTestContext testContext,
-        WebSocketClient webSocketClient,
+        HttpClient httpClient,
         Vertx vertx,
         GatewayDynamicConfig.Config gatewayConfig
     ) throws Throwable {
@@ -74,8 +74,8 @@ public class WebsocketIllegalQueryTest extends AbstractWebsocketV4GatewayTest {
             assertThat(sendUpgrade(vertx, gatewayConfig.httpPort())).startsWith("HTTP/1.1 400");
         }
 
-        webSocketClient
-            .connect("/test")
+        httpClient
+            .webSocket("/test")
             .doOnSuccess(webSocket -> webSocket.close().subscribe())
             .doOnError(testContext::failNow)
             .test()
