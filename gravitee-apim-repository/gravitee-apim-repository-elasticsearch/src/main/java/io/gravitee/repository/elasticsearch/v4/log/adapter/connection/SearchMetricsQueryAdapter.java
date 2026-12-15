@@ -17,6 +17,7 @@ package io.gravitee.repository.elasticsearch.v4.log.adapter.connection;
 
 import io.gravitee.common.http.HttpMethod;
 import io.gravitee.repository.analytics.engine.api.query.AdditionalMetricField;
+import io.gravitee.repository.analytics.engine.api.query.Filter;
 import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Keys;
 import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Query;
 import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Tokens;
@@ -157,6 +158,8 @@ public class SearchMetricsQueryAdapter {
 
         addEndpointFilter(filter, mustFilterList);
 
+        addDimensionFilters(filter, mustFilterList);
+
         addErrorKeysFilter(filter, mustFilterList);
 
         addResponseTimeRangesFilter(filter, mustFilterList);
@@ -235,6 +238,29 @@ public class SearchMetricsQueryAdapter {
             String fullUri = beginningSlash + uriKeyword + endingWildcard;
 
             mustFilterList.add(JsonObject.of("wildcard", JsonObject.of(RequestV2MetricsV4Fields.URI, fullUri)));
+        }
+    }
+
+    /**
+     * Exact match on the field the analytics search reads for that catalog name. One value is a term, several are terms.
+     * HTTP Path is {@code path-info.keyword}, so a term is the whole path, not a prefix.
+     */
+    private static void addDimensionFilters(MetricsQuery.Filter filter, List<JsonObject> mustFilterList) {
+        if (CollectionUtils.isEmpty(filter.getDimensions())) {
+            return;
+        }
+        for (var condition : filter.getDimensions()) {
+            if (condition.values().isEmpty()) {
+                throw new IllegalArgumentException("Dimension " + condition.name() + " needs a value");
+            }
+            var field = REQUEST_FIELDS.fromFilter(Filter.Name.valueOf(condition.name()));
+            switch (condition.operator()) {
+                case EQ -> mustFilterList.add(JsonObject.of(Query.TERM, JsonObject.of(field, condition.values().getFirst())));
+                case IN -> mustFilterList.add(JsonObject.of(Tokens.TERMS, JsonObject.of(field, new JsonArray(condition.values()))));
+                default -> throw new IllegalArgumentException(
+                    "Dimension " + condition.name() + " matches values exactly; " + condition.operator() + " does not apply"
+                );
+            }
         }
     }
 

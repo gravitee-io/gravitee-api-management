@@ -28,6 +28,7 @@ import io.gravitee.repository.analytics.engine.api.query.Filter.Operator;
 import io.gravitee.repository.analytics.engine.api.query.TrafficScope;
 import io.gravitee.repository.log.v4.model.connection.MetricsQuery;
 import io.gravitee.repository.log.v4.model.connection.MetricsQuery.Filter.AdditionalMetricCondition;
+import io.gravitee.repository.log.v4.model.connection.MetricsQuery.Filter.DimensionCondition;
 import io.gravitee.repository.log.v4.model.connection.NativeApiMetricKeys;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
@@ -264,6 +265,89 @@ class SearchMetricsQueryAdapterTest {
             MetricsQuery.builder().page(1).size(20).filter(MetricsQuery.Filter.builder().endpoint("   ").build()).build()
         );
         assertThat(whitespace).contains("\"prefix\"").contains("\"   \"");
+    }
+
+    @Test
+    void should_match_one_consumer_address_exactly() {
+        var result = SearchMetricsQueryAdapter.adapt(dimensionQuery("CONSUMER_IP", Operator.EQ, List.of("10.0.0.8")));
+
+        assertThatJson(result)
+            .when(IGNORING_ARRAY_ORDER)
+            .isEqualTo(
+                """
+                {
+                  "from": 0,
+                  "size": 20,
+                  "sort": [
+                    { "@timestamp": { "order": "desc" } }
+                  ],
+                  "query": {
+                    "bool": {
+                      "must": [
+                        { "term": { "remote-address": "10.0.0.8" } }
+                      ]
+                    }
+                  }
+                }
+                """
+            );
+    }
+
+    @Test
+    void should_match_several_consumer_addresses() {
+        var result = SearchMetricsQueryAdapter.adapt(dimensionQuery("CONSUMER_IP", Operator.IN, List.of("10.0.0.8", "10.0.0.9")));
+
+        assertThatJson(result)
+            .when(IGNORING_ARRAY_ORDER)
+            .node("query.bool.must[0].terms.remote-address")
+            .isArray()
+            .containsExactlyInAnyOrder("10.0.0.8", "10.0.0.9");
+    }
+
+    @Test
+    void should_match_an_http_path_exactly_on_path_info() {
+        var result = SearchMetricsQueryAdapter.adapt(dimensionQuery("HTTP_PATH", Operator.EQ, List.of("/orders")));
+
+        assertThat(result).contains("\"path-info.keyword\"").contains("\"/orders\"");
+        assertThat(result).doesNotContain("wildcard").doesNotContain("\"uri\"");
+    }
+
+    @ParameterizedTest
+    @MethodSource("dashboardDimensions")
+    void should_match_a_dashboard_dimension_on_the_analytics_field(String name, Operator operator, List<String> values, String field) {
+        var result = SearchMetricsQueryAdapter.adapt(dimensionQuery(name, operator, values));
+
+        assertThat(result).contains("\"" + field + "\"");
+        values.forEach(value -> assertThat(result).contains("\"" + value + "\""));
+    }
+
+    static Stream<Arguments> dashboardDimensions() {
+        return Stream.of(
+            Arguments.of("HTTP_PATH_MAPPING", Operator.IN, List.of("/orders/:id"), "mapped-path"),
+            Arguments.of("HOST", Operator.EQ, List.of("api.example.com"), "host"),
+            Arguments.of("GEO_IP_COUNTRY", Operator.EQ, List.of("FR"), "geoip.country_iso_code"),
+            Arguments.of("GEO_IP_REGION", Operator.EQ, List.of("IDF"), "geoip.region_name"),
+            Arguments.of("GEO_IP_CITY", Operator.EQ, List.of("Paris"), "geoip.city_name"),
+            Arguments.of("GEO_IP_CONTINENT", Operator.EQ, List.of("EU"), "geoip.continent_name"),
+            Arguments.of("HTTP_USER_AGENT_OS_NAME", Operator.EQ, List.of("Linux"), "user_agent.os_name"),
+            Arguments.of("HTTP_USER_AGENT_DEVICE", Operator.EQ, List.of("Other"), "user_agent.device.name"),
+            Arguments.of("GATEWAY", Operator.EQ, List.of("gw-1"), "gateway")
+        );
+    }
+
+    @Test
+    void should_refuse_a_name_that_is_not_a_request_dimension() {
+        assertThatThrownBy(() ->
+            SearchMetricsQueryAdapter.adapt(dimensionQuery("NOT_A_DIMENSION", Operator.EQ, List.of("x")))
+        ).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    private static MetricsQuery dimensionQuery(String name, Operator operator, List<String> values) {
+        return MetricsQuery.builder()
+            .page(1)
+            .size(20)
+            .filter(MetricsQuery.Filter.builder().dimensions(List.of(new DimensionCondition(name, operator, values))).build())
+            .build();
     }
 
     @ParameterizedTest
