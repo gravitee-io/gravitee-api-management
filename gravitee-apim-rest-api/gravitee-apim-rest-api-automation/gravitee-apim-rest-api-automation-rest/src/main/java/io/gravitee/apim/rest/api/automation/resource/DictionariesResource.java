@@ -16,12 +16,14 @@
 package io.gravitee.apim.rest.api.automation.resource;
 
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
+import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 
 import io.gravitee.apim.core.dictionary.domain_service.DictionaryAutomationDomainService;
 import io.gravitee.apim.core.dictionary.domain_service.ValidateDictionaryDomainService;
 import io.gravitee.apim.core.dictionary.use_case.CreateOrUpdateDictionaryUseCase;
 import io.gravitee.apim.core.dictionary.use_case.ValidateDictionaryUseCase;
+import io.gravitee.apim.rest.api.automation.exception.HRIDNotFoundException;
 import io.gravitee.apim.rest.api.automation.mapper.DictionaryMapper;
 import io.gravitee.apim.rest.api.automation.model.DictionarySpec;
 import io.gravitee.common.http.MediaType;
@@ -94,6 +96,15 @@ public class DictionariesResource extends AbstractResource {
 
         var result = createOrUpdateDictionaryCRDUseCase.execute(input);
 
-        return Response.ok(DictionaryMapper.INSTANCE.toDictionaryState(result.dictionary(), executionContext)).build();
+        // A caller who cannot read dictionaries gets the answer of its write, as before.
+        if (!hasPermission(executionContext, RolePermission.ENVIRONMENT_DICTIONARY, executionContext.getEnvironmentId(), READ)) {
+            return Response.ok(DictionaryMapper.INSTANCE.toDictionaryState(result.dictionary(), executionContext)).build();
+        }
+
+        // Answer the dictionary as stored, read back like the GET, so that clients compare the answer with a later GET as is.
+        var state = getDictionaryResource()
+            .storedState(executionContext, result.dictionary().getId())
+            .orElseThrow(() -> new HRIDNotFoundException(spec.getHrid()));
+        return Response.ok(state).build();
     }
 }

@@ -18,6 +18,7 @@ package io.gravitee.apim.rest.api.automation.resource;
 import static io.gravitee.apim.core.utils.EncryptedValueMask.ENCRYPTED_VALUE_MASK;
 import static io.gravitee.rest.api.model.permissions.RolePermission.ENVIRONMENT_DICTIONARY;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
+import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -215,7 +216,7 @@ class DictionariesResourceTest extends AbstractResourceTest {
                 .updatedAt(new Date())
                 .deployedAt(new Date())
                 .build();
-            when(createOrUpdateDictionaryUseCase.execute(any())).thenReturn(new CreateOrUpdateDictionaryUseCase.Output(entity));
+            givenWritten(entity);
 
             try (
                 var response = rootTarget()
@@ -255,7 +256,7 @@ class DictionariesResourceTest extends AbstractResourceTest {
                 .createdAt(new Date())
                 .updatedAt(new Date())
                 .build();
-            when(createOrUpdateDictionaryUseCase.execute(any())).thenReturn(new CreateOrUpdateDictionaryUseCase.Output(entity));
+            givenWritten(entity);
 
             // manual-dictionary.json is the 4.12.0 shape: `manual.properties` as a key/value object.
             try (
@@ -296,7 +297,7 @@ class DictionariesResourceTest extends AbstractResourceTest {
                 .createdAt(new Date())
                 .updatedAt(new Date())
                 .build();
-            when(createOrUpdateDictionaryUseCase.execute(any())).thenReturn(new CreateOrUpdateDictionaryUseCase.Output(entity));
+            givenWritten(entity);
 
             try (
                 var response = rootTarget()
@@ -349,7 +350,7 @@ class DictionariesResourceTest extends AbstractResourceTest {
                 .createdAt(new Date())
                 .updatedAt(new Date())
                 .build();
-            when(createOrUpdateDictionaryUseCase.execute(any())).thenReturn(new CreateOrUpdateDictionaryUseCase.Output(entity));
+            givenWritten(entity);
 
             try (
                 var response = rootTarget()
@@ -375,7 +376,7 @@ class DictionariesResourceTest extends AbstractResourceTest {
                 .createdAt(new Date())
                 .updatedAt(new Date())
                 .build();
-            when(createOrUpdateDictionaryUseCase.execute(any())).thenReturn(new CreateOrUpdateDictionaryUseCase.Output(entity));
+            givenWritten(entity);
 
             try (
                 var response = rootTarget()
@@ -429,6 +430,78 @@ class DictionariesResourceTest extends AbstractResourceTest {
     }
 
     @Nested
+    class StoredAnswer {
+
+        private final String dictionaryId = HRIDToUUID.dictionary()
+            .context(new ExecutionContext(ORGANIZATION, ENVIRONMENT))
+            .hrid("mixed-dict")
+            .id();
+
+        @AfterEach
+        void tearDown() {
+            reset(permissionService);
+        }
+
+        @Test
+        void should_answer_what_a_get_answers() throws Exception {
+            var stored = mixedDictionary("Mixed Dictionary").deployedAt(new Date()).build();
+            when(dictionaryAutomationDomainService.findById(any(), eq(dictionaryId))).thenReturn(Optional.of(stored));
+            when(createOrUpdateDictionaryUseCase.execute(any())).thenReturn(
+                new CreateOrUpdateDictionaryUseCase.Output(mixedDictionary("Answer of the write").build())
+            );
+
+            var put = putMixedDictionary();
+            String get;
+            try (var response = rootTarget("mixed-dict").request().accept(MediaType.APPLICATION_JSON_TYPE).get()) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                get = response.readEntity(String.class);
+            }
+
+            assertThat(MAPPER.readTree(put)).isEqualTo(MAPPER.readTree(get));
+            assertThat(MAPPER.readValue(put, DictionaryState.class).getName()).isEqualTo("Mixed Dictionary");
+            assertThat(put).doesNotContain("cipher");
+        }
+
+        @Test
+        void should_answer_its_write_to_a_caller_who_cannot_read_dictionaries() throws Exception {
+            when(dictionaryAutomationDomainService.findById(any(), eq(dictionaryId))).thenReturn(
+                Optional.of(mixedDictionary("Mixed Dictionary").build())
+            );
+            when(createOrUpdateDictionaryUseCase.execute(any())).thenReturn(
+                new CreateOrUpdateDictionaryUseCase.Output(mixedDictionary("Answer of the write").build())
+            );
+            when(permissionService.hasPermission(any(), eq(ENVIRONMENT_DICTIONARY), eq(ENVIRONMENT), eq(READ))).thenReturn(false);
+
+            var state = MAPPER.readValue(putMixedDictionary(), DictionaryState.class);
+
+            assertThat(state.getName()).isEqualTo("Answer of the write");
+        }
+
+        private DictionaryEntity.DictionaryEntityBuilder mixedDictionary(String name) {
+            return DictionaryEntity.builder()
+                .id(dictionaryId)
+                .name(name)
+                .key("mixed-dict")
+                .type(DictionaryType.MANUAL)
+                .state(Lifecycle.State.STOPPED)
+                .properties(Map.of("url", "https://backend", "apiKey", "cipher"))
+                .propertyOptions(Map.of("apiKey", DictionaryPropertyOptions.builder().encrypted(true).build()));
+        }
+
+        private String putMixedDictionary() {
+            try (
+                var response = rootTarget()
+                    .request()
+                    .accept(MediaType.APPLICATION_JSON_TYPE)
+                    .put(Entity.json(readJSON("mixed-manual-dictionary.json")))
+            ) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                return response.readEntity(String.class);
+            }
+        }
+    }
+
+    @Nested
     class Authorization {
 
         private final String dictionaryId = HRIDToUUID.dictionary()
@@ -438,12 +511,10 @@ class DictionariesResourceTest extends AbstractResourceTest {
 
         @BeforeEach
         void setUp() {
-            when(dictionaryAutomationDomainService.findById(any(), any())).thenReturn(Optional.empty());
-            when(createOrUpdateDictionaryUseCase.execute(any())).thenReturn(
-                new CreateOrUpdateDictionaryUseCase.Output(
-                    DictionaryEntity.builder().id(dictionaryId).key("my-dict").type(DictionaryType.MANUAL).build()
-                )
-            );
+            var written = DictionaryEntity.builder().id(dictionaryId).key("my-dict").type(DictionaryType.MANUAL).build();
+            // Not found before the write, found when the PUT reads it back.
+            when(dictionaryAutomationDomainService.findById(any(), any())).thenReturn(Optional.empty(), Optional.of(written));
+            when(createOrUpdateDictionaryUseCase.execute(any())).thenReturn(new CreateOrUpdateDictionaryUseCase.Output(written));
         }
 
         @AfterEach
@@ -514,5 +585,11 @@ class DictionariesResourceTest extends AbstractResourceTest {
                 return response.getStatus();
             }
         }
+    }
+
+    /** The use case answers entity, and the PUT reads entity back after the write. */
+    private void givenWritten(DictionaryEntity entity) {
+        when(createOrUpdateDictionaryUseCase.execute(any())).thenReturn(new CreateOrUpdateDictionaryUseCase.Output(entity));
+        when(dictionaryAutomationDomainService.findById(any(), eq(entity.getId()))).thenReturn(Optional.of(entity));
     }
 }
