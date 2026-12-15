@@ -36,6 +36,7 @@ import io.gravitee.repository.elasticsearch.AbstractElasticsearchRepository;
 import io.gravitee.repository.elasticsearch.configuration.IndexMode;
 import io.gravitee.repository.elasticsearch.configuration.RepositoryConfiguration;
 import io.gravitee.repository.elasticsearch.utils.ClusterUtils;
+import io.gravitee.repository.elasticsearch.utils.JsonStringFragment;
 import io.gravitee.repository.log.api.LogRepository;
 import io.gravitee.repository.log.model.ExtendedLog;
 import io.gravitee.repository.log.model.Log;
@@ -173,7 +174,7 @@ public class ElasticLogRepository extends AbstractElasticsearchRepository implem
         final Map<String, Object> data = new HashMap<>();
         data.put("query", query);
         if (query.query() != null) {
-            data.put("filter", escapeUnescapedQuotes(query.query().filter()));
+            data.put("filter", JsonStringFragment.escape(query.query().filter()));
         }
 
         return this.freeMarkerComponent.generateFromTemplate(LOG_TEMPLATE, data);
@@ -298,28 +299,6 @@ public class ElasticLogRepository extends AbstractElasticsearchRepository implem
         }
         String escaped = escapeForJsonLucene(filter);
         return json.replace("\"" + filter + "\"", "\"" + escaped + "\"");
-    }
-
-    /**
-     * Escapes each double quote that would otherwise terminate the JSON string the filter
-     * is embedded in, i.e. a quote preceded by an even number of backslashes. A quote
-     * already JSON-escaped ({@code \"}) is kept as is, so it still reaches Lucene as a
-     * phrase delimiter.
-     */
-    static String escapeUnescapedQuotes(String filter) {
-        if (filter == null || filter.indexOf('"') < 0) {
-            return filter;
-        }
-        final StringBuilder escaped = new StringBuilder(filter.length() + 8);
-        int backslashes = 0;
-        for (char c : filter.toCharArray()) {
-            if (c == '"' && backslashes % 2 == 0) {
-                escaped.append('\\');
-            }
-            escaped.append(c);
-            backslashes = c == '\\' ? backslashes + 1 : 0;
-        }
-        return escaped.toString();
     }
 
     /**
