@@ -17,6 +17,11 @@ package io.gravitee.repository.mongodb.management.upgrade.upgrader.media;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.mongodb.client.model.Updates;
 import io.gravitee.repository.management.AbstractManagementRepositoryTest;
 import jakarta.inject.Inject;
 import java.util.Arrays;
@@ -25,6 +30,7 @@ import org.bson.Document;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.env.Environment;
 import org.springframework.data.mongodb.core.MongoTemplate;
 
@@ -41,6 +47,9 @@ public class MediaOwnershipUpgraderTest extends AbstractManagementRepositoryTest
     private MediaOwnershipUpgrader upgrader;
     private String apisCollection;
     private String environmentsCollection;
+
+    private final ListAppender<ILoggingEvent> logAppender = new ListAppender<>();
+    private final Logger upgraderLogger = (Logger) LoggerFactory.getLogger(MediaOwnershipUpgrader.class);
 
     @Override
     protected String getTestCasesPath() {
@@ -59,10 +68,19 @@ public class MediaOwnershipUpgraderTest extends AbstractManagementRepositoryTest
         cleanUp();
         mongoTemplate.getCollection(environmentsCollection).insertOne(new Document("_id", "env-1").append("organizationId", "org-1"));
         mongoTemplate.getCollection(apisCollection).insertOne(new Document("_id", "api-1").append("environmentId", "env-1"));
+        logAppender.list.clear();
+        logAppender.start();
+        upgraderLogger.addAppender(logAppender);
     }
 
     @AfterEach
-    public void cleanUp() {
+    public void detachAppender() {
+        upgraderLogger.detachAppender(logAppender);
+        logAppender.stop();
+        cleanUp();
+    }
+
+    private void cleanUp() {
         // deleteMany, not drop: drop() also removes the indexes created once at context bootstrap, which the
         // notablescan-guarded queries then have no plan to use.
         mongoTemplate.getCollection(MEDIA_FILES).deleteMany(new Document());
@@ -73,6 +91,18 @@ public class MediaOwnershipUpgraderTest extends AbstractManagementRepositoryTest
     private void givenMedia(String id, Document metadata) {
         var file = new Document("_id", id).append("metadata", metadata.append("hash", "hash-" + id));
         mongoTemplate.getCollection(MEDIA_FILES).insertOne(file);
+    }
+
+    private List<String> warnings() {
+        return logAppender.list
+            .stream()
+            .filter(event -> event.getLevel() == Level.WARN)
+            .map(ILoggingEvent::getFormattedMessage)
+            .toList();
+    }
+
+    private Document mediaFile(String id) {
+        return mongoTemplate.getCollection(MEDIA_FILES).find(new Document("_id", id)).first();
     }
 
     private List<String> ownerOf(String id) {
@@ -133,5 +163,73 @@ public class MediaOwnershipUpgraderTest extends AbstractManagementRepositoryTest
         assertThat(ownerOf("scoped-media")).containsExactly("env-x", "org-x");
         assertThat(ownerOf("api-media")).containsExactly("env-1", "org-1");
         assertThat(mongoTemplate.getCollection(MEDIA_FILES).estimatedDocumentCount()).isEqualTo(2);
+    }
+
+    @Test
+    public void should_not_recover_an_organization_from_an_environment_that_contradicts_the_api() throws Exception {
+        mongoTemplate.getCollection(environmentsCollection).insertOne(new Document("_id", "env-2").append("organizationId", "org-2"));
+        givenMedia("contradictory-media", new Document("api", "api-1").append("environment", "env-2"));
+
+        assertThat(upgrader.upgrade()).isTrue();
+
+        assertThat(ownerOf("contradictory-media")).containsExactly("env-2", null);
+    }
+
+    @Test
+    public void should_report_a_media_file_without_metadata_and_backfill_the_others() throws Exception {
+        mongoTemplate.getCollection(MEDIA_FILES).insertOne(new Document("_id", "no-metadata"));
+        givenMedia("api-media", new Document("api", "api-1"));
+
+        assertThat(upgrader.upgrade()).isTrue();
+
+        assertThat(ownerOf("api-media")).containsExactly("env-1", "org-1");
+        assertThat(warnings()).contains("1 media without a tenant owner (neither an environment nor an owning API): [no-metadata]");
+    }
+
+    @Test
+    public void should_report_each_unresolved_media_with_its_reason() throws Exception {
+        mongoTemplate.getCollection(environmentsCollection).insertOne(new Document("_id", "env-2").append("organizationId", "org-2"));
+        givenMedia("orphan-portal-media", new Document("environment", null).append("organization", null));
+        givenMedia("deleted-api-media", new Document("api", "deleted-api"));
+        givenMedia("unknown-environment-media", new Document("environment", "deleted-env"));
+        givenMedia("contradicted-organization-media", new Document("api", "api-1").append("organization", "org-other"));
+        givenMedia("contradicted-environment-media", new Document("api", "api-1").append("environment", "env-2"));
+        givenMedia("api-media", new Document("api", "api-1"));
+        givenMedia("scoped-media", new Document("environment", "env-1").append("organization", "org-1"));
+
+        assertThat(upgrader.upgrade()).isTrue();
+
+        assertThat(warnings()).containsExactlyInAnyOrder(
+            MediaOwnershipUpgrader.GUIDANCE,
+            "1 media without a tenant owner (neither an environment nor an owning API): [orphan-portal-media]",
+            "1 media without a tenant owner (owning API no longer exists): [deleted-api-media]",
+            "1 media without a tenant owner (environment no longer exists): [unknown-environment-media]",
+            "2 media without a tenant owner (stored owner contradicts their API or environment): [contradicted-environment-media, contradicted-organization-media]"
+        );
+    }
+
+    @Test
+    public void should_report_nothing_when_every_media_is_resolved() throws Exception {
+        givenMedia("api-media", new Document("api", "api-1"));
+
+        assertThat(upgrader.upgrade()).isTrue();
+
+        assertThat(warnings()).isEmpty();
+    }
+
+    @Test
+    public void should_not_overwrite_an_owner_set_after_the_media_was_read() {
+        givenMedia("api-media", new Document("api", "api-1"));
+        var resolution = upgrader.resolve(mediaFile("api-media"));
+        mongoTemplate
+            .getCollection(MEDIA_FILES)
+            .updateOne(
+                new Document("_id", "api-media"),
+                Updates.combine(Updates.set("metadata.environment", "env-x"), Updates.set("metadata.organization", "org-x"))
+            );
+
+        mongoTemplate.getCollection(MEDIA_FILES).bulkWrite(List.of(resolution.update()));
+
+        assertThat(ownerOf("api-media")).containsExactly("env-x", "org-x");
     }
 }

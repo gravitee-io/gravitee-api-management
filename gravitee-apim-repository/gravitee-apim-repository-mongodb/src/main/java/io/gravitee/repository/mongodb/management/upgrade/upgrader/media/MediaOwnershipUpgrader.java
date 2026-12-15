@@ -17,18 +17,20 @@ package io.gravitee.repository.mongodb.management.upgrade.upgrader.media;
 
 import com.mongodb.client.model.Filters;
 import com.mongodb.client.model.Projections;
+import com.mongodb.client.model.Sorts;
 import com.mongodb.client.model.UpdateOneModel;
 import com.mongodb.client.model.Updates;
 import com.mongodb.client.model.WriteModel;
 import io.gravitee.node.api.upgrader.UpgraderException;
 import io.gravitee.repository.mongodb.management.upgrade.upgrader.common.MongoUpgrader;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import lombok.CustomLog;
 import org.bson.Document;
-import org.bson.conversions.Bson;
 import org.springframework.stereotype.Component;
 
 /**
@@ -46,14 +48,42 @@ public class MediaOwnershipUpgrader extends MongoUpgrader {
 
     public static final int MEDIA_OWNERSHIP_UPGRADER_ORDER = 0;
 
+    static final String GUIDANCE =
+        "Media without a tenant owner are no longer served in the portal (API media still are). " +
+        "Set their organization and environment, or upload them again in their environment.";
+
     private static final String MEDIA_FILES = "media.files";
     private static final String APIS = "apis";
     private static final String ENVIRONMENTS = "environments";
 
     private static final String ID = "_id";
+    private static final String METADATA = "metadata";
     private static final String METADATA_API = "metadata.api";
     private static final String METADATA_ENVIRONMENT = "metadata.environment";
     private static final String METADATA_ORGANIZATION = "metadata.organization";
+
+    enum Reason {
+        NO_OWNER_EVIDENCE("neither an environment nor an owning API"),
+        UNKNOWN_API("owning API no longer exists"),
+        UNKNOWN_ENVIRONMENT("environment no longer exists"),
+        CONTRADICTED("stored owner contradicts their API or environment");
+
+        private final String label;
+
+        Reason(String label) {
+            this.label = label;
+        }
+    }
+
+    /** Either the update that fills the missing ownership of a media, or the reason it cannot be recovered. */
+    record Resolution(UpdateOneModel<Document> update, Reason unresolved) {
+        static Resolution of(Reason reason) {
+            return new Resolution(null, reason);
+        }
+    }
+
+    private final Map<String, Optional<String>> apiEnvironments = new HashMap<>();
+    private final Map<String, Optional<String>> environmentOrganizations = new HashMap<>();
 
     @Override
     public String version() {
@@ -63,76 +93,72 @@ public class MediaOwnershipUpgrader extends MongoUpgrader {
     @Override
     public boolean upgrade() throws UpgraderException {
         return this.wrapException(() -> {
+            apiEnvironments.clear();
+            environmentOrganizations.clear();
             var media = template.getCollection(MEDIA_FILES);
-            var environmentOrganizations = new HashMap<String, Optional<String>>();
-            var apiEnvironments = new HashMap<String, Optional<String>>();
             List<WriteModel<Document>> updates = new ArrayList<>();
-            List<Object> unresolved = new ArrayList<>();
+            Map<Reason, List<Object>> unresolved = new EnumMap<>(Reason.class);
 
             media
                 .find(Filters.or(Filters.eq(METADATA_ENVIRONMENT, null), Filters.eq(METADATA_ORGANIZATION, null)))
                 .projection(Projections.include(METADATA_API, METADATA_ENVIRONMENT, METADATA_ORGANIZATION))
+                .sort(Sorts.ascending(ID))
                 .forEach(file -> {
-                    var metadata = file.get("metadata", Document.class);
-                    var api = metadata.getString("api");
-                    var storedEnvironment = metadata.getString("environment");
-                    var storedOrganization = metadata.getString("organization");
-
-                    var environment = storedEnvironment != null
-                        ? storedEnvironment
-                        : api == null
-                            ? null
-                            : apiEnvironments.computeIfAbsent(api, this::environmentOfApi).orElse(null);
-                    var organization = environment == null
-                        ? null
-                        : environmentOrganizations.computeIfAbsent(environment, this::organizationOfEnvironment).orElse(null);
-
-                    boolean contradicted = storedOrganization != null && !storedOrganization.equals(organization);
-                    if (environment == null || organization == null || contradicted) {
-                        unresolved.add(file.get(ID));
-                        return;
-                    }
-
-                    var update = ownershipUpdate(storedEnvironment, environment, storedOrganization, organization);
-                    if (update != null) {
-                        // Re-check the missing fields on the write: an ownership set by another node meanwhile is not overwritten.
-                        var stillMissing = Filters.and(
-                            Filters.eq(ID, file.get(ID)),
-                            missingOwnership(storedEnvironment, storedOrganization)
-                        );
-                        updates.add(new UpdateOneModel<>(stillMissing, update));
+                    var resolution = resolve(file);
+                    if (resolution.unresolved() != null) {
+                        unresolved.computeIfAbsent(resolution.unresolved(), reason -> new ArrayList<>()).add(file.get(ID));
+                    } else {
+                        updates.add(resolution.update());
                     }
                 });
 
             boolean acknowledged = updates.isEmpty() || media.bulkWrite(updates).wasAcknowledged();
-            if (!unresolved.isEmpty()) {
-                log.warn(
-                    "{} media have no recoverable organization or environment and are no longer served to any tenant. " +
-                        "Set their owner or upload them again in their tenant. Media ids: {}",
-                    unresolved.size(),
-                    unresolved
-                );
-            }
+            report(unresolved);
             return acknowledged;
         });
     }
 
-    private static Bson ownershipUpdate(String storedEnvironment, String environment, String storedOrganization, String organization) {
-        List<Bson> sets = new ArrayList<>();
-        if (storedEnvironment == null) {
-            sets.add(Updates.set(METADATA_ENVIRONMENT, environment));
+    Resolution resolve(Document file) {
+        var metadata = Optional.ofNullable(file.get(METADATA, Document.class)).orElseGet(Document::new);
+        var api = metadata.getString("api");
+        var storedEnvironment = metadata.getString("environment");
+        var storedOrganization = metadata.getString("organization");
+
+        if (api == null && storedEnvironment == null) {
+            return Resolution.of(Reason.NO_OWNER_EVIDENCE);
         }
-        if (storedOrganization == null) {
-            sets.add(Updates.set(METADATA_ORGANIZATION, organization));
+        var apiEnvironment = api == null ? null : apiEnvironments.computeIfAbsent(api, this::environmentOfApi).orElse(null);
+        if (storedEnvironment == null && apiEnvironment == null) {
+            return Resolution.of(Reason.UNKNOWN_API);
         }
-        return sets.isEmpty() ? null : Updates.combine(sets);
+        if (storedEnvironment != null && apiEnvironment != null && !storedEnvironment.equals(apiEnvironment)) {
+            return Resolution.of(Reason.CONTRADICTED);
+        }
+        var environment = storedEnvironment != null ? storedEnvironment : apiEnvironment;
+        var organization = environmentOrganizations.computeIfAbsent(environment, this::organizationOfEnvironment).orElse(null);
+        if (organization == null) {
+            return Resolution.of(Reason.UNKNOWN_ENVIRONMENT);
+        }
+        if (storedOrganization != null && !storedOrganization.equals(organization)) {
+            return Resolution.of(Reason.CONTRADICTED);
+        }
+
+        // Matching the stored values again on the write keeps an owner set by another node meanwhile.
+        var stillMissing = Filters.and(
+            Filters.eq(ID, file.get(ID)),
+            Filters.eq(METADATA_ENVIRONMENT, storedEnvironment),
+            Filters.eq(METADATA_ORGANIZATION, storedOrganization)
+        );
+        var update = Updates.combine(Updates.set(METADATA_ENVIRONMENT, environment), Updates.set(METADATA_ORGANIZATION, organization));
+        return new Resolution(new UpdateOneModel<>(stillMissing, update), null);
     }
 
-    private static Bson missingOwnership(String storedEnvironment, String storedOrganization) {
-        return Filters.and(
-            storedEnvironment == null ? Filters.eq(METADATA_ENVIRONMENT, null) : Filters.eq(METADATA_ENVIRONMENT, storedEnvironment),
-            storedOrganization == null ? Filters.eq(METADATA_ORGANIZATION, null) : Filters.eq(METADATA_ORGANIZATION, storedOrganization)
-        );
+    private static void report(Map<Reason, List<Object>> unresolved) {
+        if (unresolved.isEmpty()) {
+            return;
+        }
+        log.warn(GUIDANCE);
+        unresolved.forEach((reason, ids) -> log.warn("{} media without a tenant owner ({}): {}", ids.size(), reason.label, ids));
     }
 
     private Optional<String> environmentOfApi(String apiId) {
