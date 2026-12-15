@@ -80,7 +80,9 @@ public class MediaOwnershipUpgrader extends MongoUpgrader {
 
                     var environment = storedEnvironment != null
                         ? storedEnvironment
-                        : api == null ? null : apiEnvironments.computeIfAbsent(api, this::environmentOfApi).orElse(null);
+                        : api == null
+                            ? null
+                            : apiEnvironments.computeIfAbsent(api, this::environmentOfApi).orElse(null);
                     var organization = environment == null
                         ? null
                         : environmentOrganizations.computeIfAbsent(environment, this::organizationOfEnvironment).orElse(null);
@@ -106,7 +108,7 @@ public class MediaOwnershipUpgrader extends MongoUpgrader {
             if (!unresolved.isEmpty()) {
                 log.warn(
                     "{} media have no recoverable organization or environment and are no longer served to any tenant. " +
-                    "Set their owner or upload them again in their tenant. Media ids: {}",
+                        "Set their owner or upload them again in their tenant. Media ids: {}",
                     unresolved.size(),
                     unresolved
                 );
