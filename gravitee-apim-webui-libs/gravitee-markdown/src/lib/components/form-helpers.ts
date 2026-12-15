@@ -107,6 +107,22 @@ export function parseBoolean(v: boolean | string | undefined): boolean {
 }
 
 /**
+ * Parses an HTML boolean attribute: present means true (`multiple`, `multiple=""`, `multiple="true"`),
+ * unless its value is "false". Absent means false.
+ *
+ * @example
+ * parseFlag('') → true
+ * parseFlag('false') → false
+ * parseFlag(undefined) → false
+ */
+export function parseFlag(v: boolean | string | undefined): boolean {
+  if (v === undefined || v === null) return false;
+  if (typeof v === 'boolean') return v;
+
+  return String(v).trim().toLowerCase() !== 'false';
+}
+
+/**
  * Normalizes numeric length constraints with bounds checking.
  * Returns value and optional warning if adjustment was made.
  *

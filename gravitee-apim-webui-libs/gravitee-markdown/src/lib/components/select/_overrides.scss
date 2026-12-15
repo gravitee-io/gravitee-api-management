@@ -33,6 +33,13 @@ $theme-tokens: theme.tokens();
       outlined-container-color: token-utils.slot(surface-color, $theme-tokens),
       outlined-focus-outline-color: token-utils.slot(primary-color, $theme-tokens),
       outlined-disabled-container-color: #f5f5f5,
+      accent-color: token-utils.slot(primary-color, $theme-tokens),
+      panel-container-color: token-utils.slot(surface-color, $theme-tokens),
+      panel-elevation-shadow: 0 4px 12px rgb(0 0 0 / 12%),
+      panel-max-height: 16rem,
+      option-hover-container-color: color-mix(in srgb, token-utils.slot(primary-color, $theme-tokens) 8%, transparent),
+      tag-container-color: color-mix(in srgb, token-utils.slot(primary-color, $theme-tokens) 12%, transparent),
+      tag-text-color: inherit,
       error-text-color: token-utils.slot(error-color, $theme-tokens),
       subscript-text-size: 0.8125rem,
     )

@@ -44,6 +44,10 @@ function getComponentInputNames(componentType: Type<unknown>): string[] {
   return inputMetadata.map(input => input.templateName);
 }
 
+// Inputs also written in kebab-case, a spelling the sanitizer would otherwise strip. The subscription form
+// validation on the server reads the same spellings, so only these are allowed.
+const KEBAB_CASE_ATTRIBUTE_NAMES = ['add-tag', 'false-value'];
+
 export const componentAttributeNames = [
   ...getComponentInputNames(GmdCardComponent),
   ...getComponentInputNames(GridComponent),
@@ -55,4 +59,5 @@ export const componentAttributeNames = [
   ...getComponentInputNames(GmdCheckboxComponent),
   ...getComponentInputNames(GmdRadioComponent),
   ...getComponentInputNames(GmdCheckboxGroupComponent),
+  ...KEBAB_CASE_ATTRIBUTE_NAMES,
 ];
