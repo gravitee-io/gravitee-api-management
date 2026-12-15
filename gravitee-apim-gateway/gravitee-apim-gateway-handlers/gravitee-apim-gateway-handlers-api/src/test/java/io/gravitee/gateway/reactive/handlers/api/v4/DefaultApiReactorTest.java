@@ -37,6 +37,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
@@ -157,6 +158,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -2108,6 +2110,65 @@ class DefaultApiReactorTest {
 
             // Then
             verifyNoInteractions(openTelemetryTracer);
+        }
+
+        @Test
+        void should_end_the_request_phase_span_when_a_timeout_cancels_the_request_phase() {
+            // Given
+            requestContext.setInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED, true);
+            cut.startPhaseTracing(requestContext, ExecutionPhase.REQUEST).test().assertComplete();
+            var requestPhase = Completable.wrap(cut.endRequestPhaseTracing(Completable.never(), requestContext));
+
+            // When
+            requestPhase.test().dispose();
+
+            // Then
+            verify(openTelemetryTracer).end(any(), any());
+        }
+
+        @Test
+        void should_end_the_request_phase_span_when_the_whole_request_is_cancelled_during_the_request_phase() {
+            // Given
+            traceHandledRequest();
+            when(apiFlowChain.execute(ctx, ExecutionPhase.REQUEST)).thenReturn(Completable.never());
+            var request = cut.handle(ctx).test();
+            verify(openTelemetryTracer, never()).end(any(), any());
+
+            // When
+            request.dispose();
+
+            // Then
+            verify(openTelemetryTracer).end(any(), any());
+        }
+
+        @Test
+        void should_end_the_response_phase_span_when_the_whole_request_is_cancelled_during_the_response_phase() {
+            // Given
+            traceHandledRequest();
+            when(apiFlowChain.execute(ctx, ExecutionPhase.RESPONSE)).thenReturn(Completable.never());
+            var request = cut.handle(ctx).test();
+            verify(openTelemetryTracer, times(2)).startSpanFrom(any(), any());
+            verify(openTelemetryTracer).end(any(), any());
+
+            // When
+            request.dispose();
+
+            // Then
+            verify(openTelemetryTracer, times(2)).end(any(), any());
+        }
+
+        private void traceHandledRequest() {
+            when(ctx.getTracer()).thenReturn(requestContext.getTracer());
+            var tracingAttributes = new HashMap<String, Object>(Map.of(InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED, true));
+            when(ctx.getInternalAttribute(startsWith("analytics.tracing."))).thenAnswer(invocation ->
+                tracingAttributes.get(invocation.<String>getArgument(0))
+            );
+            doAnswer(invocation -> tracingAttributes.put(invocation.getArgument(0), invocation.getArgument(1)))
+                .when(ctx)
+                .putInternalAttribute(startsWith("analytics.tracing."), any());
+            doAnswer(invocation -> tracingAttributes.remove(invocation.<String>getArgument(0)))
+                .when(ctx)
+                .removeInternalAttribute(startsWith("analytics.tracing."));
         }
     }
 

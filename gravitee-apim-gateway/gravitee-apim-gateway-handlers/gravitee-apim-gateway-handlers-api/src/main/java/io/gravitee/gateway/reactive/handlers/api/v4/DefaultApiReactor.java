@@ -554,10 +554,7 @@ public class DefaultApiReactor extends AbstractApiReactor {
             .chainWith(new CompletableReactorChain(executeActionsOnTerminate(ctx)).chainWith(upstream -> timeout(upstream, ctx)))
             .doOnSubscribe(disposable -> pendingRequests.incrementAndGet())
             .doOnEvent(throwable -> endPhaseTracing(ctx, RESPONSE, throwable))
-            .doOnDispose(() -> {
-                endPhaseTracing(ctx, REQUEST, null);
-                endPhaseTracing(ctx, RESPONSE, null);
-            })
+            .doOnDispose(() -> endPhaseTracing(ctx, RESPONSE, null))
             .doFinally(() -> {
                 releaseApiProductRuntime(ctx);
                 pendingRequests.decrementAndGet();
@@ -638,7 +635,10 @@ public class DefaultApiReactor extends AbstractApiReactor {
         if (!isTraced(ctx)) {
             return upstream;
         }
-        return upstream.doOnEvent(throwable -> endPhaseTracing(ctx, REQUEST, throwable));
+        return upstream
+            .doOnEvent(throwable -> endPhaseTracing(ctx, REQUEST, throwable))
+            // A request timeout cancels the request phase, which then emits no event, and the request goes on without it.
+            .doOnDispose(() -> endPhaseTracing(ctx, REQUEST, null));
     }
 
     protected void endPhaseTracing(final MutableExecutionContext ctx, final ExecutionPhase executionPhase, final Throwable throwable) {
