@@ -1,0 +1,165 @@
+/*
+ * Copyright © 2015 The Gravitee team (http://gravitee.io)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.gravitee.repository.jdbc.liquibase;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import io.gravitee.repository.management.AbstractManagementRepositoryTest;
+import jakarta.inject.Inject;
+import java.util.Arrays;
+import java.util.List;
+import javax.sql.DataSource;
+import liquibase.Contexts;
+import liquibase.Liquibase;
+import liquibase.database.Database;
+import liquibase.database.DatabaseFactory;
+import liquibase.database.jvm.JdbcConnection;
+import liquibase.resource.ClassLoaderResourceAccessor;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
+
+    private static final String PREFIX = "mown_";
+    private static final String CHANGELOG = "liquibase/changelogs/v4_15_0/03_backfill_media_org_env.yml";
+
+    @Inject
+    private DataSource dataSource;
+
+    private JdbcTemplate jdbc;
+
+    @Override
+    protected String getTestCasesPath() {
+        return null;
+    }
+
+    @BeforeEach
+    void createTables() {
+        jdbc = new JdbcTemplate(dataSource);
+        cleanUp();
+        jdbc.execute(
+            "CREATE TABLE " +
+                PREFIX +
+                "media (id VARCHAR(64) NOT NULL, api VARCHAR(64), environment VARCHAR(64), organization VARCHAR(64), hash VARCHAR(64))"
+        );
+        jdbc.execute("CREATE TABLE " + PREFIX + "apis (id VARCHAR(64) NOT NULL, environment_id VARCHAR(64))");
+        jdbc.execute("CREATE TABLE " + PREFIX + "environments (id VARCHAR(64) NOT NULL, organization_id VARCHAR(64))");
+        jdbc.update("INSERT INTO " + PREFIX + "environments (id, organization_id) VALUES (?, ?)", "env-1", "org-1");
+        jdbc.update("INSERT INTO " + PREFIX + "apis (id, environment_id) VALUES (?, ?)", "api-1", "env-1");
+    }
+
+    @AfterEach
+    void cleanUp() {
+        for (String table : new String[] { "media", "apis", "environments", "databasechangeloglock", "databasechangelog" }) {
+            jdbc.execute("DROP TABLE IF EXISTS " + PREFIX + table);
+        }
+    }
+
+    @Test
+    void should_recover_the_tenant_of_api_media_from_its_api() throws Exception {
+        givenMedia("api-media", "api-1", null, null);
+
+        migrate();
+
+        assertThat(ownerOf("api-media")).containsExactly("env-1", "org-1");
+    }
+
+    @Test
+    void should_recover_the_organization_of_media_from_its_environment() throws Exception {
+        givenMedia("portal-media", null, "env-1", null);
+
+        migrate();
+
+        assertThat(ownerOf("portal-media")).containsExactly("env-1", "org-1");
+    }
+
+    @Test
+    void should_leave_media_without_ownership_evidence_unassigned() throws Exception {
+        givenMedia("orphan-portal-media", null, null, null);
+        givenMedia("deleted-api-media", "deleted-api", null, null);
+        givenMedia("unknown-environment-media", null, "deleted-env", null);
+
+        migrate();
+
+        assertThat(ownerOf("orphan-portal-media")).containsExactly(null, null);
+        assertThat(ownerOf("deleted-api-media")).containsExactly(null, null);
+        assertThat(ownerOf("unknown-environment-media")).containsExactly("deleted-env", null);
+    }
+
+    @Test
+    void should_not_recover_an_environment_that_contradicts_the_stored_organization() throws Exception {
+        givenMedia("contradictory-media", "api-1", null, "org-other");
+
+        migrate();
+
+        assertThat(ownerOf("contradictory-media")).containsExactly(null, "org-other");
+    }
+
+    @Test
+    void should_keep_existing_ownership_and_be_repeatable() throws Exception {
+        givenMedia("scoped-media", "api-1", "env-x", "org-x");
+        givenMedia("api-media", "api-1", null, null);
+
+        migrate();
+        jdbc.execute("DROP TABLE " + PREFIX + "databasechangelog");
+        migrate();
+
+        assertThat(ownerOf("scoped-media")).containsExactly("env-x", "org-x");
+        assertThat(ownerOf("api-media")).containsExactly("env-1", "org-1");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM " + PREFIX + "media", Integer.class)).isEqualTo(2);
+    }
+
+    private void givenMedia(String id, String api, String environment, String organization) {
+        jdbc.update(
+            "INSERT INTO " + PREFIX + "media (id, api, environment, organization, hash) VALUES (?, ?, ?, ?, ?)",
+            id,
+            api,
+            environment,
+            organization,
+            "hash-" + id
+        );
+    }
+
+    private List<String> ownerOf(String id) {
+        return jdbc.queryForObject(
+            "SELECT environment, organization FROM " + PREFIX + "media WHERE id = ?",
+            (rs, rowNum) -> Arrays.asList(rs.getString(1), rs.getString(2)),
+            id
+        );
+    }
+
+    private void migrate() throws Exception {
+        var previousPrefix = System.getProperty("gravitee_prefix");
+        System.setProperty("gravitee_prefix", PREFIX);
+        try (var connection = dataSource.getConnection()) {
+            Database database = DatabaseFactory.getInstance().findCorrectDatabaseImplementation(new JdbcConnection(connection));
+            database.setDatabaseChangeLogTableName(PREFIX + "databasechangelog");
+            database.setDatabaseChangeLogLockTableName(PREFIX + "databasechangeloglock");
+            try (var liquibase = new Liquibase(CHANGELOG, new ClassLoaderResourceAccessor(), database)) {
+                liquibase.setChangeLogParameter("gravitee_prefix", PREFIX);
+                liquibase.update(new Contexts());
+            }
+        } finally {
+            if (previousPrefix == null) {
+                System.clearProperty("gravitee_prefix");
+            } else {
+                System.setProperty("gravitee_prefix", previousPrefix);
+            }
+        }
+    }
+}
