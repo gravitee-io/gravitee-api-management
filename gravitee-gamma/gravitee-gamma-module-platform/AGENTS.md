@@ -6,6 +6,7 @@ Source rules:
 - context/rules/tech/typescript.md
 - .ai/rules/apim-java.md
 - .ai/rules/gamma-clean-architecture.md
+- .ai/rules/gamma-module-platform-core.md
 -->
 
 Root conventions also apply: read `../../AGENTS.md`; where they disagree, the closest file wins for its directory and below. If your tool cannot read it, restart it from the repository root.
@@ -258,3 +259,11 @@ public interface ClusterAdapter {
     - Use cases do not depend on other use cases.
     - Core layer only depends on allowed packages (section 5).
     - Enforce the inward dependency direction `rest -> core <- infra`: core depends on neither rest nor infra, rest does not reach into infra, and infra does not reach into rest.
+
+# Gamma Platform Core Dependencies
+
+In this module, the `core` package may also depend on `io.gravitee.apim.core..`, as `gravitee-gamma-rest-api` does (lead-approved, AIAM-1574): custom plugins share their model with the Management API, which serves them, and write the organization audit log through `AuditDomainService`. Do not mirror an APIM core model in Gamma only to keep it out of `core`.
+
+`io.gravitee.apim.plugin.gamma.api.identity..` is allowed for the existing AM connection domain only; new code does not add to it.
+
+`architecture/CoreRulesTest` enforces the full list: extend it and this rule together.
