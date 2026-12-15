@@ -135,6 +135,16 @@ export function ClientRegistrationPage() {
         }
     }, [settings]);
 
+    const defaultApplicationLocked = isPortalSettingReadonly(settings, DEFAULT_APPLICATION_PROPERTY);
+    const lastSeenDefaultApplicationLock = useRef(defaultApplicationLocked);
+    // The lock changes only on a Management API restart, which the seeded state above never sees: keeping the old value
+    // would either send a true the server rejects, or overwrite the environment's stored true once the lock is lifted.
+    useEffect(() => {
+        if (!settings || lastSeenDefaultApplicationLock.current === defaultApplicationLocked) return;
+        lastSeenDefaultApplicationLock.current = defaultApplicationLocked;
+        setApplication(previous => previous && { ...previous, defaultApplication: settings.application?.defaultApplication });
+    }, [settings, defaultApplicationLocked]);
+
     const isLoading = settingsLoading || providersLoading;
     const isError = settingsError || providersError;
     const addDisabled = providers.length >= 1;
@@ -243,7 +253,6 @@ export function ClientRegistrationPage() {
 
     const types = application.types;
     const toggleDisabled = (property: string) => !canUpdateSettings || savingSettings || isPortalSettingReadonly(settings, property);
-    const defaultApplicationLocked = isPortalSettingReadonly(settings, DEFAULT_APPLICATION_PROPERTY);
 
     const addButton = canCreate ? (
         <TooltipProvider delayDuration={200}>

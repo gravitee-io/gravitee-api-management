@@ -91,6 +91,12 @@ const SETTINGS: PortalSettings = {
     },
 };
 
+const LOCKED_SETTINGS: PortalSettings = {
+    ...SETTINGS,
+    application: { ...SETTINGS.application, defaultApplication: { enabled: false } },
+    metadata: { readonly: ['application.defaultApplication.enabled'] },
+};
+
 const PROVIDER: ClientRegistrationProvider = {
     id: 'prov-1',
     name: 'Okta DCR',
@@ -330,11 +336,7 @@ describe('ClientRegistrationPage', () => {
     });
 
     it('shows the switch off and disabled with the installation help text while locked', () => {
-        renderWithSettings({
-            ...SETTINGS,
-            application: { ...SETTINGS.application, defaultApplication: { enabled: false } },
-            metadata: { readonly: ['application.defaultApplication.enabled'] },
-        });
+        renderWithSettings(LOCKED_SETTINGS);
         const toggle = screen.getByLabelText(SWITCH);
         expect(toggle).toBeDisabled();
         expect(toggle).not.toBeChecked();
@@ -358,12 +360,52 @@ describe('ClientRegistrationPage', () => {
         expect(mutate).not.toHaveBeenCalled();
     });
 
+    it('turns the switch off when the installation lock appears after the page loaded', () => {
+        const { rerender } = renderPage();
+        mockPortalSettings.mockReturnValue({
+            data: LOCKED_SETTINGS,
+            isLoading: false,
+            isError: false,
+            refetch: jest.fn(),
+        } as unknown as ReturnType<typeof usePortalSettings>);
+        rerender(
+            <MemoryRouter>
+                <ClientRegistrationPage />
+            </MemoryRouter>,
+        );
+
+        expect(screen.getByLabelText(SWITCH)).not.toBeChecked();
+        fireEvent.click(screen.getByLabelText('Simple'));
+        expect(mutate).toHaveBeenCalledWith(
+            expect.objectContaining({ application: expect.objectContaining({ defaultApplication: { enabled: false } }) }),
+            expect.any(Object),
+        );
+    });
+
+    it("shows the environment's saved value again when the installation lock is lifted after the page loaded", () => {
+        const { rerender } = renderWithSettings(LOCKED_SETTINGS);
+        mockPortalSettings.mockReturnValue({
+            data: SETTINGS,
+            isLoading: false,
+            isError: false,
+            refetch: jest.fn(),
+        } as unknown as ReturnType<typeof usePortalSettings>);
+        rerender(
+            <MemoryRouter>
+                <ClientRegistrationPage />
+            </MemoryRouter>,
+        );
+
+        expect(screen.getByLabelText(SWITCH)).toBeChecked();
+        fireEvent.click(screen.getByLabelText('Simple'));
+        expect(mutate).toHaveBeenCalledWith(
+            expect.objectContaining({ application: expect.objectContaining({ defaultApplication: { enabled: true } }) }),
+            expect.any(Object),
+        );
+    });
+
     it('still saves another switch while the installation locks default applications', () => {
-        renderWithSettings({
-            ...SETTINGS,
-            application: { ...SETTINGS.application, defaultApplication: { enabled: false } },
-            metadata: { readonly: ['application.defaultApplication.enabled'] },
-        });
+        renderWithSettings(LOCKED_SETTINGS);
         fireEvent.click(screen.getByLabelText('Simple'));
         expect(mutate).toHaveBeenCalledWith(
             expect.objectContaining({
