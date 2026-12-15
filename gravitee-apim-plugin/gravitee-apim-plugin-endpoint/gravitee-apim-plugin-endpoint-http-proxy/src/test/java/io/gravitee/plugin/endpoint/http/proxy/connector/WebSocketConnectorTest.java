@@ -321,9 +321,7 @@ class WebSocketConnectorTest {
     void should_reject_with_400_when_query_has_an_illegal_character() {
         final Logger logger = mock(Logger.class);
         when(ctx.withLogger(any())).thenReturn(logger);
-        final LinkedMultiValueMap<String, String> parameters = new LinkedMultiValueMap<>();
-        parameters.add("api-version", "<");
-        when(request.parameters()).thenReturn(parameters);
+        givenQueryParameter("api-version", "<");
 
         connect();
 
@@ -349,9 +347,7 @@ class WebSocketConnectorTest {
     @Test
     void should_not_exhaust_the_endpoint_pool_with_illegal_query_requests() {
         sharedConfiguration.getHttpOptions().setMaxConcurrentConnections(1);
-        final LinkedMultiValueMap<String, String> parameters = new LinkedMultiValueMap<>();
-        parameters.add("api-version", "<");
-        when(request.parameters()).thenReturn(parameters);
+        final LinkedMultiValueMap<String, String> parameters = givenQueryParameter("api-version", "<");
 
         final WebSocketConnector connector = newConnector();
         for (int attempt = 0; attempt < 3; attempt++) {
@@ -380,9 +376,7 @@ class WebSocketConnectorTest {
 
     @Test
     void should_forward_encoded_query_unchanged() throws Exception {
-        final LinkedMultiValueMap<String, String> parameters = new LinkedMultiValueMap<>();
-        parameters.add("api-version", "%3C");
-        when(request.parameters()).thenReturn(parameters);
+        givenQueryParameter("api-version", "%3C");
 
         connect();
 
@@ -403,6 +397,13 @@ class WebSocketConnectorTest {
         // wait for the connector to check the caller state before asserting it took no action.
         verify(callerServerWebSocket, timeout(TIMEOUT_SECONDS * 1000L).atLeastOnce()).isClosed();
         verify(callerServerWebSocket, never()).close(anyShort());
+    }
+
+    private LinkedMultiValueMap<String, String> givenQueryParameter(String name, String value) {
+        final LinkedMultiValueMap<String, String> parameters = new LinkedMultiValueMap<>();
+        parameters.add(name, value);
+        when(request.parameters()).thenReturn(parameters);
+        return parameters;
     }
 
     private WebSocketConnector newConnector() {
