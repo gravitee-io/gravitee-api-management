@@ -68,7 +68,7 @@ public class ValidateApplicationCRDDomainService implements Validator<ValidateAp
         var applicationId = application.map(BaseApplicationEntity::getId).orElse(null);
         if (application.isEmpty() && isUsed(requestedId)) {
             // The import would create the application with that id, which the repository refuses
-            errors.add(Error.severe("Application id [%s] is already used.", requestedId));
+            errors.add(Error.severe("Application id [%s] cannot be used.", requestedId));
         }
 
         groupsValidator
