@@ -118,7 +118,7 @@ public sealed interface Constraint
         }
     }
 
-    /** Checkbox-group must have at least one selected value in a comma-separated string. */
+    /** A multi-value field (checkbox group, multiple select) must have at least one selected value in a comma-separated string. */
     record NonEmptySelection() implements Constraint {
         @Override
         public boolean check(String value) {

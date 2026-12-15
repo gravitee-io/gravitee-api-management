@@ -21,13 +21,12 @@ import io.gravitee.apim.core.subscription_form.model.SubscriptionFormSchema;
 import io.gravitee.apim.core.subscription_form.model.SubscriptionFormSchema.Field;
 import io.gravitee.apim.core.subscription_form.model.SubscriptionFormSchema.InputField;
 import io.gravitee.apim.core.subscription_form.model.SubscriptionFormSchema.MinLengthAttribute;
-import io.gravitee.apim.core.subscription_form.model.SubscriptionFormSchema.MultiValueOptionsField;
+import io.gravitee.apim.core.subscription_form.model.SubscriptionFormSchema.OptionsField;
 import io.gravitee.apim.core.subscription_form.model.SubscriptionFormSchema.PatternAttribute;
 import io.gravitee.apim.core.subscription_form.model.SubscriptionFormSchema.ReadOnlyValueAttribute;
 import io.gravitee.apim.core.subscription_form.model.SubscriptionFormSchema.RequiredSelectionAttribute;
 import io.gravitee.apim.core.subscription_form.model.SubscriptionFormSchema.RequiredTrueAttribute;
 import io.gravitee.apim.core.subscription_form.model.SubscriptionFormSchema.RequiredValueAttribute;
-import io.gravitee.apim.core.subscription_form.model.SubscriptionFormSchema.SingleValueOptionsField;
 import io.gravitee.apim.core.subscription_form.model.SubscriptionFormSchema.TextareaField;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -43,6 +42,9 @@ import java.util.Map;
  * @author Gravitee.io Team
  */
 public final class SubscriptionFormConstraintsFactory {
+
+    /** A free single value must not contain the comma that separates the values of a multi-value field. */
+    private static final String NO_VALUE_SEPARATOR = "[^,]*";
 
     private SubscriptionFormConstraintsFactory() {}
 
@@ -76,7 +78,7 @@ public final class SubscriptionFormConstraintsFactory {
         }
         if (field instanceof RequiredTrueAttribute) {
             out.add(new Constraint.MustBeTrue());
-        } else if (field instanceof RequiredSelectionAttribute) {
+        } else if (field instanceof RequiredSelectionAttribute || (field instanceof OptionsField options && options.multipleValues())) {
             out.add(new Constraint.NonEmptySelection());
         } else if (field instanceof RequiredValueAttribute) {
             out.add(new Constraint.Required());
@@ -103,14 +105,21 @@ public final class SubscriptionFormConstraintsFactory {
     }
 
     private static void addOptionsConstraint(Field field, List<Constraint> out) {
-        if (field instanceof SingleValueOptionsField single) {
-            addSingleValueOptionsConstraint(single, out);
-        } else if (field instanceof MultiValueOptionsField multi) {
-            addMultiValueOptionsConstraint(multi, out);
+        if (!(field instanceof OptionsField optionsField)) {
+            return;
+        }
+        if (optionsField.acceptsValuesOutsideOptions()) {
+            if (!optionsField.multipleValues()) {
+                out.add(new Constraint.MatchesPattern(NO_VALUE_SEPARATOR));
+            }
+        } else if (optionsField.multipleValues()) {
+            addMultiValueOptionsConstraint(optionsField, out);
+        } else {
+            addSingleValueOptionsConstraint(optionsField, out);
         }
     }
 
-    private static void addSingleValueOptionsConstraint(SingleValueOptionsField field, List<Constraint> out) {
+    private static void addSingleValueOptionsConstraint(OptionsField field, List<Constraint> out) {
         var dynamic = field.dynamicOptions();
         if (dynamic != null) {
             out.add(Constraint.OneOf.dynamic(dynamic.expression(), dynamic.fallback()));
@@ -121,7 +130,7 @@ public final class SubscriptionFormConstraintsFactory {
         }
     }
 
-    private static void addMultiValueOptionsConstraint(MultiValueOptionsField field, List<Constraint> out) {
+    private static void addMultiValueOptionsConstraint(OptionsField field, List<Constraint> out) {
         var dynamic = field.dynamicOptions();
         if (dynamic != null) {
             out.add(Constraint.EachOf.dynamic(dynamic.expression(), dynamic.fallback()));

@@ -144,6 +144,77 @@ class SubscriptionFormSchemaGeneratorImplTest {
     }
 
     @Test
+    void should_parse_gmd_select_as_single_value_and_strict_by_default() {
+        assertThat(
+            generator.generate(GraviteeMarkdown.of("<gmd-select fieldKey=\"plan\" options=\"Free,Pro\"/>")).fields().getFirst()
+        ).isInstanceOfSatisfying(SelectField.class, field -> {
+            assertThat(field.multiple()).isFalse();
+            assertThat(field.addTag()).isFalse();
+        });
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = { "multiple add-tag", "multiple=\"\" add-tag=\"\"", "multiple=\"true\" add-tag=\"TRUE\"", "multiple addTag=\"true\"" }
+    )
+    void should_parse_gmd_select_multiple_and_add_tag_attributes(String attributes) {
+        String gmd = "<gmd-select fieldKey=\"airport\" searchable " + attributes + " options=\"KJFK,KLAX\"/>";
+
+        assertThat(generator.generate(GraviteeMarkdown.of(gmd)).fields().getFirst()).isInstanceOfSatisfying(SelectField.class, field -> {
+            assertThat(field.multiple()).isTrue();
+            assertThat(field.addTag()).isTrue();
+            assertThat(field.options()).containsExactly("KJFK", "KLAX");
+        });
+    }
+
+    @Test
+    void should_parse_gmd_select_attributes_set_to_false_as_off() {
+        String gmd = "<gmd-select fieldKey=\"airport\" multiple=\"false\" add-tag=\"false\" options=\"KJFK\"/>";
+
+        assertThat(generator.generate(GraviteeMarkdown.of(gmd)).fields().getFirst()).isInstanceOfSatisfying(SelectField.class, field -> {
+            assertThat(field.multiple()).isFalse();
+            assertThat(field.addTag()).isFalse();
+        });
+    }
+
+    @Test
+    void should_keep_dynamic_options_of_a_gmd_select_with_add_tag() {
+        String gmd = "<gmd-select fieldKey=\"airport\" multiple add-tag options=\"{#api.metadata['airports']}:KJFK\"/>";
+
+        assertThat(generator.generate(GraviteeMarkdown.of(gmd)).fields().getFirst()).isInstanceOfSatisfying(SelectField.class, field ->
+            assertThat(field.dynamicOptions()).isEqualTo(new DynamicOptions("{#api.metadata['airports']}", List.of("KJFK")))
+        );
+    }
+
+    @Test
+    void should_use_the_false_value_as_readonly_value_of_an_unchecked_checkbox() {
+        String gmd = "<gmd-checkbox fieldKey=\"internal\" readonly=\"true\" value=\"false\" false-value=\"\"/>";
+
+        assertThat(generator.generate(GraviteeMarkdown.of(gmd)).fields().getFirst()).isInstanceOfSatisfying(CheckboxField.class, field ->
+            assertThat(field.readonlyValue()).isEmpty()
+        );
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = { "false-value=\" no \"", "falseValue=\"no\"" })
+    void should_read_both_spellings_of_the_false_value_and_trim_it(String falseValue) {
+        String gmd = "<gmd-checkbox fieldKey=\"internal\" readonly=\"true\" value=\"false\" " + falseValue + "/>";
+
+        assertThat(generator.generate(GraviteeMarkdown.of(gmd)).fields().getFirst()).isInstanceOfSatisfying(CheckboxField.class, field ->
+            assertThat(field.readonlyValue()).isEqualTo("no")
+        );
+    }
+
+    @Test
+    void should_keep_true_as_readonly_value_of_a_checked_checkbox_with_a_false_value() {
+        String gmd = "<gmd-checkbox fieldKey=\"internal\" readonly=\"true\" value=\"true\" false-value=\"\"/>";
+
+        assertThat(generator.generate(GraviteeMarkdown.of(gmd)).fields().getFirst()).isInstanceOfSatisfying(CheckboxField.class, field ->
+            assertThat(field.readonlyValue()).isEqualTo("true")
+        );
+    }
+
+    @Test
     void should_trim_whitespace_in_options() {
         SubscriptionFormSchema.Field field = generator
             .generate(GraviteeMarkdown.of("<gmd-select fieldKey=\"env\" options=\" Production , Staging , Development \"/>"))

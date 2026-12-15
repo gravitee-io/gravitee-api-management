@@ -175,4 +175,46 @@ class SubscriptionFormConstraintsFactoryTest {
             Constraint.EachOf.dynamic("{#api.metadata['tags']}", List.of("Alpha", "Beta"))
         );
     }
+
+    @Test
+    void should_map_multiple_select_to_each_of() {
+        var schema = schema(
+            SelectField.builder().fieldKey("airport").required(true).multiple(true).options(List.of("KJFK", "KLAX")).build()
+        );
+        var constraints = SubscriptionFormConstraintsFactory.fromSchema(schema);
+        assertThat(constraints.byFieldKey().get("airport")).containsExactly(
+            new Constraint.NonEmptySelection(),
+            new Constraint.EachOf(List.of("KJFK", "KLAX"))
+        );
+    }
+
+    @Test
+    void should_emit_dynamic_each_of_for_multiple_select_with_dynamic_options() {
+        var dynamic = new DynamicOptions("{#api.metadata['airports']}", List.of("KJFK"));
+        var schema = schema(SelectField.builder().fieldKey("airport").required(false).multiple(true).dynamicOptions(dynamic).build());
+        var constraints = SubscriptionFormConstraintsFactory.fromSchema(schema);
+        assertThat(constraints.byFieldKey().get("airport")).containsExactly(
+            Constraint.EachOf.dynamic("{#api.metadata['airports']}", List.of("KJFK"))
+        );
+    }
+
+    @Test
+    void should_map_single_select_with_add_tag_to_a_no_comma_pattern_instead_of_one_of() {
+        var dynamic = new DynamicOptions("{#api.metadata['airports']}", List.of("KJFK"));
+        var schema = schema(SelectField.builder().fieldKey("airport").required(true).addTag(true).dynamicOptions(dynamic).build());
+        var constraints = SubscriptionFormConstraintsFactory.fromSchema(schema);
+        assertThat(constraints.byFieldKey().get("airport")).containsExactly(
+            new Constraint.Required(),
+            new Constraint.MatchesPattern("[^,]*")
+        );
+    }
+
+    @Test
+    void should_map_multiple_select_with_add_tag_without_options_constraint() {
+        var schema = schema(
+            SelectField.builder().fieldKey("airport").required(false).multiple(true).addTag(true).options(List.of("KJFK")).build()
+        );
+        var constraints = SubscriptionFormConstraintsFactory.fromSchema(schema);
+        assertThat(constraints.byFieldKey().get("airport")).isEmpty();
+    }
 }
