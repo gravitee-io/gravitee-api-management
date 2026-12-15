@@ -23,6 +23,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -30,15 +33,21 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.gravitee.common.http.MediaType;
 import io.gravitee.gateway.api.buffer.Buffer;
+import io.gravitee.gateway.api.http.HttpHeaderNames;
 import io.gravitee.gateway.http.utils.RequestUtils;
+import io.gravitee.gateway.reactive.api.ExecutionFailure;
 import io.gravitee.gateway.reactive.api.context.GenericExecutionContext;
+import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
 import io.gravitee.gateway.reactive.api.context.Response;
 import io.gravitee.gateway.reactive.api.message.Message;
 import io.gravitee.gateway.reactive.core.MessageFlow;
 import io.gravitee.gateway.reactive.core.context.OnMessagesInterceptor;
+import io.gravitee.gateway.reactive.core.context.interruption.InterruptionFailureException;
 import io.gravitee.gateway.reactive.http.vertx.VertxHttpServerRequest.UnconsumedBody;
 import io.gravitee.reporter.api.v4.metric.Metrics;
+import io.netty.handler.codec.http2.Http2Error;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.FlowableTransformer;
@@ -49,6 +58,8 @@ import io.vertx.rxjava3.core.http.HttpHeaders;
 import io.vertx.rxjava3.core.http.HttpServerRequest;
 import io.vertx.rxjava3.core.http.HttpServerResponse;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import org.junit.jupiter.api.BeforeEach;
@@ -62,6 +73,7 @@ import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.Logger;
 import org.slf4j.helpers.NOPLogger;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -555,6 +567,188 @@ class VertxHttpServerResponseTest {
             cut.end(ctx).test().assertComplete();
 
             verify(request, never()).discardUnconsumedBody(anyBoolean());
+        }
+    }
+
+    @Nested
+    class BodyFailureTest {
+
+        private final List<String> sent = new ArrayList<>();
+        private final Logger logger = mock(Logger.class);
+
+        @BeforeEach
+        void sendLikeVertx() {
+            lenient().when(ctx.withLogger(any())).thenReturn(logger);
+            // rxSend pipes the flow into the response: a source error reaching it would end the response as complete.
+            lenient()
+                .when(httpServerResponse.rxSend(any(Flowable.class)))
+                .thenAnswer(invocation ->
+                    invocation
+                        .<Flowable<io.vertx.rxjava3.core.buffer.Buffer>>getArgument(0)
+                        .doOnNext(buffer -> sent.add(buffer.toString()))
+                        .ignoreElements()
+                );
+        }
+
+        @Test
+        void should_reset_client_response_when_body_fails_after_a_first_chunk() {
+            cut.chunks(Flowable.just(Buffer.buffer("chunk1")).concatWith(Flowable.error(new RuntimeException(MOCK_EXCEPTION))));
+
+            // Completed before the reset, which on HTTP/2 disposes the exchange at once.
+            cut
+                .end(ctx)
+                .doOnComplete(() -> verify(httpServerResponse, never()).reset(anyLong()))
+                .test()
+                .assertComplete();
+
+            assertThat(sent).containsExactly("chunk1");
+            verify(httpServerResponse).reset(Http2Error.INTERNAL_ERROR.code());
+            verify(metrics).setErrorKey(VertxHttpServerResponse.RESPONSE_BODY_FAILURE_KEY);
+            verify(ctx).putInternalAttribute(eq(InternalContextAttributes.ATTR_INTERNAL_TRACING_ERROR), any(RuntimeException.class));
+            verify(httpServerResponse, never()).setStatusCode(anyInt());
+            verify(logger).error(anyString(), any(RuntimeException.class));
+        }
+
+        @Test
+        void should_reset_client_response_when_body_fails_after_head_was_sent() {
+            when(httpServerResponse.headWritten()).thenReturn(true);
+            cut.chunks(Flowable.error(new RuntimeException(MOCK_EXCEPTION)));
+
+            cut.end(ctx).test().assertComplete();
+
+            assertThat(sent).isEmpty();
+            verify(httpServerResponse).reset(Http2Error.INTERNAL_ERROR.code());
+            verify(httpServerResponse, never()).setStatusCode(anyInt());
+        }
+
+        @Test
+        void should_not_discard_the_unconsumed_request_body_after_a_reset() {
+            when(request.unconsumedBody()).thenReturn(UnconsumedBody.DISCARD);
+            cut.chunks(Flowable.just(Buffer.buffer("chunk1")).concatWith(Flowable.error(new RuntimeException(MOCK_EXCEPTION))));
+
+            cut.end(ctx).test().assertComplete();
+
+            verify(httpServerResponse).reset(Http2Error.INTERNAL_ERROR.code());
+            verify(request, never()).discardUnconsumedBody(anyBoolean());
+        }
+
+        @Test
+        void should_reset_instead_of_reporting_a_client_close_when_the_source_fails_with_a_connection_reset() {
+            cut.chunks(Flowable.just(Buffer.buffer("chunk1")).concatWith(Flowable.error(new IOException("Connection reset by peer"))));
+
+            cut.end(ctx).test().assertComplete();
+
+            verify(httpServerResponse).reset(Http2Error.INTERNAL_ERROR.code());
+            verify(metrics).setErrorKey(VertxHttpServerResponse.RESPONSE_BODY_FAILURE_KEY);
+            verify(metrics, never()).setErrorKey(ClientCloseClassifier.CLIENT_ABORTED_TCP_RESET);
+        }
+
+        @Test
+        void should_record_the_interruption_when_body_is_interrupted_after_head_was_sent() {
+            cut.chunks(
+                Flowable.just(Buffer.buffer("chunk1")).concatWith(
+                    Flowable.error(new InterruptionFailureException(new ExecutionFailure(503).key("STOPPING").message("Stopping")))
+                )
+            );
+
+            cut.end(ctx).test().assertComplete();
+
+            verify(httpServerResponse).reset(Http2Error.INTERNAL_ERROR.code());
+            verify(metrics).setErrorKey("STOPPING");
+        }
+
+        @Test
+        void should_record_a_client_abort_when_the_client_is_gone_when_the_body_fails() {
+            // Open when the response starts, closed by the time the body fails.
+            when(httpServerResponse.closed()).thenReturn(false, true);
+            cut.chunks(Flowable.just(Buffer.buffer("chunk1")).concatWith(Flowable.error(new RuntimeException(MOCK_EXCEPTION))));
+
+            // Left to the dispose the closed connection triggers, as for any client abort.
+            cut.end(ctx).test().assertNotComplete().assertNoErrors();
+
+            verify(metrics).setErrorKey(ClientCloseClassifier.CLIENT_ABORTED_CHANNEL_CLOSED);
+            verify(httpServerResponse, never()).reset(anyLong());
+            verify(logger, never()).error(anyString(), any(Throwable.class));
+        }
+
+        @Test
+        void should_answer_an_error_when_body_fails_before_head_was_sent() {
+            cut.chunks(Flowable.error(new RuntimeException(MOCK_EXCEPTION)));
+            cut.headers().set(HttpHeaderNames.CONTENT_LENGTH, "1000");
+            cut.headers().set(HttpHeaderNames.CONTENT_ENCODING, "gzip");
+
+            cut.end(ctx).test().assertComplete();
+
+            final String payload = "{\"message\":\"Internal Server Error\",\"http_status_code\":500}";
+            assertThat(sent).containsExactly(payload);
+            verify(httpServerResponse).setStatusCode(500);
+            verify(httpServerResponse).setStatusMessage("Internal Server Error");
+            verify(httpServerResponse, never()).reset(anyLong());
+            assertThat(cut.headers().get(HttpHeaderNames.CONTENT_LENGTH)).isEqualTo(String.valueOf(payload.length()));
+            assertThat(cut.headers().get(HttpHeaderNames.CONTENT_TYPE)).isEqualTo(MediaType.APPLICATION_JSON);
+            assertThat(cut.headers().contains(HttpHeaderNames.CONTENT_ENCODING)).isFalse();
+            verify(metrics).setErrorKey(VertxHttpServerResponse.RESPONSE_BODY_FAILURE_KEY);
+            verify(metrics).setResponseContentLength(payload.length());
+            verify(logger).error(anyString(), any(Object.class), any(Object.class));
+        }
+
+        @Test
+        void should_answer_the_interruption_status_when_body_is_interrupted_before_head_was_sent() {
+            cut.chunks(Flowable.error(new InterruptionFailureException(new ExecutionFailure(503).key("STOPPING").message("Stopping"))));
+
+            cut.end(ctx).test().assertComplete();
+
+            assertThat(sent).containsExactly("{\"message\":\"Stopping\",\"http_status_code\":503}");
+            verify(httpServerResponse).setStatusCode(503);
+            verify(metrics).setErrorKey("STOPPING");
+            verify(logger, never()).error(anyString(), any(Object.class), any(Object.class));
+        }
+
+        @Test
+        void should_answer_the_reason_phrase_when_the_interruption_has_no_message() {
+            cut.chunks(Flowable.error(new InterruptionFailureException(new ExecutionFailure(503).key("STOPPING"))));
+
+            cut.end(ctx).test().assertComplete();
+
+            assertThat(sent).containsExactly("{\"message\":\"Service Unavailable\",\"http_status_code\":503}");
+        }
+
+        @Test
+        void should_keep_chunked_framing_when_answering_an_error_before_head_was_sent() {
+            cut.chunks(Flowable.error(new RuntimeException(MOCK_EXCEPTION)));
+            cut.headers().set(HttpHeaderNames.TRANSFER_ENCODING, "chunked");
+
+            cut.end(ctx).test().assertComplete();
+
+            assertThat(cut.headers().contains(HttpHeaderNames.CONTENT_LENGTH)).isFalse();
+            assertThat(cut.headers().get(HttpHeaderNames.TRANSFER_ENCODING)).isEqualTo("chunked");
+        }
+
+        @Test
+        void should_log_the_body_failure_once_when_the_error_response_then_fails_to_be_sent() {
+            when(httpServerResponse.rxSend(any(Flowable.class))).thenAnswer(invocation ->
+                invocation
+                    .<Flowable<io.vertx.rxjava3.core.buffer.Buffer>>getArgument(0)
+                    .ignoreElements()
+                    .andThen(Completable.error(new RuntimeException("Write failed")))
+            );
+            cut.chunks(Flowable.error(new RuntimeException(MOCK_EXCEPTION)));
+
+            cut.end(ctx).test().assertComplete();
+
+            verify(logger).error(anyString(), any(Object.class), any(Object.class));
+            verify(logger, never()).error(anyString(), any(Throwable.class));
+        }
+
+        @Test
+        void should_neither_reset_nor_answer_when_only_the_send_fails() {
+            when(httpServerResponse.rxSend(any(Flowable.class))).thenReturn(Completable.error(new RuntimeException(MOCK_EXCEPTION)));
+
+            cut.end(ctx).test().assertComplete();
+
+            verify(httpServerResponse, never()).reset(anyLong());
+            verify(httpServerResponse, never()).setStatusCode(anyInt());
+            verify(metrics, never()).setErrorKey(VertxHttpServerResponse.RESPONSE_BODY_FAILURE_KEY);
         }
     }
 
