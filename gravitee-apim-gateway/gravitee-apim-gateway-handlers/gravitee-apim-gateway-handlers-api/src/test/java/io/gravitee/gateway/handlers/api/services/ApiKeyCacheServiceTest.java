@@ -623,6 +623,65 @@ public class ApiKeyCacheServiceTest {
         }
     }
 
+    @Nested
+    class UnregisterByApiProductPlansTest {
+
+        @Test
+        void should_unregister_api_keys_of_the_given_plans_and_keep_the_other_plans_of_the_product() {
+            when(apiProductRegistry.getApiProductIdsForApi(MEMBER_API_ID)).thenReturn(Set.of(PRODUCT_ID));
+            ApiKey removedPlanKey = buildProductApiKeyOnPlan("removed-plan-key", "plan-1");
+            ApiKey keptPlanKey = buildProductApiKeyOnPlan("kept-plan-key", "plan-2");
+            apiKeyService.register(removedPlanKey);
+            apiKeyService.register(keptPlanKey);
+
+            apiKeyService.unregisterByApiProductPlans(PRODUCT_ID, Set.of("plan-1"));
+
+            assertAbsent(removedPlanKey);
+            assertThat(apiKeyService.getByApiAndKey(MEMBER_API_ID, "removed-plan-key")).isEmpty();
+            assertCached(keptPlanKey);
+            assertThat(apiKeyService.getByApiAndKey(MEMBER_API_ID, "kept-plan-key")).contains(keptPlanKey);
+        }
+
+        @Test
+        void should_keep_the_same_key_of_a_member_api_on_the_same_plan() {
+            when(apiProductRegistry.getApiProductIdsForApi(MEMBER_API_ID)).thenReturn(Set.of(PRODUCT_ID));
+            ApiKey memberApiKey = buildApiKey(MEMBER_API_ID, "shared-key", true);
+            memberApiKey.setPlan("plan-1");
+            apiKeyService.register(buildProductApiKeyOnPlan("shared-key", "plan-1"));
+            apiKeyService.register(memberApiKey);
+
+            apiKeyService.unregisterByApiProductPlans(PRODUCT_ID, Set.of("plan-1"));
+
+            assertThat(cacheApiKeysByScope.containsKey(PRODUCT_ID)).isFalse();
+            assertCached(memberApiKey);
+        }
+
+        @Test
+        void should_keep_every_api_key_when_no_plan_is_given() {
+            ApiKey apiKey = buildProductApiKeyOnPlan("my-key", "plan-1");
+            apiKeyService.register(apiKey);
+
+            apiKeyService.unregisterByApiProductPlans(PRODUCT_ID, Set.of());
+
+            assertCached(apiKey);
+        }
+
+        @Test
+        void should_do_nothing_when_the_product_has_no_api_key() {
+            apiKeyService.unregisterByApiProductPlans(PRODUCT_ID, Set.of("plan-1"));
+
+            assertThat(cacheApiKeys.isEmpty()).isTrue();
+            assertThat(cacheApiKeysByScope.isEmpty()).isTrue();
+        }
+
+        /** The sync mapper scopes an API Product subscription's key to the product. */
+        private ApiKey buildProductApiKeyOnPlan(String key, String plan) {
+            ApiKey apiKey = buildApiKey(PRODUCT_ID, key, true);
+            apiKey.setPlan(plan);
+            return apiKey;
+        }
+    }
+
     private ApiKey buildApiKey(String api, String key, boolean active) {
         return buildApiKey(api, key, active, null, "subscription");
     }

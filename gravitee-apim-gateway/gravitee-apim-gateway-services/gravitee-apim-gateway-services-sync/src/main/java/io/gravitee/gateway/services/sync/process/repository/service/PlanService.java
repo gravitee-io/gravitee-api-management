@@ -53,10 +53,38 @@ public class PlanService {
         }
     }
 
-    public void register(final ApiProductReactorDeployable apiProductReactorDeployable) {
-        if (apiProductReactorDeployable != null && apiProductReactorDeployable.apiProductId() != null) {
-            plansPerApiProduct.put(apiProductReactorDeployable.apiProductId(), Set.copyOf(apiProductReactorDeployable.subscribablePlans()));
+    /**
+     * Registers the plans of the given API Product in place of the ones registered before.
+     *
+     * @return the plans registered before for this API Product, empty when it had none
+     */
+    public Set<String> register(final ApiProductReactorDeployable apiProductReactorDeployable) {
+        if (apiProductReactorDeployable == null || apiProductReactorDeployable.apiProductId() == null) {
+            return Set.of();
         }
+        Set<String> previousPlans = plansPerApiProduct.put(
+            apiProductReactorDeployable.apiProductId(),
+            Set.copyOf(apiProductReactorDeployable.subscribablePlans())
+        );
+        return previousPlans != null ? previousPlans : Set.of();
+    }
+
+    /**
+     * Puts back the plans returned by {@link #register(ApiProductReactorDeployable)} when the deployment of the given API
+     * Product failed, so the plans it removed are still known as deployed and evicted by its next deployment. Plans
+     * registered since by another deployment are left untouched.
+     */
+    public void restore(final ApiProductReactorDeployable apiProductReactorDeployable, final Set<String> previousPlans) {
+        if (apiProductReactorDeployable == null || apiProductReactorDeployable.apiProductId() == null) {
+            return;
+        }
+        Set<String> failedPlans = Set.copyOf(apiProductReactorDeployable.subscribablePlans());
+        plansPerApiProduct.computeIfPresent(apiProductReactorDeployable.apiProductId(), (apiProductId, current) -> {
+            if (!current.equals(failedPlans)) {
+                return current;
+            }
+            return previousPlans.isEmpty() ? null : Set.copyOf(previousPlans);
+        });
     }
 
     public void unregister(final ApiProductReactorDeployable apiProductReactorDeployable) {

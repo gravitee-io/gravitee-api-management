@@ -23,6 +23,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.gravitee.gateway.api.service.ApiKey;
@@ -394,6 +395,49 @@ class ApiProductSubscriptionRefresherTest {
 
             assertThat(thrown).isSameAs(failure);
             verify(apiKeyService, never()).unregisterByApiProductId(any());
+        }
+    }
+
+    @Nested
+    class UnregisterByApiProductPlansTest {
+
+        @Test
+        void returns_complete_when_no_plan_is_given() {
+            cut.unregisterByApiProductPlans(PRODUCT_1, Set.of()).test().assertComplete();
+
+            verifyNoInteractions(subscriptionService, apiKeyService);
+        }
+
+        @Test
+        void evicts_subscriptions_and_api_keys_of_the_given_plans_without_hitting_the_repository() throws TechnicalException {
+            cut.unregisterByApiProductPlans(PRODUCT_1, Set.of(PLAN_1)).test().assertComplete();
+
+            verify(subscriptionService).unregisterByApiProductPlans(PRODUCT_1, Set.of(PLAN_1));
+            verify(apiKeyService).unregisterByApiProductPlans(PRODUCT_1, Set.of(PLAN_1));
+            verify(subscriptionRepository, never()).searchAfter(any(), any(), any(), any(int.class));
+            verify(apiKeyRepository, never()).searchAfter(any(), any(), any(), any(int.class));
+        }
+
+        @Test
+        void keeps_evicting_the_api_keys_when_evicting_the_subscriptions_fails() {
+            doThrow(new IllegalStateException("subscription cache unavailable"))
+                .when(subscriptionService)
+                .unregisterByApiProductPlans(PRODUCT_1, Set.of(PLAN_1));
+
+            cut.unregisterByApiProductPlans(PRODUCT_1, Set.of(PLAN_1)).test().assertComplete();
+
+            verify(apiKeyService).unregisterByApiProductPlans(PRODUCT_1, Set.of(PLAN_1));
+        }
+
+        @Test
+        void completes_when_evicting_the_api_keys_fails_with_an_error() {
+            doThrow(new NoSuchFieldError("BCObjectIdentifiers.sphincsPlus_sha2_128s_r3"))
+                .when(apiKeyService)
+                .unregisterByApiProductPlans(PRODUCT_1, Set.of(PLAN_1));
+
+            cut.unregisterByApiProductPlans(PRODUCT_1, Set.of(PLAN_1)).test().assertComplete();
+
+            verify(subscriptionService).unregisterByApiProductPlans(PRODUCT_1, Set.of(PLAN_1));
         }
     }
 
