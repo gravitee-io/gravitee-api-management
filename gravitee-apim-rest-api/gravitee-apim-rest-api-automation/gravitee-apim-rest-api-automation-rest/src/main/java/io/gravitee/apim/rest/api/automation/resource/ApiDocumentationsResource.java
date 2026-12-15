@@ -22,6 +22,7 @@ import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
 import io.gravitee.apim.core.portal_page.query_service.PortalPageContentQueryService;
 import io.gravitee.apim.core.portal_page.use_case.CreateOrUpdateApiDocumentationUseCase;
 import io.gravitee.apim.core.portal_page.use_case.ValidateApiDocumentationUseCase;
+import io.gravitee.apim.rest.api.automation.helpers.ApiDocumentationOwnership;
 import io.gravitee.apim.rest.api.automation.helpers.ApiIdResolver;
 import io.gravitee.apim.rest.api.automation.mapper.ApiDocumentationMapper;
 import io.gravitee.apim.rest.api.automation.model.DocumentationSpec;
@@ -81,11 +82,9 @@ public class ApiDocumentationsResource extends AbstractResource {
         var documentationId = PortalPageContentId.of(
             HRIDToUUID.apiDocumentation().context(auditInfo).api(apiHrid).hrid(spec.getHrid()).id()
         );
-        requireCreateOrUpdateOn(
-            RolePermission.API_DOCUMENTATION,
-            apiId,
-            portalPageContentQueryService.findById(documentationId).isPresent()
-        );
+        var existing = portalPageContentQueryService.findById(documentationId);
+        ApiDocumentationOwnership.requireOwnedBy(existing, apiId, spec.getHrid());
+        requireCreateOrUpdateOn(RolePermission.API_DOCUMENTATION, apiId, existing.isPresent());
 
         var input = new CreateOrUpdateApiDocumentationUseCase.Input(
             auditInfo,
