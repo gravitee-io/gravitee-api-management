@@ -216,22 +216,24 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
     private AlertTriggerEntity create(final ExecutionContext executionContext, AlertTrigger alertTrigger) throws TechnicalException {
         final AlertTrigger createdAlert = alertTriggerRepository.create(alertTrigger);
 
-        final AlertTriggerEntity alertTriggerEntity = alertTriggerConverter.toAlertTriggerEntity(createdAlert);
+        pushToAlertEngine(executionContext, createdAlert);
 
-        fillNotificationsAndFilters(
-            executionContext,
-            alertTriggerEntity,
-            alertTriggerEntity.getReferenceType(),
-            alertTriggerEntity.getReferenceId(),
-            new HashMap<>()
-        );
+        return alertTriggerConverter.toAlertTriggerEntity(createdAlert);
+    }
 
+    /**
+     * Registers (or cancels) the trigger on the alerting system. Notifications and filters are filled on a dedicated copy,
+     * meant for the alerting system only: callers must return their own conversion of the stored trigger, never this enriched copy.
+     */
+    private void pushToAlertEngine(final ExecutionContext executionContext, final AlertTrigger alertTrigger) {
         // Obviously, we are not deploying rule templates :)
-        if (!alertTriggerEntity.isTemplate()) {
-            triggerOrCancelAlert(alertTriggerEntity);
+        if (alertTrigger.isTemplate()) {
+            return;
         }
 
-        return alertTriggerEntity;
+        final AlertTriggerEntity trigger = alertTriggerConverter.toAlertTriggerEntity(alertTrigger);
+        fillNotificationsAndFilters(executionContext, trigger, trigger.getReferenceType(), trigger.getReferenceId(), new HashMap<>());
+        triggerOrCancelAlert(trigger);
     }
 
     @Override
@@ -254,24 +256,11 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
             trigger.setType(alertToUpdate.getType());
             trigger.setUpdatedAt(new Date());
 
-            final AlertTriggerEntity alertTriggerEntity = alertTriggerConverter.toAlertTriggerEntity(
-                alertTriggerRepository.update(trigger)
-            );
+            final AlertTrigger updatedAlert = alertTriggerRepository.update(trigger);
 
-            fillNotificationsAndFilters(
-                executionContext,
-                alertTriggerEntity,
-                updateAlertTrigger.getReferenceType(),
-                updateAlertTrigger.getReferenceId(),
-                new HashMap<>()
-            );
+            pushToAlertEngine(executionContext, updatedAlert);
 
-            // Obviously, we are not deploying rule templates :)
-            if (!alertTriggerEntity.isTemplate()) {
-                triggerOrCancelAlert(alertTriggerEntity);
-            }
-
-            return alertTriggerEntity;
+            return alertTriggerConverter.toAlertTriggerEntity(updatedAlert);
         } catch (TechnicalException ex) {
             final String message = "An error occurs while trying to update an alert " + updateAlertTrigger;
             throw new TechnicalManagementException(message, ex);
