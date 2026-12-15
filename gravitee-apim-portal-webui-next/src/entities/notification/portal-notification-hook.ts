@@ -26,6 +26,9 @@ export interface NotificationInput {
   hooks: string[];
 }
 
+/** Companion hook marking that selected events should also be delivered by email. */
+export const EMAIL_NOTIFICATION_CHANNEL_HOOK = 'EMAIL_NOTIFICATIONS';
+
 export interface PortalNotificationHookCategory {
   name: string;
   hooks: PortalNotificationHook[];
@@ -225,9 +228,20 @@ function withCloseToExpiryDaysHook(hooks: readonly string[], eventId: string, pr
   return [...cleaned, `${prefix}${clampCloseToExpiryDays(days)}`];
 }
 
+export function isEmailNotificationEnabled(hooks: readonly string[]): boolean {
+  return hooks.includes(EMAIL_NOTIFICATION_CHANNEL_HOOK);
+}
+
+export function withEmailNotificationChannel(hooks: readonly string[], emailEnabled: boolean): string[] {
+  const withoutEmail = hooks.filter(hook => hook !== EMAIL_NOTIFICATION_CHANNEL_HOOK);
+  return emailEnabled ? [...withoutEmail, EMAIL_NOTIFICATION_CHANNEL_HOOK] : withoutEmail;
+}
+
 /** Strip companion/support hooks from the editable selection set. */
 export function visibleNotificationHooks(hooks: readonly string[]): string[] {
-  return hooks.filter(hook => !HIDDEN_HOOK_IDS.has(hook) && !isCompanionDaysHook(hook));
+  return hooks.filter(
+    hook => !HIDDEN_HOOK_IDS.has(hook) && !isCompanionDaysHook(hook) && hook !== EMAIL_NOTIFICATION_CHANNEL_HOOK,
+  );
 }
 
 /** Persist selected hooks plus companion day hooks for close-to-expiry events. */
@@ -236,18 +250,22 @@ export function persistNotificationHooks(
   subscriptionDays: number,
   certificateDays: number,
   apiKeyDays: number = DEFAULT_CLOSE_TO_EXPIRY_DAYS,
+  emailEnabled: boolean = isEmailNotificationEnabled(selectedHooks),
 ): string[] {
   const userHooks = visibleNotificationHooks(selectedHooks);
-  return withCloseToExpiryDaysHook(
+  return withEmailNotificationChannel(
     withCloseToExpiryDaysHook(
-      withCloseToExpiryDaysHook(userHooks, SUBSCRIPTION_CLOSE_TO_EXPIRY_HOOK_ID, SUBSCRIPTION_CLOSE_TO_EXPIRY_DAYS_PREFIX, subscriptionDays),
-      CERTIFICATE_CLOSE_TO_EXPIRY_HOOK_ID,
-      CERTIFICATE_CLOSE_TO_EXPIRY_DAYS_PREFIX,
-      certificateDays,
+      withCloseToExpiryDaysHook(
+        withCloseToExpiryDaysHook(userHooks, SUBSCRIPTION_CLOSE_TO_EXPIRY_HOOK_ID, SUBSCRIPTION_CLOSE_TO_EXPIRY_DAYS_PREFIX, subscriptionDays),
+        CERTIFICATE_CLOSE_TO_EXPIRY_HOOK_ID,
+        CERTIFICATE_CLOSE_TO_EXPIRY_DAYS_PREFIX,
+        certificateDays,
+      ),
+      APIKEY_CLOSE_TO_EXPIRY_HOOK_ID,
+      APIKEY_CLOSE_TO_EXPIRY_DAYS_PREFIX,
+      apiKeyDays,
     ),
-    APIKEY_CLOSE_TO_EXPIRY_HOOK_ID,
-    APIKEY_CLOSE_TO_EXPIRY_DAYS_PREFIX,
-    apiKeyDays,
+    emailEnabled,
   );
 }
 
@@ -340,6 +358,7 @@ export function withAllApiNotificationHooks(
     parseCloseToExpiryDays(existingHooks, SUBSCRIPTION_CLOSE_TO_EXPIRY_DAYS_PREFIX),
     parseCloseToExpiryDays(existingHooks, CERTIFICATE_CLOSE_TO_EXPIRY_DAYS_PREFIX),
     parseCloseToExpiryDays(existingHooks, APIKEY_CLOSE_TO_EXPIRY_DAYS_PREFIX),
+    isEmailNotificationEnabled(existingHooks),
   );
 }
 
@@ -352,5 +371,6 @@ export function withoutApiDistinctiveNotificationHooks(existingHooks: readonly s
     parseCloseToExpiryDays(existingHooks, SUBSCRIPTION_CLOSE_TO_EXPIRY_DAYS_PREFIX),
     parseCloseToExpiryDays(existingHooks, CERTIFICATE_CLOSE_TO_EXPIRY_DAYS_PREFIX),
     parseCloseToExpiryDays(existingHooks, APIKEY_CLOSE_TO_EXPIRY_DAYS_PREFIX),
+    isEmailNotificationEnabled(existingHooks),
   );
 }

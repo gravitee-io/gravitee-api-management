@@ -15,8 +15,8 @@
 -->
 <div class="notification-preferences">
   <p class="notification-preferences__intro next-gen-body" i18n="@@notificationsPreferencesIntro">
-    Choose which events should notify you. App preferences cover subscriptions and certificates; API preferences cover subscriptions, API
-    keys, and API lifecycle changes.
+    Choose which events should notify you in the portal. Optionally also receive them by email. App preferences cover subscriptions and
+    certificates; API preferences cover subscriptions, API keys, and API lifecycle changes.
   </p>
 
   <mat-button-toggle-group
@@ -78,6 +78,17 @@
       }
     </div>
   } @else if (effectiveApplicationId()) {
+    <mat-checkbox
+      class="notification-preferences__email"
+      [checked]="emailEnabled()"
+      (change)="toggleEmail($event.checked)"
+      data-testid="notification-preferences-email"
+    >
+      <span class="notification-preferences__email-label" i18n="@@notificationsPreferencesEmailLabel"
+        >Also send these notifications by email</span
+      >
+    </mat-checkbox>
+
     <div class="notification-preferences__hooks">
       @for (group of categoryGroups(); track group.name) {
         <section class="notification-preferences__category">

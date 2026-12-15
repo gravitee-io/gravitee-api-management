@@ -68,6 +68,14 @@
     color: app-theme.$paragraph-color;
   }
 
+  &__email {
+    align-self: flex-start;
+  }
+
+  &__email-label {
+    display: block;
+  }
+
   &__hooks {
     display: flex;
     flex-direction: column;

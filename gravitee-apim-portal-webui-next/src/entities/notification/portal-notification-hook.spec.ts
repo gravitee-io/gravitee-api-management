@@ -19,7 +19,9 @@ import {
   APIKEY_CLOSE_TO_EXPIRY_HOOK,
   buildPreferenceHookCategories,
   CERTIFICATE_CLOSE_TO_EXPIRY_HOOK,
+  EMAIL_NOTIFICATION_CHANNEL_HOOK,
   isApiCatalogNotificationSubscribed,
+  isEmailNotificationEnabled,
   parseCloseToExpiryDays,
   persistNotificationHooks,
   SUBSCRIPTION_CLOSE_TO_EXPIRY_DAYS_PREFIX,
@@ -94,14 +96,27 @@ describe('portal-notification-hook', () => {
     expect(parseCloseToExpiryDays(hooks, APIKEY_CLOSE_TO_EXPIRY_DAYS_PREFIX)).toBe(21);
   });
 
+  it('persists the email notification channel companion hook', () => {
+    const withEmail = persistNotificationHooks(['SUBSCRIPTION_ACCEPTED'], 30, 30, 30, true);
+    expect(isEmailNotificationEnabled(withEmail)).toBe(true);
+    expect(visibleNotificationHooks(withEmail)).toEqual(['SUBSCRIPTION_ACCEPTED']);
+    expect(withEmail).toContain(EMAIL_NOTIFICATION_CHANNEL_HOOK);
+
+    const withoutEmail = persistNotificationHooks(['SUBSCRIPTION_ACCEPTED', EMAIL_NOTIFICATION_CHANNEL_HOOK], 30, 30, 30, false);
+    expect(isEmailNotificationEnabled(withoutEmail)).toBe(false);
+    expect(withoutEmail).not.toContain(EMAIL_NOTIFICATION_CHANNEL_HOOK);
+  });
+
   it('merges and detects catalog API notification subscription state', () => {
-    const merged = withAllApiNotificationHooks(['SUBSCRIPTION_ACCEPTED']);
+    const merged = withAllApiNotificationHooks(['SUBSCRIPTION_ACCEPTED', EMAIL_NOTIFICATION_CHANNEL_HOOK]);
     expect(isApiCatalogNotificationSubscribed(merged)).toBe(true);
     expect(merged).toEqual(expect.arrayContaining(['API_STARTED', 'APIKEY_EXPIRED', 'SUBSCRIPTION_CLOSE_TO_EXPIRY']));
+    expect(isEmailNotificationEnabled(merged)).toBe(true);
 
     const cleared = withoutApiDistinctiveNotificationHooks(merged);
     expect(isApiCatalogNotificationSubscribed(cleared)).toBe(false);
     expect(cleared).toContain('SUBSCRIPTION_ACCEPTED');
     expect(cleared).not.toContain('API_STARTED');
+    expect(isEmailNotificationEnabled(cleared)).toBe(true);
   });
 });

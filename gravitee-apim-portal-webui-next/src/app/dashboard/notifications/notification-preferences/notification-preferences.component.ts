@@ -37,6 +37,7 @@ import {
   MAX_CLOSE_TO_EXPIRY_DAYS,
   MIN_CLOSE_TO_EXPIRY_DAYS,
   parseCloseToExpiryDays,
+  isEmailNotificationEnabled,
   persistNotificationHooks,
   PortalNotificationHook,
   SUBSCRIPTION_CLOSE_TO_EXPIRY_DAYS_PREFIX,
@@ -82,6 +83,7 @@ export class NotificationPreferencesComponent {
   protected readonly selectedApiId = signal<string | null>(null);
   protected readonly selectedApplicationId = signal<string | null>(null);
   protected readonly draftHooks = signal<string[]>([]);
+  protected readonly emailEnabled = signal(false);
   protected readonly subscriptionDays = signal(DEFAULT_CLOSE_TO_EXPIRY_DAYS);
   protected readonly certificateDays = signal(DEFAULT_CLOSE_TO_EXPIRY_DAYS);
   protected readonly apiKeyDays = signal(DEFAULT_CLOSE_TO_EXPIRY_DAYS);
@@ -200,6 +202,7 @@ export class NotificationPreferencesComponent {
     const savedApiKeyDays = parseCloseToExpiryDays(saved, APIKEY_CLOSE_TO_EXPIRY_DAYS_PREFIX);
     return (
       savedVisible !== draftVisible ||
+      isEmailNotificationEnabled(saved) !== this.emailEnabled() ||
       savedSubscriptionDays !== this.subscriptionDays() ||
       savedCertificateDays !== this.certificateDays() ||
       savedApiKeyDays !== this.apiKeyDays()
@@ -215,6 +218,7 @@ export class NotificationPreferencesComponent {
         return;
       }
       this.draftHooks.set(visibleNotificationHooks(hooks));
+      this.emailEnabled.set(isEmailNotificationEnabled(hooks));
       this.subscriptionDays.set(parseCloseToExpiryDays(hooks, SUBSCRIPTION_CLOSE_TO_EXPIRY_DAYS_PREFIX));
       this.certificateDays.set(parseCloseToExpiryDays(hooks, CERTIFICATE_CLOSE_TO_EXPIRY_DAYS_PREFIX));
       this.apiKeyDays.set(parseCloseToExpiryDays(hooks, APIKEY_CLOSE_TO_EXPIRY_DAYS_PREFIX));
@@ -233,6 +237,7 @@ export class NotificationPreferencesComponent {
     this.applicationControl.setValue(null);
     this.apiControl.setValue(null);
     this.draftHooks.set([]);
+    this.emailEnabled.set(false);
     this.clearFeedback();
   }
 
@@ -244,6 +249,12 @@ export class NotificationPreferencesComponent {
   protected onApiChange(apiId: string | null): void {
     this.selectedApiId.set(apiId);
     this.draftHooks.set([]);
+    this.emailEnabled.set(false);
+    this.clearFeedback();
+  }
+
+  protected toggleEmail(enabled: boolean): void {
+    this.emailEnabled.set(enabled);
     this.clearFeedback();
   }
 
@@ -291,7 +302,13 @@ export class NotificationPreferencesComponent {
 
     this.clearFeedback();
     this.saving.set(true);
-    const hooks = persistNotificationHooks(this.draftHooks(), this.subscriptionDays(), this.certificateDays(), this.apiKeyDays());
+    const hooks = persistNotificationHooks(
+      this.draftHooks(),
+      this.subscriptionDays(),
+      this.certificateDays(),
+      this.apiKeyDays(),
+      this.emailEnabled(),
+    );
 
     this.applicationNotificationService
       .updateNotifications(applicationId, hooks)
@@ -302,6 +319,7 @@ export class NotificationPreferencesComponent {
       .subscribe({
         next: saved => {
           this.draftHooks.set(visibleNotificationHooks(saved));
+          this.emailEnabled.set(isEmailNotificationEnabled(saved));
           this.subscriptionDays.set(parseCloseToExpiryDays(saved, SUBSCRIPTION_CLOSE_TO_EXPIRY_DAYS_PREFIX));
           this.certificateDays.set(parseCloseToExpiryDays(saved, CERTIFICATE_CLOSE_TO_EXPIRY_DAYS_PREFIX));
           this.apiKeyDays.set(parseCloseToExpiryDays(saved, APIKEY_CLOSE_TO_EXPIRY_DAYS_PREFIX));
@@ -319,6 +337,7 @@ export class NotificationPreferencesComponent {
   protected reset(): void {
     const hooks = this.selectedHooksResource.value() ?? [];
     this.draftHooks.set(visibleNotificationHooks(hooks));
+    this.emailEnabled.set(isEmailNotificationEnabled(hooks));
     this.subscriptionDays.set(parseCloseToExpiryDays(hooks, SUBSCRIPTION_CLOSE_TO_EXPIRY_DAYS_PREFIX));
     this.certificateDays.set(parseCloseToExpiryDays(hooks, CERTIFICATE_CLOSE_TO_EXPIRY_DAYS_PREFIX));
     this.apiKeyDays.set(parseCloseToExpiryDays(hooks, APIKEY_CLOSE_TO_EXPIRY_DAYS_PREFIX));
