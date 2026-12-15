@@ -14,7 +14,7 @@
         "filter" : [
         {
           "term" : {
-            "api": "${query.root().id()}"
+            "api": "${query.root().id()?json_string}"
           }
         }
 <#if query.from()?has_content>
