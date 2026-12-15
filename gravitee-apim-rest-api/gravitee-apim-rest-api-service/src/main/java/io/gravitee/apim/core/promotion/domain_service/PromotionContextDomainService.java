@@ -36,6 +36,7 @@ import io.gravitee.apim.core.promotion.query_service.PromotionQueryService;
 import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -403,14 +404,28 @@ public class PromotionContextDomainService {
 
             var definitionVersionNode = root.findValue("definitionVersion");
             if (definitionVersionNode != null && !definitionVersionNode.isNull()) {
-                return DefinitionVersion.valueOf(definitionVersionNode.asText());
+                return toDefinitionVersion(definitionVersionNode.asText());
             }
         } catch (Exception e) {
+            log.error("Could not read the definition version of promotion [{}]", promotion.getId(), e);
             throw new TechnicalManagementException(
-                "An error occurred while try to parse promotion definition version " + promotion.getId()
+                "An error occurred while try to parse promotion definition version " + promotion.getId(),
+                e
             );
         }
 
         throw new IllegalStateException("Could not determine definition version for promotion " + promotion.getId());
+    }
+
+    /** APIM exports the enum name ("V4"), but a definition serialised with the model's own Jackson mapping holds the label ("4.0.0"). */
+    private static DefinitionVersion toDefinitionVersion(String value) {
+        var byLabel = DefinitionVersion.valueOfLabel(value);
+        if (byLabel != null) {
+            return byLabel;
+        }
+        return Arrays.stream(DefinitionVersion.values())
+            .filter(version -> version.name().equals(value))
+            .findFirst()
+            .orElseThrow(() -> new IllegalArgumentException("Unknown definition version [" + value + "]"));
     }
 }
