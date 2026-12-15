@@ -209,12 +209,55 @@ public class MediaOwnershipUpgraderTest extends AbstractManagementRepositoryTest
     }
 
     @Test
+    public void should_report_a_stored_environment_that_contradicts_the_api_even_when_it_no_longer_exists() throws Exception {
+        givenMedia("unknown-environment-of-another-api-media", new Document("api", "api-1").append("environment", "deleted-env"));
+
+        assertThat(upgrader.upgrade()).isTrue();
+
+        assertThat(warnings()).contains(
+            "1 media without a tenant owner (stored owner contradicts their API or environment): [unknown-environment-of-another-api-media]"
+        );
+    }
+
+    @Test
+    public void should_report_the_media_of_an_api_without_environment_as_having_no_known_api() throws Exception {
+        mongoTemplate.getCollection(apisCollection).insertOne(new Document("_id", "api-without-environment"));
+        givenMedia("api-without-environment-media", new Document("api", "api-without-environment"));
+
+        assertThat(upgrader.upgrade()).isTrue();
+
+        assertThat(warnings()).contains("1 media without a tenant owner (owning API no longer exists): [api-without-environment-media]");
+    }
+
+    @Test
     public void should_report_nothing_when_every_media_is_resolved() throws Exception {
         givenMedia("api-media", new Document("api", "api-1"));
 
         assertThat(upgrader.upgrade()).isTrue();
 
         assertThat(warnings()).isEmpty();
+    }
+
+    @Test
+    public void should_not_overwrite_an_environment_set_alone_after_the_media_was_read() {
+        givenMedia("api-media", new Document("api", "api-1"));
+        var resolution = upgrader.resolve(mediaFile("api-media"));
+        mongoTemplate.getCollection(MEDIA_FILES).updateOne(new Document("_id", "api-media"), Updates.set("metadata.environment", "env-x"));
+
+        mongoTemplate.getCollection(MEDIA_FILES).bulkWrite(List.of(resolution.update()));
+
+        assertThat(ownerOf("api-media")).containsExactly("env-x", null);
+    }
+
+    @Test
+    public void should_not_overwrite_an_organization_set_alone_after_the_media_was_read() {
+        givenMedia("api-media", new Document("api", "api-1"));
+        var resolution = upgrader.resolve(mediaFile("api-media"));
+        mongoTemplate.getCollection(MEDIA_FILES).updateOne(new Document("_id", "api-media"), Updates.set("metadata.organization", "org-x"));
+
+        mongoTemplate.getCollection(MEDIA_FILES).bulkWrite(List.of(resolution.update()));
+
+        assertThat(ownerOf("api-media")).containsExactly(null, "org-x");
     }
 
     @Test
