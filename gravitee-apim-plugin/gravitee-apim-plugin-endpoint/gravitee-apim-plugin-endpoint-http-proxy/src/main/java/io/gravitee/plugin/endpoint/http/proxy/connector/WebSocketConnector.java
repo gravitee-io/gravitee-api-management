@@ -94,11 +94,9 @@ public class WebSocketConnector extends HttpConnector {
             final String endpointUri = buildWebSocketUri(options);
             ctx.metrics().setEndpoint(endpointUri);
 
-            // Vert.x parses the target with java.net.URI only after taking a connection from the pool
-            // (Http1xClientConnection.toWebSocket). That catch reports the error and neither fails the connect
-            // promise nor closes the connection, so the pool slot is never released. A target it cannot parse — a raw
-            // "<" in the query, for instance — has to be rejected before then, or maxConcurrentConnections such
-            // upgrades exhaust the endpoint and later ones wait until the gateway restarts (APIM-17021).
+            // Vert.x parses the target with java.net.URI only after taking a pooled connection
+            // (Http1xClientConnection.toWebSocket) and never releases that connection when the parse fails:
+            // reject an unparsable target before connecting.
             final URISyntaxException invalidUri = invalidWebSocketUri(options);
             if (invalidUri != null) {
                 // reason and index only: the exception message repeats the raw query, which may carry a secret.
@@ -110,6 +108,9 @@ public class WebSocketConnector extends HttpConnector {
                         invalidUri.getReason(),
                         invalidUri.getIndex()
                     );
+                // The caller is not upgraded. VertxWebSocket.close(int) completes without writing a status until then,
+                // so interruptWith is what returns the 400. The other error paths close first because they run after
+                // the backend handshake has started.
                 return ctx.interruptWith(
                     new ExecutionFailure(HttpStatusCode.BAD_REQUEST_400)
                         .key(HTTP_PROXY_WEBSOCKET_INVALID_URI)
@@ -225,16 +226,13 @@ public class WebSocketConnector extends HttpConnector {
     }
 
     /**
-     * Vert.x runs these parses in {@code Http1xClientConnection.toWebSocket} only after the pool has handed out a
-     * connection: the request target, then — when that target is relative — an absolute URI built from the backend address.
+     * {@code Http1xClientConnection.toWebSocket} parses the request target with {@code java.net.URI} only after the
+     * pool has handed out a connection. The absolute URI Vert.x builds afterwards is not checked here: it is assembled
+     * from the connection address, which this connector does not have yet, and a target that parses does not fail it.
      */
     private URISyntaxException invalidWebSocketUri(RequestOptions options) {
-        final String requestUri = options.getURI();
         try {
-            final URI parsed = new URI(requestUri);
-            if (!parsed.isAbsolute()) {
-                new URI((options.isSsl() ? "https:" : "http:") + "//" + defaultHost + ":" + defaultPort + requestUri);
-            }
+            new URI(options.getURI());
             return null;
         } catch (URISyntaxException e) {
             return e;
