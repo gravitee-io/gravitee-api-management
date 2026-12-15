@@ -13,7 +13,15 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import type { ModuleFederationConfig } from '@nx/module-federation';
+
+const OBSERVABILITY_LIBRARY = '@gravitee/gamma-lib-observability';
+
+/** The version Nx gives a shared npm package: its pin in the workspace's root package.json. */
+const rootPackageJson = JSON.parse(readFileSync(join(__dirname, '../../package.json'), 'utf8')) as { dependencies: Record<string, string> };
 
 const config: ModuleFederationConfig = {
     name: 'gravitee-gamma-module-apim',
@@ -30,6 +38,17 @@ const config: ModuleFederationConfig = {
                 strictVersion: false,
             },
         ],
+        // The export provider and the logs page that reads it must come from one copy of the library, so its export
+        // kit is shared like its main entry. Nx shares a subpath only when its export has a `default` condition, and
+        // the library's `./export` has `import` only, so it is declared here.
+        [
+            `${OBSERVABILITY_LIBRARY}/export`,
+            {
+                singleton: true,
+                strictVersion: false,
+                requiredVersion: rootPackageJson.dependencies[OBSERVABILITY_LIBRARY],
+            },
+        ],
     ],
     shared: (libraryName, sharedConfig) => {
         if (
@@ -39,7 +58,7 @@ const config: ModuleFederationConfig = {
                 'react-router-dom',
                 '@gravitee/graphene-core',
                 '@gravitee/graphene-charts',
-                '@gravitee/gamma-lib-observability',
+                OBSERVABILITY_LIBRARY,
                 '@monaco-editor/react',
             ].includes(libraryName)
         ) {
