@@ -33,7 +33,7 @@ The `useGammaModules` hook fetches the module list and registers remotes. It dep
 GET {gammaBaseURL}/organizations/{organizationId}/modules
 ```
 
-Returns `GammaModuleResponse[]`:
+Returns `GammaModuleResponse[]`, only the modules the organization's license covers: those whose `plugin.properties` `feature` it enables, and those declaring none (for now, the `ai-gateway-*` tiers only get the account ones).
 
 ```ts
 interface GammaModuleResponse {

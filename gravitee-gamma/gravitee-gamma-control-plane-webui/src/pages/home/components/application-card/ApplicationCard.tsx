@@ -60,7 +60,7 @@ function MetricsSkeleton() {
  * Four visual states:
  *  - **Metrics view** (`to !== null` and has data): live stats + "Open" CTA.
  *  - **Empty state** (`to !== null` but no data): description + module-specific CTA.
- *  - **Locked** (`to === null`): description + "Upgrade to access" CTA opening the upgrade dialog.
+ *  - **Locked** (`to === null`): description, with an "Upgrade to access" CTA opening the upgrade dialog if it has one.
  *    A module is locked when it is absent from `/modules`, i.e. not covered by the organization license.
  */
 export function ApplicationCard({
