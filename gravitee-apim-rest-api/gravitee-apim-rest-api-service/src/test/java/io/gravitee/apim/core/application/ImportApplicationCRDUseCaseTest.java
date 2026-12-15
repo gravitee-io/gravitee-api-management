@@ -501,6 +501,18 @@ class ImportApplicationCRDUseCaseTest {
         }
 
         @Test
+        void should_refuse_leaving_out_the_settings_when_subscriptions_use_the_client_id_as_the_import_does() {
+            applicationCrudService.initWith(List.of(anApplicationCRD()));
+            doThrow(new ApplicationClientIdException("Can't update application because client_id is missing and it has subscriptions"))
+                .when(applicationService)
+                .refuseClientIdRemovalWithSubscriptions(any(), eq(APP_ID));
+            var crd = anApplicationCRD();
+            crd.setSettings(null);
+
+            assertRefusedAsByTheImport(crd, "Can't update application because client_id is missing and it has subscriptions");
+        }
+
+        @Test
         void should_refuse_a_metadata_name_a_stored_one_takes_ignoring_case_as_the_import_does() {
             applicationCrudService.initWith(List.of(anApplicationCRD()));
             applicationMetadataQueryService.initWith(List.of(aStoredMetadata("a")));
