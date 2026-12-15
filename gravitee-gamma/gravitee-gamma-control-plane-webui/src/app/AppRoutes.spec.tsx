@@ -18,6 +18,8 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { MemoryRouter, useNavigate, type NavigateFunction } from 'react-router-dom';
 
+import { licenseService } from '@gravitee/gamma-modules-sdk';
+
 import { AppRoutes } from './AppRoutes';
 import { useAuthStore } from '../features/auth/auth.store';
 import { redirectToPortalNextEditor } from '../features/modules/portal-next';
@@ -339,6 +341,63 @@ describe('AppRoutes, Account Management', () => {
         ]);
 
         renderApp('/account/overview');
+
+        await waitFor(() => expect(lastPath).toBe('/environments/env-1/home'));
+    });
+});
+
+describe('AppRoutes landing page', () => {
+    let lastPath = '';
+    const moduleResponse = (id: string) => ({
+        id,
+        name: id,
+        version: '1.0.0',
+        mfManifest: { name: id, exposes: [{ name: './App' }] },
+    });
+
+    beforeEach(() => {
+        mockLoadRemote.mockResolvedValue({ default: MockRemoteModule });
+        useAuthStore.setState({ user: buildUser(), initialized: true });
+        seedEnvironments();
+        lastPath = '';
+    });
+
+    afterEach(() => act(() => licenseService.setLicense(null)));
+
+    function renderLandingAt(path: string) {
+        render(
+            <MemoryRouter initialEntries={[path]}>
+                <PathnameProbe onPath={path => (lastPath = path)} />
+                <AppRoutes />
+            </MemoryRouter>,
+        );
+    }
+
+    it.each(['/', '/environments/env-1', '/environments/env-1/unknown'])('should open AI Gateway from %s when it is alone', async path => {
+        licenseService.setLicense({ tier: 'ai-gateway-free', packs: [], features: [] });
+        respondWith('get', `${TEST_GAMMA_BASE}/modules`, [moduleResponse('aihub')]);
+
+        renderLandingAt(path);
+
+        expect(await screen.findByText('Remote module')).toBeTruthy();
+        expect(lastPath).toBe('/environments/env-1/aihub');
+    });
+
+    it('should open Home when AI Gateway is not deployed', async () => {
+        licenseService.setLicense({ tier: 'ai-gateway-free', packs: [], features: [] });
+        respondWith('get', `${TEST_GAMMA_BASE}/modules`, [moduleResponse('account')]);
+
+        renderLandingAt('/');
+
+        await waitFor(() => expect(lastPath).toBe('/environments/env-1/home'));
+        expect(await screen.findByRole('heading', { level: 1, name: /Welcome back/ })).toBeTruthy();
+    });
+
+    it('should open Home on any other tier', async () => {
+        licenseService.setLicense({ tier: 'universe', packs: [], features: [] });
+        respondWith('get', `${TEST_GAMMA_BASE}/modules`, [moduleResponse('aihub')]);
+
+        renderLandingAt('/');
 
         await waitFor(() => expect(lastPath).toBe('/environments/env-1/home'));
     });

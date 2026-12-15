@@ -30,8 +30,7 @@ export interface Application {
     };
     /**
      * Upsell content shown in the upgrade dialog. Present only for license-gated modules.
-     * Core modules that always ship with the installation (e.g. API Management, Platform) omit it
-     * and are therefore never rendered in the locked state.
+     * The others (e.g. API Management, Platform) omit it: locked, their card has no upgrade action.
      */
     readonly upgrade?: {
         readonly features: readonly string[];
@@ -119,7 +118,7 @@ const CARD_CONTENT: Record<Exclude<ModuleId, typeof MODULE_WITHOUT_CARD>, CardCo
 
 /**
  * One card per catalog product that has one, in catalog order — the same order as the app switcher.
- * A license-gated card whose `moduleId` is absent from `GET /organizations/{orgId}/modules` renders locked.
+ * A card whose `moduleId` is absent from `GET /organizations/{orgId}/modules` renders locked.
  */
 export const APPLICATIONS: readonly Application[] = MODULE_CATALOG.flatMap(product =>
     product.id === MODULE_WITHOUT_CARD

@@ -21,12 +21,13 @@ import { Suspense, useCallback, useEffect, useMemo } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 
 import { ContentSkeleton } from './ContentSkeleton';
-import { ShellAppContextBar, type OtherProduct } from './ShellAppContextBar';
+import { ShellAppContextBar, type OtherProduct, type ShellApp } from './ShellAppContextBar';
 import { UserMenu } from './UserMenu';
 import { useAvatarCacheBust, useLogout, useUser } from '../../features/auth';
 import { useEnvironmentStore } from '../../features/environment/environment.store';
 import { getPrimaryHrid } from '../../features/environment/environment.utils';
 import { useCurrentEnvHrid } from '../../features/environment/useCurrentEnvHrid';
+import { useAiGatewayPlan, type AiGatewayPlan } from '../../features/license/ai-gateway-plan';
 import {
     PORTALS_MODULE_ID,
     HOME_ICON,
@@ -34,7 +35,9 @@ import {
     PRODUCT_WITHOUT_MODULE_ICONS,
     buildPortalNextEditorUrl,
     findModuleProduct,
+    AI_GATEWAY_MODULE_ID,
     findProductsToOffer,
+    findProductsToOfferWithAiGateway,
     getModuleLabel,
     isAccountModule,
     modulePath,
@@ -69,7 +72,11 @@ function appPath(appKey: string, envHrid: string, modules: readonly GammaModule[
     return module ? modulePath(module, envHrid) : `/environments/${envHrid}/home`;
 }
 
-function buildAppDefinitions(modules: readonly GammaModule[], appHref: (appKey: string) => string | undefined) {
+function buildAppDefinitions(
+    modules: readonly GammaModule[],
+    appHref: (appKey: string) => string | undefined,
+    aiGatewayPlan: AiGatewayPlan | undefined,
+): ShellApp[] {
     const accountModule = modules.find(isAccountModule);
     // Home is environment-scoped: next to the account module it is one more app of the grid.
     const pinnedAccountModule = accountModule
@@ -94,13 +101,19 @@ function buildAppDefinitions(modules: readonly GammaModule[], appHref: (appKey: 
                 description: product?.tagline ?? m.name,
                 icon: moduleIcon(m.id),
                 href: appHref(m.id),
+                plan: m.id === AI_GATEWAY_MODULE_ID ? aiGatewayPlan : undefined,
             };
         }),
     ];
 }
 
-function buildOtherProducts(modules: readonly GammaModule[], activeAppKey: string): OtherProduct[] {
-    return findProductsToOffer(modules).map(product => ({
+function buildOtherProducts(
+    modules: readonly GammaModule[],
+    activeAppKey: string,
+    aiGatewayPlan: AiGatewayPlan | undefined,
+): OtherProduct[] {
+    const products = aiGatewayPlan ? findProductsToOfferWithAiGateway(modules) : findProductsToOffer(modules);
+    return products.map(product => ({
         key: product.id,
         label: product.label,
         description: product.tagline,
@@ -171,24 +184,29 @@ function ShellLayoutInner({ modules }: { readonly modules: readonly GammaModule[
     const envHrid = useCurrentEnvHrid();
     const moduleListStatus = useModulesStore(s => s.listStatus);
 
+    const aiGatewayPlan = useAiGatewayPlan();
     const toHref = useToHref();
     const consoleUrl = config?.consoleUrl;
     const apps = useMemo(
         () =>
-            buildAppDefinitions(modules, appKey => {
-                if (appKey === PORTALS_MODULE_ID) {
-                    return consoleUrl ? buildPortalNextEditorUrl(consoleUrl, envHrid) : undefined;
-                }
-                return toHref(appPath(appKey, envHrid, modules));
-            }),
-        [consoleUrl, modules, toHref, envHrid],
+            buildAppDefinitions(
+                modules,
+                appKey => {
+                    if (appKey === PORTALS_MODULE_ID) {
+                        return consoleUrl ? buildPortalNextEditorUrl(consoleUrl, envHrid) : undefined;
+                    }
+                    return toHref(appPath(appKey, envHrid, modules));
+                },
+                aiGatewayPlan,
+            ),
+        [consoleUrl, modules, toHref, envHrid, aiGatewayPlan],
     );
     const activeAppKey = useMemo(() => resolveActiveAppKey(pathname, envHrid, modules), [pathname, envHrid, modules]);
     const productLinksEnabled = config?.productLinksEnabled === true;
     // Until the list is read, no product can be said to be missing: the menu lists the modules it has, as before.
     const otherProducts = useMemo(
-        () => (productLinksEnabled && moduleListStatus === 'loaded' ? buildOtherProducts(modules, activeAppKey) : []),
-        [productLinksEnabled, moduleListStatus, modules, activeAppKey],
+        () => (productLinksEnabled && moduleListStatus === 'loaded' ? buildOtherProducts(modules, activeAppKey, aiGatewayPlan) : []),
+        [productLinksEnabled, moduleListStatus, modules, activeAppKey, aiGatewayPlan],
     );
     const isAccountScoped = modules.some(m => m.id === activeAppKey && isAccountModule(m));
 
@@ -256,6 +274,8 @@ function ShellLayoutInner({ modules }: { readonly modules: readonly GammaModule[
                     appContext={
                         <ShellAppContextBar
                             apps={apps}
+                            // With AI Gateway alone, the logo opens it and the menu lists products only.
+                            unlistedAppKey={aiGatewayPlan ? GAMMA_APP_KEY : undefined}
                             otherProducts={otherProducts}
                             activeAppKey={activeAppKey}
                             onAppChange={handleAppChange}
