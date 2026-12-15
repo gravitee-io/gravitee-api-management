@@ -107,4 +107,5 @@ public class UpgraderOrder {
     public static final int LIVE_SESSION_PERMISSION_UPGRADER = 970;
     public static final int ENVIRONMENT_USER_DOCUMENTATION_PERMISSION_UPGRADER = 971;
     public static final int CLIENT_CERTIFICATE_PERMISSION_UPGRADER = 972;
+    public static final int API_PUBLISHER_GUARDRAIL_READ_ONLY_UPGRADER = 973;
 }
