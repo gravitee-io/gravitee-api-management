@@ -14,16 +14,9 @@
  * limitations under the License.
  */
 import { useModuleRouting } from '@gravitee/gamma-modules-sdk/routing';
-import {
-    buildLinearBreadcrumbs,
-    ContextSidebar,
-    ContextToggleButton,
-    type NavGroup,
-    SidebarNavigation,
-    useLayoutConfig,
-} from '@gravitee/graphene-core';
+import { buildLinearBreadcrumbs, ContextSidebar, type NavGroup, SidebarNavigation, useLayoutConfig } from '@gravitee/graphene-core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { createContext, type ReactElement, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, type ReactElement, useCallback, useContext, useEffect, useMemo } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 
 import { permissionService, useEnvironment, useHasFeature, useHasPermission } from '@gravitee/gamma-modules-sdk';
@@ -293,8 +286,6 @@ interface PlatformNavContextValue {
     readonly activeSection: PlatformNavSection | undefined;
     readonly navigateToKey: (key: string) => void;
     readonly hrefForKey: (key: string) => string;
-    readonly contextExpanded: boolean;
-    readonly toggleContext: () => void;
     readonly permissionsReady: boolean;
     readonly landingNavKey: string | undefined;
 }
@@ -320,8 +311,6 @@ function ModuleLayout() {
     }, [env?.id]);
 
     const permissionsReady = useEnvironmentPermissionsReady();
-    const [contextExpanded, setContextExpanded] = useState(true);
-    const toggleContext = useCallback(() => setContextExpanded(expanded => !expanded), []);
 
     // Only probe the resource once the permission map already says "yes" — that's the only case where a
     // 403 here would disagree with it. Probing unconditionally would hit both list APIs on every platform
@@ -448,12 +437,10 @@ function ModuleLayout() {
             activeSection,
             navigateToKey,
             hrefForKey,
-            contextExpanded,
-            toggleContext,
             permissionsReady,
             landingNavKey,
         }),
-        [activeNavKey, activeSection, contextExpanded, hrefForKey, landingNavKey, navigateToKey, permissionsReady, toggleContext],
+        [activeNavKey, activeSection, hrefForKey, landingNavKey, navigateToKey, permissionsReady],
     );
 
     return (
@@ -464,7 +451,7 @@ function ModuleLayout() {
 }
 
 function PlatformSectionLayout() {
-    const { activeNavKey, activeSection, navigateToKey, hrefForKey, contextExpanded, toggleContext } = usePlatformNavContext();
+    const { activeNavKey, activeSection, navigateToKey, hrefForKey } = usePlatformNavContext();
     const navigate = useNavigate();
     const groups = useMemo(
         () =>
@@ -486,18 +473,17 @@ function PlatformSectionLayout() {
             breadcrumbs,
             ...(hasContextNav && activeSection
                 ? {
+                      // Graphene's single sidebar carries its own collapse toggle and its link back to the module's.
                       viewMode: 'context' as const,
-                      contextExpanded,
                       contextSidebar: (
                           <ContextSidebar>
                               <SidebarNavigation groups={groups} activeItemKey={activeNavKey} onItemSelect={navigateToKey} />
                           </ContextSidebar>
                       ),
-                      leading: <ContextToggleButton expanded={contextExpanded} onToggle={toggleContext} />,
                   }
                 : {}),
         },
-        [activeNavKey, breadcrumbs, contextExpanded, groups, hasContextNav, navigateToKey, toggleContext],
+        [activeNavKey, breadcrumbs, groups, hasContextNav, navigateToKey],
     );
 
     return <Outlet />;
