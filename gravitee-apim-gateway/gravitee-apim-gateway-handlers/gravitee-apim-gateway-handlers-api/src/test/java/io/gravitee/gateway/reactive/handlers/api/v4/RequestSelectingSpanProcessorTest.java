@@ -36,6 +36,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -198,6 +199,24 @@ class RequestSelectingSpanProcessorTest {
         }
 
         @Test
+        void should_forward_a_span_starting_under_an_ended_span_of_a_kept_request_with_its_own_children() {
+            // Given
+            processor(KEEP_WHEN_MARKED, 100, () -> false);
+            var root = startRoot("root");
+            var cutStep = startChild(root, "cut-step");
+            cutStep.end();
+
+            // When
+            var lateFlow = startChild(cutStep, "late-flow");
+            endChild(lateFlow, "late-step");
+            lateFlow.end();
+            endRoot(root, true);
+
+            // Then
+            assertThat(exporter.names()).containsExactly("cut-step", "late-step", "late-flow", "root");
+        }
+
+        @Test
         void should_not_forward_a_child_ending_after_its_kept_root() {
             // Given
             processor(KEEP_WHEN_MARKED, 100, () -> false);
@@ -313,7 +332,7 @@ class RequestSelectingSpanProcessorTest {
 
             // When
             endChild(root, "overflowing-child");
-            collectGarbageUntilCleared(held);
+            collectGarbageUntilCleared(List.of(held));
 
             // Then
             assertThat(held.get()).isNull();
@@ -422,6 +441,130 @@ class RequestSelectingSpanProcessorTest {
     }
 
     @Nested
+    class Release {
+
+        @Test
+        void should_forget_the_span_ids_of_a_decided_request_those_of_its_open_and_late_spans_included() {
+            // Given
+            processor(KEEP_WHEN_MARKED, 100, () -> false);
+            var root = startRoot("root");
+            var spanIds = startEndedLateAndOpenSpans(root);
+
+            // When
+            endRoot(root, false);
+
+            // Then
+            assertForgotten(spanIds);
+        }
+
+        @Test
+        void should_forget_the_span_ids_of_a_request_dropped_by_the_bound_before_its_root_ends() {
+            // Given
+            processor(KEEP_WHEN_MARKED, 3, () -> false);
+            var root = startRoot("root");
+            var spanIds = startEndedLateAndOpenSpans(root);
+
+            // When
+            endChild(root, "overflowing-child");
+
+            // Then
+            assertForgotten(spanIds);
+        }
+
+        @Test
+        void should_forget_the_span_ids_of_a_request_dropped_by_a_suspension_before_its_root_ends() {
+            // Given
+            var suspended = new AtomicBoolean(false);
+            processor(KEEP_WHEN_MARKED, 100, suspended::get);
+            var root = startRoot("root");
+            var spanIds = startEndedLateAndOpenSpans(root);
+
+            // When
+            suspended.set(true);
+            endChild(root, "child-ending-while-suspended");
+
+            // Then
+            assertForgotten(spanIds);
+        }
+
+        @Test
+        void should_forget_the_span_ids_of_the_pending_requests_on_shutdown() {
+            // Given
+            var processor = processor(KEEP_WHEN_MARKED, 100, () -> false);
+            var root = startRoot("root");
+            var spanIds = startEndedLateAndOpenSpans(root);
+
+            // When
+            processor.shutdown().join(1, TimeUnit.SECONDS);
+
+            // Then
+            assertForgotten(spanIds);
+        }
+
+        @Test
+        void should_forget_the_span_ids_of_requests_decided_while_their_late_spans_start_on_another_thread() throws Exception {
+            // Given
+            processor(KEEP_WHEN_MARKED, 100, () -> false);
+            var spanIds = new ArrayList<WeakReference<String>>();
+            var lateSpans = Executors.newSingleThreadExecutor();
+
+            // When
+            try {
+                for (int i = 0; i < 2_000; i++) {
+                    spanIds.addAll(startLateSpansWhileRootEnds(lateSpans));
+                }
+            } finally {
+                lateSpans.shutdownNow();
+                assertThat(lateSpans.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+            }
+
+            // Then
+            assertForgotten(spanIds);
+        }
+
+        private List<WeakReference<String>> startEndedLateAndOpenSpans(final Span root) {
+            var ended = startChild(root, "ended");
+            ended.end();
+            var late = startChild(ended, "late");
+            late.end();
+            var open = startChild(root, "open");
+            return List.of(spanId(ended), spanId(late), spanId(open));
+        }
+
+        /**
+         * Spans keep starting until the root has ended, for one of them to start while its request is being released.
+         */
+        private List<WeakReference<String>> startLateSpansWhileRootEnds(final ExecutorService lateSpans) throws Exception {
+            var root = startRoot("root");
+            var ended = startChild(root, "ended");
+            ended.end();
+            var started = new CountDownLatch(100);
+            var rootEnded = new AtomicBoolean();
+            var late = lateSpans.submit(() -> {
+                var spanIds = new ArrayList<WeakReference<String>>();
+                while (!rootEnded.get()) {
+                    spanIds.add(spanId(startChild(ended, "late")));
+                    started.countDown();
+                }
+                return spanIds;
+            });
+            assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
+            endRoot(root, false);
+            rootEnded.set(true);
+            return late.get(10, TimeUnit.SECONDS);
+        }
+
+        private WeakReference<String> spanId(final Span span) {
+            return new WeakReference<>(span.getSpanContext().getSpanId());
+        }
+
+        private void assertForgotten(final List<WeakReference<String>> spanIds) {
+            collectGarbageUntilCleared(spanIds);
+            assertThat(spanIds).extracting(WeakReference::get).containsOnlyNulls();
+        }
+    }
+
+    @Nested
     class Lifecycle {
 
         @Test
@@ -500,8 +643,8 @@ class RequestSelectingSpanProcessorTest {
         return new WeakReference<>(child);
     }
 
-    private static void collectGarbageUntilCleared(final WeakReference<?> reference) {
-        for (int attempt = 0; attempt < 20 && reference.get() != null; attempt++) {
+    private static void collectGarbageUntilCleared(final List<? extends WeakReference<?>> references) {
+        for (int attempt = 0; attempt < 20 && references.stream().anyMatch(reference -> reference.get() != null); attempt++) {
             System.gc();
         }
     }
