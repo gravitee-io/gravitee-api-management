@@ -19,6 +19,8 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFunction } from 'react-router-dom';
 
+import { licenseService } from '@gravitee/gamma-modules-sdk';
+
 import { ShellLayout } from './ShellLayout';
 import { EnvironmentGuard } from '../../features/environment';
 import { useEnvironmentStore } from '../../features/environment/environment.store';
@@ -402,6 +404,53 @@ describe('ShellLayout app switcher, with products the organization does not have
                 'Identity and Access Management',
             ].map(label => expect.stringMatching(`^${label}`)),
         );
+    });
+
+    describe('with AI Gateway alone', () => {
+        const license = { tier: 'ai-gateway-free', packs: [], features: [] };
+
+        afterEach(() => act(() => licenseService.setLicense(null)));
+
+        it('should offer only the products with an overview page of their own', async () => {
+            licenseService.setLicense(license);
+            renderShellWith(['aihub'], '/environments/env-1/aihub');
+
+            await openAppSwitcher('AI Gateway');
+
+            expect(itemTexts(screen.getByRole('group', { name: 'More from Gravitee' }))).toEqual(
+                ['Agent Management', 'API Management', 'Event Stream Management', 'Authorization Management', 'Edge Management'].map(
+                    label => expect.stringMatching(`^${label}`),
+                ),
+            );
+        });
+
+        it.each([
+            ['ai-gateway-free', 'Free'],
+            ['ai-gateway-team', 'Team'],
+        ])('should show the plan of the %s tier beside AI Gateway, and leave Home out', async (tier, plan) => {
+            licenseService.setLicense({ ...license, tier });
+            renderShellWith(['aihub'], '/environments/env-1/aihub');
+
+            await openAppSwitcher('AI Gateway');
+
+            expect(within(screen.getByRole('menuitem', { name: /^AI Gateway/ })).getByText(plan)).toBeTruthy();
+            expect(screen.queryByRole('menuitem', { name: /^Home/ })).toBeNull();
+        });
+
+        it('should still name Home while one of its pages is open', async () => {
+            licenseService.setLicense(license);
+            renderShellWith(['aihub']);
+
+            expect(screen.getByRole('button', { name: 'Home' })).toBeTruthy();
+        });
+    });
+
+    it('should show no plan on another tier', async () => {
+        renderShellWith(['aihub', 'platform'], '/environments/env-1/aihub');
+
+        await openAppSwitcher('AI Gateway');
+
+        expect(screen.getByRole('menuitem', { name: /^AI Gateway/ }).textContent).not.toMatch(/Free|Team/);
     });
 
     it('should keep Home pinned above both sections', async () => {
