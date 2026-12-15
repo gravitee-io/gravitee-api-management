@@ -98,7 +98,10 @@ public class ValidateApplicationSettingsDomainServiceImpl implements ValidateApp
     public Result<Input> validateAndSanitize(Input input) {
         if (input.settings() == null) {
             // treat missing settings as a valid simple application to allow creation without explicit configuration
-            return Result.ofValue(input.sanitized(ApplicationSettings.builder().app(new SimpleApplicationSettings()).build()));
+            var sanitized = input.sanitized(ApplicationSettings.builder().app(new SimpleApplicationSettings()).build());
+            // The update then sets an application without client id
+            var errors = input.applicationId() == null ? List.<Error>of() : validateClientIdRemoval(input).stream().toList();
+            return Result.ofBoth(sanitized, errors);
         }
 
         if (countSettingsKinds(input.settings()) != 1) {
