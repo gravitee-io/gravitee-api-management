@@ -61,6 +61,10 @@ if [ "<< parameters.execution_mode >>" = "v3" ]; then
   echo "Disable v4 emulation engine on APIM Gateway and Rest API"
   export V4_EMULATION_ENGINE_DEFAULT=no
 fi
+if [ "<< parameters.execution_mode >>" = "v4-emulation-engine" ]; then
+  echo "Enable Gamma on Rest API, bridge server and client Gateway (only the bridge compose file reads it)"
+  export APIM_GAMMA_ENABLED=true
+fi
 if [ -z "<< parameters.apim_client_tag >>" ]; then
   APIM_REGISTRY=graviteeio.azurecr.io APIM_TAG=${dockerImageTag} APIM_CLIENT_REGISTRY=graviteeio.azurecr.io APIM_CLIENT_TAG=${dockerImageTag} yarn test:api:<< parameters.database >>
 else 
