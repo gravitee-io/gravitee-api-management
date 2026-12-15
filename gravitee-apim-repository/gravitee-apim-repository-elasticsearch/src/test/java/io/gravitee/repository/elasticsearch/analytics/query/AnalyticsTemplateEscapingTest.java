@@ -50,13 +50,13 @@ class AnalyticsTemplateEscapingTest {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final String ROOT_FIELD = "application";
-    private static final String ROOT_ID = "my-application";
+    private static final String ROOT_ID = "my\"application";
 
     private static Configuration configuration;
 
     @BeforeAll
     static void loadTemplates() {
-        configuration = new Configuration(Configuration.VERSION_2_3_32);
+        configuration = new Configuration(Configuration.VERSION_2_3_23);
         configuration.setClassLoaderForTemplateLoading(AnalyticsTemplateEscapingTest.class.getClassLoader(), "/freemarker");
         configuration.setDefaultEncoding("UTF-8");
         // As FreeMarkerComponent: timestamps must render as plain numbers whatever the JVM locale.
