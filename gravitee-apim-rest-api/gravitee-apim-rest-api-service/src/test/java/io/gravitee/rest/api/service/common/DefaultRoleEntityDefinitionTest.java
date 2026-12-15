@@ -18,6 +18,7 @@ package io.gravitee.rest.api.service.common;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.DEFAULT_ROLE_ENVIRONMENT_USER;
+import static io.gravitee.rest.api.service.common.DefaultRoleEntityDefinition.ROLE_ENVIRONMENT_API_PUBLISHER;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.gravitee.rest.api.model.permissions.EnvironmentPermission;
@@ -34,6 +35,13 @@ class DefaultRoleEntityDefinitionTest {
         assertThat(permissions).doesNotContainKeys(
             EnvironmentPermission.HITL_RULES.getName(),
             EnvironmentPermission.HITL_NOTIFICATIONS.getName()
+        );
+    }
+
+    @Test
+    void default_api_publisher_role_reads_guardrails_only() {
+        assertThat(ROLE_ENVIRONMENT_API_PUBLISHER.getPermissions().get(EnvironmentPermission.GUARDRAIL.getName())).containsExactly(
+            READ.getId()
         );
     }
 
