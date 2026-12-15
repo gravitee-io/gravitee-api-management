@@ -25,7 +25,9 @@ import {
     SignUpPage,
 } from '../features/auth';
 import { AccountGuard, EnvironmentGuard, RootRedirect } from '../features/environment';
+import { useAiGatewayPlan } from '../features/license/ai-gateway-plan';
 import {
+    AI_GATEWAY_MODULE_ID,
     PORTALS_MODULE_ID,
     PortalNextEditorRedirect,
     type GammaModule,
@@ -44,12 +46,18 @@ import { ENVIRONMENT_ROUTE } from '../shared/config/routes';
 
 export function AppRoutes() {
     const { modules, loading, error, retry } = useGammaModules();
+    const aiGatewayPlan = useAiGatewayPlan();
     // The list of modules could not be loaded. It stays so while a retry runs, until one succeeds.
     const loadFailed = error !== null && modules.length === 0;
     const accountModules = modules.filter(isAccountModule);
     const environmentModules = modules.filter(m => !isAccountModule(m));
 
-    if (loading && modules.length === 0 && !loadFailed) {
+    const listPending = loading && modules.length === 0 && !loadFailed;
+    // With AI Gateway alone, the console opens on it, unless the installation turns out not to have it.
+    const mayHaveAiGateway = listPending || modules.some(m => m.id === AI_GATEWAY_MODULE_ID);
+    const landing = aiGatewayPlan && mayHaveAiGateway ? AI_GATEWAY_MODULE_ID : 'home';
+
+    if (listPending) {
         return (
             <Routes>
                 <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
@@ -68,7 +76,7 @@ export function AppRoutes() {
                         {/* Which modules sit above the environments is only known with the list: any other address waits for it. */}
                         <Route path="*" element={<ContentSkeleton />} />
                     </Route>
-                    <Route path="/" element={<RootRedirect />} />
+                    <Route path="/" element={<RootRedirect landing={landing} />} />
                 </Route>
             </Routes>
         );
@@ -113,7 +121,7 @@ export function AppRoutes() {
                         ))}
                         {/* Without the list, any other address may be a module's: it is kept, and opens once the list is there. */}
                         {loadFailed && <Route path="*" element={<ModulesLoadFailed retrying={loading} onRetry={retry} />} />}
-                        <Route index element={<Navigate to="home" replace />} />
+                        <Route index element={<Navigate to={landing} replace />} />
                     </Route>
                     {(accountModules.length > 0 || loadFailed) && (
                         <Route element={<AccountGuard />}>
@@ -124,8 +132,8 @@ export function AppRoutes() {
                         </Route>
                     )}
                 </Route>
-                <Route path="/" element={<RootRedirect />} />
-                <Route path="*" element={<RootRedirect />} />
+                <Route path="/" element={<RootRedirect landing={landing} />} />
+                <Route path="*" element={<RootRedirect landing={landing} />} />
             </Route>
         </Routes>
     );
