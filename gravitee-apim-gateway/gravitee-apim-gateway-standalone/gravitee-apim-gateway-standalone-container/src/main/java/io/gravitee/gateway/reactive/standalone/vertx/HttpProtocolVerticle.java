@@ -36,6 +36,7 @@ import io.vertx.rxjava3.core.http.HttpServerResponse;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -120,11 +121,18 @@ public class HttpProtocolVerticle extends AbstractVerticle {
      * @param serverId the id of the server handling the request.
      */
     private void dispatchRequest(HttpServerRequest request, String serverId) {
+        // The connection keeps its handlers until its next request or its close. They only hold this reference, emptied
+        // once the dispatch has finished, so that an idle connection does not retain its last request, bodies included.
+        final AtomicReference<Disposable> dispatchRef = new AtomicReference<>();
         requestDispatcher
             .dispatch(request, serverId)
             .doOnComplete(() -> log.debug("Request properly dispatched"))
             .onErrorResumeNext(t -> handleError(t, request.response()))
-            .doOnSubscribe(dispatchDisposable -> configureConnectionHandlers(request, dispatchDisposable))
+            .doOnSubscribe(dispatchDisposable -> {
+                dispatchRef.set(dispatchDisposable);
+                configureConnectionHandlers(request, dispatchRef);
+            })
+            .doOnTerminate(() -> dispatchRef.set(null))
             .subscribe();
     }
 
@@ -169,12 +177,12 @@ public class HttpProtocolVerticle extends AbstractVerticle {
         }
     }
 
-    private void configureConnectionHandlers(HttpServerRequest request, Disposable dispatchDisposable) {
+    private void configureConnectionHandlers(HttpServerRequest request, AtomicReference<Disposable> dispatchRef) {
         request
             .connection()
             // Must be added to ensure closed connection or error disposes underlying subscription.
-            .exceptionHandler(event -> gracefulDispose(dispatchDisposable))
-            .closeHandler(event -> gracefulDispose(dispatchDisposable));
+            .exceptionHandler(event -> gracefulDispose(dispatchRef))
+            .closeHandler(event -> gracefulDispose(dispatchRef));
 
         // An HTTP/2 client cancels a single request by resetting its stream and keeps the connection open, so the
         // connection handlers above never fire. The response close handler does, per stream. A response that ended
@@ -184,13 +192,14 @@ public class HttpProtocolVerticle extends AbstractVerticle {
         final HttpServerResponse response = request.response();
         response.closeHandler(event -> {
             if (!response.ended()) {
-                gracefulDispose(dispatchDisposable);
+                gracefulDispose(dispatchRef);
             }
         });
     }
 
-    private void gracefulDispose(Disposable dispatchDisposable) {
-        if (!dispatchDisposable.isDisposed()) {
+    private void gracefulDispose(AtomicReference<Disposable> dispatchRef) {
+        final Disposable dispatchDisposable = dispatchRef.getAndSet(null);
+        if (dispatchDisposable != null && !dispatchDisposable.isDisposed()) {
             try {
                 dispatchDisposable.dispose();
             } catch (Exception e) {
