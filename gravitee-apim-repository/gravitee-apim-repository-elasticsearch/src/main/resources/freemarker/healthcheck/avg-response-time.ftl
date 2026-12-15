@@ -6,7 +6,7 @@
             "filter": [
                 {
                     "term": {
-                        "api": "${query.root().id()}"
+                        "api": "${query.root().id()?json_string}"
                     }
                 }
             ]
@@ -52,7 +52,7 @@
                 }
             },
             "terms": {
-                "field" : "${query.field()?lower_case}",
+                "field" : "${query.field()?lower_case?json_string}",
                 "order": [
                     {
                         "_count": "desc"

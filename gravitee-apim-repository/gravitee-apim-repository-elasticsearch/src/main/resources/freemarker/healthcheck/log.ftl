@@ -2,7 +2,7 @@
 {
   "query": {
     "term": {
-      "_id": "${id}"
+      "_id": "${id?json_string}"
     }
   }
 }
