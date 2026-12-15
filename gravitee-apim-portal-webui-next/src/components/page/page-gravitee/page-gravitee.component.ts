@@ -509,6 +509,34 @@ export class PageGraviteeComponent implements OnDestroy {
     return [schema];
   }
 
+  /** Selected response status tab per operation id. */
+  private readonly selectedResponseStatusByOperation = signal<ReadonlyMap<string, string>>(new Map());
+  readonly showResponseSchema = signal(false);
+
+  selectedResponse(operation: GraviteeOperation) {
+    const selectedStatus = this.selectedResponseStatusByOperation().get(operation.id);
+    return operation.responses.find(response => response.status === selectedStatus) ?? operation.responses[0];
+  }
+
+  selectResponseStatus(operationId: string, status: string): void {
+    const next = new Map(this.selectedResponseStatusByOperation());
+    next.set(operationId, status);
+    this.selectedResponseStatusByOperation.set(next);
+    this.showResponseSchema.set(false);
+  }
+
+  isResponseStatusSelected(operation: GraviteeOperation, status: string): boolean {
+    return this.selectedResponse(operation)?.status === status;
+  }
+
+  responseHasSchema(response: { schema?: GraviteeSchemaNode } | undefined): boolean {
+    return this.schemaNodes(response?.schema).length > 0;
+  }
+
+  toggleShowResponseSchema(): void {
+    this.showResponseSchema.update(value => !value);
+  }
+
   private beginClickScroll(): void {
     if (this.clickScrollTimeoutId !== null) {
       window.clearTimeout(this.clickScrollTimeoutId);
@@ -525,6 +553,9 @@ export class PageGraviteeComponent implements OnDestroy {
 
   private activateDescription(options: { notify: boolean }): void {
     const alreadyActive = this.activeOperationId() === OPENAPI_DESCRIPTION_OPERATION_ID;
+    if (!alreadyActive) {
+      this.showResponseSchema.set(false);
+    }
     this.activeOperationId.set(OPENAPI_DESCRIPTION_OPERATION_ID);
     this.descriptionExpanded.set(true);
     this.tryItError.set(null);
@@ -541,6 +572,9 @@ export class PageGraviteeComponent implements OnDestroy {
     options: { resetTryIt: boolean; notify?: boolean },
   ): void {
     const alreadyActive = this.activeOperationId() === operation.id;
+    if (!alreadyActive) {
+      this.showResponseSchema.set(false);
+    }
     this.activeOperationId.set(operation.id);
 
     if (!alreadyActive && options.notify && this.endpointsAsSubmenu()) {

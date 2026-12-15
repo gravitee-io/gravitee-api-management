@@ -74,6 +74,9 @@ export interface GraviteeOperation {
   parameters: GraviteeParameter[];
   hasRequestBody: boolean;
   requestBody?: GraviteeRequestBodyInfo;
+  /** All documented response status codes for this operation. */
+  responses: GraviteeResponseInfo[];
+  /** Primary success (or first) response — used for try-it examples. */
   response?: GraviteeResponseInfo;
 }
 
@@ -400,18 +403,26 @@ function normalizeParameter(document: OpenApiLike, parameter: unknown): Gravitee
   };
 }
 
-function getResponseInfo(document: OpenApiLike, responses: Record<string, unknown> | undefined): GraviteeResponseInfo | undefined {
-  if (!responses) {
-    return undefined;
+function compareResponseStatus(a: string, b: string): number {
+  if (a === 'default') {
+    return 1;
   }
-  const status =
-    Object.keys(responses).find(key => key.startsWith('2')) ??
-    Object.keys(responses).find(key => key === 'default') ??
-    Object.keys(responses)[0];
-  if (!status) {
-    return undefined;
+  if (b === 'default') {
+    return -1;
   }
+  const aNum = Number.parseInt(a, 10);
+  const bNum = Number.parseInt(b, 10);
+  if (!Number.isNaN(aNum) && !Number.isNaN(bNum) && aNum !== bNum) {
+    return aNum - bNum;
+  }
+  return a.localeCompare(b);
+}
 
+function getResponseInfoForStatus(
+  document: OpenApiLike,
+  responses: Record<string, unknown>,
+  status: string,
+): GraviteeResponseInfo {
   let response = asRecord(responses[status]);
   if (response && typeof response['$ref'] === 'string') {
     response = asRecord(resolveRef(document, response['$ref'] as string));
@@ -430,6 +441,19 @@ function getResponseInfo(document: OpenApiLike, responses: Record<string, unknow
     example,
     schema,
   };
+}
+
+function getResponsesInfo(document: OpenApiLike, responses: Record<string, unknown> | undefined): GraviteeResponseInfo[] {
+  if (!responses) {
+    return [];
+  }
+  return Object.keys(responses)
+    .sort(compareResponseStatus)
+    .map(status => getResponseInfoForStatus(document, responses, status));
+}
+
+function getPrimaryResponse(responses: GraviteeResponseInfo[]): GraviteeResponseInfo | undefined {
+  return responses.find(response => response.status.startsWith('2')) ?? responses.find(response => response.status === 'default') ?? responses[0];
 }
 
 function createOperationId(method: string, path: string, operation: Record<string, unknown>): string {
@@ -485,6 +509,7 @@ export function parseGraviteeSpec(content: string): GraviteeSpecView | null {
         const tag = tags[0] ?? 'Endpoints';
         const requestBody = getRequestBodyInfo(parsed, asRecord(operation['requestBody']));
         const methodUpper = method.toUpperCase() as HttpMethod;
+        const responseList = getResponsesInfo(parsed, asRecord(operation['responses']) as Record<string, unknown> | undefined);
 
         operations.push({
           id: createOperationId(method, path, operation),
@@ -496,7 +521,8 @@ export function parseGraviteeSpec(content: string): GraviteeSpecView | null {
           parameters: merged,
           hasRequestBody: Boolean(requestBody),
           requestBody,
-          response: getResponseInfo(parsed, asRecord(operation['responses']) as Record<string, unknown> | undefined),
+          responses: responseList,
+          response: getPrimaryResponse(responseList),
         });
       });
     });

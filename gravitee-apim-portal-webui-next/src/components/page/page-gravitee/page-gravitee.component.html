@@ -160,27 +160,58 @@
                 </section>
               }
 
-              @if (operation.response; as response) {
+              @if (operation.responses.length) {
                 <section class="gravitee-docs__response-section">
-                  <h3 class="gravitee-docs__response-title">Response</h3>
-                  <div class="gravitee-docs__response-status">
-                    <span class="gravitee-docs__status-dot"></span>
-                    <span>{{ response.status }} {{ response.contentType }}</span>
-                  </div>
-                  @if (response.description) {
-                    <p class="gravitee-docs__response-description">{{ response.description }}</p>
-                  }
-                  @if (schemaNodes(response.schema); as nodes) {
-                    @if (nodes.length) {
-                      <section class="gravitee-docs__param-section">
-                        <div class="gravitee-docs__param-section-header">Response Schema</div>
-                        <app-gravitee-schema-tree [nodes]="nodes" />
-                      </section>
+                  <h3 class="gravitee-docs__response-title">Responses</h3>
+                  <div class="gravitee-docs__response-panel">
+                    <div class="gravitee-docs__response-panel-header">
+                      <div class="gravitee-docs__response-tabs" role="tablist" aria-label="Response status codes">
+                        @for (response of operation.responses; track response.status) {
+                          <button
+                            type="button"
+                            role="tab"
+                            class="gravitee-docs__response-tab"
+                            [class.gravitee-docs__response-tab--active]="isResponseStatusSelected(operation, response.status)"
+                            [attr.aria-selected]="isResponseStatusSelected(operation, response.status)"
+                            (click)="selectResponseStatus(operation.id, response.status)"
+                          >
+                            {{ response.status }}
+                          </button>
+                        }
+                      </div>
+                      @if (selectedResponse(operation); as selected) {
+                        @if (responseHasSchema(selected)) {
+                          <label class="gravitee-docs__schema-switch">
+                            <span>Show Schema</span>
+                            <input
+                              type="checkbox"
+                              [checked]="showResponseSchema()"
+                              (change)="toggleShowResponseSchema()"
+                            />
+                          </label>
+                        }
+                      }
+                    </div>
+
+                    @if (selectedResponse(operation); as selected) {
+                      <div class="gravitee-docs__response-panel-body" role="tabpanel">
+                        @if (selected.description) {
+                          <p class="gravitee-docs__response-description">{{ selected.description }}</p>
+                        }
+                        @if (showResponseSchema() && responseHasSchema(selected)) {
+                          @if (schemaNodes(selected.schema); as nodes) {
+                            <app-gravitee-schema-tree [nodes]="nodes" />
+                          }
+                        } @else if (selected.example) {
+                          <pre class="gravitee-docs__code-block">{{ selected.example }}</pre>
+                        } @else if (responseHasSchema(selected)) {
+                          <p class="gravitee-docs__response-empty">No example available. Enable Show Schema to inspect the response model.</p>
+                        } @else {
+                          <p class="gravitee-docs__response-empty">No example or schema documented for this response.</p>
+                        }
+                      </div>
                     }
-                  }
-                  @if (response.example) {
-                    <pre class="gravitee-docs__code-block">{{ response.example }}</pre>
-                  }
+                  </div>
                 </section>
               }
             </section>

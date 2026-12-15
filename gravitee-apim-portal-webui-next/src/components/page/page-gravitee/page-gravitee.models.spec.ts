@@ -38,6 +38,17 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Pet'
+        '400':
+          description: bad request
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+        '500':
+          description: server error
 components:
   schemas:
     Pet:
@@ -77,6 +88,12 @@ components:
 
     expect(operation.response?.schema?.refName).toBe('Pet');
     expect(operation.response?.schema?.children?.some(child => child.name === 'name')).toBe(true);
+
+    expect(operation.responses.map(response => response.status)).toEqual(['200', '400', '500']);
+    expect(operation.responses[0].description).toBe('ok');
+    expect(operation.responses[1].schema?.children?.some(child => child.name === 'message')).toBe(true);
+    expect(operation.responses[2].description).toBe('server error');
+    expect(operation.response?.status).toBe('200');
   });
 
   it('does not expose a top-level schemaNames sidebar list', () => {

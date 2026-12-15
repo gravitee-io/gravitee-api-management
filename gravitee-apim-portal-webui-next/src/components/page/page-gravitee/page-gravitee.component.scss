@@ -496,6 +496,95 @@
     color: #6b7280;
   }
 
+  &__response-panel {
+    border: 1px solid theme.$border-color;
+    border-radius: 12px;
+    overflow: hidden;
+    background: #fff;
+  }
+
+  &__response-panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 0 16px;
+    border-bottom: 1px solid theme.$border-color;
+    min-height: 48px;
+  }
+
+  &__response-tabs {
+    display: flex;
+    align-items: stretch;
+    gap: 4px;
+    min-width: 0;
+    overflow-x: auto;
+  }
+
+  &__response-tab {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    padding: 14px 12px 12px;
+    margin: 0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 13px;
+    font-weight: 500;
+    color: #9ca3af;
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+
+    &--active {
+      color: #111827;
+      font-weight: 700;
+      border-bottom-color: #111827;
+    }
+
+    &:hover:not(&--active) {
+      color: #6b7280;
+    }
+  }
+
+  &__schema-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+    font-size: 13px;
+    font-weight: 500;
+    color: #6b7280;
+    cursor: pointer;
+    user-select: none;
+
+    input {
+      width: 14px;
+      height: 14px;
+      margin: 0;
+      accent-color: #111827;
+      cursor: pointer;
+    }
+  }
+
+  &__response-panel-body {
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  &__response-description {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.5;
+    color: #374151;
+  }
+
+  &__response-empty {
+    margin: 0;
+    font-size: 13px;
+    color: #6b7280;
+  }
+
   &__response-status {
     display: flex;
     align-items: center;
@@ -510,12 +599,6 @@
     height: 8px;
     border-radius: 50%;
     background: #16a34a;
-  }
-
-  &__response-description {
-    margin: 0 0 12px;
-    font-size: 14px;
-    color: #4b5563;
   }
 
   &__right {
