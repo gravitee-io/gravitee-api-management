@@ -14,12 +14,19 @@
  * limitations under the License.
  */
 import { CommonModule } from '@angular/common';
-import { Component, computed, effect, inject, input, signal } from '@angular/core';
+import { Component, computed, effect, ElementRef, inject, input, signal, viewChild } from '@angular/core';
 
+import { filterOptions, findOptionIgnoringCase, joinValues, splitValues } from './gmd-select-options';
 import { GmdConfigError, GmdFieldErrorCode, GmdFieldState } from '../../models/formField';
 import { GMD_RESOLVED_OPTIONS } from '../../services/gmd-resolved-options';
 import { GmdFormFieldBase } from '../form-field-base/gmd-form-field-base.component';
-import { elFallbackErrors, elOptions, emptyFieldKeyErrors, isElExpression, parseBoolean } from '../form-helpers';
+import { elFallbackErrors, elOptions, emptyFieldKeyErrors, isElExpression, parseBoolean, parseFlag } from '../form-helpers';
+
+const MAX_VISIBLE_TAGS = 20;
+const VALUE_SEPARATOR = ',';
+const SEPARATOR_IN_VALUE_MESSAGE = 'A value cannot contain a comma.';
+
+type ComboboxItem = { kind: 'create'; value: string } | { kind: 'option'; value: string };
 
 @Component({
   selector: 'gmd-select',
@@ -30,6 +37,7 @@ import { elFallbackErrors, elOptions, emptyFieldKeyErrors, isElExpression, parse
 })
 export class GmdSelectComponent extends GmdFormFieldBase {
   private readonly resolvedOptions = inject(GMD_RESOLVED_OPTIONS, { optional: true });
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   // Inputs
   fieldKey = input<string | undefined>();
@@ -39,19 +47,27 @@ export class GmdSelectComponent extends GmdFormFieldBase {
   required = input(false, { transform: parseBoolean });
   options = input<string>('');
   disabled = input(false, { transform: parseBoolean });
+  multiple = input(false, { transform: parseFlag });
+  searchable = input(false, { transform: parseFlag });
+  addTag = input(false, { transform: parseFlag });
 
   // State
   protected readonly internalValue = signal<string>('');
+  protected readonly selectedValues = signal<string[]>([]);
   protected readonly touched = signal<boolean>(false);
+  protected readonly isOpen = signal<boolean>(false);
+  protected readonly query = signal<string>('');
+  protected readonly activeIndex = signal<number>(-1);
+  private readonly listbox = viewChild<ElementRef<HTMLElement>>('listbox');
 
   // Computed
   configErrors = computed<GmdConfigError[]>(() => [...emptyFieldKeyErrors(this.fieldKey()), ...elFallbackErrors(this.options())]);
 
   validationErrors = computed<GmdFieldErrorCode[]>(() => {
-    const v = this.internalValue();
     const errs: GmdFieldErrorCode[] = [];
+    const isEmpty = this.multiple() ? this.selectedValues().length === 0 : this.internalValue().trim().length === 0;
 
-    if (this.required() && v.trim().length === 0) errs.push('required');
+    if (this.required() && isEmpty) errs.push('required');
 
     return errs;
   });
@@ -95,13 +111,65 @@ export class GmdSelectComponent extends GmdFormFieldBase {
       .filter(opt => opt.length > 0);
   });
 
-  protected errorId = computed(() => `${this.name()}-error`);
+  // The combobox ids must stay unique when `name` is omitted; the native select keeps its name-based ids.
+  protected controlId = computed(() => (this.isCombobox() ? this.name() || `gmd-select-${this.id}` : this.name()));
+  protected errorId = computed(() => `${this.controlId()}-error`);
+  protected labelId = computed(() => `${this.controlId()}-label`);
+  protected listboxId = computed(() => `${this.controlId()}-listbox`);
   protected hasErrors = computed(() => this.touched() && this.errorMessages().length > 0);
+
+  protected readonly isCombobox = computed(() => this.multiple() || this.searchable() || this.addTag());
+  protected readonly isTypeable = computed(() => this.searchable() || this.addTag());
+  protected readonly selectedSet = computed(() => new Set(this.multiple() ? this.selectedValues() : [this.internalValue()]));
+  protected readonly filteredOptions = computed(() => filterOptions(this.optionsVM(), this.query()));
+  protected readonly separatorError = computed(() =>
+    this.addTag() && this.query().includes(VALUE_SEPARATOR) ? SEPARATOR_IN_VALUE_MESSAGE : null,
+  );
+  protected readonly tagCandidate = computed<string | null>(() => {
+    const typed = this.query().trim();
+    if (!this.addTag() || typed.length === 0 || this.separatorError()) return null;
+    const known = [...this.optionsVM(), ...this.selectedSet()];
+    return findOptionIgnoringCase(known, typed) === undefined ? typed : null;
+  });
+  protected readonly items = computed<ComboboxItem[]>(() => {
+    const candidate = this.tagCandidate();
+    const options = this.filteredOptions().map(value => ({ kind: 'option' as const, value }));
+    return candidate === null ? options : [{ kind: 'create' as const, value: candidate }, ...options];
+  });
+  protected readonly initialActiveIndex = computed(() => {
+    const typed = this.query().trim().toLowerCase();
+    const exactMatch = this.items().findIndex(item => item.kind === 'option' && item.value.toLowerCase() === typed);
+    if (typed.length > 0 && exactMatch >= 0) return exactMatch;
+    return this.items().length > 0 ? 0 : -1;
+  });
+  protected readonly activeOptionId = computed(() => {
+    const index = this.activeIndex();
+    return this.isOpen() && index >= 0 && index < this.items().length ? this.optionId(index) : null;
+  });
+  protected readonly canSelectAll = computed(() => {
+    const selected = this.selectedSet();
+    return this.filteredOptions().some(option => !selected.has(option));
+  });
+  protected readonly visibleTags = computed(() => this.selectedValues().slice(0, MAX_VISIBLE_TAGS));
+  protected readonly hiddenTagCount = computed(() => Math.max(0, this.selectedValues().length - MAX_VISIBLE_TAGS));
+  protected readonly inputText = computed(() => {
+    if (this.isOpen() || this.multiple()) return this.query();
+    return this.internalValue();
+  });
+  protected readonly placeholder = computed(() => {
+    if (this.multiple() && this.selectedValues().length > 0 && !this.isOpen()) return '';
+    if (this.addTag()) return 'Search or add a value';
+    return this.searchable() ? 'Search' : 'Select';
+  });
 
   // Init/sync from provided value
   private readonly valueSync = effect(() => {
     const v = this.value();
-    if (v !== undefined) {
+    if (v === undefined) return;
+
+    if (this.multiple()) {
+      this.selectedValues.set(splitValues(String(v)));
+    } else {
       this.internalValue.set(String(v));
     }
   });
@@ -115,9 +183,101 @@ export class GmdSelectComponent extends GmdFormFieldBase {
     this.touched.set(true);
   }
 
+  open() {
+    if (this.disabled() || this.isOpen()) return;
+    this.isOpen.set(true);
+    this.activeIndex.set(this.initialActiveIndex());
+  }
+
+  close() {
+    this.isOpen.set(false);
+    this.query.set('');
+    this.activeIndex.set(-1);
+  }
+
+  onFocusOut(event: FocusEvent) {
+    if (!this.isCombobox()) return;
+    const next = event.relatedTarget as Node | null;
+    if (next && this.host.nativeElement.contains(next)) return;
+    this.close();
+    this.touched.set(true);
+  }
+
+  onQueryInput(event: Event) {
+    this.query.set((event.target as HTMLInputElement | null)?.value ?? '');
+    this.isOpen.set(true);
+    this.activeIndex.set(this.initialActiveIndex());
+  }
+
+  onKeydown(event: KeyboardEvent) {
+    switch (event.key) {
+      case 'ArrowDown':
+        event.preventDefault();
+        if (!this.isOpen()) {
+          this.open();
+          return;
+        }
+        this.activeIndex.update(index => Math.min(index + 1, this.items().length - 1));
+        this.revealActiveOption();
+        return;
+      case 'ArrowUp':
+        event.preventDefault();
+        this.activeIndex.update(index => Math.max(index - 1, 0));
+        this.revealActiveOption();
+        return;
+      case 'Enter':
+        event.preventDefault();
+        this.chooseActiveItem();
+        return;
+      case 'Escape':
+        if (this.isOpen()) {
+          event.preventDefault();
+          this.close();
+        }
+        return;
+      case 'Backspace':
+        if (this.multiple() && this.query().length === 0 && this.selectedValues().length > 0) {
+          this.selectedValues.update(values => values.slice(0, -1));
+        }
+        return;
+    }
+  }
+
+  chooseItem(item: ComboboxItem) {
+    if (item.kind === 'create') {
+      this.addTypedValue(item.value);
+      return;
+    }
+    this.chooseOption(item.value);
+  }
+
+  removeValue(value: string) {
+    this.selectedValues.update(values => values.filter(v => v !== value));
+  }
+
+  selectAllFiltered() {
+    const current = this.selectedValues();
+    const added = this.filteredOptions().filter(option => !current.includes(option));
+    this.selectedValues.set([...current, ...added]);
+  }
+
+  clearSelection() {
+    if (this.multiple()) {
+      this.selectedValues.set([]);
+    } else {
+      this.internalValue.set('');
+    }
+  }
+
+  protected optionId(index: number): string {
+    return `${this.controlId()}-option-${index}`;
+  }
+
   protected trackProperties(): void {
     this.fieldKey();
     this.internalValue();
+    this.selectedValues();
+    this.multiple();
     this.required();
     this.disabled();
   }
@@ -126,7 +286,7 @@ export class GmdSelectComponent extends GmdFormFieldBase {
     return {
       id: this.id,
       fieldKey: (this.fieldKey() ?? '').trim(),
-      value: this.internalValue(),
+      value: this.multiple() ? joinValues(this.selectedValues()) : this.internalValue(),
       valid: this.valid(),
       required: this.required(),
       touched: this.touched(),
@@ -137,5 +297,37 @@ export class GmdSelectComponent extends GmdFormFieldBase {
 
   protected isDisabled(): boolean {
     return this.disabled();
+  }
+
+  private revealActiveOption() {
+    const option = this.listbox()?.nativeElement.children.item(this.activeIndex());
+    option?.scrollIntoView?.({ block: 'nearest' });
+  }
+
+  private chooseActiveItem() {
+    const item = this.items()[this.activeIndex()];
+    if (this.isOpen() && item) {
+      this.chooseItem(item);
+    }
+  }
+
+  private chooseOption(option: string) {
+    if (!this.multiple()) {
+      this.internalValue.set(option);
+      this.close();
+      return;
+    }
+    this.selectedValues.update(values => (values.includes(option) ? values.filter(v => v !== option) : [...values, option]));
+  }
+
+  private addTypedValue(typed: string) {
+    if (this.multiple()) {
+      this.selectedValues.update(values => (values.includes(typed) ? values : [...values, typed]));
+      this.query.set('');
+      this.activeIndex.set(this.initialActiveIndex());
+      return;
+    }
+    this.internalValue.set(typed);
+    this.close();
   }
 }

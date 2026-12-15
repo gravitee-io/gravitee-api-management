@@ -23,6 +23,7 @@ import {
   normalizeLength,
   parseElFallback,
   parseBoolean,
+  parseFlag,
   safePattern,
   useLengthValidation,
 } from './form-helpers';
@@ -94,6 +95,23 @@ describe('form-helpers', () => {
     ].forEach(({ input, expected }) => {
       it(`should parse ${String(input)} as ${expected}`, () => {
         expect(parseBoolean(input)).toBe(expected);
+      });
+    });
+  });
+
+  describe('parseFlag', () => {
+    [
+      { input: true, expected: true },
+      { input: false, expected: false },
+      { input: undefined, expected: false },
+      { input: '', expected: true },
+      { input: 'true', expected: true },
+      { input: 'TRUE', expected: true },
+      { input: 'false', expected: false },
+      { input: ' False ', expected: false },
+    ].forEach(({ input, expected }) => {
+      it(`should parse ${JSON.stringify(input)} as ${expected}`, () => {
+        expect(parseFlag(input)).toBe(expected);
       });
     });
   });

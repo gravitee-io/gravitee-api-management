@@ -23,6 +23,12 @@ import { GmdFormEditorComponent } from '../../gravitee-markdown-form-editor/gmd-
 import { GraviteeMarkdownViewerModule } from '../../gravitee-markdown-viewer/gravitee-markdown-viewer.module';
 import { provideGmdFormStore } from '../../services/gmd-form-state.store';
 
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const AIRPORTS = Array.from(
+  { length: 200 },
+  (_, index) => `K${LETTERS[Math.floor(index / 26) % 26]}${LETTERS[index % 26]}${index % 10}`,
+).join(',');
+
 export default {
   title: 'Gravitee Markdown/Components/Select',
   component: GmdSelectComponent,
@@ -86,6 +92,43 @@ export const WithDynamicOptionsFallback: StoryObj<GmdSelectComponent> = {
       description: {
         story:
           'Example of EL options with fallback. In preview contexts, fallback values are displayed. Runtime-resolved options are injected separately.',
+      },
+    },
+  },
+};
+
+export const MultipleSearchable: StoryObj<GmdSelectComponent> = {
+  render: () => ({
+    template: `
+      <div style="width: 400px; min-height: 420px; display: flex; flex-direction: column; gap: 16px;">
+        <gmd-select name="airports" label="Airports" multiple="true" searchable="true" options="${AIRPORTS}"></gmd-select>
+        <gmd-select name="airportsOrOthers" label="Airports, or other codes" multiple="true" searchable="true" addTag="true" options="${AIRPORTS}"></gmd-select>
+      </div>
+    `,
+  }),
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Several values from 200 options: search, "Select all" (matching options), "Clear" and a counter. The values are sent sorted and comma-separated. With add-tag, the options become suggestions and a typed value outside them can be added (autocomplete).',
+      },
+    },
+  },
+};
+
+export const AddTag: StoryObj<GmdSelectComponent> = {
+  render: () => ({
+    template: `
+      <div style="width: 400px; min-height: 300px; display: flex; flex-direction: column; gap: 16px;">
+        <gmd-select name="origins" label="Origin airports" multiple="true" searchable="true" addTag="true" options="KJFK,KLAX,KORD"></gmd-select>
+        <gmd-select name="destination" label="Destination airport" addTag="true" options="KJFK,KLAX,KORD"></gmd-select>
+      </div>
+    `,
+  }),
+  parameters: {
+    docs: {
+      description: {
+        story: 'Typed values outside the options are accepted with add-tag, with one or several values. A value cannot contain a comma.',
       },
     },
   },
@@ -188,6 +231,28 @@ Configure your account preferences below.
   label="Email Format"
   fieldKey="format"
   options="Plain Text,HTML,Rich Text">
+</gmd-select>
+
+## Travel
+
+<gmd-select
+  name="airports"
+  label="Airports"
+  fieldKey="airports"
+  required="true"
+  multiple="true"
+  searchable="true"
+  options="${AIRPORTS}">
+</gmd-select>
+
+<gmd-select
+  name="origins"
+  label="Origin airports (free values)"
+  fieldKey="origins"
+  multiple="true"
+  searchable="true"
+  add-tag="true"
+  options="KJFK,KLAX,KORD">
 </gmd-select>`,
     },
   }),
@@ -216,6 +281,8 @@ export const InMarkdownViewer: StoryObj = {
 <gmd-select name="plan" label="Plan" options="Basic,Professional,Enterprise"></gmd-select>
 
 <gmd-select name="region" label="Region" options="North America,Europe,Asia"></gmd-select>
+
+<gmd-select name="airports" label="Airports" multiple searchable add-tag options="KJFK,KLAX,KORD"></gmd-select>
 `,
     },
   }),

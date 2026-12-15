@@ -35,6 +35,7 @@ export class GmdCheckboxComponent extends GmdFormFieldBase {
   required = input(false, { transform: parseBoolean });
   readonly = input(false, { transform: parseBoolean });
   disabled = input(false, { transform: parseBoolean });
+  falseValue = input<string | undefined>();
 
   // State
   protected readonly internalValue = signal<boolean>(false);
@@ -94,6 +95,7 @@ export class GmdCheckboxComponent extends GmdFormFieldBase {
   protected trackProperties(): void {
     this.fieldKey();
     this.internalValue();
+    this.falseValue();
     this.required();
     this.disabled();
   }
@@ -102,7 +104,7 @@ export class GmdCheckboxComponent extends GmdFormFieldBase {
     return {
       id: this.id,
       fieldKey: (this.fieldKey() ?? '').trim(),
-      value: this.internalValue() ? 'true' : 'false',
+      value: this.internalValue() ? 'true' : (this.falseValue() ?? 'false'),
       valid: this.valid(),
       required: this.required(),
       touched: this.touched(),
