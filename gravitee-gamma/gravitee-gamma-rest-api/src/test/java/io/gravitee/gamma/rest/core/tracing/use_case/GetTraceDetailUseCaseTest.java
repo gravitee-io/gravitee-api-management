@@ -55,18 +55,83 @@ class GetTraceDetailUseCaseTest {
     }
 
     @Test
-    void should_pass_resource_filters_to_spans_port_and_attribute_filters_to_logs_port() {
-        // Same scope envelope travels to both ports, but the use case is responsible for routing
-        // it to the right slot on each — resource-attribute scope for spans (per-API tracer puts
-        // Gravitee attributes on the OTel resource), record-attribute scope for logs
-        // (gravitee-reporter-otel only carries gravitee.org.id on the per-org Logger's resource).
+    void should_scope_the_spans_by_environment_and_api_and_look_up_the_logs_by_trace_id_alone() {
         givenTraceWithSpans(List.of(span("root", null, "GET /pets", Instant.parse("2026-05-26T15:00:00Z"))));
 
         useCase.execute(input());
 
-        Map<String, String> expected = Map.of(TraceScopeFilters.ENV_ID_KEY, ENV, TraceScopeFilters.API_ID_KEY, API_ID);
-        assertThat(tracingPort.getLastResourceAttributeFilters()).isEqualTo(expected);
-        assertThat(otelLogPort.lastAttributeFilters()).isEqualTo(expected);
+        assertThat(tracingPort.getLastResourceAttributeFilters()).isEqualTo(
+            Map.of(TraceScopeFilters.ENV_ID_KEY, ENV, TraceScopeFilters.API_ID_KEY, API_ID)
+        );
+        assertThat(otelLogPort.lastAttributeFilters()).isEmpty();
+    }
+
+    @Test
+    void should_return_the_policy_events_that_carry_no_environment_or_api_attribute() {
+        givenTraceWithSpans(List.of(span("root", null, "GET /pets", Instant.parse("2026-05-26T15:00:00Z"))));
+        otelLogPort.givenEvents(
+            TRACE_ID,
+            List.of(
+                new SpanEvent(
+                    "root",
+                    "gravitee.policy.pre",
+                    Instant.parse("2026-05-26T15:00:00.100Z"),
+                    Map.of("event.name", "gravitee.policy.pre")
+                ),
+                new SpanEvent(
+                    "root",
+                    "gravitee.policy.post",
+                    Instant.parse("2026-05-26T15:00:00.200Z"),
+                    Map.of("event.name", "gravitee.policy.post")
+                )
+            )
+        );
+
+        TraceDetail detail = useCase.execute(input()).trace().orElseThrow();
+
+        assertThat(detail.spans().get(0).events())
+            .extracting(SpanEvent::name)
+            .containsExactly("gravitee.policy.pre", "gravitee.policy.post");
+    }
+
+    @Test
+    void should_return_the_payload_logs_that_carry_the_environment_and_api_attributes() {
+        givenTraceWithSpans(List.of(span("root", null, "GET /pets", Instant.parse("2026-05-26T15:00:00Z"))));
+        otelLogPort.givenPayloadLogs(
+            TRACE_ID,
+            List.of(
+                new PayloadLog(
+                    "root",
+                    Instant.parse("2026-05-26T15:00:00.100Z"),
+                    "INFO",
+                    "{}",
+                    Map.of(TraceScopeFilters.ENV_ID_KEY, ENV, TraceScopeFilters.API_ID_KEY, API_ID)
+                )
+            )
+        );
+
+        TraceDetail detail = useCase.execute(input()).trace().orElseThrow();
+
+        assertThat(detail.spans().get(0).payloadLogs()).hasSize(1);
+    }
+
+    @Test
+    void should_not_return_the_events_and_payload_logs_of_a_span_outside_the_trace_of_the_api() {
+        givenTraceWithSpans(List.of(span("root", null, "GET /pets", Instant.parse("2026-05-26T15:00:00Z"))));
+        otelLogPort.givenEvents(
+            TRACE_ID,
+            List.of(new SpanEvent("other-api-span", "gravitee.policy.pre", Instant.parse("2026-05-26T15:00:00.100Z"), Map.of()))
+        );
+        otelLogPort.givenPayloadLogs(
+            TRACE_ID,
+            List.of(new PayloadLog("other-api-span", Instant.parse("2026-05-26T15:00:00.200Z"), "INFO", "{}", Map.of()))
+        );
+
+        TraceDetail detail = useCase.execute(input()).trace().orElseThrow();
+
+        assertThat(detail.spans()).extracting(Span::spanId).containsExactly("root");
+        assertThat(detail.spans()).flatExtracting(Span::events).isEmpty();
+        assertThat(detail.spans()).flatExtracting(Span::payloadLogs).isEmpty();
     }
 
     @Test

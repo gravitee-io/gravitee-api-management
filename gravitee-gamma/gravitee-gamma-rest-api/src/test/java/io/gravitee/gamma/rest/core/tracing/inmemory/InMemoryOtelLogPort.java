@@ -26,7 +26,8 @@ import java.util.Map;
 /**
  * In-memory {@link OtelLogPort} for domain tests. Seed events / payload logs per traceId; the use case
  * fetches them with {@link #findLogs(String, String, String, Map)} and stitches them onto matching
- * spans by spanId. Unknown trace ids return empty lists (matching the prod adapter's degraded mode).
+ * spans by spanId. Unknown trace ids return empty lists (matching the prod adapter's degraded mode). Like the prod
+ * adapter, each {@code attributeFilters} entry must match the record's attributes.
  */
 public class InMemoryOtelLogPort implements OtelLogPort {
 
@@ -56,6 +57,24 @@ public class InMemoryOtelLogPort implements OtelLogPort {
     @Override
     public TraceLogs findLogs(String orgId, String envId, String traceId, Map<String, String> attributeFilters) {
         this.lastAttributeFilters = attributeFilters;
-        return new TraceLogs(eventsByTraceId.getOrDefault(traceId, List.of()), payloadsByTraceId.getOrDefault(traceId, List.of()));
+        return new TraceLogs(
+            eventsByTraceId
+                .getOrDefault(traceId, List.of())
+                .stream()
+                .filter(event -> matches(event.attributes(), attributeFilters))
+                .toList(),
+            payloadsByTraceId
+                .getOrDefault(traceId, List.of())
+                .stream()
+                .filter(payloadLog -> matches(payloadLog.attributes(), attributeFilters))
+                .toList()
+        );
+    }
+
+    private static boolean matches(Map<String, String> attributes, Map<String, String> attributeFilters) {
+        return attributeFilters
+            .entrySet()
+            .stream()
+            .allMatch(filter -> filter.getValue().equals(attributes.get(filter.getKey())));
     }
 }

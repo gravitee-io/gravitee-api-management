@@ -33,9 +33,10 @@ import java.util.stream.Collectors;
 import lombok.AllArgsConstructor;
 
 /**
- * Fetches a trace's spans from the tracing repository, fetches its OTel log records from the log
- * repository, then stitches events / payload logs onto the matching spans by {@code spanId}. Returns
- * an empty Optional if the trace doesn't exist (or the env-scope rejected it).
+ * Fetches a trace's spans from the tracing repository, scoped to the env and API, fetches its OTel log
+ * records from the log repository by trace id, then stitches events / payload logs onto the matching
+ * spans by {@code spanId}; a log whose span is not among them is dropped. Returns an empty Optional if
+ * the trace doesn't exist (or the env-scope rejected it).
  *
  * @author GraviteeSource Team
  */
@@ -60,12 +61,7 @@ public class GetTraceDetailUseCase {
     public record Output(Optional<TraceDetail> trace) {}
 
     public Output execute(Input input) {
-        // Same scope envelope (env + api) goes to both signals, but each port interprets it
-        // differently — the per-API tracer emits Gravitee attributes on the OTel resource, while
-        // gravitee-reporter-otel stamps them on each log record's attributes map (only
-        // gravitee.org.id is on the per-org Logger's resource).
         Map<String, String> traceResourceFilters = TraceScopeFilters.forApi(input.environmentId, input.apiId);
-        Map<String, String> logAttributeFilters = TraceScopeFilters.forApi(input.environmentId, input.apiId);
 
         Optional<List<Span>> spansOpt = tracingPort.getTraceSpans(
             input.organizationId,
@@ -76,7 +72,10 @@ public class GetTraceDetailUseCase {
         if (spansOpt.isEmpty()) {
             return new Output(Optional.empty());
         }
-        OtelLogPort.TraceLogs logs = otelLogPort.findLogs(input.organizationId, input.environmentId, input.traceId, logAttributeFilters);
+        // The logs are looked up by trace id alone: the gateway tracer writes the env and API ids of
+        // its policy events on the resource, not on the record. The spans carry the scope, since a
+        // log is only returned when its span is one of them.
+        OtelLogPort.TraceLogs logs = otelLogPort.findLogs(input.organizationId, input.environmentId, input.traceId, Map.of());
 
         // Group by spanId once, then look up per span — O(events + spans) instead of nested-loop O(n*m).
         Map<String, List<SpanEvent>> eventsBySpan = logs.events().stream().collect(Collectors.groupingBy(SpanEvent::spanId));
