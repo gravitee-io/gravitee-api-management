@@ -32,13 +32,13 @@ import liquibase.database.Database;
 import liquibase.database.DatabaseFactory;
 import liquibase.database.jvm.JdbcConnection;
 import liquibase.resource.ClassLoaderResourceAccessor;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
+public class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
 
     private static final String CHANGELOG = "liquibase/changelogs/v4_10_54/00_backfill_media_org_env.yml";
 
@@ -56,8 +56,8 @@ class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
         return null;
     }
 
-    @BeforeEach
-    void createTablesAndCaptureLogs() {
+    @Before
+    public void createTablesAndCaptureLogs() {
         jdbc = new JdbcTemplate(dataSource);
         createTables();
         logAppender.list.clear();
@@ -78,8 +78,8 @@ class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
         jdbc.update("INSERT INTO " + prefix + "apis (id, environment_id) VALUES (?, ?)", "api-1", "env-1");
     }
 
-    @AfterEach
-    void detachAppender() {
+    @After
+    public void detachAppender() {
         reportLogger.detachAppender(logAppender);
         logAppender.stop();
         cleanUp();
@@ -92,7 +92,7 @@ class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
     }
 
     @Test
-    void should_recover_the_tenant_of_api_media_from_its_api() throws Exception {
+    public void should_recover_the_tenant_of_api_media_from_its_api() throws Exception {
         givenMedia("api-media", "api-1", null, null);
 
         migrate();
@@ -101,7 +101,7 @@ class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
     }
 
     @Test
-    void should_recover_the_organization_of_media_from_its_environment() throws Exception {
+    public void should_recover_the_organization_of_media_from_its_environment() throws Exception {
         givenMedia("portal-media", null, "env-1", null);
 
         migrate();
@@ -110,7 +110,7 @@ class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
     }
 
     @Test
-    void should_leave_media_without_ownership_evidence_unassigned() throws Exception {
+    public void should_leave_media_without_ownership_evidence_unassigned() throws Exception {
         givenMedia("orphan-portal-media", null, null, null);
         givenMedia("deleted-api-media", "deleted-api", null, null);
         givenMedia("unknown-environment-media", null, "deleted-env", null);
@@ -123,7 +123,7 @@ class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
     }
 
     @Test
-    void should_not_recover_an_environment_that_contradicts_the_stored_organization() throws Exception {
+    public void should_not_recover_an_environment_that_contradicts_the_stored_organization() throws Exception {
         givenMedia("contradictory-media", "api-1", null, "org-other");
 
         migrate();
@@ -132,7 +132,7 @@ class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
     }
 
     @Test
-    void should_not_recover_an_organization_from_an_environment_that_contradicts_the_api() throws Exception {
+    public void should_not_recover_an_organization_from_an_environment_that_contradicts_the_api() throws Exception {
         jdbc.update("INSERT INTO " + prefix + "environments (id, organization_id) VALUES (?, ?)", "env-2", "org-2");
         givenMedia("contradictory-media", "api-1", "env-2", null);
 
@@ -142,7 +142,7 @@ class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
     }
 
     @Test
-    void should_report_each_unresolved_media_with_its_reason() throws Exception {
+    public void should_report_each_unresolved_media_with_its_reason() throws Exception {
         jdbc.update("INSERT INTO " + prefix + "environments (id, organization_id) VALUES (?, ?)", "env-2", "org-2");
         givenMedia("orphan-portal-media", null, null, null);
         givenMedia("deleted-api-media", "deleted-api", null, null);
@@ -164,7 +164,7 @@ class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
     }
 
     @Test
-    void should_report_a_stored_environment_that_contradicts_the_api_even_when_it_no_longer_exists() throws Exception {
+    public void should_report_a_stored_environment_that_contradicts_the_api_even_when_it_no_longer_exists() throws Exception {
         givenMedia("unknown-environment-of-another-api-media", "api-1", "deleted-env", null);
 
         migrate();
@@ -175,7 +175,7 @@ class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
     }
 
     @Test
-    void should_report_the_media_of_an_api_without_environment_as_having_no_known_api() throws Exception {
+    public void should_report_the_media_of_an_api_without_environment_as_having_no_known_api() throws Exception {
         jdbc.update("INSERT INTO " + prefix + "apis (id, environment_id) VALUES (?, ?)", "api-without-environment", null);
         givenMedia("api-without-environment-media", "api-without-environment", null, null);
 
@@ -185,7 +185,7 @@ class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
     }
 
     @Test
-    void should_backfill_and_report_without_table_prefix() throws Exception {
+    public void should_backfill_and_report_without_table_prefix() throws Exception {
         cleanUp();
         prefix = "";
         createTables();
@@ -199,7 +199,7 @@ class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
     }
 
     @Test
-    void should_report_nothing_when_every_media_is_resolved() throws Exception {
+    public void should_report_nothing_when_every_media_is_resolved() throws Exception {
         givenMedia("api-media", "api-1", null, null);
 
         migrate();
@@ -208,7 +208,7 @@ class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
     }
 
     @Test
-    void should_keep_existing_ownership_and_be_repeatable() throws Exception {
+    public void should_keep_existing_ownership_and_be_repeatable() throws Exception {
         givenMedia("scoped-media", "api-1", "env-x", "org-x");
         givenMedia("api-media", "api-1", null, null);
 
