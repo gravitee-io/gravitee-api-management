@@ -48,6 +48,7 @@ export interface ApplicationTypeEnabled {
 }
 
 export interface PortalSettingsApplication {
+    defaultApplication?: { enabled?: boolean };
     registration?: { enabled?: boolean };
     types?: {
         simple?: ApplicationTypeEnabled;

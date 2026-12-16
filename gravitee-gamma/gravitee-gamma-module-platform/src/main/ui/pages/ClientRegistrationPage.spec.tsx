@@ -71,9 +71,15 @@ beforeAll(() => {
     } as typeof ResizeObserver;
 });
 
+const SWITCH = 'Create a default application on first login';
+const HELP =
+    'Applies to this environment only. Users who have already signed in are not affected. Existing default applications stay in the environment.';
+const LOCKED_HELP = 'Automatic default applications are disabled for this installation.';
+
 const SETTINGS: PortalSettings = {
     plan: { security: { jwt: { enabled: true } } },
     application: {
+        defaultApplication: { enabled: true },
         registration: { enabled: false },
         types: {
             simple: { enabled: true },
@@ -83,6 +89,16 @@ const SETTINGS: PortalSettings = {
             backend_to_backend: { enabled: true },
         },
     },
+};
+
+const SWITCHED_OFF_SETTINGS: PortalSettings = {
+    ...SETTINGS,
+    application: { ...SETTINGS.application, defaultApplication: { enabled: false } },
+};
+
+const LOCKED_SETTINGS: PortalSettings = {
+    ...SWITCHED_OFF_SETTINGS,
+    metadata: { readonly: ['application.defaultApplication.enabled'] },
 };
 
 const PROVIDER: ClientRegistrationProvider = {
@@ -99,6 +115,16 @@ function renderPage() {
             <ClientRegistrationPage />
         </MemoryRouter>,
     );
+}
+
+function renderWithSettings(settings: PortalSettings) {
+    mockPortalSettings.mockReturnValue({
+        data: settings,
+        isLoading: false,
+        isError: false,
+        refetch: jest.fn(),
+    } as unknown as ReturnType<typeof usePortalSettings>);
+    return renderPage();
 }
 
 describe('ClientRegistrationPage', () => {
@@ -286,5 +312,112 @@ describe('ClientRegistrationPage', () => {
         renderPage();
         expect(screen.getByText('Could not load client registration.')).not.toBeNull();
         expect(screen.getByRole('button', { name: 'Try again' })).not.toBeNull();
+    });
+
+    it('shows the default application switch above the Default application type card', () => {
+        renderPage();
+        const toggle = screen.getByLabelText(SWITCH);
+        const typeCardTitle = screen.getByText('Default application type');
+        expect(toggle.compareDocumentPosition(typeCardTitle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(screen.getByText(HELP)).not.toBeNull();
+    });
+
+    it('POSTs the full settings document when the default application switch changes', () => {
+        renderPage();
+        fireEvent.click(screen.getByLabelText(SWITCH));
+        expect(mutate).toHaveBeenCalledWith(
+            expect.objectContaining({
+                plan: SETTINGS.plan,
+                application: expect.objectContaining({ defaultApplication: { enabled: false }, types: SETTINGS.application?.types }),
+            }),
+            expect.any(Object),
+        );
+    });
+
+    it('shows the switch off and disabled with the installation help text while locked', () => {
+        renderWithSettings(LOCKED_SETTINGS);
+        const toggle = screen.getByLabelText(SWITCH);
+        expect(toggle).toBeDisabled();
+        expect(toggle).not.toBeChecked();
+        expect(toggle.closest('[data-system-readonly="true"]')).not.toBeNull();
+        expect(screen.getByText(LOCKED_HELP)).not.toBeNull();
+        expect(screen.queryByText(HELP)).toBeNull();
+    });
+
+    it("shows the environment's saved value and keeps the switch editable when the environment turned it off itself", () => {
+        renderWithSettings(SWITCHED_OFF_SETTINGS);
+        const toggle = screen.getByLabelText(SWITCH);
+        expect(toggle).not.toBeChecked();
+        expect(toggle).toBeEnabled();
+        expect(toggle.closest('[data-system-readonly="true"]')).toBeNull();
+        expect(screen.getByText(HELP)).not.toBeNull();
+    });
+
+    it('keeps the switch read-only without the settings permission', () => {
+        mockPermissions.mockReturnValue({ canRead: true, canCreate: false, canUpdate: false, canDelete: false, canUpdateSettings: false });
+        renderPage();
+        const toggle = screen.getByLabelText(SWITCH);
+        expect(toggle).toBeDisabled();
+        expect(toggle).toBeChecked();
+        fireEvent.click(toggle);
+        expect(mutate).not.toHaveBeenCalled();
+    });
+
+    it('turns the switch off when the installation lock appears after the page loaded', () => {
+        const { rerender } = renderPage();
+        mockPortalSettings.mockReturnValue({
+            data: LOCKED_SETTINGS,
+            isLoading: false,
+            isError: false,
+            refetch: jest.fn(),
+        } as unknown as ReturnType<typeof usePortalSettings>);
+        rerender(
+            <MemoryRouter>
+                <ClientRegistrationPage />
+            </MemoryRouter>,
+        );
+
+        expect(screen.getByLabelText(SWITCH)).not.toBeChecked();
+        fireEvent.click(screen.getByLabelText('Simple'));
+        expect(mutate).toHaveBeenCalledWith(
+            expect.objectContaining({ application: expect.objectContaining({ defaultApplication: { enabled: false } }) }),
+            expect.any(Object),
+        );
+    });
+
+    it("shows the environment's saved value again when the installation lock is lifted after the page loaded", () => {
+        const { rerender } = renderWithSettings(LOCKED_SETTINGS);
+        mockPortalSettings.mockReturnValue({
+            data: SETTINGS,
+            isLoading: false,
+            isError: false,
+            refetch: jest.fn(),
+        } as unknown as ReturnType<typeof usePortalSettings>);
+        rerender(
+            <MemoryRouter>
+                <ClientRegistrationPage />
+            </MemoryRouter>,
+        );
+
+        expect(screen.getByLabelText(SWITCH)).toBeChecked();
+        fireEvent.click(screen.getByLabelText('Simple'));
+        expect(mutate).toHaveBeenCalledWith(
+            expect.objectContaining({ application: expect.objectContaining({ defaultApplication: { enabled: true } }) }),
+            expect.any(Object),
+        );
+    });
+
+    it('still saves another switch while the installation locks default applications', () => {
+        renderWithSettings(LOCKED_SETTINGS);
+        fireEvent.click(screen.getByLabelText('Simple'));
+        expect(mutate).toHaveBeenCalledWith(
+            expect.objectContaining({
+                application: expect.objectContaining({
+                    defaultApplication: { enabled: false },
+                    types: expect.objectContaining({ simple: { enabled: false } }),
+                }),
+            }),
+            expect.any(Object),
+        );
     });
 });

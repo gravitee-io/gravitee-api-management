@@ -49,6 +49,11 @@ import { FeatureLicenseDialog } from '../shared/components/FeatureLicenseDialog'
 import { notify } from '../shared/notify';
 
 const SYSTEM_READONLY_TOOLTIP = 'Configuration provided by the system';
+const DEFAULT_APPLICATION_PROPERTY = 'application.defaultApplication.enabled';
+const DEFAULT_APPLICATION_LABEL = 'Create a default application on first login';
+const DEFAULT_APPLICATION_HELP =
+    'Applies to this environment only. Users who have already signed in are not affected. Existing default applications stay in the environment.';
+const DEFAULT_APPLICATION_LOCKED_HELP = 'Automatic default applications are disabled for this installation.';
 
 function enabledFlag(value: { enabled?: boolean } | undefined): boolean {
     return value?.enabled ?? false;
@@ -130,6 +135,16 @@ export function ClientRegistrationPage() {
         }
     }, [settings]);
 
+    const defaultApplicationLocked = isPortalSettingReadonly(settings, DEFAULT_APPLICATION_PROPERTY);
+    const lastSeenDefaultApplicationLock = useRef(defaultApplicationLocked);
+    // The lock changes only on a Management API restart, which the seeded state above never sees: keeping the old value
+    // would either send a true the server rejects, or overwrite the environment's stored true once the lock is lifted.
+    useEffect(() => {
+        if (!settings || lastSeenDefaultApplicationLock.current === defaultApplicationLocked) return;
+        lastSeenDefaultApplicationLock.current = defaultApplicationLocked;
+        setApplication(previous => previous && { ...previous, defaultApplication: settings.application?.defaultApplication });
+    }, [settings, defaultApplicationLocked]);
+
     const isLoading = settingsLoading || providersLoading;
     const isError = settingsError || providersError;
     const addDisabled = providers.length >= 1;
@@ -193,8 +208,8 @@ export function ClientRegistrationPage() {
         <div className="space-y-1">
             <h1 className="text-2xl font-semibold tracking-tight">Client Registration</h1>
             <p className="text-sm text-muted-foreground">
-                Choose which application types this environment accepts, and optionally plug in an OpenID Connect Dynamic Client
-                Registration provider.
+                Choose whether new users get a default application, which application types this environment accepts, and optionally plug in
+                an OpenID Connect Dynamic Client Registration provider.
             </p>
         </div>
     );
@@ -258,6 +273,22 @@ export function ClientRegistrationPage() {
     return (
         <div className="space-y-6">
             {header}
+
+            <Card>
+                <CardContent className="pt-6">
+                    <TooltipProvider delayDuration={200}>
+                        <ToggleRow
+                            id="default-application-enabled"
+                            label={DEFAULT_APPLICATION_LABEL}
+                            description={defaultApplicationLocked ? DEFAULT_APPLICATION_LOCKED_HELP : DEFAULT_APPLICATION_HELP}
+                            checked={enabledFlag(application.defaultApplication)}
+                            disabled={toggleDisabled(DEFAULT_APPLICATION_PROPERTY)}
+                            systemReadonly={defaultApplicationLocked}
+                            onToggle={enabled => patchApplication(prev => ({ ...prev, defaultApplication: { enabled } }))}
+                        />
+                    </TooltipProvider>
+                </CardContent>
+            </Card>
 
             <Card>
                 <CardContent className="pt-6">
