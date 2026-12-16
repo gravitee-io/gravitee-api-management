@@ -16,7 +16,6 @@
 package io.gravitee.apim.rest.api.automation.resource;
 
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
-import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 
 import io.gravitee.apim.core.exception.ValidationDomainException;
@@ -31,7 +30,6 @@ import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.rest.annotation.Permission;
 import io.gravitee.rest.api.rest.annotation.Permissions;
-import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.common.HRIDToUUID;
 import jakarta.inject.Inject;
 import jakarta.validation.Valid;
@@ -90,6 +88,7 @@ public class ApiDocumentationsResource extends AbstractResource {
             apiId,
             portalPageContentQueryService.findById(documentationId).isPresent()
         );
+        requireRead(RolePermission.API_DOCUMENTATION, apiId);
 
         var input = new CreateOrUpdateApiDocumentationUseCase.Input(
             auditInfo,
@@ -104,9 +103,8 @@ public class ApiDocumentationsResource extends AbstractResource {
         );
         var output = dryRun ? validateApiDocumentationUseCase.execute(input) : createOrUpdateApiDocumentationUseCase.execute(input);
 
-        // The dry run stores nothing, and the stored page may hold what the request did not send, such as the visibility APIM
-        // resolved: only a caller who can read the API's documentation sees it.
-        if (!dryRun && hasPermission(GraviteeContext.getExecutionContext(), RolePermission.API_DOCUMENTATION, apiId, READ)) {
+        // The dry run stores nothing: it answers its request.
+        if (!dryRun) {
             // Built like the GET, so that clients keep the answer as the stored state without calling APIM again.
             return storedState(getApiDocumentationResource().storedState(auditInfo, output.id(), spec.getHrid(), apiHrid, output.errors()));
         }

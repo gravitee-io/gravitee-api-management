@@ -38,7 +38,6 @@ import io.gravitee.apim.core.portal_page.model.PortalNavigationLink;
 import io.gravitee.apim.core.portal_page.use_case.CreateOrUpdateApiLinkUseCase;
 import io.gravitee.apim.core.portal_page.use_case.GetApiLinkUseCase;
 import io.gravitee.apim.core.portal_page.use_case.ValidateApiLinkUseCase;
-import io.gravitee.apim.rest.api.automation.model.PortalLinkState;
 import io.gravitee.apim.rest.api.automation.resource.base.AbstractResourceTest;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.service.common.HRIDToUUID;
@@ -50,6 +49,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ApiLinksResourceTest extends AbstractResourceTest {
 
@@ -126,22 +127,6 @@ class ApiLinksResourceTest extends AbstractResourceTest {
             }
 
             assertThat(JSON.readTree(put)).isEqualTo(JSON.readTree(get));
-        }
-
-        @Test
-        void should_answer_the_request_when_the_caller_cannot_read_the_link() {
-            when(permissionService.hasPermission(any(), eq(API_DOCUMENTATION), eq(API_ID), eq(READ))).thenReturn(false);
-
-            try (
-                var response = rootTarget().request().accept(MediaType.APPLICATION_JSON_TYPE).put(Entity.json(readJSON("api-link.json")))
-            ) {
-                assertThat(response.getStatus()).isEqualTo(200);
-                assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isNull();
-                var state = response.readEntity(PortalLinkState.class);
-                // The persisted link holds a visibility APIM resolved and its own order: the request sends neither.
-                assertThat(state.getVisibility()).isNull();
-                assertThat(state.getOrder()).isEqualTo(null);
-            }
         }
 
         @Test
@@ -228,6 +213,16 @@ class ApiLinksResourceTest extends AbstractResourceTest {
 
             assertThat(put(false, true)).isEqualTo(403);
             verify(createOrUpdateApiLinkUseCase, never()).execute(any());
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = { false, true })
+        void should_return_403_when_the_caller_cannot_read_the_api_documentation(boolean dryRun) {
+            deny(READ);
+
+            assertThat(put(dryRun)).isEqualTo(403);
+            verify(createOrUpdateApiLinkUseCase, never()).execute(any());
+            verify(validateApiLinkUseCase, never()).execute(any());
         }
 
         private void deny(RolePermissionAction action) {

@@ -16,7 +16,6 @@
 package io.gravitee.apim.rest.api.automation.resource;
 
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
-import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 
 import io.gravitee.apim.core.portal.model.PortalId;
@@ -30,7 +29,6 @@ import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.rest.annotation.Permission;
 import io.gravitee.rest.api.rest.annotation.Permissions;
-import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.common.HRIDToUUID;
 import jakarta.inject.Inject;
 import jakarta.validation.Valid;
@@ -89,6 +87,7 @@ public class PortalDocumentationsResource extends AbstractResource {
                 .map(content -> content.getId().toString())
                 .orElse(null)
         );
+        requireRead(RolePermission.ENVIRONMENT_PORTAL, auditInfo.environmentId());
 
         var input = new CreateOrUpdatePortalDocumentationUseCase.Input(
             auditInfo,
@@ -104,12 +103,8 @@ public class PortalDocumentationsResource extends AbstractResource {
         );
         var output = dryRun ? validatePortalDocumentationUseCase.execute(input) : createOrUpdatePortalDocumentationUseCase.execute(input);
 
-        // The dry run stores nothing, and the stored page may hold what the request did not send, such as the visibility and
-        // area APIM resolved: only a caller who can read portals sees it.
-        if (
-            !dryRun &&
-            hasPermission(GraviteeContext.getExecutionContext(), RolePermission.ENVIRONMENT_PORTAL, auditInfo.environmentId(), READ)
-        ) {
+        // The dry run stores nothing: it answers its request.
+        if (!dryRun) {
             // Built like the GET, so that clients keep the answer as the stored state without calling APIM again.
             return storedState(
                 getPortalDocumentationResource().storedState(auditInfo, output.id(), spec.getHrid(), portalHrid, output.errors())
