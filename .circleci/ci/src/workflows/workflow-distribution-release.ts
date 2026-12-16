@@ -34,6 +34,7 @@ import {
   SlackAnnouncementJob,
   TriggerApimApiDocsPipelineJob,
   TriggerSaasDockerImagesJob,
+  UploadReleaseJob,
 } from '../jobs';
 import { CircleCIEnvironment } from '../pipelines';
 import { DISTRIBUTION_TAG_FILTER, triggersSaasDockerImages } from '../utils';
@@ -92,9 +93,12 @@ export class DistributionReleaseWorkflow {
 
     // A rehearsal pushed no tag, so there is no released tree to deploy.
     const deployDistributionResourcesJob = DeployDistributionResourcesJob.create(dynamicConfig, environment);
-    const deployDistributionResourcesJobName = 'Deploy the distribution resources to the Azure feed';
+    const deployDistributionResourcesJobName = 'Deploy the distribution resources to a staging directory';
+    const uploadDistributionResourcesJobName = 'Upload the distribution resources to the Azure feed';
+    const uploadReleaseJob = UploadReleaseJob.create(dynamicConfig, environment);
     if (!environment.isDryRun) {
       dynamicConfig.addJob(deployDistributionResourcesJob);
+      dynamicConfig.addJob(uploadReleaseJob);
     }
 
     const packageBundleJob = PackageBundleJob.create(dynamicConfig, environment.graviteeioVersion, environment.isDryRun);
@@ -213,6 +217,11 @@ export class DistributionReleaseWorkflow {
               context: config.jobContext,
               name: deployDistributionResourcesJobName,
               requires: ['Setup'],
+            }),
+            new workflow.WorkflowJob(uploadReleaseJob, {
+              context: config.jobContext,
+              name: uploadDistributionResourcesJobName,
+              requires: [deployDistributionResourcesJobName],
             }),
           ]),
       new workflow.WorkflowJob(buildDockerBackendImageJob, {
@@ -397,7 +406,7 @@ export class DistributionReleaseWorkflow {
           'Release Helm Chart',
           'Trigger APIM API docs ingestion',
           `Build and push RPM packages for APIM ${environment.graviteeioVersion}${environment.isDryRun ? ' - Dry Run' : ''}`,
-          ...(environment.isDryRun ? [] : [deployDistributionResourcesJobName]),
+          ...(environment.isDryRun ? [] : [uploadDistributionResourcesJobName]),
         ],
       }),
 

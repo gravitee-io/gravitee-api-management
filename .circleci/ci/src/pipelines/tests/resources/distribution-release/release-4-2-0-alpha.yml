@@ -656,12 +656,36 @@ jobs:
       - cmd-check-distribution-core-pin
       - cmd-prepare-gpg
       - run:
-          name: Maven deploy the distribution resources to the Azure feed (releases)
-          command: mvn deploy --settings .gravitee.settings.xml -B -P gio-release -DskipTests=true -Dskip.validation -Dgravitee.archrules.skip=true --no-transfer-progress -f gravitee-apim-distribution/pom.xml -Dfeed-resources -Dbundle -DdeployAtEnd=true -DaltDeploymentRepository=azure-artifacts-gravitee::https://pkgs.dev.azure.com/graviteeio/packages/_packaging/gravitee/maven/v1
+          name: Maven deploy the distribution resources to a local staging directory
+          command: mvn deploy --settings .gravitee.settings.xml -B -P gio-release -DskipTests=true -Dskip.validation -Dgravitee.archrules.skip=true --no-transfer-progress -f gravitee-apim-distribution/pom.xml -Dfeed-resources -Dbundle -DdeployAtEnd=true -DaltDeploymentRepository=release-staging::file:///tmp/release-staging
           environment:
             MAVEN_OPTS: -Xmx2048m
       - cmd-save-maven-job-cache:
           jobName: job-deploy-distribution-resources
+      - persist_to_workspace:
+          root: /tmp
+          paths:
+            - release-staging
+  job-upload-release:
+    docker:
+      - image: cimg/openjdk:25.0.3-node
+    resource_class: medium
+    steps:
+      - checkout
+      - attach_workspace:
+          at: /tmp
+      - keeper/install
+      - run:
+          name: Upload the staged release to the Azure feed
+          environment:
+            KSM_AZURE_CLIENT_ID: keeper://UryantA7MvZe8fkWwcUt8g/field/login
+            KSM_AZURE_CLIENT_SECRET: keeper://UryantA7MvZe8fkWwcUt8g/field/password
+            KSM_AZURE_TENANT: keeper://UryantA7MvZe8fkWwcUt8g/custom_field/tenant
+            UPLOAD_STAGING: /tmp/release-staging
+          command: bash .circleci/scripts/upload-to-feed.sh
+      - store_artifacts:
+          path: /tmp/feed-upload
+          destination: feed-upload
   job-package-bundle:
     docker:
       - image: cimg/base:stable
@@ -1075,9 +1099,22 @@ workflows:
       - job-deploy-distribution-resources:
           context:
             - cicd-orchestrator
-          name: Deploy the distribution resources to the Azure feed
+          name: Deploy the distribution resources to a staging directory
           requires:
             - Setup
+          filters:
+            branches:
+              ignore:
+                - /.*/
+            tags:
+              only:
+                - /^(\d+\.\d+\.\d+(-[a-z]+\.\d+)?)$/
+      - job-upload-release:
+          context:
+            - cicd-orchestrator
+          name: Upload the distribution resources to the Azure feed
+          requires:
+            - Deploy the distribution resources to a staging directory
           filters:
             branches:
               ignore:
@@ -1400,7 +1437,7 @@ workflows:
             - Release Helm Chart
             - Trigger APIM API docs ingestion
             - Build and push RPM packages for APIM 4.2.0-alpha.1
-            - Deploy the distribution resources to the Azure feed
+            - Upload the distribution resources to the Azure feed
           filters:
             branches:
               ignore:

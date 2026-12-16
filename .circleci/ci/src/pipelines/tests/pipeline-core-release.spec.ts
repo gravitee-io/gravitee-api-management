@@ -68,15 +68,43 @@ describe('Core release workflow tests', () => {
   it('should pin only after the core has been published', function () {
     const generated = generateCoreReleaseConfig(environment).stringify();
 
-    expect(generated.indexOf('Pin the core')).toBeGreaterThan(generated.indexOf('Publish release'));
+    expect(generated).not.toMatch(/name: Pin the core\n\s+requires:\n\s+- Publish release\n/);
+    expect(generated.indexOf('Pin the core')).toBeGreaterThan(generated.indexOf('Upload the release to the Azure feed'));
   });
 
-  // A rerun of the publish job redeploys, and the feed refuses a release it already holds: the
-  // promotion has to be a job of its own for a failure of Azure there to be rerun alone.
-  it('should promote to the public view in a job of its own, once the release is published', function () {
+  // The feed is immutable: a deploy failing half way would leave a version no rerun can complete.
+  it('should deploy the release to a local staging directory, never to the feed', function () {
+    const publishJob = generateCoreReleaseConfig(environment).stringify().split('job-publish-release:')[1].split('\n  job-')[0];
+
+    expect(publishJob).toContain('-DaltDeploymentRepository=release-staging::file:///tmp/release-staging');
+    expect(publishJob).not.toContain('pkgs.dev.azure.com');
+    expect(publishJob).toMatch(/persist_to_workspace:\n\s+root: \/tmp\n\s+paths:\n\s+- release-staging/);
+  });
+
+  it('should upload the staged release in a job of its own, which a rerun resumes', function () {
+    const generated = generateCoreReleaseConfig(environment).stringify();
+    const uploadJob = generated.split('job-upload-release:')[1].split('\n  job-')[0];
+
+    expect(generated).toMatch(/name: Upload the release to the Azure feed\n\s+requires:\n\s+- Publish release/);
+    expect(uploadJob.indexOf('at: /tmp')).toBeGreaterThan(-1);
+    expect(uploadJob.indexOf('bash .circleci/scripts/upload-to-feed.sh')).toBeGreaterThan(uploadJob.indexOf('at: /tmp'));
+    expect(uploadJob).toContain('KSM_AZURE_CLIENT_SECRET: ');
+  });
+
+  it('should upload nothing in a dry run', function () {
+    const uploadJob = generateCoreReleaseConfig({ ...environment, isDryRun: true })
+      .stringify()
+      .split('job-upload-release:')[1]
+      .split('\n  job-')[0];
+
+    expect(uploadJob).not.toContain('upload-to-feed.sh');
+  });
+
+  // The promotion has to be a job of its own for a failure of Azure there to be rerun alone.
+  it('should promote to the public view in a job of its own, once the release is uploaded', function () {
     const generated = generateCoreReleaseConfig(environment).stringify();
 
-    expect(generated).toMatch(/name: Promote the release to the public view\n\s+requires:\n\s+- Publish release/);
+    expect(generated).toMatch(/name: Promote the release to the public view\n\s+requires:\n\s+- Upload the release to the Azure feed/);
     expect(generated.split('job-publish-release:')[1].split('\n  job-')[0]).not.toContain('promote-to-view.sh');
     expect(generated.split('job-promote-release:')[1].split('\n  job-')[0]).toContain('bash .circleci/scripts/promote-to-view.sh');
   });
@@ -94,7 +122,7 @@ describe('Core release workflow tests', () => {
   it('should pin without waiting for the promotion', function () {
     const generated = generateCoreReleaseConfig(environment).stringify();
 
-    expect(generated).toMatch(/name: Pin the core\n\s+requires:\n\s+- Publish release\n/);
+    expect(generated).toMatch(/name: Pin the core\n\s+requires:\n\s+- Upload the release to the Azure feed\n/);
   });
 
   it('should refuse to believe a pin edit that did not take', function () {
