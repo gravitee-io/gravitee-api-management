@@ -142,6 +142,8 @@ public class ApisResource extends AbstractResource {
         // The same lookup as the import: authorize against the API it would update
         var existing = apiCRDTargetDomainService.findExistingApi(environmentId, spec);
         requireCreateOrUpdate(RolePermission.ENVIRONMENT_API, RolePermission.API_DEFINITION, existing.map(Api::getId).orElse(null));
+        // A new API is read by its creator, its primary owner
+        existing.ifPresent(api -> requireRead(RolePermission.API_DEFINITION, api.getId()));
         // An update replaces the stored plans with the ones of the spec, so it needs the full plans, like the CRD export
         existing.ifPresent(api -> checkCanReadFullPlan(GraviteeContext.getExecutionContext(), api.getId()));
     }
