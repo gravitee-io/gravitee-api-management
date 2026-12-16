@@ -931,6 +931,6 @@ workflows:
             - Lint & test APIM Portal
             - Build APIM Portal
 orbs:
-  keeper: gravitee-io/keeper@0.7.3
+  keeper: gravitee-io/keeper@0.7.4
   helm: circleci/helm@3.0.0
   slack: circleci/slack@4.12.5
