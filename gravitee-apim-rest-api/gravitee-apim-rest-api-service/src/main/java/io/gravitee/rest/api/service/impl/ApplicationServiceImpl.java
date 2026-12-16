@@ -593,6 +593,11 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
             });
     }
 
+    // An image stored before the current checks may fail them: sent back unchanged, it must not block the rest of the update
+    private static String changedImage(String sent, String stored) {
+        return Objects.equals(sent, stored) ? null : sent;
+    }
+
     private void creationPreFlightChecks(ExecutionContext executionContext, NewApplicationEntity newApplicationEntity) {
         // Check that exactly one settings kind is defined
         if (countSettingsKinds(newApplicationEntity.getSettings()) != 1) {
@@ -718,11 +723,14 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
         try {
             log.debug("Update application {}", applicationId);
 
-            validateImages(updateApplicationEntity.getPicture(), updateApplicationEntity.getBackground());
             validateApplicationClientId(executionContext, applicationId, updateApplicationEntity);
             Application applicationToUpdate = applicationRepository
                 .findById(applicationId)
                 .orElseThrow(() -> new ApplicationNotFoundException(applicationId));
+            validateImages(
+                changedImage(updateApplicationEntity.getPicture(), applicationToUpdate.getPicture()),
+                changedImage(updateApplicationEntity.getBackground(), applicationToUpdate.getBackground())
+            );
 
             Set<String> groups = groupService.retainGroupsTheCallerMayAssign(
                 executionContext,
