@@ -16,7 +16,6 @@
 package io.gravitee.apim.rest.api.automation.resource;
 
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
-import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 
 import io.gravitee.apim.core.group.model.Group;
@@ -104,11 +103,6 @@ public class GroupsResource extends AbstractResource {
 
         var status = importGroupCRDUseCase.execute(new ImportGroupCRDUseCase.Input(auditInfo, groupCRDSpec)).status();
 
-        // The stored group may hold members the request did not send: only a caller who can read groups sees them.
-        if (!hasPermission(executionContext, RolePermission.ENVIRONMENT_GROUP, executionContext.getEnvironmentId(), READ)) {
-            return Response.ok(GroupMapper.INSTANCE.groupSpecAndStatusToGroupState(spec, status, executionContext)).build();
-        }
-
         // The import keeps what it does not apply (members under ignoreMembers, unknown members and default roles): answer
         // the group as it stored it, built like the GET, so that clients need no GET. The import's errors are kept.
         var state = getGroupResource()
@@ -127,5 +121,6 @@ public class GroupsResource extends AbstractResource {
                 .map(Group::getId)
                 .orElse(null)
         );
+        requireRead(RolePermission.ENVIRONMENT_GROUP, environmentId);
     }
 }
