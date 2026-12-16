@@ -28,7 +28,6 @@ import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
 import io.gravitee.rest.api.service.exceptions.MissingPermissionException;
 import io.gravitee.rest.api.service.impl.PermissionServiceImpl;
 import jakarta.inject.Inject;
-import jakarta.ws.rs.core.Response;
 import java.util.List;
 import org.springframework.security.core.context.SecurityContextHolder;
 
@@ -37,16 +36,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
  * @author GraviteeSource Team
  */
 public abstract class AbstractResource {
-
-    /**
-     * Set on a write's answer that holds the object as stored, read back the way a GET reads it. Clients can keep that
-     * answer as the state of their last write; an answer without it (a dry run, a request echoed back) is not one.
-     */
-    public static final String STORED_STATE_HEADER = "X-Gravitee-Stored-State";
-
-    protected static Response storedState(Object state) {
-        return Response.ok(state).header(STORED_STATE_HEADER, "true").build();
-    }
 
     @Inject
     private PermissionService permissionService;
