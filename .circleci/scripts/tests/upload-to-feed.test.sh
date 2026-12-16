@@ -25,6 +25,10 @@ assert_eq() {
 }
 
 WORK="$(mktemp -d)"
+# The keeper orb exports a PATH frozen at install time into BASH_ENV, which every non-interactive bash
+# sources: run under one, so a test that lets it through loses the fake curl here as it does in CI.
+printf 'export PATH=/usr/bin:/bin\n' >"${WORK}/bash_env"
+export BASH_ENV="${WORK}/bash_env"
 trap 'rm -rf "${WORK}"' EXIT
 
 FEED_URL="https://feed.test/maven/v1"
@@ -138,7 +142,7 @@ feed_has() {
 }
 
 run_upload() {
-  env PATH="${WORK}/bin:${PATH}" FAKE="${FAKE}" FAKE_URL="${FEED_URL}" FEED_MAVEN="${FEED_URL}" UPLOAD_STAGING="${STAGING}" \
+  env -u BASH_ENV PATH="${WORK}/bin:${PATH}" FAKE="${FAKE}" FAKE_URL="${FEED_URL}" FEED_MAVEN="${FEED_URL}" UPLOAD_STAGING="${STAGING}" \
     OUT="${FAKE}/out" TOKEN_COMMAND="bash ${WORK}/token.sh" UPLOAD_PARALLEL="${PARALLEL:-4}" \
     UPLOAD_BACKOFF=0 VERIFY_TIMEOUT="${VERIFY_TIMEOUT:-5}" VERIFY_INTERVAL=1 "$@" bash "${SCRIPT}" \
     >"${FAKE}/log" 2>&1
