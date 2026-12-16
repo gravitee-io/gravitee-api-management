@@ -59,6 +59,8 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class PortalDocumentationsResourceTest extends AbstractResourceTest {
@@ -265,29 +267,6 @@ class PortalDocumentationsResourceTest extends AbstractResourceTest {
         }
 
         @Test
-        void should_answer_the_request_when_the_caller_cannot_read_the_page() {
-            when(createOrUpdatePortalDocumentationUseCase.execute(any())).thenReturn(
-                new CreateOrUpdatePortalDocumentationUseCase.Output(
-                    PortalPageContentId.of("00000000-0000-0000-0000-0000000000c1"),
-                    List.of()
-                )
-            );
-            when(permissionService.hasPermission(any(), eq(ENVIRONMENT_PORTAL), eq(ENVIRONMENT), eq(READ))).thenReturn(false);
-
-            try (
-                var response = rootTarget()
-                    .request()
-                    .accept(MediaType.APPLICATION_JSON_TYPE)
-                    .put(Entity.json(readJSON("portal-documentation.json")))
-            ) {
-                assertThat(response.getStatus()).isEqualTo(200);
-                assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isNull();
-                assertThat(response.readEntity(DocumentationState.class).getVisibility()).isNull();
-                verifyNoInteractions(getPortalDocumentationUseCase);
-            }
-        }
-
-        @Test
         void should_return_400_when_validation_severe_error_raised() {
             when(createOrUpdatePortalDocumentationUseCase.execute(any())).thenThrow(
                 new ValidationDomainException("location must start with '/'")
@@ -375,6 +354,16 @@ class PortalDocumentationsResourceTest extends AbstractResourceTest {
 
             assertThat(put(false)).isEqualTo(403);
             verify(createOrUpdatePortalDocumentationUseCase, never()).execute(any());
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = { false, true })
+        void should_return_403_when_the_caller_cannot_read_portals(boolean dryRun) {
+            deny(READ);
+
+            assertThat(put(dryRun)).isEqualTo(403);
+            verify(createOrUpdatePortalDocumentationUseCase, never()).execute(any());
+            verify(validatePortalDocumentationUseCase, never()).execute(any());
         }
 
         private void deny(RolePermissionAction action) {

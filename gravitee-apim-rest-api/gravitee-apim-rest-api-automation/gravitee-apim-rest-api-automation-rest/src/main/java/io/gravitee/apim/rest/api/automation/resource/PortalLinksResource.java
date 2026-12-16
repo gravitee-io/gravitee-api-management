@@ -16,7 +16,6 @@
 package io.gravitee.apim.rest.api.automation.resource;
 
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
-import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 
 import io.gravitee.apim.core.portal.model.PortalId;
@@ -31,7 +30,6 @@ import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.rest.annotation.Permission;
 import io.gravitee.rest.api.rest.annotation.Permissions;
-import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.common.HRIDToUUID;
 import jakarta.inject.Inject;
 import jakarta.validation.Valid;
@@ -85,6 +83,7 @@ public class PortalLinksResource extends AbstractResource {
             RolePermission.ENVIRONMENT_PORTAL,
             portalNavigationItemsQueryService.findByIdAndEnvironmentId(auditInfo.environmentId(), linkId) == null ? null : linkId.toString()
         );
+        requireRead(RolePermission.ENVIRONMENT_PORTAL, auditInfo.environmentId());
 
         var input = new CreateOrUpdatePortalLinkUseCase.Input(
             auditInfo,
@@ -100,16 +99,8 @@ public class PortalLinksResource extends AbstractResource {
 
         // A dry run never has a link() (ValidatePortalLinkUseCase never persists), and a failed real apply
         // has none either, so both fall back to echoing the submitted spec; a successful apply reports
-        // what was actually persisted, not what was submitted, as a GET reads it. The persisted link may hold
-        // what the request did not send, such as the visibility APIM resolved: only a caller who can read
-        // portals sees it.
-        var canRead = hasPermission(
-            GraviteeContext.getExecutionContext(),
-            RolePermission.ENVIRONMENT_PORTAL,
-            auditInfo.environmentId(),
-            READ
-        );
-        if (output.link() != null && canRead) {
+        // what was actually persisted, not what was submitted, as a GET reads it.
+        if (output.link() != null) {
             return storedState(PortalLinkMapper.INSTANCE.toPortalLinkState(output.link(), spec.getHrid(), output.errors(), portalHrid));
         }
         var state = PortalLinkMapper.INSTANCE.toPortalLinkState(spec, linkId.toString(), output.errors(), auditInfo, portalHrid);

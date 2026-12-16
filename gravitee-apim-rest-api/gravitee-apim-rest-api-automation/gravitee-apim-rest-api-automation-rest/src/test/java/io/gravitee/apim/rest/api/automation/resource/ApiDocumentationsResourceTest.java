@@ -61,6 +61,8 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class ApiDocumentationsResourceTest extends AbstractResourceTest {
@@ -337,26 +339,6 @@ class ApiDocumentationsResourceTest extends AbstractResourceTest {
         }
 
         @Test
-        void should_answer_the_request_when_the_caller_cannot_read_the_page() {
-            when(createOrUpdateApiDocumentationUseCase.execute(any())).thenReturn(
-                new CreateOrUpdateApiDocumentationUseCase.Output(PortalPageContentId.of("00000000-0000-0000-0000-0000000000c1"), List.of())
-            );
-            when(permissionService.hasPermission(any(), eq(API_DOCUMENTATION), eq(apiId()), eq(READ))).thenReturn(false);
-
-            try (
-                var response = rootTarget()
-                    .request()
-                    .accept(MediaType.APPLICATION_JSON_TYPE)
-                    .put(Entity.json(readJSON("api-documentation.json")))
-            ) {
-                assertThat(response.getStatus()).isEqualTo(200);
-                assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isNull();
-                assertThat(response.readEntity(DocumentationState.class).getVisibility()).isNull();
-                verifyNoInteractions(getApiDocumentationUseCase);
-            }
-        }
-
-        @Test
         void should_return_400_when_validation_severe_error_raised() {
             when(createOrUpdateApiDocumentationUseCase.execute(any())).thenThrow(
                 new ValidationDomainException("location must start with '/'")
@@ -467,6 +449,16 @@ class ApiDocumentationsResourceTest extends AbstractResourceTest {
 
             assertThat(put(false, true)).isEqualTo(403);
             verify(createOrUpdateApiDocumentationUseCase, never()).execute(any());
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = { false, true })
+        void should_return_403_when_the_caller_cannot_read_the_api_documentation(boolean dryRun) {
+            deny(READ);
+
+            assertThat(put(dryRun)).isEqualTo(403);
+            verify(createOrUpdateApiDocumentationUseCase, never()).execute(any());
+            verify(validateApiDocumentationUseCase, never()).execute(any());
         }
 
         private void deny(RolePermissionAction action) {

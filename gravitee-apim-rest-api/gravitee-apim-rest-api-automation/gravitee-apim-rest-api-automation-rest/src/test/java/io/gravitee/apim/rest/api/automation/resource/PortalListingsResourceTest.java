@@ -55,6 +55,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class PortalListingsResourceTest extends AbstractResourceTest {
 
@@ -229,24 +231,6 @@ class PortalListingsResourceTest extends AbstractResourceTest {
         }
 
         @Test
-        void should_answer_the_request_when_the_caller_cannot_read_portals() {
-            when(permissionService.hasPermission(any(), eq(ENVIRONMENT_PORTAL), eq(ENVIRONMENT), eq(READ))).thenReturn(false);
-
-            try (
-                var response = rootTarget()
-                    .request()
-                    .accept(MediaType.APPLICATION_JSON_TYPE)
-                    .put(Entity.json(readJSON("portal-listing.json")))
-            ) {
-                assertThat(response.getStatus()).isEqualTo(200);
-                assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isNull();
-                var state = response.readEntity(PortalListingState.class);
-                assertThat(state.getApis()).allSatisfy(api -> assertThat(api.getVisibility()).isNull());
-                verifyNoInteractions(getPortalListingUseCase);
-            }
-        }
-
-        @Test
         void should_return_400_when_validation_severe_error_raised() {
             doThrow(new ValidationDomainException("apis[0].location must start with '/'"))
                 .when(createOrUpdatePortalListingUseCase)
@@ -336,6 +320,16 @@ class PortalListingsResourceTest extends AbstractResourceTest {
 
             assertThat(put(false)).isEqualTo(403);
             verify(createOrUpdatePortalListingUseCase, never()).execute(any());
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = { false, true })
+        void should_return_403_when_the_caller_cannot_read_portals(boolean dryRun) {
+            deny(READ);
+
+            assertThat(put(dryRun)).isEqualTo(403);
+            verify(createOrUpdatePortalListingUseCase, never()).execute(any());
+            verify(validatePortalListingUseCase, never()).execute(any());
         }
 
         private void deny(RolePermissionAction action) {

@@ -57,6 +57,8 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class PortalLinksResourceTest extends AbstractResourceTest {
@@ -241,25 +243,6 @@ class PortalLinksResourceTest extends AbstractResourceTest {
 
                 assertThat(JSON.readTree(put)).isEqualTo(JSON.readTree(get));
             }
-
-            @Test
-            void should_answer_the_request_when_the_caller_cannot_read_the_link() {
-                when(permissionService.hasPermission(any(), eq(ENVIRONMENT_PORTAL), eq(ENVIRONMENT), eq(READ))).thenReturn(false);
-
-                try (
-                    var response = rootTarget()
-                        .request()
-                        .accept(MediaType.APPLICATION_JSON_TYPE)
-                        .put(Entity.json(readJSON("portal-link.json")))
-                ) {
-                    assertThat(response.getStatus()).isEqualTo(200);
-                    assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isNull();
-                    var state = response.readEntity(PortalLinkState.class);
-                    // The persisted link holds a visibility APIM resolved and its own order: the request sends neither.
-                    assertThat(state.getVisibility()).isNull();
-                    assertThat(state.getOrder()).isEqualTo(1);
-                }
-            }
         }
 
         @Test
@@ -359,6 +342,16 @@ class PortalLinksResourceTest extends AbstractResourceTest {
 
             assertThat(put(false)).isEqualTo(403);
             verify(createOrUpdatePortalLinkUseCase, never()).execute(any());
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = { false, true })
+        void should_return_403_when_the_caller_cannot_read_portals(boolean dryRun) {
+            deny(READ);
+
+            assertThat(put(dryRun)).isEqualTo(403);
+            verify(createOrUpdatePortalLinkUseCase, never()).execute(any());
+            verify(validatePortalLinkUseCase, never()).execute(any());
         }
 
         private void deny(RolePermissionAction action) {
