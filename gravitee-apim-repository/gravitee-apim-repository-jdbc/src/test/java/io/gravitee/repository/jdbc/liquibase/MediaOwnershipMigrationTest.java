@@ -40,7 +40,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 class MediaOwnershipMigrationTest extends AbstractManagementRepositoryTest {
 
-    private static final String CHANGELOG = "liquibase/changelogs/v4_15_0/03_backfill_media_org_env.yml";
+    private static final String CHANGELOG = "liquibase/changelogs/v4_14_15/00_backfill_media_org_env.yml";
 
     @Inject
     private DataSource dataSource;
