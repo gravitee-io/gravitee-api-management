@@ -38,6 +38,10 @@ die() {
   exit 1
 }
 
+for setting in PARALLEL MAX_ATTEMPTS BACKOFF TOKEN_MAX_AGE VERIFY_TIMEOUT VERIFY_INTERVAL; do
+  [[ "${!setting}" =~ ^[0-9]+$ ]] || die "${setting} must be a whole number, not '${!setting}'."
+done
+
 is_uploaded_file() {
   case "$1" in
     *.md5 | *.sha1 | *.sha256 | *.sha512 | maven-metadata.xml | */maven-metadata.xml) return 1 ;;
@@ -80,29 +84,31 @@ current_token() {
 
 # --- Feed requests -------------------------------------------------------------------------------------------
 
-# feed_request <PUT|GET> <path> <response body file>: prints the final HTTP code, 000 when the feed never answered.
-# Retries what a later attempt can fix: no answer, 408, 429, 5xx, and a 401 with a fresh token.
+# feed_request <PUT|GET> <path> <response body file>: prints "<final HTTP code> <attempts>", the code being 000
+# when the feed never answered. Retries what a later attempt can fix: no answer, 408, 429, 5xx, and a 401 with a
+# fresh token.
 feed_request() {
   local method="$1" path="$2" body="$3" attempt code token
+  local -a request=(-sS -g -o "${body}" -w '%{http_code}' --connect-timeout 30 -K -)
+  if [[ "${method}" == PUT ]]; then
+    request+=(--max-time 600 -T "${STAGING}/${path}")
+  else
+    request+=(-L --max-time 120)
+  fi
   for ((attempt = 1; ; attempt++)); do
     token=$(current_token)
-    if [[ "${method}" == PUT ]]; then
-      code=$(curl -sS -o "${body}" -w '%{http_code}' --connect-timeout 30 --max-time 600 \
-        -u "ci:${token}" -T "${STAGING}/${path}" "${FEED_MAVEN}/${path}") || true
-    else
-      code=$(curl -sS -L -o "${body}" -w '%{http_code}' --connect-timeout 30 --max-time 120 \
-        -u "ci:${token}" "${FEED_MAVEN}/${path}") || true
-    fi
+    # The credential goes through stdin: on the command line, any process could read it.
+    code=$(printf 'user = "ci:%s"\n' "${token}" | curl "${request[@]}" "${FEED_MAVEN}/${path}") || true
     case "${code}" in
       401) refresh_token "${token}" ;;
       000 | 408 | 429 | 5??) ;;
       *)
-        echo "${code}"
+        echo "${code} ${attempt}"
         return 0
         ;;
     esac
     if ((attempt >= MAX_ATTEMPTS)); then
-      echo "${code}"
+      echo "${code} ${attempt}"
       return 0
     fi
     local delay=$((BACKOFF << (attempt - 1)))
@@ -117,6 +123,7 @@ remote_sha1() {
   local body code
   body=$(mktemp)
   code=$(feed_request GET "$1.sha1" "${body}")
+  code="${code%% *}"
   case "${code}" in
     200) tr '[:upper:]' '[:lower:]' <"${body}" | grep -o -m1 '[0-9a-f]\{40\}' || true ;;
     404) ;;
@@ -152,15 +159,22 @@ compare() {
 # --- Workers: one file each, one "<status>\t<path>" line on stdout, failing when the release cannot go on ---
 
 upload_one() {
-  local path="$1" body code status sha1
+  local path="$1" body code attempts status sha1
   body=$(mktemp)
-  code=$(feed_request PUT "${path}" "${body}")
+  read -r code attempts < <(feed_request PUT "${path}" "${body}")
   case "${code}" in
     2??) status=uploaded ;;
     409)
-      sha1=$(awaited_remote_sha1 "${path}") || sha1=""
+      # Only a PUT that was retried can have landed moments ago, and need waiting for: a 409 on the first attempt
+      # is about a file the feed held before, or one it no longer serves, as after a version was deleted.
+      if ((attempts > 1)); then
+        sha1=$(awaited_remote_sha1 "${path}") || sha1=""
+      else
+        sha1=$(remote_sha1 "${path}") || sha1=""
+      fi
       if [[ -z "${sha1}" ]]; then
         status="409 with no SHA-1"
+        echo "PUT ${path}: HTTP 409 and no SHA-1 served for it: $(head -c 300 "${body}")" >&2
       else
         status=$(compare "${path}" "${sha1}")
       fi
@@ -232,7 +246,7 @@ main() {
     echo "Uploading ${count} files to ${FEED_MAVEN}, ${PARALLEL} at a time."
   fi
   local failed=false
-  xargs -P "${PARALLEL}" -n 1 bash "${SELF}" "${mode}" <"${OUT}/files" | tee "${OUT}/upload.tsv" || failed=true
+  tr '\n' '\0' <"${OUT}/files" | xargs -0 -P "${PARALLEL}" -n 1 bash "${SELF}" "${mode}" | tee "${OUT}/upload.tsv" || failed=true
   echo
   summarize "${OUT}/upload.tsv"
   if [[ "${failed}" == true ]]; then
@@ -244,7 +258,7 @@ main() {
   [[ "${DRY_RUN}" == true ]] && return 0
 
   echo "Reading the ${count} files back from the feed."
-  xargs -P "${PARALLEL}" -n 1 bash "${SELF}" --verify <"${OUT}/files" >"${OUT}/verify.tsv" || failed=true
+  tr '\n' '\0' <"${OUT}/files" | xargs -0 -P "${PARALLEL}" -n 1 bash "${SELF}" --verify >"${OUT}/verify.tsv" || failed=true
   if [[ "${failed}" == true ]]; then
     grep -v '^ok' "${OUT}/verify.tsv" >&2 || true
     die "Some files the feed accepted are not served as uploaded. Rerun the job."
