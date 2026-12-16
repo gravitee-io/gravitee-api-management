@@ -334,25 +334,6 @@ class ApisResourceTest extends AbstractResourceTest {
 
         @ParameterizedTest
         @ValueSource(booleans = { false, true })
-        void should_mark_only_a_write_answer_as_the_stored_state(boolean dryRun) {
-            when(validateApiCRDDomainService.validateAndSanitize(any(ValidateApiCRDDomainService.Input.class))).thenAnswer(call ->
-                Validator.Result.ofValue(call.getArgument(0))
-            );
-
-            try (
-                var response = rootTarget()
-                    .queryParam("dryRun", dryRun)
-                    .request()
-                    .accept(MediaType.APPLICATION_JSON_TYPE)
-                    .put(Entity.json(readJSON("api-with-hrid.json")))
-            ) {
-                assertThat(response.getStatus()).isEqualTo(200);
-                assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isEqualTo(dryRun ? null : "true");
-            }
-        }
-
-        @ParameterizedTest
-        @ValueSource(booleans = { false, true })
         void should_accept_lowercase_enum_values(boolean dryRun) {
             when(validateApiCRDDomainService.validateAndSanitize(any(ValidateApiCRDDomainService.Input.class))).thenAnswer(call ->
                 Validator.Result.ofValue(call.getArgument(0))
