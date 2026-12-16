@@ -588,9 +588,6 @@ paths:
       responses:
         "200":
           description: State of the successfully created / updated Shared Policy Group
-          headers:
-            X-Gravitee-Stored-State:
-              $ref: "#/components/headers/StoredState"
           content:
             application/json:
               schema:
