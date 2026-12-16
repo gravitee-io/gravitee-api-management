@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import { Config, Workflow, workflow } from '@circleci/circleci-config-sdk';
-import { PromoteReleaseJob, PublishReleaseJob, ReleaseCommitAndPrepareNextVersionJob, SetupJob } from '../jobs';
+import { PromoteReleaseJob, PublishReleaseJob, ReleaseCommitAndPrepareNextVersionJob, SetupJob, UploadReleaseJob } from '../jobs';
 import { CircleCIEnvironment } from '../pipelines';
 import { config } from '../config';
 
@@ -30,6 +30,9 @@ export class WorkflowMavenRelease {
 
     const publishReleaseJob = PublishReleaseJob.create(dynamicConfig, environment);
     dynamicConfig.addJob(publishReleaseJob);
+
+    const uploadReleaseJob = UploadReleaseJob.create(dynamicConfig, environment);
+    dynamicConfig.addJob(uploadReleaseJob);
 
     const promoteReleaseJob = PromoteReleaseJob.create(dynamicConfig, environment);
     dynamicConfig.addJob(promoteReleaseJob);
@@ -52,10 +55,16 @@ export class WorkflowMavenRelease {
         requires: ['Commit and prepare next version'],
       }),
 
+      new workflow.WorkflowJob(uploadReleaseJob, {
+        context: config.jobContext,
+        name: 'Upload the release to the Azure feed',
+        requires: ['Publish release'],
+      }),
+
       new workflow.WorkflowJob(promoteReleaseJob, {
         context: config.jobContext,
         name: 'Promote the release to the public view',
-        requires: ['Publish release'],
+        requires: ['Upload the release to the Azure feed'],
       }),
     ]);
   }

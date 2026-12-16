@@ -35,6 +35,24 @@ describe('Maven release workflow tests', () => {
     expect(result.stringify()).toStrictEqual(expected);
   });
 
+  it('should promote only once the staged release is uploaded', function () {
+    const generated = generateMavenReleaseConfig({
+      action: 'maven_release',
+      baseBranch: 'master',
+      branch: 'master',
+      sha1: '784ff35ca',
+      changedFiles: [],
+      buildNum: '1234',
+      buildId: '1234',
+      graviteeioVersion: '1.2.3',
+      isDryRun: false,
+      apimVersionPath: '',
+    }).stringify();
+
+    expect(generated).toMatch(/name: Upload the release to the Azure feed\n\s+requires:\n\s+- Publish release\n/);
+    expect(generated).toMatch(/name: Promote the release to the public view\n\s+requires:\n\s+- Upload the release to the Azure feed\n/);
+  });
+
   it('should throw exception if dry run is true', function () {
     expect.assertions(1);
 
