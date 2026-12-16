@@ -76,3 +76,5 @@ annotations:
       links:
         - name: Github PR
           url: https://github.com/gravitee-io/gravitee-api-management/pull/23815
+    - kind: fixed
+      description: "Set the Gamma console base href as `GAMMA_CONSOLE_BASE_HREF`, which the `gamma-ui` image reads, instead of `GAMMA_BASE_HREF`, so the console loads under the `gammaUi` ingress or httpRoute path (APIM-17167)"
