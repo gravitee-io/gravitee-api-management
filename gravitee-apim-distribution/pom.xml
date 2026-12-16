@@ -103,7 +103,6 @@
             </exclusions>
         </dependency>
 
-<<<<<<< HEAD
         <!-- Connectors -->
         <dependency>
             <groupId>io.gravitee.ae</groupId>
@@ -166,51 +165,6 @@
             <scope>runtime</scope>
             <type>zip</type>
         </dependency>
-=======
-    <gravitee-resource-cache.version>4.0.0</gravitee-resource-cache.version>
-    <gravitee-resource-oauth2-provider-am.version>6.0.1</gravitee-resource-oauth2-provider-am.version>
-    <gravitee-resource-oauth2-provider-auth0.version>2.0.1</gravitee-resource-oauth2-provider-auth0.version>
-    <gravitee-resource-oauth2-provider-entra-id.version>2.0.1</gravitee-resource-oauth2-provider-entra-id.version>
-    <gravitee-resource-oauth2-provider-generic.version>7.0.1</gravitee-resource-oauth2-provider-generic.version>
-    <gravitee-resource-content-provider-inline.version>2.0.0</gravitee-resource-content-provider-inline.version>
-    <gravitee-service-discovery-consul.version>3.0.0</gravitee-service-discovery-consul.version>
-    <!-- Management API Only -->
-    <gravitee-cockpit-connectors-ws.version>6.0.2</gravitee-cockpit-connectors-ws.version>
-    <gravitee-fetcher-bitbucket.version>3.0.3</gravitee-fetcher-bitbucket.version>
-    <gravitee-fetcher-git.version>3.1.0</gravitee-fetcher-git.version>
-    <gravitee-fetcher-github.version>3.0.3</gravitee-fetcher-github.version>
-    <gravitee-fetcher-gitlab.version>3.0.3</gravitee-fetcher-gitlab.version>
-    <gravitee-fetcher-http.version>3.0.2</gravitee-fetcher-http.version>
-    <gravitee-notifier-email.version>4.0.1</gravitee-notifier-email.version>
-    <gravitee-notifier-slack.version>3.0.0</gravitee-notifier-slack.version>
-    <gravitee-notifier-webhook.version>3.0.0</gravitee-notifier-webhook.version>
-    <!-- Gateway Only -->
-    <gravitee-reporter-tcp.version>5.0.3</gravitee-reporter-tcp.version>
-    <gravitee-reporter-cloud.version>4.0.0</gravitee-reporter-cloud.version>
-    <gravitee-reporter-otel.version>1.4.0</gravitee-reporter-otel.version>
-    <gravitee-reporter-datadog.version>9.0.0</gravitee-reporter-datadog.version>
-    <!--    Version of policy-ratelimit is also used for policy-quota, policy-spikearrest and
-    gateway-services-ratelimit    -->
-
-    <!-- Versions of the plugins for the full distribution on dev environment-->
-    <!-- Management API & Gateway -->
-    <!-- Community plugins -->
-    <gravitee-policy-aws-lambda.version>3.5.0</gravitee-policy-aws-lambda.version>
-    <gravitee-resource-auth-provider-http.version>2.0.3</gravitee-resource-auth-provider-http.version>
-    <gravitee-resource-auth-provider-inline.version>3.0.1</gravitee-resource-auth-provider-inline.version>
-    <gravitee-resource-auth-provider-ldap.version>3.0.0</gravitee-resource-auth-provider-ldap.version>
-    <gravitee-resource-cache-redis.version>5.0.3</gravitee-resource-cache-redis.version>
-    <gravitee-resource-cache-cloud-redis.version>2.0.0</gravitee-resource-cache-cloud-redis.version>
-    <gravitee-resource-oauth2-provider-keycloak.version>5.0.1</gravitee-resource-oauth2-provider-keycloak.version>
-    <gravitee-resource-ai-model-text-classification.version>2.3.1</gravitee-resource-ai-model-text-classification.version>
-    <gravitee-service-geoip.version>3.0.0</gravitee-service-geoip.version>
-    <gravitee-inference-service.version>3.0.1</gravitee-inference-service.version>
-    <!-- Empty: the Linux zip. Pass -Dgravitee-inference-service.classifier=macos to run the plugin natively on macOS. Never for images. -->
-    <gravitee-inference-service.classifier/>
-    <gravitee-secret-provider-kubernetes.version>3.0.0</gravitee-secret-provider-kubernetes.version>
-    <gravitee-policy-ai-prompt-token-tracking.version>2.0.0</gravitee-policy-ai-prompt-token-tracking.version>
-    <gravitee-policy-ai-prompt-guard-rails.version>5.2.0</gravitee-policy-ai-prompt-guard-rails.version>
->>>>>>> 1801074 (fix(deps): bump the OAuth2 resources)
 
         <!-- Endpoints -->
         <dependency>
