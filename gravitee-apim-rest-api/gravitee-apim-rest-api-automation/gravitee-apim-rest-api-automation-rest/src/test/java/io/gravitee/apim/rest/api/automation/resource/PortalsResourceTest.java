@@ -18,6 +18,7 @@ package io.gravitee.apim.rest.api.automation.resource;
 import static io.gravitee.rest.api.model.permissions.RolePermission.ENVIRONMENT_PORTAL;
 import static io.gravitee.rest.api.model.permissions.RolePermission.ENVIRONMENT_THEME;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
+import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -53,6 +54,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 class PortalsResourceTest extends AbstractResourceTest {
@@ -338,6 +341,16 @@ class PortalsResourceTest extends AbstractResourceTest {
 
             assertThat(put(readJSON("portal.json"), true)).isEqualTo(403);
             verify(validatePortalUseCase, never()).execute(any());
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = { false, true })
+        void should_return_403_when_the_caller_cannot_read_portals(boolean dryRun) {
+            givenPortal(null);
+            deny(ENVIRONMENT_PORTAL, READ);
+
+            assertThat(put(readJSON("portal.json"), dryRun)).isEqualTo(403);
+            verify(createOrUpdatePortalUseCase, never()).execute(any());
         }
 
         @Test
