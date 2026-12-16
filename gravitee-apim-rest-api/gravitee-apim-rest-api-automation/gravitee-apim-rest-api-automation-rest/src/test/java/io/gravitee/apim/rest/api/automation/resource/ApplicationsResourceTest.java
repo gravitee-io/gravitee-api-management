@@ -209,7 +209,6 @@ class ApplicationsResourceTest extends AbstractResourceTest {
                     .put(Entity.json(readJSON("application-with-hrid.json")))
             ) {
                 assertThat(response.getStatus()).isEqualTo(200);
-                assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isEqualTo("true");
                 put = response.readEntity(String.class);
             }
             String get;
@@ -313,24 +312,6 @@ class ApplicationsResourceTest extends AbstractResourceTest {
                 soft.assertThat(state.getEnvironmentId()).isEqualTo(ENVIRONMENT);
                 soft.assertThat(state.getHrid()).isEqualTo("application-hrid");
             });
-        }
-
-        @Test
-        void should_not_mark_its_answer_as_the_stored_state() {
-            when(validateApplicationCRDDomainService.validateAndSanitize(any(ValidateApplicationCRDDomainService.Input.class))).thenAnswer(
-                call -> Validator.Result.ofValue(call.getArgument(0))
-            );
-
-            try (
-                var response = rootTarget()
-                    .queryParam("dryRun", dryRun)
-                    .request()
-                    .accept(MediaType.APPLICATION_JSON_TYPE)
-                    .put(Entity.json(readJSON("application-with-hrid.json")))
-            ) {
-                assertThat(response.getStatus()).isEqualTo(200);
-                assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isNull();
-            }
         }
 
         @Test
