@@ -18,12 +18,12 @@ import { CustomParameter, CustomParametersList } from '../parameters';
 
 describe('OrbImport', () => {
   it('emits the alias mapped to namespace/orb@version', () => {
-    const keeper = new OrbImport('keeper', 'gravitee-io', 'keeper', '0.7.3');
-    expect(keeper.generate()).toStrictEqual({ keeper: 'gravitee-io/keeper@0.7.3' });
+    const keeper = new OrbImport('keeper', 'gravitee-io', 'keeper', '0.7.4');
+    expect(keeper.generate()).toStrictEqual({ keeper: 'gravitee-io/keeper@0.7.4' });
   });
 
   it('builds fully-qualified OrbRef commands from a manifest', () => {
-    const keeper = new OrbImport('keeper', 'gravitee-io', 'keeper', '0.7.3', undefined, {
+    const keeper = new OrbImport('keeper', 'gravitee-io', 'keeper', '0.7.4', undefined, {
       commands: {
         'env-export': new CustomParametersList([new CustomParameter('secret-url', 'string'), new CustomParameter('var-name', 'string')]),
       },
