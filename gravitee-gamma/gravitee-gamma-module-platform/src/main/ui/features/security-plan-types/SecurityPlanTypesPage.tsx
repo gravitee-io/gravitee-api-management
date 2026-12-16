@@ -17,6 +17,7 @@ import {
     Alert,
     AlertDescription,
     Button,
+    Input,
     Skeleton,
     Switch,
     Tooltip,
@@ -24,7 +25,7 @@ import {
     TooltipProvider,
     TooltipTrigger,
 } from '@gravitee/graphene-core';
-import { CheckIcon, InfoIcon, ShieldCheckIcon } from '@gravitee/graphene-core/icons';
+import { CheckIcon, InfoIcon, KeyRoundIcon, ShieldCheckIcon } from '@gravitee/graphene-core/icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useEnvironment, useHasPermission } from '@gravitee/gamma-modules-sdk';
@@ -34,8 +35,21 @@ import { useSavePortalSettings } from './hooks/useSavePortalSettings';
 import type { PortalSettings } from './services/portalSettings';
 import type { SecurityState } from './utils/buildPortalSettingsSavePayload';
 import { buildPortalSettingsSavePayload } from './utils/buildPortalSettingsSavePayload';
-import { applyReadonlySecurityState, getSecurityReadonlyState, type SecurityKey } from './utils/securityPlanReadonly';
+import {
+    PREVIOUS_KEY_EXPIRY_DEFAULT_HOURS,
+    PREVIOUS_KEY_EXPIRY_MAX_HOURS,
+    PREVIOUS_KEY_EXPIRY_MIN_HOURS,
+    parsePreviousKeyExpiryHours,
+    validatePreviousKeyExpiryHours,
+} from './utils/previousKeyExpiry';
+import {
+    applyReadonlySecurityState,
+    getSecurityReadonlyState,
+    isPreviousKeyExpiryReadonly,
+    type SecurityKey,
+} from './utils/securityPlanReadonly';
 import { READ_ONLY_SETTINGS_MESSAGE } from '../../shared/utils/readOnlySettings';
+import { SystemReadonlyHint } from '../organization-settings/components/SystemReadonlyHint';
 
 const SYSTEM_READONLY_TOOLTIP = 'Configuration provided by the system';
 
@@ -52,6 +66,10 @@ function buildState(settings: PortalSettings | undefined): SecurityState {
         push: security?.push?.enabled ?? true,
         mtls: security?.mtls?.enabled ?? true,
     };
+}
+
+function buildPreviousKeyExpiryHours(settings: PortalSettings | undefined): number {
+    return parsePreviousKeyExpiryHours(settings?.plan?.security?.apiKeyRenewal?.previousKeyExpiry) ?? PREVIOUS_KEY_EXPIRY_DEFAULT_HOURS;
 }
 
 interface ToggleRowProps {
@@ -102,25 +120,39 @@ export function SecurityPlanTypesPage() {
     const { data: settings, isLoading, isError } = usePortalSettings();
 
     const readonlyState = useMemo(() => getSecurityReadonlyState(settings), [settings]);
+    const expiryReadonly = useMemo(() => isPreviousKeyExpiryReadonly(settings), [settings]);
 
     const [localState, setLocalState] = useState<SecurityState>(() => buildState(settings));
     const [savedState, setSavedState] = useState<SecurityState>(() => buildState(settings));
+    const [expiryHours, setExpiryHours] = useState(() => String(buildPreviousKeyExpiryHours(settings)));
+    const [savedExpiryHours, setSavedExpiryHours] = useState(() => String(buildPreviousKeyExpiryHours(settings)));
     const initializedForEnvId = useRef<string | null>(null);
 
     useEffect(() => {
         if (settings && env?.id && initializedForEnvId.current !== env.id) {
             const state = buildState(settings);
+            const hours = String(buildPreviousKeyExpiryHours(settings));
             setLocalState(state);
             setSavedState(state);
+            setExpiryHours(hours);
+            setSavedExpiryHours(hours);
             initializedForEnvId.current = env.id;
         }
     }, [settings, env?.id]);
 
-    const isDirty = useMemo(
-        () =>
-            (Object.keys(savedState) as SecurityKey[]).filter(key => !readonlyState[key]).some(key => localState[key] !== savedState[key]),
-        [localState, savedState, readonlyState],
+    // Only while the card is on screen: its field and this message are hidden with the API Key plans toggle,
+    // and a hidden error would disable Save with nothing to explain why.
+    const expiryError = useMemo(
+        () => (localState.apikey ? validatePreviousKeyExpiryHours(expiryHours) : null),
+        [expiryHours, localState.apikey],
     );
+
+    const isDirty = useMemo(() => {
+        const togglesChanged = (Object.keys(savedState) as SecurityKey[])
+            .filter(key => !readonlyState[key])
+            .some(key => localState[key] !== savedState[key]);
+        return togglesChanged || (!expiryReadonly && expiryHours !== savedExpiryHours);
+    }, [localState, savedState, readonlyState, expiryHours, savedExpiryHours, expiryReadonly]);
 
     const handleToggle = useCallback(
         (key: SecurityKey, checked: boolean) => {
@@ -146,15 +178,21 @@ export function SecurityPlanTypesPage() {
     const saveMutation = useSavePortalSettings();
 
     const handleSave = () => {
-        if (!isDirty || saveMutation.isPending || !settings) return;
+        if (!isDirty || expiryError || saveMutation.isPending || !settings) return;
         const stateAtSaveTime = applyReadonlySecurityState(localState, savedState, readonlyState);
-        saveMutation.mutate(buildPortalSettingsSavePayload(settings, stateAtSaveTime), {
-            onSuccess: () => setSavedState(stateAtSaveTime),
+        const hoursAtSaveTime = expiryReadonly || !localState.apikey ? savedExpiryHours : expiryHours;
+        saveMutation.mutate(buildPortalSettingsSavePayload(settings, stateAtSaveTime, Number(hoursAtSaveTime)), {
+            onSuccess: () => {
+                setSavedState(stateAtSaveTime);
+                setSavedExpiryHours(hoursAtSaveTime);
+                setExpiryHours(hoursAtSaveTime);
+            },
         });
     };
 
     const handleDiscard = () => {
         setLocalState(savedState);
+        setExpiryHours(savedExpiryHours);
     };
 
     if (isLoading) {
@@ -196,7 +234,7 @@ export function SecurityPlanTypesPage() {
                         <Button variant="outline" size="sm" onClick={handleDiscard} disabled={saveMutation.isPending}>
                             Discard
                         </Button>
-                        <Button size="sm" onClick={handleSave} disabled={saveMutation.isPending}>
+                        <Button size="sm" onClick={handleSave} disabled={saveMutation.isPending || Boolean(expiryError)}>
                             <CheckIcon className="size-4" aria-hidden />
                             {saveMutation.isPending ? 'Saving…' : 'Save changes'}
                         </Button>
@@ -304,6 +342,50 @@ export function SecurityPlanTypesPage() {
                     </TooltipProvider>
                 </div>
             </div>
+
+            {localState.apikey && (
+                <div className="rounded-lg border">
+                    <div className="flex items-center gap-2 border-b px-4 py-3">
+                        <KeyRoundIcon className="size-5 text-muted-foreground" aria-hidden />
+                        <h2 className="text-base font-semibold">Previous API key expiry</h2>
+                    </div>
+
+                    <div className="space-y-4 px-4 py-4">
+                        <p className="text-sm text-muted-foreground">
+                            How long a previous API key stays valid after it is renewed, so consumers have time to roll out the new key.
+                        </p>
+
+                        <div className="space-y-1.5">
+                            <label htmlFor="previous-key-expiry" className="text-sm font-medium">
+                                Expiry (in hours)
+                            </label>
+                            <TooltipProvider delayDuration={200}>
+                                <SystemReadonlyHint locked={expiryReadonly}>
+                                    <Input
+                                        id="previous-key-expiry"
+                                        type="number"
+                                        value={expiryHours}
+                                        min={PREVIOUS_KEY_EXPIRY_MIN_HOURS}
+                                        max={PREVIOUS_KEY_EXPIRY_MAX_HOURS}
+                                        disabled={!canEdit || expiryReadonly}
+                                        aria-invalid={Boolean(expiryError)}
+                                        aria-describedby={expiryError ? 'previous-key-expiry-error' : undefined}
+                                        onChange={event => setExpiryHours(event.target.value)}
+                                    />
+                                </SystemReadonlyHint>
+                            </TooltipProvider>
+                            <p className="text-sm text-muted-foreground">
+                                From {PREVIOUS_KEY_EXPIRY_MIN_HOURS} to {PREVIOUS_KEY_EXPIRY_MAX_HOURS} hours (30 days).
+                            </p>
+                            {expiryError ? (
+                                <p id="previous-key-expiry-error" className="text-sm text-destructive" role="alert">
+                                    {expiryError}
+                                </p>
+                            ) : null}
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

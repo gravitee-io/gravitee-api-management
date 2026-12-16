@@ -19,7 +19,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 
 import { SubscriptionApiKeysCard } from './SubscriptionApiKeysCard';
 import { toDatetimeLocalValue } from '../../../../../../shared/time';
-import { useCustomApiKeyEnabled } from '../../../../hooks/usePlanSecuritySettings';
+import { useCustomApiKeyEnabled, usePreviousKeyExpiry } from '../../../../hooks/usePlanSecuritySettings';
 import { useApiKeyList, useExpireApiKey } from '../../../../hooks/useSubscriptionApiKeys';
 import { verifyCustomApiKey } from '../../../../services/subscriptions';
 import type { Subscription } from '../../../../types/subscription';
@@ -34,6 +34,7 @@ jest.mock('../../../../../../shared/notify', () => ({
 
 jest.mock('../../../../hooks/usePlanSecuritySettings', () => ({
     useCustomApiKeyEnabled: jest.fn(() => true),
+    usePreviousKeyExpiry: jest.fn(() => '12 hours'),
 }));
 
 jest.mock('../../../../hooks/useSubscriptionApiKeys', () => ({
@@ -50,6 +51,7 @@ jest.mock('../../../../services/subscriptions', () => ({
 
 const mockVerify = verifyCustomApiKey as jest.Mock;
 const mockCustomApiKey = useCustomApiKeyEnabled as jest.Mock;
+const mockPreviousKeyExpiry = usePreviousKeyExpiry as jest.Mock;
 const mockUseApiKeyList = useApiKeyList as jest.Mock;
 const mockUseExpireApiKey = useExpireApiKey as jest.Mock;
 
@@ -94,7 +96,33 @@ beforeAll(() => {
 describe('SubscriptionApiKeysCard renew', () => {
     beforeEach(() => {
         mockCustomApiKey.mockReturnValue(true);
+        mockPreviousKeyExpiry.mockReturnValue('12 hours');
         mockVerify.mockResolvedValue({ ok: true });
+    });
+
+    it('states the configured overlap in the renew dialog', () => {
+        render(
+            <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+                <SubscriptionApiKeysCard ctx={{ type: 'api', entityId: 'api-1' }} subscription={SUBSCRIPTION} canUpdate />
+            </QueryClientProvider>,
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Renew' }));
+
+        expect(screen.getByText('Your previous API Key will be no longer valid in 12 hours!')).toBeVisible();
+    });
+
+    it('says nothing about the previous key until the setting is known', () => {
+        mockPreviousKeyExpiry.mockReturnValue(undefined);
+        render(
+            <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+                <SubscriptionApiKeysCard ctx={{ type: 'api', entityId: 'api-1' }} subscription={SUBSCRIPTION} canUpdate />
+            </QueryClientProvider>,
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Renew' }));
+
+        expect(screen.queryByText(/will be no longer valid/)).toBeNull();
     });
 
     it('blocks renew when the custom key is not valid', () => {

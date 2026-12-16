@@ -13,7 +13,12 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { getEnvironmentPortalConfiguration, isCustomApiKeyEnabled, isSharedApiKeyEnabled } from './environmentPortal';
+import {
+    getEnvironmentPortalConfiguration,
+    isCustomApiKeyEnabled,
+    isSharedApiKeyEnabled,
+    previousKeyExpiryLabel,
+} from './environmentPortal';
 import { apimFetchJsonV1Env } from '../../../shared/api/apimClient';
 
 jest.mock('../../../shared/api/apimClient', () => ({
@@ -38,6 +43,28 @@ describe('environmentPortal', () => {
         expect(isCustomApiKeyEnabled({ plan: { security: { customApiKey: { enabled: true } } } })).toBe(true);
         expect(isCustomApiKeyEnabled({ plan: { security: { customApiKey: { enabled: false } } } })).toBe(false);
         expect(isCustomApiKeyEnabled(null)).toBe(false);
+    });
+
+    it.each([
+        ['PT2H', '2 hours'],
+        ['PT1H', '1 hour'],
+        ['PT12H', '12 hours'],
+        ['PT36H', '36 hours'],
+        ['PT72H', '3 days'],
+        ['P14D', '14 days'],
+        ['P30D', '30 days'],
+        ['pt2h', '2 hours'],
+    ])('describes a stored %s overlap as %s', (previousKeyExpiry, expected) => {
+        expect(previousKeyExpiryLabel({ plan: { security: { apiKeyRenewal: { previousKeyExpiry } } } })).toBe(expected);
+    });
+
+    it('reads a lowercase value set in configuration, as java.time.Duration does', () => {
+        expect(previousKeyExpiryLabel({ plan: { security: { apiKeyRenewal: { previousKeyExpiry: 'pt12h' } } } })).toBe('12 hours');
+    });
+
+    it.each([undefined, '', 'banana', 'PT90M', 'P1M'])('falls back to two hours for %s', previousKeyExpiry => {
+        expect(previousKeyExpiryLabel({ plan: { security: { apiKeyRenewal: { previousKeyExpiry } } } })).toBe('2 hours');
+        expect(previousKeyExpiryLabel(null)).toBe('2 hours');
     });
 
     it('loads apiScore.enabled from GET /portal', async () => {

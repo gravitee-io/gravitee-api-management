@@ -17,6 +17,7 @@ import { useEnvironment } from '@gravitee/gamma-modules-sdk';
 import { useQuery } from '@tanstack/react-query';
 
 import { useEnvironmentPortalConfiguration } from './useEnvironmentPortalConfiguration';
+import { previousKeyExpiryLabel } from '../../../shared/api-key-renewal';
 import { getEnvironmentPortalSettings } from '../../settings/services/portalSettings';
 import type { EnvironmentPortalSettings } from '../../settings/services/portalSettings';
 import type { PlanSecurityType } from '../types/plan';
@@ -70,6 +71,17 @@ export function usePlanSecuritySettings(): {
 export function useCustomApiKeyEnabled(): boolean {
     const { data } = useEnvironmentPortalConfiguration();
     return data?.plan?.security?.customApiKey?.enabled ?? false;
+}
+
+/**
+ * How long a previous API key stays valid after a renewal, in words, for the renewal copy.
+ * Undefined until the settings load, so callers never show the default as if it were configured.
+ * `isSuccess`, not `isFetched`: the latter is also true once a failed request has settled.
+ */
+export function usePreviousKeyExpiry(): string | undefined {
+    const query = useEnvironmentPortalConfiguration();
+
+    return query.isSuccess ? previousKeyExpiryLabel(query.data?.plan?.security?.apiKeyRenewal?.previousKeyExpiry) : undefined;
 }
 
 export function useSharedApiKeyEnabled(): boolean {

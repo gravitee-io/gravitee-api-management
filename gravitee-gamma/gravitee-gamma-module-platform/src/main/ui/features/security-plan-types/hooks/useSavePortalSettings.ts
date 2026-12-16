@@ -20,6 +20,7 @@ import { useEnvironment } from '@gravitee/gamma-modules-sdk';
 
 import { notify } from '../../../shared/notify';
 import { environmentPortalKeys } from '../../../shared/utils/queryKeys';
+import { ENVIRONMENT_PORTAL_CONFIGURATION_QUERY_KEY } from '../../applications/hooks/useEnvironmentPortalConfiguration';
 import type { PortalSettings } from '../services/portalSettings';
 import { savePortalSettings } from '../services/portalSettings';
 import { portalSettingsKeys } from '../utils/queryKeys';
@@ -39,6 +40,7 @@ export function useSavePortalSettings(options?: SavePortalSettingsOptions) {
             const envId = env?.id ?? '';
             queryClient.invalidateQueries({ queryKey: portalSettingsKeys.env(envId) });
             queryClient.invalidateQueries({ queryKey: environmentPortalKeys.detail(envId) });
+            queryClient.invalidateQueries({ queryKey: ENVIRONMENT_PORTAL_CONFIGURATION_QUERY_KEY });
             notify.success(options?.successMessage ?? 'Security plan types saved successfully.');
         },
         onError: error => notify.error(error, options?.errorMessage ?? 'Failed to save security plan types.'),

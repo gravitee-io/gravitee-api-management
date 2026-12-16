@@ -34,6 +34,13 @@ export const SECURITY_PLAN_READONLY_PROPERTY: Record<SecurityKey, string> = {
 
 const SHARED_API_KEY_LEGACY_READONLY_PROPERTY = 'plan.security.apikey.sharedApiKey.enabled';
 
+/** The stored parameter key, which is not the payload path `plan.security.apiKeyRenewal.previousKeyExpiry`. */
+export const PREVIOUS_KEY_EXPIRY_READONLY_PROPERTY = 'plan.security.apikey.renewal.previousKeyExpiry';
+
+export function isPreviousKeyExpiryReadonly(settings: PortalSettings | undefined): boolean {
+    return isPortalSettingReadonly(settings, PREVIOUS_KEY_EXPIRY_READONLY_PROPERTY);
+}
+
 function isSecurityKeyReadonly(settings: PortalSettings | undefined, key: SecurityKey): boolean {
     if (key === 'sharedApiKey') {
         return (

@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 import { apimFetchJsonV1Env } from '../../../shared/api/apimClient';
+import { previousKeyExpiryLabel as toPreviousKeyExpiryLabel } from '../../../shared/api-key-renewal';
 
 /** Subset of GET /environments/{envId}/portal (console EnvSettings). */
 export interface EnvironmentPortalConfiguration {
@@ -27,6 +28,9 @@ export interface EnvironmentPortalConfiguration {
             };
             customApiKey?: {
                 enabled?: boolean;
+            };
+            apiKeyRenewal?: {
+                previousKeyExpiry?: string;
             };
         };
     };
@@ -42,4 +46,9 @@ export function isSharedApiKeyEnabled(config: EnvironmentPortalConfiguration | n
 
 export function isCustomApiKeyEnabled(config: EnvironmentPortalConfiguration | null | undefined): boolean {
     return config?.plan?.security?.customApiKey?.enabled === true;
+}
+
+/** How long a previous API key stays valid after a renewal, in words, for the renewal copy. */
+export function previousKeyExpiryLabel(config: EnvironmentPortalConfiguration | null | undefined): string {
+    return toPreviousKeyExpiryLabel(config?.plan?.security?.apiKeyRenewal?.previousKeyExpiry);
 }

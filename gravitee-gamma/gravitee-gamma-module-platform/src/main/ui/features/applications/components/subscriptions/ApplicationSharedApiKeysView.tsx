@@ -99,6 +99,7 @@ export function ApplicationSharedApiKeysView({
     isError,
     canManage,
     canUseCustomApiKey,
+    previousKeyExpiry,
     renewPending,
     revokePending,
     onRenew,
@@ -110,6 +111,7 @@ export function ApplicationSharedApiKeysView({
     isError: boolean;
     canManage: boolean;
     canUseCustomApiKey: boolean;
+    previousKeyExpiry?: string;
     renewPending: boolean;
     revokePending: boolean;
     onRenew: (customApiKey?: string) => void | Promise<void>;
@@ -253,9 +255,11 @@ export function ApplicationSharedApiKeysView({
                     <CardHeader className="flex flex-row items-center justify-between pb-2">
                         <div className="space-y-1">
                             <CardTitle className="text-base">API Keys</CardTitle>
-                            <CardDescription>
-                                The previous key stays valid for two hours after a renewal. You can revoke it from the list.
-                            </CardDescription>
+                            {previousKeyExpiry ? (
+                                <CardDescription>
+                                    The previous key stays valid for {previousKeyExpiry} after a renewal. You can revoke it from the list.
+                                </CardDescription>
+                            ) : null}
                         </div>
                         {canManage ? (
                             <Button type="button" variant="outline" size="sm" disabled={renewPending} onClick={() => setRenewOpen(true)}>
@@ -296,6 +300,7 @@ export function ApplicationSharedApiKeysView({
                 <ApplicationSharedApiKeyRenewDialog
                     open={renewOpen}
                     canUseCustomApiKey={canUseCustomApiKey}
+                    previousKeyExpiry={previousKeyExpiry}
                     pending={renewPending}
                     onClose={() => setRenewOpen(false)}
                     onConfirm={customApiKey => {

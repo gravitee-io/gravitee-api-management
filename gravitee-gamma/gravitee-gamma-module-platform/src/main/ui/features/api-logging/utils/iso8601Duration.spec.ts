@@ -38,6 +38,12 @@ describe('iso8601Duration', () => {
         expect(isValidIso8601Duration('PT0S')).toBe(false);
     });
 
+    it('rejects lowercase durations the Console cannot parse with moment', () => {
+        expect(parseIso8601DurationSeconds('pt10s')).toBeNull();
+        expect(parseIso8601DurationSeconds('p1d')).toBeNull();
+        expect(isValidIso8601Duration('pt10s')).toBe(false);
+    });
+
     it('rejects year, month, and week durations unsupported by java.time.Duration', () => {
         expect(parseIso8601DurationSeconds('P1Y')).toBeNull();
         expect(parseIso8601DurationSeconds('P1M')).toBeNull();
