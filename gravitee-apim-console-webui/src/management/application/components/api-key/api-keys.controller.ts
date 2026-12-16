@@ -19,6 +19,7 @@ import { Observable } from 'rxjs';
 import NotificationService from '../../../../services/notification.service';
 import ApplicationService from '../../../../services/application.service';
 import { ApiKeyMode } from '../../../../entities/application/Application';
+import { previousApiKeyExpiryLabel } from '../../../../util/previousApiKeyExpiry';
 
 class ApiKeysController {
   private subscription: any;
@@ -30,6 +31,7 @@ class ApiKeysController {
     private $mdDialog: angular.material.IDialogService,
     private NotificationService: NotificationService,
     private ApplicationService: ApplicationService,
+    private Constants,
   ) {}
 
   $onInit() {
@@ -54,7 +56,7 @@ class ApiKeysController {
         clickOutsideToClose: true,
         locals: {
           title: 'Are you sure you want to renew your API Key?',
-          msg: 'Your previous API Key will be no longer valid in 2 hours!',
+          msg: `Your previous API Key will be no longer valid in ${previousApiKeyExpiryLabel(this.Constants)}!`,
           confirmButton: 'Renew',
         },
       })
@@ -116,6 +118,6 @@ class ApiKeysController {
     return this.isSharedApiKey() ? 'Shared API Key' : 'API Keys';
   }
 }
-ApiKeysController.$inject = ['$mdDialog', 'NotificationService', 'ApplicationService'];
+ApiKeysController.$inject = ['$mdDialog', 'NotificationService', 'ApplicationService', 'Constants'];
 
 export default ApiKeysController;
