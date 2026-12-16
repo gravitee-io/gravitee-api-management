@@ -463,32 +463,14 @@ class GroupsResourceTest extends AbstractResourceTest {
             verify(importGroupCRDUseCase, never()).execute(any());
         }
 
-        @Test
-        void should_answer_the_request_members_when_the_caller_cannot_read_groups() {
-            // One added in the console: a caller without READ must not learn it from the answer.
-            givenStoredMember(groupId, "user-admin", "admin");
+        @ParameterizedTest
+        @ValueSource(booleans = { false, true })
+        void should_return_403_when_the_caller_cannot_read_groups(boolean dryRun) {
             denyGroupPermission(READ);
 
-            var state = expectEntity("group-with-members.json");
-
-            assertThat(state.getMembers().size()).isEqualTo(1);
-            assertThat(state.getMembers().getFirst().getSourceId()).isEqualTo("user@example.com");
-            verify(importGroupCRDUseCase).execute(any());
-        }
-
-        @Test
-        void should_not_mark_the_request_it_answers_to_a_caller_who_cannot_read_groups_as_the_stored_state() {
-            denyGroupPermission(READ);
-
-            try (
-                var response = rootTarget()
-                    .request()
-                    .accept(MediaType.APPLICATION_JSON_TYPE)
-                    .put(Entity.json(readJSON("group-with-members.json")))
-            ) {
-                assertThat(response.getStatus()).isEqualTo(200);
-                assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isNull();
-            }
+            assertThat(put(readJSON("group-with-members.json"), dryRun, false)).isEqualTo(403);
+            verify(importGroupCRDUseCase, never()).execute(any());
+            verify(validateGroupCRDUseCase, never()).execute(any());
         }
 
         private void givenGroup(String id, String environmentId) {
