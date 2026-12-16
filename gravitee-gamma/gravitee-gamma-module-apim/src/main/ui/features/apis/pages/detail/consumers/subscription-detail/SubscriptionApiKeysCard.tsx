@@ -52,7 +52,7 @@ import {
     useRevokeApiKey,
 } from '../../../../hooks/useSubscriptionApiKeys';
 import type { ApiKey, Subscription, SubscriptionContext } from '../../../../types/subscription';
-import { formatDate } from '../../../../utils/formatDate';
+import { formatDateTime } from '../../../../utils/formatDate';
 import { CustomApiKeyField } from '../CustomApiKeyField';
 
 function InfoBanner({ children }: { children: React.ReactNode }) {
@@ -331,9 +331,9 @@ export function SubscriptionApiKeysCard({ ctx, subscription, canUpdate, isFedera
                                             )}
                                         </TableCell>
                                         <TableCell className="font-mono text-xs max-w-xs truncate">{key.key}</TableCell>
-                                        <TableCell className="text-sm text-muted-foreground">{formatDate(key.createdAt)}</TableCell>
+                                        <TableCell className="text-sm text-muted-foreground">{formatDateTime(key.createdAt)}</TableCell>
                                         <TableCell className="text-sm text-muted-foreground">
-                                            {formatDate(key.revokedAt ?? key.expireAt)}
+                                            {formatDateTime(key.revokedAt ?? key.expireAt)}
                                         </TableCell>
                                         <TableCell>
                                             <ApiKeyRowActions
