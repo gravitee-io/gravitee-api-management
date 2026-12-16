@@ -280,4 +280,4 @@ workflows:
           requires:
             - Upload the release to the Azure feed
 orbs:
-  keeper: gravitee-io/keeper@0.7.3
+  keeper: gravitee-io/keeper@0.7.4
