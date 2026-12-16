@@ -289,6 +289,7 @@ class ConnectionLogsCrudServiceImpl implements ConnectionLogsCrudService {
             .requestIds(searchLogsFilters.requestIds())
             .transactionIds(searchLogsFilters.transactionIds())
             .uri(searchLogsFilters.uri())
+            .endpoint(searchLogsFilters.endpoint())
             .responseTimeRanges(ConnectionLogAdapter.INSTANCE.convert(searchLogsFilters.responseTimeRanges()))
             .errorKeys(searchLogsFilters.errorKeys())
             .users(searchLogsFilters.users())

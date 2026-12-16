@@ -44,7 +44,11 @@ import java.util.Set;
  * without the query string; {@link #URI} is LOGS and reads {@code uri}, the whole request target. A concrete URI
  * is a poor analytics dimension anyway — the query string splits every path into many buckets. {@link #URI} matches
  * by prefix: in its value {@code *} matches any sequence, {@code ?} any single character and {@code \} escapes the
- * next one. {@link #HTTP_PATH_MAPPING} is ANALYTICS and reads {@code mapped-path}, the path-mapping template the
+ * next one. {@link #ENDPOINT} is also a prefix, but a literal one: {@code *}, {@code ?} and {@code \} are ordinary
+ * characters. A path or a query matches both the form without a port and the default-port form
+ * dynamic routing stores, and a fragment is ignored. A host copied with only the default port also
+ * matches the bare host exactly. It is offered for HTTP proxy only.
+ * {@link #HTTP_PATH_MAPPING} is ANALYTICS and reads {@code mapped-path}, the path-mapping template the
  * gateway writes for a request that matched a mapping and passed security: a request that matched none, or was
  * rejected by security (401, 403), has no value.
  *
@@ -52,7 +56,8 @@ import java.util.Set;
  * translate today: {@code EQ, IN} for KEYWORD/ENUM and for the identifier-shaped STRING filters
  * ({@link #AUTHZ_SUBJECT_ID}, {@link #AUTHZ_ACTION}, {@link #AUTHZ_RESOURCE_ID}, {@link #AUTHZ_PDP},
  * {@link #AUTHZ_MATCHED_POLICY}, {@link #AUTHZ_POLICY_VERSION}), {@code EQ} for the free-text
- * ones, {@code STARTS_WITH} for {@link #URI}, whose engine has always matched a prefix, {@code CONTAINS} where a
+ * ones, {@code STARTS_WITH} for {@link #URI} (a wildcard prefix) and {@link #ENDPOINT} (a literal prefix of the
+ * backend URI), {@code CONTAINS} where a
  * fragment is the only usable input ({@link #PAYLOAD}, {@link #AUTHZ_REASON}) and
  * {@code EQ, GTE, LTE} for measured NUMBER filters. {@code NOT_IN} is intentionally absent until a translator
  * supports it.
@@ -112,6 +117,8 @@ public enum StaticFilters {
     // AuthZ APIs write mapped-path too, but the engine ignores it on the AuthZ decision metrics and empties the operation/search ones.
     HTTP_PATH_MAPPING("Path mapping", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.ANALYTICS, Defs.HTTP_CONNECTION_KINDS),
     URI("Request URI", FilterType.STRING, Defs.STARTS_WITH_ONLY, null, null, Defs.LOGS, Defs.HTTP_CONNECTION_KINDS),
+    // Absolute backend URI. HTTP proxy only until the other connectors are confirmed to record it.
+    ENDPOINT("Endpoint", FilterType.STRING, Defs.STARTS_WITH_ONLY, null, null, Defs.LOGS, Defs.HTTP_PROXY),
     HOST("Host", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.ANALYTICS, Defs.HTTP_CONNECTION_KINDS),
     HTTP_GATEWAY_RESPONSE_TIME(
         "Gateway Response Time",
@@ -413,6 +420,7 @@ public enum StaticFilters {
         private static final Set<Signal> ANALYTICS = Set.of(Signal.ANALYTICS);
         private static final Set<Signal> LOGS_ANALYTICS = Set.of(Signal.LOGS, Signal.ANALYTICS);
 
+        private static final Set<ApiType> HTTP_PROXY = Set.of(ApiType.HTTP_PROXY);
         private static final Set<ApiType> HTTP_LLM_MCP_A2A = Set.of(ApiType.HTTP_PROXY, ApiType.LLM, ApiType.MCP, ApiType.A2A);
 
         /**

@@ -19,6 +19,7 @@ import io.gravitee.common.http.HttpMethod;
 import io.gravitee.repository.analytics.engine.api.query.AdditionalMetricField;
 import io.gravitee.repository.analytics.engine.api.query.Filter.Operator;
 import io.gravitee.repository.analytics.engine.api.query.TrafficScope;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
@@ -79,6 +80,7 @@ public class MetricsQuery {
         private Set<String> requestIds;
         private Set<String> transactionIds;
         private String uri;
+        private String endpoint;
         private List<ResponseTimeRange> responseTimeRanges;
         private Set<String> errorKeys;
         private Set<String> users;
@@ -95,6 +97,174 @@ public class MetricsQuery {
         private Set<String> tenants;
         /** Conditions on the {@code additional-metrics} map of the v4 metrics documents, all ANDed. */
         private List<AdditionalMetricCondition> additionalMetrics;
+
+        /**
+         * How {@link #endpoint} is matched. A static target omits the default port and dynamic routing writes it, so a
+         * prefix with a path or a query matches both. A fragment is dropped: the gateway does not store one.
+         * {@code https://host} is one prefix, because it already matches {@code https://host:443}. A host copied with
+         * the default port and nothing after it also matches {@code scheme://host/} and {@code scheme://host?}, and the
+         * bare host exactly. The bare host is not a prefix: {@code https://host} would also match
+         * {@code https://hostother}. A fragment alone, or whitespace, stays the typed text, so it matches no stored
+         * endpoint.
+         */
+        public EndpointMatch endpointMatch() {
+            if (endpoint == null || endpoint.isEmpty()) {
+                return EndpointMatch.none();
+            }
+            int fragment = endpoint.indexOf('#');
+            String value = fragment < 0 ? endpoint : endpoint.substring(0, fragment);
+            if (value.isBlank()) {
+                return new EndpointMatch(List.of(endpoint), List.of());
+            }
+            PortAlternates others = otherPortForms(value);
+            var prefixes = new ArrayList<String>(others.prefixes().size() + 1);
+            prefixes.add(value);
+            prefixes.addAll(others.prefixes());
+            return new EndpointMatch(prefixes, others.exact());
+        }
+
+        /** The prefix half of {@link #endpointMatch()}. */
+        public List<String> endpointPrefixes() {
+            return endpointMatch().prefixes();
+        }
+
+        /**
+         * @param prefixes literal prefixes, including the value as typed
+         * @param exact values matched in full, never as a prefix
+         */
+        public record EndpointMatch(List<String> prefixes, List<String> exact) {
+            public EndpointMatch {
+                prefixes = List.copyOf(prefixes);
+                exact = List.copyOf(exact);
+            }
+
+            static EndpointMatch none() {
+                return new EndpointMatch(List.of(), List.of());
+            }
+
+            public boolean applies() {
+                return !prefixes.isEmpty() || !exact.isEmpty();
+            }
+        }
+
+        private record PortAlternates(List<String> prefixes, List<String> exact) {
+            static PortAlternates none() {
+                return new PortAlternates(List.of(), List.of());
+            }
+        }
+
+        private static PortAlternates otherPortForms(String value) {
+            int schemeSep = value.indexOf("://");
+            if (schemeSep < 0) {
+                return PortAlternates.none();
+            }
+            int defaultPort = switch (value.substring(0, schemeSep)) {
+                case "https" -> 443;
+                case "http" -> 80;
+                default -> -1;
+            };
+            if (defaultPort < 0) {
+                return PortAlternates.none();
+            }
+            int hostStart = schemeSep + 3;
+            if (hostStart >= value.length()) {
+                return PortAlternates.none();
+            }
+            String host;
+            int explicitPort = -1;
+            int restStart;
+            if (value.charAt(hostStart) == '[') {
+                int close = value.indexOf(']', hostStart);
+                if (close < 0) {
+                    return PortAlternates.none();
+                }
+                host = value.substring(hostStart, close + 1);
+                int after = close + 1;
+                if (after < value.length() && value.charAt(after) == ':') {
+                    int portEnd = after + 1;
+                    while (portEnd < value.length() && isAsciiDigit(value.charAt(portEnd))) {
+                        portEnd++;
+                    }
+                    if (portEnd == after + 1) {
+                        return PortAlternates.none();
+                    }
+                    Integer parsedPort = portOrNull(value.substring(after + 1, portEnd));
+                    if (parsedPort == null) {
+                        return PortAlternates.none();
+                    }
+                    explicitPort = parsedPort;
+                    restStart = portEnd;
+                } else {
+                    restStart = after;
+                }
+            } else {
+                int hostEnd = value.length();
+                int slash = value.indexOf('/', hostStart);
+                int query = value.indexOf('?', hostStart);
+                if (slash >= 0) {
+                    hostEnd = slash;
+                }
+                if (query >= 0 && query < hostEnd) {
+                    hostEnd = query;
+                }
+                String authority = value.substring(hostStart, hostEnd);
+                if (authority.isEmpty()) {
+                    return PortAlternates.none();
+                }
+                int colon = authority.lastIndexOf(':');
+                if (colon >= 0) {
+                    String portText = authority.substring(colon + 1);
+                    if (portText.isEmpty() || portText.chars().anyMatch(ch -> !isAsciiDigit((char) ch))) {
+                        return PortAlternates.none();
+                    }
+                    Integer parsedPort = portOrNull(portText);
+                    if (parsedPort == null) {
+                        return PortAlternates.none();
+                    }
+                    explicitPort = parsedPort;
+                    host = authority.substring(0, colon);
+                } else {
+                    host = authority;
+                }
+                restStart = hostEnd;
+            }
+            if (host.isEmpty()) {
+                return PortAlternates.none();
+            }
+            String rest = value.substring(restStart);
+            boolean pathOrQuery = rest.startsWith("/") || rest.startsWith("?");
+            if (!pathOrQuery && !rest.isEmpty()) {
+                return PortAlternates.none();
+            }
+            String scheme = value.substring(0, schemeSep);
+            String bare = scheme + "://" + host;
+            if (explicitPort < 0) {
+                if (!pathOrQuery) {
+                    return PortAlternates.none();
+                }
+                return new PortAlternates(List.of(bare + ":" + defaultPort + rest), List.of());
+            }
+            if (explicitPort == defaultPort) {
+                if (pathOrQuery) {
+                    return new PortAlternates(List.of(bare + rest), List.of());
+                }
+                // Exact, not a prefix: "https://host" would also match "https://hostother".
+                return new PortAlternates(List.of(bare + "/", bare + "?"), List.of(bare));
+            }
+            return PortAlternates.none();
+        }
+
+        private static boolean isAsciiDigit(char ch) {
+            return ch >= '0' && ch <= '9';
+        }
+
+        private static Integer portOrNull(String portText) {
+            try {
+                return Integer.valueOf(portText);
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
 
         /**
          * A condition on an additional metric field; its values are written as the request gave them and read with the
