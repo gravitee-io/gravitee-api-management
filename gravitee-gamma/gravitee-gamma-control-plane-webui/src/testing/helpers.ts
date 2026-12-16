@@ -92,6 +92,14 @@ export function resetAllStores() {
     localStorage.clear();
 }
 
+/** Serves the console under `baseHref`, as nginx does by rewriting `<base href>`. Returns the cleanup. */
+export function serveUnder(baseHref: string): () => void {
+    const base = document.createElement('base');
+    base.href = baseHref;
+    document.head.prepend(base);
+    return () => base.remove();
+}
+
 export function seedBootstrap(overrides: Partial<BootstrapConfig> = {}) {
     useBootstrapStore.setState({
         config: buildBootstrapConfig(overrides),

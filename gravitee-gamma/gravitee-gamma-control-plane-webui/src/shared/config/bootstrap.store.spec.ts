@@ -16,7 +16,7 @@
 import { useBootstrapStore } from './bootstrap.store';
 import type { SocialIdentityProvider } from '../../features/auth';
 import { TEST_CONFIG, TEST_MANAGEMENT_BASE } from '../../testing/factories';
-import { trackHandler, respondWithError, respondWith, resetAllStores } from '../../testing/helpers';
+import { trackHandler, respondWithError, respondWith, resetAllStores, serveUnder } from '../../testing/helpers';
 
 describe('bootstrapStore', () => {
     beforeEach(() => {
@@ -39,6 +39,21 @@ describe('bootstrapStore', () => {
         await useBootstrapStore.getState().initialize();
 
         expect(tracker.callCount).toBe(1);
+    });
+
+    it('should fetch constants.json under the base href when served from a sub-path', async () => {
+        const stopServingUnder = serveUnder('/gamma-console/');
+        try {
+            const tracker = trackHandler('get', `${window.location.origin}/gamma-console/constants.json`, {
+                gammaBaseURL: TEST_CONFIG.gammaBaseURL,
+            });
+
+            await useBootstrapStore.getState().initialize();
+
+            expect(tracker.callCount).toBe(1);
+        } finally {
+            stopServingUnder();
+        }
     });
 
     it('should set error on bootstrap failure', async () => {

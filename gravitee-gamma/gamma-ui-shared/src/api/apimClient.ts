@@ -40,7 +40,8 @@ async function resolveBootstrap(): Promise<ApimBootstrap> {
     if (_bootstrap) return _bootstrap;
     _bootstrapPromise ??= (async () => {
         try {
-            const constantsRes = await fetch('/constants.json');
+            // Relative to <base href>, so the console also starts when served under a sub-path.
+            const constantsRes = await fetch(new URL('constants.json', document.baseURI));
             if (!constantsRes.ok) {
                 throw new ApimApiError(constantsRes.status, `Failed to fetch constants.json: ${constantsRes.status}`);
             }
