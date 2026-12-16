@@ -34,8 +34,8 @@ const DEFAULT_HOMEPAGE_TEMPLATE = resolve(
   '../../../gravitee-apim-rest-api/gravitee-apim-rest-api-service/src/main/resources/templates/default-portal-homepage-content.md',
 );
 
-const GUIDES_FOLDER = fakePortalNavigationFolder({ id: 'guides-folder', rootId: 'guides-folder', title: 'Guides', area: 'TOP_NAVBAR' });
-const DOCS_LINK = fakePortalNavigationLink({ id: 'docs-link', rootId: 'docs-link', title: 'Docs', area: 'TOP_NAVBAR' });
+const GUIDES_FOLDER = fakePortalNavigationFolder({ id: 'guides-folder', title: 'Guides', area: 'TOP_NAVBAR' });
+const DOCS_LINK = fakePortalNavigationLink({ id: 'docs-link', title: 'Docs', area: 'TOP_NAVBAR' });
 
 // Keep the portal route tree as is, without guards, resolvers or real components, to only check which route a URL reaches
 const withoutGuardsAndResolvers = (config: Routes): Routes =>

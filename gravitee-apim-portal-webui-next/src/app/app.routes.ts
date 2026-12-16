@@ -150,26 +150,12 @@ export const routes: Routes = [
     },
     component: NavigationPageFullWidthComponent,
   },
-<<<<<<< HEAD
-=======
-  // Backward compatibility: redirect legacy 'categories' URLs for users with saved bookmarks or links
-  {
-    path: 'categories',
-    redirectTo: 'catalog',
-    pathMatch: 'full',
-  },
-  {
-    path: 'categories/catalog',
-    redirectTo: 'catalog',
-    pathMatch: 'full',
-  },
   // Backward compatibility: the default homepage content links to '/guides', a portal route until 4.10
   {
     path: 'guides',
     redirectTo: redirectToGuidesSection,
     pathMatch: 'full',
   },
->>>>>>> 43de3dc (fix(portal): redirect /guides to the Guides documentation (PORTAL-211) (#24741))
   {
     path: 'catalog',
     canActivateChild: [redirectGuard, authGuard],
