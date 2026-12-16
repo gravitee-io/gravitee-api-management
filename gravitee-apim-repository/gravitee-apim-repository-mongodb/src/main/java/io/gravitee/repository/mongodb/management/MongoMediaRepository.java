@@ -19,7 +19,6 @@ import static com.mongodb.client.model.Filters.and;
 import static com.mongodb.client.model.Filters.eq;
 import static com.mongodb.client.model.Filters.exists;
 import static com.mongodb.client.model.Filters.not;
-import static com.mongodb.client.model.Filters.or;
 
 import com.mongodb.client.gridfs.GridFSBucket;
 import com.mongodb.client.gridfs.GridFSBuckets;
@@ -202,14 +201,14 @@ public class MongoMediaRepository implements MediaRepository {
         if (environment == null) {
             return null;
         }
-        return or(eq("metadata.environment", environment), not(exists("metadata.environment")), eq("metadata.environment", null));
+        return eq("metadata.environment", environment);
     }
 
     private static Bson getOrganizationQuery(String organization) {
         if (organization == null) {
             return null;
         }
-        return or(eq("metadata.organization", organization), not(exists("metadata.organization")), eq("metadata.organization", null));
+        return eq("metadata.organization", organization);
     }
 
     private GridFSBucket getGridFs() {
