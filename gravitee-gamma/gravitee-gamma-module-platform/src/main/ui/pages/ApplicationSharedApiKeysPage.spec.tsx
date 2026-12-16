@@ -128,14 +128,14 @@ describe('ApplicationSharedApiKeysPage', () => {
         renderPage();
 
         fireEvent.click(screen.getByRole('button', { name: 'Renew' }));
-        fireEvent.change(screen.getByTestId('shared-api-key-renew-value'), { target: { value: 'invalid-key' } });
-        fireEvent.click(screen.getByTestId('shared-api-key-renew-submit'));
+        fireEvent.change(screen.getByTestId('api-key-renew-value'), { target: { value: 'invalid-key' } });
+        fireEvent.click(screen.getByTestId('api-key-renew-submit'));
 
         await waitFor(() => expect(mutateAsync).toHaveBeenCalledWith('invalid-key'));
         // Flush the rejection handler and the resulting React update before asserting the dialog stays open.
         await new Promise(resolve => setTimeout(resolve, 0));
         expect(notify.error).toHaveBeenCalled();
-        expect(screen.getByTestId('shared-api-key-renew-notice')).toBeInTheDocument();
+        expect(screen.getByTestId('api-key-renew-notice')).toBeInTheDocument();
     });
 
     it('shows a success notification when renewal succeeds', async () => {
@@ -148,7 +148,7 @@ describe('ApplicationSharedApiKeysPage', () => {
         renderPage();
 
         fireEvent.click(screen.getByRole('button', { name: 'Renew' }));
-        fireEvent.click(screen.getByTestId('shared-api-key-renew-submit'));
+        fireEvent.click(screen.getByTestId('api-key-renew-submit'));
 
         await waitFor(() => expect(mutateAsync).toHaveBeenCalledWith(undefined));
         expect(notify.success).toHaveBeenCalledWith('API Key renewed');
@@ -164,8 +164,8 @@ describe('ApplicationSharedApiKeysPage', () => {
         renderPage();
 
         fireEvent.click(screen.getByRole('button', { name: 'Renew' }));
-        fireEvent.change(screen.getByTestId('shared-api-key-renew-value'), { target: { value: 'chosen-key' } });
-        fireEvent.click(screen.getByTestId('shared-api-key-renew-submit'));
+        fireEvent.change(screen.getByTestId('api-key-renew-value'), { target: { value: 'chosen-key' } });
+        fireEvent.click(screen.getByTestId('api-key-renew-submit'));
 
         await waitFor(() => expect(mutateAsync).toHaveBeenCalledWith('chosen-key'));
         expect(notify.success).toHaveBeenCalledWith('API Key renewed');
@@ -216,7 +216,7 @@ describe('ApplicationSharedApiKeysPage', () => {
 
         fireEvent.click(screen.getByRole('button', { name: 'Renew' }));
 
-        expect(screen.queryByTestId('shared-api-key-renew-value')).toBeNull();
+        expect(screen.queryByTestId('api-key-renew-value')).toBeNull();
     });
 
     it('states the stored duration once the settings resolve', () => {

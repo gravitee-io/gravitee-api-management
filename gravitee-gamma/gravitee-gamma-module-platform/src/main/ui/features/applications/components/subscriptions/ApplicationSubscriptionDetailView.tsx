@@ -18,6 +18,7 @@ import { ArrowLeftIcon, PencilIcon, Trash2Icon } from '@gravitee/graphene-core/i
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
+import { ApplicationApiKeyRenewDialog } from './ApplicationApiKeyRenewDialog';
 import { ApplicationSubscriptionApiKeysCard } from './ApplicationSubscriptionApiKeysCard';
 import { ApplicationSubscriptionCloseDialog } from './ApplicationSubscriptionCloseDialog';
 import { ApplicationSubscriptionDetailsTable } from './ApplicationSubscriptionDetailsTable';
@@ -37,7 +38,9 @@ import {
 import { useApplicationSubscriptionDetail, useUpdateApplicationSubscription } from '../../hooks/useApplicationSubscriptionDetail';
 import { useApplicationSubscriptionPermissions } from '../../hooks/useApplicationSubscriptionPermissions';
 import { useCloseApplicationSubscription } from '../../hooks/useCloseApplicationSubscription';
+import { useEnvironmentPortalConfiguration } from '../../hooks/useEnvironmentPortalConfiguration';
 import { resolveSubscriptionApiKeyV2Parent } from '../../services/applicationSubscriptions';
+import { previousKeyExpiryLabel } from '../../services/environmentPortal';
 import type { ApplicationListItem } from '../../types/application';
 import type { ApplicationSubscriptionApiKeyRow } from '../../types/applicationSubscription';
 import { mapDetailToCloseTarget } from '../../utils/applicationSubscriptionDetailMapper';
@@ -61,6 +64,7 @@ export function ApplicationSubscriptionDetailView({
 
     const [editOpen, setEditOpen] = useState(false);
     const [closeTarget, setCloseTarget] = useState<ReturnType<typeof mapDetailToCloseTarget> | null>(null);
+    const [renewOpen, setRenewOpen] = useState(false);
     const [revokeTarget, setRevokeTarget] = useState<ApplicationSubscriptionApiKeyRow | null>(null);
     const [expireTarget, setExpireTarget] = useState<ApplicationSubscriptionApiKeyRow | null>(null);
 
@@ -76,6 +80,7 @@ export function ApplicationSubscriptionDetailView({
     );
 
     const apiKeysQuery = useApplicationSubscriptionApiKeys(application.id, subscriptionId, showApiKeys);
+    const portal = useEnvironmentPortalConfiguration();
     const renewMutation = useRenewSubscriptionApiKey(application.id, subscriptionId);
     const revokeMutation = useRevokeSubscriptionApiKey(application.id, subscriptionId);
     const expireMutation = useExpireSubscriptionApiKey(application.id, subscriptionId, v2Parent);
@@ -134,6 +139,7 @@ export function ApplicationSubscriptionDetailView({
     const handleRenew = async () => {
         try {
             await renewMutation.mutateAsync();
+            setRenewOpen(false);
             notify.success('API Key renewed');
         } catch (error) {
             notify.error(error, 'Failed to renew API key. Please try again.');
@@ -222,11 +228,20 @@ export function ApplicationSubscriptionDetailView({
                     readOnly={!canManageApiKeys}
                     renewPending={renewMutation.isPending}
                     expireAvailable={Boolean(v2Parent)}
-                    onRenew={() => void handleRenew()}
+                    onRenew={() => setRenewOpen(true)}
                     onRevoke={apiKey => setRevokeTarget(apiKey)}
                     onExpire={apiKey => setExpireTarget(apiKey)}
                 />
             ) : null}
+
+            <ApplicationApiKeyRenewDialog
+                open={renewOpen}
+                canUseCustomApiKey={false}
+                previousKeyExpiry={portal.isSuccess ? previousKeyExpiryLabel(portal.data) : undefined}
+                pending={renewMutation.isPending}
+                onClose={() => setRenewOpen(false)}
+                onConfirm={() => void handleRenew()}
+            />
 
             <ApplicationSubscriptionEditRequestSheet
                 open={editOpen}

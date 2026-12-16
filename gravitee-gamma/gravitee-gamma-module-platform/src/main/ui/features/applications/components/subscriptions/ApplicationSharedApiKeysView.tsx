@@ -34,7 +34,7 @@ import {
 import { CircleCheckIcon, CircleXIcon, CopyIcon, RefreshCwIcon } from '@gravitee/graphene-core/icons';
 import { useEffect, useMemo, useState } from 'react';
 
-import { ApplicationSharedApiKeyRenewDialog } from './ApplicationSharedApiKeyRenewDialog';
+import { ApplicationApiKeyRenewDialog } from './ApplicationApiKeyRenewDialog';
 import { ApplicationSubscriptionRevokeApiKeyDialog } from './ApplicationSubscriptionRevokeApiKeyDialog';
 import { copyTextToClipboardWithNotifyHandler } from '../../../../shared/copyToClipboard';
 import { NON_SORTABLE_COLUMN } from '../../../shared/utils/dataTableHeaders';
@@ -297,7 +297,7 @@ export function ApplicationSharedApiKeysView({
                     </CardContent>
                 </Card>
 
-                <ApplicationSharedApiKeyRenewDialog
+                <ApplicationApiKeyRenewDialog
                     open={renewOpen}
                     canUseCustomApiKey={canUseCustomApiKey}
                     previousKeyExpiry={previousKeyExpiry}

@@ -91,8 +91,8 @@ describe('ApplicationSharedApiKeysView', () => {
         const { onRenew } = renderView();
 
         fireEvent.click(screen.getByRole('button', { name: 'Renew' }));
-        fireEvent.change(screen.getByTestId('shared-api-key-renew-value'), { target: { value: '  chosen-key  ' } });
-        fireEvent.click(screen.getByTestId('shared-api-key-renew-submit'));
+        fireEvent.change(screen.getByTestId('api-key-renew-value'), { target: { value: '  chosen-key  ' } });
+        fireEvent.click(screen.getByTestId('api-key-renew-submit'));
 
         expect(onRenew).toHaveBeenCalledWith('chosen-key');
     });
@@ -102,8 +102,8 @@ describe('ApplicationSharedApiKeysView', () => {
 
         fireEvent.click(screen.getByRole('button', { name: 'Renew' }));
 
-        expect(screen.queryByTestId('shared-api-key-renew-value')).toBeNull();
-        expect(screen.getByTestId('shared-api-key-renew-notice')).toBeInTheDocument();
+        expect(screen.queryByTestId('api-key-renew-value')).toBeNull();
+        expect(screen.getByTestId('api-key-renew-notice')).toBeInTheDocument();
     });
 
     it('shows the key value and a revoke action for a valid key', () => {
@@ -125,13 +125,13 @@ describe('ApplicationSharedApiKeysView', () => {
         onRenew.mockRejectedValue(new Error('This API key cannot be used'));
 
         fireEvent.click(screen.getByRole('button', { name: 'Renew' }));
-        fireEvent.change(screen.getByTestId('shared-api-key-renew-value'), { target: { value: 'current-key' } });
-        fireEvent.click(screen.getByTestId('shared-api-key-renew-submit'));
+        fireEvent.change(screen.getByTestId('api-key-renew-value'), { target: { value: 'current-key' } });
+        fireEvent.click(screen.getByTestId('api-key-renew-submit'));
 
         await waitFor(() => expect(onRenew).toHaveBeenCalled());
         // Flush the rejection handler and the resulting React update before asserting the dialog stays open.
         await new Promise(resolve => setTimeout(resolve, 0));
-        expect(screen.getByTestId('shared-api-key-renew-notice')).toBeInTheDocument();
+        expect(screen.getByTestId('api-key-renew-notice')).toBeInTheDocument();
     });
 
     it('does not offer shared keys for an exclusive application', () => {
