@@ -27,11 +27,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import inmemory.ThemeCrudServiceInMemory;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.theme.model.Theme;
 import io.gravitee.apim.core.theme.model.ThemeType;
 import io.gravitee.apim.core.theme.use_case.CreateOrUpdatePortalThemeUseCase;
+import io.gravitee.apim.core.theme.use_case.GetPortalThemeUseCase;
 import io.gravitee.apim.core.theme.use_case.ValidatePortalThemeUseCase;
 import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.apim.rest.api.automation.model.PortalThemeState;
@@ -55,6 +57,7 @@ import org.junit.jupiter.api.Test;
 class PortalThemesResourceTest extends AbstractResourceTest {
 
     private static final String THEME_HRID = "default-theme";
+    private static final ObjectMapper JSON = new ObjectMapper();
     private static final AuditInfo AUDIT_INFO = AuditInfo.builder().organizationId(ORGANIZATION).environmentId(ENVIRONMENT).build();
     private static final String THEME_ID = HRIDToUUID.portalTheme().context(AUDIT_INFO).hrid(THEME_HRID).id();
 
@@ -67,9 +70,12 @@ class PortalThemesResourceTest extends AbstractResourceTest {
     @Inject
     private ThemeCrudServiceInMemory themeCrudService;
 
+    @Inject
+    private GetPortalThemeUseCase getPortalThemeUseCase;
+
     @AfterEach
     void tearDown() {
-        reset(createOrUpdatePortalThemeUseCase, validatePortalThemeUseCase);
+        reset(createOrUpdatePortalThemeUseCase, validatePortalThemeUseCase, getPortalThemeUseCase);
     }
 
     @Override
@@ -167,6 +173,27 @@ class PortalThemesResourceTest extends AbstractResourceTest {
                     soft.assertThat(state.getHrid()).isEqualTo(THEME_HRID);
                 });
             }
+        }
+
+        @Test
+        void should_answer_the_theme_as_stored_which_a_get_reads_back() throws Exception {
+            when(createOrUpdatePortalThemeUseCase.execute(any())).thenReturn(
+                new CreateOrUpdatePortalThemeUseCase.Output(aTheme(), List.of())
+            );
+            when(getPortalThemeUseCase.execute(any())).thenReturn(new GetPortalThemeUseCase.Output(aTheme()));
+
+            String put;
+            try (var response = rootTarget().request().accept(MediaType.APPLICATION_JSON_TYPE).put(Entity.json(readJSON("theme.json")))) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                put = response.readEntity(String.class);
+            }
+            String get;
+            try (var response = rootTarget().path(THEME_HRID).request().get()) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                get = response.readEntity(String.class);
+            }
+
+            assertThat(JSON.readTree(put)).isEqualTo(JSON.readTree(get));
         }
     }
 
