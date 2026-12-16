@@ -50,7 +50,8 @@ export const useBootstrapStore = create<BootstrapState>()(
                 set({ loading: true, error: null });
 
                 try {
-                    const constantsRes = await fetch('/constants.json');
+                    // Relative to <base href>, so the console also starts when served under a sub-path.
+                    const constantsRes = await fetch(new URL('constants.json', document.baseURI));
                     if (!constantsRes.ok) throw new Error(`Failed to fetch constants.json: ${constantsRes.status}`);
                     const constants = await constantsRes.json();
                     const gammaBaseURL = sanitizeBaseURL(constants.gammaBaseURL);
