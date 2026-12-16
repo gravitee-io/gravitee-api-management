@@ -16,7 +16,6 @@
 package io.gravitee.apim.rest.api.automation.resource;
 
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
-import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 
 import io.gravitee.apim.core.dictionary.domain_service.DictionaryAutomationDomainService;
@@ -86,6 +85,7 @@ public class DictionariesResource extends AbstractResource {
             RolePermission.ENVIRONMENT_DICTIONARY,
             dictionaryAutomationDomainService.findById(executionContext, dictionary.getId()).map(DictionaryEntity::getId).orElse(null)
         );
+        requireRead(RolePermission.ENVIRONMENT_DICTIONARY, executionContext.getEnvironmentId());
 
         var input = new CreateOrUpdateDictionaryUseCase.Input(executionContext, dictionary, spec.getDeployed());
 
@@ -95,11 +95,6 @@ public class DictionariesResource extends AbstractResource {
         }
 
         var result = createOrUpdateDictionaryCRDUseCase.execute(input);
-
-        // A caller who cannot read dictionaries gets the answer of its write, as before.
-        if (!hasPermission(executionContext, RolePermission.ENVIRONMENT_DICTIONARY, executionContext.getEnvironmentId(), READ)) {
-            return Response.ok(DictionaryMapper.INSTANCE.toDictionaryState(result.dictionary(), executionContext)).build();
-        }
 
         // Answer the dictionary as stored, read back like the GET, so that clients compare the answer with a later GET as is.
         var state = getDictionaryResource()
