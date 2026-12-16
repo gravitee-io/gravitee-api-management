@@ -23,6 +23,8 @@ import static io.gravitee.gateway.reactive.api.context.ContextAttributes.*;
 import static io.gravitee.gateway.reactive.api.context.InternalContextAttributes.ATTR_INTERNAL_INVOKER;
 import static io.gravitee.gateway.reactive.api.context.InternalContextAttributes.ATTR_INTERNAL_INVOKER_SKIP;
 import static io.gravitee.gateway.reactive.api.context.InternalContextAttributes.ATTR_INTERNAL_SERVER_ID;
+import static io.gravitee.gateway.reactive.core.tracing.InvokerTracingHook.ATTR_INTERNAL_ENDPOINT_REQUEST_BODY;
+import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCaptureSettings.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE;
 import static io.gravitee.gateway.reactive.core.v4.entrypoint.DefaultEntrypointConnectorResolver.ATTR_INTERNAL_ENTRYPOINT_CONNECTOR_RESOLVER;
 import static java.lang.Boolean.TRUE;
 
@@ -65,6 +67,7 @@ import io.gravitee.gateway.reactive.core.failover.FailoverInvoker;
 import io.gravitee.gateway.reactive.core.hook.HookHelper;
 import io.gravitee.gateway.reactive.core.processor.ProcessorChain;
 import io.gravitee.gateway.reactive.core.tracing.InvokerTracingHook;
+import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture;
 import io.gravitee.gateway.reactive.core.tracing.TracingHook;
 import io.gravitee.gateway.reactive.core.v4.analytics.AnalyticsContext;
 import io.gravitee.gateway.reactive.core.v4.analytics.AnalyticsUtils;
@@ -106,7 +109,9 @@ import io.reactivex.rxjava3.core.CompletableSource;
 import io.reactivex.rxjava3.core.Flowable;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -134,9 +139,11 @@ public class DefaultApiReactor extends AbstractApiReactor {
     static final String API_PRODUCT_RUNTIME_STOPPED = "API_PRODUCT_RUNTIME_STOPPED";
     private static final String ATTR_INTERNAL_TRACING_REQUEST_SPAN = "analytics.tracing.request.span";
     private static final String ATTR_INTERNAL_TRACING_RESPONSE_SPAN = "analytics.tracing.response.span";
+    private static final String EVENT_ENDPOINT_RESPONSE = "gravitee.endpoint.response";
     static final String ATTR_INTERNAL_RUNTIME_OVERLAY_CONTRIBUTIONS = "runtime-overlay.contributions";
 
     protected final List<ChainHook> processorChainHooks;
+    private final LiveSessionBodyCapture bodyCapture = new LiveSessionBodyCapture();
 
     @Getter
     private final ComponentProvider componentProvider;
@@ -501,10 +508,12 @@ public class DefaultApiReactor extends AbstractApiReactor {
             // Run the actions policies registered to be executed right before the endpoint is invoked.
             .chainWith(Completable.defer(() -> endpointRequestActionExecutor.executeAll(ctx, ctx.drainOnEndpointRequestActions())))
             .chainWith(upstream -> endRequestPhaseTracing(upstream, ctx))
+            .chainWith(captureEndpointRequestBody(ctx))
             // Invoke the backend.
             .chainWith(invokeBackend(ctx))
             // Start RESPONSE traces
             .chainWith(startPhaseTracing(ctx, RESPONSE))
+            .chainWith(captureEndpointResponseBody(ctx))
             // Execute all flows for response phases (product plan and product flows first, then API plan and API flows).
             .chainWith(executeProductFlowChains(ctx, RESPONSE))
             .chainWith(apiPlanFlowChain.execute(ctx, RESPONSE))
@@ -568,6 +577,61 @@ public class DefaultApiReactor extends AbstractApiReactor {
                 ctx.putInternalAttribute(phaseSpanAttribute, executionPhaseSpan);
             }
         }).onErrorComplete();
+    }
+
+    /**
+     * Read before {@link #invokeBackend(MutableExecutionContext)} starts the endpoint timing, not in the invoker hooks:
+     * waiting for the client to upload its body is not the endpoint's time.
+     */
+    protected Completable captureEndpointRequestBody(final MutableExecutionContext ctx) {
+        return Completable.defer(() -> {
+            // Checked here too, before any allocation: this step runs for every request, in a session or not.
+            if (
+                TRUE.equals(ctx.<Boolean>getInternalAttribute(ATTR_INTERNAL_INVOKER_SKIP)) ||
+                ctx.getInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE) == null
+            ) {
+                return Completable.complete();
+            }
+            Map<String, Object> bodyAttributes = new LinkedHashMap<>();
+            return bodyCapture
+                .capture(ctx, REQUEST, bodyAttributes)
+                .andThen(
+                    Completable.fromRunnable(() -> {
+                        if (!bodyAttributes.isEmpty()) {
+                            ctx.setInternalAttribute(ATTR_INTERNAL_ENDPOINT_REQUEST_BODY, bodyAttributes);
+                        }
+                    })
+                );
+        });
+    }
+
+    /**
+     * Read once {@link #invokeBackend(MutableExecutionContext)} has completed, not in the invoker hooks: the endpoint time
+     * to first byte is recorded when the invocation completes, and reading the whole body before would turn it into the
+     * time to the last byte.
+     */
+    protected Completable captureEndpointResponseBody(final MutableExecutionContext ctx) {
+        return Completable.defer(() -> {
+            Span responsePhaseSpan = ctx.getInternalAttribute(ATTR_INTERNAL_TRACING_RESPONSE_SPAN);
+            // The session is checked here too, before any allocation: regular API tracing also has a Response phase span.
+            if (
+                responsePhaseSpan == null ||
+                TRUE.equals(ctx.<Boolean>getInternalAttribute(ATTR_INTERNAL_INVOKER_SKIP)) ||
+                ctx.getInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE) == null
+            ) {
+                return Completable.complete();
+            }
+            Map<String, Object> bodyAttributes = new LinkedHashMap<>();
+            return bodyCapture
+                .capture(ctx, RESPONSE, bodyAttributes)
+                .andThen(
+                    Completable.fromRunnable(() -> {
+                        if (!bodyAttributes.isEmpty()) {
+                            responsePhaseSpan.addEvent(EVENT_ENDPOINT_RESPONSE, bodyAttributes);
+                        }
+                    })
+                );
+        });
     }
 
     protected CompletableSource endRequestPhaseTracing(final Completable upstream, final MutableExecutionContext ctx) {

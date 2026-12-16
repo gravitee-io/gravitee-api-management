@@ -147,6 +147,37 @@ describe('Azure Artifacts token', () => {
     );
   });
 
+  // The command runs .circleci/scripts/azure-artifacts-token.sh, which only a checkout brings.
+  it('checks the repository out before fetching a token', () => {
+    const fetching = Object.entries(generatedJobs()).filter(([, job]) => stepsOf(job).commands.includes(TOKEN_COMMAND));
+
+    expect(fetching.length).toBeGreaterThan(15);
+
+    const withoutCheckout = fetching
+      .filter(([, job]) => {
+        const { commands } = stepsOf(job);
+        const checkout = commands.indexOf('checkout');
+        return checkout < 0 || checkout > commands.indexOf(TOKEN_COMMAND);
+      })
+      .map(([name]) => name);
+
+    expect(withoutCheckout).toStrictEqual([]);
+  });
+
+  it('fetches the token with the script the upload of a release fetches it with', () => {
+    const generated = generatePullRequestsConfig({
+      ...baseEnvironment,
+      action: 'pull_requests',
+      apimVersionPath: './src/pipelines/tests/resources/common/pom.xml',
+      changedFiles: ['pom.xml'],
+      graviteeioVersion: '',
+    }).stringify();
+    const command = generated.split(`${TOKEN_COMMAND}:`)[1].split('\n  cmd-')[0];
+
+    expect(command).toContain('bash .circleci/scripts/azure-artifacts-token.sh');
+    expect(command).toContain(`KSM_AZURE_CLIENT_SECRET: ${config.secrets.azureApplicationSecret}`);
+  });
+
   it('does not fetch a token in jobs that never resolve with the shared settings', () => {
     const superfluous = Object.entries(generatedJobs())
       .filter(([, job]) => {

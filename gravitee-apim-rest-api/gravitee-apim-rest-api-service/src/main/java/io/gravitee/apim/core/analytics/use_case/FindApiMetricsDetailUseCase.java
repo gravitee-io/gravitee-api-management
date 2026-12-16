@@ -18,6 +18,7 @@ package io.gravitee.apim.core.analytics.use_case;
 import io.gravitee.apim.core.UseCase;
 import io.gravitee.apim.core.analytics.model.ApiMetricsDetail;
 import io.gravitee.apim.core.analytics.query_service.AnalyticsQueryService;
+import io.gravitee.apim.core.analytics_engine.domain_service.EndUserDisplaySettingDomainService;
 import io.gravitee.apim.core.application.crud_service.ApplicationCrudService;
 import io.gravitee.apim.core.gateway.query_service.InstanceQueryService;
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
@@ -42,6 +43,7 @@ public class FindApiMetricsDetailUseCase {
     private final ApplicationCrudService applicationCrudService;
     private final PlanCrudService planCrudService;
     private final InstanceQueryService instanceQueryService;
+    private final EndUserDisplaySettingDomainService endUserDisplaySetting;
 
     public FindApiMetricsDetailUseCase.Output execute(ExecutionContext executionContext, FindApiMetricsDetailUseCase.Input input) {
         return analyticsQueryService
@@ -90,7 +92,11 @@ public class FindApiMetricsDetailUseCase {
             .errorComponentName(apiMetricsDetail.getErrorComponentName())
             .errorComponentType(apiMetricsDetail.getErrorComponentType())
             .warnings(apiMetricsDetail.getWarnings())
-            .additionalMetrics(apiMetricsDetail.getAdditionalMetrics());
+            .additionalMetrics(
+                endUserDisplaySetting
+                    .additionalMetricsShownTo(executionContext.getOrganizationId())
+                    .apply(apiMetricsDetail.getAdditionalMetrics())
+            );
 
         // Fetch gateway instance details if gateway ID is available
         if (apiMetricsDetail.getGateway() != null) {

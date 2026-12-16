@@ -94,12 +94,7 @@ public class ObservabilityFilterDataPortAdapter implements ObservabilityFilterDa
             );
             var valuesPage = output.valuesPage();
             List<FilterValue> data = valuesPage.data().stream().map(ObservabilityFilterDataPortAdapter::toCoreValue).toList();
-            // The ES composite-aggregation paths report no exact total (cursor pagination), so fall back
-            // to a lower bound derived from the current slice.
-            long total = valuesPage.totalFilteredCount() != null
-                ? valuesPage.totalFilteredCount()
-                : (long) (page - 1) * perPage + data.size();
-            return new FilterValuesPage(data, total);
+            return new FilterValuesPage(data, valuesPage.totalFilteredCount());
         } catch (ValidationDomainException | UnsupportedOperationException e) {
             // Page bounds and unlistable filters are refused by the use case before this call, so what the
             // platform rejects here is a filter its catalog or its store does not know: drift, not caller input.

@@ -301,6 +301,7 @@ class ConnectionLogsCrudServiceImpl implements ConnectionLogsCrudService {
             .nativeClientIds(searchLogsFilters.nativeClientIds())
             .nativeClientSoftwareNames(searchLogsFilters.nativeClientSoftwareNames())
             .nativeClientSoftwareVersions(searchLogsFilters.nativeClientSoftwareVersions())
+            .nativePrincipals(searchLogsFilters.nativePrincipals())
             .failureOrigins(searchLogsFilters.failureOrigins())
             .tenants(searchLogsFilters.tenants())
             .additionalMetrics(ConnectionLogAdapter.INSTANCE.convertAdditionalMetrics(searchLogsFilters.additionalMetrics()));

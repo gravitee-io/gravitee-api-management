@@ -15,34 +15,187 @@
     limitations under the License.
 
 -->
-<div class="gmd-select">
+<div class="gmd-select" [class.gmd-select--combobox]="isCombobox()" (focusout)="onFocusOut($event)">
   @if (label()) {
-    <label class="gmd-select__label" [for]="name()">
+    <label class="gmd-select__label" [id]="labelId()" [for]="controlId()">
       {{ label() }}
       @if (required()) {
         <span class="gmd-select__required">*</span>
       }
     </label>
   }
-  <select
-    class="gmd-select__field"
-    [id]="name()"
-    [name]="name()"
-    [value]="internalValue()"
-    [required]="required()"
-    [disabled]="disabled()"
-    [attr.aria-required]="required() ? 'true' : null"
-    [attr.aria-invalid]="hasErrors() ? 'true' : null"
-    [attr.aria-describedby]="hasErrors() ? errorId() : null"
-    (change)="onChange($event)"
-    (blur)="onBlur()"
-  >
-    <option value="">-- Select --</option>
-    @for (option of optionsVM(); track option) {
-      <!-- [selected] as well as the select's [value]: a value written before the options exist is dropped by the DOM. -->
-      <option [value]="option" [selected]="option === internalValue()">{{ option }}</option>
-    }
-  </select>
+  @if (isCombobox()) {
+    <div class="gmd-select__anchor">
+      <div class="gmd-select__control" [class.gmd-select__control--disabled]="disabled()" [class.gmd-select__control--open]="isOpen()">
+        @if (multiple()) {
+          @for (tag of visibleTags(); track tag) {
+            <span class="gmd-select__tag" [attr.data-testid]="'gmd-select-tag-' + tag">
+              <span class="gmd-select__tag-label">{{ tag }}</span>
+              @if (!disabled()) {
+                <button
+                  type="button"
+                  class="gmd-select__tag-remove"
+                  tabindex="-1"
+                  [attr.aria-label]="'Remove ' + tag"
+                  [attr.data-testid]="'gmd-select-tag-remove-' + tag"
+                  (mousedown)="$event.preventDefault()"
+                  (click)="removeValue(tag)"
+                >
+                  ×
+                </button>
+              }
+            </span>
+          }
+          @if (hiddenTagCount() > 0) {
+            <span class="gmd-select__tag gmd-select__tag--more" data-testid="gmd-select-hidden-tag-count">+{{ hiddenTagCount() }}</span>
+          }
+        }
+        <input
+          class="gmd-select__search"
+          type="text"
+          role="combobox"
+          autocomplete="off"
+          data-testid="gmd-select-search"
+          [id]="controlId()"
+          [value]="inputText()"
+          [placeholder]="placeholder()"
+          [readOnly]="!isTypeable()"
+          [disabled]="disabled()"
+          [attr.aria-labelledby]="label() ? labelId() : null"
+          [attr.aria-expanded]="isOpen() ? 'true' : 'false'"
+          [attr.aria-controls]="listboxId()"
+          [attr.aria-autocomplete]="isTypeable() ? 'list' : null"
+          [attr.aria-activedescendant]="activeOptionId()"
+          [attr.aria-required]="required() ? 'true' : null"
+          [attr.aria-invalid]="hasErrors() ? 'true' : null"
+          [attr.aria-describedby]="hasErrors() ? errorId() : null"
+          (click)="open()"
+          (focus)="open()"
+          (input)="onQueryInput($event)"
+          (keydown)="onKeydown($event)"
+        />
+        @if (!multiple() && !disabled() && internalValue() && !isOpen()) {
+          <button
+            type="button"
+            class="gmd-select__clear-value"
+            tabindex="-1"
+            aria-label="Clear value"
+            data-testid="gmd-select-clear-value"
+            (mousedown)="$event.preventDefault()"
+            (click)="clearSelection()"
+          >
+            ×
+          </button>
+        }
+      </div>
+
+      @if (isOpen()) {
+        <!-- Every mousedown in the panel keeps the focus on the input, so that clicking the panel does not close it. -->
+        <div class="gmd-select__panel" (mousedown)="$event.preventDefault()">
+          @if (multiple()) {
+            <div class="gmd-select__toolbar">
+              <span class="gmd-select__count" data-testid="gmd-select-selected-count" aria-live="polite"
+                >{{ selectedValues().length }} selected</span
+              >
+              <span class="gmd-select__actions">
+                <button
+                  type="button"
+                  class="gmd-select__action"
+                  data-testid="gmd-select-select-all"
+                  [disabled]="!canSelectAll()"
+                  (click)="selectAllFiltered()"
+                >
+                  Select all
+                </button>
+                <button
+                  type="button"
+                  class="gmd-select__action"
+                  data-testid="gmd-select-clear"
+                  [disabled]="selectedValues().length === 0"
+                  (click)="clearSelection()"
+                >
+                  Clear
+                </button>
+              </span>
+            </div>
+          }
+          <ul
+            #listbox
+            class="gmd-select__listbox"
+            role="listbox"
+            [id]="listboxId()"
+            [attr.aria-multiselectable]="multiple() ? 'true' : null"
+          >
+            @for (item of items(); track item.kind + ':' + item.value; let index = $index) {
+              @if (item.kind === 'create') {
+                <li
+                  class="gmd-select__option gmd-select__option--create"
+                  role="option"
+                  aria-selected="false"
+                  data-testid="gmd-select-add-tag"
+                  [id]="optionId(index)"
+                  [class.gmd-select__option--active]="index === activeIndex()"
+                  tabindex="-1"
+                  (click)="chooseItem(item)"
+                  (keydown.enter)="chooseItem(item)"
+                  (mouseenter)="activeIndex.set(index)"
+                >
+                  Add "{{ item.value }}"
+                </li>
+              } @else {
+                <li
+                  class="gmd-select__option"
+                  role="option"
+                  [id]="optionId(index)"
+                  [attr.data-testid]="'gmd-select-option-' + item.value"
+                  [attr.aria-selected]="selectedSet().has(item.value) ? 'true' : 'false'"
+                  [class.gmd-select__option--active]="index === activeIndex()"
+                  [class.gmd-select__option--selected]="selectedSet().has(item.value)"
+                  tabindex="-1"
+                  (click)="chooseItem(item)"
+                  (keydown.enter)="chooseItem(item)"
+                  (mouseenter)="activeIndex.set(index)"
+                >
+                  @if (multiple()) {
+                    <span class="gmd-select__check" aria-hidden="true"></span>
+                  }
+                  <span class="gmd-select__option-label">{{ item.value }}</span>
+                </li>
+              }
+            } @empty {
+              <li class="gmd-select__empty" role="presentation">
+                @if (separatorError(); as message) {
+                  <span class="gmd-select__empty--error" role="alert" data-testid="gmd-select-separator-error">{{ message }}</span>
+                } @else {
+                  No results
+                }
+              </li>
+            }
+          </ul>
+        </div>
+      }
+    </div>
+  } @else {
+    <select
+      class="gmd-select__field"
+      [id]="name()"
+      [name]="name()"
+      [value]="internalValue()"
+      [required]="required()"
+      [disabled]="disabled()"
+      [attr.aria-required]="required() ? 'true' : null"
+      [attr.aria-invalid]="hasErrors() ? 'true' : null"
+      [attr.aria-describedby]="hasErrors() ? errorId() : null"
+      (change)="onChange($event)"
+      (blur)="onBlur()"
+    >
+      <option value="">-- Select --</option>
+      @for (option of optionsVM(); track option) {
+        <!-- [selected] as well as the select's [value]: a value written before the options exist is dropped by the DOM. -->
+        <option [value]="option" [selected]="option === internalValue()">{{ option }}</option>
+      }
+    </select>
+  }
 
   @if (touched() && errorMessages().length) {
     <div [id]="errorId()" class="gmd-select__errors" role="alert">

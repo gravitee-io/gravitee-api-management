@@ -166,6 +166,7 @@ jobs:
                         exit 0
                       fi
                       npm run lint && npm run test
+                      bash ../scripts/tests/upload-to-feed.test.sh
             - run:
                   name: Generate config
                   working_directory: .circleci/ci

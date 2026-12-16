@@ -32,8 +32,14 @@ public class VerifyApiPathsUseCase {
     }
 
     public Response execute(Request request) throws InvalidPathsException {
+        var executionContext = GraviteeContext.getExecutionContext();
         var validationResult = verifyApiPathDomainService.validateAndSanitize(
-            new VerifyApiPathDomainService.Input(GraviteeContext.getExecutionContext().getEnvironmentId(), request.apiId, request.paths)
+            new VerifyApiPathDomainService.Input(
+                executionContext.getEnvironmentId(),
+                request.apiId,
+                request.paths,
+                new VerifyApiPathDomainService.Caller(executionContext.getOrganizationId(), request.userId)
+            )
         );
 
         validationResult
@@ -48,7 +54,15 @@ public class VerifyApiPathsUseCase {
             .orElseGet(() -> new Response(List.of()));
     }
 
-    public record Request(String apiId, List<Path> paths) {}
+    /**
+     * @param userId who saves the paths, or {@code null} when unknown: then cross-host overlaps are rejected.
+     */
+    public record Request(String apiId, List<Path> paths, String userId) {
+        /** Kept for callers compiled before {@code userId} was added, such as the Gamma modules. */
+        public Request(String apiId, List<Path> paths) {
+            this(apiId, paths, null);
+        }
+    }
 
     public record Response(List<Path> paths) {}
 }

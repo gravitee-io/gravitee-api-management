@@ -17,11 +17,16 @@ package io.gravitee.rest.api.service.v4.impl.validation;
 
 import static java.util.Optional.ofNullable;
 
+import io.gravitee.apim.core.api.crud_service.ApiCrudService;
 import io.gravitee.apim.core.subscription_form.domain_service.SubscriptionFormElResolverDomainService;
 import io.gravitee.apim.core.subscription_form.domain_service.SubscriptionFormResolutionDomainService;
 import io.gravitee.apim.core.subscription_form.domain_service.SubscriptionFormSubmissionValidator;
+import io.gravitee.apim.core.subscription_form.exception.SubscriptionFormValidationException;
 import io.gravitee.apim.core.subscription_form.model.SubscriptionForm;
+import io.gravitee.definition.model.DefinitionVersion;
+import io.gravitee.definition.model.federation.FederatedApi;
 import io.gravitee.definition.model.v4.plan.PlanMode;
+import io.gravitee.integration.api.model.Subscription;
 import io.gravitee.rest.api.model.NewSubscriptionEntity;
 import io.gravitee.rest.api.model.SubscriptionConfigurationEntity;
 import io.gravitee.rest.api.model.UpdateSubscriptionConfigurationEntity;
@@ -32,8 +37,13 @@ import io.gravitee.rest.api.service.v4.EntrypointConnectorPluginService;
 import io.gravitee.rest.api.service.v4.exception.SubscriptionEntrypointIdMissingException;
 import io.gravitee.rest.api.service.v4.validation.SubscriptionMetadataSanitizer;
 import io.gravitee.rest.api.service.v4.validation.SubscriptionValidationService;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -51,6 +61,30 @@ public class SubscriptionValidationServiceImpl extends TransactionalService impl
     private final SubscriptionMetadataSanitizer subscriptionMetadataSanitizer;
     private final SubscriptionFormResolutionDomainService subscriptionFormResolutionDomainService;
     private final SubscriptionFormElResolverDomainService subscriptionFormElResolver;
+    private final ApiCrudService apiCrudService;
+
+    /**
+     * Keys the federation contract and the federation agents use to identify what a provider grants and revokes. The keys
+     * of the API server map, which the agents also read, are added per API.
+     */
+    private static final Set<String> FEDERATION_RESERVED_KEYS = Set.of(
+        Subscription.METADATA_PLAN_ID,
+        Subscription.METADATA_CONSUMER_KEY,
+        Subscription.METADATA_CONSUMER_SECRET,
+        Subscription.METADATA_REGISTRATION_ID,
+        Subscription.METADATA_ACCESS_REQUEST_ID,
+        Subscription.METADATA_IDENTITY_CONFIRMED,
+        Subscription.METADATA_PROVIDER_NOT_FOUND,
+        // Keys some agents write in their subscribe reply and read back on unsubscribe, outside the contract: Apigee, AWS,
+        // Azure, Edge Stack and SAP.
+        "applicationId",
+        "aws-api-key-id",
+        "azure-api-key-id",
+        "edge-stack-api-key-id",
+        "sapApplicationId",
+        "sapSubscriptionId",
+        "sapProduct"
+    );
 
     @Override
     public void validateAndSanitize(final GenericPlanEntity genericPlanEntity, final NewSubscriptionEntity subscription) {
@@ -63,6 +97,90 @@ public class SubscriptionValidationServiceImpl extends TransactionalService impl
         if (Boolean.TRUE.equals(subscription.getSubscriptionFormMetadataValidationRequired())) {
             validateSubscriptionFormMetadataIfApplicable(genericPlanEntity, metadata);
         }
+        if (genericPlanEntity.getDefinitionVersion() == DefinitionVersion.FEDERATED) {
+            rejectKeysOutsideSubscriptionForm(genericPlanEntity, metadata);
+        }
+    }
+
+    /**
+     * The metadata of a federated subscription is sent to the provider's agent, which identifies what it grants and
+     * revokes with some of its keys: a consumer may only fill the fields of the subscription form, and none of these
+     * fields may be named like a key of the agent, since the unsubscribe command lets the subscription metadata win.
+     */
+    private void rejectKeysOutsideSubscriptionForm(final GenericPlanEntity genericPlanEntity, final Map<String, String> metadata) {
+        if (metadata == null || metadata.isEmpty()) {
+            return;
+        }
+        Set<String> formFieldKeys = resolveSubscriptionForm(genericPlanEntity)
+            .map(SubscriptionForm::getValidationConstraints)
+            .map(constraints -> constraints.byFieldKey().keySet())
+            .orElse(Set.of());
+        // Reserved keys are only known once the consumer picks a plan, and a form's APIs and their plans can change
+        // after the form is saved: the check belongs here.
+        Set<String> reservedKeys = federationReservedKeys(genericPlanEntity);
+        List<String> errors = metadata
+            .keySet()
+            .stream()
+            .sorted()
+            .map(key -> {
+                if (!formFieldKeys.contains(key)) {
+                    return "Field '" + key + "' is not part of the subscription form";
+                }
+                if (reservedKeys.contains(key)) {
+                    return "Field '" + key + "' is reserved for the federated API provider";
+                }
+                return null;
+            })
+            .filter(Objects::nonNull)
+            .toList();
+        if (!errors.isEmpty()) {
+            throw new SubscriptionFormValidationException(errors);
+        }
+    }
+
+    @Override
+    public Map<String, String> mergeFederatedMetadata(
+        final GenericPlanEntity genericPlanEntity,
+        final Map<String, String> requestedMetadata,
+        final Map<String, String> storedMetadata
+    ) {
+        Map<String, String> requested = requestedMetadata != null ? requestedMetadata : Map.of();
+        Map<String, String> stored = storedMetadata != null ? storedMetadata : Map.of();
+        Set<String> reservedKeys = federationReservedKeys(genericPlanEntity);
+
+        List<String> errors = requested
+            .keySet()
+            .stream()
+            .filter(key -> reservedKeys.contains(key) && !Objects.equals(requested.get(key), stored.get(key)))
+            .sorted()
+            .map(key -> "Field '" + key + "' is reserved for the federated API provider")
+            .toList();
+        if (!errors.isEmpty()) {
+            throw new SubscriptionFormValidationException(errors);
+        }
+
+        Map<String, String> otherKeys = new HashMap<>();
+        requested.forEach((key, value) -> {
+            if (!reservedKeys.contains(key)) {
+                otherKeys.put(key, value);
+            }
+        });
+        Map<String, String> merged = new HashMap<>(subscriptionMetadataSanitizer.sanitizeAndValidate(otherKeys));
+        stored.forEach((key, value) -> {
+            if (reservedKeys.contains(key)) {
+                merged.put(key, value);
+            }
+        });
+        return merged;
+    }
+
+    private Set<String> federationReservedKeys(final GenericPlanEntity genericPlanEntity) {
+        Set<String> reservedKeys = new HashSet<>(FEDERATION_RESERVED_KEYS);
+        apiCrudService
+            .findById(genericPlanEntity.getReferenceId())
+            .map(api -> api.getApiDefinitionValue() instanceof FederatedApi federatedApi ? federatedApi.getServer() : null)
+            .ifPresent(server -> reservedKeys.addAll(server.keySet()));
+        return reservedKeys;
     }
 
     @Override

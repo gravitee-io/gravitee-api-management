@@ -16,6 +16,9 @@
 package io.gravitee.gamma.rest.core.tracing.port.service_provider;
 
 import io.gravitee.common.data.domain.Page;
+import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCallAnchor;
+import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCallPage;
+import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCallScope;
 import io.gravitee.gamma.rest.core.tracing.model.Span;
 import io.gravitee.gamma.rest.core.tracing.model.Trace;
 import java.time.Instant;
@@ -54,4 +57,21 @@ public interface TracingPort {
      * {@link OtelLogPort#findLogs} and the use case stitches them on the spans.
      */
     Optional<List<Span>> getTraceSpans(String orgId, String envId, String traceId, Map<String, String> resourceAttributeFilters);
+
+    /**
+     * Lists the calls a live session captured in {@code scope}, one per server span, newest first then by id descending.
+     * Without an anchor the page holds the newest calls; with one, the {@code limit} calls closest to it, beyond it in
+     * its direction, still newest first. An included anchor starts the page on its call when that call is in the scope,
+     * otherwise on the closest older call: the caller checks the first row.
+     *
+     * @param anchor null for the newest calls
+     * @param limit from 1 to 1000
+     */
+    LiveSessionCallPage searchLiveSessionCalls(
+        String orgId,
+        String envId,
+        LiveSessionCallScope scope,
+        LiveSessionCallAnchor anchor,
+        int limit
+    );
 }

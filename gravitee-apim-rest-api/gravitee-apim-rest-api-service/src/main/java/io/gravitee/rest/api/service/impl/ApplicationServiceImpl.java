@@ -33,6 +33,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.Sets;
+import io.gravitee.apim.core.application.domain_service.ValidateApplicationImagesDomainService;
 import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateCrudService;
 import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateRequestCrudService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService;
@@ -40,8 +41,10 @@ import io.gravitee.apim.core.application_certificate.domain_service.MtlsSubscrip
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomainService;
 import io.gravitee.apim.core.utils.CollectionUtils;
+import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.definition.model.Origin;
 import io.gravitee.definition.model.v4.plan.PlanMode;
@@ -249,6 +252,9 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
     @Autowired
     private MtlsSubscriptionSyncDomainService applicationCertificatesUpdateDomainService;
 
+    @Autowired
+    private ValidateApplicationImagesDomainService validateApplicationImagesDomainService;
+
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Override
@@ -451,6 +457,7 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
         log.debug("Create {} for user {}", newApplicationEntity, userId);
 
         creationPreFlightChecks(executionContext, newApplicationEntity);
+        validateImages(newApplicationEntity.getPicture(), newApplicationEntity.getBackground());
 
         // Create application metadata
         Map<String, String> metadata = new HashMap<>();
@@ -575,6 +582,15 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
             return List.of(new CreateClientCertificate(appName, null, null, settings.getTls().getClientCertificate()));
         }
         return List.of();
+    }
+
+    private void validateImages(String picture, String background) {
+        validateApplicationImagesDomainService
+            .validateAndSanitize(new ValidateApplicationImagesDomainService.Input(picture, background))
+            .severe()
+            .ifPresent(errors -> {
+                throw new ValidationDomainException(errors.stream().map(Validator.Error::getMessage).collect(Collectors.joining(", ")));
+            });
     }
 
     private void creationPreFlightChecks(ExecutionContext executionContext, NewApplicationEntity newApplicationEntity) {
@@ -702,6 +718,7 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
         try {
             log.debug("Update application {}", applicationId);
 
+            validateImages(updateApplicationEntity.getPicture(), updateApplicationEntity.getBackground());
             validateApplicationClientId(executionContext, applicationId, updateApplicationEntity);
             Application applicationToUpdate = applicationRepository
                 .findById(applicationId)
@@ -1207,11 +1224,8 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
         }
     }
 
-    /**
-     * Refuses an update that leaves the application without a client id while it holds subscriptions to JWT or OAuth2
-     * plans, which the gateway matches on that very client id.
-     */
-    private void refuseClientIdRemovalWithSubscriptions(ExecutionContext executionContext, String applicationId) {
+    @Override
+    public void refuseClientIdRemovalWithSubscriptions(ExecutionContext executionContext, String applicationId) {
         Set<String> planIds = subscriptionService
             .findByApplicationAndPlan(executionContext, applicationId, null)
             .stream()

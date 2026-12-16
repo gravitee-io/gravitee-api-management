@@ -36,6 +36,7 @@ import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
 import java.util.Date;
 import java.util.List;
 import org.assertj.core.api.Assertions;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class ValidateApplicationCRDDomainServiceTest {
@@ -53,6 +54,8 @@ class ValidateApplicationCRDDomainServiceTest {
     ValidateGroupsDomainService groupsValidator = mock(ValidateGroupsDomainService.class);
     ValidateCRDMembersDomainService membersValidator = mock(ValidateCRDMembersDomainService.class);
     ValidateApplicationSettingsDomainService settingsValidator = mock(ValidateApplicationSettingsDomainService.class);
+    ValidateApplicationImagesDomainService imagesValidator = mock(ValidateApplicationImagesDomainService.class);
+    ValidateApplicationMetadataDomainService metadataValidator = Validator.Result::ofValue;
 
     ApplicationCrudServiceInMemory applicationCrudService = new ApplicationCrudServiceInMemory();
     CRDMembersDomainServiceInMemory membersDomainService = new CRDMembersDomainServiceInMemory();
@@ -61,9 +64,18 @@ class ValidateApplicationCRDDomainServiceTest {
         groupsValidator,
         membersValidator,
         settingsValidator,
+        imagesValidator,
+        metadataValidator,
         applicationCrudService,
         membersDomainService
     );
+
+    @BeforeEach
+    void setUp() {
+        when(imagesValidator.validateAndSanitize(any(ValidateApplicationImagesDomainService.Input.class))).thenAnswer(call ->
+            Validator.Result.ofValue(call.getArgument(0))
+        );
+    }
 
     @Test
     void should_reject_a_member_change_on_the_existing_application_without_the_member_permission() {
@@ -168,6 +180,21 @@ class ValidateApplicationCRDDomainServiceTest {
         var groupsInput = org.mockito.ArgumentCaptor.forClass(ValidateGroupsDomainService.Input.class);
         org.mockito.Mockito.verify(groupsValidator).validateAndSanitize(groupsInput.capture());
         Assertions.assertThat(groupsInput.getValue().groups()).isNull();
+    }
+
+    @Test
+    void should_return_the_errors_of_the_images_validator() {
+        givenEveryValidatorAccepts();
+        ApplicationCRDSpec crd = anApplicationCRD();
+        crd.setPicture("picture");
+        crd.setBackground("background");
+        var images = new ValidateApplicationImagesDomainService.Input("picture", "background");
+        var error = Validator.Error.severe("Invalid application background");
+        when(imagesValidator.validateAndSanitize(images)).thenReturn(Validator.Result.ofBoth(images, List.of(error)));
+
+        var result = cut.validateAndSanitize(new ValidateApplicationCRDDomainService.Input(AUDIT_INFO, crd));
+
+        Assertions.assertThat(result.severe().orElseThrow()).containsExactly(error);
     }
 
     private static ApplicationCRDSpec anApplicationCRD() {

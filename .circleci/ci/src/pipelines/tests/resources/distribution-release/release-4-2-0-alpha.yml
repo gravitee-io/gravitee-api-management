@@ -147,45 +147,12 @@ commands:
       - keeper/install
       - run:
           name: Get an Azure Artifacts token
+          environment:
+            KSM_AZURE_CLIENT_ID: keeper://UryantA7MvZe8fkWwcUt8g/field/login
+            KSM_AZURE_CLIENT_SECRET: keeper://UryantA7MvZe8fkWwcUt8g/field/password
+            KSM_AZURE_TENANT: keeper://UryantA7MvZe8fkWwcUt8g/custom_field/tenant
           command: |-
-            CLIENT_ID=$(ksm secret notation keeper://UryantA7MvZe8fkWwcUt8g/field/login)
-            CLIENT_SECRET=$(ksm secret notation keeper://UryantA7MvZe8fkWwcUt8g/field/password)
-            TENANT=$(ksm secret notation keeper://UryantA7MvZe8fkWwcUt8g/custom_field/tenant)
-
-            # --data-urlencode rather than -d, which sends its argument verbatim: a client secret holding
-            # a +, & or = is mangled by the form decoder on the other side. Entra secrets routinely do.
-            #
-            # The status is captured instead of being left to --fail. Steps run under `bash -eo pipefail`,
-            # where a failing command substitution aborts the step on the spot — the diagnostics below would
-            # never run, and the job would die without printing anything at all.
-            RESPONSE=$(curl -sS --retry 3 --retry-all-errors --retry-delay 5 --max-time 30 \
-              -w '\n%{http_code}' -X POST \
-              "https://login.microsoftonline.com/${TENANT}/oauth2/v2.0/token" \
-              --data-urlencode "client_id=${CLIENT_ID}" \
-              --data-urlencode "client_secret=${CLIENT_SECRET}" \
-              --data-urlencode "scope=499b84ac-1321-427f-aa17-267ca6975798/.default" \
-              --data-urlencode "grant_type=client_credentials") || RESPONSE=""
-
-            CODE=$(printf '%s' "$RESPONSE" | tail -1)
-            BODY=$(printf '%s' "$RESPONSE" | sed '$d')
-
-            if [ "$CODE" != "200" ]; then
-              echo "Entra refused to issue a token (HTTP ${CODE:-no answer})." >&2
-              # || true: a non-JSON body would make jq exit non-zero and, under pipefail, cut the two
-              # lines below — losing the diagnostics this branch exists to print.
-              printf '%s' "$BODY" | jq -r '.error_description // empty' >&2 || true
-              echo "Same secret as job-deploy-on-azure: if it expired, that job is failing too." >&2
-              exit 1
-            fi
-
-            TOKEN=$(printf '%s' "$BODY" | jq -r '.access_token // empty') || TOKEN=''
-            if [ -z "$TOKEN" ]; then
-              echo "Entra answered 200 with no access_token in the body." >&2
-              exit 1
-            fi
-
-            # The one value that has to reach the next steps, so it goes through BASH_ENV. It is a JWT —
-            # base64url and dots, nothing the shell can expand — and it never came from Keeper.
+            TOKEN=$(bash .circleci/scripts/azure-artifacts-token.sh)
             echo "export AZURE_ARTIFACTS_PAT='${TOKEN}'" >> "$BASH_ENV"
     description: Get a short-lived Azure Artifacts token
   cmd-prepare-gpg:
@@ -694,12 +661,36 @@ jobs:
       - cmd-check-distribution-core-pin
       - cmd-prepare-gpg
       - run:
-          name: Maven deploy the distribution resources to the Azure feed (releases)
-          command: mvn deploy --settings .gravitee.settings.xml -B -P gio-release -DskipTests=true -Dskip.validation -Dgravitee.archrules.skip=true --no-transfer-progress -f gravitee-apim-distribution/pom.xml -Dfeed-resources -Dbundle -DdeployAtEnd=true -DaltDeploymentRepository=azure-artifacts-gravitee::https://pkgs.dev.azure.com/graviteeio/packages/_packaging/gravitee/maven/v1
+          name: Maven deploy the distribution resources to a local staging directory
+          command: mvn deploy --settings .gravitee.settings.xml -B -P gio-release -DskipTests=true -Dskip.validation -Dgravitee.archrules.skip=true --no-transfer-progress -f gravitee-apim-distribution/pom.xml -Dfeed-resources -Dbundle -DdeployAtEnd=true -DaltDeploymentRepository=release-staging::file:///tmp/release-staging
           environment:
             MAVEN_OPTS: -Xmx2048m
       - cmd-save-maven-job-cache:
           jobName: job-deploy-distribution-resources
+      - persist_to_workspace:
+          root: /tmp
+          paths:
+            - release-staging
+  job-upload-release:
+    docker:
+      - image: cimg/openjdk:25.0.3-node
+    resource_class: medium
+    steps:
+      - checkout
+      - attach_workspace:
+          at: /tmp
+      - keeper/install
+      - run:
+          name: Upload the staged release to the Azure feed
+          environment:
+            KSM_AZURE_CLIENT_ID: keeper://UryantA7MvZe8fkWwcUt8g/field/login
+            KSM_AZURE_CLIENT_SECRET: keeper://UryantA7MvZe8fkWwcUt8g/field/password
+            KSM_AZURE_TENANT: keeper://UryantA7MvZe8fkWwcUt8g/custom_field/tenant
+            UPLOAD_STAGING: /tmp/release-staging
+          command: bash .circleci/scripts/upload-to-feed.sh
+      - store_artifacts:
+          path: /tmp/feed-upload
+          destination: feed-upload
   job-package-bundle:
     docker:
       - image: cimg/base:stable
@@ -1113,9 +1104,22 @@ workflows:
       - job-deploy-distribution-resources:
           context:
             - cicd-orchestrator
-          name: Deploy the distribution resources to the Azure feed
+          name: Deploy the distribution resources to a staging directory
           requires:
             - Setup
+          filters:
+            branches:
+              ignore:
+                - /.*/
+            tags:
+              only:
+                - /^(\d+\.\d+\.\d+(-[a-z]+\.\d+)?)$/
+      - job-upload-release:
+          context:
+            - cicd-orchestrator
+          name: Upload the distribution resources to the Azure feed
+          requires:
+            - Deploy the distribution resources to a staging directory
           filters:
             branches:
               ignore:
@@ -1438,7 +1442,7 @@ workflows:
             - Release Helm Chart
             - Trigger APIM API docs ingestion
             - Build and push RPM packages for APIM 4.2.0-alpha.1
-            - Deploy the distribution resources to the Azure feed
+            - Upload the distribution resources to the Azure feed
           filters:
             branches:
               ignore:

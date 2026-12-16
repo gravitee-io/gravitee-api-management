@@ -443,7 +443,8 @@ class ApiDocumentationsResourceTest extends AbstractResourceTest {
             portalPageContentQueryService.initWith(
                 List.of(aGraviteeMarkdownPageContent(documentationId, ORGANIZATION, ENVIRONMENT, "# Existing"))
             );
-            deny(UPDATE);
+            // Flagged, the API is the one whose id is the path value, not the one derived from it
+            when(permissionService.hasPermission(any(), eq(API_DOCUMENTATION), eq(API_HRID), eq(UPDATE))).thenReturn(false);
 
             assertThat(put(false, true)).isEqualTo(403);
             verify(createOrUpdateApiDocumentationUseCase, never()).execute(any());

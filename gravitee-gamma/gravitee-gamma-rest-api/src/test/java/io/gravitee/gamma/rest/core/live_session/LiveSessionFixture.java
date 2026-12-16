@@ -20,6 +20,8 @@ import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.DEPLO
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.ENVIRONMENT_ID;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.NOW;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.ORGANIZATION_ID;
+import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.SESSION_ID;
+import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aCall;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aCommand;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.aLiveSession;
 import static io.gravitee.gamma.rest.core.live_session.LiveSessionFixtures.anAuditInfo;
@@ -46,14 +48,18 @@ import io.gravitee.gamma.rest.core.live_session.model.LiveSession;
 import io.gravitee.gamma.rest.core.live_session.use_case.DeleteLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.FindLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.GetLiveSessionUseCase;
+import io.gravitee.gamma.rest.core.live_session.use_case.ListLiveSessionCallsUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.ListLiveSessionsUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.SearchLiveSessionsUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.StartLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.StopLiveSessionUseCase;
 import io.gravitee.gamma.rest.core.live_session.use_case.UpdateLiveSessionUseCase;
+import io.gravitee.gamma.rest.core.tracing.inmemory.InMemoryTracingPort;
+import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCall;
 import io.gravitee.rest.api.model.EventType;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -80,6 +86,10 @@ public class LiveSessionFixture {
     public final InMemoryLiveSessionRepository sessions = new InMemoryLiveSessionRepository();
     public final InMemoryLiveSessionOverlayPort overlay = new InMemoryLiveSessionOverlayPort();
     public final InMemoryLiveSessionSettingsPort settings = new InMemoryLiveSessionSettingsPort();
+    public final InMemoryTracingPort tracing = new InMemoryTracingPort();
+
+    /** Where {@link #givenACall} and {@link #givenCalls} seed the calls: a resource test reads them in the one of its URL. */
+    public String callsOrganizationId = ORGANIZATION_ID;
 
     /** The ids of each read of the users. */
     public final List<List<String>> userReads = new ArrayList<>();
@@ -127,6 +137,8 @@ public class LiveSessionFixture {
     );
 
     public final DeleteLiveSessionUseCase deleteLiveSession = new DeleteLiveSessionUseCase(sessions, liveSessionLookup, liveSessionAudit);
+
+    public final ListLiveSessionCallsUseCase listLiveSessionCalls = new ListLiveSessionCallsUseCase(liveSessionLookup, tracing);
 
     public Api givenAnApi(Api api) {
         return apis.create(api.toBuilder().id(API_ID).environmentId(ENVIRONMENT_ID).build());
@@ -207,6 +219,32 @@ public class LiveSessionFixture {
         );
     }
 
+    /** A call {@link LiveSessionFixtures#SESSION_ID} captured on {@link LiveSessionFixtures#API_ID}. */
+    public LiveSessionCall givenACall(LiveSessionCall call) {
+        return givenACallOf(SESSION_ID, API_ID, call);
+    }
+
+    public LiveSessionCall givenACallOf(String sessionId, String apiId, LiveSessionCall call) {
+        return givenACallOf(callsOrganizationId, ENVIRONMENT_ID, sessionId, apiId, call);
+    }
+
+    public LiveSessionCall givenACallOf(String organizationId, String environmentId, String sessionId, String apiId, LiveSessionCall call) {
+        tracing.givenLiveSessionCall(organizationId, environmentId, sessionId, apiId, call);
+        return call;
+    }
+
+    /**
+     * The calls numbered 1 to {@code count}, from {@link LiveSessionFixtures#aCall(int)}.
+     *
+     * @return newest first, the order of the list
+     */
+    public List<LiveSessionCall> givenCalls(int count) {
+        return IntStream.rangeClosed(1, count)
+            .mapToObj(number -> givenACall(aCall(number).build()))
+            .sorted(Comparator.comparing(LiveSessionCall::startedAt).reversed())
+            .toList();
+    }
+
     public void failToReadTheUsers(RuntimeException failure) {
         usersFailure = failure;
     }
@@ -225,5 +263,7 @@ public class LiveSessionFixture {
         sessions.reset();
         overlay.reset();
         settings.reset();
+        tracing.reset();
+        callsOrganizationId = ORGANIZATION_ID;
     }
 }

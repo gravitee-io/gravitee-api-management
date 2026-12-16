@@ -18,6 +18,7 @@ package io.gravitee.apim.core.subscription.domain_service;
 import static fixtures.core.model.MembershipFixtures.anApplicationPrimaryOwnerUserMembership;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import fixtures.ApplicationModelFixtures;
 import fixtures.core.model.AuditInfoFixtures;
@@ -32,6 +33,7 @@ import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
 import io.gravitee.apim.core.audit.model.AuditEntity;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.audit.model.event.SubscriptionAuditEvent;
+import io.gravitee.apim.core.integration.exception.IntegrationSubscriptionException;
 import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
 import io.gravitee.apim.core.notification.model.Recipient;
 import io.gravitee.apim.core.notification.model.hook.SubscriptionAcceptedApiHookContext;
@@ -594,6 +596,99 @@ class AcceptSubscriptionDomainServiceTest {
                     )
                 )
             );
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = { "api-key", "oauth2" })
+        void should_keep_subscription_form_metadata_along_with_integration_metadata_when_accepting(String securityType) {
+            // Given
+            Plan plan = PlanFixtures.HttpV4.anApiKey()
+                .toBuilder()
+                .definitionVersion(DefinitionVersion.FEDERATED)
+                .id("plan-published")
+                .federatedPlanDefinition(FederatedPlan.builder().security(PlanSecurity.builder().type(securityType).build()).build())
+                .build()
+                .setPlanStatus(PlanStatus.PUBLISHED);
+            SubscriptionEntity subscription = givenExistingSubscription(
+                SubscriptionFixtures.aSubscription()
+                    .toBuilder()
+                    .planId(plan.getId())
+                    .status(SubscriptionEntity.Status.PENDING)
+                    .metadata(Map.of("airport", "KABQ"))
+                    .build()
+            );
+            apiCrudService.create(
+                Api.builder().id(subscription.getApiId()).originContext(new OriginContext.Integration("integration-id")).build()
+            );
+            integrationCrudService.initWith(List.of(IntegrationFixture.anApiIntegration()));
+
+            // When
+            var result = accept(subscription, plan);
+
+            // Then
+            Map<String, String> expectedMetadata = Map.of("airport", "KABQ", "key", "value");
+            SoftAssertions.assertSoftly(softly -> {
+                softly.assertThat(result.getStatus()).isEqualTo(SubscriptionEntity.Status.ACCEPTED);
+                softly.assertThat(result.getMetadata()).isEqualTo(expectedMetadata);
+                softly.assertThat(subscriptionCrudService.get(subscription.getId()).getMetadata()).isEqualTo(expectedMetadata);
+            });
+        }
+
+        @Test
+        void should_send_the_whole_subscription_with_its_form_values_to_the_agent() {
+            Plan plan = givenAFederatedPlan();
+            SubscriptionEntity subscription = givenAPendingFederatedSubscriptionWithFormValues(plan);
+
+            accept(subscription, plan);
+
+            assertThat(integrationAgent.subscribedSubscriptions("integration-id"))
+                .extracting(SubscriptionEntity::getId, SubscriptionEntity::getMetadata)
+                .containsExactly(tuple(subscription.getId(), Map.of("airport", "KABQ")));
+        }
+
+        @Test
+        void should_reject_the_subscription_with_the_agent_reason_when_the_agent_cannot_take_subscription_values() {
+            Plan plan = givenAFederatedPlan();
+            SubscriptionEntity subscription = givenAPendingFederatedSubscriptionWithFormValues(plan);
+            var reason =
+                "The federation agent of this API does not support subscription form values yet. Please contact the API administrator.";
+            integrationAgent.configureSubscriptionFailureFor("integration-id", new IntegrationSubscriptionException(reason));
+
+            var result = accept(subscription, plan);
+
+            SoftAssertions.assertSoftly(softly -> {
+                softly.assertThat(result.getStatus()).isEqualTo(SubscriptionEntity.Status.REJECTED);
+                softly.assertThat(result.getReasonMessage()).isEqualTo(reason);
+                softly
+                    .assertThat(subscriptionCrudService.get(subscription.getId()).getStatus())
+                    .isEqualTo(SubscriptionEntity.Status.REJECTED);
+            });
+        }
+
+        private Plan givenAFederatedPlan() {
+            return PlanFixtures.HttpV4.anApiKey()
+                .toBuilder()
+                .definitionVersion(DefinitionVersion.FEDERATED)
+                .id("plan-published")
+                .federatedPlanDefinition(FederatedPlan.builder().security(PlanSecurity.builder().type("api-key").build()).build())
+                .build()
+                .setPlanStatus(PlanStatus.PUBLISHED);
+        }
+
+        private SubscriptionEntity givenAPendingFederatedSubscriptionWithFormValues(Plan plan) {
+            SubscriptionEntity subscription = givenExistingSubscription(
+                SubscriptionFixtures.aSubscription()
+                    .toBuilder()
+                    .planId(plan.getId())
+                    .status(SubscriptionEntity.Status.PENDING)
+                    .metadata(Map.of("airport", "KABQ"))
+                    .build()
+            );
+            apiCrudService.create(
+                Api.builder().id(subscription.getApiId()).originContext(new OriginContext.Integration("integration-id")).build()
+            );
+            integrationCrudService.initWith(List.of(IntegrationFixture.anApiIntegration()));
+            return subscription;
         }
 
         @Test

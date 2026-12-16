@@ -60,7 +60,7 @@ import io.gravitee.rest.api.model.promotion.PromotionRequestEntity;
 import io.gravitee.rest.api.rest.annotation.GraviteeLicenseFeature;
 import io.gravitee.rest.api.rest.annotation.Permission;
 import io.gravitee.rest.api.rest.annotation.Permissions;
-import io.gravitee.rest.api.security.utils.ImageUtils;
+import io.gravitee.rest.api.rest.security.StoredImageResponse;
 import io.gravitee.rest.api.service.ApiDuplicatorService;
 import io.gravitee.rest.api.service.ApiExportService;
 import io.gravitee.rest.api.service.JsonPatchService;
@@ -76,6 +76,7 @@ import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
 import io.gravitee.rest.api.service.exceptions.MissingPermissionException;
 import io.gravitee.rest.api.service.promotion.PromotionService;
+import io.gravitee.rest.api.service.sanitizer.ImageUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -254,7 +255,7 @@ public class ApiResource extends AbstractResource {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         baos.write(image.getContent(), 0, image.getContent().length);
 
-        return Response.ok(baos).cacheControl(cc).tag(etag).type(image.getType()).build();
+        return StoredImageResponse.withContentType(Response.ok(baos).cacheControl(cc).tag(etag), image.getType()).build();
     }
 
     @POST

@@ -156,17 +156,69 @@ class SubscriptionEntityTest {
         }
 
         @Test
-        void should_override_existing_metadata_when_accepting_with_metadata() {
+        void should_keep_existing_metadata_when_accepting_with_empty_metadata() {
             var subscription = aSubscription()
                 .toBuilder()
                 .status(SubscriptionEntity.Status.PENDING)
-                .metadata(Map.of("key", "value"))
+                .metadata(Map.of("airport", "KABQ"))
                 .build();
-            var newMetadata = Map.of("integration-key", "integration-value");
 
-            var acceptedSubscription = subscription.acceptBy("user-id", STARTING_AT, ENDING_AT, "my reason", newMetadata);
+            var acceptedSubscription = subscription.acceptBy("user-id", STARTING_AT, ENDING_AT, "my reason", Map.of());
 
-            assertThat(acceptedSubscription.getMetadata()).isEqualTo(newMetadata);
+            assertThat(acceptedSubscription.getMetadata()).isEqualTo(Map.of("airport", "KABQ"));
+        }
+
+        @Test
+        void should_add_new_metadata_and_keep_existing_metadata_when_accepting_with_metadata() {
+            var subscription = aSubscription()
+                .toBuilder()
+                .status(SubscriptionEntity.Status.PENDING)
+                .metadata(Map.of("airport", "KABQ"))
+                .build();
+
+            var acceptedSubscription = subscription.acceptBy(
+                "user-id",
+                STARTING_AT,
+                ENDING_AT,
+                "my reason",
+                Map.of("integration-key", "integration-value")
+            );
+
+            assertThat(acceptedSubscription.getMetadata()).isEqualTo(Map.of("airport", "KABQ", "integration-key", "integration-value"));
+        }
+
+        @Test
+        void should_override_only_the_given_keys_when_accepting_with_metadata() {
+            var subscription = aSubscription()
+                .toBuilder()
+                .status(SubscriptionEntity.Status.PENDING)
+                .metadata(Map.of("airport", "KABQ", "planId", "stale-plan-id"))
+                .build();
+
+            var acceptedSubscription = subscription.acceptBy(
+                "user-id",
+                STARTING_AT,
+                ENDING_AT,
+                "my reason",
+                Map.of("planId", "provider-plan-id")
+            );
+
+            assertThat(acceptedSubscription.getMetadata()).isEqualTo(Map.of("airport", "KABQ", "planId", "provider-plan-id"));
+        }
+
+        @Test
+        void should_use_given_metadata_when_accepting_a_subscription_without_metadata() {
+            var subscription = aSubscription().toBuilder().status(SubscriptionEntity.Status.PENDING).metadata(null).build();
+
+            var acceptedSubscription = subscription.acceptBy(
+                "user-id",
+                STARTING_AT,
+                ENDING_AT,
+                "my reason",
+                Map.of("integration-key", "integration-value")
+            );
+
+            assertThat(acceptedSubscription.getMetadata()).isEqualTo(Map.of("integration-key", "integration-value"));
         }
     }
 

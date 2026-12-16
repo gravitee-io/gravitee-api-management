@@ -8848,6 +8848,10 @@ components:
                     type: string
                     description: The version of the client library advertised at the connection handshake. 'unknown' when the client does not advertise one. Visible in detail view only.
                     example: 2.6.1
+                principal:
+                    type: string
+                    description: The authenticated Kafka principal, as reported by the gateway when the broker (`DELEGATE_TO_BROKER`) or an OAuth2 or JWT plan validated it, never one from an API key plan. It can be personal data, such as an OAuth token subject. Like the end user of an HTTP call, it is present only while the organization setting `logging.user.displayed` is on. Visible in detail view only.
+                    example: orders-service
                 securityType:
                     type: string
                     description: The type of credential the connection authenticated with. Absent for an anonymous connection. Visible in detail view only.

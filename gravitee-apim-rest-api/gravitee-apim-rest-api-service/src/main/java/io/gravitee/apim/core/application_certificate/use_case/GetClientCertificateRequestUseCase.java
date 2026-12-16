@@ -21,6 +21,8 @@ import io.gravitee.apim.core.application_certificate.crud_service.ClientCertific
 import io.gravitee.apim.core.application_certificate.domain_service.CertificateSigningRequestValidationDomainService;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequest;
 import io.gravitee.apim.core.exception.DbEntityNotFoundException;
+import io.gravitee.rest.api.service.exceptions.ApplicationNotFoundException;
+import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 
 /**
@@ -36,11 +38,19 @@ public class GetClientCertificateRequestUseCase {
     private final CertificateSigningRequestValidationDomainService certificateSigningRequestValidationDomainService;
 
     public Output execute(Input input) {
-        applicationCrudService.findById(input.applicationId(), input.environmentId());
+        ensureApplicationInEnvironment(input.applicationId(), input.environmentId());
         return clientCertificateRequestCrudService
             .findByApplicationId(input.applicationId())
             .map(request -> new Output(request, certificateSigningRequestValidationDomainService.subject(request.getCsr())))
             .orElseThrow(() -> new DbEntityNotFoundException(ClientCertificateRequest.class, input.applicationId()));
+    }
+
+    /** Without an environment, the lookup does not filter on it: the application is refused rather than read from any. */
+    private void ensureApplicationInEnvironment(String applicationId, String environmentId) {
+        var application = applicationCrudService.findById(applicationId, environmentId);
+        if (!Objects.equals(environmentId, application.getEnvironmentId())) {
+            throw new ApplicationNotFoundException(applicationId);
+        }
     }
 
     public record Input(String applicationId, String environmentId) {}

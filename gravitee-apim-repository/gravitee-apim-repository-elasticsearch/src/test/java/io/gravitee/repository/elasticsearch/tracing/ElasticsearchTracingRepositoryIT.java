@@ -16,14 +16,22 @@
 package io.gravitee.repository.elasticsearch.tracing;
 
 import io.gravitee.repository.tracing.TracingRepositoryTest;
+import org.springframework.test.context.ContextConfiguration;
 
 /**
  * Runs the shared {@link TracingRepositoryTest} contract against the Elasticsearch implementation: the production
  * {@link ElasticsearchTracingRepository} queries an Elasticsearch testcontainer fed by an OTel Collector container
  * (configured for {@code mapping.mode: otel}), with fixtures seeded over OTLP HTTP by
- * {@link ElasticsearchTracingTestRepositoryInitializer}. {@code ElasticsearchTracingTest*} beans are picked up by
- * {@code AbstractRepositoryTest}'s {@code .*TestRepository.*} component scan.
+ * {@link ElasticsearchTracingTestRepositoryInitializer}.
+ * <p>
+ * The context holds this IT's beans only: {@code AbstractRepositoryTest}'s {@code .*TestRepository.*} component scan
+ * would also load the other OTel IT of this module, whose initializer makes the {@code TestRepositoryInitializer}
+ * injection ambiguous.
  *
  * @author GraviteeSource Team
  */
+@ContextConfiguration(
+    classes = { ElasticsearchTracingTestRepositoryConfiguration.class, ElasticsearchTracingTestRepositoryInitializer.class },
+    inheritLocations = false
+)
 public class ElasticsearchTracingRepositoryIT extends TracingRepositoryTest {}

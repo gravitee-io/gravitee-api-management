@@ -17,7 +17,6 @@ package io.gravitee.repository.redis.vertx;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.gravitee.node.vertx.client.redis.VertxRedisClientFactory;
 import io.gravitee.plugin.configurations.redis.RedisClientOptions;
 import io.vertx.core.Vertx;
 import java.util.concurrent.TimeUnit;
@@ -88,22 +87,5 @@ class RedisClientCloseFutureRetentionTest {
         assertThat(factory.closes.get()).as("clients closed").isEqualTo(factory.creates.get());
         assertThat(factory.connects.get()).as("connect attempts after close").isEqualTo(connectsAtClose);
         assertThat(client.redisApi().failed()).isTrue();
-    }
-
-    @Test
-    void should_still_leak_when_the_client_comes_straight_from_vertx() {
-        // This watches the Vert.x version the repository is built against (vertx.version in the root pom).
-        RedisClientOptions options = RedisClientOptions.builder().host("127.0.0.1").port(1).build();
-        int before = RetainedClients.count(vertx);
-
-        for (int i = 0; i < CONNECT_ATTEMPTS; i++) {
-            new VertxRedisClientFactory(vertx).createClient(options).close().await();
-        }
-
-        assertThat(RetainedClients.count(vertx) - before)
-            .as(
-                "[vertx-5.0-close-future-leak] Vert.x no longer leaks closed clients: RedisClient.createClient can create the client directly, drop this test"
-            )
-            .isEqualTo(CONNECT_ATTEMPTS);
     }
 }

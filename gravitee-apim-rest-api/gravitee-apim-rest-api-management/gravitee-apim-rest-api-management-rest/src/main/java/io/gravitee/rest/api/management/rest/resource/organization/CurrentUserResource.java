@@ -46,9 +46,9 @@ import io.gravitee.rest.api.model.TaskEntity;
 import io.gravitee.rest.api.model.UpdateUserEntity;
 import io.gravitee.rest.api.model.UrlPictureEntity;
 import io.gravitee.rest.api.model.UserEntity;
+import io.gravitee.rest.api.rest.security.StoredImageResponse;
 import io.gravitee.rest.api.security.cookies.CookieGenerator;
 import io.gravitee.rest.api.security.filter.TokenAuthenticationFilter;
-import io.gravitee.rest.api.security.utils.ImageUtils;
 import io.gravitee.rest.api.service.EnvironmentService;
 import io.gravitee.rest.api.service.TagService;
 import io.gravitee.rest.api.service.TaskService;
@@ -58,6 +58,7 @@ import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.common.JWTHelper;
 import io.gravitee.rest.api.service.common.JWTHelper.Claims;
 import io.gravitee.rest.api.service.exceptions.UserNotFoundException;
+import io.gravitee.rest.api.service.sanitizer.ImageUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -346,7 +347,7 @@ public class CurrentUserResource extends AbstractResource {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         baos.write(image.getContent(), 0, image.getContent().length);
 
-        return ok().entity(baos).tag(etag).type(image.getType()).build();
+        return StoredImageResponse.withContentType(ok().entity(baos).tag(etag), image.getType()).build();
     }
 
     @POST

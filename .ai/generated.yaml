@@ -24,7 +24,9 @@ inputs:
   - { path: ".ai/rules/gamma-clean-architecture.md", hash: "sha256:44b5a27cd1ff3f11333e94ca9ddf6ed3a040c3f291fd6403ff138092d9a22db0" }
   - { path: ".ai/rules/gamma-host.md", hash: "sha256:5179639bea40e70ed1d9c082736ca1a65d261d909af49eda94fe0aab979c31da" }
   - { path: ".ai/rules/gamma-leave-it-cleaner.md", hash: "sha256:d98072a1d0a16caac1b08d2e303ce7dac1541ca5e6bfd768e4a73cf4256c46de" }
-  - { path: ".ai/rules/gamma-observability.md", hash: "sha256:f75892822fc4ce44052d53aa89413c85f39c41d79be3917891c4295c5991f1eb" }
+  - { path: ".ai/rules/gamma-module-platform-core.md", hash: "sha256:1f511061f3cb924367b327ea4135a59ff2d0abc16087ce21e97a07be67a45188" }
+  - { path: ".ai/rules/gamma-observability-review.md", hash: "sha256:2ad411a93cca602e568f31370c5a67d58218e9dc8497e00666b63b382151df19" }
+  - { path: ".ai/rules/gamma-observability.md", hash: "sha256:21349957563c5a68b4c8d3af6e8fd31b297334c840e9260e6ca00d27f99db12b" }
   - { path: ".ai/rules/gravitee-dashboard.md", hash: "sha256:3d416de9c07b05e834fd79402679d27cdf0892f015a79936205c980af47320ff" }
   - { path: ".ai/rules/gravitee-kafka-explorer.md", hash: "sha256:d170ed705912f5ea0989dc4a0abb78b1816eb78f729afb92091bba14aae1e397" }
   - { path: ".ai/rules/gravitee-markdown.md", hash: "sha256:e951338ee4033d3ddff3e95b3f658edb2a4cf3dafecbea43bdcb938d4b966906" }
@@ -75,6 +77,10 @@ entries:
     scope: committed
   - path: ".github/instructions/code-review.instructions.md"
     hash: sha256:d3cafa9551f1f1be59bb035ae0cd043667434dcea4380c2ddd4d491e6ac2693c
+    status: generated
+    scope: committed
+  - path: ".github/instructions/gamma-observability-review.instructions.md"
+    hash: sha256:d4487cab2ddd568ebb048ae5813da48a5f6cc12921f0686716b540907c20f548
     status: generated
     scope: committed
   - path: ".github/scripts/report-ai-context-update.mjs"
@@ -254,7 +260,7 @@ entries:
     status: generated
     scope: committed
   - path: "gravitee-gamma/gravitee-gamma-module-platform/AGENTS.md"
-    hash: sha256:d18028e7c28dfbe092256fe1ec1688f08919810bea04c5ebf36bdeeb28467d39
+    hash: sha256:1f1420a4483411dd64545e417987aee751d655a281a0d166666f970fbd63cee0
     status: generated
     scope: committed
   - path: "gravitee-gamma/gravitee-gamma-module-platform/CLAUDE.md"
@@ -278,11 +284,11 @@ entries:
     status: generated
     scope: committed
   - path: "gravitee-gamma/gravitee-gamma-rest-api/AGENTS.md"
-    hash: sha256:cdfd6f01f53f337b661f3eab57570cd8ebf8d0812fcd13dfa53a2cde9f630037
+    hash: sha256:ce5daf59b35b996fc5498e31189cb730aec852f3a0e1cfede3d9099d0da41774
     status: generated
     scope: committed
   - path: "gravitee-gamma/gravitee-gamma-rest-api/CLAUDE.md"
     hash: sha256:336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49
     status: generated
     scope: committed
-record: sha256:8e75a28d19652ae5401c339b20a8ec25a6ac77a3076e3999df2ec239137408b4
+record: sha256:675f99d5b1e41186631fd59a73d0b25c04bbabc7a043c55af7a9b72817cbb956

@@ -37,8 +37,8 @@ import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.http.server.ServletServerHttpRequest;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.util.ForwardedHeaderUtils;
 import org.springframework.web.util.UriComponents;
-import org.springframework.web.util.UriComponentsBuilder;
 
 @Singleton
 @CustomLog
@@ -67,7 +67,7 @@ public class PortalRedirectResource extends AbstractAuthenticationResource {
             String url = installationAccessQueryService.getPortalAPIUrl(environmentId);
             if (url == null) {
                 ServerHttpRequest request = new ServletServerHttpRequest(httpServletRequest);
-                UriComponents uriComponents = UriComponentsBuilder.fromHttpRequest(request)
+                UriComponents uriComponents = ForwardedHeaderUtils.adaptFromForwardedHeaders(request.getURI(), request.getHeaders())
                     .replacePath(getPortalProxyPath())
                     .replaceQuery(null)
                     .build();

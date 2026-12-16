@@ -146,6 +146,17 @@ class GetClientCertificateRequestUseCaseTest {
     }
 
     @Test
+    void should_refuse_an_application_without_an_environment() {
+        clientCertificateRequestCrudService.initWith(
+            List.of(aRequest(APPLICATION_ID, new CertificateSigningRequest(anRsaCsr()), ClientCertificateRequestStatus.PENDING))
+        );
+
+        assertThatThrownBy(() -> cut.execute(new GetClientCertificateRequestUseCase.Input(APPLICATION_ID, null))).isInstanceOf(
+            ApplicationNotFoundException.class
+        );
+    }
+
+    @Test
     void should_refuse_an_unknown_application() {
         var unknownApplicationId = "0d1c2b3a-4f5e-4a6b-8c7d-9e0f1a2b3c4d";
 

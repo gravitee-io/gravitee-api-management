@@ -38,8 +38,7 @@ import io.gravitee.gateway.api.runtimeoverlay.RuntimeOverlay;
 import io.gravitee.gateway.handlers.api.runtimeoverlay.RuntimeOverlayContribution;
 import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
 import io.gravitee.gateway.reactive.api.context.http.HttpBaseRequest;
-import io.gravitee.gateway.reactive.policy.tracing.LiveSessionBodyCaptureSettings;
-import io.gravitee.gateway.reactive.policy.tracing.TracingPolicyHook;
+import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCaptureSettings;
 import io.gravitee.node.api.Node;
 import io.gravitee.node.api.opentelemetry.Tracer;
 import io.gravitee.node.api.opentelemetry.redaction.RedactionConfig;
@@ -109,6 +108,7 @@ class TracingRuntimeOverlayContributorTest {
             List.of(),
             openTelemetryConfiguration,
             "X-My-Key",
+            "my-key-param",
             null,
             null,
             () -> false
@@ -224,7 +224,9 @@ class TracingRuntimeOverlayContributorTest {
             var contribution = cut.contribute(SESSION, api(true)).orElseThrow();
 
             // Then
-            assertThat(contribution.internalAttributes()).doesNotContainKey(TracingPolicyHook.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE);
+            assertThat(contribution.internalAttributes()).doesNotContainKey(
+                LiveSessionBodyCaptureSettings.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE
+            );
         }
 
         private TracingRuntimeOverlayContributor contributor(final String reportersLoggingMaxSize) {
@@ -242,6 +244,7 @@ class TracingRuntimeOverlayContributorTest {
                 List.of(),
                 openTelemetryConfiguration,
                 "X-My-Key",
+                "my-key-param",
                 reportersLoggingMaxSize,
                 reportersLoggingExcludedResponseTypes,
                 memoryPressureGuardActive
@@ -251,7 +254,7 @@ class TracingRuntimeOverlayContributorTest {
         private static LiveSessionBodyCaptureSettings bodyCaptureSettings(final RuntimeOverlayContribution contribution) {
             return (LiveSessionBodyCaptureSettings) contribution
                 .internalAttributes()
-                .get(TracingPolicyHook.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE);
+                .get(LiveSessionBodyCaptureSettings.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE);
         }
     }
 
@@ -297,6 +300,12 @@ class TracingRuntimeOverlayContributorTest {
                 "jwt.token",
                 "oauth.token",
                 "oauth.access_token",
+                "gravitee.attribute.api-key",
+                "http.target",
+                "gravitee.attribute.request.original-url",
+                "http.url",
+                "url.query",
+                "url.full",
                 "enduser.id"
             );
     }
@@ -324,7 +333,7 @@ class TracingRuntimeOverlayContributorTest {
     }
 
     @Test
-    void should_fully_mask_the_tokens_the_policies_copy_into_context_attributes() {
+    void should_fully_mask_the_credentials_the_policies_copy_into_context_attributes() {
         // Given
         cut.contribute(SESSION, api(true));
 
@@ -337,7 +346,9 @@ class TracingRuntimeOverlayContributorTest {
                 AttributeKey.stringKey("oauth.token"),
                 "my-oauth-token",
                 AttributeKey.stringKey("oauth.access_token"),
-                "my-access-token"
+                "my-access-token",
+                AttributeKey.stringKey("gravitee.attribute.api-key"),
+                "my-api-key"
             )
         );
 
@@ -345,6 +356,141 @@ class TracingRuntimeOverlayContributorTest {
         assertThat(exported.get(AttributeKey.stringKey("jwt.token"))).isEqualTo("[REDACTED]");
         assertThat(exported.get(AttributeKey.stringKey("oauth.token"))).isEqualTo("[REDACTED]");
         assertThat(exported.get(AttributeKey.stringKey("oauth.access_token"))).isEqualTo("[REDACTED]");
+        assertThat(exported.get(AttributeKey.stringKey("gravitee.attribute.api-key"))).isEqualTo("[REDACTED]");
+    }
+
+    @Test
+    void should_mask_only_the_api_key_query_parameter_value_in_the_url_attributes() {
+        // Given
+        cut.contribute(SESSION, api(true));
+
+        // When
+        var exported = exportThrough(
+            redactionConfig(),
+            Attributes.of(
+                AttributeKey.stringKey("http.target"),
+                "/test?foo=bar&my-key-param=my-api-key&baz=qux",
+                AttributeKey.stringKey("gravitee.attribute.request.original-url"),
+                "http://localhost:8082/test?My-Key-Param=my-api-key#top",
+                AttributeKey.stringKey("http.url"),
+                "http://backend:8080/endpoint?my-key-param=my-api-key"
+            )
+        );
+
+        // Then
+        assertThat(exported.get(AttributeKey.stringKey("http.target"))).isEqualTo("/test?foo=bar&my-key-param=[REDACTED]&baz=qux");
+        assertThat(exported.get(AttributeKey.stringKey("gravitee.attribute.request.original-url"))).isEqualTo(
+            "http://localhost:8082/test?My-Key-Param=[REDACTED]#top"
+        );
+        assertThat(exported.get(AttributeKey.stringKey("http.url"))).isEqualTo("http://backend:8080/endpoint?my-key-param=[REDACTED]");
+    }
+
+    @Test
+    void should_mask_the_api_key_query_parameter_in_the_stable_semantic_convention_url_attributes() {
+        // Given
+        cut.contribute(SESSION, api(true));
+
+        // When
+        var exported = exportThrough(
+            redactionConfig(),
+            Attributes.of(
+                AttributeKey.stringKey("url.query"),
+                "my-key-param=my-api-key&foo=bar",
+                AttributeKey.stringKey("url.full"),
+                "http://backend:8080/endpoint?foo=bar&my-key-param=my-api-key"
+            )
+        );
+
+        // Then
+        assertThat(exported.get(AttributeKey.stringKey("url.query"))).isEqualTo("my-key-param=[REDACTED]&foo=bar");
+        assertThat(exported.get(AttributeKey.stringKey("url.full"))).isEqualTo(
+            "http://backend:8080/endpoint?foo=bar&my-key-param=[REDACTED]"
+        );
+    }
+
+    @Test
+    void should_mask_every_occurrence_of_the_api_key_query_parameter_in_a_url_attribute() {
+        // Given
+        cut.contribute(SESSION, api(true));
+
+        // When
+        var exported = exportThrough(
+            redactionConfig(),
+            Attributes.of(AttributeKey.stringKey("http.target"), "/test?my-key-param=first-key&foo=bar&my-key-param=second-key")
+        );
+
+        // Then
+        assertThat(exported.get(AttributeKey.stringKey("http.target"))).isEqualTo(
+            "/test?my-key-param=[REDACTED]&foo=bar&my-key-param=[REDACTED]"
+        );
+    }
+
+    @Test
+    void should_mask_both_the_api_key_and_a_query_parameter_masked_by_an_api_rule_in_a_url_attribute() {
+        // Given
+        cut.contribute(SESSION, api(true, fullRule("http.target", "[?&]token=(?<redact>[^&#]+)")));
+
+        // When
+        var exported = exportThrough(
+            redactionConfig(),
+            Attributes.of(AttributeKey.stringKey("http.target"), "/test?my-key-param=my-api-key&token=my-token&foo=bar")
+        );
+
+        // Then
+        assertThat(exported.get(AttributeKey.stringKey("http.target"))).isEqualTo("/test?my-key-param=[REDACTED]&token=[REDACTED]&foo=bar");
+    }
+
+    @Test
+    void should_mask_the_api_key_query_parameter_after_a_semicolon_separator() {
+        // Given
+        cut.contribute(SESSION, api(true));
+
+        // When
+        var exported = exportThrough(
+            redactionConfig(),
+            Attributes.of(AttributeKey.stringKey("http.target"), "/test?a=1;my-key-param=my-api-key;b=2")
+        );
+
+        // Then
+        assertThat(exported.get(AttributeKey.stringKey("http.target"))).isEqualTo("/test?a=1;my-key-param=[REDACTED];b=2");
+    }
+
+    @Test
+    void should_mask_the_api_key_query_parameter_whose_name_starts_with_equal_signs_the_gateway_skips() {
+        // Given
+        cut.contribute(SESSION, api(true));
+
+        // When
+        var exported = exportThrough(
+            redactionConfig(),
+            Attributes.of(
+                AttributeKey.stringKey("http.target"),
+                "/test?=my-key-param=first-key",
+                AttributeKey.stringKey("gravitee.attribute.request.original-url"),
+                "http://localhost:8082/test?foo=bar&==my-key-param=second-key"
+            )
+        );
+
+        // Then
+        assertThat(exported.get(AttributeKey.stringKey("http.target"))).isEqualTo("/test?=my-key-param=[REDACTED]");
+        assertThat(exported.get(AttributeKey.stringKey("gravitee.attribute.request.original-url"))).isEqualTo(
+            "http://localhost:8082/test?foo=bar&==my-key-param=[REDACTED]"
+        );
+    }
+
+    @Test
+    void should_keep_in_clear_a_url_attribute_without_the_api_key_query_parameter() {
+        // Given
+        cut.contribute(SESSION, api(true));
+
+        // When
+        var exported = exportThrough(
+            redactionConfig(),
+            Attributes.of(AttributeKey.stringKey("http.target"), "/test?foo=bar&other-my-key-param=value")
+        );
+
+        // Then
+        assertThat(exported.get(AttributeKey.stringKey("http.target"))).isEqualTo("/test?foo=bar&other-my-key-param=value");
     }
 
     @Test
@@ -553,6 +699,7 @@ class TracingRuntimeOverlayContributorTest {
                 List.of(),
                 openTelemetryConfiguration,
                 "X-My-Key",
+                "my-key-param",
                 null,
                 null,
                 () -> true

@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
@@ -28,6 +29,9 @@ import static org.mockito.Mockito.when;
 
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.observability.model.AdditionalMetricField;
+import io.gravitee.gamma.rest.core.guardrail.GuardrailAuditFixture;
+import io.gravitee.gamma.rest.core.observability.analytics.port.service_provider.ObservabilityAnalyticsDataPort;
+import io.gravitee.gamma.rest.core.observability.capabilities.domain_service.LogsReadDomainService;
 import io.gravitee.gamma.rest.core.observability.exception.InvalidObservabilityQueryException;
 import io.gravitee.gamma.rest.core.observability.filter.domain_service.EndUserDisplayDomainService;
 import io.gravitee.gamma.rest.core.observability.filter.domain_service.ObservabilityFilterValidator;
@@ -44,6 +48,7 @@ import io.gravitee.gamma.rest.core.observability.filter.model.StaticFilters;
 import io.gravitee.gamma.rest.core.observability.filter.port.service_provider.EntrypointScopeProvider;
 import io.gravitee.gamma.rest.core.observability.filter.port.service_provider.FilterRegistry;
 import io.gravitee.gamma.rest.core.observability.logs.domain_service.AccessibleApiScopeDomainService;
+import io.gravitee.gamma.rest.core.observability.logs.domain_service.LogsExportAuditDomainService;
 import io.gravitee.gamma.rest.core.observability.logs.model.EntrypointScope;
 import io.gravitee.gamma.rest.core.observability.logs.model.ExportLimits;
 import io.gravitee.gamma.rest.core.observability.logs.model.LogEntry;
@@ -111,7 +116,9 @@ class SearchObservabilityLogsUseCaseTest {
             accessibleApiScope,
             entrypointScopeProvider,
             new EndUserDisplayDomainService(organizationId -> false),
-            () -> DEFAULT_EXPORT_LIMITS
+            () -> DEFAULT_EXPORT_LIMITS,
+            new LogsExportAuditDomainService(new GuardrailAuditFixture().service),
+            new LogsReadDomainService(mock(ObservabilityAnalyticsDataPort.class))
         );
 
         when(filterRegistry.getFilters(any(), any())).thenReturn(
@@ -889,7 +896,9 @@ class SearchObservabilityLogsUseCaseTest {
                 accessibleApiScope,
                 new EntrypointScopeProviderAdapter(),
                 new EndUserDisplayDomainService(ORG_ID::equals),
-                () -> DEFAULT_EXPORT_LIMITS
+                () -> DEFAULT_EXPORT_LIMITS,
+                new LogsExportAuditDomainService(new GuardrailAuditFixture().service),
+                new LogsReadDomainService(mock(ObservabilityAnalyticsDataPort.class))
             );
             when(logsDataPort.loadAccessibleApis(ORG_ID, ENV_ID)).thenReturn(
                 List.of(new AccessibleApi("api-1", "API 1", ApiType.HTTP_PROXY))

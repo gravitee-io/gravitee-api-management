@@ -22,11 +22,12 @@ import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.rest.annotation.Permission;
 import io.gravitee.rest.api.rest.annotation.Permissions;
-import io.gravitee.rest.api.security.utils.ImageUtils;
+import io.gravitee.rest.api.rest.security.StoredImageResponse;
 import io.gravitee.rest.api.service.MediaService;
 import io.gravitee.rest.api.service.PageService;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.UploadUnauthorized;
+import io.gravitee.rest.api.service.sanitizer.ImageUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -125,7 +126,10 @@ public class PortalMediaResource extends AbstractResource {
             return builder.cacheControl(cc).build();
         }
 
-        return Response.ok(mediaEntity.getData()).type(mediaEntity.getMimeType()).cacheControl(cc).tag(etag).build();
+        return StoredImageResponse.withContentType(
+            Response.ok(mediaEntity.getData()).cacheControl(cc).tag(etag),
+            mediaEntity.getMimeType()
+        ).build();
     }
 
     @DELETE

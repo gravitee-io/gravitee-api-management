@@ -218,7 +218,7 @@ public class AnalyticsServiceImplTest {
         private static final ExecutionContext ORGANIZATION_CONTEXT = new ExecutionContext("organization-id", "environment-id");
 
         @ParameterizedTest
-        @ValueSource(strings = { "user", "user.keyword" })
+        @ValueSource(strings = { "user", "user.keyword", "additional-metrics.keyword_native-kafka_principal" })
         void should_answer_an_empty_grouping_by_the_end_user_while_the_organization_does_not_display_it(String field) {
             var query = new GroupByQuery();
             query.setField(field);
@@ -230,13 +230,14 @@ public class AnalyticsServiceImplTest {
             verifyNoInteractions(analyticsRepository);
         }
 
-        @Test
-        void should_answer_an_empty_histogram_aggregating_the_end_user_while_the_organization_does_not_display_it() {
+        @ParameterizedTest
+        @ValueSource(strings = { "user", "additional-metrics.keyword_native-kafka_principal" })
+        void should_answer_an_empty_histogram_aggregating_the_end_user_while_the_organization_does_not_display_it(String field) {
             var query = new DateHistogramQuery();
             query.setFrom(1000);
             query.setTo(2000);
             query.setInterval(100);
-            query.setAggregations(List.of(aggregation(AggregationType.FIELD, "user")));
+            query.setAggregations(List.of(aggregation(AggregationType.FIELD, field)));
 
             var analytics = cut.execute(ORGANIZATION_CONTEXT, query);
 

@@ -52,6 +52,7 @@ public record SearchLogsFilters(
     Set<String> nativeClientIds,
     Set<String> nativeClientSoftwareNames,
     Set<String> nativeClientSoftwareVersions,
+    Set<String> nativePrincipals,
     Set<String> failureOrigins,
     Set<String> tenants,
     EntrypointScope entrypointScope,

@@ -224,6 +224,7 @@ public enum Key {
         new HashSet<>(Arrays.asList(ENVIRONMENT, ORGANIZATION, SYSTEM))
     ),
     PLAN_SECURITY_APIKEY_SHARED_ALLOWED("plan.security.apikey.allowShared.enabled", Boolean.FALSE.toString(), Set.of(ENVIRONMENT, SYSTEM)),
+    PLAN_SECURITY_APIKEY_RENEWAL_PREVIOUS_KEY_EXPIRY("plan.security.apikey.renewal.previousKeyExpiry", "PT2H", Set.of(ENVIRONMENT, SYSTEM)),
     PLAN_SECURITY_KEYLESS_ENABLED("plan.security.keyless.enabled", "true", new HashSet<>(Arrays.asList(ENVIRONMENT, ORGANIZATION, SYSTEM))),
     PLAN_SECURITY_SUBSCRIPTION_ENABLED(
         "plan.security.subscription.enabled",
@@ -358,6 +359,7 @@ public enum Key {
         Boolean.FALSE.toString(),
         new HashSet<>(Arrays.asList(ENVIRONMENT, ORGANIZATION, SYSTEM))
     ),
+    APPLICATION_DEFAULT_APPLICATION_ENABLED("application.defaultApplication.enabled", Boolean.TRUE.toString(), false, Set.of(ENVIRONMENT)),
 
     API_REVIEW_ENABLED("api.review.enabled", Boolean.FALSE.toString(), new HashSet<>(Arrays.asList(ENVIRONMENT, ORGANIZATION, SYSTEM))),
     KAFKA_PORT_ROUTING_ENABLED("console.kafka.portRouting.enabled", Boolean.FALSE.toString(), new HashSet<>(singletonList(ENVIRONMENT))),
@@ -560,6 +562,13 @@ public enum Key {
     Key(String key, String defaultValue, Set<KeyScope> scopes) {
         this.key = key;
         this.defaultValue = defaultValue;
+        this.scopes = scopes;
+    }
+
+    Key(String key, String defaultValue, boolean isOverridable, Set<KeyScope> scopes) {
+        this.key = key;
+        this.defaultValue = defaultValue;
+        this.isOverridable = isOverridable;
         this.scopes = scopes;
     }
 

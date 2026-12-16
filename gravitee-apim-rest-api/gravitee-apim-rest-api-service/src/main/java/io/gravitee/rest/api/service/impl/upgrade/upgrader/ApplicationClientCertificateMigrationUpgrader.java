@@ -31,6 +31,7 @@ import io.gravitee.rest.api.service.exceptions.ClientCertificateInvalidException
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import lombok.CustomLog;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
@@ -135,12 +136,20 @@ public class ApplicationClientCertificateMigrationUpgrader implements Upgrader {
             GraviteeContext.cleanContext();
         }
 
-        // Remove the client_certificate metadata entry from the application and save it
-        Map<String, String> updatedMetadata = new HashMap<>(application.getMetadata());
-        updatedMetadata.remove(METADATA_CLIENT_CERTIFICATE);
-        application.setMetadata(updatedMetadata);
-        applicationRepository.update(application);
-        log.debug("Removed client_certificate metadata from application {} ({})", application.getName(), application.getId());
+        removeCertificateMetadata(applicationId);
+    }
+
+    private void removeCertificateMetadata(String applicationId) throws TechnicalException {
+        // A search leaves out fields such as the picture, and updating from its result would erase them.
+        Optional<Application> storedApplication = applicationRepository.findById(applicationId);
+        if (storedApplication.isPresent()) {
+            Application application = storedApplication.get();
+            Map<String, String> updatedMetadata = new HashMap<>(application.getMetadata());
+            updatedMetadata.remove(METADATA_CLIENT_CERTIFICATE);
+            application.setMetadata(updatedMetadata);
+            applicationRepository.update(application);
+            log.debug("Removed client_certificate metadata from application {} ({})", application.getName(), applicationId);
+        }
     }
 
     private static String decodeCert(String base64Certificate) {

@@ -16,32 +16,20 @@
 package io.gravitee.apim.core.portal_page.use_case;
 
 import io.gravitee.apim.core.UseCase;
-import io.gravitee.apim.core.async_api.AsyncApi;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.ValidationDomainException;
-import io.gravitee.apim.core.gravitee_markdown.GraviteeMarkdown;
-import io.gravitee.apim.core.open_api.OpenApi;
-import io.gravitee.apim.core.portal.domain_service.PortalAutomationScopeDomainService;
 import io.gravitee.apim.core.portal.model.PortalArea;
 import io.gravitee.apim.core.portal.model.PortalId;
 import io.gravitee.apim.core.portal.model.PortalVisibility;
 import io.gravitee.apim.core.portal_page.crud_service.PortalPageContentCrudService;
 import io.gravitee.apim.core.portal_page.domain_service.PortalDocumentationSyncDomainService;
-import io.gravitee.apim.core.portal_page.domain_service.PortalPageContentValidatorService;
 import io.gravitee.apim.core.portal_page.domain_service.ValidatePortalDocumentationDomainService;
-import io.gravitee.apim.core.portal_page.model.AsyncApiPageContent;
-import io.gravitee.apim.core.portal_page.model.AutomationMetadata;
-import io.gravitee.apim.core.portal_page.model.GraviteeMarkdownPageContent;
-import io.gravitee.apim.core.portal_page.model.OpenApiPageContent;
+import io.gravitee.apim.core.portal_page.domain_service.ValidatePortalDocumentationWriteDomainService;
 import io.gravitee.apim.core.portal_page.model.PortalPageContent;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentType;
-import io.gravitee.apim.core.portal_page.model.RedocConfiguration;
-import io.gravitee.apim.core.portal_page.model.UpdatePortalPageContent;
-import io.gravitee.apim.core.portal_page.query_service.PortalPageContentQueryService;
 import io.gravitee.apim.core.validation.Validator;
 import java.util.List;
-import java.util.Optional;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 
@@ -49,12 +37,9 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class CreateOrUpdatePortalDocumentationUseCase {
 
-    private final ValidatePortalDocumentationDomainService validator;
+    private final ValidatePortalDocumentationWriteDomainService writeValidator;
     private final PortalPageContentCrudService portalPageContentCrudService;
-    private final PortalPageContentQueryService portalPageContentQueryService;
-    private final PortalPageContentValidatorService pageContentValidatorService;
     private final PortalDocumentationSyncDomainService syncDomainService;
-    private final PortalAutomationScopeDomainService portalAutomationScopeEnforcer;
 
     public record Input(
         AuditInfo auditInfo,
@@ -67,24 +52,29 @@ public class CreateOrUpdatePortalDocumentationUseCase {
         Integer order,
         PortalArea area,
         PortalVisibility visibility
-    ) {}
+    ) {
+        ValidatePortalDocumentationWriteDomainService.Input toValidation() {
+            return new ValidatePortalDocumentationWriteDomainService.Input(
+                new ValidatePortalDocumentationDomainService.Input(
+                    auditInfo,
+                    portalPageContentId,
+                    portalId,
+                    name,
+                    type,
+                    content,
+                    location,
+                    order,
+                    area
+                ),
+                visibility
+            );
+        }
+    }
 
     public record Output(PortalPageContentId id, List<Validator.Error> errors) {}
 
     public Output execute(Input input) {
-        var validation = validator.validateAndSanitize(
-            new ValidatePortalDocumentationDomainService.Input(
-                input.auditInfo(),
-                input.portalPageContentId(),
-                input.portalId(),
-                input.name(),
-                input.type(),
-                input.content(),
-                input.location(),
-                input.order(),
-                input.area()
-            )
-        );
+        var validation = writeValidator.validate(input.toValidation());
 
         validation
             .severe()
@@ -93,58 +83,21 @@ public class CreateOrUpdatePortalDocumentationUseCase {
             });
 
         var warnings = validation.warning().orElseGet(List::of);
-        var sanitized = validation.value().orElseThrow(() -> new ValidationDomainException("Unable to sanitize portal documentation"));
-
-        if (!portalAutomationScopeEnforcer.portalExistsInEnvironment(input.auditInfo(), sanitized.portalId())) {
-            throw new ValidationDomainException("the portal to attach the documentation to does not exist in this environment");
-        }
-
-        var meta = buildAutomationMetadata(sanitized);
-        var area = resolveArea(sanitized.area());
-        var existing = portalPageContentQueryService.findById(sanitized.portalPageContentId());
-        var sameTypeUpdate = existing.filter(current -> current.getType() == sanitized.type());
-        var updateContent = UpdatePortalPageContent.builder().content(sanitized.content()).build();
-        sameTypeUpdate.ifPresent(current -> pageContentValidatorService.validateForUpdate(current, updateContent));
-
-        syncDomainService.validatePlacement(input.auditInfo(), buildContent(sanitized, meta), area, input.visibility());
+        var validated = validation.value().orElseThrow(() -> new ValidationDomainException("Unable to sanitize portal documentation"));
+        var sameTypeUpdate = validated.sameTypeUpdate();
 
         PortalPageContent<?> saved;
         if (sameTypeUpdate.isPresent()) {
             var current = sameTypeUpdate.get();
-            current.update(updateContent, meta);
+            current.update(validated.updateContent(), validated.automationMetadata());
             saved = portalPageContentCrudService.update(current);
         } else {
-            existing.ifPresent(current -> portalPageContentCrudService.delete(current.getId()));
-            saved = portalPageContentCrudService.create(buildContent(sanitized, meta));
+            validated.existing().ifPresent(current -> portalPageContentCrudService.delete(current.getId()));
+            saved = portalPageContentCrudService.create(validated.newContent());
         }
 
-        syncDomainService.materialize(input.auditInfo(), saved, area, input.visibility());
+        syncDomainService.materialize(input.auditInfo(), saved, validated.area(), input.visibility());
 
         return new Output(saved.getId(), warnings);
-    }
-
-    static AutomationMetadata buildAutomationMetadata(ValidatePortalDocumentationDomainService.Input sanitized) {
-        return new AutomationMetadata(
-            AutomationMetadata.ReferenceType.PORTAL,
-            sanitized.portalId().toString(),
-            sanitized.name(),
-            Optional.ofNullable(sanitized.location()),
-            Optional.ofNullable(sanitized.order())
-        );
-    }
-
-    static PortalArea resolveArea(PortalArea area) {
-        return area != null ? area : PortalArea.TOP_NAVBAR;
-    }
-
-    static PortalPageContent<?> buildContent(ValidatePortalDocumentationDomainService.Input sanitized, AutomationMetadata meta) {
-        var id = sanitized.portalPageContentId();
-        var orgId = sanitized.auditInfo().organizationId();
-        var envId = sanitized.auditInfo().environmentId();
-        return switch (sanitized.type()) {
-            case GRAVITEE_MARKDOWN -> new GraviteeMarkdownPageContent(id, orgId, envId, GraviteeMarkdown.of(sanitized.content()), meta);
-            case OPENAPI -> new OpenApiPageContent(id, orgId, envId, OpenApi.of(sanitized.content()), new RedocConfiguration(), meta);
-            case ASYNCAPI -> new AsyncApiPageContent(id, orgId, envId, AsyncApi.of(sanitized.content()), meta);
-        };
     }
 }

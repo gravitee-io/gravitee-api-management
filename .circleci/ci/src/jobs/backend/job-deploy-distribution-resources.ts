@@ -21,6 +21,7 @@ import {
   RestoreMavenJobCacheCommand,
   SaveMavenJobCacheCommand,
 } from '../../commands';
+import { STAGING_DEPLOY_ARGS, persistReleaseStaging } from './job-upload-release';
 import { config } from '../../config';
 import { OpenJdkNodeExecutor } from '../../executors';
 import { CircleCIEnvironment } from '../../pipelines';
@@ -55,13 +56,15 @@ export class DeployDistributionResourcesJob {
       new reusable.ReusedCommand(checkDistributionCorePinCmd),
       new reusable.ReusedCommand(prepareGpgCmd),
       new commands.Run({
-        name: 'Maven deploy the distribution resources to the Azure feed (releases)',
-        command: `mvn deploy --settings ${config.maven.settingsFile} -B -P gio-release -DskipTests=true -Dskip.validation -Dgravitee.archrules.skip=true --no-transfer-progress ${DISTRIBUTION_DEPLOY_ARGS} -DaltDeploymentRepository=azure-artifacts-gravitee::${config.maven.azureFeedUrl}`,
+        name: 'Maven deploy the distribution resources to a local staging directory',
+        // Not to the feed: the upload job sends the staged files, and can be rerun.
+        command: `mvn deploy --settings ${config.maven.settingsFile} -B -P gio-release -DskipTests=true -Dskip.validation -Dgravitee.archrules.skip=true --no-transfer-progress ${DISTRIBUTION_DEPLOY_ARGS} ${STAGING_DEPLOY_ARGS}`,
         environment: {
           MAVEN_OPTS: '-Xmx2048m',
         },
       }),
       new reusable.ReusedCommand(saveMavenJobCacheCmd, { jobName: DeployDistributionResourcesJob.jobName }),
+      persistReleaseStaging(),
     ]);
   }
 }

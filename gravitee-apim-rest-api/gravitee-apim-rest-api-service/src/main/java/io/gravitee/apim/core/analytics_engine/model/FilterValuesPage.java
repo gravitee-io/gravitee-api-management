@@ -23,15 +23,9 @@ import java.util.Map;
  *
  * @param data               The filter values in this page
  * @param afterKey            Opaque cursor for requesting the next page. Null when there are no more pages.
- * @param totalFilteredCount  Total number of matching values across all pages. Null when the total is unknowable
- *                            (e.g. ES composite aggregations for KEYWORD filters).
+ * @param totalFilteredCount  Total number of matching values across all pages.
  */
-public record FilterValuesPage(List<FilterValue> data, Map<String, Object> afterKey, Long totalFilteredCount) {
-    /** Convenience constructor for cursor-based pages where the total is unknown. */
-    public FilterValuesPage(List<FilterValue> data, Map<String, Object> afterKey) {
-        this(data, afterKey, null);
-    }
-
+public record FilterValuesPage(List<FilterValue> data, Map<String, Object> afterKey, long totalFilteredCount) {
     public boolean hasNextPage() {
         return afterKey != null && !afterKey.isEmpty();
     }

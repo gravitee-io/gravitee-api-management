@@ -32,6 +32,7 @@ import io.gravitee.apim.core.portal.model.Portal;
 import io.gravitee.apim.core.portal.model.PortalId;
 import io.gravitee.apim.core.portal_listing.domain_service.PortalListingSyncDomainService;
 import io.gravitee.apim.core.portal_listing.domain_service.ValidatePortalListingDomainService;
+import io.gravitee.apim.core.portal_listing.domain_service.ValidatePortalListingWriteDomainService;
 import io.gravitee.apim.core.portal_listing.model.PortalListingApiEntry;
 import io.gravitee.apim.core.portal_listing.model.PortalListingId;
 import io.gravitee.rest.api.service.common.HRIDToUUID;
@@ -57,6 +58,8 @@ class CreateOrUpdatePortalListingUseCaseTest {
         HRIDToUUID.portalListing().context(AUDIT_INFO).portal(PORTAL_HRID).hrid(LISTING_HRID).id()
     );
 
+    private static final String LEGACY_API_ID = "4210cd97-0d6b-4a3e-8f4c-5c6f0c1d2e3f";
+
     private final PortalCrudServiceInMemory portalCrudService = new PortalCrudServiceInMemory();
     private final PortalListingCrudServiceInMemory portalListingCrudService = new PortalListingCrudServiceInMemory();
     private final ApiCrudServiceInMemory apiCrudService = new ApiCrudServiceInMemory();
@@ -69,7 +72,11 @@ class CreateOrUpdatePortalListingUseCaseTest {
     @BeforeEach
     void setUp() {
         apiCrudService.initWith(List.of(anApi("pets-api"), anApi("shop-api")));
-        useCase = new CreateOrUpdatePortalListingUseCase(validator, portalListingCrudService, mock(PortalListingSyncDomainService.class));
+        useCase = new CreateOrUpdatePortalListingUseCase(
+            new ValidatePortalListingWriteDomainService(validator, mock(PortalListingSyncDomainService.class)),
+            portalListingCrudService,
+            mock(PortalListingSyncDomainService.class)
+        );
     }
 
     @AfterEach
@@ -181,6 +188,35 @@ class CreateOrUpdatePortalListingUseCaseTest {
     }
 
     @Test
+    void should_reach_an_api_created_before_the_automation_api_by_its_id() {
+        apiCrudService.initWith(List.of(anApi("pets-api"), anApiCreatedBeforeTheAutomationApi()));
+        var apis = List.of(
+            new PortalListingApiEntry(LEGACY_API_ID, "/projects/alpha", 1, null, true),
+            new PortalListingApiEntry("pets-api", "/projects/alpha", 2)
+        );
+
+        var output = useCase.execute(new CreateOrUpdatePortalListingUseCase.Input(AUDIT_INFO, LISTING_ID, PORTAL_ID, apis));
+
+        assertThat(output.errors()).isEmpty();
+        assertThat(portalListingCrudService.storage().get(0).getApis()).isEqualTo(apis);
+        assertThat(apis.get(0).apiId(AUDIT_INFO)).isEqualTo(LEGACY_API_ID);
+    }
+
+    @Test
+    void should_refuse_an_api_id_sent_as_an_hrid() {
+        apiCrudService.initWith(List.of(anApiCreatedBeforeTheAutomationApi()));
+        var apis = List.of(new PortalListingApiEntry(LEGACY_API_ID, "/projects/alpha", 1));
+
+        var throwable = catchThrowable(() ->
+            useCase.execute(new CreateOrUpdatePortalListingUseCase.Input(AUDIT_INFO, LISTING_ID, PORTAL_ID, apis))
+        );
+
+        assertThat(throwable).isInstanceOf(ValidationDomainException.class);
+        assertThat(throwable.getMessage()).contains("apis[0]: API [" + LEGACY_API_ID + "] not found");
+        assertThat(portalListingCrudService.storage()).isEmpty();
+    }
+
+    @Test
     void should_accept_empty_apis_list() {
         var output = useCase.execute(new CreateOrUpdatePortalListingUseCase.Input(AUDIT_INFO, LISTING_ID, PORTAL_ID, List.of()));
 
@@ -204,7 +240,13 @@ class CreateOrUpdatePortalListingUseCaseTest {
             List.of(PortalFixtures.aPortal(PORTAL_ID, AUDIT_INFO.environmentId(), AUDIT_INFO.organizationId(), "Established"))
         );
         var restrictedUseCase = new CreateOrUpdatePortalListingUseCase(
-            new ValidatePortalListingDomainService(new PortalAutomationScopeDomainService(establishedCrud, () -> false), apiCrudService),
+            new ValidatePortalListingWriteDomainService(
+                new ValidatePortalListingDomainService(
+                    new PortalAutomationScopeDomainService(establishedCrud, () -> false),
+                    apiCrudService
+                ),
+                mock(PortalListingSyncDomainService.class)
+            ),
             portalListingCrudService,
             mock(PortalListingSyncDomainService.class)
         );
@@ -218,6 +260,11 @@ class CreateOrUpdatePortalListingUseCaseTest {
         assertThat(throwable).isInstanceOf(ValidationDomainException.class);
         assertThat(throwable.getMessage()).contains("portalHrid").contains("established portal");
         assertThat(portalListingCrudService.storage()).isEmpty();
+    }
+
+    // An API created before the Automation API keeps a random id and has no HRID to derive it from
+    private static Api anApiCreatedBeforeTheAutomationApi() {
+        return Api.builder().id(LEGACY_API_ID).name("Legacy API").environmentId(AUDIT_INFO.environmentId()).build();
     }
 
     private static Api anApi(String hrid) {

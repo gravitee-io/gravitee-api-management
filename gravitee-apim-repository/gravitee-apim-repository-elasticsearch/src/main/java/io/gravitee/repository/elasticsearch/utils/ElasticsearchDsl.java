@@ -84,6 +84,8 @@ public final class ElasticsearchDsl {
         public static final String ORDER = "order";
         public static final String SCRIPT = "script";
         public static final String SCRIPT_SOURCE = "source";
+        public static final String CARDINALITY = "cardinality";
+        public static final String PRECISION_THRESHOLD = "precision_threshold";
 
         private Aggs() {}
     }
@@ -109,6 +111,13 @@ public final class ElasticsearchDsl {
          * truncated at different points.
          */
         public static final int ENTRYPOINT_BUCKETS = 100;
+
+        /**
+         * The highest {@code precision_threshold} that has an effect on a {@code cardinality} aggregation, since
+         * Elasticsearch caps higher values to it: the distinct count is near-exact below it, where the default (3000)
+         * drifts sooner.
+         */
+        public static final int MAX_CARDINALITY_PRECISION = 40000;
 
         private Limits() {}
     }

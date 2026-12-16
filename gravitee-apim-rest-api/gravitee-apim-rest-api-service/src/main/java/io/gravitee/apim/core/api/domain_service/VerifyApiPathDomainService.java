@@ -23,16 +23,23 @@ import io.gravitee.apim.core.api.model.Path;
 import io.gravitee.apim.core.api.query_service.ApiQueryService;
 import io.gravitee.apim.core.installation.model.RestrictedDomain;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
+import io.gravitee.apim.core.permission.domain_service.PermissionDomainService;
 import io.gravitee.apim.core.utils.CollectionUtils;
 import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.definition.model.DefinitionVersion;
+import io.gravitee.rest.api.model.permissions.RolePermission;
+import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.CustomLog;
 
 /**
@@ -43,7 +50,45 @@ import lombok.CustomLog;
 @DomainService
 public class VerifyApiPathDomainService implements Validator<VerifyApiPathDomainService.Input> {
 
-    public record Input(String environmentId, String apiId, List<Path> paths) implements Validator.Input {}
+    /**
+     * @param caller who saves the paths, or {@code null} when unknown: then cross-host overlaps are rejected.
+     */
+    public record Input(String environmentId, String apiId, List<Path> paths, Caller caller) implements Validator.Input {
+        public Input(String environmentId, String apiId, List<Path> paths) {
+            this(environmentId, apiId, paths, null);
+        }
+    }
+
+    public record Caller(String organizationId, String userId) {}
+
+    /** Overlaps found in one view: same-scope ones always block, cross-host ones only when the caller may not cover them. */
+    private record Conflicts(List<ApiPathIndex.Conflict> sameScope, List<ApiPathIndex.Conflict> hostCoverage) {
+        boolean isEmpty() {
+            return sameScope.isEmpty() && hostCoverage.isEmpty();
+        }
+
+        Stream<String> apiIds() {
+            return Stream.concat(sameScope.stream(), hostCoverage.stream()).map(ApiPathIndex.Conflict::apiId);
+        }
+
+        /** Cross-host conflicts beyond the first the caller may not cover add no information and one permission lookup each. */
+        List<Error> blockingErrors(Predicate<String> mayCover) {
+            var errors = new ArrayList<Error>();
+            sameScope.forEach(conflict -> errors.add(conflict.error()));
+            hostCoverage
+                .stream()
+                .filter(conflict -> !mayCover.test(conflict.apiId()))
+                .findFirst()
+                .ifPresent(conflict -> errors.add(conflict.error()));
+            return errors;
+        }
+    }
+
+    private record HostAndPath(String host, String path) {
+        static HostAndPath of(Path path) {
+            return new HostAndPath(path.hasHost() ? path.getHost() : null, path.getPath());
+        }
+    }
 
     private static final List<DefinitionVersion> PATH_BEARING_DEFINITIONS = List.of(DefinitionVersion.V2, DefinitionVersion.V4);
 
@@ -58,17 +103,20 @@ public class VerifyApiPathDomainService implements Validator<VerifyApiPathDomain
     private final InstallationAccessQueryService installationAccessQueryService;
     private final ApiHostValidatorDomainService apiHostValidatorDomainService;
     private final ApiPathIndexReader apiPathIndex;
+    private final PermissionDomainService permissionDomainService;
 
     public VerifyApiPathDomainService(
         ApiQueryService apiSearchService,
         InstallationAccessQueryService installationAccessQueryService,
         ApiHostValidatorDomainService apiHostValidatorDomainService,
-        ApiPathIndexReader apiPathIndex
+        ApiPathIndexReader apiPathIndex,
+        PermissionDomainService permissionDomainService
     ) {
         this.apiSearchService = apiSearchService;
         this.installationAccessQueryService = installationAccessQueryService;
         this.apiHostValidatorDomainService = apiHostValidatorDomainService;
         this.apiPathIndex = apiPathIndex;
+        this.permissionDomainService = permissionDomainService;
     }
 
     @Override
@@ -91,7 +139,7 @@ public class VerifyApiPathDomainService implements Validator<VerifyApiPathDomain
 
         var sanitized = sanitizedBuilder.stream().map(Path.PathBuilder::build).toList();
 
-        return Result.ofBoth(new Input(input.environmentId, input.apiId, sanitized), errors);
+        return Result.ofBoth(new Input(input.environmentId, input.apiId, sanitized, input.caller), errors);
     }
 
     private List<Error> invalidDomainErrors(String environmentId, List<Path.PathBuilder> sanitizedBuilder) throws InvalidPathsException {
@@ -141,18 +189,21 @@ public class VerifyApiPathDomainService implements Validator<VerifyApiPathDomain
         var excludeApiId = input.apiId;
 
         var snapshot = apiPathIndex.snapshotOf(env, () -> searchPathBearing(env, null));
-        var snapshotConflicts = ApiPathIndex.scanPaths(snapshot.pathsByApiId(), excludeApiId, candidatePaths);
+        var storedPaths = excludeApiId == null ? null : snapshot.pathsByApiId().get(excludeApiId);
+        var newPaths = pathsNotStored(candidatePaths, storedPaths);
+        var mayCover = coverageAllowance(input.caller);
+        var snapshotConflicts = findConflicts(snapshot.pathsByApiId(), excludeApiId, candidatePaths, newPaths);
 
         // Snapshot is clean → the only remaining risk is a cross-pod create/update we haven't seen via the broadcast
         // cron yet. One bounded supplementary query catches that. This is the common case (most validates pass).
         if (snapshotConflicts.isEmpty()) {
-            return supplementaryScan(env, snapshot.refreshedAt(), excludeApiId, candidatePaths);
+            return supplementaryScan(env, snapshot.refreshedAt(), excludeApiId, candidatePaths, newPaths, mayCover);
         }
 
         // Snapshot says conflict — but the snapshot can lag a remote update/delete by one cron interval. Re-read just
         // the rows we collided with in one batched query (the {_id IN (...)} hits the PK index) and rescan against
         // their current paths. Single round-trip even for multiple conflicting apiIds.
-        var distinctApiIds = snapshotConflicts.stream().map(ApiPathIndex.Conflict::apiId).distinct().toList();
+        var distinctApiIds = snapshotConflicts.apiIds().distinct().toList();
         var rechecked = new HashMap<String, List<Path>>();
         try (var stream = searchByIds(env, distinctApiIds)) {
             stream.forEach(api -> {
@@ -162,16 +213,61 @@ public class VerifyApiPathDomainService implements Validator<VerifyApiPathDomain
                 }
             });
         }
-        var confirmed = ApiPathIndex.scanPaths(rechecked, excludeApiId, candidatePaths);
+        var confirmed = findConflicts(rechecked, excludeApiId, candidatePaths, newPaths).blockingErrors(mayCover);
         if (!confirmed.isEmpty()) {
             // Snapshot conflict survived recheck — real. Return without firing the supplementary query.
-            return confirmed.stream().map(ApiPathIndex.Conflict::error).toList();
+            return confirmed;
         }
 
-        // All snapshot conflicts were stale (the rows moved their paths, became non-HTTP, or were hard-deleted).
-        // We still need to check whether a recently-created remote API happens to take the now-free path before
-        // returning "no conflict".
-        return supplementaryScan(env, snapshot.refreshedAt(), excludeApiId, candidatePaths);
+        // All snapshot conflicts were stale (the rows moved their paths, became non-HTTP, or were hard-deleted) or
+        // are cross-host overlaps the caller may make. We still need to check whether a recently-created remote API
+        // happens to take the now-free path before returning "no conflict".
+        return supplementaryScan(env, snapshot.refreshedAt(), excludeApiId, candidatePaths, newPaths, mayCover);
+    }
+
+    /** Only paths the API does not already have are checked across host, so that APIs overlapping before this check existed stay saveable. */
+    private static Conflicts findConflicts(
+        Map<String, List<Path>> pathsByApiId,
+        String excludeApiId,
+        List<Path> candidatePaths,
+        List<Path> newPaths
+    ) {
+        return new Conflicts(
+            ApiPathIndex.scanPaths(pathsByApiId, excludeApiId, candidatePaths),
+            ApiPathIndex.scanHostCoverage(pathsByApiId, excludeApiId, newPaths)
+        );
+    }
+
+    private static List<Path> pathsNotStored(List<Path> candidatePaths, List<Path> storedPaths) {
+        if (storedPaths == null) {
+            return candidatePaths;
+        }
+        var stored = storedPaths.stream().map(HostAndPath::of).collect(Collectors.toSet());
+        return candidatePaths
+            .stream()
+            .filter(path -> !stored.contains(HostAndPath.of(path)))
+            .toList();
+    }
+
+    /**
+     * Which other APIs this save may overlap across host and host-less paths. Covering another API's paths reroutes
+     * its traffic, so only a caller who may update that API may do it.
+     */
+    private Predicate<String> coverageAllowance(Caller caller) {
+        if (caller == null || caller.userId() == null) {
+            return apiId -> false;
+        }
+        var answers = new HashMap<String, Boolean>();
+        return apiId ->
+            answers.computeIfAbsent(apiId, id ->
+                permissionDomainService.hasPermission(
+                    caller.organizationId(),
+                    caller.userId(),
+                    RolePermission.API_DEFINITION,
+                    id,
+                    RolePermissionAction.UPDATE
+                )
+            );
     }
 
     /**
@@ -180,7 +276,14 @@ public class VerifyApiPathDomainService implements Validator<VerifyApiPathDomain
      * when every snapshot conflict has been resolved by the recheck — in both cases we need to surface a remote
      * create that hasn't propagated via the broadcast cron yet.
      */
-    private List<Error> supplementaryScan(String env, java.time.Instant refreshedAt, String excludeApiId, List<Path> candidatePaths) {
+    private List<Error> supplementaryScan(
+        String env,
+        java.time.Instant refreshedAt,
+        String excludeApiId,
+        List<Path> candidatePaths,
+        List<Path> newPaths,
+        Predicate<String> mayCover
+    ) {
         var since = refreshedAt.minus(SAFETY_MARGIN);
         var recentPaths = new HashMap<String, List<Path>>();
         try (var recent = searchPathBearing(env, since)) {
@@ -191,7 +294,7 @@ public class VerifyApiPathDomainService implements Validator<VerifyApiPathDomain
                 }
             });
         }
-        return ApiPathIndex.scanPaths(recentPaths, excludeApiId, candidatePaths).stream().map(ApiPathIndex.Conflict::error).toList();
+        return findConflicts(recentPaths, excludeApiId, candidatePaths, newPaths).blockingErrors(mayCover);
     }
 
     private java.util.stream.Stream<io.gravitee.apim.core.api.model.Api> searchPathBearing(String envId, java.time.Instant updatedAtFrom) {

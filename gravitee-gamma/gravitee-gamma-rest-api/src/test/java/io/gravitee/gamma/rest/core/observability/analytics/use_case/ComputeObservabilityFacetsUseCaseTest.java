@@ -172,6 +172,27 @@ class ComputeObservabilityFacetsUseCaseTest {
         verifyNoInteractions(analyticsDataPort);
     }
 
+    @Test
+    void should_refuse_a_breakdown_by_kafka_principal_before_any_data_access_while_the_organization_does_not_display_the_end_user() {
+        var input = new ComputeObservabilityFacetsUseCase.Input(
+            "org-1",
+            "env-1",
+            List.of(),
+            Instant.parse("2026-06-10T00:00:00Z"),
+            Instant.parse("2026-06-11T00:00:00Z"),
+            List.of(new AnalyticsFacetMetricQuery("NATIVE_CONNECTIONS_SUMMARY", List.of("COUNT"), List.of(), List.of())),
+            List.of("NATIVE_PRINCIPAL"),
+            null,
+            List.of()
+        );
+
+        assertThatThrownBy(() -> useCase().execute(input))
+            .isInstanceOf(UnsupportedObservabilityFilterException.class)
+            .extracting("technicalCode")
+            .isEqualTo("observability.filter.end_user_not_displayed");
+        verifyNoInteractions(analyticsDataPort);
+    }
+
     /** Displayed, the end user identifies callers: a breakdown by it counts only the APIs whose requests the caller reads. */
     @Test
     void should_scope_a_breakdown_by_end_user_to_the_apis_whose_requests_the_caller_reads_while_the_organization_displays_it() {

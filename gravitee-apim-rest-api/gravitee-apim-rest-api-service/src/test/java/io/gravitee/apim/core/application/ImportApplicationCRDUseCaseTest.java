@@ -16,8 +16,16 @@
 package io.gravitee.apim.core.application;
 
 import static io.gravitee.apim.core.member.model.SystemRole.PRIMARY_OWNER;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 
 import fixtures.core.model.AuditInfoFixtures;
@@ -34,8 +42,10 @@ import io.gravitee.apim.core.application.domain_service.ValidateApplicationCRDDo
 import io.gravitee.apim.core.application.model.crd.ApplicationCRDSpec;
 import io.gravitee.apim.core.application.model.crd.ApplicationMetadataCRD;
 import io.gravitee.apim.core.application.use_case.ImportApplicationCRDUseCase;
+import io.gravitee.apim.core.application.use_case.ValidateApplicationCRDUseCase;
 import io.gravitee.apim.core.application_certificate.domain_service.MtlsSubscriptionSyncDomainService;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.group.domain_service.ValidateGroupsDomainService;
 import io.gravitee.apim.core.group.model.Group;
 import io.gravitee.apim.core.member.domain_service.ValidateCRDMembersDomainService;
@@ -43,6 +53,9 @@ import io.gravitee.apim.core.member.model.crd.MemberCRD;
 import io.gravitee.apim.core.membership.model.Role;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.apim.core.user.model.IdpSource;
+import io.gravitee.apim.core.validation.Validator;
+import io.gravitee.apim.infra.domain_service.application.ValidateApplicationImagesDomainServiceImpl;
+import io.gravitee.apim.infra.domain_service.application.ValidateApplicationMetadataDomainServiceImpl;
 import io.gravitee.apim.infra.domain_service.application.ValidateApplicationSettingsDomainServiceImpl;
 import io.gravitee.apim.infra.domain_service.application_certificates.ClientCertificateValidationDomainServiceImpl;
 import io.gravitee.common.utils.TimeProvider;
@@ -52,10 +65,15 @@ import io.gravitee.rest.api.model.ApplicationMetadataEntity;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.gravitee.rest.api.model.MetadataFormat;
 import io.gravitee.rest.api.model.application.ApplicationSettings;
+import io.gravitee.rest.api.model.application.OAuthClientSettings;
 import io.gravitee.rest.api.model.application.SimpleApplicationSettings;
+import io.gravitee.rest.api.service.ApplicationService;
 import io.gravitee.rest.api.service.ParameterService;
 import io.gravitee.rest.api.service.common.UuidString;
+import io.gravitee.rest.api.service.exceptions.ApplicationClientIdException;
+import io.gravitee.rest.api.service.exceptions.ApplicationNotFoundException;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
+import io.gravitee.rest.api.service.impl.MetadataServiceImpl;
 import io.gravitee.rest.api.service.impl.configuration.application.ApplicationTypeServiceImpl;
 import java.time.Clock;
 import java.time.Instant;
@@ -101,9 +119,20 @@ class ImportApplicationCRDUseCaseTest {
     private static final String MEMBER_SOURCE_ID_1 = "mem1@email.com";
     private static final String MEMBER_SOURCE_ID_2 = "mem2@email.com";
 
-    private final ApplicationCrudServiceInMemory applicationCrudService = new ApplicationCrudServiceInMemory();
-    private final ImportApplicationCRDDomainServiceInMemory importApplicationCRDDomainService =
-        new ImportApplicationCRDDomainServiceInMemory();
+    // Finds an application only in the environment asked for, as the real store does; one stored without an environment is found in any
+    private final ApplicationCrudServiceInMemory applicationCrudService = new ApplicationCrudServiceInMemory() {
+        @Override
+        public BaseApplicationEntity findById(String applicationId, String environmentId) {
+            var application = super.findById(applicationId, environmentId);
+            if (environmentId != null && application.getEnvironmentId() != null && !environmentId.equals(application.getEnvironmentId())) {
+                throw new ApplicationNotFoundException(applicationId);
+            }
+            return application;
+        }
+    };
+    private final ImportApplicationCRDDomainServiceInMemory importApplicationCRDDomainService = spy(
+        new ImportApplicationCRDDomainServiceInMemory()
+    );
     private final ApplicationMetadataCrudServiceInMemory applicationMetadataCrudService = new ApplicationMetadataCrudServiceInMemory();
     private final ApplicationMetadataQueryServiceInMemory applicationMetadataQueryService = new ApplicationMetadataQueryServiceInMemory();
     private final UserDomainServiceInMemory userDomainService = new UserDomainServiceInMemory();
@@ -111,6 +140,7 @@ class ImportApplicationCRDUseCaseTest {
     private final CRDMembersDomainServiceInMemory membersDomainService = new CRDMembersDomainServiceInMemory();
     private final ApplicationRepository applicationRepository = mock(ApplicationRepository.class);
     private final ParameterService parameterService = mock(ParameterService.class);
+    private final ApplicationService applicationService = mock(ApplicationService.class);
     private final MtlsSubscriptionSyncDomainService mtlsSubscriptionSyncDomainService = mock(MtlsSubscriptionSyncDomainService.class);
 
     private final GroupQueryServiceInMemory groupQueryService = new GroupQueryServiceInMemory();
@@ -123,8 +153,11 @@ class ImportApplicationCRDUseCaseTest {
             new ApplicationTypeServiceImpl(),
             parameterService,
             new ClientCertificateValidationDomainServiceImpl(new ClientCertificateCrudServiceInMemory()),
-            new ClientCertificateCrudServiceInMemory()
+            new ClientCertificateCrudServiceInMemory(),
+            applicationService
         ),
+        new ValidateApplicationImagesDomainServiceImpl(),
+        new ValidateApplicationMetadataDomainServiceImpl(new MetadataServiceImpl(), applicationMetadataQueryService),
         applicationCrudService,
         membersDomainService
     );
@@ -377,6 +410,207 @@ class ImportApplicationCRDUseCaseTest {
                 soft.assertThat(importApplicationCRDDomainService.storage()).contains(expectedApp);
                 soft.assertThat(Set.copyOf(membersDomainService.getApplicationMembers(APP_ID))).isEqualTo(expectedMembers);
             });
+        }
+    }
+
+    @Nested
+    class Images {
+
+        private static final String UNSUPPORTED_IMAGE = "data:image/svg+xml;base64,Y29udGVudA==";
+        private static final String ERROR = "Invalid application picture: unsupported image media type";
+
+        private final ValidateApplicationCRDUseCase dryRun = new ValidateApplicationCRDUseCase(crdValidator);
+
+        @Test
+        void should_refuse_the_same_image_with_the_same_error_with_and_without_dry_run() {
+            var crd = anApplicationCRD();
+            crd.setDescription("new_app_description");
+            crd.setPicture(UNSUPPORTED_IMAGE);
+            var input = new ImportApplicationCRDUseCase.Input(AUDIT_INFO, crd);
+
+            assertThat(dryRun.execute(input).status().getErrors().severe()).containsExactly(ERROR);
+            assertThatThrownBy(() -> useCase.execute(input))
+                .isInstanceOf(ValidationDomainException.class)
+                .hasMessage("Unable to import because of errors [" + ERROR + "]");
+            assertThat(importApplicationCRDDomainService.storage()).extracting("description").containsExactly(APP_DESCRIPTION);
+        }
+
+        @Test
+        void should_accept_http_urls_with_and_without_dry_run() {
+            var crd = anApplicationCRD();
+            crd.setPicture("https://example.test/picture.png");
+            crd.setBackground("http://example.test/background.png");
+            var input = new ImportApplicationCRDUseCase.Input(AUDIT_INFO, crd);
+
+            assertThat(dryRun.execute(input).status().getErrors()).isNull();
+            assertThatNoException().isThrownBy(() -> useCase.execute(input));
+        }
+    }
+
+    @Nested
+    class DryRunParity {
+
+        @Test
+        void should_refuse_both_app_and_oauth_settings_as_the_import_does() {
+            var crd = anApplicationCRD();
+            crd.setSettings(
+                ApplicationSettings.builder()
+                    .app(new SimpleApplicationSettings(APP_TYPE, "junit"))
+                    .oauth(OAuthClientSettings.builder().applicationType("BROWSER").build())
+                    .build()
+            );
+
+            assertRefusedAsByTheImport(crd, "Application is defined with a missing type or multiple types (app / oauth)");
+        }
+
+        @Test
+        void should_refuse_a_metadata_value_that_does_not_match_its_format_as_the_import_does() {
+            var crd = anApplicationCRD();
+            crd.setMetadata(List.of(ApplicationMetadataCRD.builder().name("m").format(MetadataFormat.MAIL).value("nope").build()));
+
+            assertRefusedAsByTheImport(crd, "Error occurred while trying to validate format MAIL of value nope");
+        }
+
+        @Test
+        void should_refuse_two_metadata_names_equal_ignoring_case_as_the_import_does() {
+            var crd = anApplicationCRD();
+            crd.setMetadata(
+                List.of(
+                    ApplicationMetadataCRD.builder().name("a").format(MetadataFormat.STRING).value("1").build(),
+                    ApplicationMetadataCRD.builder().name("A").format(MetadataFormat.STRING).value("2").build()
+                )
+            );
+
+            assertRefusedAsByTheImport(crd, "The metadata 'a' already exists.");
+        }
+
+        @Test
+        void should_refuse_removing_a_client_id_that_subscriptions_use_as_the_import_does() {
+            applicationCrudService.initWith(List.of(anApplicationCRD()));
+            doThrow(new ApplicationClientIdException("Can't update application because client_id is missing and it has subscriptions"))
+                .when(applicationService)
+                .refuseClientIdRemovalWithSubscriptions(any(), eq(APP_ID));
+            var crd = anApplicationCRD();
+            crd.setSettings(new ApplicationSettings(new SimpleApplicationSettings(APP_TYPE, null), null));
+
+            assertRefusedAsByTheImport(crd, "Can't update application because client_id is missing and it has subscriptions");
+        }
+
+        @Test
+        void should_refuse_leaving_out_the_settings_when_subscriptions_use_the_client_id_as_the_import_does() {
+            applicationCrudService.initWith(List.of(anApplicationCRD()));
+            doThrow(new ApplicationClientIdException("Can't update application because client_id is missing and it has subscriptions"))
+                .when(applicationService)
+                .refuseClientIdRemovalWithSubscriptions(any(), eq(APP_ID));
+            var crd = anApplicationCRD();
+            crd.setSettings(null);
+
+            assertRefusedAsByTheImport(crd, "Can't update application because client_id is missing and it has subscriptions");
+        }
+
+        @Test
+        void should_refuse_a_metadata_name_a_stored_one_takes_ignoring_case_as_the_import_does() {
+            applicationCrudService.initWith(List.of(anApplicationCRD()));
+            applicationMetadataQueryService.initWith(List.of(aStoredMetadata("a")));
+            var crd = anApplicationCRD();
+            crd.setMetadata(List.of(ApplicationMetadataCRD.builder().name("A").format(MetadataFormat.STRING).value("1").build()));
+
+            assertRefusedAsByTheImport(crd, "The metadata 'a' already exists.");
+        }
+
+        @Test
+        void should_not_check_the_metadata_names_stored_for_an_application_not_found_in_the_environment() {
+            applicationMetadataQueryService.initWith(List.of(aStoredMetadata("a")));
+            var crd = anApplicationCRD();
+            crd.setMetadata(List.of(ApplicationMetadataCRD.builder().name("A").format(MetadataFormat.STRING).value("1").build()));
+
+            assertAcceptedAsByTheImport(crd);
+        }
+
+        @Test
+        void should_not_check_the_subscriptions_of_an_application_not_found_in_the_environment() {
+            doThrow(new ApplicationClientIdException("Can't update application because client_id is missing and it has subscriptions"))
+                .when(applicationService)
+                .refuseClientIdRemovalWithSubscriptions(any(), eq(APP_ID));
+            var crd = anApplicationCRD();
+            crd.setSettings(new ApplicationSettings(new SimpleApplicationSettings(APP_TYPE, null), null));
+
+            assertAcceptedAsByTheImport(crd);
+        }
+
+        @Test
+        void should_accept_a_new_application_without_client_id_as_the_import_does() {
+            var crd = anApplicationCRD();
+            crd.setSettings(new ApplicationSettings(new SimpleApplicationSettings(APP_TYPE, null), null));
+
+            assertAcceptedAsByTheImport(crd);
+        }
+
+        @Test
+        void should_refuse_an_application_id_already_used_as_the_import_does() {
+            var stored = anApplicationCRD();
+            stored.setEnvironmentId("environment-2");
+            applicationCrudService.initWith(List.of(stored));
+
+            assertRefusedAsByTheImport(anApplicationCRD(), "Application id [" + APP_ID + "] cannot be used.");
+        }
+
+        @Test
+        void should_update_an_application_of_the_environment_as_the_import_does() {
+            var stored = anApplicationCRD();
+            stored.setEnvironmentId(ENVIRONMENT_ID);
+            applicationCrudService.initWith(List.of(stored));
+            var crd = anApplicationCRD();
+            crd.setDescription("updated");
+
+            assertAcceptedAsByTheImport(crd);
+            assertThat(importApplicationCRDDomainService.storage()).extracting(BaseApplicationEntity::getDescription).contains("updated");
+            verify(importApplicationCRDDomainService).update(eq(APP_ID), any(), any());
+            verify(importApplicationCRDDomainService, never()).create(any(), any());
+        }
+
+        @Test
+        void should_create_an_application_whose_id_is_not_used_as_the_import_does() {
+            var crd = anApplicationCRD();
+            crd.setId(UuidString.generateRandom());
+
+            assertAcceptedAsByTheImport(crd);
+            verify(importApplicationCRDDomainService).create(any(), any());
+            verify(importApplicationCRDDomainService, never()).update(any(), any(), any());
+        }
+
+        private ApplicationMetadataEntity aStoredMetadata(String name) {
+            var metadata = new ApplicationMetadataEntity();
+            metadata.setApplicationId(APP_ID);
+            metadata.setName(name);
+            metadata.setFormat(MetadataFormat.STRING);
+            metadata.setValue("stored");
+            return metadata;
+        }
+
+        private void assertAcceptedAsByTheImport(ApplicationCRDSpec crd) {
+            var dryRunErrors = crdValidator
+                .validateAndSanitize(new ValidateApplicationCRDDomainService.Input(AUDIT_INFO, crd))
+                .severe()
+                .orElseGet(List::of);
+            var importError = catchThrowable(() -> useCase.execute(new ImportApplicationCRDUseCase.Input(AUDIT_INFO, crd)));
+
+            assertThat(dryRunErrors).isEmpty();
+            assertThat(importError).isNull();
+        }
+
+        private void assertRefusedAsByTheImport(ApplicationCRDSpec crd, String refusal) {
+            var dryRunErrors = crdValidator
+                .validateAndSanitize(new ValidateApplicationCRDDomainService.Input(AUDIT_INFO, crd))
+                .severe()
+                .orElseGet(List::of)
+                .stream()
+                .map(Validator.Error::getMessage)
+                .toList();
+            var importError = catchThrowable(() -> useCase.execute(new ImportApplicationCRDUseCase.Input(AUDIT_INFO, crd)));
+
+            assertThat(dryRunErrors).containsExactly(refusal);
+            assertThat(importError).isInstanceOf(ValidationDomainException.class).hasMessageContaining(refusal);
         }
     }
 

@@ -25,8 +25,7 @@ import io.gravitee.gateway.handlers.api.runtimeoverlay.RuntimeOverlayContributor
 import io.gravitee.gateway.handlers.api.runtimeoverlay.RuntimeOverlayKinds;
 import io.gravitee.gateway.opentelemetry.TracingContext;
 import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
-import io.gravitee.gateway.reactive.policy.tracing.LiveSessionBodyCaptureSettings;
-import io.gravitee.gateway.reactive.policy.tracing.TracingPolicyHook;
+import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCaptureSettings;
 import io.gravitee.node.api.Node;
 import io.gravitee.node.api.opentelemetry.InstrumenterTracerFactory;
 import io.gravitee.node.api.opentelemetry.redaction.MaskingStrategy;
@@ -44,6 +43,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
 import java.util.function.UnaryOperator;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
@@ -51,9 +51,11 @@ import java.util.stream.Stream;
  * the session.
  *
  * <p>The session forces verbose even when the gateway keeps it off, so the credentials carried by the verbose events
- * (credential headers, and the raw tokens the JWT and OAuth2 policies copy into context attributes) are always fully
- * masked. The session rules come before the API rules, as the first matching rule wins: a broad partial API rule cannot
- * unmask them.</p>
+ * (credential headers, and the raw tokens and API key the JWT, OAuth2 and API key policies copy into context
+ * attributes) are always fully masked, as is the value of the API key query parameter in the URL attributes, the
+ * backend URL included when a plan propagates the API key. The session rules come before the API rules, and
+ * gravitee-node applies the matching rules in order: a rule masking the whole value ends the chain, and a rule masking
+ * only part of it hands the masked value to the next rule, so a broad partial API rule cannot unmask them.</p>
  *
  * <p>Known limitations:</p>
  * <ul>
@@ -64,12 +66,14 @@ import java.util.stream.Stream;
  *     <li>a session filtered on statuses holds at most {@value #MAX_PENDING_SPANS} spans until their request ends: a
  *     request beyond, or starting while the payload logging memory pressure guard is active, is dropped;</li>
  *     <li>the gateway rules ({@code services.opentelemetry.redactionRules}) still come first, as gravitee-node puts them
- *     ahead: a broad partial gateway rule wins over the session rules;</li>
- *     <li>other credentials stay in clear: an API key sent as a query parameter, API key headers declared by plans,
- *     other custom headers, and context attributes other than the policy tokens;</li>
- *     <li>the request and response bodies, captured around each policy when the session includes them, are not masked: credentials they carry (a login
- *     form, the {@code client_secret} sent to a proxied token endpoint) are exported in clear, unless a gateway or API
- *     redaction rule masks {@code http.request.body} or {@code http.response.body};</li>
+ *     ahead: a broad gateway rule with a partial masking strategy masks the whole value and ends the chain, so it wins over
+ *     the session rules;</li>
+ *     <li>other credentials stay in clear: an API key query parameter whose name is percent-encoded, API key headers
+ *     declared by plans, other custom headers, and context attributes other than the policy credentials;</li>
+ *     <li>the request and response bodies, captured around each policy and at the endpoint invocation when the session
+ *     includes them, are not masked: credentials they carry (a login form, the {@code client_secret} sent to a proxied
+ *     token endpoint) are exported in clear, unless a gateway or API redaction rule masks {@code http.request.body} or
+ *     {@code http.response.body};</li>
  *     <li>the API processor chain spans are not added, as they are wired only for APIs deployed verbose;</li>
  *     <li>gravitee-node also applies the redaction rules to the resource attributes, so a rule with a short name such
  *     as {@code id} masks the session id, and the traces of the session can no longer be found by it.</li>
@@ -85,7 +89,19 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
 
     private static final String REQUEST_HEADER = "http.request.header.";
     private static final String RESPONSE_HEADER = "http.response.header.";
-    private static final List<String> POLICY_TOKEN_ATTRIBUTES = List.of("jwt.token", "oauth.token", "oauth.access_token");
+    private static final List<String> POLICY_CREDENTIAL_ATTRIBUTES = List.of(
+        "jwt.token",
+        "oauth.token",
+        "oauth.access_token",
+        "gravitee.attribute.api-key"
+    );
+    private static final List<String> URL_ATTRIBUTES = List.of(
+        "http.target",
+        "gravitee.attribute.request.original-url",
+        "http.url",
+        "url.query",
+        "url.full"
+    );
     static final int DEFAULT_BODY_MAX_SIZE = 1024 * 1024;
     static final int MAX_PENDING_SPANS = 10_000;
     private static final AttributeKey<Long> RESPONSE_STATUS = AttributeKey.longKey("http.response.status_code");
@@ -104,13 +120,14 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
         final List<InstrumenterTracerFactory> instrumenterTracerFactories,
         final OpenTelemetryConfiguration openTelemetryConfiguration,
         final String apiKeyHeader,
+        final String apiKeyQueryParameter,
         final String reportersLoggingMaxSize,
         final String reportersLoggingExcludedResponseTypes,
         final BooleanSupplier memoryPressureGuardActive
     ) {
         this.apiTracerCreator = new ApiTracerCreator(node, openTelemetryFactory, instrumenterTracerFactories);
         this.openTelemetryConfiguration = openTelemetryConfiguration;
-        this.sessionRedaction = sessionRedaction(apiKeyHeader);
+        this.sessionRedaction = sessionRedaction(apiKeyHeader, apiKeyQueryParameter);
         var loggableContentType = new LoggableContentType();
         loggableContentType.setExcludedResponseTypes(reportersLoggingExcludedResponseTypes);
         this.bodyCaptureSettings = new LiveSessionBodyCaptureSettings(
@@ -135,7 +152,7 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
         }
     }
 
-    private static RedactionConfig sessionRedaction(final String apiKeyHeader) {
+    private static RedactionConfig sessionRedaction(final String apiKeyHeader, final String apiKeyQueryParameter) {
         var requestHeaders = Stream.of(
             "authorization",
             "proxy-authorization",
@@ -144,12 +161,21 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
             apiKeyHeader
         ).map(header -> REQUEST_HEADER + header);
         var responseHeaders = Stream.of(RESPONSE_HEADER + "set-cookie");
-        return new RedactionConfig(
-            Stream.of(requestHeaders, responseHeaders, POLICY_TOKEN_ATTRIBUTES.stream())
-                .flatMap(patterns -> patterns)
-                .map(pattern -> new RedactionRule(pattern, MaskingStrategy.DEFAULT))
-                .toList()
-        );
+        var credentialRules = Stream.of(requestHeaders, responseHeaders, POLICY_CREDENTIAL_ATTRIBUTES.stream())
+            .flatMap(patterns -> patterns)
+            .map(pattern -> new RedactionRule(pattern, MaskingStrategy.DEFAULT));
+        var apiKeyValue = apiKeyQueryParameterValue(apiKeyQueryParameter);
+        var urlRules = URL_ATTRIBUTES.stream().map(attribute -> new RedactionRule(attribute, MaskingStrategy.DEFAULT, apiKeyValue));
+        return new RedactionConfig(Stream.concat(credentialRules, urlRules).toList());
+    }
+
+    /**
+     * Matches the value of the API key query parameter, for gravitee-node to mask only its {@code redact} group and keep
+     * the rest of the URL. The name is matched ignoring case and after any leading {@code =}, as the gateway reads it and
+     * the reporters mask it. The start of the value counts as a separator, as {@code url.query} has no leading {@code ?}.
+     */
+    private static String apiKeyQueryParameterValue(final String apiKeyQueryParameter) {
+        return "(?i)(?:^|[?&;])=*" + Pattern.quote(apiKeyQueryParameter) + "=(?<redact>[^&;#]+)";
     }
 
     @Override
@@ -225,7 +251,7 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
             return tracing;
         }
         var attributes = new HashMap<>(tracing);
-        attributes.put(TracingPolicyHook.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE, bodyCaptureSettings);
+        attributes.put(LiveSessionBodyCaptureSettings.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE, bodyCaptureSettings);
         return Map.copyOf(attributes);
     }
 

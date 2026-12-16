@@ -21,6 +21,7 @@ import io.gravitee.apim.core.api.model.crd.PlanCRD;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.documentation.model.Page;
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
+import io.gravitee.apim.core.plan.model.KafkaPortRange;
 import io.gravitee.apim.core.plan.model.NativePlanSecurityCategory;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.plan.model.factory.PlanModelFactory;
@@ -71,6 +72,8 @@ public class ValidatePlanDomainService implements Validator<ValidatePlanDomainSe
 
         List<Error> errors = new ArrayList<>();
         Map<String, PlanCRD> sanitizedPlans = new HashMap<>();
+        // The import writes the plans one after the other: each one is checked against those written before it too
+        List<KafkaPortRange> specPortRanges = new ArrayList<>();
 
         input.plans.forEach((k, planCRD) -> {
             if (belongsToAnotherReference(planCRD.getId(), input.apiId)) {
@@ -101,6 +104,21 @@ public class ValidatePlanDomainService implements Validator<ValidatePlanDomainSe
                             nativePlan.getBootstrapPort(),
                             nativePlan.getBrokerRangeStart(),
                             nativePlan.getBrokerRangeEnd()
+                        );
+                        verifyPlanPortRangesDomainService.verifyAgainst(
+                            specPortRanges,
+                            nativePlan.getBootstrapPort(),
+                            nativePlan.getBrokerRangeStart(),
+                            nativePlan.getBrokerRangeEnd()
+                        );
+                        specPortRanges.add(
+                            KafkaPortRange.builder()
+                                .planId(plan.getId())
+                                .apiId(input.apiId())
+                                .bootstrapPort(nativePlan.getBootstrapPort())
+                                .rangeStart(nativePlan.getBrokerRangeStart())
+                                .rangeEnd(nativePlan.getBrokerRangeEnd())
+                                .build()
                         );
                     }
                 }

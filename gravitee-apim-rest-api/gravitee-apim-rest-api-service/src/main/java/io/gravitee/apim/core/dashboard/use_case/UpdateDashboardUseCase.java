@@ -54,8 +54,9 @@ public class UpdateDashboardUseCase {
             .findByIdAndEnvironmentId(input.dashboardId(), input.auditInfo().environmentId())
             .orElseThrow(() -> new DashboardNotFoundException(input.dashboardId()));
 
-        if (input.dashboard().namesEndUser() && !endUserDisplaySetting.isDisplayed(input.auditInfo().organizationId())) {
-            throw InvalidQueryException.forDashboardNamingHiddenEndUser();
+        var endUser = input.dashboard().endUserNamed();
+        if (endUser.isPresent() && !endUserDisplaySetting.isDisplayed(input.auditInfo().organizationId())) {
+            throw InvalidQueryException.forDashboardNamingHiddenEndUser(endUser.get().name());
         }
 
         var updated = existing

@@ -328,6 +328,71 @@ paths:
                             schema:
                                 $ref: "#/components/schemas/Error"
 
+    /organizations/{orgId}/environments/{envId}/live-sessions/{sessionId}/calls:
+        parameters:
+            - $ref: "#/components/parameters/orgIdParam"
+            - $ref: "#/components/parameters/envIdParam"
+            - $ref: "#/components/parameters/sessionIdParam"
+        get:
+            tags:
+                - Live sessions
+            summary: List the calls of a live session
+            description: |
+                The calls the session captured, read from the traces of its API: the Management API does not store them.
+                Newest first, then by id, with no other order. The search covers the session from `createdAt` to
+                `createdAt + duration`, even once it is stopped: the gateways learn of the stop at their next sync.
+
+                A page is reached from the position of a call, `<startedAt>_<id>`: `from` starts the page on that call,
+                `before` gives the calls just newer than it. Each page gives the positions of the pages around it: `next`
+                for the older calls, to pass as `from`, and `prev` for the newer ones, to pass as `before`. A shared link
+                opens the list with `from` on the position of its call. Calls that arrive while a client pages through do not
+                shift the pages that follow. Once the traces are purged, or when the installation stores none, the list is
+                empty.
+
+                Requires the `API_LIVE_SESSION` permission with the READ action on the API of the session. The permission
+                to read the logs of the API is not required. A page size out of bounds and the positions are checked after
+                the permission.
+            operationId: listLiveSessionCalls
+            parameters:
+                - $ref: "#/components/parameters/callsPerPageParam"
+                - $ref: "#/components/parameters/fromParam"
+                - $ref: "#/components/parameters/beforeParam"
+            responses:
+                "200":
+                    description: One page of the calls of the session.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/LiveSessionCallsResponse"
+                "400":
+                    description: |
+                        - `perPage` is not a number, or is not between 1 and 100.
+                        - `from` or `before` is not a position, `<startedAt>_<id>`.
+                        - The start time of `from` or `before` is outside the session, from `createdAt` to
+                          `createdAt + duration`.
+                        - `from` and `before` are both given.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                "401":
+                    $ref: "#/components/responses/Unauthorized"
+                "403":
+                    description: The caller lacks the permission to read the sessions of the API of this session.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                "404":
+                    description: |
+                        - No session with this id in this environment.
+                        - `from` is not the position of a call of the session: an unknown call, a call of another session,
+                          or a start time and an id that do not match.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+
 components:
     securitySchemes:
         CookieAuth:
@@ -386,6 +451,33 @@ components:
                 minimum: 1
                 maximum: 100
                 default: 10
+        callsPerPageParam:
+            name: perPage
+            in: query
+            description: How many calls a page holds.
+            schema:
+                type: integer
+                format: int32
+                minimum: 1
+                maximum: 100
+                default: 100
+        fromParam:
+            name: from
+            in: query
+            description: |
+                The position of the call the page starts on, then the older calls: the `next` of a page, or the call of a
+                shared link. Not with `before`.
+            schema:
+                $ref: "#/components/schemas/LiveSessionCallPosition"
+        beforeParam:
+            name: before
+            in: query
+            description: |
+                The position of the call the page ends just before, the call left out: the `prev` of a page. Not with
+                `from`. The `next` of the page is this position as sent: when it names no call, such as a position made
+                by hand or the one of a call purged since, passing it as `from` answers 404.
+            schema:
+                $ref: "#/components/schemas/LiveSessionCallPosition"
 
     responses:
         BadRequest:
@@ -510,7 +602,9 @@ components:
                     description: Id of the user who started the session, matched exactly. Absent or blank, it keeps every session.
                 stoppedBy:
                     type: string
-                    description: Id of the user who stopped the session, matched exactly. Absent or blank, it keeps every session.
+                    description: |
+                        Id of the user who stopped the session, or who stopped its API, matched exactly. Absent or blank, it
+                        keeps every session.
 
         LiveSession:
             type: object
@@ -553,7 +647,9 @@ components:
                 stoppedAt:
                     type: string
                     format: date-time
-                    description: Absent until a manual stop.
+                    description: |
+                        Absent until the session is stopped, by a user or because its API was stopped. `stoppedBy` is the
+                        user of that stop, absent when that stop has no user.
                 stoppedBy:
                     $ref: "#/components/schemas/LiveSessionUser"
                 status:
@@ -568,7 +664,7 @@ components:
                         write, so the same session can be `RUNNING` in one answer and `EXPIRED` in the next.
 
                         - `RUNNING`: not stopped, and within its duration.
-                        - `STOPPED`: stopped by a user.
+                        - `STOPPED`: stopped before its end, by a user or because its API was stopped.
                         - `EXPIRED`: not stopped, and past its duration, from the instant `createdAt` plus `duration`
                           included.
 
@@ -676,6 +772,105 @@ components:
                     format: int32
                     description: The sessions of this page.
                     example: 10
+
+        LiveSessionCallsResponse:
+            type: object
+            required:
+                - data
+                - pagination
+            properties:
+                data:
+                    type: array
+                    description: Newest first.
+                    items:
+                        $ref: "#/components/schemas/LiveSessionCall"
+                pagination:
+                    $ref: "#/components/schemas/LiveSessionCallsPagination"
+
+        LiveSessionCallsPagination:
+            type: object
+            required:
+                - totalCount
+                - next
+                - prev
+            properties:
+                totalCount:
+                    type: integer
+                    format: int64
+                    description: |
+                        The calls of the session at the time of the request, on every page. It grows while the session runs.
+                    example: 250
+                next:
+                    type: string
+                    nullable: true
+                    pattern: "^.+_[0-9a-f]{16}$"
+                    description: |
+                        The position of the first call of the next page, the older calls, to pass as `from`. `null` when none
+                        exists at that time. On a page reached with `before`, the `before` position as sent, which answers
+                        404 as `from` when it names no call. Same format as `LiveSessionCallPosition`.
+                prev:
+                    type: string
+                    nullable: true
+                    pattern: "^.+_[0-9a-f]{16}$"
+                    description: |
+                        The position of the first call of this page, to pass as `before` for the newer calls. `null` on the
+                        page of the newest calls, and when none exists at that time. Same format as
+                        `LiveSessionCallPosition`.
+
+        LiveSessionCallPosition:
+            type: string
+            description: |
+                One call, `<startedAt>_<id>`: the `startedAt` of its row as written, an underscore, then its `id`. A client
+                builds it from any row. The start time keeps the precision of `startedAt`.
+            pattern: "^.+_[0-9a-f]{16}$"
+            example: 2026-12-10T10:02:03.417Z_f57242c2a1da3ae1
+
+        LiveSessionCall:
+            type: object
+            description: A call the session captured, read on the server span of the call.
+            required:
+                - id
+                - traceId
+                - method
+                - durationMs
+                - startedAt
+            properties:
+                id:
+                    type: string
+                    description: |
+                        The span id of the server span of the call. A client can send several calls in one trace: each has
+                        an id of its own.
+                    example: 333f741d5866c4a4
+                traceId:
+                    type: string
+                    example: 538a538a538a538a538a538a538a538a
+                method:
+                    type: string
+                    description: As the gateway recorded it.
+                    example: GET
+                path:
+                    type: string
+                    description: |
+                        As the gateway recorded it, query string included. Absent when the gateway could not read the request
+                        target.
+                    example: /petstore/store/inventory
+                status:
+                    type: integer
+                    format: int32
+                    description: The status of the response. Absent when the trace of the call carries none.
+                    example: 502
+                durationMs:
+                    type: integer
+                    format: int64
+                    description: How long the call lasted at the gateway, in whole milliseconds.
+                    example: 230
+                startedAt:
+                    type: string
+                    format: date-time
+                    description: |
+                        At the precision the traces store, which the calls are sorted on: the millisecond with the default
+                        mapping.
+                    example: "2026-11-26T17:42:05.120Z"
 
         LiveSessionUser:
             type: object

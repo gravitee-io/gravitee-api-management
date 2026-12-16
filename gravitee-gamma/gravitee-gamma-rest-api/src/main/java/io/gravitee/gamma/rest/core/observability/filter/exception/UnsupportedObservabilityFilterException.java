@@ -43,8 +43,8 @@ public class UnsupportedObservabilityFilterException extends ValidationDomainExc
     }
 
     /** The apim core's refusal, so the Management API v2 and Gamma answer with one message and technical code. */
-    public static UnsupportedObservabilityFilterException endUserNotDisplayed() {
-        var refusal = InvalidQueryException.forEndUserNotDisplayed();
+    public static UnsupportedObservabilityFilterException endUserNotDisplayed(String filterName) {
+        var refusal = InvalidQueryException.forEndUserNotDisplayed(filterName);
         return new UnsupportedObservabilityFilterException(refusal.getMessage(), refusal.getTechnicalCode());
     }
 

@@ -181,6 +181,90 @@ class SubscriptionFormSubmissionValidatorTest {
     }
 
     @Nested
+    class WhenValidatingSelectOptions {
+
+        private static final List<String> AIRPORTS = List.of("KJFK", "KLAX", "EGLL");
+
+        @Test
+        void should_refuse_several_values_for_a_single_select() {
+            var schema = schema(SelectField.builder().fieldKey("airport").required(false).options(AIRPORTS).build());
+            assertThatThrownBy(() -> validateSubmission(schema, Map.of("airport", "KJFK,KLAX")))
+                .isInstanceOf(SubscriptionFormValidationException.class)
+                .extracting(e -> ((SubscriptionFormValidationException) e).getErrors())
+                .satisfies(errors ->
+                    assertThat(errors).containsExactly("Field 'airport': value 'KJFK,KLAX' is not among the allowed options")
+                );
+        }
+
+        @Test
+        void should_accept_several_options_for_a_multiple_select() {
+            var schema = schema(SelectField.builder().fieldKey("airport").required(true).multiple(true).options(AIRPORTS).build());
+            assertThatNoException().isThrownBy(() -> validateSubmission(schema, Map.of("airport", "EGLL,KJFK")));
+        }
+
+        @Test
+        void should_refuse_a_value_outside_the_options_for_a_multiple_select() {
+            var schema = schema(SelectField.builder().fieldKey("airport").required(false).multiple(true).options(AIRPORTS).build());
+            assertThatThrownBy(() -> validateSubmission(schema, Map.of("airport", "KJFK,LFPG")))
+                .isInstanceOf(SubscriptionFormValidationException.class)
+                .extracting(e -> ((SubscriptionFormValidationException) e).getErrors())
+                .satisfies(errors -> assertThat(errors).containsExactly("Field 'airport': value 'LFPG' is not among the allowed options"));
+        }
+
+        @Test
+        void should_refuse_only_separators_for_a_required_multiple_select() {
+            var schema = schema(SelectField.builder().fieldKey("airport").required(true).multiple(true).options(AIRPORTS).build());
+            assertThatThrownBy(() -> validateSubmission(schema, Map.of("airport", " , ")))
+                .isInstanceOf(SubscriptionFormValidationException.class)
+                .extracting(e -> ((SubscriptionFormValidationException) e).getErrors())
+                .satisfies(errors -> assertThat(errors).containsExactly("Field 'airport' is required"));
+        }
+
+        @Test
+        void should_accept_a_value_outside_the_options_with_add_tag() {
+            var schema = schema(SelectField.builder().fieldKey("airport").required(false).addTag(true).options(AIRPORTS).build());
+            assertThatNoException().isThrownBy(() -> validateSubmission(schema, Map.of("airport", "LFPG")));
+        }
+
+        @Test
+        void should_refuse_a_comma_in_a_single_select_with_add_tag() {
+            var schema = schema(SelectField.builder().fieldKey("airport").required(false).addTag(true).options(AIRPORTS).build());
+            assertThatThrownBy(() -> validateSubmission(schema, Map.of("airport", "LFPG,EDDF")))
+                .isInstanceOf(SubscriptionFormValidationException.class)
+                .extracting(e -> ((SubscriptionFormValidationException) e).getErrors())
+                .satisfies(errors -> assertThat(errors).containsExactly("Field 'airport' does not match the required pattern"));
+        }
+
+        @Test
+        void should_accept_several_values_outside_the_options_for_a_multiple_select_with_add_tag() {
+            var schema = schema(
+                SelectField.builder().fieldKey("airport").required(true).multiple(true).addTag(true).options(AIRPORTS).build()
+            );
+            assertThatNoException().isThrownBy(() -> validateSubmission(schema, Map.of("airport", "EDDF,KJFK,LFPG")));
+        }
+    }
+
+    @Nested
+    class WhenValidatingCheckboxValue {
+
+        @Test
+        void should_accept_an_unchecked_checkbox_that_sends_nothing() {
+            var schema = schema(CheckboxField.builder().fieldKey("internal").required(false).build());
+            assertThatNoException().isThrownBy(() -> validateSubmission(schema, Map.of()));
+            assertThatNoException().isThrownBy(() -> validateSubmission(schema, Map.of("internal", "")));
+        }
+
+        @Test
+        void should_refuse_an_unchecked_required_checkbox_that_sends_nothing() {
+            var schema = schema(CheckboxField.builder().fieldKey("terms").required(true).build());
+            assertThatThrownBy(() -> validateSubmission(schema, Map.of()))
+                .isInstanceOf(SubscriptionFormValidationException.class)
+                .extracting(e -> ((SubscriptionFormValidationException) e).getErrors())
+                .satisfies(errors -> assertThat(errors).containsExactly("Field 'terms' is required"));
+        }
+    }
+
+    @Nested
     class WhenValidatingLength {
 
         @Test

@@ -31,6 +31,7 @@ import { GMD_FORM_STATE_STORE } from '../../services/gmd-form-state.store';
       [required]="required()"
       [readonly]="readonly()"
       [disabled]="disabled()"
+      [falseValue]="falseValue()"
     />
   `,
   standalone: true,
@@ -44,6 +45,7 @@ class TestHostComponent {
   required = input<boolean>(false);
   readonly = input<boolean>(false);
   disabled = input<boolean>(false);
+  falseValue = input<string | undefined>();
 }
 
 describe('GmdCheckboxComponent', () => {
@@ -200,6 +202,48 @@ describe('GmdCheckboxComponent', () => {
           validationErrors: expect.arrayContaining(['required']),
         }),
       );
+    });
+  });
+
+  describe('false-value', () => {
+    it('should submit "false" when unchecked by default', () => {
+      fixture.componentRef.setInput('fieldKey', 'internal');
+      fixture.detectChanges();
+
+      expect(mockStore.updateField).toHaveBeenLastCalledWith(expect.objectContaining({ fieldKey: 'internal', value: 'false' }));
+    });
+
+    it('should submit nothing when unchecked with an empty false-value', async () => {
+      fixture.componentRef.setInput('fieldKey', 'internal');
+      fixture.componentRef.setInput('falseValue', '');
+      fixture.detectChanges();
+
+      expect(mockStore.updateField).toHaveBeenLastCalledWith(expect.objectContaining({ fieldKey: 'internal', value: '' }));
+
+      await harness.click();
+      fixture.detectChanges();
+      expect(mockStore.updateField).toHaveBeenLastCalledWith(expect.objectContaining({ value: 'true' }));
+
+      await harness.click();
+      fixture.detectChanges();
+      expect(mockStore.updateField).toHaveBeenLastCalledWith(expect.objectContaining({ value: '' }));
+    });
+
+    it('should submit the false-value when unchecked', () => {
+      fixture.componentRef.setInput('fieldKey', 'internal');
+      fixture.componentRef.setInput('falseValue', 'no');
+      fixture.detectChanges();
+
+      expect(mockStore.updateField).toHaveBeenLastCalledWith(expect.objectContaining({ value: 'no' }));
+    });
+
+    it('should stay invalid when required and unchecked with an empty false-value', () => {
+      fixture.componentRef.setInput('fieldKey', 'internal');
+      fixture.componentRef.setInput('required', true);
+      fixture.componentRef.setInput('falseValue', '');
+      fixture.detectChanges();
+
+      expect(mockStore.updateField).toHaveBeenLastCalledWith(expect.objectContaining({ valid: false, validationErrors: ['required'] }));
     });
   });
 

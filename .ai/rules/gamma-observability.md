@@ -24,7 +24,7 @@ Gamma does not compute analytics or read logs itself: its observability adapters
 
 ## E2E report
 
-A PR that adds or changes a filter, a facet, a metric, or the field one reads (in `StaticFilters`, `analytics-definition.yaml`, the Elasticsearch analytics engine adapters, or the reporter mapping) attaches an E2E report to the PR, produced as `.ai/guides/gamma-observability-e2e.md` (a repository-root path) describes. Every FAIL or BLOCKED row is explained; never drop or hide one.
+A PR that adds or changes a filter, a facet, a metric, or the field one reads (in `StaticFilters`, `analytics-definition.yaml`, the Elasticsearch adapters that read it (`v4/analytics/engine`, `v4/log`, `v4/shared`), or the reporter's document templates or index mapping) attaches an E2E report to the PR, produced as `.ai/guides/gamma-observability-e2e.md` (a repository-root path) describes: one row per endpoint × scenario, each with its full URI (or the guide's `<obs>` alias), the expected and the observed result, and a status. Every FAIL, BLOCKED or N/A row is explained; never drop or hide one. `gamma-observability-review.md` restates this scope for reviewers: change both together.
 
 ## Time
 

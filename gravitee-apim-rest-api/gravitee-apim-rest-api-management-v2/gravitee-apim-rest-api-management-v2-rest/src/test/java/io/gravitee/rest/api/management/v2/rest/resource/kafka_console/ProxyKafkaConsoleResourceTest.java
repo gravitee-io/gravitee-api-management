@@ -34,6 +34,7 @@ import io.vertx.core.http.HttpClient;
 import io.vertx.core.http.HttpServer;
 import io.vertx.core.http.HttpServerRequest;
 import io.vertx.core.http.HttpServerResponse;
+import io.vertx.core.internal.CloseableResource;
 import io.vertx.core.internal.VertxInternal;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.ws.rs.container.AsyncResponse;
@@ -293,9 +294,7 @@ class ProxyKafkaConsoleResourceTest {
         kafkaConsoleClient.close();
 
         // A closed client refuses new requests; the next proxied request gets a fresh one.
-        assertThatThrownBy(() -> client.request(io.vertx.core.http.HttpMethod.GET, "/"))
-            .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("closed");
+        assertThatThrownBy(() -> client.request(io.vertx.core.http.HttpMethod.GET, "/")).isInstanceOf(IllegalStateException.class);
         assertThat(proxyGet().getStatus()).isEqualTo(200);
     }
 
@@ -342,7 +341,8 @@ class ProxyKafkaConsoleResourceTest {
     }
 
     /**
-     * Vert.x keeps every client it creates in the private {@code children} map of its owner's close future, and
+     * Vert.x keeps every client it creates in the private {@code children} map of its owner's close future, behind a
+     * {@link CloseableResource} since 5.2, and
      * only releases them when that owner closes. Counting them is the only way to observe from a test that a
      * client is retained for the whole life of the node rather than released after the call that created it.
      */
@@ -351,7 +351,13 @@ class ProxyKafkaConsoleResourceTest {
         Field childrenField = closeFuture.getClass().getDeclaredField("children");
         childrenField.setAccessible(true);
         Map<?, ?> children = (Map<?, ?>) childrenField.get(closeFuture);
-        return children == null ? 0 : children.keySet().stream().filter(HttpClient.class::isInstance).count();
+        return children == null
+            ? 0
+            : children.keySet().stream().map(ProxyKafkaConsoleResourceTest::unwrap).filter(HttpClient.class::isInstance).count();
+    }
+
+    private static Object unwrap(Object child) {
+        return child instanceof CloseableResource<?> resource ? resource.get() : child;
     }
 
     private static <T> T await(Future<T> future) throws Exception {

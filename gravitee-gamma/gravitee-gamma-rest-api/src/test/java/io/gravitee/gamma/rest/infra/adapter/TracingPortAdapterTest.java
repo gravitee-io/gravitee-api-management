@@ -1,0 +1,179 @@
+/*
+ * Copyright © 2015 The Gravitee team (http://gravitee.io)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.gravitee.gamma.rest.infra.adapter;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCall;
+import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCallAnchor;
+import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCallPage;
+import io.gravitee.gamma.rest.core.tracing.model.LiveSessionCallScope;
+import io.gravitee.repository.common.query.QueryContext;
+import io.gravitee.repository.tracing.api.TracingRepository;
+import io.gravitee.repository.tracing.model.SessionCall;
+import io.gravitee.repository.tracing.model.SessionCallAnchor;
+import io.gravitee.repository.tracing.model.SessionCallPage;
+import io.gravitee.repository.tracing.model.SessionCallScope;
+import io.gravitee.repository.tracing.model.SessionCallSearchCriteria;
+import io.reactivex.rxjava3.core.Single;
+import java.time.Instant;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.ArgumentCaptor;
+
+@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+class TracingPortAdapterTest {
+
+    private static final Instant CREATED_AT = Instant.parse("2026-11-30T10:15:30.123Z");
+    private static final Instant EXPIRES_AT = CREATED_AT.plusSeconds(600);
+    private static final LiveSessionCallScope SCOPE = new LiveSessionCallScope("session-id", "api-id", CREATED_AT, EXPIRES_AT);
+
+    private final TracingRepository tracingRepository = mock(TracingRepository.class);
+    private final TracingPortAdapter adapter = new TracingPortAdapter(tracingRepository);
+
+    @Nested
+    class LiveSessionCalls {
+
+        @BeforeEach
+        void givenAnEmptyPage() {
+            when(tracingRepository.searchSessionCalls(any(), any())).thenReturn(Single.just(SessionCallPage.empty()));
+        }
+
+        private SessionCallSearchCriteria searchedCriteria() {
+            var criteria = ArgumentCaptor.forClass(SessionCallSearchCriteria.class);
+            verify(tracingRepository).searchSessionCalls(any(), criteria.capture());
+            return criteria.getValue();
+        }
+
+        @Test
+        void should_search_the_traces_of_the_organization_and_the_environment() {
+            // When
+            adapter.searchLiveSessionCalls("organization-id", "environment-id", SCOPE, null, 100);
+
+            // Then
+            var context = ArgumentCaptor.forClass(QueryContext.class);
+            verify(tracingRepository).searchSessionCalls(context.capture(), any());
+            assertThat(context.getValue()).isEqualTo(new QueryContext("organization-id", "environment-id"));
+        }
+
+        @Test
+        void should_search_the_newest_calls_of_the_scope_without_an_anchor() {
+            // When
+            adapter.searchLiveSessionCalls("organization-id", "environment-id", SCOPE, null, 100);
+
+            // Then
+            assertThat(searchedCriteria()).isEqualTo(
+                new SessionCallSearchCriteria(
+                    new SessionCallScope("session-id", "api-id", "environment-id", CREATED_AT, EXPIRES_AT),
+                    null,
+                    100
+                )
+            );
+        }
+
+        @ParameterizedTest
+        @CsvSource({ "OLDER, false, OLDER", "OLDER, true, OLDER", "NEWER, false, NEWER" })
+        void should_search_from_the_anchor_in_its_direction_with_its_call_or_without(
+            LiveSessionCallAnchor.Direction direction,
+            boolean included,
+            SessionCallAnchor.Direction searched
+        ) {
+            // Given
+            var startedAt = CREATED_AT.plusMillis(42);
+
+            // When
+            adapter.searchLiveSessionCalls(
+                "organization-id",
+                "environment-id",
+                SCOPE,
+                new LiveSessionCallAnchor(startedAt, "333f741d5866c4a4", direction, included),
+                10
+            );
+
+            // Then
+            assertThat(searchedCriteria().anchor()).isEqualTo(new SessionCallAnchor(startedAt, "333f741d5866c4a4", searched, included));
+        }
+
+        @Test
+        void should_read_the_calls_with_the_span_id_as_their_id_the_total_and_whether_newer_calls_exist() {
+            // Given
+            var startedAt = CREATED_AT.plusMillis(42);
+            when(tracingRepository.searchSessionCalls(any(), any())).thenReturn(
+                Single.just(
+                    new SessionCallPage(
+                        List.of(
+                            new SessionCall(
+                                "333f741d5866c4a4",
+                                "538a538a538a538a538a538a538a538a",
+                                "GET",
+                                "/pets?x=1",
+                                502,
+                                230,
+                                startedAt
+                            ),
+                            new SessionCall("111f741d5866c4a4", "538a538a538a538a538a538a538a538a", "POST", "/pets", null, 0, startedAt)
+                        ),
+                        250,
+                        true
+                    )
+                )
+            );
+
+            // When
+            var page = adapter.searchLiveSessionCalls("organization-id", "environment-id", SCOPE, null, 2);
+
+            // Then
+            assertThat(page).isEqualTo(
+                new LiveSessionCallPage(
+                    List.of(
+                        new LiveSessionCall(
+                            "333f741d5866c4a4",
+                            "538a538a538a538a538a538a538a538a",
+                            "GET",
+                            "/pets?x=1",
+                            502,
+                            230,
+                            startedAt
+                        ),
+                        new LiveSessionCall("111f741d5866c4a4", "538a538a538a538a538a538a538a538a", "POST", "/pets", null, 0, startedAt)
+                    ),
+                    250,
+                    true
+                )
+            );
+        }
+
+        /** What the NoOp repository answers with {@code repositories.otel-traces.type: none}, and Elasticsearch once purged. */
+        @Test
+        void should_read_an_empty_page_when_no_trace_is_left() {
+            // When
+            var page = adapter.searchLiveSessionCalls("organization-id", "environment-id", SCOPE, null, 100);
+
+            // Then
+            assertThat(page).isEqualTo(new LiveSessionCallPage(List.of(), 0, false));
+        }
+    }
+}

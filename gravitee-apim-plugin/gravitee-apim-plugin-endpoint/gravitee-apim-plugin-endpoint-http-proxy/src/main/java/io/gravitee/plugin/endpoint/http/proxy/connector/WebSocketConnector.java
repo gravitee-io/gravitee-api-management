@@ -44,6 +44,8 @@ import io.vertx.core.http.RequestOptions;
 import io.vertx.core.http.UpgradeRejectedException;
 import io.vertx.core.http.WebSocketConnectOptions;
 import io.vertx.rxjava3.core.http.ServerWebSocket;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
@@ -61,6 +63,7 @@ public class WebSocketConnector extends HttpConnector {
     static final Set<CharSequence> HOP_HEADERS = Set.of(KEEP_ALIVE, PROXY_AUTHORIZATION, PROXY_AUTHENTICATE, PROXY_CONNECTION, TE, TRAILER);
     private static final String HTTP_PROXY_WEBSOCKET_UPGRADE_FAILURE = "HTTP_PROXY_WEBSOCKET_UPGRADE_FAILURE";
     private static final String HTTP_PROXY_WEBSOCKET_FAILURE = "HTTP_PROXY_WEBSOCKET_FAILURE";
+    private static final String HTTP_PROXY_WEBSOCKET_INVALID_URI = "HTTP_PROXY_WEBSOCKET_INVALID_URI";
     // Fragment of the Netty client handshake error raised when the backend selects no sub protocol.
     private static final String NO_SUB_PROTOCOL_SELECTED_MESSAGE = "Actual: null";
 
@@ -87,11 +90,36 @@ public class WebSocketConnector extends HttpConnector {
         try {
             final HttpRequest request = ctx.request();
             final RequestOptions options = buildRequestOptions(ctx);
-            ObservableHttpClientRequest observableHttpClientRequest = new ObservableHttpClientRequest(options);
-            Span httpRequestSpan = ctx.getTracer().startSpanFrom(observableHttpClientRequest);
 
             final String endpointUri = buildWebSocketUri(options);
             ctx.metrics().setEndpoint(endpointUri);
+
+            // Vert.x parses the target with java.net.URI only after taking a pooled connection
+            // (Http1xClientConnection.toWebSocket) and never releases that connection when the parse fails:
+            // reject an unparsable target before connecting.
+            final URISyntaxException invalidUri = invalidWebSocketUri(options);
+            if (invalidUri != null) {
+                // reason and index only: the exception message repeats the raw query, which may carry a secret.
+                ctx
+                    .withLogger(log)
+                    .debug(
+                        "Rejecting WebSocket upgrade to {}: the request URI is not valid ({}, index {})",
+                        LoggableUri.of(endpointUri),
+                        invalidUri.getReason(),
+                        invalidUri.getIndex()
+                    );
+                // The caller is not upgraded. VertxWebSocket.close(int) completes without writing a status until then,
+                // so interruptWith is what returns the 400. The other error paths close first because they run after
+                // the backend handshake has started.
+                return ctx.interruptWith(
+                    new ExecutionFailure(HttpStatusCode.BAD_REQUEST_400)
+                        .key(HTTP_PROXY_WEBSOCKET_INVALID_URI)
+                        .message("Invalid WebSocket request URI")
+                );
+            }
+
+            ObservableHttpClientRequest observableHttpClientRequest = new ObservableHttpClientRequest(options);
+            Span httpRequestSpan = ctx.getTracer().startSpanFrom(observableHttpClientRequest);
             WebSocketConnectOptions webSocketConnectOptions = new WebSocketConnectOptions(options.toJson());
             // Extensions are negotiated independently on each leg: the gateway terminates both WebSockets and re-encodes
             // every frame. Relaying the caller's offer would make the backend answer with parameters the gateway client
@@ -194,6 +222,20 @@ public class WebSocketConnector extends HttpConnector {
                 .doFinally(() -> ctx.getTracer().end(httpRequestSpan));
         } catch (Exception e) {
             return Completable.error(e);
+        }
+    }
+
+    /**
+     * {@code Http1xClientConnection.toWebSocket} parses the request target with {@code java.net.URI} only after the
+     * pool has handed out a connection. The absolute URI Vert.x builds afterwards is not checked here: it is assembled
+     * from the connection address, which this connector does not have yet, and a target that parses does not fail it.
+     */
+    private URISyntaxException invalidWebSocketUri(RequestOptions options) {
+        try {
+            new URI(options.getURI());
+            return null;
+        } catch (URISyntaxException e) {
+            return e;
         }
     }
 

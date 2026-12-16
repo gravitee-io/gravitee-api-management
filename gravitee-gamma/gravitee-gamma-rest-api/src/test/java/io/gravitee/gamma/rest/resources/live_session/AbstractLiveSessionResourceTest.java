@@ -58,6 +58,7 @@ abstract class AbstractLiveSessionResourceTest extends AbstractResourceTest {
         environment.setId(ENVIRONMENT_ID);
         environment.setOrganizationId(ORGANIZATION);
         when(environmentService.findByOrgAndIdOrHrid(ORGANIZATION, ENVIRONMENT_ID)).thenReturn(environment);
+        fixture.callsOrganizationId = ORGANIZATION;
         givenNow(NOW);
     }
 

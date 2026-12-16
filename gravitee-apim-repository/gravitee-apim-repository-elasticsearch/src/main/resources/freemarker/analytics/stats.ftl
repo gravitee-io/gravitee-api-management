@@ -11,7 +11,7 @@
               <#if terms.values()?has_content>
               {
                 "terms": {
-                  "${terms.field()}": ["${terms.values()?join("\",\"")}"]
+                  "${terms.field()?json_string}": [<#list terms.values() as value>"${value?json_string}"<#sep>,</#sep></#list>]
                 }
               }
               <#else>
@@ -26,14 +26,14 @@
 <#if query.query()?has_content>
         {
           "query_string": {
-            "query": "${query.query().filter()}"
+            "query": "${filter}"
           }
         },
 </#if>
 <#if query.root()?has_content>
         {
           "term": {
-            "${query.root().field()}": "${query.root().id()}"
+            "${query.root().field()?json_string}": "${query.root().id()?json_string}"
           }
         }<#if query.timeRange()?has_content>,</#if>
 </#if>
@@ -51,8 +51,8 @@
     }
   },
   "aggregations" : {
-    "by_${query.field()}": {
-      "stats": {"field": "${query.field()}"}
+    "by_${query.field()?json_string}": {
+      "stats": {"field": "${query.field()?json_string}"}
     }
   }
 }

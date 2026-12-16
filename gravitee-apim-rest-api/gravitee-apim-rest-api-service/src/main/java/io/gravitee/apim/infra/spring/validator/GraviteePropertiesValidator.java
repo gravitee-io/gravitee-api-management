@@ -18,6 +18,7 @@ package io.gravitee.apim.infra.spring.validator;
 import io.gravitee.node.api.configuration.Configuration;
 import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.settings.logging.MessageSampling;
+import io.gravitee.rest.api.model.settings.plan.ApiKeyRenewal;
 import jakarta.annotation.PostConstruct;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
@@ -42,11 +43,25 @@ public class GraviteePropertiesValidator {
 
     @PostConstruct
     public void validateProperties() {
-        final Set<ConstraintViolation<MessageSampling>> constraintViolations = validateMessageSamplingSettings();
+        reject(validateMessageSamplingSettings());
+        reject(validateApiKeyRenewalSettings());
+    }
 
+    private void reject(Set<? extends ConstraintViolation<?>> constraintViolations) {
         if (constraintViolations != null && !constraintViolations.isEmpty()) {
             throw new ConstraintViolationException(constraintViolations);
         }
+    }
+
+    private Set<ConstraintViolation<ApiKeyRenewal>> validateApiKeyRenewalSettings() {
+        final String previousKeyExpiry = configuration.getProperty(
+            Key.PLAN_SECURITY_APIKEY_RENEWAL_PREVIOUS_KEY_EXPIRY.key(),
+            String.class
+        );
+        if (previousKeyExpiry == null) {
+            return Set.of();
+        }
+        return validator.validate(new ApiKeyRenewal(previousKeyExpiry));
     }
 
     private Set<ConstraintViolation<MessageSampling>> validateMessageSamplingSettings() {

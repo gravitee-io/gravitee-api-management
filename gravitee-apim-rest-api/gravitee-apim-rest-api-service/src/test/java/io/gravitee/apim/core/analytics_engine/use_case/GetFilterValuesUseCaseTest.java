@@ -76,6 +76,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -316,7 +317,7 @@ class GetFilterValuesUseCaseTest {
 
         @Test
         void should_delegate_to_filter_values_query_service() {
-            var expectedPage = new FilterValuesPage(List.of(new FilterValue("gw-1"), new FilterValue("gw-2")), null);
+            var expectedPage = new FilterValuesPage(List.of(new FilterValue("gw-1"), new FilterValue("gw-2")), null, 2L);
             when(
                 filterValuesQueryService.searchFilterValues(
                     any(),
@@ -335,7 +336,7 @@ class GetFilterValuesUseCaseTest {
             var output = useCase.execute(new GetFilterValuesUseCase.Input(AUDIT_INFO, "GATEWAY", null, null, 1, 10, null));
 
             assertThat(output.valuesPage().data()).hasSize(2);
-            assertThat(output.valuesPage().totalFilteredCount()).isNull();
+            assertThat(output.valuesPage().totalFilteredCount()).isEqualTo(2L);
             verify(filterValuesQueryService).searchFilterValues(
                 eq("org-id"),
                 eq("env-id"),
@@ -350,11 +351,34 @@ class GetFilterValuesUseCaseTest {
             );
         }
 
+        /** OBS-253: a direct-value keyword already reports its total; the dropdown pages on it. */
+        @Test
+        void should_report_the_total_counted_by_the_store() {
+            when(
+                filterValuesQueryService.searchFilterValues(
+                    any(),
+                    any(),
+                    eq(FilterSpec.Name.GATEWAY),
+                    any(),
+                    any(),
+                    anyInt(),
+                    eq(2),
+                    any(),
+                    any(),
+                    any()
+                )
+            ).thenReturn(new FilterValuesPage(List.of(new FilterValue("gw-1"), new FilterValue("gw-2")), Map.of("value", "gw-2"), 27L));
+
+            var output = useCase.execute(new GetFilterValuesUseCase.Input(AUDIT_INFO, "GATEWAY", null, null, 1, 2, null));
+
+            assertThat(output.valuesPage().totalFilteredCount()).isEqualTo(27L);
+        }
+
         @Test
         void should_pass_search_pattern_to_query_service_for_direct_value() {
             when(
                 filterValuesQueryService.searchFilterValues(any(), any(), any(), any(), any(), anyInt(), eq(10), any(), any(), any())
-            ).thenReturn(new FilterValuesPage(Collections.emptyList(), null));
+            ).thenReturn(new FilterValuesPage(Collections.emptyList(), null, 0L));
 
             useCase.execute(new GetFilterValuesUseCase.Input(AUDIT_INFO, "GATEWAY", null, null, 1, 10, "gw-"));
 
@@ -379,7 +403,7 @@ class GetFilterValuesUseCaseTest {
 
             when(
                 filterValuesQueryService.searchFilterValues(any(), any(), any(), any(), any(), anyInt(), eq(10), any(), any(), any())
-            ).thenReturn(new FilterValuesPage(List.of(new FilterValue("gw-prod-1")), null));
+            ).thenReturn(new FilterValuesPage(List.of(new FilterValue("gw-prod-1")), null, 1L));
 
             var output = useCase.execute(new GetFilterValuesUseCase.Input(AUDIT_INFO, "GATEWAY", from, to, 1, 10, "prod"));
 
@@ -402,7 +426,7 @@ class GetFilterValuesUseCaseTest {
         void should_not_resolve_names_for_direct_value_keyword() {
             when(
                 filterValuesQueryService.searchFilterValues(any(), any(), any(), any(), any(), anyInt(), eq(10), any(), any(), any())
-            ).thenReturn(new FilterValuesPage(List.of(new FilterValue("gw-1")), null));
+            ).thenReturn(new FilterValuesPage(List.of(new FilterValue("gw-1")), null, 1L));
 
             useCase.execute(new GetFilterValuesUseCase.Input(AUDIT_INFO, "GATEWAY", null, null, 1, 10, null));
 
@@ -413,7 +437,7 @@ class GetFilterValuesUseCaseTest {
         void should_pass_page_number_to_query_service() {
             when(
                 filterValuesQueryService.searchFilterValues(any(), any(), any(), any(), any(), anyInt(), eq(5), any(), any(), any())
-            ).thenReturn(new FilterValuesPage(List.of(new FilterValue("gw-6")), null));
+            ).thenReturn(new FilterValuesPage(List.of(new FilterValue("gw-6")), null, 1L));
 
             useCase.execute(new GetFilterValuesUseCase.Input(AUDIT_INFO, "GATEWAY", null, null, 2, 5, null));
 
@@ -435,7 +459,7 @@ class GetFilterValuesUseCaseTest {
         void should_pass_page_number_with_search_pattern() {
             when(
                 filterValuesQueryService.searchFilterValues(any(), any(), any(), any(), any(), anyInt(), eq(5), any(), any(), any())
-            ).thenReturn(new FilterValuesPage(List.of(new FilterValue("gw-prod-6")), null));
+            ).thenReturn(new FilterValuesPage(List.of(new FilterValue("gw-prod-6")), null, 1L));
 
             useCase.execute(new GetFilterValuesUseCase.Input(AUDIT_INFO, "GATEWAY", null, null, 3, 5, "prod"));
 
@@ -468,7 +492,7 @@ class GetFilterValuesUseCaseTest {
             );
             when(
                 filterValuesQueryService.searchFilterValues(any(), any(), any(), any(), any(), anyInt(), eq(10), any(), any(), any())
-            ).thenReturn(new FilterValuesPage(List.of(new FilterValue("gw-1")), null));
+            ).thenReturn(new FilterValuesPage(List.of(new FilterValue("gw-1")), null, 1L));
 
             useCase.execute(new GetFilterValuesUseCase.Input(AUDIT_INFO, "GATEWAY", null, null, 1, 10, null));
 
@@ -490,7 +514,7 @@ class GetFilterValuesUseCaseTest {
         void should_load_analytics_context_once_per_request_for_keyword_filter() {
             when(
                 filterValuesQueryService.searchFilterValues(any(), any(), any(), any(), any(), anyInt(), eq(10), any(), any(), any())
-            ).thenReturn(new FilterValuesPage(Collections.emptyList(), null));
+            ).thenReturn(new FilterValuesPage(Collections.emptyList(), null, 0L));
 
             useCase.execute(new GetFilterValuesUseCase.Input(AUDIT_INFO, "GATEWAY", null, null, 1, 10, null));
 
@@ -506,7 +530,7 @@ class GetFilterValuesUseCaseTest {
             );
             when(
                 filterValuesQueryService.searchFilterValues(any(), any(), any(), any(), any(), anyInt(), eq(10), any(), any(), any())
-            ).thenReturn(new FilterValuesPage(Collections.emptyList(), null));
+            ).thenReturn(new FilterValuesPage(Collections.emptyList(), null, 0L));
 
             useCase.execute(new GetFilterValuesUseCase.Input(AUDIT_INFO, "REQUEST_ID", null, null, 1, 10, null));
 
@@ -521,7 +545,7 @@ class GetFilterValuesUseCaseTest {
             );
             when(
                 filterValuesQueryService.searchFilterValues(any(), any(), any(), any(), any(), anyInt(), eq(10), any(), any(), any())
-            ).thenReturn(new FilterValuesPage(Collections.emptyList(), null));
+            ).thenReturn(new FilterValuesPage(Collections.emptyList(), null, 0L));
 
             useCase.execute(new GetFilterValuesUseCase.Input(AUDIT_INFO, "CONSUMER_IP", null, null, 1, 10, null));
 
@@ -550,7 +574,7 @@ class GetFilterValuesUseCaseTest {
                     Optional.empty()
                 )
             );
-            var esPage = new FilterValuesPage(List.of(new FilterValue("api-id-1"), new FilterValue("api-id-2")), null);
+            var esPage = new FilterValuesPage(List.of(new FilterValue("api-id-1"), new FilterValue("api-id-2")), null, 2L);
             when(
                 filterValuesQueryService.searchFilterValues(
                     any(),
@@ -616,7 +640,7 @@ class GetFilterValuesUseCaseTest {
 
             when(
                 filterValuesQueryService.searchFilterValues(any(), any(), any(), any(), any(), anyInt(), eq(10), any(), any(), any())
-            ).thenReturn(new FilterValuesPage(Collections.emptyList(), null));
+            ).thenReturn(new FilterValuesPage(Collections.emptyList(), null, 0L));
 
             useCase.execute(new GetFilterValuesUseCase.Input(AUDIT_INFO, "API", from, to, 1, 10, null));
 
@@ -648,7 +672,7 @@ class GetFilterValuesUseCaseTest {
                     Optional.empty()
                 )
             );
-            var esPage = new FilterValuesPage(List.of(new FilterValue("api-id-1"), new FilterValue("api-id-unknown")), null);
+            var esPage = new FilterValuesPage(List.of(new FilterValue("api-id-1"), new FilterValue("api-id-unknown")), null, 2L);
             when(
                 filterValuesQueryService.searchFilterValues(
                     any(),
@@ -693,7 +717,7 @@ class GetFilterValuesUseCaseTest {
                 )
             );
             var afterKey = Map.<String, Object>of("value", "api-id-2");
-            var esPage = new FilterValuesPage(List.of(new FilterValue("api-id-1"), new FilterValue("api-id-2")), afterKey);
+            var esPage = new FilterValuesPage(List.of(new FilterValue("api-id-1"), new FilterValue("api-id-2")), afterKey, 2L);
             when(
                 filterValuesQueryService.searchFilterValues(
                     any(),
@@ -715,6 +739,33 @@ class GetFilterValuesUseCaseTest {
             verifyNoInteractions(filterValueNameResolver);
         }
 
+        /** The dropdowns derive their page count from this total, so a full first page must not read as the last one. */
+        @ParameterizedTest
+        @EnumSource(value = FilterSpec.Name.class, names = { "API", "APPLICATION", "PLAN", "API_PRODUCT" })
+        void should_report_the_total_counted_by_the_store_when_listing_ids_without_a_query(FilterSpec.Name filterName) {
+            when(definitionQueryService.getAllFilters()).thenReturn(List.of(FilterSpecFixtures.keyword(filterName, filterName.name())));
+            var firstPage = new FilterValuesPage(List.of(new FilterValue("id-1"), new FilterValue("id-2")), Map.of("value", "id-2"), 36L);
+            when(
+                filterValuesQueryService.searchFilterValues(
+                    any(),
+                    any(),
+                    eq(filterName),
+                    any(),
+                    any(),
+                    anyInt(),
+                    eq(2),
+                    any(),
+                    any(),
+                    any()
+                )
+            ).thenReturn(firstPage);
+
+            var output = useCase.execute(new GetFilterValuesUseCase.Input(AUDIT_INFO, filterName.name(), null, null, 1, 2, null));
+
+            assertThat(output.valuesPage().data()).hasSize(2);
+            assertThat(output.valuesPage().totalFilteredCount()).isEqualTo(36L);
+        }
+
         @Test
         void should_treat_blank_query_as_no_query_for_id_based() {
             when(contextLoader.load(any(), any(), any())).thenReturn(
@@ -728,7 +779,7 @@ class GetFilterValuesUseCaseTest {
                     Optional.empty()
                 )
             );
-            var esPage = new FilterValuesPage(List.of(new FilterValue("api-id-1")), null);
+            var esPage = new FilterValuesPage(List.of(new FilterValue("api-id-1")), null, 1L);
             when(
                 filterValuesQueryService.searchFilterValues(
                     any(),
@@ -791,7 +842,7 @@ class GetFilterValuesUseCaseTest {
                     Optional.empty()
                 )
             );
-            var esPage = new FilterValuesPage(List.of(new FilterValue("api-id-3")), null);
+            var esPage = new FilterValuesPage(List.of(new FilterValue("api-id-3")), null, 1L);
             when(
                 filterValuesQueryService.searchFilterValues(
                     any(),
@@ -877,7 +928,7 @@ class GetFilterValuesUseCaseTest {
 
         @Test
         void should_resolve_names_for_application_filter() {
-            var esPage = new FilterValuesPage(List.of(new FilterValue("app-id-1")), null);
+            var esPage = new FilterValuesPage(List.of(new FilterValue("app-id-1")), null, 1L);
             when(
                 filterValuesQueryService.searchFilterValues(
                     any(),
@@ -981,7 +1032,7 @@ class GetFilterValuesUseCaseTest {
                     Optional.empty()
                 )
             );
-            var esPage = new FilterValuesPage(List.of(new FilterValue("app-id-1")), null);
+            var esPage = new FilterValuesPage(List.of(new FilterValue("app-id-1")), null, 1L);
             when(
                 filterValuesQueryService.searchFilterValues(
                     any(),
@@ -1027,7 +1078,7 @@ class GetFilterValuesUseCaseTest {
 
         @Test
         void should_resolve_names_for_plan_filter() {
-            var esPage = new FilterValuesPage(List.of(new FilterValue("plan-id-1")), null);
+            var esPage = new FilterValuesPage(List.of(new FilterValue("plan-id-1")), null, 1L);
             when(
                 filterValuesQueryService.searchFilterValues(
                     any(),
@@ -1142,7 +1193,7 @@ class GetFilterValuesUseCaseTest {
                     Optional.empty()
                 )
             );
-            var esPage = new FilterValuesPage(List.of(new FilterValue("plan-id-1")), null);
+            var esPage = new FilterValuesPage(List.of(new FilterValue("plan-id-1")), null, 1L);
             when(
                 filterValuesQueryService.searchFilterValues(
                     any(),
@@ -1188,7 +1239,7 @@ class GetFilterValuesUseCaseTest {
 
         @Test
         void should_resolve_names_via_es_for_api_product_filter_without_query() {
-            var esPage = new FilterValuesPage(List.of(new FilterValue("prod-id-1")), null);
+            var esPage = new FilterValuesPage(List.of(new FilterValue("prod-id-1")), null, 1L);
             when(
                 filterValuesQueryService.searchFilterValues(
                     any(),
@@ -1225,7 +1276,7 @@ class GetFilterValuesUseCaseTest {
             var to = Instant.parse("2025-12-31T23:59:59Z");
             when(
                 filterValuesQueryService.searchFilterValues(any(), any(), any(), any(), any(), anyInt(), eq(10), any(), any(), any())
-            ).thenReturn(new FilterValuesPage(List.of(new FilterValue("prod-id-1")), null));
+            ).thenReturn(new FilterValuesPage(List.of(new FilterValue("prod-id-1")), null, 1L));
             when(filterValueNameResolver.resolveNames(any(), eq(FilterSpec.Name.API_PRODUCT), any())).thenReturn(
                 Map.of("prod-id-1", "My API Product")
             );
@@ -1256,7 +1307,7 @@ class GetFilterValuesUseCaseTest {
 
         @Test
         void should_pass_page_number_for_api_product_without_query() {
-            var esPage = new FilterValuesPage(List.of(new FilterValue("prod-id-3")), null);
+            var esPage = new FilterValuesPage(List.of(new FilterValue("prod-id-3")), null, 1L);
             when(
                 filterValuesQueryService.searchFilterValues(
                     any(),
@@ -1361,7 +1412,7 @@ class GetFilterValuesUseCaseTest {
         @ParameterizedTest
         @ValueSource(strings = { "", "   " })
         void should_treat_empty_or_blank_query_as_no_query_for_api_product(String query) {
-            var esPage = new FilterValuesPage(List.of(new FilterValue("prod-id-1")), null);
+            var esPage = new FilterValuesPage(List.of(new FilterValue("prod-id-1")), null, 1L);
             when(
                 filterValuesQueryService.searchFilterValues(
                     any(),
@@ -1595,7 +1646,7 @@ class GetFilterValuesUseCaseTest {
                     any(),
                     any()
                 )
-            ).thenReturn(new FilterValuesPage(List.of(new FilterValue("GET")), null));
+            ).thenReturn(new FilterValuesPage(List.of(new FilterValue("GET")), null, 1L));
 
             useCase.execute(aim("HTTP_METHOD", null));
 
@@ -1632,7 +1683,7 @@ class GetFilterValuesUseCaseTest {
                     any(),
                     any()
                 )
-            ).thenReturn(new FilterValuesPage(List.of(new FilterValue("GET")), null));
+            ).thenReturn(new FilterValuesPage(List.of(new FilterValue("GET")), null, 1L));
 
             useCase.execute(
                 new GetFilterValuesUseCase.Input(
@@ -1682,7 +1733,7 @@ class GetFilterValuesUseCaseTest {
                     any(),
                     any()
                 )
-            ).thenReturn(new FilterValuesPage(List.of(new FilterValue("orders"), new FilterValue("studio")), null));
+            ).thenReturn(new FilterValuesPage(List.of(new FilterValue("orders"), new FilterValue("studio")), null, 2L));
 
             var output = useCase.execute(aim("API", null));
 
@@ -1718,7 +1769,7 @@ class GetFilterValuesUseCaseTest {
                     eq(Set.of("orders", "native")),
                     eq(new TrafficScope(Set.of(), Set.of("mcp")))
                 )
-            ).thenReturn(new FilterValuesPage(List.of(new FilterValue("orders")), null));
+            ).thenReturn(new FilterValuesPage(List.of(new FilterValue("orders")), null, 1L));
 
             var output = useCase.execute(aim("API", "api"));
 
@@ -1822,7 +1873,7 @@ class GetFilterValuesUseCaseTest {
             when(definitionQueryService.getAllFilters()).thenReturn(List.of(FilterSpecFixtures.keyword(FilterSpec.Name.USER, "End user")));
             when(
                 filterValuesQueryService.searchFilterValues(any(), any(), any(), any(), any(), anyInt(), eq(10), any(), any(), any())
-            ).thenReturn(new FilterValuesPage(Collections.emptyList(), null));
+            ).thenReturn(new FilterValuesPage(Collections.emptyList(), null, 0L));
         }
 
         @Test
@@ -1833,6 +1884,73 @@ class GetFilterValuesUseCaseTest {
                 )
                 .hasMessage("Filter 'USER' needs the organization setting 'logging.user.displayed'");
             verifyNoInteractions(contextLoader, filterValuesQueryService);
+        }
+
+        @Test
+        void should_refuse_listing_kafka_principals_before_reading_any_api_or_value_while_the_organization_does_not_display_end_users() {
+            when(definitionQueryService.getAllFilters()).thenReturn(
+                List.of(FilterSpecFixtures.keyword(FilterSpec.Name.NATIVE_PRINCIPAL, "Kafka Principal"))
+            );
+
+            assertThatThrownBy(() ->
+                useCase.execute(new GetFilterValuesUseCase.Input(AUDIT_INFO, "NATIVE_PRINCIPAL", null, null, 1, 10, null))
+            )
+                .isInstanceOfSatisfying(InvalidQueryException.class, refusal ->
+                    assertThat(refusal.getTechnicalCode()).isEqualTo("observability.filter.end_user_not_displayed")
+                )
+                .hasMessage("Filter 'NATIVE_PRINCIPAL' needs the organization setting 'logging.user.displayed'");
+            verifyNoInteractions(contextLoader, filterValuesQueryService);
+        }
+
+        @Test
+        void should_refuse_listing_the_principal_additional_metric_before_reading_any_api_or_value_while_the_organization_does_not_display_end_users() {
+            // The additional metric holding the principal reaches the same stored values as NATIVE_PRINCIPAL.
+            assertThatThrownBy(() ->
+                useCase.execute(
+                    new GetFilterValuesUseCase.Input(
+                        AUDIT_INFO,
+                        "additional-metrics.keyword_native-kafka_principal",
+                        null,
+                        null,
+                        1,
+                        10,
+                        null
+                    )
+                )
+            )
+                .isInstanceOfSatisfying(InvalidQueryException.class, refusal ->
+                    assertThat(refusal.getTechnicalCode()).isEqualTo("observability.filter.end_user_not_displayed")
+                )
+                .hasMessage("Filter 'NATIVE_PRINCIPAL' needs the organization setting 'logging.user.displayed'");
+            verifyNoInteractions(contextLoader, filterValuesQueryService);
+        }
+
+        @Test
+        void should_list_kafka_principals_while_the_organization_displays_end_users() {
+            when(definitionQueryService.getAllFilters()).thenReturn(
+                List.of(FilterSpecFixtures.keyword(FilterSpec.Name.NATIVE_PRINCIPAL, "Kafka Principal"))
+            );
+            when(
+                parametersQueryService.findAsBoolean(
+                    Key.LOGGING_USER_DISPLAYED,
+                    new ParameterContext(null, AUDIT_INFO.organizationId(), ParameterReferenceType.ORGANIZATION)
+                )
+            ).thenReturn(true);
+
+            useCase.execute(new GetFilterValuesUseCase.Input(AUDIT_INFO, "NATIVE_PRINCIPAL", null, null, 1, 10, null));
+
+            verify(filterValuesQueryService).searchFilterValues(
+                any(),
+                any(),
+                eq(FilterSpec.Name.NATIVE_PRINCIPAL),
+                any(),
+                any(),
+                anyInt(),
+                eq(10),
+                any(),
+                any(),
+                any()
+            );
         }
 
         @Test
@@ -1902,7 +2020,7 @@ class GetFilterValuesUseCaseTest {
         void should_list_the_values_stored_under_a_keyword_field_read_as_an_aggregate() {
             when(
                 filterValuesQueryService.searchFilterValues(any(), any(), any(), any(), any(), anyInt(), eq(10), any(), any(), any())
-            ).thenReturn(new FilterValuesPage(List.of(new FilterValue("high")), null));
+            ).thenReturn(new FilterValuesPage(List.of(new FilterValue("high")), null, 1L));
 
             var output = useCase.execute(new GetFilterValuesUseCase.Input(AUDIT_INFO, TIER, null, null, 1, 10, null));
 
@@ -1927,7 +2045,7 @@ class GetFilterValuesUseCaseTest {
             when(analyticsQueryContextProvider.identifiesCaller(any())).thenReturn(true);
             when(
                 filterValuesQueryService.searchFilterValues(any(), any(), any(), any(), any(), anyInt(), eq(10), any(), any(), any())
-            ).thenReturn(new FilterValuesPage(List.of(), null));
+            ).thenReturn(new FilterValuesPage(List.of(), null, 0L));
 
             useCase.execute(
                 new GetFilterValuesUseCase.Input(AUDIT_INFO, "additional-metrics.keyword_native-kafka_client-id", null, null, 1, 10, null)
@@ -1940,7 +2058,7 @@ class GetFilterValuesUseCaseTest {
         void should_list_the_values_stored_under_a_custom_key_no_document_may_carry_yet_read_as_an_aggregate() {
             when(
                 filterValuesQueryService.searchFilterValues(any(), any(), any(), any(), any(), anyInt(), eq(10), any(), any(), any())
-            ).thenReturn(new FilterValuesPage(List.of(), null));
+            ).thenReturn(new FilterValuesPage(List.of(), null, 0L));
 
             var output = useCase.execute(new GetFilterValuesUseCase.Input(AUDIT_INFO, "custom.fraud-tier", null, null, 1, 10, null));
 

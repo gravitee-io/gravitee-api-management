@@ -20,6 +20,9 @@ import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -36,7 +39,10 @@ import lombok.NoArgsConstructor;
 @Builder(toBuilder = true)
 public class Dashboard {
 
-    private static final String END_USER = FilterSpec.Name.USER.name();
+    private static final Set<String> END_USER = Stream.of(FilterSpec.Name.values())
+        .filter(FilterSpec.Name::isEndUser)
+        .map(Enum::name)
+        .collect(Collectors.toUnmodifiableSet());
 
     private String id;
     private String environmentId;
@@ -49,7 +55,7 @@ public class Dashboard {
 
     /** Whether a widget's condition or per-metric condition holds an end-user value: the identity itself. */
     public boolean holdsEndUserValues() {
-        return widgetFilters().anyMatch(filter -> END_USER.equals(filter.getName()) && filter.getValue() != null);
+        return widgetFilters().anyMatch(filter -> namesEndUser(filter) && filter.getValue() != null);
     }
 
     /** A copy whose end-user conditions keep their name and operator but lose their value. */
@@ -60,13 +66,17 @@ public class Dashboard {
         return toBuilder().widgets(widgets.stream().map(Dashboard::withoutEndUserValues).toList()).build();
     }
 
-    /** Whether a widget's request names the end user ({@code USER}) as a condition, a per-metric condition or a facet. */
-    public boolean namesEndUser() {
+    /**
+     * The first end-user field ({@link FilterSpec.Name#isEndUser()}) a widget's request names as a condition, a per-metric
+     * condition or a facet.
+     */
+    public Optional<FilterSpec.Name> endUserNamed() {
         return Stream.ofNullable(widgets)
             .flatMap(List::stream)
             .map(DashboardWidget::getRequest)
             .filter(Objects::nonNull)
-            .anyMatch(DashboardWidgetRequestMapper::namesEndUser);
+            .flatMap(request -> DashboardWidgetRequestMapper.endUserNamed(request).stream())
+            .findFirst();
     }
 
     private Stream<DashboardWidget.Filter> widgetFilters() {
@@ -77,6 +87,10 @@ public class Dashboard {
             .flatMap(request -> Stream.ofNullable(request.getMetrics()).flatMap(List::stream))
             .flatMap(metric -> Stream.ofNullable(metric.getFilters()).flatMap(List::stream));
         return Stream.concat(requestFilters, metricFilters);
+    }
+
+    private static boolean namesEndUser(DashboardWidget.Filter filter) {
+        return filter.getName() != null && END_USER.contains(filter.getName());
     }
 
     private static DashboardWidget withoutEndUserValues(DashboardWidget widget) {
@@ -103,9 +117,7 @@ public class Dashboard {
         }
         return filters
             .stream()
-            .map(filter ->
-                END_USER.equals(filter.getName()) ? new DashboardWidget.Filter(filter.getName(), filter.getOperator(), null) : filter
-            )
+            .map(filter -> namesEndUser(filter) ? new DashboardWidget.Filter(filter.getName(), filter.getOperator(), null) : filter)
             .toList();
     }
 }

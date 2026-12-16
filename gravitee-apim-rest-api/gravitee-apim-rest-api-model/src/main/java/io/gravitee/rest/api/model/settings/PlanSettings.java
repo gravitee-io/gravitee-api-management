@@ -18,6 +18,9 @@ package io.gravitee.rest.api.model.settings;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import io.gravitee.rest.api.model.annotations.ParameterKey;
 import io.gravitee.rest.api.model.parameters.Key;
+import io.gravitee.rest.api.model.settings.plan.ApiKeyRenewal;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
 
 /**
  * @author Florent CHAMFROY (florent.chamfroy at graviteesource.com)
@@ -26,6 +29,7 @@ import io.gravitee.rest.api.model.parameters.Key;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class PlanSettings {
 
+    @Valid
     private PlanSecurity security;
 
     public PlanSettings() {
@@ -53,6 +57,10 @@ public class PlanSettings {
 
         @ParameterKey(Key.PLAN_SECURITY_APIKEY_SHARED_ALLOWED)
         private Enabled sharedApiKey;
+
+        @Valid
+        @NotNull
+        private ApiKeyRenewal apiKeyRenewal = new ApiKeyRenewal();
 
         @ParameterKey(Key.PLAN_SECURITY_OAUTH2_ENABLED)
         private Enabled oauth2;
@@ -139,6 +147,14 @@ public class PlanSettings {
 
         public void setPush(Enabled push) {
             this.push = push;
+        }
+
+        public ApiKeyRenewal getApiKeyRenewal() {
+            return apiKeyRenewal;
+        }
+
+        public void setApiKeyRenewal(ApiKeyRenewal apiKeyRenewal) {
+            this.apiKeyRenewal = apiKeyRenewal;
         }
     }
 }

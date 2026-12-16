@@ -29,6 +29,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.gravitee.common.http.HttpMethod;
+import io.gravitee.common.http.HttpStatusCode;
 import io.gravitee.common.util.LinkedMultiValueMap;
 import io.gravitee.gateway.api.http.HttpHeaders;
 import io.gravitee.gateway.reactive.api.ExecutionFailure;
@@ -120,6 +121,7 @@ class WebSocketConnectorTest {
     private volatile Buffer backendBytesAfterHandshake;
     private CompletableFuture<Void> backendConnectionClosed;
     private final List<Map<String, String>> backendHandshakes = new CopyOnWriteArrayList<>();
+    private final List<String> backendRequestTargets = new CopyOnWriteArrayList<>();
     private HttpProxyEndpointConnectorSharedConfiguration sharedConfiguration;
     private HttpProxyEndpointConnectorConfiguration configuration;
 
@@ -141,6 +143,7 @@ class WebSocketConnectorTest {
         backendBytesAfterHandshake = null;
         backendConnectionClosed = new CompletableFuture<>();
         backendHandshakes.clear();
+        backendRequestTargets.clear();
         backend = vertx.getDelegate().createNetServer().connectHandler(this::answerHandshakeLikeRfc7692Server);
         backend.listen(0).toCompletionStage().toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
 
@@ -328,6 +331,74 @@ class WebSocketConnectorTest {
     }
 
     @Test
+    void should_reject_with_400_when_query_has_an_illegal_character() {
+        final Logger logger = mock(Logger.class);
+        when(ctx.withLogger(any())).thenReturn(logger);
+        givenQueryParameter("api-version", "<");
+
+        connect();
+
+        verify(ctx).interruptWith(
+            argThat(
+                (ExecutionFailure failure) ->
+                    failure.statusCode() == HttpStatusCode.BAD_REQUEST_400 &&
+                    "HTTP_PROXY_WEBSOCKET_INVALID_URI".equals(failure.key()) &&
+                    "Invalid WebSocket request URI".equals(failure.message())
+            )
+        );
+        verify(callerWebSocket, never()).upgrade();
+        assertThat(backendHandshakes).isEmpty();
+        // The reason names the violation; the raw query (a token, possibly) stays out of the log line.
+        verify(logger).debug(
+            eq("Rejecting WebSocket upgrade to {}: the request URI is not valid ({}, index {})"),
+            argThat((Object uri) -> uri.toString().contains("api-version=***") && !uri.toString().contains("<")),
+            eq("Illegal character in query"),
+            eq(16)
+        );
+    }
+
+    @Test
+    void should_not_exhaust_the_endpoint_pool_with_illegal_query_requests() {
+        sharedConfiguration.getHttpOptions().setMaxConcurrentConnections(1);
+        final LinkedMultiValueMap<String, String> parameters = givenQueryParameter("api-version", "<");
+
+        final WebSocketConnector connector = newConnector();
+        for (int attempt = 0; attempt < 3; attempt++) {
+            connect(connector);
+        }
+        verify(callerWebSocket, never()).upgrade();
+        assertThat(backendHandshakes).isEmpty();
+
+        parameters.clear();
+        connect(connector);
+
+        verify(callerWebSocket).upgrade();
+        verify(ctx, never()).interruptWith(argThat((ExecutionFailure failure) -> failure.statusCode() != HttpStatusCode.BAD_REQUEST_400));
+    }
+
+    @Test
+    void should_reject_illegal_character_in_path() {
+        when(request.pathInfo()).thenReturn("/a<b");
+
+        connect();
+
+        verify(ctx).interruptWith(argThat((ExecutionFailure failure) -> failure.statusCode() == HttpStatusCode.BAD_REQUEST_400));
+        verify(callerWebSocket, never()).upgrade();
+        assertThat(backendHandshakes).isEmpty();
+    }
+
+    @Test
+    void should_forward_encoded_query_unchanged() throws Exception {
+        givenQueryParameter("api-version", "%3C");
+
+        connect();
+
+        verify(ctx, never()).interruptWith(any(ExecutionFailure.class));
+        verify(callerWebSocket).upgrade();
+        assertThat(backendRequestTargets).anyMatch(target -> target.contains("api-version=%3C") && !target.contains("api-version=<"));
+    }
+
+    @Test
     void should_not_close_caller_again_when_already_closed() throws Exception {
         when(callerServerWebSocket.isClosed()).thenReturn(true);
         backendBytesAfterHandshake = Buffer.buffer(new byte[] { (byte) 0x83, 0 });
@@ -341,8 +412,23 @@ class WebSocketConnectorTest {
         verify(callerServerWebSocket, never()).close(anyShort());
     }
 
+    private LinkedMultiValueMap<String, String> givenQueryParameter(String name, String value) {
+        final LinkedMultiValueMap<String, String> parameters = new LinkedMultiValueMap<>();
+        parameters.add(name, value);
+        when(request.parameters()).thenReturn(parameters);
+        return parameters;
+    }
+
+    private WebSocketConnector newConnector() {
+        return new WebSocketConnector(configuration, sharedConfiguration, new HttpClientFactory(), new WebSocketClientFactory());
+    }
+
     private void connect() {
-        new WebSocketConnector(configuration, sharedConfiguration, new HttpClientFactory(), new WebSocketClientFactory())
+        connect(newConnector());
+    }
+
+    private void connect(WebSocketConnector connector) {
+        connector
             .connect(ctx)
             // The gateway subscribes on an event loop. From the test thread, the backend handshake can complete before the
             // connector registers its handlers, and Vert.x drops the error and close events raised in between.
@@ -370,6 +456,7 @@ class WebSocketConnectorTest {
                 return;
             }
             answered.set(true);
+            backendRequestTargets.add(head.lines().findFirst().orElse(""));
             final String key = header(head, "Sec-WebSocket-Key");
             final String offer = header(head, "Sec-WebSocket-Extensions");
             backendReceivedExtensions.complete(offer);

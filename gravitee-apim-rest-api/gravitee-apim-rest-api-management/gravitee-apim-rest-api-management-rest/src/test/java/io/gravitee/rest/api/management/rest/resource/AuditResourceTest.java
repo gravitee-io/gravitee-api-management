@@ -32,10 +32,10 @@ import io.gravitee.node.api.license.LicenseManager;
 import io.gravitee.repository.management.model.Audit;
 import io.gravitee.rest.api.model.audit.AuditEntity;
 import io.gravitee.rest.api.model.audit.AuditQuery;
+import jakarta.inject.Inject;
 import jakarta.ws.rs.core.GenericType;
 import jakarta.ws.rs.core.Response;
 import java.util.*;
-import javax.inject.Inject;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -196,6 +196,16 @@ public class AuditResourceTest extends AbstractResourceTest {
                 "\"GUARDRAIL_ROLLED_BACK\"",
                 "\"GUARDRAIL_DELETED\""
             );
+    }
+
+    @Test
+    public void should_list_the_logs_export_page_read_event() {
+        // When
+        final Response response = envTarget().path("events").request().get();
+
+        // Then
+        assertEquals(HttpStatusCode.OK_200, response.getStatus());
+        assertThat(response.readEntity(String.class)).as("listed audit events").contains("\"LOGS_EXPORT_PAGE_READ\"");
     }
 
     @Test

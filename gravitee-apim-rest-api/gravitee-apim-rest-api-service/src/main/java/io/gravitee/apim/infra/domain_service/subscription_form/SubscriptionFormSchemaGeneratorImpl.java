@@ -29,6 +29,7 @@ import io.gravitee.apim.core.subscription_form.model.SubscriptionFormSchema.Sele
 import io.gravitee.apim.core.subscription_form.model.SubscriptionFormSchema.TextareaField;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -44,7 +45,7 @@ import org.springframework.stereotype.Service;
  * {@code gmd-input}, {@code gmd-textarea}, {@code gmd-select}, {@code gmd-radio},
  * {@code gmd-checkbox}, {@code gmd-checkbox-group}.</p>
  *
- * <p>UI-only attributes (label, placeholder, disabled, rows, type) are
+ * <p>UI-only attributes (label, placeholder, disabled, rows, type, searchable) are
  * intentionally not captured in the schema.</p>
  *
  * @author Gravitee.io Team
@@ -110,19 +111,15 @@ public class SubscriptionFormSchemaGeneratorImpl implements SubscriptionFormSche
                 .maxLength(parseNullableInt(el, "maxlength"))
                 .build();
             case "gmd-select" -> {
-                var parsed = parseOptions(el, fieldKey);
-                yield switch (parsed) {
-                    case ParsedOptions.NoOptions ignored -> SelectField.builder().fieldKey(fieldKey).required(required).build();
-                    case ParsedOptions.StaticOptions(var values) -> SelectField.builder()
-                        .fieldKey(fieldKey)
-                        .required(required)
-                        .options(values)
-                        .build();
-                    case ParsedOptions.DynamicOptionsParsed(var dynamicOptions) -> SelectField.builder()
-                        .fieldKey(fieldKey)
-                        .required(required)
-                        .dynamicOptions(dynamicOptions)
-                        .build();
+                var builder = SelectField.builder()
+                    .fieldKey(fieldKey)
+                    .required(required)
+                    .multiple(parseFlag(el, "multiple"))
+                    .addTag(parseFlag(el, "add-tag", "addtag"));
+                yield switch (parseOptions(el, fieldKey)) {
+                    case ParsedOptions.NoOptions ignored -> builder.build();
+                    case ParsedOptions.StaticOptions(var values) -> builder.options(values).build();
+                    case ParsedOptions.DynamicOptionsParsed(var dynamicOptions) -> builder.dynamicOptions(dynamicOptions).build();
                 };
             }
             case "gmd-radio" -> {
@@ -151,7 +148,7 @@ public class SubscriptionFormSchemaGeneratorImpl implements SubscriptionFormSche
             case "gmd-checkbox" -> CheckboxField.builder()
                 .fieldKey(fieldKey)
                 .required(required)
-                .readonlyValue(parseReadonlyValue(el, fieldKey))
+                .readonlyValue(parseCheckboxReadonlyValue(el, fieldKey))
                 .build();
             case "gmd-checkbox-group" -> {
                 var parsed = parseOptions(el, fieldKey);
@@ -179,6 +176,29 @@ public class SubscriptionFormSchemaGeneratorImpl implements SubscriptionFormSche
             throw invalidDefinition("Readonly field '" + fieldKey + "' (" + el.tagName() + ") must have a 'value' attribute");
         }
         return readonly ? el.attr("value").trim() : null;
+    }
+
+    /** An unchecked read-only checkbox sends its false-value, as the GMD component does. */
+    private String parseCheckboxReadonlyValue(Element el, String fieldKey) {
+        String readonlyValue = parseReadonlyValue(el, fieldKey);
+        if (readonlyValue == null || Boolean.parseBoolean(readonlyValue)) {
+            return readonlyValue;
+        }
+        return firstPresentAttribute(el, "false-value", "falsevalue").map(String::trim).orElse(readonlyValue);
+    }
+
+    /**
+     * Reads an HTML boolean attribute as the GMD component does: present means on ({@code multiple},
+     * {@code multiple="true"}), unless its value is {@code false}. Several names are spellings of one attribute.
+     */
+    private boolean parseFlag(Element el, String... names) {
+        return firstPresentAttribute(el, names)
+            .map(value -> !"false".equalsIgnoreCase(value.trim()))
+            .orElse(false);
+    }
+
+    private Optional<String> firstPresentAttribute(Element el, String... names) {
+        return Arrays.stream(names).filter(el::hasAttr).findFirst().map(el::attr);
     }
 
     private sealed interface ParsedOptions

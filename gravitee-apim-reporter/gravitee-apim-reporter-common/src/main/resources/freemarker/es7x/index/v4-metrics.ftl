@@ -18,89 +18,89 @@
 <#-- @ftlvariable name="documentId" type="java.lang.String" -->
 <#-- @ftlvariable name="connectionPhase" type="java.lang.String" -->
 <#if index??>
-{ "${bulkOperation}" : { "_index" : "${index}", "_id" : "${documentId}"<#if pipeline??>, "pipeline" : "${pipeline}"</#if>} }
+{ "${bulkOperation?json_string}" : { "_index" : "${index?json_string}", "_id" : "${documentId?json_string}"<#if pipeline??>, "pipeline" : "${pipeline?json_string}"</#if>} }
 </#if>
 <@compress single_line=true>
 {
-  "gateway":"${gateway}"
+  "gateway":"${gateway?json_string}"
   <#if !index??>
-  ,"_id" : "${documentId}"
+  ,"_id" : "${documentId?json_string}"
   ,"type": "v4-metrics"
-  ,"date" : "${date}"
+  ,"date" : "${date?json_string}"
   </#if>
-  ,"@timestamp":"${@timestamp}"
-  ,"request-id":"${metrics.getRequestId()}"
+  ,"@timestamp":"${@timestamp?json_string}"
+  ,"request-id":"${metrics.getRequestId()?json_string}"
   <#if metrics.getTraceId()?has_content>
-  ,"trace-id":"${metrics.getTraceId()}"
+  ,"trace-id":"${metrics.getTraceId()?json_string}"
   </#if>
   <#if metrics.getSpanId()?has_content>
-  ,"span-id":"${metrics.getSpanId()}"
+  ,"span-id":"${metrics.getSpanId()?json_string}"
   </#if>
   <#if metrics.getClientIdentifier()??>
-  ,"client-identifier":"${metrics.getClientIdentifier()}"
+  ,"client-identifier":"${metrics.getClientIdentifier()?json_string}"
   </#if>
   <#if metrics.getTransactionId()??>
-  ,"transaction-id":"${metrics.getTransactionId()}"
+  ,"transaction-id":"${metrics.getTransactionId()?json_string}"
   </#if>
   <#if metrics.getDecisionId()?? && metrics.getDecisionId()?has_content>
-  ,"decision-id":[<#list metrics.getDecisionId() as decisionId>"${decisionId?j_string}"<#sep>,</#sep></#list>]
+  ,"decision-id":[<#list metrics.getDecisionId() as decisionId>"${decisionId?json_string}"<#sep>,</#sep></#list>]
   </#if>
   <#if metrics.getApiId()??>
-  ,"api-id":"${metrics.getApiId()}"
+  ,"api-id":"${metrics.getApiId()?json_string}"
   </#if>
   <#if metrics.getApiName()??>
-  ,"api-name":"${metrics.getApiName()?j_string}"
+  ,"api-name":"${metrics.getApiName()?json_string}"
   </#if>
   <#if metrics.getApiProductId()??>
-  ,"api-product-id":"${metrics.getApiProductId()?j_string}"
+  ,"api-product-id":"${metrics.getApiProductId()?json_string}"
   </#if>
   <#if metrics.getOrganizationId()??>
-    ,"org-id":"${metrics.getOrganizationId()}"
+    ,"org-id":"${metrics.getOrganizationId()?json_string}"
   </#if>
   <#if metrics.getEnvironmentId()??>
-    ,"env-id":"${metrics.getEnvironmentId()}"
+    ,"env-id":"${metrics.getEnvironmentId()?json_string}"
   </#if>
   <#if metrics.getPlanId()??>
-  ,"plan-id":"${metrics.getPlanId()}"
+  ,"plan-id":"${metrics.getPlanId()?json_string}"
   </#if>
   <#if metrics.getApplicationId()??>
-  ,"application-id":"${metrics.getApplicationId()}"
+  ,"application-id":"${metrics.getApplicationId()?json_string}"
   </#if>
   <#if metrics.getApplicationName()??>
-  ,"application-name":"${metrics.getApplicationName()?j_string}"
+  ,"application-name":"${metrics.getApplicationName()?json_string}"
   </#if>
   <#if metrics.getSubscriptionId()??>
-  ,"subscription-id":"${metrics.getSubscriptionId()}"
+  ,"subscription-id":"${metrics.getSubscriptionId()?json_string}"
   </#if>
   <#if metrics.getTenant()??>
-  ,"tenant":"${metrics.getTenant()}"
+  ,"tenant":"${metrics.getTenant()?json_string}"
   </#if>
   <#if metrics.getZone()??>
-  ,"zone":"${metrics.getZone()}"
+  ,"zone":"${metrics.getZone()?json_string}"
   </#if>
   <#if metrics.getHttpMethod()??>
   ,"http-method":${metrics.getHttpMethod().code()?c}
   </#if>
   <#if metrics.getLocalAddress()??>
-  ,"local-address":"${metrics.getLocalAddress()}"
+  ,"local-address":"${metrics.getLocalAddress()?json_string}"
   </#if>
   <#if metrics.getRemoteAddress()??>
-  ,"remote-address":"${metrics.getRemoteAddress()}"
+  ,"remote-address":"${metrics.getRemoteAddress()?json_string}"
   </#if>
   <#if metrics.getHost()??>
-  ,"host":"${metrics.getHost()}"
+  ,"host":"${metrics.getHost()?json_string}"
   </#if>
   <#if metrics.getUri()??>
-  ,"uri":"${metrics.getUri()?j_string}"
+  ,"uri":"${metrics.getUri()?json_string}"
   </#if>
   <#if metrics.getPathInfo()??>
-  ,"path-info":"${metrics.getPathInfo()}"
+  ,"path-info":"${metrics.getPathInfo()?json_string}"
   </#if>
   <#if metrics.getMappedPath()??>
-  ,"mapped-path":"${metrics.getMappedPath()}"
+  ,"mapped-path":"${metrics.getMappedPath()?json_string}"
   </#if>
   <#if metrics.getUserAgent()?? && pipeline?has_content>
-  ,"user-agent":"${metrics.getUserAgent()?j_string}"
+  ,"user-agent":"${metrics.getUserAgent()?json_string}"
   <#else>
   ,"user-agent":""
   </#if>
@@ -109,13 +109,13 @@
   </#if>
   ,"request-ended":"${metrics.isRequestEnded()?c}"
   <#if connectionPhase??>
-  ,"connection-phase":"${connectionPhase}"
+  ,"connection-phase":"${connectionPhase?json_string}"
   </#if>
   <#if metrics.getEntrypointId()??>
-    ,"entrypoint-id":"${metrics.getEntrypointId()?j_string}"
+    ,"entrypoint-id":"${metrics.getEntrypointId()?json_string}"
   </#if>
   <#if metrics.getEndpoint()??>
-  ,"endpoint":"${metrics.getEndpoint()?j_string}"
+  ,"endpoint":"${metrics.getEndpoint()?json_string}"
   </#if>
   <#if endpointResponseTimeMs??>
   ,"endpoint-response-time-ms":${endpointResponseTimeMs}
@@ -154,36 +154,36 @@
   ,"gateway-latency-ns":${gatewayLatencyNs}
   </#if>
   <#if metrics.getUser()??>
-  ,"user":"${metrics.getUser()}"
+  ,"user":"${metrics.getUser()?json_string}"
   </#if>
   <#if metrics.getSecurityType()??>
-  ,"security-type":"${metrics.getSecurityType()}"
+  ,"security-type":"${metrics.getSecurityType()?json_string}"
   </#if>
   <#if metrics.getSecurityToken()??>
-  ,"security-token":"${metrics.getSecurityToken()}"
+  ,"security-token":"${metrics.getSecurityToken()?json_string}"
   </#if>
   <#if metrics.getFailure()??>
   <#if metrics.getFailure().getKey()??>
-  ,"error-key":"${metrics.getFailure().getKey()}"
+  ,"error-key":"${metrics.getFailure().getKey()?json_string}"
   </#if>
   <#if metrics.getFailure().getMessage()??>
-  ,"error-message":"${metrics.getFailure().getMessage()?j_string}"
+  ,"error-message":"${metrics.getFailure().getMessage()?json_string}"
   </#if>
   <#if metrics.getFailure().getComponentType()??>
-  ,"error-component-type":"${metrics.getFailure().getComponentType()}"
+  ,"error-component-type":"${metrics.getFailure().getComponentType()?json_string}"
   </#if>
   <#if metrics.getFailure().getComponentName()??>
-  ,"error-component-name":"${metrics.getFailure().getComponentName()}"
+  ,"error-component-name":"${metrics.getFailure().getComponentName()?json_string}"
   </#if>
   </#if>
   <#if metrics.getWarnings()?? && metrics.getWarnings()?has_content>
   ,"warnings": [
   <#list metrics.getWarnings() as warning>
     {
-      "key":"${warning.getKey()}",
-      "message":"${warning.getMessage()?j_string}",
-      "component-type":"${warning.getComponentType()}",
-      "component-name":"${warning.getComponentName()}"
+      "key":"${warning.getKey()?json_string}",
+      "message":"${warning.getMessage()?json_string}",
+      "component-type":"${warning.getComponentType()?json_string}",
+      "component-name":"${warning.getComponentName()?json_string}"
     }<#sep>,
   </#list>
   ]
@@ -191,7 +191,7 @@
   <#if metrics.getCustomMetrics()??>
   ,"custom": {
   <#list metrics.getCustomMetrics() as propKey, propValue>
-    "${propKey}":"${propValue?j_string}"<#sep>,</#sep>
+    "${propKey?json_string}":"${propValue?json_string}"<#sep>,</#sep>
   </#list>
   }
   </#if>
@@ -200,42 +200,42 @@
     <#assign additionalMetrics = []>
     <#if (metrics.longAdditionalMetrics())??>
       <#list metrics.longAdditionalMetrics() as propKey, propValue>
-        <#assign additionalMetrics = additionalMetrics + ['"' + propKey + '":' + propValue]>
+        <#assign additionalMetrics = additionalMetrics + ['"' + propKey?json_string + '":' + propValue]>
       </#list>
     </#if>
     <#if (metrics.doubleAdditionalMetrics())??>
       <#list metrics.doubleAdditionalMetrics() as propKey, propValue>
-        <#assign additionalMetrics = additionalMetrics + ['"' + propKey + '":' + propValue]>
+        <#assign additionalMetrics = additionalMetrics + ['"' + propKey?json_string + '":' + propValue]>
       </#list>
     </#if>
     <#if (metrics.keywordAdditionalMetrics())??>
       <#list metrics.keywordAdditionalMetrics() as propKey, propValue>
-        <#assign additionalMetrics = additionalMetrics + ['"' + propKey + '":"' + propValue?j_string + '"']>
+        <#assign additionalMetrics = additionalMetrics + ['"' + propKey?json_string + '":"' + propValue?json_string + '"']>
       </#list>
     </#if>
     <#if (metrics.keywordListAdditionalMetrics())??>
       <#list metrics.keywordListAdditionalMetrics() as propKey, propValues>
-        <#assign additionalMetrics = additionalMetrics + ['"' + propKey + '":[' + propValues?map(v -> '"' + v?j_string + '"')?join(',') + ']']>
+        <#assign additionalMetrics = additionalMetrics + ['"' + propKey?json_string + '":[' + propValues?map(v -> '"' + v?json_string + '"')?join(',') + ']']>
       </#list>
     </#if>
     <#if (metrics.boolAdditionalMetrics())??>
       <#list metrics.boolAdditionalMetrics() as propKey, propValue>
-        <#assign additionalMetrics = additionalMetrics + ['"' + propKey + '":' + propValue?string('true', 'false')]>
+        <#assign additionalMetrics = additionalMetrics + ['"' + propKey?json_string + '":' + propValue?string('true', 'false')]>
       </#list>
     </#if>
     <#if (metrics.intAdditionalMetrics())??>
       <#list metrics.intAdditionalMetrics() as propKey, propValue>
-        <#assign additionalMetrics = additionalMetrics + ['"' + propKey + '":' + propValue]>
+        <#assign additionalMetrics = additionalMetrics + ['"' + propKey?json_string + '":' + propValue]>
       </#list>
     </#if>
     <#if (metrics.stringAdditionalMetrics())??>
       <#list metrics.stringAdditionalMetrics() as propKey, propValue>
-        <#assign additionalMetrics = additionalMetrics + ['"' + propKey + '":"' + propValue?j_string + '"']>
+        <#assign additionalMetrics = additionalMetrics + ['"' + propKey?json_string + '":"' + propValue?json_string + '"']>
       </#list>
     </#if>
     <#if (metrics.jsonAdditionalMetrics())??>
       <#list metrics.jsonAdditionalMetrics() as propKey, propValue>
-        <#assign additionalMetrics = additionalMetrics + ['"' + propKey + '":"' + propValue?js_string + '"']>
+        <#assign additionalMetrics = additionalMetrics + ['"' + propKey?json_string + '":"' + propValue?json_string + '"']>
       </#list>
     </#if>
     ${additionalMetrics?join(',')}

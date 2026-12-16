@@ -714,6 +714,8 @@ swagger:
 user:
   login:
     # Create a default application when user connects to the portal for the very first time (default true)
+    # false turns the creation off in every environment and locks the per-environment setting;
+    # true leaves the creation to each environment's setting.
     #defaultApplication: true
 
   # Password complexity validation policy

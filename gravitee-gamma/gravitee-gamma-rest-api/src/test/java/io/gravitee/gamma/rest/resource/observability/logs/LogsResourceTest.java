@@ -31,11 +31,16 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import io.gravitee.apim.core.observability.model.AdditionalMetricField;
 import io.gravitee.common.http.HttpStatusCode;
+import io.gravitee.gamma.rest.core.guardrail.GuardrailAuditFixture;
+import io.gravitee.gamma.rest.core.observability.analytics.model.DataKind;
+import io.gravitee.gamma.rest.core.observability.analytics.port.service_provider.ObservabilityAnalyticsDataPort;
+import io.gravitee.gamma.rest.core.observability.capabilities.domain_service.LogsReadDomainService;
 import io.gravitee.gamma.rest.core.observability.filter.domain_service.EndUserDisplayDomainService;
 import io.gravitee.gamma.rest.core.observability.filter.domain_service.ObservabilityFilterValidator;
 import io.gravitee.gamma.rest.core.observability.filter.model.ApiType;
 import io.gravitee.gamma.rest.core.observability.filter.model.FilterCondition;
 import io.gravitee.gamma.rest.core.observability.logs.domain_service.AccessibleApiScopeDomainService;
+import io.gravitee.gamma.rest.core.observability.logs.domain_service.LogsExportAuditDomainService;
 import io.gravitee.gamma.rest.core.observability.logs.exception.InvalidLogsExportException;
 import io.gravitee.gamma.rest.core.observability.logs.model.AuthzDecision;
 import io.gravitee.gamma.rest.core.observability.logs.model.ExportLimits;
@@ -229,6 +234,27 @@ class LogsResourceTest extends AbstractResourceTest {
             JsonNode body = response.readEntity(JsonNode.class);
             assertThat(body.get("data").get(0).get("traceId").asText()).isEqualTo("4bf92f3577b34da6a3ce929d0e0e4736");
             assertThat(body.get("data").get(1).has("traceId")).isFalse();
+        }
+
+        @Test
+        void should_emit_the_kafka_principal_only_on_a_row_that_carries_it() {
+            var withPrincipal = LogEntry.builder()
+                .apiId("api-1")
+                .requestId("req-1")
+                .clientId("rdkafka")
+                .principal("orders-service")
+                .build();
+            var withoutPrincipal = LogEntry.builder().apiId("api-1").requestId("req-2").clientId("rdkafka").build();
+            when(searchLogsUseCase.execute(any())).thenReturn(
+                searchOutput(new LogsPage(List.of(withPrincipal, withoutPrincipal), 2), 1, 20)
+            );
+
+            Response response = rootTarget("search").request().post(Entity.entity(Map.of(), MediaType.APPLICATION_JSON_TYPE));
+
+            JsonNode body = response.readEntity(JsonNode.class);
+            assertThat(body.get("data").get(0).get("principal").asText()).isEqualTo("orders-service");
+            assertThat(body.get("data").get(0).get("clientId").asText()).isEqualTo("rdkafka");
+            assertThat(body.get("data").get(1).has("principal")).isFalse();
         }
 
         @Test
@@ -609,6 +635,22 @@ class LogsResourceTest extends AbstractResourceTest {
         }
 
         @Test
+        void should_hand_an_export_page_the_caller_its_audit_entry_names() {
+            when(searchLogsUseCase.execute(any())).thenReturn(
+                new SearchObservabilityLogsUseCase.Output(LogsPage.uncounted(List.of()), 1, 1_000, DEFAULT_EXPORT_LIMITS, false)
+            );
+
+            search(1, 1_000, body(true));
+
+            var captor = ArgumentCaptor.forClass(SearchObservabilityLogsUseCase.Input.class);
+            verify(searchLogsUseCase).execute(captor.capture());
+            var auditInfo = captor.getValue().auditInfo();
+            assertThat(auditInfo.organizationId()).isEqualTo(ORGANIZATION);
+            assertThat(auditInfo.environmentId()).isEqualTo(ENVIRONMENT);
+            assertThat(auditInfo.actor().userId()).isEqualTo(USER_NAME);
+        }
+
+        @Test
         void should_search_the_screen_page_when_the_flag_is_absent() {
             when(searchLogsUseCase.execute(any())).thenReturn(searchOutput(LogsPage.EMPTY, 1, 20));
 
@@ -734,18 +776,61 @@ class LogsResourceTest extends AbstractResourceTest {
         }
 
         /**
-         * The real page rules on a mocked data port. Export refusals come before the logs are read; a search page passes
-         * them and reaches the data port, which lists no API, so it answers an empty page.
+         * The real page rules on a mocked data port, for a caller who reads logs. Export refusals come before the logs are
+         * read; a search page passes them and reaches the data port, which lists no API, so it answers an empty page.
          */
         private SearchObservabilityLogsUseCase realUseCase() {
+            return realUseCase(mock(ObservabilityLogsDataPort.class), true);
+        }
+
+        private SearchObservabilityLogsUseCase realUseCase(ObservabilityLogsDataPort logsDataPort, boolean readsLogs) {
+            var analyticsDataPort = mock(ObservabilityAnalyticsDataPort.class);
+            when(analyticsDataPort.loadAccessibleApis(any(), any(), eq(DataKind.PER_REQUEST))).thenReturn(
+                readsLogs ? List.of(new AccessibleApi("api-1", "API 1", null)) : List.of()
+            );
             return new SearchObservabilityLogsUseCase(
-                mock(ObservabilityLogsDataPort.class),
+                logsDataPort,
                 new ObservabilityFilterValidator(new SpiFilterRegistry(List.of())),
                 new AccessibleApiScopeDomainService(),
                 new EntrypointScopeProviderAdapter(),
                 new EndUserDisplayDomainService(organizationId -> false),
-                () -> DEFAULT_EXPORT_LIMITS
+                () -> DEFAULT_EXPORT_LIMITS,
+                new LogsExportAuditDomainService(new GuardrailAuditFixture().service),
+                new LogsReadDomainService(analyticsDataPort)
             );
+        }
+
+        @Test
+        void should_answer_403_to_an_export_page_of_a_caller_who_reads_no_log_of_the_environment() {
+            var nonMember = mock(ObservabilityLogsDataPort.class);
+            when(searchLogsUseCase.execute(any())).thenAnswer(invocation ->
+                realUseCase(nonMember, false).execute(invocation.getArgument(0))
+            );
+
+            var response = search(1, 1_000, body(true));
+
+            assertThat(response.getStatus()).isEqualTo(403);
+            assertThat(response.readEntity(JsonNode.class)).isEqualTo(
+                JsonNodeFactory.instance
+                    .objectNode()
+                    .put("message", "Export mode needs read access to the logs of at least one API of this environment")
+                    .put("http_status", 403)
+                    .put("technicalCode", "observability.export.no_log_access")
+            );
+            verify(nonMember, never()).searchLogs(any(), any(), any());
+        }
+
+        @Test
+        void should_still_answer_an_empty_search_page_to_that_caller() {
+            var nonMember = mock(ObservabilityLogsDataPort.class);
+            when(searchLogsUseCase.execute(any())).thenAnswer(invocation ->
+                realUseCase(nonMember, false).execute(invocation.getArgument(0))
+            );
+
+            var response = search(1, 20, body(null));
+
+            assertThat(response.getStatus()).isEqualTo(200);
+            assertThat(response.readEntity(JsonNode.class).get("data")).isEmpty();
         }
 
         @Test
@@ -775,7 +860,9 @@ class LogsResourceTest extends AbstractResourceTest {
             new AccessibleApiScopeDomainService(),
             new EntrypointScopeProviderAdapter(),
             new EndUserDisplayDomainService(organizationId -> false),
-            () -> DEFAULT_EXPORT_LIMITS
+            () -> DEFAULT_EXPORT_LIMITS,
+            new LogsExportAuditDomainService(new GuardrailAuditFixture().service),
+            new LogsReadDomainService(mock(ObservabilityAnalyticsDataPort.class))
         );
 
         @ParameterizedTest(name = "{0}")
@@ -914,6 +1001,30 @@ class LogsResourceTest extends AbstractResourceTest {
             assertThat(body.get("traceId").asText()).isEqualTo("4bf92f3577b34da6a3ce929d0e0e4736");
             assertThat(body.get("entrypointRequest").get("method").asText()).isEqualTo("GET");
             assertThat(body.get("entrypointResponse").get("body").asText()).isEqualTo("{\"id\":42}");
+        }
+
+        @Test
+        void should_emit_the_kafka_principal_of_the_detail_only_when_it_carries_one() {
+            var withPrincipal = LogDetail.builder()
+                .requestId(REQUEST_ID)
+                .apiId(API_ID)
+                .clientId("rdkafka")
+                .principal("orders-service")
+                .build();
+            var withoutPrincipal = LogDetail.builder().requestId("req-456").apiId(API_ID).clientId("rdkafka").build();
+            when(getLogDetailUseCase.execute(any())).thenAnswer(invocation -> {
+                GetObservabilityLogDetailUseCase.Input input = invocation.getArgument(0);
+                return new GetObservabilityLogDetailUseCase.Output(
+                    Optional.of(REQUEST_ID.equals(input.requestId()) ? withPrincipal : withoutPrincipal)
+                );
+            });
+
+            JsonNode carried = rootTarget(REQUEST_ID).queryParam("apiId", API_ID).request().get().readEntity(JsonNode.class);
+            JsonNode absent = rootTarget("req-456").queryParam("apiId", API_ID).request().get().readEntity(JsonNode.class);
+
+            assertThat(carried.get("principal").asText()).isEqualTo("orders-service");
+            assertThat(carried.get("clientId").asText()).isEqualTo("rdkafka");
+            assertThat(absent.has("principal")).isFalse();
         }
 
         @Test

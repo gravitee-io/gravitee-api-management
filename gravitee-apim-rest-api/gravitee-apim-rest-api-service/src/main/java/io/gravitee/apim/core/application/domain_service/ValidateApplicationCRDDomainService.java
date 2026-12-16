@@ -47,6 +47,10 @@ public class ValidateApplicationCRDDomainService implements Validator<ValidateAp
 
     private final ValidateApplicationSettingsDomainService settingsValidator;
 
+    private final ValidateApplicationImagesDomainService imagesValidator;
+
+    private final ValidateApplicationMetadataDomainService metadataValidator;
+
     private final ApplicationCrudService applicationCrudService;
 
     private final CRDMembersDomainService membersDomainService;
@@ -55,6 +59,14 @@ public class ValidateApplicationCRDDomainService implements Validator<ValidateAp
     public Result<ValidateApplicationCRDDomainService.Input> validateAndSanitize(ValidateApplicationCRDDomainService.Input input) {
         var errors = new ArrayList<Error>();
         var sanitizedBuilder = input.spec().toBuilder();
+        // The import updates only an application of the environment and creates any other: only that one's stored state is checked
+        var requestedId = input.spec().getId();
+        var application = findApplication(requestedId, input.auditInfo().environmentId());
+        var applicationId = application.map(BaseApplicationEntity::getId).orElse(null);
+        if (application.isEmpty() && isUsed(requestedId)) {
+            // The import would create the application with that id, which the repository refuses
+            errors.add(Error.severe("Application id [%s] cannot be used.", requestedId));
+        }
 
         groupsValidator
             .validateAndSanitize(
@@ -78,21 +90,33 @@ public class ValidateApplicationCRDDomainService implements Validator<ValidateAp
 
         settingsValidator
             .validateAndSanitize(
-                new ValidateApplicationSettingsDomainService.Input(
-                    input.auditInfo,
-                    sanitizedBuilder.build().getId(),
-                    input.spec.getSettings()
-                )
+                new ValidateApplicationSettingsDomainService.Input(input.auditInfo, applicationId, input.spec.getSettings())
             )
             .peek(sanitized -> sanitizedBuilder.settings(sanitized.settings()), errors::addAll);
 
+        imagesValidator
+            .validateAndSanitize(new ValidateApplicationImagesDomainService.Input(input.spec().getPicture(), input.spec().getBackground()))
+            .errors()
+            .ifPresent(errors::addAll);
+
+        metadataValidator
+            .validateAndSanitize(
+                new ValidateApplicationMetadataDomainService.Input(input.auditInfo(), applicationId, input.spec().getMetadata())
+            )
+            .errors()
+            .ifPresent(errors::addAll);
+
         var sanitizedSpec = sanitizedBuilder.build();
         // Checked here, after the members are sanitized, so a dry run refuses what the import would refuse
-        findApplication(sanitizedSpec.getId(), input.auditInfo().environmentId()).ifPresent(application ->
-            membersDomainService.checkApplicationMembersUpdate(input.auditInfo(), application.getId(), sanitizedSpec.getMembers())
+        application.ifPresent(existing ->
+            membersDomainService.checkApplicationMembersUpdate(input.auditInfo(), existing.getId(), sanitizedSpec.getMembers())
         );
 
         return Validator.Result.ofBoth(new Input(input.auditInfo(), sanitizedSpec), errors);
+    }
+
+    private boolean isUsed(String applicationId) {
+        return findApplication(applicationId, null).isPresent();
     }
 
     private Optional<BaseApplicationEntity> findApplication(String applicationId, String environmentId) {

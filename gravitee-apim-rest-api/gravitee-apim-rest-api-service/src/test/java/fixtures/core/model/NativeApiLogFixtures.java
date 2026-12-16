@@ -48,6 +48,7 @@ public final class NativeApiLogFixtures {
     public static final String CLIENT_ID = "consumer-app-1-A";
     public static final String CLIENT_SOFTWARE_NAME = "librdkafka";
     public static final String CLIENT_SOFTWARE_VERSION = "2.6.1";
+    public static final String PRINCIPAL = "orders-service";
     public static final String SECURITY_TYPE = "JWT";
     public static final String SECURITY_TOKEN = "oauth-client-1";
     public static final String BROKER_ID = "broker-1";
@@ -70,6 +71,8 @@ public final class NativeApiLogFixtures {
         CLIENT_SOFTWARE_NAME,
         NativeApiMetricKeys.CLIENT_SOFTWARE_VERSION,
         CLIENT_SOFTWARE_VERSION,
+        NativeApiMetricKeys.PRINCIPAL,
+        PRINCIPAL,
         NativeApiMetricKeys.BROKER_ID,
         BROKER_ID,
         NativeApiMetricKeys.CONNECTION_STATUS,
@@ -110,6 +113,7 @@ public final class NativeApiLogFixtures {
             .clientId(CLIENT_ID)
             .clientSoftwareName(CLIENT_SOFTWARE_NAME)
             .clientSoftwareVersion(CLIENT_SOFTWARE_VERSION)
+            .principal(PRINCIPAL)
             .securityType(SECURITY_TYPE)
             .securityToken(SECURITY_TOKEN)
             .brokerId(BROKER_ID)

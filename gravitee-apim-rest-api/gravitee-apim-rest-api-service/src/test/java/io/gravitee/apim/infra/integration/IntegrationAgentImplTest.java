@@ -19,16 +19,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import fixtures.core.model.IntegrationFixture;
 import fixtures.definition.ApiDefinitionFixtures;
 import fixtures.definition.PlanFixtures;
+import inmemory.IntegrationCrudServiceInMemory;
 import io.gravitee.apim.core.exception.TechnicalDomainException;
+import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
 import io.gravitee.apim.core.integration.exception.IntegrationDiscoveryException;
 import io.gravitee.apim.core.integration.exception.IntegrationIngestionException;
 import io.gravitee.apim.core.integration.exception.IntegrationSubscriptionException;
 import io.gravitee.apim.core.integration.model.DiscoveredApis;
 import io.gravitee.apim.core.integration.model.IngestStarted;
+import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.apim.core.integration.model.IntegrationSubscription;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
@@ -40,6 +47,7 @@ import io.gravitee.exchange.api.controller.ExchangeController;
 import io.gravitee.exchange.api.controller.metrics.ChannelMetric;
 import io.gravitee.integration.api.command.discover.DiscoverCommand;
 import io.gravitee.integration.api.command.discover.DiscoverReply;
+import io.gravitee.integration.api.command.hello.HelloCommand;
 import io.gravitee.integration.api.command.ingest.StartIngestCommand;
 import io.gravitee.integration.api.command.ingest.StartIngestReply;
 import io.gravitee.integration.api.command.subscribe.SubscribeCommand;
@@ -47,12 +55,17 @@ import io.gravitee.integration.api.command.subscribe.SubscribeReply;
 import io.gravitee.integration.api.command.unsubscribe.UnsubscribeCommand;
 import io.gravitee.integration.api.command.unsubscribe.UnsubscribeReply;
 import io.gravitee.integration.api.model.*;
+import io.gravitee.node.api.cache.CacheConfiguration;
+import io.gravitee.node.api.cache.CacheManager;
+import io.gravitee.node.plugin.cache.common.InMemoryCache;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Single;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -70,15 +83,46 @@ class IntegrationAgentImplTest {
 
     private static final String INTEGRATION_ID = "integration-id";
     private static final String JOB_ID = "job-id";
+    private static final String API_ID = "gravitee-api-id";
 
     @Mock
     ExchangeController controller;
+
+    IntegrationAgentCapabilities agentCapabilities;
+    IntegrationCrudServiceInMemory integrationCrudService = new IntegrationCrudServiceInMemory();
 
     IntegrationAgentImpl agent;
 
     @BeforeEach
     void setUp() {
-        agent = new IntegrationAgentImpl(Optional.of(controller));
+        var cacheManager = mock(CacheManager.class);
+        lenient()
+            .when(cacheManager.getOrCreateCache(eq(IntegrationAgentCapabilities.CACHE_NAME), any(CacheConfiguration.class)))
+            .thenReturn(new InMemoryCache<>(IntegrationAgentCapabilities.CACHE_NAME, CacheConfiguration.builder().build()));
+        agentCapabilities = new IntegrationAgentCapabilities(cacheManager);
+        agent = agentWith(Optional.of(controller));
+    }
+
+    private IntegrationAgentImpl agentWith(Optional<ExchangeController> exchangeController) {
+        return new IntegrationAgentImpl(exchangeController, agentCapabilities, integrationCrudService);
+    }
+
+    private void givenIntegrationOfProvider(String provider) {
+        var integration = IntegrationFixture.anApiIntegration();
+        integrationCrudService.initWith(
+            List.of(
+                new Integration.ApiIntegration(
+                    INTEGRATION_ID,
+                    integration.name(),
+                    integration.description(),
+                    provider,
+                    integration.environmentId(),
+                    integration.createdAt(),
+                    integration.updatedAt(),
+                    integration.groups()
+                )
+            )
+        );
     }
 
     @Nested
@@ -183,7 +227,7 @@ class IntegrationAgentImplTest {
 
         @Test
         void should_throw_when_no_controller() {
-            agent = new IntegrationAgentImpl(Optional.empty());
+            agent = agentWith(Optional.empty());
             agent
                 .startIngest(INTEGRATION_ID, JOB_ID, List.of())
                 .test()
@@ -199,6 +243,7 @@ class IntegrationAgentImplTest {
     class Subscribe {
 
         static final String SUBSCRIPTION_ID = "subscription-id";
+        static final SubscriptionEntity SUBSCRIPTION = SubscriptionEntity.builder().id(SUBSCRIPTION_ID).build();
         static final String APPLICATION_ID = "application-id";
         static final String APPLICATION_NAME = "application-name";
         static final BaseApplicationEntity APPLICATION = BaseApplicationEntity.builder().id(APPLICATION_ID).name(APPLICATION_NAME).build();
@@ -230,7 +275,7 @@ class IntegrationAgentImplTest {
                     INTEGRATION_ID,
                     ApiDefinitionFixtures.aFederatedApi().toBuilder().id("gravitee-api-id").providerId("api-provider-id").build(),
                     subscriptionParameter,
-                    SUBSCRIPTION_ID,
+                    SUBSCRIPTION,
                     APPLICATION,
                     Map.of()
                 )
@@ -278,7 +323,7 @@ class IntegrationAgentImplTest {
                         .server(Map.of("k1", "v1"))
                         .build(),
                     subscriptionParameter,
-                    SUBSCRIPTION_ID,
+                    SUBSCRIPTION,
                     APPLICATION,
                     Map.of()
                 )
@@ -316,7 +361,7 @@ class IntegrationAgentImplTest {
                     INTEGRATION_ID,
                     ApiDefinitionFixtures.aFederatedApi(),
                     PlanFixtures.subscriptionParameter(),
-                    SUBSCRIPTION_ID,
+                    SUBSCRIPTION,
                     APPLICATION,
                     Map.of()
                 )
@@ -338,7 +383,7 @@ class IntegrationAgentImplTest {
                     INTEGRATION_ID,
                     ApiDefinitionFixtures.aFederatedApi().toBuilder().server(Map.of("k1", "v1")).build(),
                     PlanFixtures.subscriptionParameter(),
-                    SUBSCRIPTION_ID,
+                    SUBSCRIPTION,
                     APPLICATION,
                     Map.of()
                 )
@@ -361,7 +406,7 @@ class IntegrationAgentImplTest {
                     INTEGRATION_ID,
                     ApiDefinitionFixtures.aFederatedApi().toBuilder().server(Map.of()).build(),
                     PlanFixtures.subscriptionParameter(),
-                    SUBSCRIPTION_ID,
+                    SUBSCRIPTION,
                     APPLICATION,
                     Map.of("provider-metadata-key", "provider-metadata-value")
                 )
@@ -380,6 +425,212 @@ class IntegrationAgentImplTest {
         }
 
         @Test
+        void should_send_the_stored_subscription_values_apart_from_metadata() {
+            agentCapabilities.register(INTEGRATION_ID, Set.of(HelloCommand.CAPABILITY_SUBSCRIPTION_VALUES));
+
+            agent
+                .subscribe(
+                    INTEGRATION_ID,
+                    ApiDefinitionFixtures.aFederatedApi().toBuilder().id(API_ID).server(Map.of("k1", "v1")).build(),
+                    PlanFixtures.subscriptionParameter(),
+                    subscriptionWithMetadata(Map.of("airport", "KABQ,KJFK", "region", "EU")),
+                    APPLICATION,
+                    Map.of()
+                )
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertComplete();
+
+            var payload = subscribeCommandCaptor.getValue().getPayload();
+            assertThat(payload.subscriptionValues()).containsExactlyInAnyOrderEntriesOf(Map.of("airport", "KABQ,KJFK", "region", "EU"));
+            assertThat(payload.subscription().metadata()).containsExactlyInAnyOrderEntriesOf(
+                Map.of(Subscription.METADATA_PLAN_ID, "provider-id", "k1", "v1")
+            );
+        }
+
+        @Test
+        void should_keep_apim_keys_in_metadata_when_a_value_has_the_same_name() {
+            agentCapabilities.register(INTEGRATION_ID, Set.of(HelloCommand.CAPABILITY_SUBSCRIPTION_VALUES));
+
+            agent
+                .subscribe(
+                    INTEGRATION_ID,
+                    ApiDefinitionFixtures.aFederatedApi().toBuilder().id(API_ID).build(),
+                    PlanFixtures.subscriptionParameter(),
+                    subscriptionWithMetadata(
+                        Map.of(
+                            "airport",
+                            "KABQ",
+                            Subscription.METADATA_PLAN_ID,
+                            "other-plan",
+                            Subscription.METADATA_CONSUMER_KEY,
+                            "other-key"
+                        )
+                    ),
+                    APPLICATION,
+                    Map.of()
+                )
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertComplete();
+
+            var payload = subscribeCommandCaptor.getValue().getPayload();
+            assertThat(payload.subscriptionValues()).containsExactlyInAnyOrderEntriesOf(
+                Map.of("airport", "KABQ", Subscription.METADATA_PLAN_ID, "other-plan", Subscription.METADATA_CONSUMER_KEY, "other-key")
+            );
+            assertThat(payload.subscription().metadata()).containsExactlyEntriesOf(Map.of(Subscription.METADATA_PLAN_ID, "provider-id"));
+        }
+
+        @Test
+        void should_skip_null_values() {
+            agentCapabilities.register(INTEGRATION_ID, Set.of(HelloCommand.CAPABILITY_SUBSCRIPTION_VALUES));
+            var metadata = new HashMap<String, String>();
+            metadata.put("airport", "KABQ");
+            metadata.put("region", null);
+
+            agent
+                .subscribe(
+                    INTEGRATION_ID,
+                    ApiDefinitionFixtures.aFederatedApi().toBuilder().id(API_ID).build(),
+                    PlanFixtures.subscriptionParameter(),
+                    subscriptionWithMetadata(metadata),
+                    APPLICATION,
+                    Map.of()
+                )
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertComplete();
+
+            assertThat(subscribeCommandCaptor.getValue().getPayload().subscriptionValues()).containsExactlyEntriesOf(
+                Map.of("airport", "KABQ")
+            );
+        }
+
+        @Test
+        void should_not_send_subscription_values_when_the_subscription_has_none() {
+            agent
+                .subscribe(
+                    INTEGRATION_ID,
+                    ApiDefinitionFixtures.aFederatedApi().toBuilder().id(API_ID).build(),
+                    PlanFixtures.subscriptionParameter(),
+                    SUBSCRIPTION,
+                    APPLICATION,
+                    Map.of()
+                )
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertComplete();
+
+            assertThat(subscribeCommandCaptor.getValue().getPayload().subscriptionValues()).isNull();
+        }
+
+        @Test
+        void should_reject_subscription_values_when_the_agent_does_not_support_them_and_they_restrict_the_access() {
+            givenIntegrationOfProvider("solace");
+            agentCapabilities.register(INTEGRATION_ID, Set.of(HelloCommand.CAPABILITY_MTLS));
+
+            agent
+                .subscribe(
+                    INTEGRATION_ID,
+                    ApiDefinitionFixtures.aFederatedApi().toBuilder().id(API_ID).build(),
+                    PlanFixtures.subscriptionParameter(),
+                    subscriptionWithMetadata(Map.of("airport", "KABQ")),
+                    APPLICATION,
+                    Map.of()
+                )
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertError(error -> {
+                    assertThat(error)
+                        .isInstanceOf(IntegrationSubscriptionException.class)
+                        .hasMessage(IntegrationAgentImpl.SUBSCRIPTION_VALUES_NOT_SUPPORTED);
+                    return true;
+                });
+
+            verify(controller, never()).sendCommand(any(), any());
+        }
+
+        @Test
+        void should_reject_subscription_values_when_the_agent_never_declared_its_capabilities_and_they_restrict_the_access() {
+            givenIntegrationOfProvider("solace");
+
+            agent
+                .subscribe(
+                    INTEGRATION_ID,
+                    ApiDefinitionFixtures.aFederatedApi().toBuilder().id(API_ID).build(),
+                    PlanFixtures.subscriptionParameter(),
+                    subscriptionWithMetadata(Map.of("airport", "KABQ")),
+                    APPLICATION,
+                    Map.of()
+                )
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertError(IntegrationSubscriptionException.class);
+
+            verify(controller, never()).sendCommand(any(), any());
+        }
+
+        @Test
+        void should_subscribe_without_the_values_when_the_agent_does_not_support_them_and_they_are_only_information() {
+            givenIntegrationOfProvider("aws-api-gateway");
+            agentCapabilities.register(INTEGRATION_ID, Set.of(HelloCommand.CAPABILITY_MTLS));
+
+            agent
+                .subscribe(
+                    INTEGRATION_ID,
+                    ApiDefinitionFixtures.aFederatedApi().toBuilder().id(API_ID).build(),
+                    PlanFixtures.subscriptionParameter(),
+                    subscriptionWithMetadata(Map.of("airport", "KABQ")),
+                    APPLICATION,
+                    Map.of()
+                )
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertComplete();
+
+            var payload = subscribeCommandCaptor.getValue().getPayload();
+            assertThat(payload.subscriptionValues()).isNull();
+            assertThat(payload.subscription().metadata()).doesNotContainKey("airport");
+        }
+
+        @Test
+        void should_return_an_error_rather_than_throw_when_the_integration_lookup_fails() {
+            var failingIntegrations = mock(IntegrationCrudService.class);
+            when(failingIntegrations.findApiIntegrationById(INTEGRATION_ID)).thenThrow(new IllegalStateException("repository down"));
+            agent = new IntegrationAgentImpl(Optional.of(controller), agentCapabilities, failingIntegrations);
+
+            var subscribe = agent.subscribe(
+                INTEGRATION_ID,
+                ApiDefinitionFixtures.aFederatedApi().toBuilder().id(API_ID).build(),
+                PlanFixtures.subscriptionParameter(),
+                subscriptionWithMetadata(Map.of("airport", "KABQ")),
+                APPLICATION,
+                Map.of()
+            );
+
+            subscribe.test().awaitDone(10, TimeUnit.SECONDS).assertError(IllegalStateException.class);
+            verify(controller, never()).sendCommand(any(), any());
+        }
+
+        @Test
+        void should_reject_subscription_values_when_the_agent_does_not_support_them_and_the_integration_is_unknown() {
+            agent
+                .subscribe(
+                    INTEGRATION_ID,
+                    ApiDefinitionFixtures.aFederatedApi().toBuilder().id(API_ID).build(),
+                    PlanFixtures.subscriptionParameter(),
+                    subscriptionWithMetadata(Map.of("airport", "KABQ")),
+                    APPLICATION,
+                    Map.of()
+                )
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertError(IntegrationSubscriptionException.class);
+
+            verify(controller, never()).sendCommand(any(), any());
+        }
+
+        @Test
         void should_throw_when_command_fails() {
             when(controller.sendCommand(any(), any())).thenReturn(Single.just(new SubscribeReply("command-id", "Fail to subscribe")));
 
@@ -388,7 +639,7 @@ class IntegrationAgentImplTest {
                     INTEGRATION_ID,
                     ApiDefinitionFixtures.aFederatedApi(),
                     PlanFixtures.subscriptionParameter(),
-                    SUBSCRIPTION_ID,
+                    SUBSCRIPTION,
                     APPLICATION,
                     Map.of()
                 )
@@ -402,13 +653,13 @@ class IntegrationAgentImplTest {
 
         @Test
         void should_throw_when_no_controller() {
-            agent = new IntegrationAgentImpl(Optional.empty());
+            agent = agentWith(Optional.empty());
             agent
                 .subscribe(
                     INTEGRATION_ID,
                     ApiDefinitionFixtures.aFederatedApi(),
                     PlanFixtures.subscriptionParameter(),
-                    SUBSCRIPTION_ID,
+                    SUBSCRIPTION,
                     APPLICATION,
                     Map.of()
                 )
@@ -419,6 +670,10 @@ class IntegrationAgentImplTest {
                     return true;
                 });
         }
+    }
+
+    private static SubscriptionEntity subscriptionWithMetadata(Map<String, String> metadata) {
+        return SubscriptionEntity.builder().id("subscription-id").metadata(metadata).build();
     }
 
     @Nested
@@ -452,6 +707,30 @@ class IntegrationAgentImplTest {
                         new Subscription("subscription-id", null, null, null, Map.of("aws-api-key-id", "apikey-123"))
                     )
                 );
+        }
+
+        @Test
+        void should_revoke_the_consumer_key_the_provider_stored_rather_than_the_current_client_id() {
+            agent
+                .unsubscribe(
+                    INTEGRATION_ID,
+                    ApiDefinitionFixtures.aFederatedApi().toBuilder().id("gravitee-api-id").providerId("api-provider-id").build(),
+                    SubscriptionEntity.builder()
+                        .id("subscription-id")
+                        .clientId("new-client-id")
+                        .metadata(Map.of(Subscription.METADATA_CONSUMER_KEY, "granted-client-id"))
+                        .build()
+                )
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertComplete();
+
+            var captor = ArgumentCaptor.forClass(Command.class);
+            Mockito.verify(controller).sendCommand(captor.capture(), eq(INTEGRATION_ID));
+            assertThat(((UnsubscribeCommand) captor.getValue()).getPayload().subscription().metadata()).containsEntry(
+                Subscription.METADATA_CONSUMER_KEY,
+                "granted-client-id"
+            );
         }
 
         @Test
@@ -496,7 +775,7 @@ class IntegrationAgentImplTest {
 
         @Test
         void should_throw_when_no_controller() {
-            agent = new IntegrationAgentImpl(Optional.empty());
+            agent = agentWith(Optional.empty());
             agent
                 .unsubscribe(
                     INTEGRATION_ID,
@@ -671,7 +950,7 @@ class IntegrationAgentImplTest {
 
     @Test
     void should_throw_when_no_controller() {
-        agent = new IntegrationAgentImpl(Optional.empty());
+        agent = agentWith(Optional.empty());
         agent
             .discoverApis(INTEGRATION_ID)
             .test()

@@ -28,6 +28,7 @@ import io.gravitee.repository.management.model.PageReferenceType;
 import io.gravitee.rest.api.model.MediaEntity;
 import io.gravitee.rest.api.model.PageEntity;
 import io.gravitee.rest.api.model.PageMediaEntity;
+import io.gravitee.rest.api.rest.security.StoredImageResponse;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.UploadUnauthorized;
 import jakarta.ws.rs.client.Entity;
@@ -188,6 +189,22 @@ public class PortalPageMediaResourceTest extends AbstractResourceTest {
             .post(Entity.entity(multiPart, multiPart.getMediaType()));
 
         assertThat(response.getStatus()).isEqualTo(NOT_FOUND_404);
+    }
+
+    @Test
+    public void should_serve_a_stored_media_of_another_type_as_an_attachment() {
+        MediaEntity mediaEntity = new MediaEntity();
+        mediaEntity.setType("image");
+        mediaEntity.setSubType("svg+xml");
+        mediaEntity.setData("content".getBytes());
+        doReturn(mediaEntity).when(mediaService).findByHash(GraviteeContext.getExecutionContext(), "media-hash");
+
+        final Response response = envTarget().path("media").path("media-hash").request().get();
+
+        assertThat(response.getStatus()).isEqualTo(Response.Status.OK.getStatusCode());
+        assertThat(response.getHeaderString("Content-Type")).isEqualTo("application/octet-stream");
+        assertThat(response.getHeaderString("Content-Disposition")).isEqualTo("attachment");
+        assertThat(response.getHeaderString("Content-Security-Policy")).isEqualTo(StoredImageResponse.CONTENT_SECURITY_POLICY);
     }
 
     @Test

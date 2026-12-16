@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.gravitee.repository.analytics.engine.api.query.HttpStatusCodeGroups;
 import io.gravitee.repository.analytics.engine.api.query.ObservabilityEntrypoints;
+import io.gravitee.repository.log.v4.model.connection.NativeApiMetricKeys;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
@@ -30,6 +31,12 @@ import org.junit.jupiter.api.Test;
  */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class StaticFiltersContractTest {
+
+    @Test
+    void the_principal_additional_metric_should_be_the_key_the_gateway_writes() {
+        assertThat(StaticFilters.NATIVE_PRINCIPAL_ADDITIONAL_METRIC).isEqualTo("additional-metrics." + NativeApiMetricKeys.PRINCIPAL);
+        assertThat(StaticFilters.isEndUser(StaticFilters.NATIVE_PRINCIPAL_ADDITIONAL_METRIC)).isTrue();
+    }
 
     @Test
     void status_code_group_enum_values_should_all_be_valid_canonical_groups() {

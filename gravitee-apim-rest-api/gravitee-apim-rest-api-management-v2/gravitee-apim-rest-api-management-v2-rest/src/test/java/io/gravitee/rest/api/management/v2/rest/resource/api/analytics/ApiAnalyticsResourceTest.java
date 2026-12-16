@@ -51,6 +51,7 @@ import io.gravitee.rest.api.model.v4.analytics.AverageMessagesPerRequest;
 import io.gravitee.rest.api.model.v4.analytics.RequestsCount;
 import io.gravitee.rest.api.model.v4.analytics.ResponseStatusRanges;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import jakarta.inject.Inject;
 import jakarta.ws.rs.client.WebTarget;
 import jakarta.ws.rs.core.Response;
 import java.time.Duration;
@@ -59,7 +60,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import javax.inject.Inject;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -1089,6 +1089,24 @@ class ApiAnalyticsResourceTest extends ApiResourceTest {
                 .get();
 
             assertRefused(response);
+        }
+
+        @Test
+        void should_refuse_grouping_by_the_kafka_principal_naming_it_while_the_organization_does_not_display_end_users() {
+            var response = rootTarget()
+                .queryParam("type", "GROUP_BY")
+                .queryParam("field", "additional-metrics.keyword_native-kafka_principal")
+                .queryParam("from", Instant.now().minusSeconds(60).toEpochMilli())
+                .queryParam("to", Instant.now().toEpochMilli())
+                .request()
+                .get();
+
+            MAPIAssertions.assertThat(response)
+                .hasStatus(400)
+                .asError()
+                .hasMessage("Filter 'NATIVE_PRINCIPAL' needs the organization setting 'logging.user.displayed'")
+                .extracting(error -> error.getTechnicalCode())
+                .isEqualTo("observability.filter.end_user_not_displayed");
         }
 
         @Test

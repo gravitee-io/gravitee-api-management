@@ -18,6 +18,8 @@ package io.gravitee.rest.api.service.impl;
 import static io.gravitee.rest.api.model.parameters.Key.ALERT_ENABLED;
 import static io.gravitee.rest.api.model.parameters.Key.API_LABELS_DICTIONARY;
 import static io.gravitee.rest.api.model.parameters.Key.API_PRODUCT_PRIMARY_OWNER_MODE;
+import static io.gravitee.rest.api.model.parameters.Key.APPLICATION_DEFAULT_APPLICATION_ENABLED;
+import static io.gravitee.rest.api.model.parameters.Key.APPLICATION_TYPE_SIMPLE_ENABLED;
 import static io.gravitee.rest.api.model.parameters.Key.COMPANY_NAME;
 import static io.gravitee.rest.api.model.parameters.Key.CONSOLE_AUTHENTICATION_LOCALLOGIN_ENABLED;
 import static io.gravitee.rest.api.model.parameters.Key.CONSOLE_SCHEDULER_NOTIFICATIONS;
@@ -44,6 +46,7 @@ import static io.gravitee.rest.api.model.parameters.Key.LOGGING_MESSAGE_SAMPLING
 import static io.gravitee.rest.api.model.parameters.Key.LOGGING_MESSAGE_SAMPLING_TEMPORAL_LIMIT;
 import static io.gravitee.rest.api.model.parameters.Key.LOGGING_USER_DISPLAYED;
 import static io.gravitee.rest.api.model.parameters.Key.OPEN_API_DOC_TYPE_SWAGGER_ENABLED;
+import static io.gravitee.rest.api.model.parameters.Key.PLAN_SECURITY_APIKEY_RENEWAL_PREVIOUS_KEY_EXPIRY;
 import static io.gravitee.rest.api.model.parameters.Key.PORTAL_ANALYTICS_ENABLED;
 import static io.gravitee.rest.api.model.parameters.Key.PORTAL_AUTHENTICATION_FORCELOGIN_ENABLED;
 import static io.gravitee.rest.api.model.parameters.Key.PORTAL_NEXT_APPLICATIONS_MEMBERSHIP_ENABLED;
@@ -62,6 +65,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
@@ -85,6 +89,7 @@ import io.gravitee.apim.core.portal.domain_service.DefaultPortalDomainService;
 import io.gravitee.apim.core.portal.domain_service.PortalAddressDomainService;
 import io.gravitee.apim.core.portal.exception.SeveralPortalsInEnvironmentException;
 import io.gravitee.rest.api.model.parameters.Key;
+import io.gravitee.rest.api.model.parameters.KeyScope;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import io.gravitee.rest.api.model.settings.BrandedSenderConfig;
 import io.gravitee.rest.api.model.settings.BrandedSenders;
@@ -102,6 +107,7 @@ import io.gravitee.rest.api.service.ParameterService;
 import io.gravitee.rest.api.service.ReCaptchaService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import io.gravitee.rest.api.service.exceptions.DefaultApplicationCreationLockedException;
 import io.gravitee.rest.api.service.validator.SenderSettingsValidator;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
@@ -117,6 +123,9 @@ import java.util.stream.Stream;
 import lombok.SneakyThrows;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -168,6 +177,9 @@ class ConfigServiceTest {
 
     @Mock
     private PortalAddressDomainService portalAddressDomainService;
+
+    @Mock
+    private DefaultApplicationCreationPolicy defaultApplicationCreationPolicy;
 
     @BeforeEach
     public void setup() {
@@ -658,6 +670,155 @@ class ConfigServiceTest {
             "DEFAULT",
             ParameterReferenceType.ENVIRONMENT
         );
+    }
+
+    @Test
+    void should_define_default_application_creation_as_an_environment_setting_on_by_default() {
+        assertThat(APPLICATION_DEFAULT_APPLICATION_ENABLED.key()).isEqualTo("application.defaultApplication.enabled");
+        assertThat(APPLICATION_DEFAULT_APPLICATION_ENABLED.defaultValue()).isEqualTo("true");
+        assertThat(APPLICATION_DEFAULT_APPLICATION_ENABLED.scopes()).containsExactly(KeyScope.ENVIRONMENT);
+        assertThat(APPLICATION_DEFAULT_APPLICATION_ENABLED.isOverridable()).isFalse();
+    }
+
+    @Test
+    void should_read_default_application_creation_as_on_when_never_stored() {
+        givenStoredEnvironmentSettings(new HashMap<>());
+
+        PortalSettingsEntity portalSettings = configService.getPortalSettings(GraviteeContext.getExecutionContext());
+
+        assertThat(portalSettings.getApplication().getDefaultApplication().isEnabled()).isTrue();
+    }
+
+    @Test
+    void should_read_the_environment_default_application_setting() {
+        givenStoredEnvironmentSettings(Map.of(APPLICATION_DEFAULT_APPLICATION_ENABLED.key(), List.of("false")));
+
+        PortalSettingsEntity portalSettings = configService.getPortalSettings(GraviteeContext.getExecutionContext());
+
+        assertThat(portalSettings.getApplication().getDefaultApplication().isEnabled()).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void should_save_the_default_application_setting_when_sent(boolean enabled) {
+        PortalSettingsEntity settings = new PortalSettingsEntity();
+        settings.getApplication().setDefaultApplication(new Enabled(enabled));
+
+        configService.save(GraviteeContext.getExecutionContext(), settings);
+
+        verify(mockParameterService).save(
+            GraviteeContext.getExecutionContext(),
+            APPLICATION_DEFAULT_APPLICATION_ENABLED,
+            Boolean.toString(enabled),
+            "DEFAULT",
+            ParameterReferenceType.ENVIRONMENT
+        );
+    }
+
+    @Test
+    void should_keep_the_stored_value_when_a_save_leaves_the_setting_out() {
+        configService.save(GraviteeContext.getExecutionContext(), new PortalSettingsEntity());
+
+        verifyDefaultApplicationSettingNotSaved();
+    }
+
+    @Test
+    void should_report_the_setting_off_and_read_only_while_the_installation_locks_it() {
+        lockDefaultApplicationCreation();
+        givenStoredEnvironmentSettings(Map.of(APPLICATION_DEFAULT_APPLICATION_ENABLED.key(), List.of("true")));
+
+        PortalSettingsEntity settings = configService.getPortalSettings(GraviteeContext.getExecutionContext());
+
+        assertThat(settings.getApplication().getDefaultApplication().isEnabled()).isFalse();
+        assertThat(settings.getMetadata().get(PortalSettingsEntity.METADATA_READONLY)).contains(
+            APPLICATION_DEFAULT_APPLICATION_ENABLED.key()
+        );
+    }
+
+    @Test
+    void should_leave_the_setting_editable_when_the_installation_value_is_on() {
+        givenStoredEnvironmentSettings(Map.of(APPLICATION_DEFAULT_APPLICATION_ENABLED.key(), List.of("false")));
+
+        PortalSettingsEntity settings = configService.getPortalSettings(GraviteeContext.getExecutionContext());
+
+        assertThat(settings.getApplication().getDefaultApplication().isEnabled()).isFalse();
+        assertThat(settings.getMetadata().get(PortalSettingsEntity.METADATA_READONLY)).isNullOrEmpty();
+    }
+
+    @Test
+    void should_store_nothing_when_turning_the_setting_on_while_locked() {
+        lockDefaultApplicationCreation();
+        PortalSettingsEntity settings = new PortalSettingsEntity();
+        settings.getApplication().setDefaultApplication(new Enabled(true));
+        settings.getApplication().getTypes().setSimpleType(new Enabled(false));
+
+        assertThatThrownBy(() -> configService.save(GraviteeContext.getExecutionContext(), settings))
+            .isInstanceOf(DefaultApplicationCreationLockedException.class)
+            .hasMessage("Default application creation is disabled for this installation, so it cannot be turned on for this environment.");
+        verifyNoInteractions(mockParameterService, portalAddressDomainService, defaultPortalDomainService);
+    }
+
+    @Test
+    void should_save_other_settings_and_keep_the_stored_value_when_saving_off_while_locked() {
+        lockDefaultApplicationCreation();
+        PortalSettingsEntity settings = new PortalSettingsEntity();
+        settings.getApplication().setDefaultApplication(new Enabled(false));
+        settings.getApplication().getTypes().setSimpleType(new Enabled(false));
+
+        configService.save(GraviteeContext.getExecutionContext(), settings);
+
+        verifyDefaultApplicationSettingNotSaved();
+        verify(mockParameterService).save(
+            GraviteeContext.getExecutionContext(),
+            APPLICATION_TYPE_SIMPLE_ENABLED,
+            "false",
+            "DEFAULT",
+            ParameterReferenceType.ENVIRONMENT
+        );
+    }
+
+    @Test
+    void should_save_other_settings_while_locked_when_the_setting_is_left_out() {
+        lockDefaultApplicationCreation();
+        PortalSettingsEntity settings = new PortalSettingsEntity();
+        settings.getApplication().getTypes().setSimpleType(new Enabled(false));
+
+        configService.save(GraviteeContext.getExecutionContext(), settings);
+
+        verifyDefaultApplicationSettingNotSaved();
+        verify(mockParameterService).save(
+            GraviteeContext.getExecutionContext(),
+            APPLICATION_TYPE_SIMPLE_ENABLED,
+            "false",
+            "DEFAULT",
+            ParameterReferenceType.ENVIRONMENT
+        );
+    }
+
+    private void lockDefaultApplicationCreation() {
+        when(defaultApplicationCreationPolicy.isLockedByInstallation()).thenReturn(true);
+    }
+
+    private void verifyDefaultApplicationSettingNotSaved() {
+        verify(mockParameterService, never()).save(
+            any(),
+            eq(APPLICATION_DEFAULT_APPLICATION_ENABLED),
+            nullable(String.class),
+            any(),
+            any()
+        );
+    }
+
+    private void givenStoredEnvironmentSettings(Map<String, List<String>> storedValues) {
+        when(
+            mockParameterService.findAll(
+                eq(GraviteeContext.getExecutionContext()),
+                any(List.class),
+                any(Function.class),
+                eq("DEFAULT"),
+                eq(ParameterReferenceType.ENVIRONMENT)
+            )
+        ).thenReturn(storedValues);
     }
 
     @Test
@@ -1384,6 +1545,102 @@ class ConfigServiceTest {
         when(
             mockParameterService.find(GraviteeContext.getExecutionContext(), LIVE_SESSIONS_MAX_DURATION, ParameterReferenceType.SYSTEM)
         ).thenReturn(value);
+    }
+
+    @Nested
+    @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+    class PreviousApiKeyExpiry {
+
+        @Test
+        void should_default_the_parameter_to_two_hours() {
+            assertThat(PLAN_SECURITY_APIKEY_RENEWAL_PREVIOUS_KEY_EXPIRY.defaultValue()).isEqualTo("PT2H");
+        }
+
+        @Test
+        void should_read_two_hours_when_never_stored() {
+            stubStoredParameters(new HashMap<>());
+
+            PortalSettingsEntity portalSettings = configService.getPortalSettings(GraviteeContext.getExecutionContext());
+
+            assertThat(previousKeyExpiry(portalSettings)).isEqualTo("PT2H");
+        }
+
+        @Test
+        void should_read_the_stored_value_unchanged() {
+            stubStoredParameters(Map.of(PLAN_SECURITY_APIKEY_RENEWAL_PREVIOUS_KEY_EXPIRY.key(), List.of("P14D")));
+
+            PortalSettingsEntity portalSettings = configService.getPortalSettings(GraviteeContext.getExecutionContext());
+
+            assertThat(previousKeyExpiry(portalSettings)).isEqualTo("P14D");
+        }
+
+        @Test
+        void should_save_the_value() {
+            PortalSettingsEntity portalSettingsEntity = new PortalSettingsEntity();
+            portalSettingsEntity.getPlan().getSecurity().getApiKeyRenewal().setPreviousKeyExpiry("P14D");
+
+            configService.save(GraviteeContext.getExecutionContext(), portalSettingsEntity);
+
+            verify(mockParameterService).save(
+                GraviteeContext.getExecutionContext(),
+                PLAN_SECURITY_APIKEY_RENEWAL_PREVIOUS_KEY_EXPIRY,
+                "P14D",
+                "DEFAULT",
+                ParameterReferenceType.ENVIRONMENT
+            );
+        }
+
+        @Test
+        void should_save_the_value_alongside_the_other_plan_security_settings() {
+            PortalSettingsEntity portalSettingsEntity = new PortalSettingsEntity();
+            portalSettingsEntity.getPlan().getSecurity().setApikey(new Enabled(true));
+            portalSettingsEntity.getPlan().getSecurity().getApiKeyRenewal().setPreviousKeyExpiry("P14D");
+
+            configService.save(GraviteeContext.getExecutionContext(), portalSettingsEntity);
+
+            verify(mockParameterService).save(
+                GraviteeContext.getExecutionContext(),
+                Key.PLAN_SECURITY_APIKEY_ENABLED,
+                "true",
+                "DEFAULT",
+                ParameterReferenceType.ENVIRONMENT
+            );
+            verify(mockParameterService).save(
+                GraviteeContext.getExecutionContext(),
+                PLAN_SECURITY_APIKEY_RENEWAL_PREVIOUS_KEY_EXPIRY,
+                "P14D",
+                "DEFAULT",
+                ParameterReferenceType.ENVIRONMENT
+            );
+        }
+
+        @Test
+        void should_mark_the_value_readonly_when_set_by_the_installation_configuration() {
+            stubStoredParameters(new HashMap<>());
+            lenient().when(mockParameterService.isSystemConfigured(PLAN_SECURITY_APIKEY_RENEWAL_PREVIOUS_KEY_EXPIRY)).thenReturn(true);
+
+            PortalSettingsEntity portalSettings = configService.getPortalSettings(GraviteeContext.getExecutionContext());
+
+            assertThat(portalSettings.getMetadata().get(PortalSettingsEntity.METADATA_READONLY)).contains(
+                PLAN_SECURITY_APIKEY_RENEWAL_PREVIOUS_KEY_EXPIRY.key()
+            );
+        }
+
+        private String previousKeyExpiry(PortalSettingsEntity settings) {
+            return settings.getPlan().getSecurity().getApiKeyRenewal().getPreviousKeyExpiry();
+        }
+
+        private void stubStoredParameters(Map<String, List<String>> storedValues) {
+            when(
+                mockParameterService.findAll(
+                    eq(GraviteeContext.getExecutionContext()),
+                    any(List.class),
+                    any(Function.class),
+                    eq("DEFAULT"),
+                    eq(ParameterReferenceType.ENVIRONMENT)
+                )
+            ).thenReturn(storedValues);
+        }
     }
 
     private void stubStoredSenderSettings(Map<String, List<String>> storedValues) {

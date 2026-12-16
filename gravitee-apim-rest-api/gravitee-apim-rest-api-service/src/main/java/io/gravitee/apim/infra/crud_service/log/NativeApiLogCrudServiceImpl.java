@@ -116,6 +116,7 @@ class NativeApiLogCrudServiceImpl implements NativeApiLogCrudService {
             .clientId(asString(additional, NativeApiMetricKeys.CLIENT_ID))
             .clientSoftwareName(asString(additional, NativeApiMetricKeys.CLIENT_SOFTWARE_NAME))
             .clientSoftwareVersion(asString(additional, NativeApiMetricKeys.CLIENT_SOFTWARE_VERSION))
+            .principal(asString(additional, NativeApiMetricKeys.PRINCIPAL))
             // Top-level document fields, unlike the native-kafka keywords above — every API type writes
             // them. This resource is reached as /apis/{apiId}/logs/native/{requestId} and the query matches
             // on api-id + request-id only (NativeApiMetricsFindQueryAdapter), with no API-type assertion, so

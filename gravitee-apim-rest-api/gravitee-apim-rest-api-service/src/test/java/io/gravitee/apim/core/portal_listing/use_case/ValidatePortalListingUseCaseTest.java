@@ -16,32 +16,47 @@
 package io.gravitee.apim.core.portal_listing.use_case;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 
 import fixtures.core.model.PortalFixtures;
 import inmemory.ApiCrudServiceInMemory;
+import inmemory.ApiProductQueryServiceInMemory;
 import inmemory.PortalCrudServiceInMemory;
+import inmemory.PortalListingCrudServiceInMemory;
+import inmemory.PortalNavigationItemSourceDomainServiceInMemory;
+import inmemory.PortalNavigationItemsCrudServiceInMemory;
+import inmemory.PortalNavigationItemsQueryServiceInMemory;
+import inmemory.PortalPageContentQueryServiceInMemory;
 import io.gravitee.apim.core.api.crud_service.ApiCrudService;
 import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.portal.domain_service.PortalAutomationScopeDomainService;
+import io.gravitee.apim.core.portal.exception.PathConflictException;
 import io.gravitee.apim.core.portal.model.Portal;
 import io.gravitee.apim.core.portal.model.PortalId;
 import io.gravitee.apim.core.portal.model.PortalNavigationStructure;
+import io.gravitee.apim.core.portal_listing.domain_service.InMemoryPortalListingSync;
+import io.gravitee.apim.core.portal_listing.domain_service.PortalListingSyncDomainService;
 import io.gravitee.apim.core.portal_listing.domain_service.ValidatePortalListingDomainService;
+import io.gravitee.apim.core.portal_listing.domain_service.ValidatePortalListingWriteDomainService;
 import io.gravitee.apim.core.portal_listing.model.PortalListingApiEntry;
 import io.gravitee.apim.core.portal_listing.model.PortalListingId;
+import io.gravitee.apim.core.portal_page.domain_service.PortalNavigationItemValidatorService;
 import io.gravitee.rest.api.service.common.HRIDToUUID;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -64,12 +79,88 @@ class ValidatePortalListingUseCaseTest {
         new PortalAutomationScopeDomainService(new PortalCrudServiceInMemory(), () -> false),
         apiCrud
     );
+    private final PortalListingCrudServiceInMemory portalListingCrud = new PortalListingCrudServiceInMemory();
+    private final PortalNavigationItemsCrudServiceInMemory navCrud = new PortalNavigationItemsCrudServiceInMemory();
+    private final PortalNavigationItemsQueryServiceInMemory navQuery = new PortalNavigationItemsQueryServiceInMemory(navCrud.storage());
+    private final PortalPageContentQueryServiceInMemory pageContentQuery = new PortalPageContentQueryServiceInMemory();
+    private final PortalListingSyncDomainService syncService = aSyncService();
+    private CreateOrUpdatePortalListingUseCase write;
     private ValidatePortalListingUseCase useCase;
 
     @BeforeEach
     void setUp() {
         apiCrud.initWith(List.of(anApi("pets-api"), anApi("shop-api")));
-        useCase = new ValidatePortalListingUseCase(validator);
+        portalListingCrud.reset();
+        navCrud.reset();
+        var writeValidator = new ValidatePortalListingWriteDomainService(validator, syncService);
+        write = new CreateOrUpdatePortalListingUseCase(writeValidator, portalListingCrud, syncService);
+        useCase = new ValidatePortalListingUseCase(writeValidator);
+    }
+
+    private PortalListingSyncDomainService aSyncService() {
+        var navigationValidator = new PortalNavigationItemValidatorService(
+            navQuery,
+            pageContentQuery,
+            new ApiProductQueryServiceInMemory(),
+            new PortalNavigationItemSourceDomainServiceInMemory(),
+            apiCrud
+        );
+        return InMemoryPortalListingSync.create(navCrud, navQuery, pageContentQuery, portalListingCrud, apiCrud, navigationValidator);
+    }
+
+    private ValidatePortalListingUseCase aDryRunWith(ValidatePortalListingDomainService listingValidator) {
+        return new ValidatePortalListingUseCase(new ValidatePortalListingWriteDomainService(listingValidator, syncService));
+    }
+
+    @Nested
+    class WhatTheWriteRefuses {
+
+        @Test
+        void should_report_an_api_at_the_root() {
+            assertReportsTheWriteRefusal(aListing(LISTING_ID, new PortalListingApiEntry("pets-api", "/", 1)), "parentId");
+        }
+
+        @Test
+        void should_report_the_same_api_twice() {
+            assertReportsTheWriteRefusal(
+                aListing(
+                    LISTING_ID,
+                    new PortalListingApiEntry("pets-api", "/projects/alpha", 1),
+                    new PortalListingApiEntry("pets-api", "/projects/alpha", 2)
+                ),
+                "already used by another API navigation item"
+            );
+        }
+
+        @Test
+        void should_report_an_api_whose_listing_folder_is_missing_on_re_apply() {
+            var listing = aListing(LISTING_ID, new PortalListingApiEntry("pets-api", "/projects/alpha", 1));
+            write.execute(listing);
+
+            assertReportsTheWriteRefusal(listing, "Parent item with provided id does not exist");
+        }
+
+        private void assertReportsTheWriteRefusal(CreateOrUpdatePortalListingUseCase.Input input, String expectedInMessage) {
+            var storedListings = List.copyOf(portalListingCrud.storage());
+            var storedNavigation = List.copyOf(navCrud.storage());
+
+            var output = useCase.execute(input);
+
+            assertThat(portalListingCrud.storage()).containsExactlyElementsOf(storedListings);
+            assertThat(navCrud.storage()).containsExactlyElementsOf(storedNavigation);
+            var refusal = catchThrowable(() -> write.execute(input));
+            assertThat(refusal).hasMessageContaining(expectedInMessage);
+            assertThat(output.errors())
+                .singleElement()
+                .satisfies(error -> {
+                    assertThat(error.isSevere()).isTrue();
+                    assertThat(error.getMessage()).isEqualTo(refusal.getMessage());
+                });
+        }
+
+        private static CreateOrUpdatePortalListingUseCase.Input aListing(PortalListingId id, PortalListingApiEntry... apis) {
+            return new CreateOrUpdatePortalListingUseCase.Input(AUDIT_INFO, id, PORTAL_ID, List.of(apis));
+        }
     }
 
     @Test
@@ -85,6 +176,29 @@ class ValidatePortalListingUseCaseTest {
 
         assertThat(output.id()).isEqualTo(LISTING_ID);
         assertThat(output.errors()).isEmpty();
+    }
+
+    @Test
+    void should_refuse_a_path_the_write_would_refuse() {
+        var conflict = PathConflictException.segmentTaken(PathConflictException.EntryKind.LISTING, "/projects/alpha");
+        var conflictingSync = mock(PortalListingSyncDomainService.class);
+        doThrow(conflict).when(conflictingSync).validateForConflicts(any(), any(), any());
+        var dryRun = new ValidatePortalListingUseCase(new ValidatePortalListingWriteDomainService(validator, conflictingSync));
+        var input = new CreateOrUpdatePortalListingUseCase.Input(
+            AUDIT_INFO,
+            LISTING_ID,
+            PORTAL_ID,
+            List.of(new PortalListingApiEntry("pets-api", "/projects/alpha", 1))
+        );
+
+        var output = dryRun.execute(input);
+
+        assertThat(output.errors())
+            .singleElement()
+            .satisfies(error -> {
+                assertThat(error.isSevere()).isTrue();
+                assertThat(error.getMessage()).isEqualTo(conflict.getMessage());
+            });
     }
 
     @Test
@@ -119,7 +233,7 @@ class ValidatePortalListingUseCaseTest {
                 )
             )
         );
-        var withADefaultPortal = new ValidatePortalListingUseCase(
+        var withADefaultPortal = aDryRunWith(
             new ValidatePortalListingDomainService(new PortalAutomationScopeDomainService(portals, () -> false), apiCrud)
         );
 
@@ -190,7 +304,7 @@ class ValidatePortalListingUseCaseTest {
     @Test
     void should_check_api_existence_in_a_single_batched_call_for_multiple_entries() {
         ApiCrudService apiCrudSpy = spy(apiCrud);
-        var spiedUseCase = new ValidatePortalListingUseCase(
+        var spiedUseCase = aDryRunWith(
             new ValidatePortalListingDomainService(
                 new PortalAutomationScopeDomainService(new PortalCrudServiceInMemory(), () -> false),
                 apiCrudSpy
