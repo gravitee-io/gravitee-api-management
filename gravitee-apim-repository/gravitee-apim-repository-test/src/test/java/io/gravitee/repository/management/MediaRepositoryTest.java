@@ -299,11 +299,7 @@ public class MediaRepositoryTest extends AbstractManagementRepositoryTest {
             hashString,
             MediaCriteria.builder().api(apiId).mediaType("image").organization(ORG_ID).environment(ENV_ID).build()
         );
-<<<<<<< HEAD
-        assertFalse("Should find by hash and API", media.isEmpty());
-        assertEquals(mediaId, media.get().getId());
-=======
-        assertTrue(media.isEmpty(), "Missing ownership must not match any tenant");
+        assertTrue("Missing ownership must not match any tenant", media.isEmpty());
     }
 
     @Test
@@ -317,10 +313,9 @@ public class MediaRepositoryTest extends AbstractManagementRepositoryTest {
         createMedia(null, ENV_ID, fileName, fileBytes, size, "no-org-hash", "no-org-media", null);
 
         MediaCriteria tenant = MediaCriteria.builder().mediaType("image").organization(ORG_ID).environment(ENV_ID).build();
-        assertTrue(mediaRepository.findByHash("legacy-hash", tenant).isEmpty(), "Media without ownership must not match");
-        assertTrue(mediaRepository.findByHash("no-env-hash", tenant).isEmpty(), "Media without environment must not match");
-        assertTrue(mediaRepository.findByHash("no-org-hash", tenant).isEmpty(), "Media without organization must not match");
->>>>>>> 22b3fd8 (fix(repository): enforce tenant ownership on media lookups (PORTAL-291) (#24656))
+        assertTrue("Media without ownership must not match", mediaRepository.findByHash("legacy-hash", tenant).isEmpty());
+        assertTrue("Media without environment must not match", mediaRepository.findByHash("no-env-hash", tenant).isEmpty());
+        assertTrue("Media without organization must not match", mediaRepository.findByHash("no-org-hash", tenant).isEmpty());
     }
 
     @Test
