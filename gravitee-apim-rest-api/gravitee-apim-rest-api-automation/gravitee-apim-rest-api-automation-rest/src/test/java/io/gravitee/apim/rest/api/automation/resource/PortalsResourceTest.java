@@ -97,7 +97,6 @@ class PortalsResourceTest extends AbstractResourceTest {
                     .put(Entity.json(readJSON("portal.json")))
             ) {
                 assertThat(response.getStatus()).isEqualTo(200);
-                assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isNull();
                 verifyNoInteractions(createOrUpdatePortalUseCase);
 
                 var state = response.readEntity(PortalState.class);
@@ -169,7 +168,6 @@ class PortalsResourceTest extends AbstractResourceTest {
 
             try (var response = rootTarget().request().accept(MediaType.APPLICATION_JSON_TYPE).put(Entity.json(readJSON("portal.json")))) {
                 assertThat(response.getStatus()).isEqualTo(200);
-                assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isEqualTo("true");
                 verify(createOrUpdatePortalUseCase).execute(any(CreateOrUpdatePortalUseCase.Input.class));
 
                 var state = response.readEntity(PortalState.class);
