@@ -14,7 +14,7 @@ Key design decisions:
 
 Before any module can be loaded, the host app resolves its runtime configuration:
 
-1. **Fetch `/constants.json`** -- returns `{ gammaBaseURL }`, the Gamma API root (e.g. `http://localhost:8083/gamma`).
+1. **Fetch `constants.json`**, relative to `<base href>` so it follows a sub-path -- returns `{ gammaBaseURL }`, the Gamma API root (e.g. `http://localhost:8083/gamma`).
 2. **Fetch `{gammaBaseURL}/ui/bootstrap`** -- returns `{ gammaBaseURL, managementBaseURL, organizationId }` with the resolved Gamma URL, management URL and the current organization.
 3. **Initialize authentication** -- the auth store is initialized so the user session is ready before rendering.
 
@@ -247,7 +247,7 @@ When set, the hook uses the provided URL instead of the backend-served manifest 
 ```
 Browser                          Host App                         Backend (Gamma API)
   |                                 |                                     |
-  |--- GET /constants.json -------->|                                     |
+  |--- GET constants.json --------->|                                     |
   |<-- { gammaBaseURL } ------------|                                     |
   |                                 |                                     |
   |--- GET {gammaBaseURL}/ui/bootstrap --------------------------------->|
