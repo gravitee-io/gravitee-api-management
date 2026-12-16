@@ -464,22 +464,6 @@ class DictionariesResourceTest extends AbstractResourceTest {
         }
 
         @Test
-        void should_answer_its_write_to_a_caller_who_cannot_read_dictionaries() throws Exception {
-            when(dictionaryAutomationDomainService.findById(any(), eq(dictionaryId))).thenReturn(
-                Optional.of(mixedDictionary("Mixed Dictionary").build())
-            );
-            when(createOrUpdateDictionaryUseCase.execute(any())).thenReturn(
-                new CreateOrUpdateDictionaryUseCase.Output(mixedDictionary("Answer of the write").build())
-            );
-            when(permissionService.hasPermission(any(), eq(ENVIRONMENT_DICTIONARY), eq(ENVIRONMENT), eq(READ))).thenReturn(false);
-
-            var put = putMixedDictionary(false);
-
-            assertThat(MAPPER.readValue(put.body(), DictionaryState.class).getName()).isEqualTo("Answer of the write");
-            assertThat(put.storedState()).isNull();
-        }
-
-        @Test
         void should_not_mark_a_dry_run_answer_as_the_stored_state() {
             assertThat(putMixedDictionary(true).storedState()).isNull();
         }
@@ -547,6 +531,23 @@ class DictionariesResourceTest extends AbstractResourceTest {
             denyDictionaryPermission(UPDATE);
 
             assertThat(put(true)).isEqualTo(403);
+        }
+
+        @Test
+        void should_return_403_when_the_caller_cannot_read_dictionaries() {
+            givenDictionary();
+            denyDictionaryPermission(READ);
+
+            assertThat(put(false)).isEqualTo(403);
+            verify(createOrUpdateDictionaryUseCase, never()).execute(any());
+        }
+
+        @Test
+        void should_return_403_on_dry_run_when_the_caller_cannot_read_dictionaries() {
+            denyDictionaryPermission(READ);
+
+            assertThat(put(true)).isEqualTo(403);
+            verifyNoInteractions(validateDictionaryUseCase);
         }
 
         @Test
