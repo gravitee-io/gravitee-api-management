@@ -108,6 +108,7 @@ class PortalLinksResourceTest extends AbstractResourceTest {
                     .put(Entity.json(readJSON("portal-link.json")))
             ) {
                 assertThat(response.getStatus()).isEqualTo(200);
+                assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isNull();
                 verify(validatePortalLinkUseCase).execute(any(CreateOrUpdatePortalLinkUseCase.Input.class));
                 verifyNoInteractions(createOrUpdatePortalLinkUseCase);
 
@@ -229,6 +230,7 @@ class PortalLinksResourceTest extends AbstractResourceTest {
                         .put(Entity.json(readJSON("portal-link.json")))
                 ) {
                     assertThat(response.getStatus()).isEqualTo(200);
+                    assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isEqualTo("true");
                     put = response.readEntity(String.class);
                 }
                 String get;
@@ -251,6 +253,7 @@ class PortalLinksResourceTest extends AbstractResourceTest {
                         .put(Entity.json(readJSON("portal-link.json")))
                 ) {
                     assertThat(response.getStatus()).isEqualTo(200);
+                    assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isNull();
                     var state = response.readEntity(PortalLinkState.class);
                     // The persisted link holds a visibility APIM resolved and its own order: the request sends neither.
                     assertThat(state.getVisibility()).isNull();

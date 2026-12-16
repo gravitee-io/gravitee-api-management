@@ -116,6 +116,7 @@ class ApiLinksResourceTest extends AbstractResourceTest {
                 var response = rootTarget().request().accept(MediaType.APPLICATION_JSON_TYPE).put(Entity.json(readJSON("api-link.json")))
             ) {
                 assertThat(response.getStatus()).isEqualTo(200);
+                assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isEqualTo("true");
                 put = response.readEntity(String.class);
             }
             String get;
@@ -135,10 +136,27 @@ class ApiLinksResourceTest extends AbstractResourceTest {
                 var response = rootTarget().request().accept(MediaType.APPLICATION_JSON_TYPE).put(Entity.json(readJSON("api-link.json")))
             ) {
                 assertThat(response.getStatus()).isEqualTo(200);
+                assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isNull();
                 var state = response.readEntity(PortalLinkState.class);
                 // The persisted link holds a visibility APIM resolved and its own order: the request sends neither.
                 assertThat(state.getVisibility()).isNull();
                 assertThat(state.getOrder()).isEqualTo(null);
+            }
+        }
+
+        @Test
+        void should_not_mark_a_dry_run_answer_as_the_stored_state() {
+            when(validateApiLinkUseCase.execute(any())).thenReturn(new CreateOrUpdateApiLinkUseCase.Output(null, List.of()));
+
+            try (
+                var response = rootTarget()
+                    .queryParam("dryRun", true)
+                    .request()
+                    .accept(MediaType.APPLICATION_JSON_TYPE)
+                    .put(Entity.json(readJSON("api-link.json")))
+            ) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isNull();
             }
         }
     }

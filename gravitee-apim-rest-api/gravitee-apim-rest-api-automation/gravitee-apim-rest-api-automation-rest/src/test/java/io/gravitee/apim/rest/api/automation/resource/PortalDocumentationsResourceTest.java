@@ -140,6 +140,7 @@ class PortalDocumentationsResourceTest extends AbstractResourceTest {
                     .put(Entity.json(readJSON("portal-documentation.json")))
             ) {
                 assertThat(response.getStatus()).isEqualTo(200);
+                assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isNull();
                 verify(validatePortalDocumentationUseCase).execute(any(CreateOrUpdatePortalDocumentationUseCase.Input.class));
                 verifyNoInteractions(createOrUpdatePortalDocumentationUseCase);
 
@@ -250,6 +251,7 @@ class PortalDocumentationsResourceTest extends AbstractResourceTest {
                     .put(Entity.json(readJSON("portal-documentation.json")))
             ) {
                 assertThat(response.getStatus()).isEqualTo(200);
+                assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isEqualTo("true");
                 put = response.readEntity(String.class);
             }
             String get;
@@ -279,6 +281,7 @@ class PortalDocumentationsResourceTest extends AbstractResourceTest {
                     .put(Entity.json(readJSON("portal-documentation.json")))
             ) {
                 assertThat(response.getStatus()).isEqualTo(200);
+                assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isNull();
                 assertThat(response.readEntity(DocumentationState.class).getVisibility()).isNull();
                 verifyNoInteractions(getPortalDocumentationUseCase);
             }

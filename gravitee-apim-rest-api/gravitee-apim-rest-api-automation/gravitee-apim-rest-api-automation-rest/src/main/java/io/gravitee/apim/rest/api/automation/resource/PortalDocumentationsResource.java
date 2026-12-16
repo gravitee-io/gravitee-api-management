@@ -111,9 +111,9 @@ public class PortalDocumentationsResource extends AbstractResource {
             hasPermission(GraviteeContext.getExecutionContext(), RolePermission.ENVIRONMENT_PORTAL, auditInfo.environmentId(), READ)
         ) {
             // Built like the GET, so that clients keep the answer as the stored state without calling APIM again.
-            return Response.ok(
+            return storedState(
                 getPortalDocumentationResource().storedState(auditInfo, output.id(), spec.getHrid(), portalHrid, output.errors())
-            ).build();
+            );
         }
         return Response.ok(
             PortalDocumentationMapper.INSTANCE.toDocumentationState(

@@ -138,6 +138,7 @@ class ApiDocumentationsResourceTest extends AbstractResourceTest {
                     .put(Entity.json(readJSON("api-documentation.json")))
             ) {
                 assertThat(response.getStatus()).isEqualTo(200);
+                assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isNull();
                 verify(validateApiDocumentationUseCase).execute(any(CreateOrUpdateApiDocumentationUseCase.Input.class));
                 verifyNoInteractions(createOrUpdateApiDocumentationUseCase);
 
@@ -322,6 +323,7 @@ class ApiDocumentationsResourceTest extends AbstractResourceTest {
                     .put(Entity.json(readJSON("api-documentation.json")))
             ) {
                 assertThat(response.getStatus()).isEqualTo(200);
+                assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isEqualTo("true");
                 put = response.readEntity(String.class);
             }
             String get;
@@ -348,6 +350,7 @@ class ApiDocumentationsResourceTest extends AbstractResourceTest {
                     .put(Entity.json(readJSON("api-documentation.json")))
             ) {
                 assertThat(response.getStatus()).isEqualTo(200);
+                assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isNull();
                 assertThat(response.readEntity(DocumentationState.class).getVisibility()).isNull();
                 verifyNoInteractions(getApiDocumentationUseCase);
             }

@@ -86,8 +86,8 @@ public class PortalThemesResource extends AbstractResource {
             spec.getBackgroundImage()
         );
         var output = dryRun ? validatePortalThemeUseCase.execute(input) : createOrUpdatePortalThemeUseCase.execute(input);
-        return Response.ok(
-            PortalThemeMapper.INSTANCE.toPortalThemeState(output.theme(), spec.getHrid(), auditInfo, output.errors())
-        ).build();
+        var state = PortalThemeMapper.INSTANCE.toPortalThemeState(output.theme(), spec.getHrid(), auditInfo, output.errors());
+        // The dry run's theme is built from the request, never saved.
+        return dryRun ? Response.ok(state).build() : storedState(state);
     }
 }
