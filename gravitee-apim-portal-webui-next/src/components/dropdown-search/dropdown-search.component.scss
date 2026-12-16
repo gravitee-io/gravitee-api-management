@@ -44,18 +44,23 @@
 
     &-label {
       display: flex;
+      overflow: hidden;
+      min-width: 0;
       flex: 1;
       align-items: center;
       gap: 8px;
     }
 
     &-label-text {
+      flex-shrink: 0;
       font-weight: 700;
       white-space: nowrap;
     }
 
     &-value {
+      overflow: hidden;
       color: app-theme.$primary-main-color;
+      text-overflow: ellipsis;
       white-space: nowrap;
     }
 
