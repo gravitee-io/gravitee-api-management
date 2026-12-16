@@ -533,7 +533,7 @@ Usage:
 {{- end }}
 
 {{- define "gammaUi.base_href.defined" -}}
-{{- if contains "GAMMA_BASE_HREF" (.Values.gammaUi.env | toString) -}}
+{{- if contains "GAMMA_CONSOLE_BASE_HREF" (.Values.gammaUi.env | default .Values.gammaUi.deployment.extraEnvs | toString) -}}
 {{- print "true" -}}
 {{ else }}
 {{- print "false" -}}
