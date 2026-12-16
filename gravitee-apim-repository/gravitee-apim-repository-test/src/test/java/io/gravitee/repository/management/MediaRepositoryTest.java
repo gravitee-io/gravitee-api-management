@@ -283,7 +283,7 @@ public class MediaRepositoryTest extends AbstractManagementRepositoryTest {
     }
 
     @Test
-    public void should_find_without_environment_and_organization() throws Exception {
+    public void should_not_find_api_media_without_environment_and_organization() throws Exception {
         String apiId = "7ecb2e06-24d7-4077-acf7-b806dcb5123";
         String mediaId = "f5a2745f-754c-46e9-abe8-077a62181123";
         String fileName = "stars.png";
@@ -299,8 +299,23 @@ public class MediaRepositoryTest extends AbstractManagementRepositoryTest {
             hashString,
             MediaCriteria.builder().api(apiId).mediaType("image").organization(ORG_ID).environment(ENV_ID).build()
         );
-        assertFalse("Should find by hash and API", media.isEmpty());
-        assertEquals(mediaId, media.get().getId());
+        assertTrue("Missing ownership must not match any tenant", media.isEmpty());
+    }
+
+    @Test
+    public void should_not_find_portal_media_with_missing_environment_or_organization() throws Exception {
+        String fileName = "stars.png";
+        byte[] fileBytes = getFileBytes(fileName);
+        long size = fileBytes.length;
+
+        createMedia(null, null, fileName, fileBytes, size, "legacy-hash", "legacy-media", null);
+        createMedia(ORG_ID, null, fileName, fileBytes, size, "no-env-hash", "no-env-media", null);
+        createMedia(null, ENV_ID, fileName, fileBytes, size, "no-org-hash", "no-org-media", null);
+
+        MediaCriteria tenant = MediaCriteria.builder().mediaType("image").organization(ORG_ID).environment(ENV_ID).build();
+        assertTrue("Media without ownership must not match", mediaRepository.findByHash("legacy-hash", tenant).isEmpty());
+        assertTrue("Media without environment must not match", mediaRepository.findByHash("no-env-hash", tenant).isEmpty());
+        assertTrue("Media without organization must not match", mediaRepository.findByHash("no-org-hash", tenant).isEmpty());
     }
 
     @Test

@@ -165,11 +165,11 @@ public class JdbcMediaRepository extends JdbcAbstractRepository<Media> implement
                     paramList.add(mediaCriteria.getMediaType());
                 }
                 if (mediaCriteria.getEnvironment() != null) {
-                    sql += " and ( environment = ? or environment IS NULL)";
+                    sql += " and environment = ?";
                     paramList.add(mediaCriteria.getEnvironment());
                 }
                 if (mediaCriteria.getOrganization() != null) {
-                    sql += " and ( organization = ? or organization IS NULL)";
+                    sql += " and organization = ?";
                     paramList.add(mediaCriteria.getOrganization());
                 }
             }
