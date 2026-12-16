@@ -108,9 +108,7 @@ public class ApiDocumentationsResource extends AbstractResource {
         // resolved: only a caller who can read the API's documentation sees it.
         if (!dryRun && hasPermission(GraviteeContext.getExecutionContext(), RolePermission.API_DOCUMENTATION, apiId, READ)) {
             // Built like the GET, so that clients keep the answer as the stored state without calling APIM again.
-            return Response.ok(
-                getApiDocumentationResource().storedState(auditInfo, output.id(), spec.getHrid(), apiHrid, output.errors())
-            ).build();
+            return storedState(getApiDocumentationResource().storedState(auditInfo, output.id(), spec.getHrid(), apiHrid, output.errors()));
         }
         return Response.ok(
             ApiDocumentationMapper.INSTANCE.toDocumentationState(
