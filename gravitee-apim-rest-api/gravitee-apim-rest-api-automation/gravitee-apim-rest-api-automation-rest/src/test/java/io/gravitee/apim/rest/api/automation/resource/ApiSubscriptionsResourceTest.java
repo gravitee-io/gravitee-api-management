@@ -223,40 +223,6 @@ class ApiSubscriptionsResourceTest extends AbstractResourceTest {
         }
 
         @Test
-        void should_answer_its_request_to_a_caller_who_cannot_read_subscriptions() {
-            givenTheImportStores(acceptedStatus());
-            String apiId = HRIDToUUID.api().context(new ExecutionContext(ORGANIZATION, ENVIRONMENT)).hrid(API_HRID).id();
-            when(permissionService.hasPermission(any(), eq(API_SUBSCRIPTION), eq(apiId), eq(READ))).thenReturn(false);
-
-            var state = expectEntity("subscription-with-hrid.json");
-
-            SoftAssertions.assertSoftly(soft -> {
-                soft.assertThat(state.getApplicationHrid()).isEqualTo("application_hrid");
-                soft
-                    .assertThat(state.getApiKeys())
-                    .singleElement()
-                    .satisfies(k -> assertThat(k.getKey()).isEqualTo("custom-api-key"));
-            });
-        }
-
-        @Test
-        void should_not_mark_the_request_it_answers_to_a_caller_who_cannot_read_subscriptions_as_the_stored_state() {
-            givenTheImportStores(acceptedStatus());
-            String apiId = HRIDToUUID.api().context(new ExecutionContext(ORGANIZATION, ENVIRONMENT)).hrid(API_HRID).id();
-            when(permissionService.hasPermission(any(), eq(API_SUBSCRIPTION), eq(apiId), eq(READ))).thenReturn(false);
-
-            try (
-                var response = rootTarget()
-                    .request()
-                    .accept(MediaType.APPLICATION_JSON_TYPE)
-                    .put(Entity.json(readJSON("subscription-with-hrid.json")))
-            ) {
-                assertThat(response.getStatus()).isEqualTo(200);
-                assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isNull();
-            }
-        }
-
-        @Test
         void should_import_on_the_path_api() {
             givenTheImportStores(acceptedStatus());
 
@@ -347,6 +313,15 @@ class ApiSubscriptionsResourceTest extends AbstractResourceTest {
         void should_return_403_when_the_caller_cannot_subscribe_the_application_of_a_closed_subscription() {
             givenExistingSubscription(SubscriptionEntity.Status.CLOSED);
             denyApplicationSubscription();
+
+            assertThat(put()).isEqualTo(403);
+            verify(importSubscriptionCRDUseCase, never()).execute(any());
+        }
+
+        @Test
+        void should_return_403_when_the_caller_cannot_read_subscriptions() {
+            givenExistingSubscription();
+            deny(READ);
 
             assertThat(put()).isEqualTo(403);
             verify(importSubscriptionCRDUseCase, never()).execute(any());
