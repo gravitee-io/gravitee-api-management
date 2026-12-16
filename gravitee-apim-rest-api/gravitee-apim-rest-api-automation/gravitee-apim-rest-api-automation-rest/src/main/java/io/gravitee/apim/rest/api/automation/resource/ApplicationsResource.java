@@ -126,9 +126,9 @@ public class ApplicationsResource extends AbstractResource {
         // The import rewrites some values (grant types, certificates, metadata keys) and keeps what it does not apply (groups
         // under ignoreGroups, unknown members): answer the application as it stored it, built like the GET, so that clients
         // need no GET. The import's errors are kept.
-        return Response.ok(
+        return storedState(
             getApplicationResource().storedState(executionContext, status.getId(), ApplicationMapper.INSTANCE.toErrors(status.getErrors()))
-        ).build();
+        );
     }
 
     private void authorizeImport(String applicationId, String environmentId) {
