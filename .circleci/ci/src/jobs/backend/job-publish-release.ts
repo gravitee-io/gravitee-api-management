@@ -19,6 +19,7 @@ import { OpenJdkExecutor } from '../../executors';
 import { Command } from '@circleci/circleci-config-sdk/dist/src/lib/Components/Commands/exports/Command';
 import { CircleCIEnvironment } from '../../pipelines';
 import { AzureArtifactsTokenCommand, PrepareGpgCmd, RestoreMavenJobCacheCommand, SaveMavenJobCacheCommand } from '../../commands';
+import { STAGING_DEPLOY_ARGS, persistReleaseStaging } from './job-upload-release';
 
 export class PublishReleaseJob {
   private static jobName: string = 'job-publish-release';
@@ -45,13 +46,15 @@ export class PublishReleaseJob {
       new reusable.ReusedCommand(prepareGpgCmd),
       new reusable.ReusedCommand(azureArtifactsTokenCmd),
       new commands.Run({
-        name: 'Maven deploy to the Azure feed (releases)',
+        name: 'Maven deploy to a local staging directory',
+        // Not to the feed: the upload job sends the staged files, and can be rerun.
         // `gio-release`, not `gravitee-release`: the latter takes the deploy phase away from
         // maven-deploy-plugin, and altDeploymentRepository would then be a parameter of a
         // plugin that never runs. Same enforcer, GPG signing, sources and javadoc.
-        command: `mvn clean deploy --activate-profiles gio-release --batch-mode -T 4 -DskipTests -Dskip.validation=true --settings ${config.maven.settingsFile} --update-snapshots -DaltDeploymentRepository=azure-artifacts-gravitee::${config.maven.azureFeedUrl}`,
+        command: `mvn clean deploy --activate-profiles gio-release --batch-mode -T 4 -DskipTests -Dskip.validation=true --settings ${config.maven.settingsFile} --update-snapshots ${STAGING_DEPLOY_ARGS}`,
       }),
       new reusable.ReusedCommand(saveMavenCacheCmd, { jobName: PublishReleaseJob.jobName }),
+      persistReleaseStaging(),
     ];
 
     return new Job(PublishReleaseJob.jobName, OpenJdkExecutor.create('xlarge'), steps);
