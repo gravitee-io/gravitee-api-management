@@ -138,6 +138,16 @@ class ApisResourceTest extends AbstractResourceTest {
             verify(validateApiCRDDomainService, never()).validateAndSanitize(any());
         }
 
+        @ParameterizedTest
+        @ValueSource(booleans = { false, true })
+        void should_return_403_when_the_caller_cannot_read_the_existing_api(boolean dryRun) {
+            givenExistingApi();
+            when(permissionService.hasPermission(any(), eq(API_DEFINITION), eq(EXISTING_API_ID), eq(READ))).thenReturn(false);
+
+            assertThat(status(dryRun)).isEqualTo(403);
+            verify(importApiCRDUseCase, never()).execute(any());
+        }
+
         @Test
         void should_update_the_existing_api_with_update_on_it_and_no_create_on_the_environment() {
             givenExistingApi();
