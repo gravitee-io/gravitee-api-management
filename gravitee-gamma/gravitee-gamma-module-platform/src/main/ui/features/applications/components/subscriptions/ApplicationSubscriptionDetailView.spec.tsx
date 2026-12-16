@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import { TooltipProvider } from '@gravitee/graphene-core';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 import { ApplicationSubscriptionDetailView } from './ApplicationSubscriptionDetailView';
@@ -27,6 +27,7 @@ import {
 import { useApplicationSubscriptionDetail, useUpdateApplicationSubscription } from '../../hooks/useApplicationSubscriptionDetail';
 import { useApplicationSubscriptionPermissions } from '../../hooks/useApplicationSubscriptionPermissions';
 import { useCloseApplicationSubscription } from '../../hooks/useCloseApplicationSubscription';
+import { useEnvironmentPortalConfiguration } from '../../hooks/useEnvironmentPortalConfiguration';
 import type { ApplicationListItem } from '../../types/application';
 import type { ApplicationSubscriptionDetail, ApplicationSubscriptionEntity } from '../../types/applicationSubscription';
 
@@ -34,6 +35,7 @@ jest.mock('../../hooks/useApplicationSubscriptionApiKeys');
 jest.mock('../../hooks/useApplicationSubscriptionDetail');
 jest.mock('../../hooks/useApplicationSubscriptionPermissions');
 jest.mock('../../hooks/useCloseApplicationSubscription');
+jest.mock('../../hooks/useEnvironmentPortalConfiguration');
 
 const APPLICATION: ApplicationListItem = {
     id: 'app-1',
@@ -59,6 +61,7 @@ const DETAIL: ApplicationSubscriptionDetail = {
 const ENTITY: ApplicationSubscriptionEntity = { id: 'sub-1', status: 'PENDING', origin: 'KUBERNETES' };
 
 const MUTATION = { mutate: jest.fn(), mutateAsync: jest.fn(), isPending: false };
+const RENEW_MUTATION = { mutate: jest.fn(), mutateAsync: jest.fn(), isPending: false };
 
 function givenSubscription(detail: ApplicationSubscriptionDetail) {
     jest.mocked(useApplicationSubscriptionDetail).mockReturnValue({
@@ -90,8 +93,9 @@ describe('ApplicationSubscriptionDetailView', () => {
         });
         jest.mocked(useUpdateApplicationSubscription).mockReturnValue(MUTATION as never);
         jest.mocked(useCloseApplicationSubscription).mockReturnValue(MUTATION as never);
+        jest.mocked(useEnvironmentPortalConfiguration).mockReturnValue({ data: undefined, isSuccess: false } as never);
         jest.mocked(useApplicationSubscriptionApiKeys).mockReturnValue({ data: [], isLoading: false } as never);
-        jest.mocked(useRenewSubscriptionApiKey).mockReturnValue(MUTATION as never);
+        jest.mocked(useRenewSubscriptionApiKey).mockReturnValue(RENEW_MUTATION as never);
         jest.mocked(useRevokeSubscriptionApiKey).mockReturnValue(MUTATION as never);
         jest.mocked(useExpireSubscriptionApiKey).mockReturnValue(MUTATION as never);
     });
@@ -119,6 +123,43 @@ describe('ApplicationSubscriptionDetailView', () => {
 
         expect(screen.getByRole('button', { name: 'Renew' })).toBeEnabled();
         expect(screen.getByRole('button', { name: 'API key actions' })).not.toBeNull();
+    });
+
+    it('asks for confirmation before renewing an API key', () => {
+        givenSubscription({ ...DETAIL, securityType: 'API Key', status: 'ACCEPTED' });
+        jest.mocked(useApplicationSubscriptionApiKeys).mockReturnValue({
+            data: [{ id: 'key-1', key: 'abc123', maskedKey: '••••c123', isValid: true }],
+            isLoading: false,
+        } as never);
+        renderView();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Renew' }));
+
+        expect(RENEW_MUTATION.mutateAsync).not.toHaveBeenCalled();
+        expect(screen.getByRole('dialog')).toHaveTextContent('Renew API Key');
+
+        fireEvent.click(screen.getByTestId('api-key-renew-submit'));
+
+        expect(RENEW_MUTATION.mutateAsync).toHaveBeenCalled();
+    });
+
+    it('states how long the previous key stays valid once the setting loads', () => {
+        givenSubscription({ ...DETAIL, securityType: 'API Key', status: 'ACCEPTED' });
+        jest.mocked(useApplicationSubscriptionApiKeys).mockReturnValue({
+            data: [{ id: 'key-1', key: 'abc123', maskedKey: '••••c123', isValid: true }],
+            isLoading: false,
+        } as never);
+        jest.mocked(useEnvironmentPortalConfiguration).mockReturnValue({
+            data: { plan: { security: { apiKeyRenewal: { previousKeyExpiry: 'PT12H' } } } },
+            isSuccess: true,
+        } as never);
+        renderView();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Renew' }));
+
+        expect(screen.getByTestId('api-key-renew-notice')).toHaveTextContent(
+            'The previous key stays valid for 12 hours. You can revoke it from the list.',
+        );
     });
 
     it('keeps a subscription of an archived application read-only', () => {

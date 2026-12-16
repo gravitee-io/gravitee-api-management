@@ -18,7 +18,7 @@ import { useEffect, useState } from 'react';
 
 import { validateSharedCustomApiKey } from '../../utils/sharedCustomApiKey';
 
-export function ApplicationSharedApiKeyRenewDialog({
+export function ApplicationApiKeyRenewDialog({
     open,
     canUseCustomApiKey,
     previousKeyExpiry,
@@ -58,29 +58,25 @@ export function ApplicationSharedApiKeyRenewDialog({
                     <DialogTitle>Renew API Key</DialogTitle>
                 </DialogHeader>
                 {previousKeyExpiry ? (
-                    <p className="text-sm" data-testid="shared-api-key-renew-notice">
+                    <p className="text-sm" data-testid="api-key-renew-notice">
                         The previous key stays valid for {previousKeyExpiry}. You can revoke it from the list.
                     </p>
                 ) : null}
                 {canUseCustomApiKey ? (
                     <div className="space-y-2">
-                        <Label htmlFor="shared-api-key-renew-value">Custom API Key</Label>
+                        <Label htmlFor="api-key-renew-value">Custom API Key</Label>
                         <Input
-                            id="shared-api-key-renew-value"
+                            id="api-key-renew-value"
                             value={value}
                             onChange={event => setValue(event.target.value)}
                             disabled={pending}
                             autoComplete="off"
                             aria-invalid={error ? true : undefined}
-                            aria-describedby={error ? 'shared-api-key-renew-error' : undefined}
-                            data-testid="shared-api-key-renew-value"
+                            aria-describedby={error ? 'api-key-renew-error' : undefined}
+                            data-testid="api-key-renew-value"
                         />
                         {error ? (
-                            <p
-                                id="shared-api-key-renew-error"
-                                className="text-xs text-destructive"
-                                data-testid="shared-api-key-renew-error"
-                            >
+                            <p id="api-key-renew-error" className="text-xs text-destructive" data-testid="api-key-renew-error">
                                 {error}
                             </p>
                         ) : null}
@@ -90,7 +86,7 @@ export function ApplicationSharedApiKeyRenewDialog({
                     <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
                         Cancel
                     </Button>
-                    <Button type="button" onClick={submit} disabled={pending || Boolean(error)} data-testid="shared-api-key-renew-submit">
+                    <Button type="button" onClick={submit} disabled={pending || Boolean(error)} data-testid="api-key-renew-submit">
                         {pending ? 'Renewing…' : 'Renew'}
                     </Button>
                 </DialogFooter>

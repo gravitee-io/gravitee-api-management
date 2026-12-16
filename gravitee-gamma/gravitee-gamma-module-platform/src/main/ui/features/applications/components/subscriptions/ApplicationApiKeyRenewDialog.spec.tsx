@@ -15,13 +15,13 @@
  */
 import { fireEvent, render, screen } from '@testing-library/react';
 
-import { ApplicationSharedApiKeyRenewDialog } from './ApplicationSharedApiKeyRenewDialog';
+import { ApplicationApiKeyRenewDialog } from './ApplicationApiKeyRenewDialog';
 
 function renderDialog(canUseCustomApiKey = false) {
     const onConfirm = jest.fn();
     const onClose = jest.fn();
     render(
-        <ApplicationSharedApiKeyRenewDialog
+        <ApplicationApiKeyRenewDialog
             open
             canUseCustomApiKey={canUseCustomApiKey}
             previousKeyExpiry="12 hours"
@@ -33,38 +33,38 @@ function renderDialog(canUseCustomApiKey = false) {
     return { onConfirm, onClose };
 }
 
-describe('ApplicationSharedApiKeyRenewDialog', () => {
+describe('ApplicationApiKeyRenewDialog', () => {
     it('explains the configured overlap and renews without a value when custom keys are disabled', () => {
         const { onConfirm } = renderDialog(false);
 
-        expect(screen.getByTestId('shared-api-key-renew-notice')).toHaveTextContent(
+        expect(screen.getByTestId('api-key-renew-notice')).toHaveTextContent(
             'The previous key stays valid for 12 hours. You can revoke it from the list.',
         );
-        expect(screen.queryByTestId('shared-api-key-renew-value')).toBeNull();
+        expect(screen.queryByTestId('api-key-renew-value')).toBeNull();
 
-        fireEvent.click(screen.getByTestId('shared-api-key-renew-submit'));
+        fireEvent.click(screen.getByTestId('api-key-renew-submit'));
         expect(onConfirm).toHaveBeenCalledWith(undefined);
     });
 
     it('rejects a short value and a forbidden character before submit', () => {
         const { onConfirm } = renderDialog(true);
-        const input = screen.getByTestId('shared-api-key-renew-value');
+        const input = screen.getByTestId('api-key-renew-value');
 
         fireEvent.change(input, { target: { value: 'abc' } });
-        expect(screen.getByTestId('shared-api-key-renew-error')).toHaveTextContent('Should have length between 8 and 128 characters');
-        expect(screen.getByTestId('shared-api-key-renew-submit')).toBeDisabled();
+        expect(screen.getByTestId('api-key-renew-error')).toHaveTextContent('Should have length between 8 and 128 characters');
+        expect(screen.getByTestId('api-key-renew-submit')).toBeDisabled();
 
         fireEvent.change(input, { target: { value: 'bad#key1' } });
-        expect(screen.getByTestId('shared-api-key-renew-error')).toHaveTextContent('Should not contain');
-        expect(screen.getByTestId('shared-api-key-renew-submit')).toBeDisabled();
+        expect(screen.getByTestId('api-key-renew-error')).toHaveTextContent('Should not contain');
+        expect(screen.getByTestId('api-key-renew-submit')).toBeDisabled();
         expect(onConfirm).not.toHaveBeenCalled();
     });
 
     it('submits a trimmed custom value', () => {
         const { onConfirm } = renderDialog(true);
 
-        fireEvent.change(screen.getByTestId('shared-api-key-renew-value'), { target: { value: '  custom-key-1  ' } });
-        fireEvent.click(screen.getByTestId('shared-api-key-renew-submit'));
+        fireEvent.change(screen.getByTestId('api-key-renew-value'), { target: { value: '  custom-key-1  ' } });
+        fireEvent.click(screen.getByTestId('api-key-renew-submit'));
 
         expect(onConfirm).toHaveBeenCalledWith('custom-key-1');
     });
