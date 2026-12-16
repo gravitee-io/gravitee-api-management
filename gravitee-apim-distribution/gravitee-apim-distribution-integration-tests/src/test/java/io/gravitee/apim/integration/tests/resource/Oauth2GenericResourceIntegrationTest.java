@@ -86,8 +86,22 @@ public class Oauth2GenericResourceIntegrationTest extends AbstractGatewayTest {
 
     @Test
     @DeployApi("/apis/v4/resource/api-generic-oauth2-secured-no-ssl-conf.json")
-    void should_call_oauth2_introspect__secured_endpoint_no_ssl_configuration(HttpClient httpClient) {
-        shouldCallApiSuccessfully(httpClient);
+    void should_not_call_oauth2_introspect__secured_endpoint_without_ssl_configuration(HttpClient httpClient) {
+        String jwt = jwt();
+        stubIntrospectionAndBackend(jwt);
+
+        httpClient
+            .rxRequest(HttpMethod.GET, "/test")
+            .doOnSuccess(req -> req.putHeader("Authorization", "Bearer " + jwt))
+            .flatMap(HttpClientRequest::rxSend)
+            .map(response -> response.statusCode())
+            .test()
+            .awaitDone(10, TimeUnit.SECONDS)
+            .assertValue(503)
+            .assertComplete();
+
+        wiremock.verify(0, getRequestedFor(urlPathEqualTo("/oauth/check_token")));
+        wiremock.verify(0, getRequestedFor(urlPathEqualTo("/endpoint")));
     }
 
     @Test
@@ -97,7 +111,17 @@ public class Oauth2GenericResourceIntegrationTest extends AbstractGatewayTest {
     }
 
     private void shouldCallApiSuccessfully(HttpClient httpClient) {
-        String jwt = new PlainJWT(
+        String jwt = jwt();
+        stubIntrospectionAndBackend(jwt);
+
+        callApi(httpClient, Map.of("Authorization", "Bearer " + jwt));
+
+        wiremock.verify(1, getRequestedFor(urlPathEqualTo("/oauth/check_token")));
+        wiremock.verify(1, getRequestedFor(urlPathEqualTo("/endpoint")));
+    }
+
+    private static String jwt() {
+        return new PlainJWT(
             new JWTClaimsSet.Builder()
                 .subject("test")
                 .issuer("ITTest")
@@ -107,7 +131,9 @@ public class Oauth2GenericResourceIntegrationTest extends AbstractGatewayTest {
                 .claim("test", "hello")
                 .build()
         ).serialize();
+    }
 
+    private void stubIntrospectionAndBackend(String jwt) {
         // stub for introspect endpoint (called by oauth policy via oauth2 resource)
         wiremock.stubFor(
             get("/oauth/check_token")
@@ -129,11 +155,6 @@ public class Oauth2GenericResourceIntegrationTest extends AbstractGatewayTest {
 
         // the backend
         wiremock.stubFor(get("/endpoint").willReturn(ok("response from backend")));
-
-        callApi(httpClient, Map.of("Authorization", "Bearer " + jwt));
-
-        wiremock.verify(1, getRequestedFor(urlPathEqualTo("/oauth/check_token")));
-        wiremock.verify(1, getRequestedFor(urlPathEqualTo("/endpoint")));
     }
 
     private static void callApi(HttpClient httpClient, Map<String, String> map) {
