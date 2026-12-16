@@ -61,7 +61,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.assertj.core.api.Assertions;
 import org.assertj.core.api.SoftAssertions;
 import org.glassfish.jersey.server.ResourceConfig;
 import org.junit.jupiter.api.AfterEach;
@@ -466,22 +465,29 @@ class ApplicationsResourceTest extends AbstractResourceTest {
         }
 
         @Test
-        void should_answer_the_request_when_the_caller_cannot_read_the_application() throws Exception {
-            givenStoredMember(APPLICATION_ID, "user-admin", "admin");
+        void should_return_403_when_the_caller_cannot_read_the_existing_application() {
+            givenApplication(ApplicationStatus.ACTIVE);
             when(permissionService.hasPermission(any(), eq(APPLICATION_DEFINITION), eq(APPLICATION_ID), eq(READ))).thenReturn(false);
 
-            try (
-                var response = rootTarget()
-                    .queryParam("hridContainsUUID", true)
-                    .request()
-                    .accept(MediaType.APPLICATION_JSON_TYPE)
-                    .put(Entity.json(readJSON("application-with-uuid.json")))
-            ) {
-                assertThat(response.getStatus()).isEqualTo(200);
-                assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isNull();
-                // A member added in the Console: a caller who cannot read the application must not learn it from the answer
-                Assertions.assertThat(response.readEntity(ApplicationState.class).getMembers()).isNullOrEmpty();
-            }
+            assertThat(put(false, false)).isEqualTo(403);
+            verify(importApplicationCRDUseCase, never()).execute(any());
+        }
+
+        @Test
+        void should_return_403_on_dry_run_when_the_caller_cannot_read_the_existing_application() {
+            givenApplication(ApplicationStatus.ACTIVE);
+            when(permissionService.hasPermission(any(), eq(APPLICATION_DEFINITION), eq(APPLICATION_ID), eq(READ))).thenReturn(false);
+
+            assertThat(put(true, false)).isEqualTo(403);
+            verify(validateApplicationCRDDomainService, never()).validateAndSanitize(any());
+        }
+
+        @Test
+        void should_create_a_new_application_without_read_on_it() {
+            when(permissionService.hasPermission(any(), eq(APPLICATION_DEFINITION), any(), eq(READ))).thenReturn(false);
+
+            assertThat(put(false, false)).isEqualTo(200);
+            verify(importApplicationCRDUseCase).execute(any());
         }
 
         @Test

@@ -16,7 +16,6 @@
 package io.gravitee.apim.rest.api.automation.resource;
 
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
-import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 
 import io.gravitee.apim.core.application.crud_service.ApplicationCrudService;
@@ -117,12 +116,6 @@ public class ApplicationsResource extends AbstractResource {
             .execute(new ImportApplicationCRDUseCase.Input(auditInfo, applicationCRDSpec))
             .status();
 
-        // The stored application may hold members, metadata and groups the request did not send: only a caller who can read
-        // the application sees them.
-        if (!hasPermission(executionContext, RolePermission.APPLICATION_DEFINITION, status.getId(), READ)) {
-            return Response.ok(ApplicationMapper.INSTANCE.applicationSpecAndStatusToApplicationState(spec, status)).build();
-        }
-
         // The import rewrites some values (grant types, certificates, metadata keys) and keeps what it does not apply (groups
         // under ignoreGroups, unknown members): answer the application as it stored it, built like the GET, so that clients
         // need no GET. The import's errors are kept.
@@ -143,6 +136,8 @@ public class ApplicationsResource extends AbstractResource {
             RolePermission.APPLICATION_DEFINITION,
             existing.map(BaseApplicationEntity::getId).orElse(null)
         );
+        // A new application is read by its creator, who becomes its primary owner
+        existing.ifPresent(application -> requireRead(RolePermission.APPLICATION_DEFINITION, application.getId()));
     }
 
     private Optional<BaseApplicationEntity> findApplication(String applicationId, String environmentId) {
