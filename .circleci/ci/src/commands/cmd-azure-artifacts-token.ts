@@ -20,6 +20,19 @@ import { orbs } from '../orbs';
 import { config } from '../config';
 
 /**
+ * What azure-artifacts-token.sh needs, for a step that fetches tokens itself: the Keeper notations
+ * of the service principal's credentials, not the credentials. The upload of a release fetches a
+ * new one as it goes, an upload outliving the hour a token lasts.
+ */
+export function azureArtifactsTokenEnvironment(): Record<string, string> {
+  return {
+    KSM_AZURE_CLIENT_ID: config.secrets.azureApplicationId,
+    KSM_AZURE_CLIENT_SECRET: config.secrets.azureApplicationSecret,
+    KSM_AZURE_TENANT: config.secrets.azureTenant,
+  };
+}
+
+/**
  * Exposes an Azure Artifacts token in AZURE_ARTIFACTS_PAT, which the Maven settings read as
  * ${env.AZURE_ARTIFACTS_PAT}.
  *
@@ -45,51 +58,10 @@ export class AzureArtifactsTokenCommand {
       new reusable.ReusedCommand(orbs.keeper.commands['install']),
       new commands.Run({
         name: 'Get an Azure Artifacts token',
-        // The credentials are read into shell variables rather than exported: they stay inside
-        // this step instead of living in the environment of every step that follows.
-        //
-        // 499b84ac-1321-427f-aa17-267ca6975798 is the application ID of Azure DevOps as a whole —
-        // Artifacts has none of its own, it is one of its services. A client_credentials flow can
-        // only ask for .default anyway; what the token may do comes from the roles granted to the
-        // service principal on the feed, not from the scope.
-        command: `CLIENT_ID=$(ksm secret notation ${config.secrets.azureApplicationId})
-CLIENT_SECRET=$(ksm secret notation ${config.secrets.azureApplicationSecret})
-TENANT=$(ksm secret notation ${config.secrets.azureTenant})
-
-# --data-urlencode rather than -d, which sends its argument verbatim: a client secret holding
-# a +, & or = is mangled by the form decoder on the other side. Entra secrets routinely do.
-#
-# The status is captured instead of being left to --fail. Steps run under \`bash -eo pipefail\`,
-# where a failing command substitution aborts the step on the spot — the diagnostics below would
-# never run, and the job would die without printing anything at all.
-RESPONSE=$(curl -sS --retry 3 --retry-all-errors --retry-delay 5 --max-time 30 \\
-  -w '\\n%{http_code}' -X POST \\
-  "https://login.microsoftonline.com/\${TENANT}/oauth2/v2.0/token" \\
-  --data-urlencode "client_id=\${CLIENT_ID}" \\
-  --data-urlencode "client_secret=\${CLIENT_SECRET}" \\
-  --data-urlencode "scope=499b84ac-1321-427f-aa17-267ca6975798/.default" \\
-  --data-urlencode "grant_type=client_credentials") || RESPONSE=""
-
-CODE=$(printf '%s' "$RESPONSE" | tail -1)
-BODY=$(printf '%s' "$RESPONSE" | sed '$d')
-
-if [ "$CODE" != "200" ]; then
-  echo "Entra refused to issue a token (HTTP \${CODE:-no answer})." >&2
-  # || true: a non-JSON body would make jq exit non-zero and, under pipefail, cut the two
-  # lines below — losing the diagnostics this branch exists to print.
-  printf '%s' "$BODY" | jq -r '.error_description // empty' >&2 || true
-  echo "Same secret as job-deploy-on-azure: if it expired, that job is failing too." >&2
-  exit 1
-fi
-
-TOKEN=$(printf '%s' "$BODY" | jq -r '.access_token // empty') || TOKEN=''
-if [ -z "$TOKEN" ]; then
-  echo "Entra answered 200 with no access_token in the body." >&2
-  exit 1
-fi
-
-# The one value that has to reach the next steps, so it goes through BASH_ENV. It is a JWT —
-# base64url and dots, nothing the shell can expand — and it never came from Keeper.
+        environment: azureArtifactsTokenEnvironment(),
+        // A JWT — base64url and dots, nothing the shell can expand — that never came from Keeper:
+        // the one value that has to reach the next steps, so it goes through BASH_ENV.
+        command: `TOKEN=$(bash .circleci/scripts/azure-artifacts-token.sh)
 echo "export AZURE_ARTIFACTS_PAT='\${TOKEN}'" >> "$BASH_ENV"`,
       }),
     ];
