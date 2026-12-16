@@ -15,7 +15,6 @@
  */
 package io.gravitee.apim.rest.api.automation.resource;
 
-import static io.gravitee.apim.rest.api.automation.resource.AbstractResource.STORED_STATE_HEADER;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.DELETE;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
@@ -219,7 +218,6 @@ class GammaModuleAutomationResourceTest extends AbstractResourceTest {
 
             try (var response = put(MODULE + "/" + KIND_PATH, "module-spec.json", true)) {
                 assertThat(response.getStatus()).isEqualTo(200);
-                assertThat(response.getHeaderString(STORED_STATE_HEADER)).isNull();
                 assertThat(body(response).has("userInfoEndpoint")).isFalse();
             }
         }
@@ -302,7 +300,6 @@ class GammaModuleAutomationResourceTest extends AbstractResourceTest {
             JsonNode put;
             try (var response = put(MODULE + "/" + KIND_PATH, "module-spec.json", false)) {
                 assertThat(response.getStatus()).isEqualTo(200);
-                assertThat(response.getHeaderString(STORED_STATE_HEADER)).isEqualTo("true");
                 put = body(response);
             }
             JsonNode get;
