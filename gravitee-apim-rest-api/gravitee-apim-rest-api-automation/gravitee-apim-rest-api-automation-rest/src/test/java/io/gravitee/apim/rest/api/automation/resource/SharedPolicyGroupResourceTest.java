@@ -273,6 +273,7 @@ class SharedPolicyGroupResourceTest extends AbstractResourceTest {
                     var response = rootTarget().queryParam("dryRun", false).request().put(Entity.json(readJSON("shared-policy-group.json")))
                 ) {
                     assertThat(response.getStatus()).isEqualTo(200);
+                    assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isEqualTo("true");
                     put = response.readEntity(String.class);
                 }
                 String get;
@@ -301,6 +302,7 @@ class SharedPolicyGroupResourceTest extends AbstractResourceTest {
                     var response = rootTarget().queryParam("dryRun", false).request().put(Entity.json(readJSON("shared-policy-group.json")))
                 ) {
                     assertThat(response.getStatus()).isEqualTo(200);
+                    assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isNull();
                     var answer = JSON.readTree(response.readEntity(String.class));
                     assertThat(answer.at("/steps/0/configuration").has("schemaDefault")).isFalse();
                     assertThat(answer.at("/steps/0/configuration/addHeaders").asBoolean()).isTrue();
@@ -371,6 +373,16 @@ class SharedPolicyGroupResourceTest extends AbstractResourceTest {
 
         @Nested
         class DryRun {
+
+            @Test
+            void should_not_mark_its_answer_as_the_stored_state() {
+                try (
+                    var response = rootTarget().queryParam("dryRun", true).request().put(Entity.json(readJSON("shared-policy-group.json")))
+                ) {
+                    assertThat(response.getStatus()).isEqualTo(200);
+                    assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isNull();
+                }
+            }
 
             @Test
             void should_return_state_from_hrid() {
