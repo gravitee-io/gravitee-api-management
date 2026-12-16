@@ -1,0 +1,43 @@
+databaseChangeLog:
+  - changeSet:
+      id: 4.14.15_00_backfill_media_org_env
+      author: GraviteeSource Team
+      comment: >-
+        Media lookups no longer treat a missing organization or environment as a match for every tenant.
+        Recover the owner of legacy media only from the API that owns it and from the organization of its environment.
+        Media whose owner cannot be established, or contradicts the ownership already stored, keep their NULL columns.
+      changes:
+        - sql:
+            comment: Environment of API media, from the owning API, when it agrees with the organization already stored.
+            sql: >-
+              UPDATE ${gravitee_prefix}media
+              SET environment = (SELECT a.environment_id FROM ${gravitee_prefix}apis a WHERE a.id = ${gravitee_prefix}media.api)
+              WHERE environment IS NULL AND api IS NOT NULL
+              AND EXISTS (
+                SELECT 1 FROM ${gravitee_prefix}apis a
+                JOIN ${gravitee_prefix}environments e ON e.id = a.environment_id
+                WHERE a.id = ${gravitee_prefix}media.api
+                AND (${gravitee_prefix}media.organization IS NULL OR e.organization_id = ${gravitee_prefix}media.organization)
+              );
+        - sql:
+            comment: Organization of media, from their environment, when it agrees with the owning API.
+            sql: >-
+              UPDATE ${gravitee_prefix}media
+              SET organization = (SELECT e.organization_id FROM ${gravitee_prefix}environments e WHERE e.id = ${gravitee_prefix}media.environment)
+              WHERE organization IS NULL AND environment IS NOT NULL
+              AND EXISTS (
+                SELECT 1 FROM ${gravitee_prefix}environments e
+                WHERE e.id = ${gravitee_prefix}media.environment AND e.organization_id IS NOT NULL
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM ${gravitee_prefix}apis a
+                WHERE a.id = ${gravitee_prefix}media.api AND a.environment_id <> ${gravitee_prefix}media.environment
+              );
+  - changeSet:
+      id: 4.14.15_00_report_unresolved_media
+      author: GraviteeSource Team
+      comment: Log, by reason, the media left without a tenant owner so that administrators can repair them.
+      changes:
+        - customChange:
+            class: io.gravitee.repository.jdbc.liquibase.UnresolvedMediaReport
+            prefix: ${gravitee_prefix}
