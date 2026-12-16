@@ -18,6 +18,7 @@ package io.gravitee.apim.rest.api.automation.resource;
 import static fixtures.core.model.PortalPageContentFixtures.aGraviteeMarkdownPageContent;
 import static io.gravitee.rest.api.model.permissions.RolePermission.API_DOCUMENTATION;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
+import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -28,11 +29,17 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import inmemory.PortalPageContentQueryServiceInMemory;
 import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.gravitee_markdown.GraviteeMarkdown;
+import io.gravitee.apim.core.portal.model.PortalVisibility;
+import io.gravitee.apim.core.portal_page.model.AutomationMetadata;
+import io.gravitee.apim.core.portal_page.model.GraviteeMarkdownPageContent;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
 import io.gravitee.apim.core.portal_page.use_case.CreateOrUpdateApiDocumentationUseCase;
+import io.gravitee.apim.core.portal_page.use_case.GetApiDocumentationUseCase;
 import io.gravitee.apim.core.portal_page.use_case.ValidateApiDocumentationUseCase;
 import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.apim.rest.api.automation.model.DocumentationState;
@@ -46,6 +53,7 @@ import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import java.util.List;
+import java.util.Optional;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -59,6 +67,8 @@ class ApiDocumentationsResourceTest extends AbstractResourceTest {
 
     private static final String API_HRID = "pets-api";
 
+    private static final ObjectMapper JSON = new ObjectMapper();
+
     @Inject
     private CreateOrUpdateApiDocumentationUseCase createOrUpdateApiDocumentationUseCase;
 
@@ -68,9 +78,42 @@ class ApiDocumentationsResourceTest extends AbstractResourceTest {
     @Inject
     private PortalPageContentQueryServiceInMemory portalPageContentQueryService;
 
+    @Inject
+    private GetApiDocumentationUseCase getApiDocumentationUseCase;
+
+    @BeforeEach
+    void givenTheStoredPage() {
+        when(getApiDocumentationUseCase.execute(any())).thenReturn(
+            new GetApiDocumentationUseCase.Output(aStoredPage(), PortalVisibility.PUBLIC)
+        );
+    }
+
     @AfterEach
     void tearDown() {
-        reset(createOrUpdateApiDocumentationUseCase, validateApiDocumentationUseCase);
+        reset(createOrUpdateApiDocumentationUseCase, validateApiDocumentationUseCase, getApiDocumentationUseCase, permissionService);
+    }
+
+    private static String apiId() {
+        return HRIDToUUID.api().context(new ExecutionContext(ORGANIZATION, ENVIRONMENT)).hrid(API_HRID).id();
+    }
+
+    /**
+     * The page APIM stores for the request: with the visibility APIM resolved, which the request leaves out.
+     */
+    private static GraviteeMarkdownPageContent aStoredPage() {
+        return new GraviteeMarkdownPageContent(
+            PortalPageContentId.of("00000000-0000-0000-0000-0000000000c1"),
+            ORGANIZATION,
+            ENVIRONMENT,
+            GraviteeMarkdown.of("# Hello\n\nThis is markdown."),
+            new AutomationMetadata(
+                AutomationMetadata.ReferenceType.API,
+                "pets-api-id",
+                "Getting Started",
+                Optional.of("/projects/alpha"),
+                Optional.of(1)
+            )
+        );
     }
 
     @Override
@@ -263,6 +306,50 @@ class ApiDocumentationsResourceTest extends AbstractResourceTest {
                     soft.assertThat(state.getApiHrid()).isEqualTo(API_HRID);
                     soft.assertThat(state.getPortalHrid()).isNull();
                 });
+            }
+        }
+
+        @Test
+        void should_answer_the_page_as_stored_which_a_get_reads_back() throws Exception {
+            when(createOrUpdateApiDocumentationUseCase.execute(any())).thenReturn(
+                new CreateOrUpdateApiDocumentationUseCase.Output(PortalPageContentId.of("00000000-0000-0000-0000-0000000000c1"), List.of())
+            );
+            String put;
+            try (
+                var response = rootTarget()
+                    .request()
+                    .accept(MediaType.APPLICATION_JSON_TYPE)
+                    .put(Entity.json(readJSON("api-documentation.json")))
+            ) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                put = response.readEntity(String.class);
+            }
+            String get;
+            try (var response = rootTarget().path("getting-started").request().get()) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                get = response.readEntity(String.class);
+            }
+
+            assertThat(JSON.readTree(put)).isEqualTo(JSON.readTree(get));
+            assertThat(JSON.readValue(put, DocumentationState.class).getVisibility()).hasToString("PUBLIC");
+        }
+
+        @Test
+        void should_answer_the_request_when_the_caller_cannot_read_the_page() {
+            when(createOrUpdateApiDocumentationUseCase.execute(any())).thenReturn(
+                new CreateOrUpdateApiDocumentationUseCase.Output(PortalPageContentId.of("00000000-0000-0000-0000-0000000000c1"), List.of())
+            );
+            when(permissionService.hasPermission(any(), eq(API_DOCUMENTATION), eq(apiId()), eq(READ))).thenReturn(false);
+
+            try (
+                var response = rootTarget()
+                    .request()
+                    .accept(MediaType.APPLICATION_JSON_TYPE)
+                    .put(Entity.json(readJSON("api-documentation.json")))
+            ) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                assertThat(response.readEntity(DocumentationState.class).getVisibility()).isNull();
+                verifyNoInteractions(getApiDocumentationUseCase);
             }
         }
 

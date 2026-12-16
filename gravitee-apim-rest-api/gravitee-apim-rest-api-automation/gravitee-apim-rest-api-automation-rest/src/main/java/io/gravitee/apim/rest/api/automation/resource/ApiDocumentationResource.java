@@ -15,12 +15,15 @@
  */
 package io.gravitee.apim.rest.api.automation.resource;
 
+import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.portal_page.exception.PageContentNotFoundException;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
 import io.gravitee.apim.core.portal_page.use_case.DeleteApiDocumentationUseCase;
 import io.gravitee.apim.core.portal_page.use_case.GetApiDocumentationUseCase;
+import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.apim.rest.api.automation.exception.HRIDNotFoundException;
 import io.gravitee.apim.rest.api.automation.mapper.ApiDocumentationMapper;
+import io.gravitee.apim.rest.api.automation.model.DocumentationState;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
@@ -33,6 +36,7 @@ import jakarta.ws.rs.GET;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.Response;
+import java.util.List;
 
 /**
  * @author GraviteeSource Team
@@ -52,13 +56,24 @@ public class ApiDocumentationResource extends AbstractResource {
         var auditInfo = getAuditInfo();
         var documentationId = PortalPageContentId.of(HRIDToUUID.apiDocumentation().context(auditInfo).api(apiHrid).hrid(docHrid).id());
         try {
-            var output = getApiDocumentationUseCase.execute(new GetApiDocumentationUseCase.Input(auditInfo, documentationId));
-            return Response.ok(
-                ApiDocumentationMapper.INSTANCE.toDocumentationState(output.pageContent(), output.visibility(), docHrid, apiHrid)
-            ).build();
+            return Response.ok(storedState(auditInfo, documentationId, docHrid, apiHrid, List.of())).build();
         } catch (PageContentNotFoundException e) {
             throw new HRIDNotFoundException(docHrid);
         }
+    }
+
+    /**
+     * The page as APIM stores it: what a GET answers, and what a PUT answers after its write, with the write's errors.
+     */
+    DocumentationState storedState(
+        AuditInfo auditInfo,
+        PortalPageContentId documentationId,
+        String docHrid,
+        String apiHrid,
+        List<Validator.Error> errors
+    ) {
+        var output = getApiDocumentationUseCase.execute(new GetApiDocumentationUseCase.Input(auditInfo, documentationId));
+        return ApiDocumentationMapper.INSTANCE.toDocumentationState(output.pageContent(), output.visibility(), docHrid, apiHrid, errors);
     }
 
     @DELETE

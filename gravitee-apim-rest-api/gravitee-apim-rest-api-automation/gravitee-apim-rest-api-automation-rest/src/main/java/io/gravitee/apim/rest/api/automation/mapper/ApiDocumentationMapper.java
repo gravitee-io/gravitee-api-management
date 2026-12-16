@@ -56,11 +56,13 @@ public interface ApiDocumentationMapper {
         return state;
     }
 
+    /** The persisted page, as a GET reads it and a PUT answers it after its write, with the write's errors. */
     default DocumentationState toDocumentationState(
         PortalPageContent<?> pageContent,
         PortalVisibility visibility,
         String hrid,
-        String apiHrid
+        String apiHrid,
+        List<Validator.Error> errors
     ) {
         var meta = pageContent.getAutomationMetadata();
         String rawContent = switch (pageContent) {
@@ -72,7 +74,7 @@ public interface ApiDocumentationMapper {
             pageContent.getId() != null ? pageContent.getId().toString() : null,
             pageContent.getEnvironmentId(),
             pageContent.getOrganizationId(),
-            null,
+            toErrors(errors),
             null,
             apiHrid
         );
