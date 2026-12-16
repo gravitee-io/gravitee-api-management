@@ -28,6 +28,7 @@ import static org.mockito.Mockito.when;
 import inmemory.PortalPageContentQueryServiceInMemory;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.gravitee_markdown.GraviteeMarkdown;
+import io.gravitee.apim.core.portal.model.PortalVisibility;
 import io.gravitee.apim.core.portal_page.exception.PortalLinkNotFoundException;
 import io.gravitee.apim.core.portal_page.model.AutomationMetadata;
 import io.gravitee.apim.core.portal_page.model.GraviteeMarkdownPageContent;
@@ -124,6 +125,24 @@ class ApiDocumentationsAndLinksByApiIdResourceTest extends AbstractResourceTest 
         void should_write_the_documentation_on_the_api_with_that_id() {
             when(createOrUpdateApiDocumentationUseCase.execute(any())).thenReturn(
                 new CreateOrUpdateApiDocumentationUseCase.Output(PortalPageContentId.of("00000000-0000-0000-0000-0000000000c1"), List.of())
+            );
+            when(getApiDocumentationUseCase.execute(any())).thenReturn(
+                new GetApiDocumentationUseCase.Output(
+                    new GraviteeMarkdownPageContent(
+                        PortalPageContentId.of("00000000-0000-0000-0000-0000000000c1"),
+                        ORGANIZATION,
+                        ENVIRONMENT,
+                        new GraviteeMarkdown("# Getting started"),
+                        new AutomationMetadata(
+                            AutomationMetadata.ReferenceType.API,
+                            API_ID,
+                            "Getting Started",
+                            Optional.of("/getting-started"),
+                            Optional.of(1)
+                        )
+                    ),
+                    PortalVisibility.PUBLIC
+                )
             );
 
             assertThat(put("documentations", "api-documentation.json", false)).isEqualTo(200);
