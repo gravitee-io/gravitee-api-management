@@ -1,6 +1,6 @@
 databaseChangeLog:
   - changeSet:
-      id: 4.15.0_03_backfill_media_org_env
+      id: 4.12.45_00_backfill_media_org_env
       author: GraviteeSource Team
       comment: >-
         Media lookups no longer treat a missing organization or environment as a match for every tenant.
@@ -34,7 +34,7 @@ databaseChangeLog:
                 WHERE a.id = ${gravitee_prefix}media.api AND a.environment_id <> ${gravitee_prefix}media.environment
               );
   - changeSet:
-      id: 4.15.0_03_report_unresolved_media
+      id: 4.12.45_00_report_unresolved_media
       author: GraviteeSource Team
       comment: Log, by reason, the media left without a tenant owner so that administrators can repair them.
       changes:
