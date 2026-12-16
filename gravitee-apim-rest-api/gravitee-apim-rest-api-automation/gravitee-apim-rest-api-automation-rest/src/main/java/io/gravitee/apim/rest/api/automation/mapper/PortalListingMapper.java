@@ -54,13 +54,18 @@ public interface PortalListingMapper {
         return state;
     }
 
-    /** GET path — composes the wire state from the persisted entity. */
-    default PortalListingState toPortalListingState(PortalListing portalListing, String hrid, String portalHrid) {
+    /** GET path, and PUT path after the write — composes the wire state from the persisted entity, with the write's errors. */
+    default PortalListingState toPortalListingState(
+        PortalListing portalListing,
+        String hrid,
+        String portalHrid,
+        List<Validator.Error> errors
+    ) {
         var state = new PortalListingState(
             portalListing.getId() != null ? portalListing.getId().toString() : null,
             portalListing.getEnvironmentId(),
             portalListing.getOrganizationId(),
-            null,
+            toErrors(errors),
             portalHrid
         );
         state.setHrid(hrid);
