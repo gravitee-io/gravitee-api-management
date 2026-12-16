@@ -103,6 +103,7 @@ public class GammaModuleAutomationResource extends AbstractResource {
         var kind = kind(port, module, kindPath);
         checkLicense(port);
         checkPermission(kind, CREATE, UPDATE);
+        requireRead(kind.permission(), GraviteeContext.getExecutionContext().getEnvironmentId());
 
         var hrid = requireHrid(spec);
         var audit = getAuditInfo();
@@ -118,7 +119,7 @@ public class GammaModuleAutomationResource extends AbstractResource {
             return Response.status(Response.Status.BAD_REQUEST).entity(state).build();
         }
         // A dry run is a preview: severe findings are its payload, so it answers 200 like a successful apply.
-        if (dryRun || !canRead(kind)) {
+        if (dryRun) {
             return Response.ok(state).build();
         }
         // Answer the resource as stored, read like the GET, so that clients keep what the module rewrote without a GET.
@@ -202,12 +203,6 @@ public class GammaModuleAutomationResource extends AbstractResource {
         if (!hasPermission(executionContext, kind.permission(), executionContext.getEnvironmentId(), acls)) {
             throw new ForbiddenAccessException();
         }
-    }
-
-    /** The stored resource may hold what the request did not send: only a caller who can read the kind sees it. */
-    private boolean canRead(ResourceKind kind) {
-        var executionContext = GraviteeContext.getExecutionContext();
-        return hasPermission(executionContext, kind.permission(), executionContext.getEnvironmentId(), READ);
     }
 
     private static String requireHrid(ObjectNode spec) {
