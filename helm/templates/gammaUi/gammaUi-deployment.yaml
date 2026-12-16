@@ -120,7 +120,7 @@ spec:
             - name: GAMMA_API_URL
               value: "{{ include "gammaUi.apiUrl" . }}"
             {{- if not (eq $base_href_defined "true") }}
-            - name: GAMMA_BASE_HREF
+            - name: GAMMA_CONSOLE_BASE_HREF
               value: {{ include "gammaUi.baseHref" . | quote }}
             {{- end }}
 {{- if .Values.gammaUi.env | default .Values.gammaUi.deployment.extraEnvs }}

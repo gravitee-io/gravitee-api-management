@@ -57,19 +57,19 @@ tests:
           path: spec.template.spec.containers[0].env[0].value
           value: "http://custom.example.com/custom-gamma/"
 
-  - it: Should generate a GAMMA_BASE_HREF environment variable
+  - it: Should generate a GAMMA_CONSOLE_BASE_HREF environment variable
     template: gammaUi/gammaUi-deployment.yaml
     asserts:
       - hasDocuments:
           count: 1
       - equal:
           path: spec.template.spec.containers[0].env[1].name
-          value: "GAMMA_BASE_HREF"
+          value: "GAMMA_CONSOLE_BASE_HREF"
       - equal:
           path: spec.template.spec.containers[0].env[1].value
           value: "/gamma-console/"
 
-  - it: Should generate a GAMMA_BASE_HREF environment variable when modifying ingress path
+  - it: Should generate a GAMMA_CONSOLE_BASE_HREF environment variable when modifying ingress path
     template: gammaUi/gammaUi-deployment.yaml
     set:
       gammaUi:
@@ -80,12 +80,12 @@ tests:
           count: 1
       - equal:
           path: spec.template.spec.containers[0].env[1].name
-          value: "GAMMA_BASE_HREF"
+          value: "GAMMA_CONSOLE_BASE_HREF"
       - equal:
           path: spec.template.spec.containers[0].env[1].value
           value: "/"
 
-  - it: Should generate a GAMMA_BASE_HREF environment variable when modifying ingress path with subpath
+  - it: Should generate a GAMMA_CONSOLE_BASE_HREF environment variable when modifying ingress path with subpath
     template: gammaUi/gammaUi-deployment.yaml
     set:
       gammaUi:
@@ -96,12 +96,12 @@ tests:
           count: 1
       - equal:
           path: spec.template.spec.containers[0].env[1].name
-          value: "GAMMA_BASE_HREF"
+          value: "GAMMA_CONSOLE_BASE_HREF"
       - equal:
           path: spec.template.spec.containers[0].env[1].value
           value: "/4pi-test/gamma-console/"
 
-  - it: Should generate a GAMMA_BASE_HREF environment variable and add "/" when modifying ingress path
+  - it: Should generate a GAMMA_CONSOLE_BASE_HREF environment variable and add "/" when modifying ingress path
     template: gammaUi/gammaUi-deployment.yaml
     set:
       gammaUi:
@@ -112,7 +112,7 @@ tests:
           count: 1
       - equal:
           path: spec.template.spec.containers[0].env[1].name
-          value: "GAMMA_BASE_HREF"
+          value: "GAMMA_CONSOLE_BASE_HREF"
       - equal:
           path: spec.template.spec.containers[0].env[1].value
           value: "/test/"
@@ -144,7 +144,7 @@ tests:
           path: spec.template.spec.containers[0].env[0].value
           value: "http://gamma-route.example.com/gamma/"
 
-  - it: Should generate GAMMA_BASE_HREF from gammaUi httpRoute when ingress is disabled
+  - it: Should generate GAMMA_CONSOLE_BASE_HREF from gammaUi httpRoute when ingress is disabled
     template: gammaUi/gammaUi-deployment.yaml
     set:
       gammaUi:
@@ -161,7 +161,7 @@ tests:
           path: spec.template.spec.containers[0].env[1].value
           value: "/gamma-console/"
 
-  - it: Should generate GAMMA_BASE_HREF from root gammaUi httpRoute when ingress is disabled
+  - it: Should generate GAMMA_CONSOLE_BASE_HREF from root gammaUi httpRoute when ingress is disabled
     template: gammaUi/gammaUi-deployment.yaml
     set:
       gammaUi:
@@ -178,19 +178,40 @@ tests:
           path: spec.template.spec.containers[0].env[1].value
           value: "/"
 
-  - it: Should override generated GAMMA_BASE_HREF environment variable
+  - it: Should override generated GAMMA_CONSOLE_BASE_HREF environment variable
     template: gammaUi/gammaUi-deployment.yaml
     set:
       gammaUi:
         env:
-          - name: GAMMA_BASE_HREF
+          - name: GAMMA_CONSOLE_BASE_HREF
             value: /test/
     asserts:
       - hasDocuments:
           count: 1
       - equal:
           path: spec.template.spec.containers[0].env[1].name
-          value: "GAMMA_BASE_HREF"
+          value: "GAMMA_CONSOLE_BASE_HREF"
+      - equal:
+          path: spec.template.spec.containers[0].env[1].value
+          value: "/test/"
+
+  - it: Should override generated GAMMA_CONSOLE_BASE_HREF environment variable set in deployment.extraEnvs
+    template: gammaUi/gammaUi-deployment.yaml
+    set:
+      gammaUi:
+        deployment:
+          extraEnvs:
+            - name: GAMMA_CONSOLE_BASE_HREF
+              value: /test/
+    asserts:
+      - hasDocuments:
+          count: 1
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 2
+      - equal:
+          path: spec.template.spec.containers[0].env[1].name
+          value: "GAMMA_CONSOLE_BASE_HREF"
       - equal:
           path: spec.template.spec.containers[0].env[1].value
           value: "/test/"
