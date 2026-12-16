@@ -23,6 +23,7 @@ import { useCustomApiKeyEnabled, usePreviousKeyExpiry } from '../../../../hooks/
 import { useApiKeyList, useExpireApiKey } from '../../../../hooks/useSubscriptionApiKeys';
 import { verifyCustomApiKey } from '../../../../services/subscriptions';
 import type { Subscription } from '../../../../types/subscription';
+import { formatDateTime } from '../../../../utils/formatDate';
 
 jest.mock('@gravitee/gamma-modules-sdk', () => ({
     useEnvironment: jest.fn(() => ({ id: 'DEFAULT' })),
@@ -153,6 +154,34 @@ describe('SubscriptionApiKeysCard renew', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Renew' }));
 
         expect(screen.getByLabelText('Custom API Key')).toHaveValue('');
+    });
+});
+
+describe('SubscriptionApiKeysCard dates', () => {
+    afterEach(() => {
+        mockUseApiKeyList.mockReturnValue(EMPTY_KEYS);
+    });
+
+    it('shows the time as well as the date, so a same-day expiry can be read', () => {
+        mockUseApiKeyList.mockReturnValue({
+            data: {
+                data: [
+                    {
+                        id: 'key-1',
+                        key: 'abcd1234',
+                        createdAt: '2026-12-16T10:49:04.000Z',
+                        expireAt: '2026-12-16T22:49:04.000Z',
+                    },
+                ],
+                pagination: { totalCount: 1 },
+            },
+            isLoading: false,
+        });
+        renderCard();
+
+        const row = screen.getByText('abcd1234').closest('tr') as HTMLElement;
+        expect(row).toHaveTextContent(formatDateTime('2026-12-16T10:49:04.000Z'));
+        expect(row).toHaveTextContent(formatDateTime('2026-12-16T22:49:04.000Z'));
     });
 });
 
