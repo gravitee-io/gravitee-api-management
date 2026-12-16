@@ -21,10 +21,10 @@ import {
   BuildDockerWebUiImageJob,
   CloseJiraReleaseJob,
   ConsoleWebuiBuildJob,
-  PromoteReleaseJob,
-  PublishReleaseJob,
   PackageBundleJob,
   PortalWebuiBuildJob,
+  PromoteReleaseJob,
+  PublishReleaseJob,
   PublishRpmPackagesJob,
   ReleaseCommitAndPrepareNextVersionJob,
   ReleaseHelmJob,
@@ -32,6 +32,7 @@ import {
   SetupJob,
   SlackAnnouncementJob,
   TriggerApimApiDocsPipelineJob,
+  UploadReleaseJob,
 } from '../jobs';
 import { CircleCIEnvironment } from '../pipelines';
 import { config } from '../config';
@@ -80,6 +81,9 @@ export class FullReleaseWorkflow {
 
     const publishReleaseJob = PublishReleaseJob.create(dynamicConfig, environment);
     dynamicConfig.addJob(publishReleaseJob);
+
+    const uploadReleaseJob = UploadReleaseJob.create(dynamicConfig, environment);
+    dynamicConfig.addJob(uploadReleaseJob);
 
     const promoteReleaseJob = PromoteReleaseJob.create(dynamicConfig, environment);
     dynamicConfig.addJob(promoteReleaseJob);
@@ -185,10 +189,16 @@ export class FullReleaseWorkflow {
         requires: productImages,
       }),
 
+      new workflow.WorkflowJob(uploadReleaseJob, {
+        context: config.jobContext,
+        name: 'Upload the release to the Azure feed',
+        requires: ['Publish release'],
+      }),
+
       new workflow.WorkflowJob(promoteReleaseJob, {
         context: config.jobContext,
         name: 'Promote the release to the public view',
-        requires: ['Publish release'],
+        requires: ['Upload the release to the Azure feed'],
       }),
 
       // Trigger gravitee-apim-api-docs ingestion (fire-and-forget; the docs
@@ -196,7 +206,7 @@ export class FullReleaseWorkflow {
       new workflow.WorkflowJob(triggerApimApiDocsPipelineJob, {
         context: [...config.jobContext, 'keeper-orb-publishing'],
         name: 'Trigger APIM API docs ingestion',
-        requires: ['Publish release'],
+        requires: ['Upload the release to the Azure feed'],
       }),
 
       // Release Helm chart
@@ -223,7 +233,7 @@ export class FullReleaseWorkflow {
         message: `🎆 APIM - ${environment.graviteeioVersion} released!`,
         thread: 'release-completed',
         requires: [
-          'Publish release',
+          'Upload the release to the Azure feed',
           'Release Helm Chart',
           'Trigger APIM API docs ingestion',
           `Build and push RPM packages for APIM ${environment.graviteeioVersion}${environment.isDryRun ? ' - Dry Run' : ''}`,
