@@ -19,6 +19,8 @@ import { startEnvironmentSync } from './features/environment/environment-sync';
 import { loadOrganizationLicense } from './features/license/load-organization-license';
 import { startPermissionSync } from './features/permissions/permission-sync';
 import { useBootstrapStore } from './shared/config/bootstrap.store';
+import { consolePath } from './shared/config/console-path';
+import { resolveRouterBasename } from './shared/config/resolve-router-basename';
 
 /**
  * Loads config, session, and (when the user is authenticated) the environment list
@@ -40,9 +42,10 @@ export async function runApplicationBootstrap(): Promise<void> {
         });
     }
 
-    // If we just completed an OAuth callback, redirect to the intended URL
+    // The OAuth state holds a router path, so the base path must be put back before leaving the callback URL.
     const oauthRedirectUrl = useAuthStore.getState().oauthRedirectUrl;
     if (oauthRedirectUrl) {
-        window.history.replaceState({}, '', oauthRedirectUrl);
+        const basename = resolveRouterBasename().replace(/\/$/, '');
+        window.history.replaceState({}, '', `${basename}${consolePath(oauthRedirectUrl)}`);
     }
 }
